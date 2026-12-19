@@ -36,7 +36,7 @@ const callVoice = read('settings/CallVoice.tsx');
 const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
   general: {
     source: read('settings/GeneralPage.tsx') + part(callVoice, 'AudioPortGroup'),
-    holds: ['ai.memoryGb', 'calls.audioPort', 'notifications.computerUse', 'preferences.keepPcAwake', 'preferences.openAtLogin', 'preferences.wakeForWork'],
+    holds: ['ai.memoryGb', 'calls.audioPort', 'notifications.computerUse', 'preferences.closeUnused', 'preferences.keepPcAwake', 'preferences.openAtLogin', 'preferences.wakeForWork'],
   },
   profile: {
     source: part(read('settings/ProfilePage.tsx'), 'OwnRows') + part(read('settings/ProfilePage.tsx'), 'ProfilePage'),

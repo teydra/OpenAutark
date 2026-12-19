@@ -132,6 +132,7 @@ export function validateSettings(s: Settings): void {
   intIn(ui.workspaceWidth, 'preferences.workspaceWidth');
   if (ui.relistCodexOnQuickRestart !== undefined) boolean(ui.relistCodexOnQuickRestart, 'preferences.relistCodexOnQuickRestart');
   if (ui.wakeForWork !== undefined) boolean(ui.wakeForWork, 'preferences.wakeForWork');
+  if (ui.closeUnused !== undefined) boolean(ui.closeUnused, 'preferences.closeUnused');
   for (const key of ['sidebarOpen', 'workspaceOpen', 'enterSends', 'openAtLogin', 'keepPcAwake'] as const) boolean(ui[key], `preferences.${key}`);
   if (ui.navOrder !== undefined && (!Array.isArray(ui.navOrder) || ui.navOrder.length > NAV_ORDER_MAX || ui.navOrder.some((key) => typeof key !== 'string' || !NAV_KEY.test(key)))) {
     bad('preferences.navOrder', `a list of up to ${NAV_ORDER_MAX} destination keys such as "tasks"`);

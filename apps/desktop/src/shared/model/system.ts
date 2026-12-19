@@ -45,6 +45,8 @@ export interface Preferences {
   keepPcAwake: boolean;
   /** 16.12.2026: Windows wakes this PC from sleep for work with a time (the launcher task's WakeToRun, main/launcher-windows.ts). Absent = on. */
   wakeForWork?: boolean;
+  /** 19.12.2026, Windows: Autark closes heavy programs nobody uses when memory is short (runtime/system/pc-cleanup.ts). Absent = on. */
+  closeUnused?: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
   /**
@@ -261,6 +263,8 @@ export interface SystemInfo {
   wakeTimers?: { ac: boolean; battery: boolean };
   /** 18.12.2026: GB all of Autark may use on this PC now – the number set for this PC, else automatic (runtime/system/pc-memory.ts budget). */
   memoryBudgetGb?: number;
+  /** 19.12.2026: the last regular cleaning that closed programs on this PC (runtime/system/pc-cleanup.ts). */
+  lastCleanup?: { at: number; names: string[]; bytes: number };
 }
 
 /** Present only when the app runs without the sandbox; `fix`: the command for one terminal, where we know one. */

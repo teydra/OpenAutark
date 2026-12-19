@@ -45,6 +45,7 @@ import { lockedDesktop, secureDesktopLine, UAC_BY_ELEMENT } from './broker.ts';
 import { MOTION_ARG, withNotes, withOthers } from './tool-notes.ts';
 import { frameOnly, TREE_DEPTH } from './tree.ts';
 import { batchTool, waitTool } from './flow-tools.ts';
+import { memoryTool } from './memory-tool.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
@@ -330,7 +331,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
 
   const wait = waitTool(computer, refLabels, apps);
   const batch = batchTool([act, click, type, key, scroll, drag, wait]);
-  return withOthers([screenshot, windows, uiTree, act, click, type, key, scroll, drag, wait, batch], (caller) => computer.othersLine?.(caller) ?? '');
+  return withOthers([screenshot, windows, uiTree, act, click, type, key, scroll, drag, wait, batch, memoryTool(computer)], (caller) => computer.othersLine?.(caller) ?? '');
 }
 
 function round(value: number): number {
