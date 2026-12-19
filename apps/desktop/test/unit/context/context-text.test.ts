@@ -2,7 +2,7 @@
 // nothing sorted, merged or renamed –, the app's own record of an engine's session marked as that; the file holds the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextBlocks, contextFile, contextTokens, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { contextBlocks, contextFile, contextJson, contextTokens, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
 
 const read = (body: unknown) => contextBlocks(JSON.stringify(body));
 const short = (blocks: ContextBlock[]) => blocks.map((block) => `${block.area}/${block.kind}: ${block.title}`);
@@ -38,6 +38,17 @@ test('an Anthropic request: the system prompt, the tools, then every message par
   assert.deepEqual(blocks[8], { area: 'chat', kind: 'result', title: 'user · tool_result', text: 'tool_use_id: t1\nis_error: true\ncontent: Not found', ok: false });
   assert.match(blocks[9]!.text, /^source:\n\{[\s\S]*image\/png/);
   assert.doesNotMatch(JSON.stringify(blocks), /user_123|8000|ephemeral/, 'request settings are no context');
+});
+
+test('Copy as JSON is the request itself: settings, cache marks and masked values as kept, nothing added; a cut end gives none', () => {
+  const body = {
+    model: 'claude-opus', max_tokens: 8000, system: [{ type: 'text', text: 'I am Anton.', cache_control: { type: 'ephemeral' } }],
+    tools: [{ name: 'web', input_schema: SCHEMA }], messages: [{ role: 'user', content: 'Key [redacted] "ä"\nline two' }],
+  };
+  const text = contextJson(JSON.stringify(body))!;
+  assert.deepEqual(JSON.parse(text), body);
+  assert.ok(text.startsWith('{\n  "model"'), 'pure JSON, laid out to read');
+  assert.equal(contextJson(JSON.stringify(body).slice(-60)), undefined);
 });
 
 test('parallel calls stay as the request has them: both calls, then both results', () => {

@@ -43,9 +43,12 @@ public final class UsageCount {
         return counter;
     }
 
-    /** {project, apiKey} from assets/usage/receiver.json, both null where the build carries none or a malformed one, or on an emulator. */
     private static String[] receiver(Context app) {
-        if (UsageCounter.emulator(android.os.Build.HARDWARE, android.os.Build.FINGERPRINT)) return new String[] { null, null }; // a test device counts no one
+        return UsageCounter.emulator(android.os.Build.HARDWARE, android.os.Build.FINGERPRINT) ? new String[] { null, null } : address(app); // a test device counts no one
+    }
+
+    /** {project, apiKey} from assets/usage/receiver.json, both null where the build carries none or a malformed one; feedback goes there too (feedback/FeedbackSend). */
+    public static String[] address(Context app) {
         try (InputStream in = app.getAssets().open("usage/receiver.json")) {
             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
             byte[] chunk = new byte[1024];
@@ -53,7 +56,7 @@ public final class UsageCount {
             JSONObject json = new JSONObject(bytes.toString("UTF-8"));
             String project = json.optString("project", ""), key = json.optString("apiKey", "");
             if (project.matches("[a-z][a-z0-9-]{4,28}[a-z0-9]") && key.matches("[A-Za-z0-9_-]{20,100}")) return new String[] { project, key };
-        } catch (Exception none) { /* no receiver: nothing is counted */ }
+        } catch (Exception none) { /* no receiver: nothing is sent */ }
         return new String[] { null, null };
     }
 

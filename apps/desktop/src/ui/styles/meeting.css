@@ -12,6 +12,7 @@
 }
 .meeting-top { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: none; min-height: 32px; }
 .meeting-notice { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.meeting-notice.outside { flex: none; color: inherit; white-space: normal; }
 
 /* ---------------------------------------------------------------- the grid and its tiles */
 .meeting-grid-box { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
@@ -64,7 +65,8 @@
 .meeting-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1 1 0; gap: 8px; min-height: 0; text-align: center; }
 .meeting-empty > h3 { margin: 8px 0 0; font-size: calc(18px * var(--ui-text, 1)); font-weight: 600; }
 .meeting-empty > p { margin: 0 0 12px; color: var(--call-muted); }
-.meeting-join-row { display: flex; align-items: flex-start; justify-content: center; flex: none; gap: 12px; padding: 4px 0; }
+.meeting-not-in { flex: none; margin: 0; color: var(--call-muted); font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }
+.meeting-join-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; flex: none; gap: 12px; max-width: 100%; padding: 4px 0; } /* on a phone the outside link stands under Join */
 .meeting-join {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 160px; height: 48px; padding: 0 28px; border: 0; border-radius: 24px;
   background: var(--meeting-join); color: var(--meeting-join-fg); font: inherit; font-size: calc(16px * var(--ui-text, 1)); font-weight: 600; cursor: pointer;
@@ -131,8 +133,12 @@
 /* ---------------------------------------------------------------- the Meetings page */
 .calls-day > .meeting-new { float: right; margin-top: -3px; padding: 2px 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 .calls-day > .meeting-new:hover { background: var(--hover); }
-.meeting-invite { flex: none; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
-.meeting-invite:hover { background: var(--hover); }
+.new-meeting-form > .input + .field-label { margin-top: 14px; }
+.new-meeting-problem { margin: 6px 0 0; color: var(--danger); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.4; }
+.meeting-invite, .meeting-outside { flex: none; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.meeting-invite:hover, .meeting-outside:hover { background: var(--hover); }
+.meeting-join-row > .meeting-outside { max-width: 100%; min-height: 48px; color: inherit; overflow-wrap: anywhere; } /* on the dark stage, as high as Join */
+.meeting-join-row > .meeting-outside:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 /* in a narrow list (a computer's, a phone) Invite and Join go together under the name, which would be cut to two letters beside them */
 .meeting-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 8px; min-height: 68px; margin: 4px 10px; padding-right: 10px; border-radius: 14px; background: var(--hover); }
 .meeting-card.live { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--success) 55%, transparent); }
@@ -148,7 +154,8 @@
 /* Join and "In meeting": the green's own ink, so the word stays readable on the light green of the dark theme */
 .meeting-card-actions > .calls-pill, .meeting-bar { color: var(--call-main-ink); }
 .meeting-card > :is(.meeting-card-actions, .meeting-card-settings) { margin-block: 8px; }
-.meeting-card-actions { display: flex; align-items: center; flex: none; gap: 8px; }
+.meeting-card-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: 0 1 auto; gap: 8px; }
+.meeting-card-actions > .meeting-outside { max-width: 120px; margin-right: -8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* two words side by side: their own padding is the gap, so all three fit the narrow list */
 .meeting-card-settings { flex: none; color: var(--secondary); }
 .meeting-settings .set-group { margin-bottom: 8px; }
 

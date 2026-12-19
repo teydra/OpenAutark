@@ -14,6 +14,7 @@ import { holdsAll, pieceRanges } from '../../../src/ui/settings/search-marks.ts'
 import { appWords, secretWords, settingsWords, skillWords, wantSettingsWords } from '../../../src/ui/settings/settings-words.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
+import { MODEL_USES } from '../../../src/shared/model/models-uses.ts';
 import type { SecretGroup, SecretInfo } from '../../../src/shared/model/security.ts';
 import type { ConnectedApp } from '../../../src/shared/model/apps.ts';
 import type { SkillInfo } from '../../../src/shared/model/knowledge.ts';
@@ -101,8 +102,12 @@ test('F20: the words load once a search holds text, only from the lists this ses
 
 test('Models offers no choice of the model for work or for decisions (owner 18.12.2026): the app picks both itself', () => {
   const page = readFileSync(path.join(SRC, 'settings/Settings.tsx'), 'utf8');
-  const rows = [...page.matchAll(/<UseRows\b[^>]*only=\{\[([^\]]*)\]\}/g)].map((match) => match[1]!);
-  assert.ok(rows.length > 0, 'the media uses keep their rows');
-  for (const uses of rows) assert.doesNotMatch(uses, /'(work|decision)'/);
+  const areas = [...page.matchAll(/title: '([^']+)', uses: \[([^\]]*)\]/g)].map((match) => [match[1]!, [...match[2]!.matchAll(/'([^']+)'/g)].map((use) => use[1]!)] as const);
+  // C17 (19.12.2026): grouped by area, each media use in exactly one
+  assert.deepEqual(areas.filter(([, uses]) => uses.length > 0), [
+    ['Hearing', ['stt']], ['Speaking', ['tts', 'speech']], ['Images', ['image']], ['Video', ['video']], ['Music and sounds', ['music', 'sound']],
+  ]);
+  assert.deepEqual(areas.flatMap(([, uses]) => uses).sort(), MODEL_USES.filter((use) => !['work', 'decision', 'voice'].includes(use)).sort(), 'no media use without a row (the voice for calls has its own group, Calling)');
+  for (const words of ['hearing', 'speaking', 'sounds']) assert.ok(ids(searchSections(words, SECTIONS, {})).includes('models'), `${words}: the group's name finds the page`);
   for (const words of ['decision models', 'work and decisions', 'work model']) assert.ok(!ids(searchSections(words, SECTIONS, {})).includes('models'), `${words}: no row to find`);
 });

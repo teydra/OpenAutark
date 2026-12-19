@@ -216,6 +216,47 @@ test('a held dictation piece goes into the line, is uploaded before it, and leav
   assert.deepEqual(await takeStore.list(), [], 'the line carried it');
 });
 
+test('wish 18.12.2026: a voice message goes out naming its recording as uploaded; a refusal gives it back as one', async () => {
+  const { markDictated } = await import('../../../src/ui/chat/composer/draft-speech.ts');
+  messagesFor('ch_voice').value = [];
+  const held = await takeStore.hold(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' }), 'Dictation.wav', 'ch_voice');
+  const chip = heldAttachment(held);
+  updateDraft('ch_voice', { text: 'on my way', attachments: [chip] });
+  markDictated('ch_voice', chip.fileId);
+  const recording = () => (calls.at(-1)!.speech as { recording?: string }).recording;
+  let refuse!: (error: Error) => void;
+  answer = () => new Promise((_, reject) => { refuse = reject; });
+  const sending = send('ch_voice');
+  assert.deepEqual(messagesFor('ch_voice').peek().at(-1)!.meta.dictation, { fileId: chip.fileId }, 'the line on its way looks like a voice message');
+  while (!refuse) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(recording(), 'f'.repeat(64));
+  refuse(new RpcError({ code: 'bad_request', message: 'refused' }));
+  assert.equal(await sending, false);
+  const back = draftFor('ch_voice').peek();
+  assert.deepEqual([back.text, back.attachments.map((file) => file.name)], ['on my way', ['Dictation.wav']]);
+  answer = echo('ch_voice');
+  assert.equal(await send('ch_voice'), true);
+  assert.equal(recording(), 'f'.repeat(64), 'and the next Send sends a voice message again');
+  assert.deepEqual(await takeStore.list(), []);
+});
+
+test('review PR 818: a given back voice message whose text is edited goes out as dictated text with its recording as a plain file', async () => {
+  const { markDictated } = await import('../../../src/ui/chat/composer/draft-speech.ts');
+  messagesFor('ch_edited').value = [];
+  const file = { fileId: 'a'.repeat(64), name: 'Dictation.wav', mime: 'audio/wav', size: 3 };
+  updateDraft('ch_edited', { text: 'at ten', attachments: [file] });
+  markDictated('ch_edited', file.fileId);
+  answer = () => Promise.reject(new RpcError({ code: 'bad_request', message: 'refused' }));
+  assert.equal(await send('ch_edited'), false);
+  updateDraft('ch_edited', { text: 'at eleven' }); // typed in the field
+  answer = echo('ch_edited');
+  const sending = send('ch_edited');
+  assert.equal(messagesFor('ch_edited').peek().at(-1)!.meta.dictation, undefined, 'shown with its words, not folded behind a player');
+  assert.equal(await sending, true);
+  const sent = calls.at(-1)! as { body?: string; speech?: { recording?: string }; attachments: Array<{ fileId: string }> };
+  assert.deepEqual([!!sent.speech, sent.speech?.recording, sent.attachments.map((entry) => entry.fileId)], [true, undefined, [file.fileId]]);
+});
+
 test('the stored message\'s event settles a line whose answer was lost, and a key the PC saved is said once', async () => {
   const { toasts } = await import('../../../src/ui/lib/toasts.ts');
   const saved = () => toasts.peek().filter((toast) => toast.title === 'Saved 1 key in Secrets').length;

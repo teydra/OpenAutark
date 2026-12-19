@@ -20,6 +20,7 @@
 // The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach answer tells
 // the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to
 // the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
+// `task.draft` (the PC's unsent line changed) goes to the bubble's draft alone (onDraft, DraftSync).
 // The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap).
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
@@ -68,6 +69,7 @@ public final class UseLink {
     static final String UNLINKED = PageLink.UNLINKED;
     private static volatile UseLink linked;
     private static volatile Runnable linkChanged;
+    private static volatile java.util.function.Consumer<Map<String, Object>> draftEar;
 
     private final Context context;
     private final String origin;
@@ -108,6 +110,9 @@ public final class UseLink {
 
     /** `listener` hears (any thread) when linked() changes – the to-do button shows or goes. */
     public static void onLinked(Runnable listener) { linkChanged = listener; }
+
+    /** `listener` hears (any thread) when the unsent line on the linked company's PC changed: {store, rev, save}. */
+    static void onDraft(java.util.function.Consumer<Map<String, Object>> listener) { draftEar = listener; }
 
     private static void tellLinked() {
         Runnable listener = linkChanged;
@@ -246,9 +251,15 @@ public final class UseLink {
         });
     }
 
-    /** A live frame of the device: a notice becomes the app's own; every other one goes to the bubble's call, if it listens. */
+    /** A live frame of the device: a notice becomes the app's own, the unsent line's change goes to the bubble's draft; every
+     *  other one goes to the bubble's call, if it listens. */
     private void live(String event, Map<String, Object> data) {
         if ("notify".equals(event)) { AppNotices.event(context, data); return; }
+        if ("task.draft".equals(event)) {
+            java.util.function.Consumer<Map<String, Object>> draft = draftEar;
+            if (draft != null && linked == this) draft.accept(data);
+            return;
+        }
         Events ear = events;
         if (ear != null) ear.event(event, data);
     }

@@ -3,6 +3,7 @@
 // Owns: the link rules and those message shapes. Never: opens anything.
 
 import type { ScreenRect } from '../api/host-bridge.ts';
+import type { CallSignal } from './call.ts';
 
 interface Parts {
   protocol: string; username: string; password: string; port: string; hostname: string; pathname: string; readonly href: string;
@@ -63,20 +64,30 @@ export interface MeetingPage {
   /** Takes the screen main armed and keeps it until the page asks for one. */
   share(crop: MeetingCrop | null, sound: MeetingSound): Promise<{ width: number; height: number }>;
   unshare(): void;
+  /** The names the seat's camera shows; the service gets a camera only in a window opened with `camera`. */
+  roster(names: string[]): void;
   /** What passes right now: loudness 0–1 each way, remote voices, the leg's state, what is shared and whether the page took it. */
-  state(): { heard: number; spoken: number; voices: number; leg: string; sharing: boolean; taken: boolean };
+  state(): { heard: number; spoken: number; voices: number; leg: string; sharing: boolean; taken: boolean; /** The service takes the camera picture now. */ filmed: boolean };
 }
 
 export type MeetingAsk = { seat: string } & (
-  | { do: 'open'; link: string; name: string }
+  | { do: 'open'; link: string; name: string; /** With a camera that shows who is there (`people`). */ camera?: true }
   | { do: 'look' }
   | { do: 'offer' }
   | { do: 'answer'; sdp: string }
   | { do: 'voice'; on: boolean }
   | { do: 'share'; picture: MeetingPicture; sound: MeetingSound }
   | { do: 'unshare' }
+  | ({ do: 'people'; names: string[] } & BridgePeople)
   | { do: 'close' }
 );
 
+/** A whole call's seat: the call's other legs (calls.peers), what they signalled since, and the STUN servers as a window of the call uses them. */
+export interface BridgePeople { me: string; peers: Array<{ id: string; name: string }>; ice: readonly string[]; signals: Array<{ from: string; data: CallSignal }> }
+/** What the bridge's own window (ui/meeting/bridge-page.ts) has for them, and the web guests it met through their windows. */
+export interface BridgeTold { sends: Array<{ to: string; data: CallSignal }>; guests: string[] }
+/** What main calls in that window. */
+export interface BridgePage { exchange(people: BridgePeople): BridgeTold; /** Takes the meeting window's offer. */ answer(sdp: string): Promise<string> }
+
 /** `words`: the service's own words behind a phase; `shown`: what is shared; `stopped`: the service or the shown window ended the sharing; `sdp`: the window's offer. */
-export interface MeetingTell { phase?: MeetingPhase; words?: string; sdp?: string; shown?: string; stopped?: true }
+export interface MeetingTell { phase?: MeetingPhase; words?: string; sdp?: string; shown?: string; stopped?: true; sends?: BridgeTold['sends'] }

@@ -33,7 +33,7 @@ public final class BubbleCaretTest {
         check(button.contains("window.show(panel)") && !button.contains("root.addView(panel"), "only the activity hosts the panel");
         check(button.contains("field = window.editor()") && typing.contains("new EditText(this)"), "the activity creates the visible editor");
         check(!button.contains("field.setOnTouchListener") && !button.contains("getOffsetForPosition")
-                && !typing.contains("mirror(") && !typing.contains("setAlpha("), "native gestures and selection");
+                && !typing.contains("mirror(") && !typing.replace("content.setAlpha(SMALL);", "").contains("setAlpha("), "native gestures and selection"); // only the whole window fades in (grow), never the editor
         check(!typing.contains("LengthFilter") && !button.contains("LengthFilter"), "no phone length cap");
         check(button.contains("field.setSelection(BubbleCaret.at(caret, field.length()))"), "programmatic edits clamp to actual length");
         check(button.contains("field.getSelectionStart(), field.getSelectionEnd()")

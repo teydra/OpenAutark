@@ -2,7 +2,7 @@
 // trace (time, version, device, Android) to filesDir/last-crash.txt and then lets Android end the app as before; on the
 // next start MainActivity shows it first on one plain screen "Autark stopped last time" – the trace to select or copy,
 // Report (16.11.2026: the app starts and hands the trace to the page, NativePort 'crash', which attaches it to a feedback
-// report; the file goes once the page has it) and Continue, which deletes the file and starts the app.
+// report – without a company to the app's own feedback form (MainActivity.reportCrash); the file goes once it is handed over) and Continue, which deletes the file and starts the app.
 // Never: sends the report anywhere without the person's Report, or keeps more than the last one.
 package com.teydralab.autark.android;
 

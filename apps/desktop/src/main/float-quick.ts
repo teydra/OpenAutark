@@ -1,14 +1,14 @@
 // The PC bubble's quick area (CEO 15.12.2026: "vielleicht kann man dieses Menü besser machen, auch irgendwie mit dem Handy
-// synchron halten"): the panel head's arrow shows the phone's quick area – the same rows, order and words as
-// android phoneuse/BubbleQuick.java + TodoButton.renderQuick: "Important", the chats with important unread news (newest
-// first, at most QUICK_MAX, "● title · words"), "… and N more in the chats" or "Nothing important unread.", then "Tasks".
-// The phone-only rows (lock screen, phone audio) stay on the phone. A tap on a line opens that chat, the chats or Tasks.
+// synchron halten"): the panel head's arrow shows "Important", the chats with important unread news (newest first, at most
+// QUICK_MAX, "● title · words"), "… and N more in the chats" or "Nothing important unread.", then "Tasks" – the same chats
+// as android phoneuse/BubbleQuick.java. Since 19.12.2026 the phone lists there what is up now (BubbleNow.java, tasks.now:
+// to-dos too, a row opens in place); this panel does not yet. A tap on a line opens that chat, the chats or Tasks.
 // Owns: the lines from chats.list and messages.list. Never: marks anything read or keeps what it read.
 
 import type { NavigateRequest } from '../shared/api/desktop.ts';
 import type { FloatRpc } from './float-bar-types.ts';
 
-/** The words both bubbles say (the phone's are pinned to these by test/unit/main/float-quick.test.ts). */
+/** The panel's words; all but `important` and `none` the phone says too (pinned by test/unit/main/float-quick.test.ts). */
 export const QUICK_WORDS = {
   important: 'Important', tasks: 'Tasks', none: 'Nothing important unread.', loading: 'Loading …',
   failed: 'Not available right now.', to: 'To: Your tasks', show: 'Show details', hide: 'Hide details',

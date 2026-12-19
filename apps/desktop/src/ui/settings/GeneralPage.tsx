@@ -15,12 +15,13 @@
 // task_ss5jx8n6: Behavior says in one line when no bash runs on the Windows PC (bash-view.ts).
 // 08.12.2026: Behavior says when a Linux PC runs Autark without Chromium's sandbox, with the command (SandboxRow.tsx).
 // 08.12.2026: on a Wayland PC, Behavior says in one line that there is no floating bubble (main/bubble-owner.ts).
+// 19.12.2026: Behavior has the switch for closing programs nobody uses, with the last cleaning (runtime/system/pc-cleanup.ts).
 // Under it, placed by Settings.tsx: "Connect other apps (Audio Port)" of this PC (CallVoice.tsx AudioPortGroup, 17.12.2026) and,
 // last, its speech models (speech-models-rows.tsx).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
 import { useEffect } from 'preact/hooks';
-import { aiOf, MEMORY_MAX_GB, type NotificationSettings, type Preferences } from '../../shared/model/system.ts';
+import { aiOf, MEMORY_MAX_GB, securityOf, type NotificationSettings, type Preferences } from '../../shared/model/system.ts';
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
 import { setHotword, useHotword } from '../lib/hotword.ts';
 import { bridge, os } from '../lib/platform.ts';
@@ -30,9 +31,10 @@ import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { BrokerRow } from './BrokerRow.tsx';
 import { SandboxRow } from './SandboxRow.tsx';
 import { bashRowView } from './bash-view.ts';
-import { memoryHint, memoryTaken } from './memory-view.ts';
+import { cleanHint, memoryHint, memoryTaken } from './memory-view.ts';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { act, Group, PxField, Row, Toggle } from './controls.tsx';
+import { logTime } from '../lib/format.ts';
 
 const START_HINT = 'Agents keep working in the background';
 /** 16.12.2026: "Wake this PC for scheduled work" says what stands in its way – the start task, or Windows' wake timers. */
@@ -60,6 +62,8 @@ export function GeneralPage() {
   const phoneAudio = usePhoneAudio();
   const wake = useHotword();
   const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
+  const cleaned = systemInfo.value?.lastCleanup;
+  const decides = securityOf(value).mode === 'trust'; // Trust AI and Full Autark
   const setMemory = (gb: number): number => {
     const next = memoryTaken(gb, memoryGb);
     if (next !== memoryGb) void act(() => updateSettings({ ai: { memoryGb: next } }), 'Could not save');
@@ -92,6 +96,11 @@ export function GeneralPage() {
         {(bridge || remote) && ( // 18.12.2026: one budget for all companies on the PC (runtime/system/pc-memory.ts)
           <Row label="Memory for Autark" hint={onPc(memoryHint(memoryGb, systemInfo.value?.memoryBudgetGb))}>
             <PxField label="Memory for Autark" unit="GB" value={memoryGb} min={0} max={MEMORY_MAX_GB} onCommit={setMemory} />
+          </Row>
+        )}
+        {(bridge || remote) && pcOs === 'windows' && installed && ( // 19.12.2026 (runtime/system/pc-cleanup.ts)
+          <Row label="Close programs nobody uses" hint={onPc(cleanHint(decides, cleaned && { names: cleaned.names, when: logTime(cleaned.at) }))}>
+            <Toggle label="Close programs nobody uses" checked={prefs.closeUnused !== false} onChange={(closeUnused) => void setPrefs({ closeUnused })} />
           </Row>
         )}
         {(bridge || remote) && pcOs === 'windows' && installed && (

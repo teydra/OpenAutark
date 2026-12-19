@@ -1,0 +1,185 @@
+// Owns: host checks of the bubble's "what is up now" (C25, 19.12.2026): the PC's tasks.now as rows, the words of each, an opened
+// row's newest lines, where a line written there goes – and, read from the sources, what TodoButton does with them: words and opened
+// rows only while unlocked, Send's destination fixed at the tap, no picture by itself where another person reads, the AI's order only
+// over a list nobody touched. Never: a device test.
+package com.teydralab.autark.android.phoneuse;
+
+import com.teydralab.autark.android.relay.Json;
+
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+
+public final class BubbleNowTest {
+    private static int assertions;
+
+    private static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    private static void equal(Object expected, Object actual, String what) { check(expected.equals(actual), what + ": " + actual); }
+
+    private static String source(String path) throws java.io.IOException {
+        return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android"), path)), java.nio.charset.StandardCharsets.UTF_8).replace("\r\n", "\n");
+    }
+
+    /** The body of the method whose declaration starts with `head` (up to the next closing brace at its indentation). */
+    private static String method(String text, String head) {
+        int at = text.indexOf(head);
+        check(at >= 0, "method present: " + head);
+        int end = text.indexOf("\n    }\n", at);
+        return text.substring(at, end < 0 ? text.length() : end);
+    }
+
+    public static void main(String[] args) throws Exception {
+        rows();
+        words();
+        lines();
+        plain();
+        goesTo();
+        wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"));
+        System.out.println("BubbleNowTest: " + assertions + " checks passed.");
+    }
+
+    private static BubbleNow.Row todo(String title, String words, long at, boolean late, int unread, boolean important) {
+        return new BubbleNow.Row(true, "ta_1", title, words, at, late, unread, important, true, false);
+    }
+
+    private static void rows() {
+        Object answer = Json.object("{\"ranked\":true,\"rows\":["
+                + "{\"kind\":\"task\",\"id\":\"ta_1\",\"title\":\"Call Anna\",\"words\":\"about the offer\",\"at\":1766138400000,\"late\":true,\"unread\":2,\"tick\":true},"
+                + "{\"kind\":\"chat\",\"id\":\"ch_1\",\"title\":\"Mia\",\"words\":\"Is Friday fine?\",\"unread\":1,\"important\":true,\"people\":true},"
+                + "{\"kind\":\"chat\",\"title\":\"no id\",\"words\":\"x\"},\"nonsense\"]}");
+        List<BubbleNow.Row> rows = BubbleNow.rows(answer);
+        check(rows.size() == 2 && BubbleNow.ranked(answer), "the PC's rows in its order, none without an id");
+        BubbleNow.Row first = rows.get(0), second = rows.get(1);
+        check(first.task && first.tick && first.late && !first.people && first.unread == 2 && first.at == 1766138400000L && "Call Anna".equals(first.title), "a to-do");
+        check(!second.task && !second.tick && second.people && second.important && second.at == 0 && "Is Friday fine?".equals(second.words), "a chat another person reads");
+        check(BubbleNow.rows(null).isEmpty() && BubbleNow.rows(Json.map("rows", "x")).isEmpty() && !BubbleNow.ranked(null) && !BubbleNow.ranked(Json.map("rows", List.of())), "no answer, no rows");
+        List<Object> many = new ArrayList<>();
+        for (int i = 0; i < BubbleNow.MAX + 5; i++) many.add(Json.map("kind", "chat", "id", "ch_" + i));
+        check(BubbleNow.rows(Json.map("rows", many)).size() == BubbleNow.MAX, "not more than the area draws");
+        check(BubbleNow.older("not_found") && BubbleNow.older("forbidden") && !BubbleNow.older("rate_limited") && !BubbleNow.older(null), "which refusals mean: ask the way from before");
+        BubbleNow.Row known = BubbleNow.Row.chat("ch_2", "Team", "hi", 3);
+        check(known.people && known.important && !known.task && !known.tick && known.unread == 3, "a chat from chats.list: somebody may read there");
+    }
+
+    private static void words() {
+        ZoneId zone = ZoneId.of("Europe/Vienna");
+        long now = Instant.parse("2026-12-19T10:00:00Z").toEpochMilli();
+        long today = Instant.parse("2026-12-19T14:30:00Z").toEpochMilli(), tomorrow = Instant.parse("2026-12-19T23:30:00Z").toEpochMilli();
+        equal("Overdue · 2 new", BubbleNow.top(todo("a", "", now - 1, true, 2, false), now, zone), "overdue");
+        equal("Today 15:30", BubbleNow.top(todo("a", "", today, false, 0, false), now, zone), "today, in the phone's time");
+        equal("20 Dec 00:30", BubbleNow.top(todo("a", "", tomorrow, false, 0, false), now, zone), "another day");
+        equal("To-do · important", BubbleNow.top(todo("a", "", 0, false, 0, true), now, zone), "without a time");
+        equal("Mia · important · 1 new", BubbleNow.top(BubbleNow.Row.chat("ch_1", "Mia", "x", 1), now, zone), "a chat by its name");
+        equal("Chat · important", BubbleNow.top(BubbleNow.Row.chat("ch_1", "", "x", 0), now, zone), "a chat without one");
+        equal("Call Anna\nabout the offer", BubbleNow.body(todo("Call Anna", "about the offer", 0, false, 0, false)), "a to-do says what is to be done");
+        equal("Call Anna", BubbleNow.body(todo("Call Anna", "", 0, false, 0, false)), "and nothing more when nothing is said");
+        equal("x", BubbleNow.body(BubbleNow.Row.chat("ch_1", "Mia", "x", 1)), "a chat its newest line");
+        equal("Nothing is up right now.", BubbleNow.waiting(0), "nothing");
+        check(BubbleNow.waiting(1).startsWith("1 thing is up") && BubbleNow.waiting(3).startsWith("3 things are up"), "the lock screen says how many only");
+        check("Mia".equals(BubbleNow.name(BubbleNow.Row.chat("ch_1", "Mia", "", 0))) && "Chat".equals(BubbleNow.name(BubbleNow.Row.chat("ch_1", "", "", 0)))
+                && "To-do".equals(BubbleNow.name(todo("", "", 0, false, 0, false))), "a row always has a name");
+    }
+
+    private static Map<String, Object> message(String id, String author, String body, Object... more) {
+        Map<String, Object> message = Json.map("id", id, "authorId", author, "body", body);
+        for (int i = 0; i < more.length; i += 2) message.put((String) more[i], more[i + 1]);
+        return message;
+    }
+
+    private static void lines() {
+        List<BubbleNow.Line> lines = BubbleNow.lines(Arrays.asList(
+                message("m1", "ag_mia", "Is **Friday** fine?"),
+                message("m2", "human", "Yes", "attachments", List.of(Json.map("id", "fi_1"), Json.map("id", "fi_2"))),
+                message("m3", "ag_mia", "thinking", "state", "streaming"),
+                message("m4", "ag_mia", "changed the title", "kind", "status"),
+                message("m5", "ag_mia", "for the record", "silent", true),
+                message("m6", "human", "", "attachments", List.of(Json.map("id", "fi_3"))),
+                message("m7", "ag_mia", "```ui\n{}\n```"), "nonsense"));
+        check(lines.size() == 3, "only what people and agents said: " + lines.size());
+        check("ag_mia".equals(lines.get(0).author) && "Is Friday fine?".equals(lines.get(0).text), "an agent's line without marks");
+        check(lines.get(1).author == null && "Yes\n2 files".equals(lines.get(1).text) && "1 file".equals(lines.get(2).text), "the owner's, with how many files");
+        check(BubbleNow.lines(null).isEmpty(), "no answer, no lines");
+        List<Object> many = new ArrayList<>();
+        for (int i = 0; i < BubbleNow.LINES + 4; i++) many.add(message("m" + i, "ag_mia", "line " + i));
+        List<BubbleNow.Line> newest = BubbleNow.lines(many);
+        check(newest.size() == BubbleNow.LINES && "m4".equals(newest.get(0).id) && BubbleNow.PAGE > BubbleNow.LINES, "the newest ones");
+        check(BubbleNow.same(newest, BubbleNow.lines(many)) && !BubbleNow.same(newest, null) && BubbleNow.same(null, null) && !BubbleNow.same(lines, newest), "the same read twice");
+        many.set(many.size() - 1, message("m" + (many.size() - 1), "ag_mia", "said differently"));
+        check(!BubbleNow.same(newest, BubbleNow.lines(many)), "an edited line is news");
+        many.set(many.size() - 1, message("m" + (many.size() - 1), "human", "line " + (many.size() - 1)));
+        check(!BubbleNow.same(newest, BubbleNow.lines(many)), "and who said it");
+        many.set(many.size() - 1, message("other", "ag_mia", "line " + (many.size() - 1)));
+        check(!BubbleNow.same(newest, BubbleNow.lines(many)), "and another message with the same words");
+    }
+
+    private static void plain() {
+        equal("Title\n• one\n• two\nsee page", BubbleNow.plain("## Title\n- one\n* two\nsee [page](https://x.y)"), "no Markdown marks, its own lines");
+        equal("before after", BubbleNow.plain("before ```js\nx\n``` after"), "no blocks");
+        check(BubbleNow.plain("word ".repeat(400)).length() <= BubbleNow.TEXT_MAX && BubbleNow.plain("word ".repeat(400)).endsWith("…"), "a long one is cut");
+        equal("5 * 3 = 15", BubbleNow.plain("5 * 3 = 15"), "a star that marks nothing stays");
+    }
+
+    private static void goesTo() {
+        equal(Json.map("chat", "ta_1", "name", "Call Anna", "task", true), BubbleNow.to(todo("Call Anna", "", 0, false, 0, false)), "a to-do's room");
+        equal(Json.map("chat", "ch_1", "name", "Chat"), BubbleNow.to(BubbleNow.Row.chat("ch_1", "", "", 0)), "a chat");
+    }
+
+    private static void wiring(String button) {
+        // words, an opened row and Done only on an unlocked phone; the lock, another company and the folding panel close the row
+        String load = method(button, "private void loadQuick()");
+        check(load.indexOf("if (readable && openRow != null) { loadLines(); return; }") < load.indexOf("closeRow();") && load.contains("boolean readable = BubbleLock.readable(locked());"), "a locked phone closes the row");
+        check(method(button, "private void loadRows()").contains("readable ? rows : new ArrayList<>()"), "a locked phone keeps no words of the rows");
+        check(method(button, "private void enter(").contains("!BubbleLock.readable(locked())) return;") && method(button, "private void finish(").contains("!BubbleLock.readable(locked())) return;")
+                && method(button, "private void markSeen(").contains("!BubbleLock.readable(locked())) return;"), "opened, done and read only unlocked");
+        String sync = method(button, "private void sync()");
+        check(sync.contains("!quickPlace.equals(company())") && sync.contains("if (moved) { quickPlace = null; closeRow(); }"), "another company closes the row");
+        check(method(button, "private void show(Look next)").contains("if (next != Look.PANEL) { dropRow();") && method(button, "private void remove()").contains("dropRow();"), "a folded panel has no open row");
+        check(method(button, "private void toggleQuick(boolean settings)").contains("if (!on || settings) closeRow();") && method(button, "private void togglePick()").contains("if (on) { closeRow();"), "nor has a closed area");
+        check(method(button, "private void finish(").contains("aiTap()"), "Done stays the person's");
+        check(method(button, "private void open()").contains("place.getBoolean(QUICK_OPEN, true)"), "it stands open until the person closes it");
+        // the destination: what the head says at the tap, also when the words are still being heard; nothing else decides it
+        String tap = method(button, "    private void submit(boolean omitPage) {");
+        check(tap.contains("BubbleNow.Row to = openRow;") && tap.contains("String toPlace = openPlace;") && tap.contains("sendRow = to;") && tap.contains("sendPlace = toPlace;")
+                && tap.contains("submit(text, picture, to, toPlace);"), "Send takes the open row along");
+        String heard = method(button, "private void dictated(");
+        check(heard.contains("BubbleNow.Row to = sendRow;") && heard.contains("sendRow = null;") && !heard.contains("openRow"), "dictated words go where the tap said");
+        String dropped = method(button, "private void dropDictation()");
+        check(dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
+        String submit = method(button, "private void submit(String text,");
+        check(submit.contains("String company = to == null ? company() : toPlace;") && !submit.contains("openRow"), "a line goes to the company the row is from");
+        String put = method(button, "private Outbox.Entry put(");
+        check(put.contains("SDK_INT < 30 && (to == null || !to.people)) body"), "nobody else reads about a missing picture");
+        String head = method(button, "private void renderHead()");
+        check(head.contains("openRow == null ? \"Write a task\" : \"Write a message\"") && head.contains("openRow == null ? \"Send task\" : \"Send message\""), "the field and Send say what they do");
+        check(method(button, "private void enter(").contains("renderHead();") && method(button, "private void closeRow()").contains("renderHead();"), "at once");
+        // the AI's order: only over a list that stands untouched at its top, and no tap right after it moved
+        String rank = method(button, "private void rankRows(");
+        check(rank.contains("Json.map(\"rank\", true)") && rank.contains("round != quickRound || !quickReadable || showingSettings || openRow != null || !BubbleNow.ranked(answer)) return;")
+                && rank.contains("listScroll.touched || listScroll.place() != 0) return;") && rank.contains("movedAt = SystemClock.elapsedRealtime();"), "the order never changes under a finger");
+        check(method(button, "private void enter(").contains("!settled()") && method(button, "private void finish(").contains("!settled()"), "a list that just moved takes no tap");
+        check(method(button, "private void loadRows()").contains("if (refused.late || !BubbleNow.older(refused.code)) throw refused;"), "only an older PC or a colleague's phone gets the way from before");
+        // the open row: its lines again and again while it is open, only its own, and what the PC did not answer leaves them standing
+        String lines = method(button, "private void loadLines()");
+        check(lines.contains("if (link == null || !link.origin().equals(openPlace)) {") && lines.split("main.postDelayed\\(linesAgain, LINES_MS\\);", -1).length == 3, "only its own company's, and on again once the link stands");
+        check(lines.split("if \\(!BubbleLock.readable\\(locked\\(\\)\\)\\) \\{ loadQuick\\(\\); return; }", -1).length == 3, "locked before it asks or before the answer is there: it closes");
+        check(lines.contains("round != openRound || openRow == null) return;") && lines.contains("main.postDelayed(linesAgain, LINES_MS);")
+                && lines.contains("if (found != null) openLines = found;") && lines.contains("if (!same) renderQuick();"), "the open row stays current");
+        check(method(button, "private void dropRow()").contains("main.removeCallbacks(linesAgain);") && method(button, "private void dropRow()").contains("openRound++;"), "a closed one asks nothing more");
+        check(lines.contains("if (row.task && \"not_found\".equals(refused.code)) lines = new ArrayList<>();"), "a to-do without a room yet is no error");
+        check(method(button, "private void markSeen(").contains("\"chats.markRead\""), "read here is read everywhere");
+        // sent: the panel stays for the next line; refused: the words come back and say where they were going
+        String ended = method(button, "private void roundEnded(");
+        check(ended.contains("if (\"chat\".equals(round.sent.get(i).kind)) { lineSent(round.sent.get(i)); continue; }") && ended.contains("\"Not sent to “\""), "a line's end");
+        String sent = method(button, "private void lineSent(");
+        check(sent.contains("loadLines();") && !sent.contains("fold()") && sent.contains("if (!here || look != Look.PANEL) {"), "it stands in the row at once, the panel stays");
+        // the list: its own scroll box of limited height that keeps its place
+        check(button.contains("listScroll == null ? 0 : listScroll.place()") && button.contains("Math.min(dp(240), screen()[1] * 3 / 10)") && button.contains("MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST)"), "further ones by scrolling");
+    }
+}

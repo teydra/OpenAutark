@@ -5,7 +5,7 @@
 //             secure transport every topic and event the owner hears; over plain LAN http 'org', 'chats', 'chat:<id>',
 //             'tasks' and 'runs:<agentId>' whole, and from 'providers' and 'system' only PLAIN_EVENTS (usage, models,
 //             update state, theme, notify, knowledge, modes, an agent's SYSTEM.md, the stops of computer use and agent work,
-//             the PC's side pane and its positions, settings.updated, the chat's receipts' sync.seen) – like the `secure` methods, what else travels there
+//             the PC's side pane and its positions, settings.updated, the chat's receipts' sync.seen, that the unsent task line changed) – like the `secure` methods, what else travels there
 //             (accounts, a browser's sessions, devices, connectors, calendar sources …) and a browser's live frames
 //             ('browser:<agentId>') must not be read on the way.
 //   person  – an employee's device: runtime/people/events.ts decides (rpc/server.ts), not this file.
@@ -27,7 +27,7 @@ const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers'
 const PLAIN_EVENTS: ReadonlySet<string> = new Set([
   'usage.updated', 'models.updated', 'update.state', 'theme.updated', 'notify', 'settings.updated',
   'knowledge.upserted', 'knowledge.removed', 'modes.changed', 'agentCore.changed',
-  'computer.activity', 'work.state', 'tabs.changed', 'tabs.position', 'sync.seen',
+  'computer.activity', 'work.state', 'tabs.changed', 'tabs.position', 'sync.seen', 'task.draft',
 ]);
 /** Events for runtime listeners only: never sent to any client (see the header). */
 const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.request', 'phoneUse.reply', 'phoneUse.attached']);

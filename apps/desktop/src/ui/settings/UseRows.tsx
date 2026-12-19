@@ -27,9 +27,8 @@ function useHint(now: UseNow): string {
 }
 
 export function UseRows(props: { uses: AsyncState<UseNow[]>; only: readonly ModelUse[] }) {
-  const { data, error, set } = props.uses;
-  if (error) return <Row label="Models"><Note tone="error">{error}</Note></Row>;
-  if (!data) return null;
+  const { data, set } = props.uses;
+  if (!data) return null; // what failed is said once, by the page (Settings.tsx)
   const write = can('models.setUse');
   const choose = async (use: ModelUse, value: string) => {
     try { set(await rpc.call('models.setUse', { use, value })); } catch (err) { toastError(err); }
@@ -60,13 +59,16 @@ const ABILITY_LABELS: Readonly<Partial<Record<AbilityId, string>>> = {
 };
 const STATE_TEXT = { ready: 'Ready', setup: 'Needs setup', off: 'Off' } as const;
 
+/** abilities.status, loaded once per page and shared by its groups (where this session may read it). */
+export function useAbilities(): AsyncState<Ability[]> {
+  return useAsync<Ability[]>(async () => (can('abilities.status') ? rpc.call('abilities.status') : []), changes());
+}
+
 /** The abilities without a use of their own, one line each: what provides it, or why not. */
-export function AbilityRows() {
-  const status = useAsync<Ability[]>(async () => (can('abilities.status') ? rpc.call('abilities.status') : []), changes());
-  if (status.error) return <Row label="Abilities"><Note tone="error">{status.error}</Note></Row>;
+export function AbilityRows(props: { abilities: AsyncState<Ability[]>; only: readonly AbilityId[] }) {
   return (
     <>
-      {(status.data ?? []).filter((ability) => ABILITY_LABELS[ability.id]).map((ability) => (
+      {(props.abilities.data ?? []).filter((ability) => props.only.includes(ability.id)).map((ability) => (
         <Row key={ability.id} class={`ability-row use-${ability.state}`} label={ABILITY_LABELS[ability.id]!}
           hint={[ability.source, ability.note].filter(Boolean).join(' · ') || undefined}>
           <Note tone={ability.state === 'ready' ? 'ok' : 'muted'}>{STATE_TEXT[ability.state]}</Note>

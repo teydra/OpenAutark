@@ -108,13 +108,6 @@ final class BubbleQuick {
         return line(newest != null ? newest : chat.preview);
     }
 
-    /** The lock screen's line: how many important messages wait (no words). */
-    static String waiting(int count) {
-        if (count <= 0) return "Nothing important unread.";
-        if (count == 1) return "1 important message – unlock to read it.";
-        return count + " important messages – unlock to read them.";
-    }
-
     private static long number(Object value) {
         return value instanceof Number ? ((Number) value).longValue() : 0;
     }

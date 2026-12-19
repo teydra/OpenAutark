@@ -10,7 +10,7 @@
 // failures), or stores files.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { speakAs } from '../../../shared/model/voice-catalog.ts';
+import { GEMINI_SPEECH_VOICES, speakAs } from '../../../shared/model/voice-catalog.ts';
 import { encodeWav, pcm16Samples } from '../../../shared/voice/wav.ts';
 import { accountBase, GENERATED_MAX_BYTES, mediaExchange, reached, unusable } from '../generate-http.ts';
 import { downloadGeneratedFile } from './gemini-files.ts';
@@ -20,10 +20,6 @@ import type { Generated, GenerationContext, GenerationKind, GenerationRequest, G
 type Block = Record<string, unknown>;
 
 const WHAT: Record<GenerationKind, string> = { image: 'Image generation', speech: 'Speech generation', music: 'Music generation', sound: 'Sound effect generation', video: 'Video generation' };
-/** The 30 prebuilt voices of Gemini TTS (speech-generation#voices). */
-const VOICES = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina',
-  'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia',
-  'Sadaltager', 'Sulafat'];
 const DEFAULT_VOICE = 'Kore';
 const ASPECTS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'].map((ratio) => { const [w, h] = ratio.split(':').map(Number); return { ratio, value: w / h }; });
 const VIDEO_RESOLUTION: Record<string, string> = { '360p': '360p', '480p': '360p', '720p': '720p', '1080p': '1080p', '4k': '4k' };
@@ -118,7 +114,7 @@ async function image(request: GenerationRequest, target: GenerationTarget, ctx: 
 
 async function speech(request: GenerationRequest, target: GenerationTarget, ctx: GenerationContext): Promise<Generated> {
   const voice = request.voice?.trim() ?? '';
-  const chosen = /^voice(key)?_[\w-]{1,100}$/.test(voice) ? voice : speakAs('google', voice, { extra: VOICES, fallback: DEFAULT_VOICE }); // an OpenAI voice: the one of its tone here
+  const chosen = /^voice(key)?_[\w-]{1,100}$/.test(voice) ? voice : speakAs('google', voice, { extra: GEMINI_SPEECH_VOICES, fallback: DEFAULT_VOICE }); // an OpenAI voice: the one of its tone here
   const text = request.text ?? request.prompt;
   // speech_metadata.style steers the delivery (3.8 TTS); preview models read the text verbatim without it
   const style = request.text && request.prompt && request.prompt !== request.text && !/preview/.test(target.model) ? request.prompt.slice(0, 500) : undefined;

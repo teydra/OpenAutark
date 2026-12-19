@@ -33,6 +33,14 @@ test('speechMeta: a known source and `live`; nothing else is kept', () => {
   badRequest(() => speechMeta([]));
   assert.deepEqual(withSpeech({ model: 'x' }, undefined), { model: 'x' });
   assert.deepEqual(withSpeech({}, { source: 'endpoint' }), { via: 'voice', speech: { source: 'endpoint' } });
+  // A voice message: its recording is one of the line's own files and the body its words; anything else is ignored, not refused.
+  const files = [{ fileId: 'fil_1', name: 'Voice.wav', mime: 'audio/wav', size: 9 }];
+  const voice = { source: 'endpoint', recording: 'fil_1' };
+  const plain = { via: 'voice', speech: { source: 'endpoint' } };
+  assert.deepEqual(withSpeech({}, voice, 'Hello', undefined, files), { ...plain, dictation: { fileId: 'fil_1' } });
+  assert.deepEqual(withSpeech({}, voice, 'Hello'), plain, 'not a file of this line');
+  assert.deepEqual(withSpeech({}, voice, ' ', undefined, files), plain, 'no words yet: the recording is transcribed on arrival');
+  assert.deepEqual(withSpeech({}, { ...voice, recording: 7 }, 'Hello', undefined, files), plain);
 });
 
 test('ChatService.send: human speech becomes meta.via voice + meta.speech; agents cannot attach speech', () => {

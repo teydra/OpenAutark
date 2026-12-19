@@ -4,7 +4,8 @@
 // Owns: these three writers and the series check. Never: I/O, a clock or a zone of its own, or a change to a nested
 // component (VALARM) of an entry.
 
-import { firstMeetingUrl, isMeetingUrl, meetingOf, withJoinLink } from '../ics.ts';
+import { meetingOf, withJoinLink } from '../ics.ts';
+import { firstMeetingUrl, isMeetingUrl } from '../../../../shared/model/meeting-addresses.ts';
 import { isOnlineUrl, type MeetingInput, type MeetingReply } from '../../../../shared/model/calendar.ts';
 import { addDays, wallOf } from '../../../../shared/text/when.ts';
 import { mailto, parseLine, readCalendar, unfold, type IcsProp } from '../ics-parse.ts';

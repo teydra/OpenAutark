@@ -14,6 +14,7 @@ import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecy
 import { localSpeechIds } from '../../shared/model/local-speech-models.ts';
 import { MODEL_USES, OFFABLE_USES, USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUse } from '../../shared/model/models-uses.ts';
 import { providerNotes } from '../../shared/model/provider-entries.ts';
+import { DEFAULT_RINGTONE, RINGTONE_NAMES } from '../../shared/model/ringtone.ts';
 import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MEETING_ADDRESS_LIMITS } from '../../shared/model/meeting-addresses.ts';
@@ -133,6 +134,7 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('relistCodexOnQuickRestart', 'Ask Codex for models on this PC even when Autark restarts within ten minutes of the last full refresh', false),
     flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),
     flag('wakeForWork', 'Windows, with openAtLogin: wake this PC from sleep for work with a time (needs wake timers allowed in the power plan)', true),
+    flag('closeUnused', 'Windows, in Trust AI and Full Autark: when memory is short and nobody uses the PC, ask heavy unused programs to close (never by force); logs/pc-cleanup.md lists them', true),
     flag('betaVersions', 'Get beta versions of Autark too, on every PC and Android phone of yours (Apple devices get official versions only)', false),
     // Feedback 20031F6D (owner 21.11.2026): the person's own order of the rail (ui/shell/nav-order.ts); keys a version
     // does not know are left out there and its new destinations follow the named ones, so any list of keys is fine here.
@@ -147,6 +149,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'notifications', title: 'Notifications (to-dos for you, blockers and important messages always arrive)', keys: [
     flag('enabled', 'Desktop notifications for replies and finished work (the ones that always arrive are not affected)', true),
     flag('sound', 'A sound with each notification (one for a burst, also while the window has focus)', true),
+    choice('ringtone', 'The tone a PC rings with when an agent calls (a phone plays the bell)', RINGTONE_NAMES, DEFAULT_RINGTONE),
     flag('computerUse', 'A line at the bottom while an agent uses the screen, mouse or keyboard of this PC, with Watch to open the screen (off: it stays quiet, the screen tab opens from an agent or the chat)', false),
     { key: 'quietHours', about: 'No replies or finished work in these hours; to-dos that can wait come as one notice when they end (urgent ones, blockers and important messages still arrive at once)', type: 'object', allowed: '{ "from": "HH:MM", "to": "HH:MM" }, or null (none)',
       schema: { properties: { from: { type: 'string', pattern: PATTERNS.clock }, to: { type: 'string', pattern: PATTERNS.clock } }, required: ['from', 'to'], additionalProperties: false } },

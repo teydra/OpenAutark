@@ -4,6 +4,8 @@
 <resources>
     <item type="id" name="autark_ai_bar" />
     <item type="id" name="autark_todo" />
+    <!-- The bubble's screenshot light (ShotFlash): no overlay to operate, only known to the next capture. -->
+    <item type="id" name="autark_flash" />
     <!-- Static action names for the explicit bubble tree. No editor or recipient labels. -->
     <item type="id" name="autark_action_bubble_settings" />
     <item type="id" name="autark_action_show_details" />
