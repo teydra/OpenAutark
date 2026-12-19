@@ -99,6 +99,9 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   assert.match(JSON.stringify(copied), /Ship it/, 'the running turn is in the JSON');
   assert.ok(copied.system && copied.tools.length > 5, 'with the system prompt and the tools');
   await shot('activity-02-context');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('activity-02-context-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
 
   // Stop ends the running turn.
   await view.getByRole('tab', { name: 'Steps' }).click();
