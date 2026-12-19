@@ -18,6 +18,8 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
+import { todaysCall } from '../../../src/runtime/tools/old-names.ts';
+import { validate } from '../../../src/runtime/tools/validate.ts';
 import { DAY_LENGTH, NO_TURN_TASK, PERSON_TIME, QUEST_TIME } from '../../../src/runtime/tools/builtin/tasks-util.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
@@ -36,8 +38,10 @@ function setup() {
     agent: h.org.get(agentId)!, runId: 'run_1', conversationId: chat.id, mode: 'general', ...(taskId ? { taskId } : {}),
     services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {},
   });
+  // A call goes in as the registry reads it (old-names.ts): tasks.add and tasks.update are old names of tasks.save.
   const run = async (name: string, args: Record<string, unknown>, context = ctx()) => {
-    const out = await taskTools.find((tool) => tool.name === name)!.run(args as never, context);
+    const today = todaysCall((wanted) => taskTools.find((tool) => tool.name === wanted || Object.hasOwn(tool.replaces ?? {}, wanted)), name, args);
+    const out = await today.tool!.run(today.args as never, context);
     const text = String((out.content[0] as { text?: string }).text);
     return { error: out.isError === true, text, data: (() => { try { return JSON.parse(text) as Record<string, string>; } catch { return {} as Record<string, string>; } })() };
   };
@@ -317,6 +321,43 @@ test('FIXREAL second round 1: without an id, tasks.update takes the task my turn
   assert.equal((await h.run('tasks.update', { notes: 'Belege fehlen' }, h.ctx(quest.id))).data.taskId, quest.id, 'a wake on it: its task');
 });
 
+test('tasks.save (19.12.2026): without id a new one, with id only what I name; an old add never changes a task, an old update never makes one; "" ends a wait; its open fields are checked in run', async () => {
+  const h = setup();
+  const made = await h.run('tasks.save', { title: 'Release notes', doneWhen: 'They stand in the PR.' });
+  assert.equal(made.error, false, made.text);
+  const id = made.data.taskId;
+  assert.equal((await h.run('tasks.save', { id, notes: 'From the merge log.' })).error, false);
+  assert.deepEqual([h.tasks.get(id)!.title, h.tasks.get(id)!.notes, h.tasks.get(id)!.doneWhen], ['Release notes', 'From the merge log.', 'They stand in the PR.'], 'only what I named changed');
+  const added = await h.run('tasks.add', { id, title: 'Changelog' });
+  assert.notEqual(added.data.taskId, id, 'an old add names no task: it makes a new one');
+  assert.equal(h.tasks.get(id)!.title, 'Release notes');
+  h.services.runs = { item: () => undefined, get: () => ({ trigger: 'schedule' }) } as never;
+  const updated = await h.run('tasks.update', { title: 'Release notes 0.3.70' }, h.ctx(id));
+  assert.equal(updated.data.taskId, id, 'an old update with a title and no id changes the turn\'s task');
+  assert.equal(h.tasks.get(id)!.title, 'Release notes 0.3.70');
+  assert.match((await h.run('tasks.save', { title: 'Too early', result: 'Shipped.' })).text, /A new to-do starts open; result change one that exists/);
+  assert.match((await h.run('tasks.save', { id, ask: { type: 'confirm' } })).text, /An ask makes a new to-do/);
+
+  await h.run('tasks.save', { id, waiting: 'Jonas: the review of the notes' });
+  assert.deepEqual([h.tasks.get(id)!.status, h.tasks.get(id)!.waitingOn?.on], ['waiting', 'who']);
+  await h.run('tasks.update', { id, status: 'waiting', waiting: 'Jonas: the review, round 2' });
+  assert.equal(h.tasks.get(id)!.waitingOn?.why, 'Jonas: the review, round 2', 'the old status beside a wait line is that line\'s');
+  await h.run('tasks.save', { id, waiting: '' });
+  assert.equal(h.tasks.get(id)!.status, 'open', '"" ends the wait');
+
+  const bad = await h.run('tasks.save', { id, when: { page: 'https://example.com', price: 'x' } });
+  assert.equal(bad.error, true, 'an unknown key in when is refused, as its schema did');
+  assert.match((await h.run('tasks.save', { id, status: 'done', result: 'x', evidence: [{ ref: 'a.log' }] })).text, /label: required/);
+  assert.equal(h.tasks.get(id)!.status, 'open', 'refused before anything changed');
+  const done = await h.run('tasks.save', { id, status: 'done', result: 'In the PR.', evidence: [{ label: 'Unit run', ref: '18 pass, 0 fail', passed: true }, { label: 'PR', ref: 'https://github.com/teydra/OpenAutark/pull/1' }, { label: 'Log', ref: 'L\\m4\\tt.log' }] });
+  assert.equal(done.error, false, done.text);
+  assert.deepEqual(h.tasks.get(id)!.result?.evidence.map((item) => item.kind), ['check', 'link', 'file'], 'a kind not named follows from passed, then a link, then a path');
+
+  const schema = taskTools.find((tool) => tool.name === 'tasks.save')!.inputSchema;
+  assert.deepEqual(validate({ id, status: 'waiting' }, schema).length > 0, true, 'a wait is the waiting line, not a status');
+  assert.deepEqual(validate({ title: 'x', search: 'y' }, schema).length > 0, true);
+});
+
 test('FIXREAL second round 2: a day without a clock takes no length – with it, or later on a to-do that stands as a day; a day replaces a clock time and its length', async () => {
   const h = setup(); // Sat 17 Oct 2026 09:00 UTC
   h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Bis Freitag die Steuer abgeben, am Montag um 10 Uhr zur Bank.' });
@@ -374,5 +415,5 @@ test('round 15: tasks.update fact appends one decision to the task\'s facts, new
   assert.equal(after.ledger.facts?.length, 20);
   assert.equal(after.ledger.facts?.at(-1), 'Fact 20');
   assert.ok(!after.ledger.facts?.includes('Decided: sign with the EV certificate, not the OV one.'), 'the oldest went');
-  assert.match(JSON.stringify(taskTools.find((tool) => tool.name === 'tasks.update')!.inputSchema), /re-litigate/);
+  assert.match(JSON.stringify(taskTools.find((tool) => tool.name === 'tasks.save')!.inputSchema), /instead of reopening/);
 });
