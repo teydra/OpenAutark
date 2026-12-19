@@ -14,8 +14,10 @@ import { MEETING_WORDS, ROBOT, lookAtMeeting } from '../../../src/main/meeting-s
 import { meetingPage, type Seat } from '../../../src/preload/meeting-page.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { callPeople, ownLeg } from '../../../src/runtime/calls/live/call-people.ts';
+import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { OutsideSeats, type JoinAsk } from '../../../src/runtime/calls/outside/seats.ts';
-import { IDLE_GRACE_MS, IDLE_MS } from '../../../src/runtime/calls/voice/call-limits.ts';
+import { CallLimits, IDLE_GRACE_MS, IDLE_MS, PAID_MAX_MS, PAID_SOON_MS } from '../../../src/runtime/calls/voice/call-limits.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { callOutsideTools } from '../../../src/runtime/tools/builtin/call-outside.ts';
@@ -267,6 +269,38 @@ test('a paid voice stays an hour at most: the agent hears it five minutes before
   assert.equal(running(), false);
   await f.until(() => f.later.length > 1, 'told');
   assert.deepEqual([f.later[1], f.told], ['I left Google Meet: a call on a paid voice ends after 60 minutes. I can join again.', []]);
+});
+
+test("the seat in an outside meeting is never the owner's own leg, whatever its row says", () => {
+  const seat = { participant: 'device:outside', name: 'Google Meet', pc: 'pc_1' };
+  for (const [leg, me] of [[seat, { pc: 'pc_1' }], [seat, {}], [{ ...seat, person: 'Google Meet' }, { name: 'Google Meet' }], [{ ...seat, personId: 'per_1' }, { personId: 'per_1' }]] as const) {
+    assert.equal(ownLeg(leg, me), false, JSON.stringify([leg, me]));
+  }
+  assert.equal(ownLeg({ participant: 'device:pc', name: 'Desk', pc: 'pc_1' }, { pc: 'pc_1' }), true, "the owner's own PC still is");
+  const people = callPeople({ participant: 'device:pc', name: 'Desk', pc: 'pc_1', joined: [seat] } as unknown as CallRecord, 'Ben', { pc: 'pc_1' });
+  assert.deepEqual(people.map((one) => [one.id === HUMAN_ID, one.name, one.devices]), [[true, 'Ben', ['Desk']], [false, 'Google Meet', ['Google Meet']]]);
+});
+
+test('a paid voice renewed in its last five minutes does not tell the seat a second time', () => {
+  let at = 0;
+  const clock = { now: () => at, set: (ms: number) => { at = ms; } };
+  const timers = new ClockTimers(clock);
+  const limits = new CallLimits(timers, clock.now);
+  const heard: string[] = [];
+  const seat = { soon: () => heard.push('soon'), ended: (limit: string) => heard.push(limit) };
+  const call = { paid: true, seat, say: () => undefined, end: () => undefined };
+  const first = limits.watch('call_1', call);
+  timers.advance(PAID_MAX_MS - PAID_SOON_MS);
+  assert.deepEqual(heard, ['soon']);
+  first.stop();
+  const renewed = limits.watch('call_1', call); // a reconnect, or the voice offered again after a mute spell
+  timers.advance(PAID_SOON_MS);
+  assert.deepEqual(heard, ['soon', 'paid'], 'said once, then the hour ends as before');
+  renewed.stop();
+  limits.forget('call_1');
+  limits.watch('call_1', call);
+  timers.advance(PAID_MAX_MS - PAID_SOON_MS);
+  assert.deepEqual(heard, ['soon', 'paid', 'soon'], 'a new call hears it again');
 });
 
 test('joining while the old seat still leaves gives a new one, also in another meeting', async (t) => {
