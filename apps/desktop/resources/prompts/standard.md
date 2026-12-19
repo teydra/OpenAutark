@@ -1,8 +1,8 @@
 <!--
 minApp: 0.3.60
-The team's standard (org/standard.ts), read at every prompt build after the agent's SYSTEM.md.
+The team's standard (org/standard.ts), read after the agent's SYSTEM.md.
 CEO 14.12.2026: a few hints, no rule lists.
-{{#leads}}…{{/leads}} only for an agent who leads, {{^leads}}…{{/leads}} for one who does not. {{user_name}}, {{owner}}, {{role}} are filled in.
+{{#leads}}…{{/leads}} only for a lead, {{^leads}}…{{/leads}} for the rest. {{user_name}}, {{owner}}, {{role}} are filled in.
 "## My role" and "## What I have here": a hire copies them into its SYSTEM.md (org/hire.ts).
 -->
 
