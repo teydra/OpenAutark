@@ -33,7 +33,7 @@ export interface MemberStore {
   mine(): Map<string, { sha: string; seen: string }>;
   put(rel: string, row: Row, seen: string): void;
   seen(rel: string, stamp: string): void;
-  /** My paths that hold a content, as last read. */
+  /** My paths that hold a content, as last read; those still to be read once more come last (who takes it checks the hash). */
   holding(sha: string): string[];
   link(): Link | undefined;
   setLink(link: Link): void;
@@ -162,7 +162,7 @@ export class FolderStore {
         .map(({ rel, sha, seen }) => [rel, { sha, seen }])),
       put: (rel, row, seen) => write(() => { this.setRow(folder, me, rel, row, seen); said(rel); }),
       seen: (rel, stamp) => { this.db.run('UPDATE folder_files SET seen = ? WHERE folder = ? AND rel = ? AND member = ?', [stamp, folder, rel, me]); },
-      holding: (sha) => this.db.all<{ rel: string }>("SELECT rel FROM folder_files WHERE folder = ? AND member = ? AND sha = ? AND seen <> ''", [folder, me, sha]).map(({ rel }) => rel),
+      holding: (sha) => this.db.all<{ rel: string }>("SELECT rel FROM folder_files WHERE folder = ? AND member = ? AND sha = ? ORDER BY seen = ''", [folder, me, sha]).map(({ rel }) => rel),
       link: () => this.kv.get<Link>('folders.link', key),
       setLink: (link) => write(() => this.kv.set('folders.link', key, link, this.now())),
       relink: (link) => write(() => {

@@ -13,7 +13,7 @@ import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/rep
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { syncKinds, type KindOptions } from '../../../src/runtime/devices/sync/kinds/index.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
-import { askFolders, FOLDER_METHOD, serveFolders } from '../../../src/runtime/devices/sync/kinds/folders.ts';
+import { FOLDER_METHOD, pulledFolders, serveFolders } from '../../../src/runtime/devices/sync/kinds/folders.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
@@ -158,7 +158,7 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
   handlers.set('sync.file', async (params, from) => servePiece(h.services, params, from));
   if (h.services.paths) handlers.set(FOLDER_METHOD, async (params, from) => serveFolders(core, params, from));
-  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (h.services.paths) void askFolders(core, peer); })];
+  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (h.services.paths) void pulledFolders(core, peer); })];
   const sync = {
     core,
     wakes,

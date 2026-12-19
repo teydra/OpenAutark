@@ -43,7 +43,7 @@ const ASK_MS = 60_000;
 const DECIDE_MS = 10 * 60_000;
 const SHOWN = 100;
 const METHOD = 'sync.folder';
-/** The PCs that were asked for their records once (sync/kinds/folders.ts askFolders). */
+/** The PCs that were asked for their records once (sync/kinds/folders.ts pulledFolders). */
 const ASKED = 'folders.again';
 
 export interface FolderOptions { everyMs?: number; settleMs?: number }
@@ -99,6 +99,9 @@ export class FolderSync {
 
   /** Other members' rows of a folder arrived. */
   poke(folder: string): void { for (const [, engine] of this.here(folder)) engine.poke(); }
+
+  /** Another PC can be reached: a transfer that broke off goes on. */
+  resume(): void { for (const engine of this.engines.values()) engine.resume(); }
 
   /** Starts and stops what the records ask for; one at a time, done when what had to stop has stopped. */
   reconcile(): Promise<void> {
@@ -325,14 +328,12 @@ export class FolderSync {
     return want;
   }
 
-  /** A piece of a content from the device that runs `member`; undefined: not from there, not now. */
+  /** A piece of a content from the device that runs `member`; throws why when it does not come. */
   private async piece(folder: string, member: string, sha: string, offset: number): Promise<Piece | undefined> {
     const record = this.store.member(folder, member);
     if (!record) return undefined;
-    try {
-      const piece = await this.at(runnerOf(record), { op: 'piece', folder, member, sha, offset }, ASK_MS) as Piece | undefined;
-      return typeof piece?.data === 'string' && Number.isSafeInteger(piece.size) ? piece : undefined;
-    } catch { return undefined; }
+    const piece = await this.at(runnerOf(record), { op: 'piece', folder, member, sha, offset }, ASK_MS) as Piece | undefined;
+    return typeof piece?.data === 'string' && Number.isSafeInteger(piece.size) ? piece : undefined;
   }
 
   private view(id: string, members: Map<string, Member>): FolderView {

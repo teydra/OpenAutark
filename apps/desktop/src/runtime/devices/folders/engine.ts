@@ -80,6 +80,8 @@ export class Engine {
   look(ms = 0): void { this.lookAt = Math.min(this.lookAt, now() + ms); this.arm(); }
   /** Other members' rows arrived, or one can be reached again. */
   poke(ms = 200): void { this.actAt = Math.min(this.actAt, now() + ms); this.arm(); }
+  /** A device that may hold what is missing here can be reached: no waiting for the next try. */
+  resume(): void { if ([...this.troubles.values()].includes(SAID.away)) this.poke(0); }
 
   async stop(): Promise<void> {
     this.stopped = true;
@@ -256,7 +258,7 @@ export class Engine {
       if (next.get(rel)!.stamp === 'gone') this.record(rel, { sha: '', size: 0, at: Date.now() }, '');
       else {
         const read = await source.hash(rel);
-        if (!read) continue; // in use or changing: the next look
+        if (!read?.entry.stamp) continue; // in use, changing or written a moment ago: the next look
         if (read.sha === mine.get(rel)?.sha) store.seen(rel, read.entry.stamp);
         else this.record(rel, { sha: read.sha, size: read.entry.size, at: read.entry.at }, read.entry.stamp);
       }
@@ -347,7 +349,7 @@ export class Engine {
     for (const member of holders) {
       while (held < size) {
         if (this.stopped || (!atOnce && now() - this.began > SLICE_MS)) { this.poke(0); return ''; }
-        const piece = await this.o.fetch(member, sha, held).catch(() => undefined);
+        const piece = await this.o.fetch(member, sha, held).catch((error: unknown) => { this.o.log('folder sync: a piece did not come', { rel, error: errorText(error) }); return undefined; });
         const bytes = piece?.size === size ? Buffer.from(piece.data, 'base64') : undefined;
         if (!bytes?.length || held + bytes.length > size) break;
         await source.append(sha, held, bytes);

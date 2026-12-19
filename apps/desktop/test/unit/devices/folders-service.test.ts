@@ -10,7 +10,7 @@ import { SAID } from '../../../src/runtime/devices/folders/engine.ts';
 import { OWN } from '../../../src/runtime/devices/folders/source.ts';
 import { FOLDER_METHOD } from '../../../src/runtime/devices/sync/kinds/folders.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { Device, PIECE, calm, code, down, mesh, pieces, places, up } from './folders-rig.ts';
+import { Device, PIECE, calm, code, down, mesh, pieces, places, until, up } from './folders-rig.ts';
 import { link, relink, settle } from './sync-net.ts';
 
 test('edits on both sides while apart: after the reconnect both hold the same, only what differs travelled, and nothing was overwritten', async (t) => {
@@ -56,6 +56,37 @@ test('edits on both sides while apart: after the reconnect both hold the same, o
   assert.ok(readdirSync(b.file(`${OWN}/trash`), { recursive: true, withFileTypes: true }).some((one) => one.isFile() && readFileSync(path.join(one.parentPath, one.name), 'utf8') === 'from b'));
 });
 
+test('a file saved just now reaches the others within seconds, at the set-up and later', async (t) => {
+  const { all: [a, b] } = mesh(t, 'a', 'b');
+  mkdirSync(a.root, { recursive: true });
+  writeFileSync(a.file('plan.md'), 'one'); // with the time of now, as any program saves
+  await a.folders.set({ name: 'Notes', places: places(a, b) });
+  await until(() => b.read('plan.md') === 'one', 'b has what a held at the set-up');
+  writeFileSync(a.file('plan.md'), 'two');
+  for (const engine of a.engines) engine.look();
+  await until(() => b.read('plan.md') === 'two', 'b has what a just saved');
+});
+
+test('a transfer cut by a lost link goes on as soon as the link is back, with the rest only', async (t) => {
+  const { net, all: [a, b] } = mesh(t, 'a', 'b');
+  a.write('plan.md', 'one');
+  await a.folders.set({ name: 'Notes', places: places(a, b) });
+  await calm(a, b);
+  net.calls.length = 0;
+  const serve = a.pc.handlers.get(FOLDER_METHOD)!;
+  let cut = false;
+  a.pc.handlers.set(FOLDER_METHOD, (params, from) => {
+    if (!cut && (params as { op?: string; offset?: number }).op === 'piece' && (params as { offset: number }).offset === PIECE) { cut = true; down(net); }
+    return serve(params, from);
+  });
+  a.write('big.bin', randomBytes(3 * PIECE));
+  for (const engine of a.engines) engine.look();
+  await until(() => cut && b.engines.some((engine) => engine.problems().get('big.bin') === SAID.away), 'b says what is missing');
+  assert.equal(b.read('big.bin'), undefined);
+  up(net);
+  await until(() => b.tree()['big.bin'] === a.tree()['big.bin'], 'b has the whole file');
+  assert.deepEqual(pieces(net).map((call) => (call.params as { offset: number }).offset / PIECE), [0, 1, 1, 2], 'only the piece that was lost came again');
+});
 test('three devices: two decide differently while apart, and it is a conflict again until one decision reaches all', async (t) => {
   const { net, all: [a, b, c] } = mesh(t, 'a', 'b', 'c');
   a.write('plan.md', 'common');

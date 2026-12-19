@@ -78,6 +78,10 @@ export async function calm(...devices: Device[]): Promise<void> {
   }
 }
 
+/** Until it is so by itself: unlike calm(), nothing is looked at anew here. Far below the 30 s of the next try. */
+export async function until(check: () => boolean, what: string, ms = 8_000): Promise<void> {
+  for (const end = Date.now() + ms; !check(); await sleep(20)) assert.ok(Date.now() < end, `not within ${ms} ms: ${what}`);
+}
 /** Devices of one person, all linked with each other. */
 export function mesh(t: TestContext, ...ids: string[]): { net: Net; dir: string; all: Device[]; add: (id: string, options?: { old?: boolean }) => Device } {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'folders-service-')));
