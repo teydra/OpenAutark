@@ -46,7 +46,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     file: SETTINGS_FILE, keys: [], screen: true, methods: ['screen.settings'],
   },
   pc: {
-    title: 'PC settings', scope: 'pc', about: 'start with the PC, keep awake, wake for work, speech models on the PC, Audio Port, window layout (the desktop broker: its Set up button in that PC\'s window, with computer.*)',
+    title: 'PC settings', scope: 'pc', about: 'start with the PC, keep awake, wake for work, closing programs nobody uses, speech models on the PC, Audio Port, window layout (the desktop broker: its Set up button in that PC\'s window, with computer.*)',
     file: SETTINGS_FILE,
     keys: [
       'preferences.openAtLogin', 'preferences.keepPcAwake', 'preferences.wakeForWork', 'preferences.closeUnused', 'preferences.relistCodexOnQuickRestart',
