@@ -61,7 +61,7 @@ export function mediaFileId(value: string): string | undefined {
 }
 
 /**
- * Why the run's model may not get pictures (media.view, media.look, call.look): it is known not to see images.
+ * Why the run's model may not get pictures (media.view, call.look): it is known not to see images.
  * `what` says what the tool gives ("call.look returns pictures"), `instead` what I can do without seeing.
  */
 export function sightless(ctx: Pick<ToolContext, 'modelId' | 'services'>, what: string, instead: string): string | undefined {

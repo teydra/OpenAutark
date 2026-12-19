@@ -10,7 +10,7 @@ import { coreNames } from '../../../src/runtime/tools/core-sets.ts';
 test('a saved media mode gets media.view directly; a saved mode without media.* does not', () => {
   const media = { key: 'my-media-mode', tools: ['media.*', 'files.*'] };
   assert.ok(coreNames(media).has('media.view'));
-  for (const name of ['media.search', 'media.look']) assert.ok(coreNames(media).has(name), `${name} stays`);
+  for (const name of ['media.search', 'media.listen']) assert.ok(coreNames(media).has(name), `${name} stays`);
   const files = { key: 'my-files-mode', tools: ['files.*'] };
   assert.equal(coreNames(files).has('media.view'), false);
   assert.equal(coreNames({ key: 'my-negated', tools: ['!media.*', 'files.*'] }).has('media.view'), false, 'a negated pattern names no family');

@@ -22,7 +22,7 @@ test('a region: any drag direction, held inside the picture, a slip is none, the
 
 const hex = (n: number) => String(n).repeat(64).slice(0, 64);
 
-test('the pointer: media.look\'s clock, one line, the id\'s start when the name does not say which clip', () => {
+test('the pointer: media.view\'s clock, one line, the id\'s start when the name does not say which clip', () => {
   assert.equal(timecode(0), '0:00.0');
   assert.equal(timecode(12_400), '0:12.4');
   assert.equal(timecode(3_723_400), '1:02:03.4');

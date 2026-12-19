@@ -143,7 +143,7 @@ export class CodeCalls {
   }
 }
 
-/** B-058 G10: the most images of one nested call steered into the turn (media.look's frame limit). */
+/** B-058 G10: the most images of one nested call steered into the turn (media.view's frame limit for a video). */
 export const NESTED_IMAGES = 12;
 
 /**

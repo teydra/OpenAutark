@@ -1,11 +1,11 @@
 // Media library tools: media.search (find stored images, recordings, videos and documents by
 // name, description, tags, kind and chat), media.describe (save what a file shows) and
 // media.transcribe (the transcript of a recording or video – the one stored with the file, or one hearing run through
-// RuntimeServices.stt.hearFile (Einfach-Runde 29.11.2026: the one hearing job); addition MM1). With them in `mediaTools`: media.look
-// (MM4, media-look.ts: keyframes of a video with timestamps and a transcript excerpt), media.listen
+// RuntimeServices.stt.hearFile (Einfach-Runde 29.11.2026: the one hearing job); addition MM1). With them in `mediaTools`: media.listen
 // (MM10, media-listen.ts: a listening model's answer about music, sounds and voices; B-058 G9: any
 // recording or video, and without a listening model a local hearing report with sound tags), media.view
-// (see a stored image) and the generation tools (media-generate.ts). Shared helpers live in media-common.ts.
+// (media-view.ts: see a stored image or an image file; a stored video comes as keyframes with timestamps and a
+// transcript excerpt from media-look.ts, which was media.look until 0.3.70) and the generation tools (media-generate.ts). Shared helpers live in media-common.ts.
 // The tool descriptions are the prompt fragment that asks agents to describe media they
 // inspect – there is no automatic description; vision-capable agents write it when they look.
 // Owns: argument handling of search, describe and transcribe, and the list of media tools.
@@ -25,8 +25,7 @@ import { DATA_NOTE, mediaFileId, readableMedia, TRANSCRIPT_NOTE, untilStopped, v
 import { generationTools } from './media-generate.ts';
 import { hearsHere } from './media-hearing.ts'; // B-058 G9: the one format/length gate (media/hear-any.ts)
 import { listen } from './media-listen.ts';
-import { look } from './media-look.ts';
-import { mediaView } from './media-view.ts'; // B-058 G10 (T4): media.view – see a stored or workspace image
+import { mediaView } from './media-view.ts'; // B-058 G10 (T4): media.view – see a stored image or video, or a workspace image
 import { mediaSegmentTools } from './media-segments.ts'; // media.segments: marked parts of a file, in a memory note
 import { clip, defineTool, internal, resolveChat } from './util.ts';
 
@@ -120,4 +119,4 @@ const transcribe = defineTool<{ file: string; from?: number }>({
   },
 });
 
-export const mediaTools: ToolDef[] = [search, describeMedia, transcribe, look, mediaView, listen, ...mediaSegmentTools, ...generationTools];
+export const mediaTools: ToolDef[] = [search, describeMedia, transcribe, mediaView, listen, ...mediaSegmentTools, ...generationTools];
