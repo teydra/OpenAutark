@@ -6,7 +6,7 @@
 // main's hidden pages of the person's browser (host op memory.relieve – workspace-browser.ts relieve). Each step on its own,
 // best effort; one log line says what went.
 // Owns: that pass and its words. Never: stops a running turn, takes a page someone looks at or an agent works in, or closes
-// another program (the person decides that – the Memory line in STATUS.md names the biggest ones).
+// another program (system/pc-cleanup.ts and computer.memory do, by the rule in system/unused-programs.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
 

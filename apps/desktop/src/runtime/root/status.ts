@@ -93,7 +93,7 @@ function memoryLine(wait: MemoryWaitState): StatusLine {
     ...(wait.commitUsedPct !== undefined ? [`commit ${Math.round(wait.commitUsedPct)} % used`] : []),
   ];
   const relieved = wait.relieved ? `; Autark already closed ${wait.relieved}` : '';
-  const apps = wait.apps?.length ? `; biggest other apps: ${appsText(wait.apps)} – ask the person to close one` : '';
+  const apps = wait.apps?.length ? `; biggest other apps: ${appsText(wait.apps)} – computer.memory shows which stand unused` : '';
   return line('waits', 'Memory', `${plural(wait.waiting, 'turn')} wait${wait.waiting === 1 ? 's' : ''} for free memory, the oldest ${minutes} min (${numbers.join(', ')}) – each starts by itself when memory frees${relieved}${apps}`);
 }
 

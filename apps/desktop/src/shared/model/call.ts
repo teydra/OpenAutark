@@ -287,6 +287,8 @@ export type CallSignal = { op: 'hello' } | { op: 'bye' } | { op: 'offer' | 'answ
 /** Team-Call: a PC window this window hears and is heard by in a call (callHolder form) and its person's name. */
 export interface CallPeer {
   id: string; name: string;
+  /** Another device of the person who owns the asked PC (runtime/calls/live/call-people.ts ownLeg), never one with only their name. */
+  own?: true;
   /** Meetings 10.12.2026: this peer is its person's one sound leg now (calls.peers, from the row – shared/model/call-audio.ts); false: it sends no audio, play none of it. */
   audio?: boolean;
 }

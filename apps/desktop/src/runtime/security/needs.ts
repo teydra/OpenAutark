@@ -14,11 +14,14 @@ import type { JobKind, JobScope, SecuritySwitch } from '../../shared/model/secur
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import type { ActionCategory, ToolContext } from '../tools/types.ts';
 
-/** One switch a call needs, with what it is about (web: its site, or what it is when it reaches none – policy.ts CheckInput). */
-export interface Need { capability: SecuritySwitch; path?: string; app?: string; site?: string; web?: 'search' | 'tab'; job?: JobKind; scope?: JobScope }
+/**
+ * One switch a call needs, with what it is about (web: its site, or what it is when it reaches none – policy.ts CheckInput).
+ * `about`: what the step is aimed at when its arguments may leave it out (the meeting link a chat's settings hold) – only for its fingerprint.
+ */
+export interface Need { capability: SecuritySwitch; path?: string; app?: string; site?: string; web?: 'search' | 'tab'; job?: JobKind; scope?: JobScope; about?: string }
 
-/** What the gate knows of the caller: its agent, the PC it runs on, the skill a skills.save would write over and the data folder. */
-export interface NeedContext { agentId: string; deviceId?: string; skill?: (name: string) => SkillInfo | undefined; data?: string }
+/** What the gate knows of the caller: its agent, the PC it runs on, what its description names, the skill a skills.save would write over and the data folder. */
+export interface NeedContext { agentId: string; deviceId?: string; resource?: string; skill?: (name: string) => SkillInfo | undefined; data?: string }
 
 /**
  * How a web step finds the site it reaches: 'search' – a web search; 'tab' – a step in the tab already open (its site

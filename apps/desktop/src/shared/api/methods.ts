@@ -102,7 +102,7 @@ export interface Methods {
   // ----------------------------------------------------------------- chats
   'chats.list': { params: { includeHidden?: boolean; search?: string } | void; result: ConversationSummary[] };
   'chats.get': { params: { id: string }; result: ConversationSummary };
-  'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[] }; result: Conversation }; // people (F-52): person ids
+  'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; outsideLink?: string }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link
   'chats.update': { params: { id: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }; result: Conversation };
   'chats.members': { params: { id: string; add?: string[]; remove?: string[]; lead?: string }; result: Member[] };
   'chats.archive': { params: { id: string }; result: { ok: true } };

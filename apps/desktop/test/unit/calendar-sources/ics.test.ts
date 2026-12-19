@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstMeetingUrl, icsAddress, readIcs, withJoinLink } from '../../../src/runtime/calendar/sources/ics.ts';
+import { icsAddress, readIcs, withJoinLink } from '../../../src/runtime/calendar/sources/ics.ts';
+import { firstMeetingUrl } from '../../../src/shared/model/meeting-addresses.ts';
 import { parseDuration, parseLine, readCalendar, unescapeText, unfold } from '../../../src/runtime/calendar/sources/ics-parse.ts';
 import { parseIcsTime, zoneOf } from '../../../src/runtime/calendar/sources/ics-time.ts';
 import { FROM, GOOGLE_EXPORT, OUTLOOK_EVENT, TO, VIENNA, vienna } from './ics-fixtures.ts';

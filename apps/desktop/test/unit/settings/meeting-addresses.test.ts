@@ -1,12 +1,12 @@
 // The person's own meeting addresses (shared/model/meeting-addresses.ts) and their place in the settings: what is a valid
-// list, how one entry changes, which link an ID stands for, and that the settings store refuses the rest.
+// list, how one entry changes, which link an ID stands for, and that the settings store refuses the rest. Also the link of
+// one meeting alone: the services it may open, what is kept of a pasted text, and its line in an own entry's notes.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
-import { isMeetingUrl } from '../../../src/runtime/calendar/sources/ics.ts';
-import { MEETING_ADDRESS_LIMITS, meetingAddress, meetingAddressesProblem, meetingLink, withMeetingAddress } from '../../../src/shared/model/meeting-addresses.ts';
+import { isMeetingUrl, joinLink, MEETING_ADDRESS_LIMITS, meetingAddress, meetingAddressesProblem, meetingLink, meetingPlatform, splitNotes, withMeetingAddress, withNotesLink } from '../../../src/shared/model/meeting-addresses.ts';
 import { clock, recordingBus } from '../store/helpers.ts';
 
 const store = () => new SettingsStore({ bus: recordingBus().bus, clock: clock(), env: { locale: 'de-DE', timezone: 'Europe/Berlin' } });
@@ -55,4 +55,28 @@ test('personal Teams and Zoom rooms count as meeting links', () => {
   assert.ok(isMeetingUrl('https://teams.microsoft.com/meet/123456?p=abc'));
   assert.ok(isMeetingUrl('https://zoom.us/my/teydra'));
   assert.ok(!isMeetingUrl('https://zoom.us/pricing'));
+});
+
+test('a link is named after the meeting service it opens', () => {
+  for (const [link, name] of [
+    ['https://teams.microsoft.com/l/meetup-join/19%3ameeting', 'Teams'], ['https://teams.live.com/meet/9', 'Teams'], ['https://us02web.zoom.us/j/1?pwd=x', 'Zoom'],
+    ['https://meet.google.com/abc-defg-hij', 'Google Meet'], ['https://acme.webex.com/meet/jo', 'Webex'], ['https://whereby.com/x', 'Whereby'], ['https://meet.jit.si/x', 'Jitsi'],
+    ['https://example.com/meet', undefined], ['https://meet.google.com.example.com/x', undefined], ['https://user:pw@meet.google.com/x', undefined],
+    ['http://meet.google.com/x', undefined], ['javascript:alert(1)', undefined], ['', undefined],
+  ] as const) assert.equal(meetingPlatform(link), name, link);
+});
+
+test('one meeting\'s link: a link, a code, a Zoom number or a whole invitation; nothing that opens no meeting', () => {
+  const meet = 'https://meet.google.com/abc-defg-hij';
+  for (const typed of [meet, ` ${meet}\n`, 'meet.google.com/abc-defg-hij', 'abc-defg-hij', `Planning\nVideo call link: ${meet}\nOr dial: +49 30 1234567`]) assert.equal(joinLink(typed), meet, typed);
+  assert.equal(joinLink('123 4567 8901'), 'https://zoom.us/j/12345678901');
+  for (const typed of ['', 'Room 3', 'https://example.com/room', 'example.com/room', '+49 30 1234567', `${meet}?x=${'y'.repeat(1000)}`]) assert.equal(joinLink(typed), undefined, typed.slice(0, 40));
+});
+
+test('an own entry holds its link as a line of its notes', () => {
+  const link = 'https://zoom.us/my/teydra';
+  assert.deepEqual(splitNotes(`Room 3\n${link}\nPrep`), { link, notes: 'Room 3\nPrep' });
+  assert.deepEqual(splitNotes(`See ${link} for more`), { link: '', notes: `See ${link} for more` }, 'a link inside a sentence stays there');
+  assert.deepEqual(splitNotes(withNotesLink('Prep', link)), { link, notes: 'Prep' });
+  assert.deepEqual([withNotesLink('Prep', ''), withNotesLink('', link)], ['Prep', link]);
 });

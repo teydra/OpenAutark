@@ -22,6 +22,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { links } from '../devices/sync/home.ts';
 import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
+import { ownerHere, ownLeg } from './live/call-people.ts';
 import { isRoomChat as isRoom } from './live/calls-chat.ts';
 import type { CallLog } from './call-log.ts';
 import { writeCallRow, callRecordOf, callRowId, deviceNote, notedDevice, personOfPc, quiet, recordingNote, thisPc, type AudioHandoff, type RecordingNote } from './call-row.ts';
@@ -72,12 +73,13 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
   const heard = { me, audio: sound.has(me), epoch: audioEpoch(record) };
   const room = isRoom(s, conversationId);
   if (!room && deviceKey !== 'pc') return { ...heard, peers: [] };
+  const owner = ownerHere(s);
   const peers = new Map<string, CallPeer>();
   for (const device of callDevices(record)) {
     if (room) {
       if (!roomLeg(device) || callHolder(device) === me || (device.pc === pc && !liveHere(log, conversationId, callId, callHolder(device)))) continue;
     } else if (device.participant !== 'device:pc' || !device.pc || device.pc === pc || !otherPerson(s, device.pc)) continue;
-    peers.set(callHolder(device), { id: callHolder(device), name: device.person || device.name, audio: sound.has(callHolder(device)) });
+    peers.set(callHolder(device), { id: callHolder(device), name: device.person || device.name, ...(ownLeg(device, owner) ? { own: true as const } : {}), audio: sound.has(callHolder(device)) });
   }
   return { ...heard, peers: [...peers.values()] };
 }

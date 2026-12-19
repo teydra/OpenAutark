@@ -9,14 +9,17 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, LEG_PERSON, type CallJoin, type CallMember, type CallRecord } from '../../../shared/model/call.ts';
 import type { CallAgentState, CallPersonState } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { callRowId, writeCallRow } from '../call-row.ts';
+import { callRowId, ownerPersonId, quiet, thisPc, writeCallRow } from '../call-row.ts';
 import { isRoomChat } from './calls-chat.ts';
 
 /** The owner of this PC as a call row may name them. */
 export interface LegOwner { personId?: string; name?: string; pc?: string }
 
+/** The owner of this PC, as ownLeg compares them. */
+export const ownerHere = (s: RuntimeServices): LegOwner => ({ personId: ownerPersonId(s), name: quiet(() => s.settings.get().profile?.name?.trim(), undefined), pc: thisPc(s) });
+
 /** Whether a leg is this PC's owner: by the proven person, else – an older row – by its name, and without one by its PC. */
-const ownLeg = (leg: CallJoin, me: LegOwner): boolean =>
+export const ownLeg = (leg: CallJoin, me: LegOwner): boolean =>
   leg.personId && me.personId ? leg.personId === me.personId : leg.person ? leg.person === me.name : !leg.pc || !me.pc || leg.pc === me.pc;
 
 /**

@@ -134,7 +134,7 @@ test('argument validation: bad input never reaches the action', async () => {
   await bad(IPC.filesPick, 'executables');
   await bad(IPC.filesOpen, '../../etc/passwd');
   await bad(IPC.clipboardWrite, 'a\0b');
-  for (const name of ['../context-1.txt', 'context-..\\1.txt', 'context-1.ps1', 'com1.txt', '']) await bad(IPC.clipboardFile, name, 'text');
+  for (const name of ['../context-1.txt', 'context-..\\1.txt', 'context-1.ps1', 'context-1.json.ps1', '../context-1.json', 'com1.txt', '']) await bad(IPC.clipboardFile, name, 'text');
   await bad(IPC.clipboardFile, 'context-1.txt', 5);
   await bad(IPC.openExternal, 'file:///C:/Windows/System32/cmd.exe');
   // fire-and-forget channels drop invalid input silently

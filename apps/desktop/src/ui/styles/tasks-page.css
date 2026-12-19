@@ -131,6 +131,7 @@
 .event-when, .event-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: calc(13px * var(--ui-text, 1)); }
 .event-pane label { display: inline-flex; align-items: center; gap: 5px; }
 .event-fact { margin: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); overflow-wrap: anywhere; }
+.event-problem { color: var(--danger); }
 .event-actions { display: flex; gap: 8px; }
 .facts-time { align-self: flex-start; }
 
