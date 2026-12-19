@@ -5,17 +5,12 @@
 // after about 6 s. So that route gets the ChatGPT voice of the same tone; the agent's voice stays the catalog's.
 // Owns: which voice a Live session opens with for an agent's voice name. Never: opens a session.
 
-import { speakAs, voiceIds } from '../../../shared/model/voice-catalog.ts';
+import { CHATGPT_VOICES, speakAs, voiceIds } from '../../../shared/model/voice-catalog.ts';
 
 /** The voice only Live knows, and Live's default. */
 export const LIVE_ONLY_VOICES = ['cove'];
 export const LIVE_VOICES = [...LIVE_ONLY_VOICES, ...voiceIds('openai')];
 
-/** The ChatGPT voice the ChatGPT-plan route speaks for each Live voice: the same tone (low: male voices, high: female). */
-export const CHATGPT_VOICES: Readonly<Record<string, string>> = {
-  cove: 'cove', cedar: 'spruce', ash: 'arbor', echo: 'ember', ballad: 'breeze', verse: 'cove',
-  marin: 'vale', coral: 'juniper', sage: 'sol', shimmer: 'maple', alloy: 'vale',
-};
 
 /** The voice Live knows for the agent's voice name: itself, the voice of its tone when it is another provider's, else the default; on the ChatGPT-plan route (`codex`) ChatGPT's voice of that tone. */
 export function liveVoice(name: string | undefined, dialect: 'codex' | 'public' = 'public'): string {

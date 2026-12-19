@@ -8,6 +8,8 @@
 // Every route asks speakAs which voice to open with – the one rule "its own name, else the same tone, else its default" lives only here.
 // Owns: the list, the company's providers and what is offered. Never: opens a session, reads a key or plays a sound.
 
+import type { VoiceEngineId } from './call-live.ts';
+
 /** The two providers whose voices a call speaks with. */
 export type VoiceProvider = 'openai' | 'google';
 
@@ -28,6 +30,12 @@ export const VOICE_CATALOG: readonly CatalogVoice[] = [
   voice('google', 'Charon', 'low'), voice('google', 'Fenrir', 'low'), voice('google', 'Orus', 'low'), voice('google', 'Puck', 'low'),
   voice('google', 'Kore', 'high'), voice('google', 'Aoede', 'high'), voice('google', 'Leda', 'high'), voice('google', 'Zephyr', 'high'),
 ];
+
+/** The ChatGPT voice the ChatGPT-plan route speaks for each Live voice: the same tone (low: male voices, high: female). Two names can share one. */
+export const CHATGPT_VOICES: Readonly<Record<string, string>> = {
+  cove: 'cove', cedar: 'spruce', ash: 'arbor', echo: 'ember', ballad: 'breeze', verse: 'cove',
+  marin: 'vale', coral: 'juniper', sage: 'sol', shimmer: 'maple', alloy: 'vale',
+};
 
 /** The ids of one provider, in catalog order. */
 export function voiceIds(provider: VoiceProvider): string[] {
@@ -52,6 +60,12 @@ export function companyVoiceProviders(accounts: ReadonlyArray<{ provider: string
   const found = new Set(accounts.map(voiceProviderOf));
   const providers = (['openai', 'google'] as const).filter((provider) => found.has(provider));
   return providers.length ? providers : ['openai'];
+}
+
+/** The provider calls speak with now: the chosen call voice's, with none chosen the first route's; undefined while the company has no voice at all. */
+export function callVoiceProvider(engine: VoiceEngineId | undefined, accounts: ReadonlyArray<{ provider: string; enabled?: boolean }>): VoiceProvider | undefined {
+  if (engine) return engine === 'gemini-live' ? 'google' : 'openai';
+  return accounts.some((account) => voiceProviderOf(account)) ? companyVoiceProviders(accounts)[0] : undefined;
 }
 
 /** The voices offered to the company: those of its providers' routes. */
