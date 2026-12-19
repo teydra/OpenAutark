@@ -18,6 +18,7 @@ export interface AppPaths {
   icon: string;
   /** The video preview window's page script (scripts/build.mjs: app/media-preview-page.js). */
   previewPage: string;
+  bridgePage: string; // the page that carries a call's sound into an outside meeting (main/bridge-window.ts)
   data: string; // userData
   /** Main's folder for the preview copies being written (the runtime stores each and removes it). */
   previews: string;
@@ -44,6 +45,7 @@ export function appPaths(input: PathInput): AppPaths {
     sandboxLib: path.join(build, 'ui', 'sandbox'),
     icon: path.join(root, 'assets', 'icon.png'),
     previewPage: path.join(build, 'media-preview-page.js'),
+    bridgePage: path.join(build, 'meeting-bridge-page.js'),
     data,
     previews: path.join(data, 'previews'),
     blobs: path.join(data, 'blobs'),

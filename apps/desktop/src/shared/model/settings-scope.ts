@@ -16,7 +16,7 @@ type Keys<S extends keyof Settings> = Record<keyof NonNullable<Settings[S]> & st
 export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope | Keys<S> } = {
   profile: { name: 'user', company: 'company', avatarFileId: 'user', logoFileId: 'company', language: 'user', timezone: 'user', notes: 'user' },
   preferences: {
-    theme: 'user', enterSends: 'user', navOrder: 'user',
+    theme: 'user', enterSends: 'user', navOrder: 'user', betaVersions: 'user',
     sidebarOpen: 'here', sidebarWidth: 'here', workspaceOpen: 'here', workspaceWidth: 'here',
     openAtLogin: 'device', keepPcAwake: 'device', wakeForWork: 'device', closeUnused: 'device', relistCodexOnQuickRestart: 'device',
     declinedLogins: 'company',

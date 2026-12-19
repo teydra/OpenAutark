@@ -145,7 +145,7 @@ test('nobody opens: join answers while it waits, the seat tells the agent when i
   assert.match((await f.seats.join(f.ask())).text, /the host has to let me in/);
   assert.equal(f.seats.state('ag_ava')?.phase, 'waiting');
   await f.until(() => f.later.length > 0, 'told');
-  assert.deepEqual(f.later, ['Nobody let me into the Google Meet meeting for 10 minutes, so I left its door.']);
+  assert.deepEqual(f.later, ['I left Google Meet: nobody there opened the door for 10 minutes.']);
   assert.ok(f.done().includes('close') && !f.seats.state('ag_ava'));
 });
 

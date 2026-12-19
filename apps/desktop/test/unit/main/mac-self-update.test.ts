@@ -243,7 +243,7 @@ test('install without a staged app, or a helper that cannot start: an error, and
 test('the service: it installs by itself with the wrapper, without it the download opens; manual-only switches at once', async () => {
   const clock = fakeClock();
   const options = {
-    packaged: true, enabled: true, platform: 'darwin', arch: 'arm64', version: '1.0.0', autoDownload: () => false,
+    packaged: true, enabled: true, platform: 'darwin', arch: 'arm64', version: '1.0.0', autoDownload: () => false, beta: () => false,
     facts: async () => ({ rendererReady: true, idleSeconds: 600, runtimeReady: true }),
     prepareInstall: async () => {}, openExternal: async () => {}, changed: () => {}, ...clock.hooks,
   };

@@ -1,6 +1,8 @@
 // An agent's own browser window in a meeting of another service (19.12.2026, host op 'meeting'): hidden, muted, one per
 // seat, each with a session in memory only, so several agents sit in one meeting under their own names. The page's
 // microphone and screen are the seat's (preload/meeting-page.ts); main picks the picture and presses the service's buttons.
+// A whole call's seat (19.12.2026) is the same window with a camera that shows who is in the call, and a second one beside
+// it for the sound (bridge-window.ts); main carries the one offer and answer between them.
 // Owns: those windows, where they may go, what they may reach – this PC's screen and microphone only in the moment an agent
 // shares them –, and the choice of screen, window or area. Never: signs in, answers a test for humans, hosts a meeting,
 // or imports electron values (desktop.ts injects them).
@@ -9,12 +11,12 @@ import type { BrowserWindow, DesktopCapturerSource, SourcesOptions } from 'elect
 import { WorkforceError } from '../shared/errors.ts';
 import type { ScreenRect } from '../shared/api/host-bridge.ts';
 import { MEETING_NAMES, meetingLink, onMeetingSite, type MeetingAsk, type MeetingCrop, type MeetingPage, type MeetingPhase, type MeetingPicture, type MeetingService, type MeetingSound, type MeetingTell } from '../shared/model/outside-meeting.ts';
+import { BridgeWindow, type BridgeWindowDeps } from './bridge-window.ts';
 import type { Placed } from './capture.ts';
-import type { ElectronAnalyzerDeps } from './media-analyzer-window.ts';
 import { MEETING_WORDS, ROBOT, lookAtMeeting, pressInMeeting, sharingRefused } from './meeting-steps.ts';
 import { chromeUserAgent } from './workspace-session.ts';
 
-export interface MeetingWindowDeps extends ElectronAnalyzerDeps {
+export interface MeetingWindowDeps extends BridgeWindowDeps {
   preload: string;
   platform: NodeJS.Platform;
   /** Capture.screens(): the displays by number, in computer.click's pixels. */
@@ -25,6 +27,8 @@ export interface MeetingWindowDeps extends ElectronAnalyzerDeps {
 
 interface OpenSeat {
   window: BrowserWindow; service: MeetingService; name: string; entered: boolean; failed?: string; sharing: boolean;
+  /** A whole call's seat: its sound, who its camera shows, and how often the service was asked to turn the camera on. */
+  bridge?: BridgeWindow; roster: string[]; filming: number;
   /** Closes a window no runtime looks at any more (it restarted). */
   forgotten?: ReturnType<typeof setTimeout>;
   /** Set only while the page takes what this agent shares. */
@@ -34,6 +38,7 @@ interface OpenSeat {
 const PAGE_MS = 8_000;
 const FORGOTTEN_MS = 60_000;
 const SMALLEST = 16;
+const CAMERA_TRIES = 3;
 const wait = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 const refuse = (text: string) => new WorkforceError('bad_request', text);
 const rect = ({ x, y, width, height }: ScreenRect) => `${width}×${height} at ${x},${y}`;
@@ -60,7 +65,7 @@ export class MeetingWindows {
   constructor(deps: MeetingWindowDeps) { this.deps = deps; }
 
   async ask(ask: MeetingAsk): Promise<MeetingTell> {
-    if (ask.do === 'open') return this.open(ask.seat, ask.link, ask.name);
+    if (ask.do === 'open') return this.open(ask.seat, ask.link, ask.name, ask.camera === true);
     const seat = this.seats.get(ask.seat);
     if (ask.do === 'close') { if (seat) await this.close(ask.seat, seat); return {}; }
     if (!seat || seat.window.isDestroyed()) return ask.do === 'look' ? { phase: 'ended', words: 'the window is gone' } : Promise.reject(new WorkforceError('unavailable', 'This meeting window is closed.'));
@@ -70,12 +75,19 @@ export class MeetingWindows {
       case 'answer': await this.page(seat, 'answer', ask.sdp); return {};
       case 'voice': await this.page(seat, 'voice', ask.on); return {};
       case 'share': return this.share(seat, ask.picture, ask.sound);
+      case 'people': {
+        const { me, peers, ice, signals, names } = ask;
+        seat.bridge ??= new BridgeWindow(this.deps, ask.seat);
+        const { sends, guests } = await seat.bridge.exchange({ me, peers, ice, signals });
+        seat.roster = [...new Set([...names, ...guests])];
+        return { sends };
+      }
       case 'unshare': seat.sharing = false; await this.page(seat, 'unshare'); return {};
     }
   }
 
   dispose(): void {
-    for (const { window, forgotten } of this.seats.values()) { clearTimeout(forgotten); if (!window.isDestroyed()) window.destroy(); }
+    for (const { window, forgotten, bridge } of this.seats.values()) { clearTimeout(forgotten); bridge?.destroy(); if (!window.isDestroyed()) window.destroy(); }
     this.seats.clear();
   }
 
@@ -84,7 +96,7 @@ export class MeetingWindows {
     seat.forgotten = setTimeout(() => { void this.close(id, seat); }, FORGOTTEN_MS);
   }
 
-  private open(id: string, link: string, name: string): MeetingTell {
+  private open(id: string, link: string, name: string, camera: boolean): MeetingTell {
     const meeting = meetingLink(link); // checked again here: the window opens nothing else
     if (!meeting) throw refuse('This is no Google Meet, Microsoft Teams or Zoom meeting link.');
     if (this.seats.has(id)) throw refuse('This seat is taken.');
@@ -94,11 +106,11 @@ export class MeetingWindows {
     const window = new this.deps.BrowserWindow({
       width: 1280, height: 800, show: false, skipTaskbar: true, focusable: false,
       webPreferences: {
-        session, preload: this.deps.preload, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, // Zoom joins in a frame
+        session, preload: this.deps.preload, additionalArguments: camera ? ['--autark-camera'] : [], sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, // Zoom joins in a frame
         webSecurity: true, webviewTag: false, backgroundThrottling: false, spellcheck: false, safeDialogs: true, navigateOnDragDrop: false, autoplayPolicy: 'no-user-gesture-required',
       },
     });
-    const seat: OpenSeat = { window, service, name, entered: false, sharing: false, armed: null };
+    const seat: OpenSeat = { window, service, name, entered: false, sharing: false, armed: null, roster: [], filming: 0 };
     this.seats.set(id, seat);
     this.watched(id, seat);
     const contents = window.webContents;
@@ -129,9 +141,19 @@ export class MeetingWindows {
       return { phase: 'joining' }; // between two pages
     }
     if (seen.phase === 'in') seat.entered = true;
+    if (seat.bridge) await this.bridged(seat, seen.phase === 'in');
     if (!seat.sharing || (await this.page<ReturnType<MeetingPage['state']>>(seat, 'state')).sharing) return seen;
     seat.sharing = false;
     return { ...seen, stopped: true };
+  }
+
+  /** A whole call's seat: the names on its camera and, once in, the sound between the two windows. */
+  private async bridged(seat: OpenSeat, inside: boolean): Promise<void> {
+    await this.page(seat, 'roster', seat.roster).catch(() => undefined); // between two pages; the next look draws it
+    if (!inside) return;
+    const { leg, filmed } = await this.page<ReturnType<MeetingPage['state']>>(seat, 'state');
+    if (['none', 'failed', 'closed'].includes(leg)) await this.page(seat, 'answer', await seat.bridge!.answer(await this.page<string>(seat, 'offer')));
+    if (!filmed && seat.filming < CAMERA_TRIES && await this.run<boolean>(seat, `(${pressInMeeting})(${JSON.stringify(MEETING_WORDS[seat.service].camera)})`)) seat.filming++;
   }
 
   private async share(seat: OpenSeat, picture: MeetingPicture, sound: MeetingSound): Promise<MeetingTell> {
@@ -182,6 +204,7 @@ export class MeetingWindows {
   private async close(id: string, seat: OpenSeat): Promise<void> {
     this.seats.delete(id);
     clearTimeout(seat.forgotten);
+    seat.bridge?.destroy(); // silent at once, also while the page still leaves
     if (seat.window.isDestroyed()) return;
     if (seat.entered) {
       for (const pattern of [MEETING_WORDS[seat.service].leave, MEETING_WORDS[seat.service].confirm]) {

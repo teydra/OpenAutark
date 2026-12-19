@@ -134,6 +134,7 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),
     flag('wakeForWork', 'Windows, with openAtLogin: wake this PC from sleep for work with a time (needs wake timers allowed in the power plan)', true),
     flag('closeUnused', 'Windows, in Trust AI and Full Autark: when memory is short and nobody uses the PC, ask heavy unused programs to close (never by force); logs/pc-cleanup.md lists them', true),
+    flag('betaVersions', 'Get beta versions of Autark too, on every PC and Android phone of yours (Apple devices get official versions only)', false),
     // Feedback 20031F6D (owner 21.11.2026): the person's own order of the rail (ui/shell/nav-order.ts); keys a version
     // does not know are left out there and its new destinations follow the named ones, so any list of keys is fine here.
     { key: 'navOrder', about: 'Your order of the main destinations in the left rail and the phone tabs (drag them in the rail, or right-click › Reset order)', type: 'array',

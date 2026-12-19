@@ -47,6 +47,8 @@ export interface Preferences {
   wakeForWork?: boolean;
   /** 19.12.2026, Windows: Autark closes heavy programs nobody uses when memory is short (runtime/system/pc-cleanup.ts). Absent = on. */
   closeUnused?: boolean;
+  /** 19.12.2026: this person gets beta versions too, on every PC and phone of theirs but Apple's (shared/model/autark-releases.ts). Absent = off. */
+  betaVersions?: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
   /**

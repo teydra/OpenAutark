@@ -3,7 +3,8 @@
 One section per version, newest first. Each says what changed and, for what an older version may have left behind on a
 PC, how it shows, how I check for it and how I fix it. With every new version the personal manager reads the sections
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
-here before it ships (the release check looks for it).
+here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
+one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.69
 - Calls: the live voice runs on GPT-Live 1.2 instead of 1.1, on a ChatGPT plan and with an OpenAI API key.
