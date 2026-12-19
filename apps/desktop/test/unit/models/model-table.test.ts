@@ -57,6 +57,7 @@ test('one command builds the table from recorded answers without network', () =>
     const text = readFileSync(path.join(dir, 'table.md'), 'utf8');
     assert.match(text, /^\| Claude Opus 5\.5 \| \d+ \(max\) \| \d+ \| 4 \(AA, Epoch, Arena, DeepSWE\) \| low ~\$\S+ · medium ~\$\S+ · high \$\S+ · max \$\S+ \| SWE-rebench high \$2\.27 · DeepSWE max \$23\.08 \| 1511 \(high\) \| high → max: \+6 points for 3\.2× the cost in Arena, better value than usual \|$/m);
     assert.match(text, /^\| Claude Opus 4\.8 \| \d+ \| \d+ \| 1 \(Epoch only\) \| – \| LLMBenchmark \$2\.17 \| – \|  \|$/m, 'what nobody measured stays empty');
+    assert.match(readFileSync(path.join(dir, 'lines.md'), 'utf8'), /usual for twice the cost: \d+ points in Arena/);
     const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
     assert.match(report, /^- Only in Arena: DeepSeek-V4\.1-Flash-20261214, MiMo-V2\.6-Flash$/m);
     assert.match(report, /^- Only in Artificial Analysis: Example Solo$/m);

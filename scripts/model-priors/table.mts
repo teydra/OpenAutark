@@ -425,13 +425,13 @@ export function tableText(rows: readonly Row[], used: Record<SourceId, Used>): s
 
 /** The lines an AI reads beside the table. */
 export function guideText(table: Table, used: Record<SourceId, Used>): string {
-  const usual = COST_TESTS.flatMap((test) => (table.usual[test] !== undefined ? [`${table.usual[test].toFixed(0)} in ${short(test)}`] : []));
+  const usual = COST_TESTS.flatMap((test) => (table.usual[test] !== undefined ? [`${table.usual[test].toFixed(0)} points in ${short(test)}`] : []));
   return [
     `Model table from ${listed(used).map((id) => `${SOURCES[id].name} ${dated(id, used)}`).join(', ')}.`,
     `Overall: agent work, coding and general tests together, 0–100, at the effort in brackets.${table.misses.all ? ` Off by about ${table.misses.all.toFixed(0)} points, so a smaller gap is no difference;` : ''} with a single test it is less sure. Intelligence: the general tests alone.`,
     "Good for what: Arena measures real agent sessions and their price, so it says most about agent work; Artificial Analysis and Epoch about exact answers, SWE-rebench and DeepSWE about coding. People's votes show which answers people like, and can reward style and length.",
     'For easy jobs look at the cost per task (solved or not), for hard ones at the cost per solved task, and compare that only inside the same test. Both are comparison figures, not a forecast for your job.',
-    `An effort note stands only where one step up is clearly better or worse value than usual${usual.length ? ` (usual for twice the cost: ${usual.join(', ')} points)` : ''}. No note: nothing unusual measured, or nothing measured.`,
+    `An effort note stands only where one step up is clearly better or worse value than usual${usual.length ? ` (usual for twice the cost: ${usual.join(', ')})` : ''}. No note: nothing unusual measured, or nothing measured.`,
     'These are tests of demanding work. On simple jobs the models lie closer together than here, so a cheaper one often does as well.',
     'Where your own experience with a model disagrees with the table, your experience counts.', '',
   ].join('\n');
