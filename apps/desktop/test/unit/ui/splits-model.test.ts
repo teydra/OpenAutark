@@ -1,7 +1,7 @@
-// B-057 S18 – splits in the UI: the words of split rows (splits/split-text.ts: "Split · 3 of 5 done", "3 of 5 parts
-// working", "#3 title", model · effort, status icon kinds, durations), the selectors the views share (sidebar groups,
+// B-057 S18 – splits in the UI: the words of split rows (splits/split-text.ts: "Split · 3 of 5 done",
+// "#3 title", model · effort, status icon kinds, durations), the selectors the views share (sidebar groups,
 // a parent run's groups and which one belongs to which agents.split call, a chat's running groups, running splits per
-// agent), the store (splits/split-model.ts: applying groups, shared reads), the chat's live texts (one line per group,
+// agent), the store (splits/split-model.ts: applying groups, shared reads), the chat's live texts (one number per agent,
 // never one per split; no live block per split run) and the split route.
 
 import { test } from 'node:test';
@@ -124,14 +124,17 @@ test('the live activity gives a key per agent, which changes only when a split s
   assert.deepEqual(changedAgents(before, splitRunKeys([activityEntry('run_main')])).sort(), ['ag_ava', 'ag_mira'], 'all ended');
 });
 
-test('the chat: the header line folds a group into one', () => {
+test('the chat: the header line counts an agent\'s running parts as one number over all its groups', () => {
   const active = [activityEntry('run_main', { agentId: 'ag_ava', startedAt: NOW + 1 }), splitEntry('run_s1', 'sg_1', 1, { startedAt: NOW + 5 }), splitEntry('run_s2', 'sg_1', 2, { startedAt: NOW + 6 })];
   const names: Record<string, string> = { ag_mira: 'Mira', ag_ava: 'Ava' };
   const nameOf = (id: string) => names[id];
-  assert.equal(liveStatus(undefined, active, nameOf), 'Ava, Mira: 2 of 5 parts working');
-  assert.equal(liveStatus('ag_mira', [active[1]!, active[2]!], nameOf), '2 of 5 parts working', 'a 1:1: only what it does');
+  assert.equal(liveStatus(undefined, active, nameOf), 'Ava, Mira: 2 parts working');
+  assert.equal(liveStatus('ag_mira', [active[1]!, active[2]!], nameOf), '2 parts working', 'a 1:1: only what it does');
+  assert.equal(liveStatus('ag_mira', [active[1]!], nameOf), '1 part working');
   const two = [...active, splitEntry('run_t1', 'sg_2', 1, { startedAt: NOW + 9 })];
-  assert.equal(liveStatus(undefined, two, nameOf), 'Ava, Mira: 2 of 5 parts working +1', 'one line per group');
+  assert.equal(liveStatus(undefined, two, nameOf), 'Ava, Mira: 3 parts working', 'a second group of the same agent adds to its number');
+  const other = [...two, splitEntry('run_u1', 'sg_3', 1, { agentId: 'ag_ava', startedAt: NOW + 10 })];
+  assert.equal(liveStatus(undefined, other, nameOf), 'Ava, Mira: 3 parts working +1', 'another agent\'s parts stay its own line');
 });
 
 test('the agent\'s own run ignores its split runs, which still make it work', () => {
