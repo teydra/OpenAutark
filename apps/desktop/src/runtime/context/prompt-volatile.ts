@@ -2,6 +2,7 @@
 // each section under a fixed name, so a resumed native session gets only the changed ones (agents/volatile-delta.ts).
 // A section says real news only – no counters, no previews of my own lines, times absolute in the person's zone. A split's
 // turn (thread `split:<id>`) drops its main self's sections (SPLIT_SKIP). A failing section is skipped (logged), never fatal.
+// Order: my notes, where I am, the models and now, then the turn's own matters.
 // Owns: those renderings and their caps, "## My calendar" and "## Told the person lately". Never: writes anything.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -9,7 +10,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import { temperatureText } from '../../shared/model/runs.ts';
-import { clockText, dayName, dueText, fullDateTime, profileZone } from './time.ts';
+import { clockText, dueText, fullDateTime, profileZone } from './time.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { repeatText } from '../../shared/model/repeat.ts';
 import { isFinished, isPaused } from '../../shared/model/tasks.ts';
@@ -19,12 +20,13 @@ import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { TEMPERATURE_FACT, takesTemperature } from '../engines/http/temperature.ts';
 import { currentWorkSection, myQuestsSection, relatedSection } from './quest-text.ts';
 import { chatOverview } from './chat-overview.ts';
-import { modelsFactsLine } from './setup-facts.ts';
+import { modelsTable } from './setup-facts.ts';
+import type { PromptTemplates } from './templates.ts';
 import { SPLIT_SKIP, activeSplitsLine, splitFacts, splitSection } from './split-section.ts';
 import { originLines, siblingLines } from '../splits/live-lines.ts';
 import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
 import { homeSection } from '../agent-core/prompt.ts';
-import { engineName, environmentNow, ownFileTools } from './environment.ts';
+import { aroundSection, ownFileTools, whereSection } from './environment.ts';
 import { workNearbySection } from '../work-presence/context-line.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { SessionStore } from '../agents/sessions.ts';
@@ -44,11 +46,9 @@ export interface VolatileInput {
   route: RouteDecision;
 }
 
+/** "Now: Sat 19 Dec 2026, 15:39 (Europe/Vienna). I run on Claude Opus 5.5 at effort high." and how big my context is. */
 function nowSection(services: RuntimeServices, input: VolatileInput, zone: string): string {
-  const { route } = input;
-  const now = services.clock.now();
-  return [`## Now`, `${fullDateTime(now, zone)} (${zone})`, runsOnLine(services, route), startModelLine(services, input.agent, zone, now), contextLine(services, input)]
-    .filter(Boolean).join('\n');
+  return [`Now: ${fullDateTime(services.clock.now(), zone)} (${zone}).`, runsOnLine(services, input.route), contextLine(services, input)].filter(Boolean).join(' ');
 }
 
 /** Below this my context is small enough to say nothing about it. */
@@ -66,40 +66,31 @@ function contextLine(services: RuntimeServices, input: VolatileInput): string {
   return `My context holds about ${Math.round(tokens / 5_000) * 5}k tokens; each step of mine reads it again.`;
 }
 
-/** A model's catalog name, else its id without the provider prefix. */
-function modelName(services: RuntimeServices, id: string): string {
-  try { return services.catalog.get(id)?.name ?? id.slice(id.indexOf(':') + 1); } catch { return id.slice(id.indexOf(':') + 1); }
-}
-
-/** B-083: "I run on X · effort Y[ · temperature Z], in <engine>." – a temperature the model does not take (thinking stays on, owner 09.11.) is my stance for this step. */
+/** "I run on X at effort Y[, temperature Z]." – a temperature the model does not take (its thinking stays on) is my stance for this step. */
 function runsOnLine(services: RuntimeServices, route: RouteDecision): string {
   let info: ReturnType<RuntimeServices['catalog']['get']>;
   try { info = services.catalog.get(route.modelId); } catch { info = undefined; /* catalog not wired */ }
-  const runs = `I run on ${info?.name ?? route.modelId} · effort ${route.effort}`;
-  const engine = route.engine ? `, in ${engineName(services, route)}` : '';
-  if (route.temperature === undefined) return `${runs}${engine}.`;
+  const runs = `I run on ${info?.name ?? route.modelId} at effort ${route.effort}`;
+  if (route.temperature === undefined) return `${runs}.`;
   const warmth = temperatureText(route.temperature);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
-  if (takesTemperature(route.engine, model, route.effort)) return `${runs} · temperature ${warmth}${engine}.`;
-  return `${runs}${engine}; temperature ${warmth} is my stance for this step, as this model samples at its own setting – ${TEMPERATURE_FACT}.`;
+  if (takesTemperature(route.engine, model, route.effort)) return `${runs}, temperature ${warmth}.`;
+  return `${runs}; temperature ${warmth} is my stance for this step, as this model samples at its own setting – ${TEMPERATURE_FACT}.`;
 }
 
-/** B-083: my start model (agent page, a manager's agents.update, or my own) and who set it, when – "on my page" for the owner's. */
-function startModelLine(services: RuntimeServices, agent: Agent, zone: string, now: number): string {
-  const { pin, pinBy } = agent.modelPolicy ?? {};
-  if (!pin || pin === 'auto') return '';
-  const who = !pinBy ? '' : pinBy.self ? ` (I set it myself, ${dayName(pinBy.at, zone, now)})` : ` (set by ${pinBy.name}${pinBy.name === ownerName(services) ? ' on my page' : ''}, ${dayName(pinBy.at, zone, now)})`;
-  return `My start model: ${modelName(services, pin)}${who}.`;
+/** "# Models": the one thought on choosing (resources/prompts/models.md), then the table; '' with no model connected. */
+function modelsSection(services: RuntimeServices, templates: PromptTemplates | undefined): string {
+  const table = modelsTable(services);
+  if (!table) return '';
+  let thought = '';
+  try { thought = templates?.text('models') ?? ''; } catch { thought = ''; /* no resources (a test profile) */ }
+  return [thought || '# Models', table].join('\n');
 }
 
 function pinnedSection(services: RuntimeServices, agent: Agent, zone: string, conversationId?: string, mode?: ModeInfo): string {
   // B-078 D12: one always set – the always-skills and the pinned notes (each with the day it was saved), one cap (knowledge/always.ts)
   const lines = alwaysLines(services, agent, alwaysSet(services, agent, mode, conversationId), zone);
-  return lines.length ? ['## Pinned', ...lines].join('\n') : '';
-}
-
-function ownerName(services: RuntimeServices): string {
-  try { return services.settings.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; }
+  return lines.length ? ['# My notes', ...lines].join('\n') : '';
 }
 
 /** The agent's own mode (the turn's mode when given); undefined when the mode library does not know it. */
@@ -108,7 +99,7 @@ function ownMode(services: RuntimeServices, input: VolatileInput): ModeInfo | un
   try { return services.modes.get(input.agent.mode); } catch { return undefined; }
 }
 
-/** One rendered section of the volatile prompt under its fixed name ('now', 'environment', 'task' …); `failed`: its builder threw (text ''). */
+/** One rendered section of the volatile prompt under its fixed name ('where', 'now', 'task' …); `failed`: its builder threw (text ''). */
 export interface VolatileSection { name: string; text: string; failed?: true }
 
 /**
@@ -116,19 +107,20 @@ export interface VolatileSection { name: string; text: string; failed?: true }
  * only the changed ones, agents/volatile-delta.ts). A section whose builder threw comes back as `failed` with no text,
  * so the delta keeps its last record instead of calling it no longer current.
  */
-export function volatileSections(services: RuntimeServices, input: VolatileInput): VolatileSection[] {
+export function volatileSections(services: RuntimeServices, input: VolatileInput, templates: PromptTemplates | undefined = services.prompts): VolatileSection[] {
   const { agent, conversationId, taskId } = input;
   const zone = profileZone(services); // the Now line's zone; saved/indexed days use the same one (knowledge/age.ts)
   const split = splitFacts(services, input.thread); // B-057: a split's turn (thread split:<id>)
   const reach = conversationId ?? split?.group?.conversationId; // B-057 S15: a split's pinned notes are its parent chat's
   const mode = ownMode(services, input);
   const sections: Array<[string, () => string]> = [
+    ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],
+    ['where', () => whereSection(services)], // this device with its state, this company, the others here
+    ['around', () => aroundSection(services, { agent, mode, split: !!split })], // devices, people, folders, what needs a look, the security mode
+    ['models', () => modelsSection(services, templates)],
     ['now', () => nowSection(services, input, zone)],
-    ['split', () => (split ? splitSection(agent, split) : '')], // B-057 S5: who it is, its part, the other parts, its rules
+    ['split', () => (split ? splitSection(split) : '')], // B-057 S5: who it is, its part, the other parts, its rules
     ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
-    ['environment', () => environmentNow(services, { agent, mode })],
-    ['device', () => services.deviceInfo?.line() ?? ''], // CEO 18.12.2026: this PC's RAM and disk in one line of its own (system/device-info.ts)
-    ['models', () => modelsFactsLine(services)], // B-089: the shortlist with prices, AA indices and how a turn is paid (B-078 D16)
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
     ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
@@ -136,7 +128,6 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
-    ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],
     ['orders', () => ordersSection(services, agent.id)], // CEO 15.12.2026: the person's lines word for word, whatever I compact (orders.ts)
     ['quests', () => myQuestsSection(services, agent.id, zone)],
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],

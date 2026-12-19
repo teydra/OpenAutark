@@ -5,8 +5,7 @@
 //   folder, a missing folder, '~'); a relative folder is inside the workspace; a folder that went away is 'missing';
 // - turnCwd: the usable home, else the workspace;
 // - a native write inside the approved home outside the workspace counts as a local write (judgeCall), elsewhere not;
-// - the prompt: "# My SYSTEM.md" (the file with one line on its folder) and "Home project" with the
-//   skills found there; agents.update sets the home;
+// - the prompt: "Home project" with the skills found there; agents.update sets the home;
 // - skills.save with main: true writes a versioned Main Skill into the agent folder (a taken name is refused);
 // - RPC agents.setHome is owner-only.
 // Owns: these assertions only.
@@ -16,7 +15,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { CHECK_MS } from '../../../src/runtime/agent-core/home.ts';
-import { homeSection, systemMdSection } from '../../../src/runtime/agent-core/prompt.ts';
+import { homeSection } from '../../../src/runtime/agent-core/prompt.ts';
 import { turnCwd } from '../../../src/runtime/git/records.ts';
 import { HandlerTable, allowedScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/agent-core.ts';
@@ -104,16 +103,10 @@ test('turnCwd: the usable home, else the workspace', () => {
   } finally { f.cleanup(); }
 });
 
-test('the prompt: "My folder" names the folder (the map moved to the environment); "Home project" lists its skills or why it is not used', () => {
+test('the prompt: "Home project" lists its skills or why it is not used', () => {
   const { f, writer, project, services } = setup();
   try {
     const agent = f.org.get(writer.id)!;
-    const own = '## My role\nWriter.';
-    const section = systemMdSection(services, agent, own);
-    assert.equal(section, `# My SYSTEM.md\nMy whole standing text, in my folder ${path.join(f.data, 'agents', writer.id)} beside my main skills (skills/). My role and what I have here are mine, and I rewrite them as I learn the work; the "# How I work" after them is the team's standard, which Autark keeps current, until I write my own under that heading.\n${own}`);
-    assert.equal(systemMdSection(services, agent, own), section, 'deterministic');
-    assert.equal(systemMdSection({ ...services, agentCore: undefined } as never, agent, own), `# My SYSTEM.md\nMy whole standing text. My role and what I have here are mine, and I rewrite them as I learn the work; the "# How I work" after them is the team's standard, which Autark keeps current, until I write my own under that heading.\n${own}`, 'no folder: the file alone');
-    assert.equal(systemMdSection({ ...services, agentCore: undefined } as never, agent, ''), '', 'neither: no section');
     assert.equal(homeSection(services, agent), '', 'no home: no section');
     f.core.setHome(writer.id, project);
     const home = homeSection(services, agent);

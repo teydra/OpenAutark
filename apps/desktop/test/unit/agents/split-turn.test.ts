@@ -19,6 +19,8 @@ import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { PART_STANDS, ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
 import { NOTHING_BACK, turnEndedEarly } from '../../../src/runtime/agents/split-turn.ts';
+import { applyFold } from '../../../src/runtime/agents/compact.ts';
+import { FROM_HANDOVER } from '../../../src/runtime/splits/ended.ts';
 import { DID_LEAD, TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import { SplitServiceImpl } from '../../../src/runtime/splits/service.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
@@ -30,7 +32,7 @@ import type { Engine, EngineCaps, EngineForkInput, EngineTurnInput, EngineTurnRe
 import type { RouteDecision } from '../../../src/shared/model/providers.ts';
 import type { TurnControl } from '../../../src/runtime/agents/turn-types.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
-import type { SplitGroupView, SplitTurn, SplitView } from '../../../src/shared/model/splits.ts';
+import { splitThread, type SplitGroupView, type SplitTurn, type SplitView } from '../../../src/shared/model/splits.ts';
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -170,15 +172,15 @@ test('the volatile split section is there; the agent\'s own turn has none', asyn
   const h = setup();
   await h.runSplit('run_s2');
   const volatile = h.inputs[0].system.volatile;
-  // B-083: design/principle.md "Ultra PART" with the name, piece and whole filled in – no bans.
-  assert.match(volatile, /## My part #2 of 3\nI am Vic – this part of me takes “Middle section” all the way \(the whole: Cut the launch video\), while my origin and my other parts carry the rest\./);
-  assert.match(volatile, /I tell it as soon as I see it \(agents\.split_tell – to my origin, a part, or all\); agents\.split_results \{lastSteps\} shows what my other parts do\. When I end, my last words and what I did on the way go back to my origin on their own and merge into it; what a chat should see now, I post there myself\./);
+  // B-083: design/principle.md "Ultra PART" with the piece and the whole filled in – no bans.
+  assert.match(volatile, /## My part #2 of 3\nThis turn is a part of me that owns .?Middle section.? \(the whole: Cut the launch video\); my origin and my other parts carry the rest\./);
+  assert.match(volatile, /I tell them as soon as I see it \(`agents\.split_tell`\)\. My last words go back to my origin on their own: finished, with what shows it, or not finished, with what is missing\. What a chat should see now I post there myself\./);
   assert.match(volatile, /My other parts: #1 Intro; #3 Outro\./);
   assert.doesNotMatch(volatile, /I post nothing in chats|main self|Splitting again/);
-  assert.match(volatile, /I keep to the files of my part/);
+  assert.match(volatile, /so I keep to the files of my part/);
   assert.doesNotMatch(volatile, /## Ultra/);
   await h.runOwn('run_own');
-  assert.doesNotMatch(h.inputs[1].system.volatile, /this part of me/);
+  assert.doesNotMatch(h.inputs[1].system.volatile, /## My part #/);
 });
 
 test('owner 07.12.2026: a part runs on its agent\'s whole system prompt – the same stable text as its own turn, How I work included – and its part section says that holds', async () => {
@@ -188,9 +190,9 @@ test('owner 07.12.2026: a part runs on its agent\'s whole system prompt – the 
   const [part, own] = h.inputs;
   assert.ok(part.system.stable.length > 1000, 'a part has our stable prompt, not an empty one (an empty one would leave the engine on its own default prompt)');
   assert.equal(part.system.stable, own.system.stable, 'byte for byte the stable prompt of the agent\'s own turn');
-  for (const section of ['# Who I am', '# My SYSTEM.md', '# How I work', '## Getting it done', '## My environment']) assert.ok(part.system.stable.includes(section), section);
+  for (const section of ['# Autark', '# Me', '# How I work', '## Getting it done', '## What cannot be undone']) assert.ok(part.system.stable.includes(section), section);
   assert.ok(part.system.volatile.includes(PART_STANDS), 'the part section says my standing text holds here whole');
-  assert.match(PART_STANDS, /How I work, what the person and I agreed, my mode: I act on it myself .* not as a careful assistant who asks first/);
+  assert.match(PART_STANDS, /^All of my standing text holds here as in my own turns/);
   assert.ok(!own.system.volatile.includes(PART_STANDS), 'the agent\'s own turn has no part section');
 });
 
@@ -364,6 +366,22 @@ test('B-080: a done part counts as done only when it brought something back – 
     { runId: 'run_words', status: 'done' },
     { runId: 'run_quiet', status: 'failed', retryable: true, error: NOTHING_BACK },
     { runId: 'run_told', status: 'done' },
+  ]);
+});
+
+test('a part whose words say it did not finish fails with them; one that compacted last goes on from its handover', async () => {
+  const h = setup();
+  h.state.text = 'Not finished: the cut list is missing.\nTwo of three cuts are done.';
+  await h.runSplit('run_open');
+  h.state.text = 'I compacted and go on.';
+  h.state.onRun = async () => {
+    h.s.runs.item('run_compacted', { kind: 'tool_call', name: 'compact', effectStatus: 'none', data: { callId: 'c1' } });
+    applyFold(h.s.db, h.agentId, splitThread('sp_2'), { handover: 'Cut the middle section. Next: the third cut. '.repeat(8) }, [], h.clock.now());
+  };
+  await h.runSplit('run_compacted');
+  assert.deepEqual(h.calls.ends.map((entry) => entry.end), [
+    { runId: 'run_open', status: 'failed', error: 'Not finished: the cut list is missing.' },
+    { runId: 'run_compacted', status: 'failed', retryable: true, goesOn: true, error: FROM_HANDOVER },
   ]);
 });
 

@@ -7,7 +7,7 @@
 // phone.* works while an app phone is linked or adb is on this PC (PHONE_LINKED, every phone tool's worksWhen – the registry
 // offers it then, tools/registry.ts; with adb, phone.* says itself when no phone is on the cable; a mode that names phone.*
 // keeps it, for setting adb up; the offer follows no cable, so it changes only when a phone is paired or unpaired or adb is
-// installed), "My environment now" names them (context/environment.ts phonesLine) and devices.list lists them (devices/list-tool.ts).
+// installed), "# Where I am" names them (context/environment.ts devicesLine) and devices.list lists them (devices/list-tool.ts).
 // A call that names a phone runs on the PC that holds it (holdingPc, tools/placement.ts).
 // Owns: that list, holdingPc and PHONE_LINKED. Never: reaches a phone, names a revoked one, or reads the caps of a PC that is offline
 // (its last caps would keep a phone it no longer holds).

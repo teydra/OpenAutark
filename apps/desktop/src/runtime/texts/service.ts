@@ -3,8 +3,8 @@
 // "immer wenn ein KI-Agent zusammenfaltet, dass dann nochmal gecheckt wird"), at most once in 10 minutes, one look at a
 // time; a fold waits at most 5 s for it and goes on with what is here. After a look that brought texts or tasks the
 // listeners hear it (compose/services.ts: the prompt set and the security texts read anew, the reviews of edited copies,
-// the tasks from Autark). A running session gets a changed standard as changed lines in its next turn (agents/volatile-delta.ts
-// stableDelta); a fold or a new session reads it whole.
+// the tasks from Autark). A running session keeps the system prompt it started with; a fold or a new session reads
+// a changed standard whole.
 // Owns: the timing, the state's times and error, the listeners. Never: throws from a look, or blocks a turn longer than FOLD_WAIT_MS.
 // Off until signed (texts/standard.ts FEED_TEXTS_APPLY, Felix #404): no timer is set and refresh() makes no look – at the
 // start, on the timer, before a fold or by hand (texts.check) –, and status() says the feed is off and names nothing from it.

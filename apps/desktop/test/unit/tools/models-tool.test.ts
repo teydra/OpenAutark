@@ -4,7 +4,7 @@
 // Owns: these assertions only. Never: real engines, accounts, timers or network.
 
 import { test } from 'node:test';
-import { standardFile } from '../context/standard-file.ts'; // KI-Texte 02.12.2026: the one standard, read for a kind
+import { shippedHow } from '../context/standard-file.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -259,11 +259,7 @@ test('B-047 D6 / B-048 E8: How I work names another model as another way in ever
   assert.doesNotMatch(stable, /## Models\n|stronger model/);
   Object.assign(f.services, { tools: { get: () => undefined, specsFor: () => [{ name: 'models.set', description: '', inputSchema: {} }] } });
   const offered = f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route() }).stable;
-  // 14.11.: How I work stands in each agent's SYSTEM.md, starting from the standard – the same text for every mode.
-  const standard = standardFile('agent');
-  assert.ok(standard.includes('I try another tool, source, model or colleague'), 'a model is another way');
-  // CEO 14.12.2026: one line on why not to switch often – a switch re-reads the whole context.
-  assert.ok(standard.includes('\n- My model stays as it is unless the work outgrows it'), 'the model line says the model stays');
+  assert.ok(shippedHow().includes('through a different tool, source, model or colleague'), 'a model is another way');
   assert.doesNotMatch(offered, /## Models\n/);
 });
 

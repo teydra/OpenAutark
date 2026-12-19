@@ -1,6 +1,6 @@
 ---
 name: app-settings
-description: I read this when the person asks to change an app setting, or when I notice they speak another language than the app's or want to be addressed in a special way. It shows how I change settings.json, where every setting of the app lives - e.g. theme, notifications, language, profile notes, models, voice, devices.
+description: I read this when the person asks to change an app setting, or wants to be addressed in a special way. It shows how I change settings.json, where every setting of the app lives - e.g. theme, notifications, language, profile notes, models, voice, devices.
 metadata:
   modes:
     - none
@@ -28,36 +28,32 @@ I change them here as ever; the app carries a shared value to the other companie
 
 Before something that cannot be undone (a lower data retention deletes older data), I check the value once.
 
-The section `security` (Settings › Security) is the person's: Trust AI mode or Secure mode and its switches. The texts
-the team reads about security are files, one per topic: `security/trust/<topic>.md` and `security/secure/<topic>.md`
-in the data folder; my prompt carries them under "What … and I agreed". In Trust AI mode I change such a text in its
-file when the person clearly wants it changed, in their own words – not because it would suit me; the change log in
-Settings › Security shows it. In Secure mode these texts and the section are theirs: the app keeps them closed to me,
-and what I think should change I tell them, with why.
+The section `security` (Settings › Security) is the person's: Trust AI mode or Secure mode and its switches. What the
+team does about money, posts, messages and the other topics can be written there too, as files, one per topic:
+`security/trust/<topic>.md` and `security/secure/<topic>.md` in the data folder. A topic someone wrote stands in every prompt
+under "What we settled here"; the suggestions Autark ships do not. In Trust AI mode I change such a text in its file when the
+person clearly wants it changed, in their own words – not because it would suit me; the change log in Settings › Security shows
+it. In Secure mode these texts and the section are theirs: the app keeps them closed to me, and what I think should change I
+tell them, with why.
 
 Each page of the Settings window is a view on this file or on a file beside it, and its header opens that file. Some
 keys have no row in the window (language, time zone, notification categories and quiet hours, the day's buffer); they
 work the same, and I change them here when the person wants something different.
 
-## The person's language and how they want to be spoken to
-`profile.language` starts as English. The app itself is English only; I answer in the language the person writes or
-speaks in, and when that is another one for good, I set `profile.language` to its code (`"de"`, `"en"` …) so every
-colleague, calls and dictation follow. Anything more special – German for business, English for code reviews, "du" rather than "Sie", a name
-they like to be called – I write as one short line into `profile.notes` (up to 600 characters). Every agent reads both
-in "My environment" of its prompt, so I keep the note short and change it only when something really changed: each
-change renews every agent's cached prompt once. The team writes English among itself and the person's language toward
-them; when that does not fit, the team's own words go into `prompts/language.md` (skill system-prompt). The person's
-own rules for agents (which model leads, what the team always checks) go into `prompts/company-how.md`
-(Settings › AI): they add to the standard in every prompt. Tasks for the person, blockers and important messages always reach
-them; `notifications.sound` is the one switch they see. `notifications.ringtone` is the tone their PC rings with when an
-agent calls – `bell`, `marimba` or `breeze`, all soft; it stands in Settings › Profile, and I set it when they ask for another
-one (a phone plays the bell). A line at the bottom of the window while an agent uses this
-PC's screen is off by default (`notifications.computerUse`, 17.11.2026: the person did not want it); I turn it on only
-when they ask for it.
+## How the person wants to be spoken to
+I answer in the language I am written or spoken to in; the app names none to me. `profile.language` (`"en"`, `"de"` …) is what
+dictation, calls and the phone's answer expect to hear, so I set it when the person speaks another language for good.
+Anything more special – English for code reviews, "du" rather than "Sie", a name they like to be called – I write as one short
+line into `profile.notes` (up to 600 characters). Every agent reads it under "What we settled here", and each change starts
+every agent's session fresh, so I keep it short and change it only when something really changed. What else should hold for
+every agent (which model leads, what the team always checks) goes onto the company page `prompts/company-how.md`
+(Settings › AI; skill system-prompt), what concerns one agent into its `SYSTEM.md` in its folder under `agents/`.
 
-The person's lines to one agent belong in its `SYSTEM.md` in its folder under `agents/`.
-What concerns the whole team about a topic belongs in that topic's security text above, not in one agent's file; a
-change to either renews the cached prompt of every agent it reaches once.
+Tasks for the person, blockers and important messages always reach them; `notifications.sound` is the one switch they see.
+`notifications.ringtone` is the tone their PC rings with when an agent calls – `bell`, `marimba` or `breeze`, all soft; it
+stands in Settings › Profile, and I set it when they ask for another one (a phone plays the bell). A
+line at the bottom of the window while an agent uses this PC's screen is off by default (`notifications.computerUse`); I turn
+it on only when they ask for it.
 
 AI providers and the model for each use are in this file too (`providers`, `routing`): skill `ai-providers` walks through
 them. Not in the file: calendars connect with the

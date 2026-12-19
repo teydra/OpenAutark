@@ -45,8 +45,10 @@ export interface OrgDeps {
   bus: Bus;
   clock: Clock;
   templatesDir: string; // <resources>/agents
-  /** The standard SYSTEM.md of `kind` rendered for a hire (org/standard.ts; `values`: its role); a hire takes its role and "What I have here" parts. */
-  systemMd?: (values: Readonly<Record<string, string>>, kind: StandardKind) => string | undefined;
+  /** The SYSTEM.md a hire of `kind` starts with, filled in (org/me.ts). */
+  systemMd?: (facts: { name: string; role: string; job: string }, kind: StandardKind) => string | undefined;
+  /** `text`, a SYSTEM.md, after its agent's new name or role (org/me.ts renamedMe): only a name line the app wrote changes. */
+  renamed?: (text: string, before: Agent, after: Agent) => string;
   /** The person's company name (settings.json profile.company) – the company space's name; absent: "Company". */
   companyName?: () => string | undefined;
   /** 3.4.24: a new agent was saved (a hire: first setup, agents.create, duplicate) – it gets its own face task (org/own-face.ts). */
@@ -170,7 +172,7 @@ export class Org implements OrgService {
       spaceForKind: (kind, near) => this.spaceBook.forKind(kind, near),
       now: () => this.deps.clock.now(),
       newId: () => syncedId(this.deps.db, 'ag', this.deps.clock.now(), input.createdBy), // identity-sync P4: a new agent's id is a stamp
-      systemMd: (values, kind) => this.deps.systemMd?.(values, kind),
+      systemMd: (facts, kind) => this.deps.systemMd?.(facts, kind),
     });
     const refused = placeRefusal(this.deps.db, undefined, agent); // identity-sync P9: it would run on this device
     if (refused) throw new WorkforceError('conflict', refused);
@@ -316,6 +318,11 @@ export class Org implements OrgService {
       text = withoutOldStandard(given); // the next write drops the comment older files carry (org/standard.ts)
       // A text of nothing but that comment is no text: it is not written, or it would be the newer file on a linked PC.
       if (text.trim() === '' && given.trim() !== '') text = undefined;
+    }
+    if (this.deps.renamed && (next.name !== agent.name || next.role !== agent.role)) { // "# Me" names them once
+      const now = text ?? this.instructions(id);
+      const named = this.deps.renamed(now, agent, next);
+      if (named !== now) text = named;
     }
     // Einfach-Runde 2 point 1: the row first, then SYSTEM.md, in one transaction – a refused save (a foreign key) leaves the
     // file untouched, a refused write takes the row back. SYSTEM.md written first and the save failing after it left a

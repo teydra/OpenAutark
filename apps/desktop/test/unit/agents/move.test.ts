@@ -21,7 +21,6 @@ import { MemoryLogger } from '../fakes.ts';
 import { saveRepairNotes, takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
 import { agentTools, OWN_MOVE_IN_PART } from '../../../src/runtime/tools/builtin/agents.ts';
-import { companiesLine } from '../../../src/runtime/context/environment.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
@@ -164,18 +163,4 @@ test('a hand-over that did not come is asked for again when that PC is online an
   offAgain();
   startMoves(h.services)();
   assert.equal(calls.length, 2, 'answered: never asked again');
-});
-
-test('the environment line: my record goes with me; I move only when moved, never by myself while my PC is off', () => {
-  const h = harness();
-  const repo = new DevicesRepo(h.db);
-  repo.upsert(pc('dev_n', { self: true }));
-  repo.upsert(pc('dev_t', { name: 'Tower' }));
-  const services = {
-    db: h.db,
-    host: { app: {} },
-    devices: { list: () => [{ id: 'dev_t', name: 'Tower', kind: 'pc', self: false, status: 'online' }], online: () => true },
-  } as unknown as RuntimeServices;
-  assert.match(companiesLine(services, new Set(), { id: 'ag_tom' }), /Linked PCs: Tower \(online\) – my chats, tasks and memory are on the PC I work on; I move to another PC only when moved \(agents\.update device\), never by myself while mine is off\.$/);
-  assert.doesNotMatch(companiesLine(services, new Set()), /memory are on/, 'without the agent: the line as before');
 });

@@ -2,19 +2,16 @@
 // for every engine (MCP hub and function tools, wire name ui__help); a call through the real
 // registry and permission service runs without an approval in Standard and returns blockHelp's
 // text (the mini-app guide, a block's props and example, the topic list for an unknown topic);
-// invalid topics are refused by the schema; the stable prompt names ui__help while the registry
-// holds it (blockOptions) – after the KI-Runde 17.11.2026 a mode's tool patterns no longer hide it.
+// invalid topics are refused by the schema.
 // Owns: these assertions only. Never: real engines, network or timers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { setup } from './helpers.ts';
-import { fixture, route, VIDEO_MODE } from '../context/fixture.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools, registerBuiltinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { UI_HELP_TOOL, uiTools } from '../../../src/runtime/tools/builtin/ui.ts';
-import { blockOptions } from '../../../src/runtime/context/prompt-stable.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
 import { toWireName } from '../../../src/runtime/engines/shared.ts';
@@ -22,7 +19,6 @@ import { mcpWireName } from '../../../src/runtime/mcp/names.ts';
 import { blockHelp } from '../../../src/shared/blocks/prompt.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
-import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 
 const textOf = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const modes = new ModeLibrary({ resources: path.resolve('resources'), clock: new ManualClock() });
@@ -76,27 +72,4 @@ test('invalid ui.help arguments are refused before running', async () => {
     assert.equal(out.isError, true, JSON.stringify(args));
     assert.match(textOf(out), /^Invalid arguments for ui\.help/);
   }
-});
-
-test('the stable prompt names ui__help while the registry has it – a mode\'s patterns no longer hide it', () => {
-  const { registry, tom } = rig();
-  const services = { catalog: { get: () => ({ tier: 'frontier' }) }, tools: registry } as unknown as RuntimeServices;
-  const general = blockOptions(services, { agent: tom, mode: modes.get('general'), route: route() });
-  assert.deepEqual(general, { tier: 'full', helpTool: 'ui__help' }); // S2: mini-apps follow from 'full' (blockLine), no tier of their own
-  // T (KI-Runde 17.11.2026): every tool is reachable in every mode – the mode sets the core set, so a mode whose patterns
-  // leave ui.* out still reaches ui.help, and the prompt names it.
-  const masked: ModeInfo = { ...modes.get('general'), key: 'narrow', tools: ['tasks.*', 'chat.*'] };
-  assert.deepEqual(blockOptions(services, { agent: tom, mode: masked, route: route() }), { tier: 'full', helpTool: 'ui__help' });
-  // Without a registry (or one that throws) there is no help line: the prompt never names a tool that is not there.
-  assert.equal(blockOptions({ catalog: services.catalog, tools: { get: () => undefined } } as unknown as RuntimeServices, { agent: tom, mode: masked, route: route() }).helpTool, undefined);
-
-  const f = fixture();
-  const fixtureRegistry = new Registry({ services: () => f.services });
-  registerBuiltinTools(fixtureRegistry);
-  f.services.tools = fixtureRegistry;
-  const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: 'human' });
-  const prompt = (mode: ModeInfo) => f.context.prompt({ agent: f.vid, conversationId: chat.id, mode, route: route() }).stable;
-  assert.ok(prompt(VIDEO_MODE).includes('ui__help "blocks" lists every type with its fields'), 'B-049 F5: the one rich-answer line names the help tool');
-  assert.equal(prompt(VIDEO_MODE), prompt(VIDEO_MODE), 'deterministic');
-  assert.ok(prompt({ ...VIDEO_MODE, tools: ['tasks.*', 'files.*'] }).includes('ui__help'), 'reachable in every mode, so named in every mode');
 });

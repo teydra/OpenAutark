@@ -27,6 +27,7 @@ import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
+import { stoodStill } from './givers.ts';
 import { postAsk } from './human.ts';
 import { handOver } from './owners.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -96,7 +97,7 @@ export class TaskOwnership implements OwnershipService {
       kv.delete(BRAKE_NS, id);
       const why = brake.turns >= BRAKE_TURNS ? `${BRAKE_TURNS} automatic turns in a row` : `${BRAKE_SAME} turns in a row ended the same way without progress${last ? ` (${excerpt(last, 80)})` : ''}`;
       this.s.log?.warn('task brake: paused', { taskId: id, turns: brake.turns, same: brake.same });
-      this.t.pause(id, SYSTEM_ID);
+      this.t.pause(id, SYSTEM_ID, why);
       this.t.line(task, { type: 'note', text: `Autark paused this task: ${why}. A line here resumes it.`, details: { taskId: id, brake: true } }, SYSTEM_ID);
       return;
     }
@@ -113,7 +114,8 @@ export class TaskOwnership implements OwnershipService {
     } else if (input.outcome === 'done' && !woken) { // no silent dead end: it waits on the person, with one line why
       kv.delete(BRAKE_NS, id);
       this.s.log?.warn('done check: waits on the person', { taskId: id, nudges: brake.nudges });
-      this.t.update(id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: `Stuck after ${NUDGES} reminders` } }, SYSTEM_ID);
+      const stuck = this.t.update(id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: `Stuck after ${NUDGES} reminders` } }, SYSTEM_ID);
+      stoodStill(this.t, stuck, SYSTEM_ID, `is stuck: it stayed open after ${NUDGES} reminders with nothing set to wake it.`);
       this.t.line(task, { type: 'note', text: `Autark set this task waiting on you: it stayed open after ${NUDGES} reminders with nothing set to wake it. A line here wakes its owner.`, details: { taskId: id, brake: true } }, SYSTEM_ID);
       return;
     }
@@ -138,7 +140,7 @@ export class TaskOwnership implements OwnershipService {
     kv.set(SPENT_NS, taskId, passed, this.s.clock.now());
     if (isPaused(task)) return;
     this.s.log?.warn('task spend: paused', { taskId, usd: spent.usd, limit });
-    this.t.pause(taskId, SYSTEM_ID);
+    this.t.pause(taskId, SYSTEM_ID, `it has ${spentText(spent)}, past the limit of $${limit} per task`);
     this.t.line(task, { type: 'note', text: `Autark paused this task: it has ${spentText(spent)}, past the company's limit of $${limit} per task (settings ai.taskSpendUsd). Go on? A line here resumes it.`, details: { taskId, brake: true } }, SYSTEM_ID);
   }
 

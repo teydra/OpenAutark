@@ -5,7 +5,7 @@
 //   hides arguments when its arguments were refused;
 // - tools.find answers "phone read sms notifications" with a phone tool, names a meta tool by its own name, and says
 //   why a phone question finds no phone tool;
-// - "My environment now" names a linked phone, its phone use and the PC it hangs off; devices.list lists it;
+// - "# Where I am" names a linked phone, its phone use and the PC it hangs off; devices.list lists it;
 // - the core set holds the tools every agent looked up by name; the More-tools list opens with the engine's own names.
 // Owns: these assertions only.
 
@@ -21,7 +21,7 @@ import { devicesList } from '../../../src/runtime/devices/list-tool.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
-import { offeredTools, phonesLine } from '../../../src/runtime/context/environment.ts';
+import { devicesLine, offeredTools } from '../../../src/runtime/context/environment.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
@@ -163,21 +163,24 @@ test('tools.find: a phone tool for sms, a meta tool by its own name, and why a p
   }
 });
 
-test('"My environment now" names the linked phone, its phone use and the PC it hangs off; devices.list lists it', BOUNDED, async () => {
+test('"# Where I am" names the linked phone, its phone use and the PC it hangs off; devices.list lists it', BOUNDED, async () => {
   const { h, services, link } = rig();
   const manager = services.modes.get('manager');
   const offered = () => offeredTools(services, h.org.require('ag_tom'), manager);
-  const line = () => phonesLine(services, offered());
-  assert.equal(line(), '', 'no phone, no line');
+  const numbered = [{ n: 1, kind: 'pc', name: 'Desk', ref: 'dev_self', user: 1 }];
+  services.numbers = { devices: () => numbered, deviceByRef: (ref: string) => numbered.find((device) => device.ref === ref), self: () => ({ device: 1, user: 1 }), user: () => undefined, pcOf: () => undefined } as unknown as RuntimeServices['numbers'];
+  const line = () => devicesLine(services);
+  assert.equal(line(), 'PCs: Desk (device 1).', 'no phone, no word of one');
   link();
+  numbered.push({ n: 2, kind: 'phone', name: 'samsung SM-S918B', ref: 'dev_phone', user: 1 });
   services.phones = { useOf: () => 'on', here: () => ({ app: ['dev_phone'], adb: [] }) };
-  assert.match(line(), /^Linked phones: samsung SM-S918B \(the person's, Autark app, phone use on\) – phone\.\* works on a phone whose phone use is on \(an ADB phone always\); phone\.say with ask: true asks/);
+  assert.equal(line(), 'PCs: Desk (device 1). Phones: samsung SM-S918B (device 2, phone use on).');
   services.phones = { useOf: () => undefined, here: () => ({ app: [], adb: [] }) };
-  assert.match(line(), /not connected right now/);
+  assert.match(line(), /samsung SM-S918B \(device 2, not connected\)/);
 
-  // The phone's app is attached to my other PC: the line names that PC and how a call reaches it.
+  // The phone's app is attached to my other PC: the line names that PC.
   services.devices = { ...services.devices, list: () => [{ id: 'dev_pc2', name: 'Laptop', kind: 'pc', status: 'online', self: false, caps: { appPhones: ['dev_phone'] } }] } as unknown as RuntimeServices['devices'];
-  assert.match(line(), /samsung SM-S918B \(the person's, Autark app, on Laptop\).*device reaches one on another PC by its number or ADB serial/);
+  assert.match(line(), /samsung SM-S918B \(device 2, on Laptop\)/);
   // An offline PC's last caps say nothing: its app phone is away, its ADB phone no longer counts.
   const devicesBefore = services.devices;
   services.devices = { ...services.devices, list: () => [{ id: 'dev_pc2', name: 'Laptop', kind: 'pc', status: 'offline', self: false, caps: { appPhones: ['dev_phone'], adbPhones: ['R9OLD'] } }] } as unknown as RuntimeServices['devices'];
@@ -186,7 +189,7 @@ test('"My environment now" names the linked phone, its phone use and the PC it h
 
   // An ADB phone attached here is named with where it hangs.
   services.phones = { useOf: () => undefined, here: () => ({ app: [], adb: ['R5CT1234'] }) };
-  assert.match(line(), /R5CT1234 \(over ADB on this PC\)/);
+  assert.match(line(), /, one more over ADB on this PC \(R5CT1234\)\.$/);
   assert.ok(offered().has('phone.ui_tree'));
 
   const ctx = { agent: h.org.require('ag_tom'), runId: 'run_1', mode: 'manager', services, signal: new AbortController().signal, status: () => {} } as ToolContext;

@@ -1,6 +1,6 @@
 // Full Autark (owner 19.12.2026, #115 and #117): the third way a company runs on this PC, on top of Trust AI mode. Its
-// managers do not stop between turns (agents/go-on.ts) and read their own text on how independently they work in place of
-// the Trust AI one (resources/security/trust/general.full.md). The person switches it on with a drawn signature; that
+// managers do not stop between turns (agents/go-on.ts) and read one line more on how independently they work
+// (agreements.ts). The person switches it on with a drawn signature; that
 // drawing, its date and the words signed stay in this PC's database (kv), which no sync carries.
 // Who: an agent right under a person, and one with agents under it. The others, and every split part, stay with Trust AI.
 // Owns: the stored state, who the mode is for, the check of a drawing. Never: starts a turn, or asks who calls

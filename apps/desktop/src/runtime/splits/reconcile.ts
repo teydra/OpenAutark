@@ -5,7 +5,7 @@
 // loop) still ends.
 // Boot recovery (reconcileSplits), idempotent: a split left 'running' with no lane of the dispatcher behind it (the app
 // stopped while it ran) whose newest run had already ended 'done' does not run again – its worktree work is committed on
-// its branch first, like any ended part (the app stopped while that commit ran) – it ends done; any other is put back
+// its branch first, like any ended part (the app stopped while that commit ran) – it ends done, or as its words say (ended.ts); any other is put back
 // as above (else failed); a pending group whose parent turn no longer runs starts (that turn ended – also by a crash:
 // the parent asked for its parts) or, when the parent's run is gone, is stopped; every running group advances (ready
 // parts queued, a group whose parts all ended settles and wakes its parent); the native sessions of ended parts and of
@@ -22,6 +22,7 @@ import type { Dispatcher, RunJournal } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { cutByShutdown } from '../runs/journal.ts';
 import type { SplitCore } from './core.ts';
+import { FROM_HANDOVER, partEnd } from './ended.ts';
 import { returned } from './gather.ts';
 import { releaseEnded } from './release.ts';
 import type { SplitRunner } from './runner.ts';
@@ -72,7 +73,7 @@ export function putBack(core: SplitCore, end: SplitRunEnd): boolean {
 
 /** May this part be put back once more without counting an attempt? (PUT_BACKS, counted by its runs). */
 export function mayPutBack(core: SplitCore, split: Pick<Split, 'id'>): boolean {
-  return withinPutBacks(runsOf(core, split.id).length);
+  return withinPutBacks(runsOf(core, split.id).filter((run) => run.status !== 'done').length); // a turn that ended by itself was not put back
 }
 
 /** The bound itself, for a caller that counts runs another way (handover.ts: the runs that came with a moved part). */
@@ -97,9 +98,15 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
 
   for (const split of core.repo.listSplits({ statuses: ['running'] })) {
     if (lanes.has(split.id) || runner.busy(split.id)) continue;
-    if (runsOf(core, split.id).at(-1)?.status === 'done') { // journaled as done; the app stopped before the part was told (or committed)
-      if (split.worktree) runner.finishThenEnd(split, { status: 'done' });
-      else core.repo.updateSplit(split.id, { status: 'done', endedAt: now, error: undefined });
+    const last = runsOf(core, split.id).at(-1);
+    const end = last?.status === 'done' ? partEnd(core.deps, { agentId: split.agentId, splitId: split.id }, last.id) : undefined;
+    if (end && 'goesOn' in end) {
+      core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: FROM_HANDOVER });
+      out.requeued++;
+    } else if (last?.status === 'done') { // journaled as done; the app stopped before the part was told (or committed)
+      const outcome = end ? { status: 'failed' as const, error: end.unfinished } : { status: 'done' as const };
+      if (split.worktree) runner.finishThenEnd(split, outcome);
+      else core.repo.updateSplit(split.id, { error: undefined, ...outcome, endedAt: now });
       out.finished++;
     } else if (mayPutBack(core, split)) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: RESTART_AGAIN });
@@ -108,7 +115,7 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
       core.repo.updateSplit(split.id, { status: 'failed', endedAt: now, error: RESTART_FAILED });
       out.failed++;
     }
-    if (split.notify) returned(core, split.id);
+    returned(core, split.id);
     changed.add(split.groupId);
   }
 

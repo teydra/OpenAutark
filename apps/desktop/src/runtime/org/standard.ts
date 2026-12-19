@@ -1,17 +1,14 @@
-// The team's standard SYSTEM.md (KI-Texte 02.12.2026: one text for every agent, owner: "ein Systemprompt … der für die
-// meisten User am passendsten ist"): resources/prompts/standard.md – or a newer copy from the feed, or the company's own
-// version in <data>/prompts/standard.md (context/templates.ts) – with parts only for those who lead ({{#leads}}…{{/leads}},
-// agent-kind.ts decides) and parts that differ by this PC's security mode ({{#trust}}…{{/trust}}, {{#secure}}…{{/secure}}),
-// so an improvement is made once and both kinds and both modes read it. A hire starts from the role and "What I have
-// here" parts (org/hire.ts); its "# How I work" is never copied into the agent's file: the prompt builder reads it at every
-// build (context/prompt-stable.ts), so a new standard reaches every agent with its next turn and SYSTEM.md holds only the
-// agent's own text. An agent that wants its own way of working writes its own "# How I work" on top of SYSTEM.md; that
-// text then stands instead of the standard's.
+// "# How I work" and the SYSTEM.md a new agent starts with (19.12.2026). How an agent works is Autark's own text in six shipped
+// files under one heading (context/templates.ts HOW_FILES); the prompt reads it at every build, so a new one reaches every
+// agent with its next turn and no file here repeats it. What a company wants differently stands on its company page. SYSTEM.md
+// is the agent's own: name, role, one line for who leads or does not, its job (resources/prompts/system.md, filled in by
+// org/hire.ts). Texts written before: an own "# How I work" on top of a SYSTEM.md and a company's own prompts/standard.md
+// still stand in place of the six areas, until whoever wrote them takes them back (context/prompt-updates.ts asks once).
 // Files from before round Schlank (every SYSTEM.md carried the standard as a last HTML comment "<!-- Autark standard: … -->"):
 // the prompt never shows a comment, and the next write of the text drops the comment block (withoutOldStandard) – there
 // is no separate migration. A text that holds nothing but that comment is no text: nothing writes it, so a file holding
 // only a comment can never become the newer one for the file sync and replace the real text on a linked PC.
-// Owns: the standard's name, the kind and mode values it renders with, the rendered "# How I work", dropping the old comment.
+// Owns: the name of the old whole text, the kind and mode values an own copy of it renders with, the "# How I work" in force, dropping the old comment.
 // Never: reads or writes SYSTEM.md, wakes an agent or compares texts.
 
 import type { AgentKind } from '../../shared/model/agent-kind.ts';
@@ -19,16 +16,19 @@ import type { SecurityMode } from '../../shared/model/security-settings.ts';
 import type { PromptTemplates } from '../context/templates.ts';
 import { ownHowIWork } from './system-parts.ts';
 
-/** The standard has one text; the kind and the mode choose its parts. */
+/** Who leads and who does not – the one thing a SYSTEM.md template differs by. */
 export type StandardKind = AgentKind;
+/** "# How I work" as one text: a company's own copy from before, else the shipped areas joined (context/templates.ts). */
 export const STANDARD = 'standard' as const;
+/** The SYSTEM.md a hire starts with. */
+export const SYSTEM_TEMPLATE = 'system' as const;
 
-/** The values that choose the standard's parts: {{leads}} for an agent who leads, {{trust}} / {{secure}} by the mode. */
+/** {{leads}} for an agent who leads; {{trust}} / {{secure}} by the mode, which an own copy from before may still ask for. */
 export function standardValues(kind: StandardKind, mode: SecurityMode = 'trust'): Record<'leads' | 'trust' | 'secure', string> {
   return { leads: kind === 'manager' ? 'yes' : '', trust: mode === 'trust' ? 'yes' : '', secure: mode === 'secure' ? 'yes' : '' };
 }
 
-/** The standard's "# How I work" for `kind` and `mode`, rendered with `values` ('' when no standard is installed). */
+/** The "# How I work" in force for `kind` and `mode`, an own copy rendered with `values` ('' when none is installed). */
 export function standardHow(prompts: Pick<PromptTemplates, 'renderText'>, kind: StandardKind, values: Readonly<Record<string, string>>, mode: SecurityMode = 'trust'): string {
   return ownHowIWork(prompts.renderText(STANDARD, { ...values, ...standardValues(kind, mode) })).how;
 }

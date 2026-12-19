@@ -22,6 +22,7 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { RESOURCES } from '../store/helpers.ts';
+import { shippedHow } from '../context/standard-file.ts';
 import { parseFrontMatter } from '../../../src/runtime/skills/frontmatter.ts';
 import { AGENT_FEATURES_OFF } from '../../../src/runtime/engines/codex/helper-thread.ts';
 
@@ -167,7 +168,7 @@ test('the bundled skill agent-portrait; the core rules no longer name it (B-047)
   assert.match(parsed.body, /agent turns on Codex have Codex's image generation/);
   assert.match(parsed.body, /`media\.image`/);
   // B-047 (D6): How I work (the standards) does not carry the portrait line; the skill is found through the skills index.
-  assert.ok(!readFileSync(path.join(RESOURCES, 'prompts', 'standard.md'), 'utf8').includes('agent-portrait'));
+  assert.ok(!shippedHow().includes('agent-portrait'));
 });
 
 test('agents.list shows each agent\'s avatar kind and palette colour', async () => {
