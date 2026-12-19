@@ -31,7 +31,7 @@ test('FCMWNSOZ: the + turns into the × that cancels a take, in the composer and
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.plus-cancel \.icon \{ transition: none; \}/);
   const cell = read('src/ui/lib/field/MicCell.tsx'); // the one mic cell: the composer's and the Tasks line's
   assert.doesNotMatch(cell, /cancelTranscribing|name="x"|Cancel transcription/, 'the old spinner with × is gone');
-  assert.match(cell, /class=\{`icon-button\$\{small \? ' small' : ''\} dictation-busy`\}[^>]*disabled/, 'starting and transcribing show a spinner, nothing to click');
+  assert.match(cell, /class=\{`icon-button\$\{small \? ' small' : ''\} dictation-busy\$\{place\}`\}[^>]*disabled/, 'starting and transcribing show a spinner, nothing to click');
   for (const file of ['src/ui/tasks/TaskInput.tsx']) assert.match(read(file), /<MicCell draftKey=\{[^}]+\} size="small" hideWithoutText/, `${file}: the same cell, small`);
   const line = read('src/ui/tasks/LineExtras.tsx'); // the field's + (its file pick) – the × of a take (04.12.2026: the quest mode's mark went)
   assert.doesNotMatch(line, /<PlusCancel mark/);
@@ -55,7 +55,7 @@ test('the AudioWorklet tap is its own bundle next to index.html (the CSP allows 
   assert.match(build, /const uiOutput = iosStore \? 'app\/ios-store-ui' : 'app\/ui';/);
   assert.match(build, /entryPoints: \['src\/ui\/lib\/pcm-worklet\.ts'\], outfile: output\('pcm-worklet\.js'\)/);
   assert.match(read('src/ui/lib/pcm-worklet.ts'), /export const PCM_TAP_MODULE = 'pcm-worklet\.js';/);
-  assert.match(read('src/ui/lib/dictation.ts'), /\{ sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true \}/, 'dictation asks for 16 kHz, plain (no call processing)');
+  assert.match(read('src/ui/lib/dictation.ts'), /\{ sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true \}/, 'dictation asks for 16 kHz, plain (no call processing), and watches that it hears');
 });
 
 test('B-082: a take goes in with its marks hidden; unheard recordings stay as chips or toasts with "Transcribe again"', () => {

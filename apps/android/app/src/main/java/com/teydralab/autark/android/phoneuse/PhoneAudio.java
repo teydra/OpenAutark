@@ -41,11 +41,11 @@ public final class PhoneAudio {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on && available()).apply();
     }
 
-    /** A projection nobody records with (its take went meanwhile): it ends, and KeepAlive drops its type. Main thread. */
+    /** A projection nobody records with (its take went meanwhile): it ends, and KeepAlive drops its type unless a newer one holds it. Main thread. */
     public static void release(Context context, MediaProjection projection) {
         if (projection == null) return;
         try { projection.stop(); } catch (RuntimeException ignored) { /* already stopped */ }
-        KeepAlive.phoneAudio(context, null);
+        if (PhoneAudioAsk.newest(projection)) KeepAlive.phoneAudio(context, null);
     }
 
     private final Context context;

@@ -31,6 +31,9 @@
 // 30.11.2026 (feedback 3EF84743): every such turn is checked right before it runs against the cost lock
 // (accounts/paid-lock.ts, with the setting as it is then), stopped when a reading shows paid extra usage, and a kept
 // conversation leaves a lane the lock holds now.
+// 19.12.2026: the stored files a call names go with it (`questionFiles`: the task router's pick sees a task's pictures and
+// documents on every model, not only on the ChatGPT plan's lean call). A model without eyes gets the documents' text and the
+// pictures' names; a turn that fails over its pictures is asked once more without them.
 // Owns: the synthetic runtime agent, the one-shot engine call, the kept call conversation, and its one failover.
 // Never: tools, sessions, approvals (every native approval is denied), the agent's own context.
 
@@ -41,7 +44,7 @@ import type { Account, Effort, EngineId, RouteDecision } from '../../shared/mode
 import type { AccountService, Clock, EngineRegistry, Logger, ModelCatalog, NotificationService, Paths, RouteRequest, Router, SettingsService } from '../contracts.ts';
 import type { EngineEvent, EngineTurnResult, TurnInputItem } from '../engines/types.ts';
 import { accountFailure, recordAccountFailure } from '../accounts/failure.ts';
-import { accountPaidError, assertChargeAllowed, paidAllowed, paidCause, paidSince } from '../accounts/paid-lock.ts';
+import { accountPaidError, assertChargeAllowed, isPaidLock, paidAllowed, paidCause, paidSince } from '../accounts/paid-lock.ts';
 import { cachedInput } from '../engines/shared.ts';
 import { localRuntime } from '../engines/provider-outage.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
@@ -82,6 +85,8 @@ export interface EngineRunnerDeps {
   log?: Pick<Logger, 'info'>;
   /** 30.11.2026: whether a call may cost money (accounts/paid-lock.ts); without it none may. */
   settings?: Pick<SettingsService, 'get'>;
+  /** The stored files a call names (ids) as input parts, for a call of `totalMs` and a model that sees pictures or not (media/question-files.ts); without it a call's files are ignored. */
+  questionFiles?: (ids: readonly string[], totalMs: number, sees: boolean) => Promise<TurnInputItem[]>;
 }
 
 /** B-089: the connections that are the same account at the provider as `account` (same key and address), itself excluded. */
@@ -166,7 +171,7 @@ function temperatureOf(value: number | undefined): Record<string, number> {
 }
 
 export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
-  return async ({ purpose, system, prompt, schema, signal, effort, deadlineMs, temperature, allowPaid }) => {
+  return async ({ purpose, system, prompt, schema, signal, files, effort, deadlineMs, temperature, allowPaid }) => {
     // allowPaid false: the cost lock holds as with the setting off (no settings: nothing may cost), and the route, which
     // reads the setting, is told to leave those accounts out so a plan or local one answers instead.
     const lock = allowPaid === false ? { ...deps, settings: undefined } : deps;
@@ -181,9 +186,18 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
         if (event.type !== 'limits') return;
         try { deps.accounts.updateLimits(account.id, event.limits); } catch { /* bookkeeping only */ }
       };
-      const result = await runOnce(lock, route.engine, { account, model: model.model, effort: route.effort }, { system, input: [{ type: 'text', text: prompt }], schema, signal: cut, onEvent, temperature });
+      const ask = async (attached: TurnInputItem[]) => {
+        const said = await runOnce(lock, route.engine, { account, model: model.model, effort: route.effort }, { system, input: [{ type: 'text', text: prompt }, ...attached], schema, signal: cut, onEvent, temperature });
+        if (said.usage) { try { deps.onUsage?.({ account, route, usage: said.usage }); } catch { /* bookkeeping only */ } }
+        return said;
+      };
+      // the question still goes when its files cannot be prepared
+      const attached = files?.length && deps.questionFiles ? await deps.questionFiles(files, callLimitMs(deps, deadlineMs), model.caps?.vision === true).catch(() => []) : [];
+      let result = await ask(attached);
+      // Pictures a model refuses after all must not cost the answer: the same question once more without them.
+      const words = attached.filter((item) => item.type !== 'image');
+      if (words.length < attached.length && result.stop === 'error' && !isPaidLock(result.error) && !accountFailure(result) && !cut.aborted) result = await ask(words);
       // What the attempt says about its account counts like an agent turn's, so the router skips that account next.
-      if (result.usage) { try { deps.onUsage?.({ account, route, usage: result.usage }); } catch { /* bookkeeping only */ } }
       const failure = accountFailure(result);
       const twins = failure ? sameKey(deps, account) : [];
       if (failure) {

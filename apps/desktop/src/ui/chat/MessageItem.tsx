@@ -22,6 +22,7 @@
 // Einfach-Runde 29.11.2026: a line on its way (state 'sending', chat/pending-sends.ts) is an ordinary message of the list –
 // drawn here as the own bubble as it will stand, with the clock (Receipt.tsx) and no menu, no actions: a key in its
 // text shows masked, its files as names, and while a take is still transcribed its typed text and the words heard so far.
+// Wish 18.12.2026: a voice message (message-rows.ts spokenFile) is its player with the words folded below (VoiceWords.tsx).
 // Owns: message chrome. Never: renders untrusted HTML itself (MessageBody sanitizes).
 
 import { memo } from 'preact/compat';
@@ -49,8 +50,9 @@ import type { MenuOpen } from '../lib/context-menu.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { statusText } from './status-text.ts';
-import { burstView, isWaitLine, quoteOf } from './message-rows.ts';
+import { burstView, isWaitLine, quoteOf, spokenFile } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
+import { VoiceWords } from './VoiceWords.tsx';
 import { temperatureTitle } from './live-text.ts';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
 import { ReceiptMark } from './Receipt.tsx';
@@ -71,7 +73,7 @@ function Failure(props: { message: Message; superseded?: boolean }) {
   const required = modelLimitOf(message);
   const agent = required ? agentMap.value.get(message.authorId) : undefined;
   const canChoose = agent && can('models.setPolicy');
-  // 3.4.60: why the chosen model did not run, when that is the news; the button names the start model once one is picked
+  // 3.4.60: why the chosen model did not run, when that is the news; the button names the model once one is picked
   const missed = modelMissedOf(message);
   const pin = agent?.modelPolicy?.pin;
   const chosen = pin && pin !== 'auto' && pin !== message.meta.modelContextRejected ? modelShortName(pin) : undefined;
@@ -147,13 +149,16 @@ function SendingLine(props: { message: Message }) {
   const body = sendingText(message);
   const text = maskedBody(body, keysIn({ kind: 'text', body }));
   const transcribing = pending === 'transcribing';
+  const spoken = spokenFile(message);
+  const words = text ? <div class="md pending-text">{text}</div> : null;
   return (
     <article class={`message human pending-line state-${pending ?? 'sending'}`} data-message-id={message.id} data-pending-id={message.id} aria-busy="true">
       <div class="message-content">
-        {text ? <div class="md pending-text">{text}</div> : null}
+        {!spoken && words}
         {message.attachments.length > 0 && (
-          <div class="pending-files">{message.attachments.map((file) => <span key={file.fileId} class="pending-file"><Icon name="paperclip" size={12} />{file.name}</span>)}</div>
+          <div class="pending-files">{message.attachments.map((file) => <span key={file.fileId} class="pending-file"><Icon name={file === spoken ? 'microphone' : 'paperclip'} size={12} />{file === spoken ? 'Voice message' : file.name}</span>)}</div>
         )}
+        {spoken && <VoiceWords text={text}>{words}</VoiceWords>}
         {!text && !message.attachments.length && <div class="pending-text muted">{transcribing ? 'Transcribing…' : ' '}</div>}
       </div>
       <div class="message-actions">
@@ -187,6 +192,9 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
   const human = side === 'own'; // only the caller's own words are the right-hand bubble
   // Rebuild tasks P4: a part's line in its task's room (one log per task) shows the part's title by its author.
   const part = message.taskId && message.taskId !== message.conversationId ? taskTitle(message.taskId) : undefined;
+  const spoken = !!spokenFile(message);
+  const files = message.attachments.length > 0 && <AttachmentList attachments={message.attachments} conversationId={message.conversationId} message={human ? message : undefined} />;
+  const words = message.body ? <MessageBody message={visible} /> : null;
   const open = message.authorKind === 'agent' ? () => go.agent(message.authorId) : side === 'person' ? () => go.person(message.authorId) : undefined;
   return (
     <article class={`message ${human ? 'human' : side === 'person' ? 'person' : 'agent'}${messageLevel(message) === 'important' ? ' important' : ''}`} data-message-id={message.id}
@@ -202,10 +210,10 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
       )}
       <div class={`message-content${editing ? ' editing' : ''}`}>
         {message.replyTo && <ReplyQuote conversationId={message.conversationId} messageId={message.replyTo} />}
-        {editing ? <InlineEdit message={message} onDone={() => setEditing(false)} />
-          : message.body ? <MessageBody message={visible} /> : null}
+        {spoken && files}
+        {editing ? <InlineEdit message={message} onDone={() => setEditing(false)} /> : spoken ? <VoiceWords text={visible.body}>{words}</VoiceWords> : words}
         {keys.length > 0 && !editing && <KeysLine message={message} count={keys.length} shown={shown} onShow={setShown} />}
-        {message.attachments.length > 0 && <AttachmentList attachments={message.attachments} conversationId={message.conversationId} message={human ? message : undefined} />}
+        {!spoken && files}
         <SecretAttachments ids={message.meta.secrets} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} superseded={props.superseded} />}

@@ -1,0 +1,27 @@
+{
+  "about": "Cases of the one unsent task line (T123): shared/model/task-draft.ts and the phone's DraftMerge.java both run them. files: file ids.",
+  "cases": [
+    { "name": "nobody changed it", "base": ["call Anna", ["f1"]], "mine": ["call Anna", ["f1"]], "theirs": ["call Anna", ["f1"]], "out": ["call Anna", ["f1"]] },
+    { "name": "only the other side changed it", "base": ["a", []], "mine": ["a", []], "theirs": ["b", ["f1"]], "out": ["b", ["f1"]] },
+    { "name": "only this side changed it", "base": ["a", []], "mine": ["b", ["f1"]], "theirs": ["a", []], "out": ["b", ["f1"]] },
+    { "name": "both empty before: both texts stand", "base": ["", []], "mine": ["from the phone", []], "theirs": ["from the PC", []], "out": ["from the PC\nfrom the phone", []] },
+    { "name": "both wrote on: the shared words stand once", "base": ["call Anna", []], "mine": ["call Anna tomorrow", []], "theirs": ["call Anna at nine", []], "out": ["call Anna at nine\ntomorrow", []] },
+    { "name": "both rewrote it: nothing is dropped", "base": ["call Anna", []], "mine": ["write to Anna", []], "theirs": ["visit Anna", []], "out": ["visit Anna\nwrite to Anna", []] },
+    { "name": "the other side rewrote it, this one wrote on: mine stays whole", "base": ["call Anna", []], "mine": ["call Anna tomorrow", []], "theirs": ["visit Ben", []], "out": ["visit Ben\ncall Anna tomorrow", []] },
+    { "name": "this side rewrote it, the other wrote on", "base": ["call Anna", []], "mine": ["visit Ben", []], "theirs": ["call Anna tomorrow", []], "out": ["call Anna tomorrow\nvisit Ben", []] },
+    { "name": "sent there, nothing new here", "base": ["call Anna", ["f1"]], "mine": ["call Anna", ["f1"]], "theirs": ["", []], "out": ["", []] },
+    { "name": "sent there while this side wrote on: only the new words are unsent", "base": ["call Anna", []], "mine": ["call Anna\nand Ben", []], "theirs": ["", []], "out": ["and Ben", []] },
+    { "name": "sent here while the other side wrote on", "base": ["call Anna", []], "mine": ["", []], "theirs": ["call Anna and Ben", []], "out": ["and Ben", []] },
+    { "name": "sent there while a word was being typed: the word is not cut", "base": ["call Ann", []], "mine": ["call Anna", []], "theirs": ["", []], "out": ["call Anna", []] },
+    { "name": "sent there while this side rewrote it", "base": ["call Anna", []], "mine": ["visit Ben", []], "theirs": ["", []], "out": ["visit Ben", []] },
+    { "name": "cleared here, rewritten there", "base": ["call Anna", []], "mine": ["", []], "theirs": ["visit Ben", []], "out": ["visit Ben", []] },
+    { "name": "an answer was lost: my own saved words do not come twice", "base": ["a", []], "mine": ["a b c", []], "theirs": ["a b", []], "out": ["a b c", []] },
+    { "name": "the other side holds mine already as a line", "base": ["", []], "mine": ["from the phone", []], "theirs": ["from the PC\nfrom the phone", []], "out": ["from the PC\nfrom the phone", []] },
+    { "name": "a word that only looks the same inside another stays", "base": ["", []], "mine": ["Ann", []], "theirs": ["call Anna", []], "out": ["call Anna\nAnn", []] },
+    { "name": "files of both sides stand", "base": ["", []], "mine": ["", ["f1"]], "theirs": ["", ["f2"]], "out": ["", ["f2", "f1"]] },
+    { "name": "a file sent or removed there goes here, a new one here stays", "base": ["", ["f1"]], "mine": ["", ["f1", "f2"]], "theirs": ["", []], "out": ["", ["f2"]] },
+    { "name": "a file removed here does not come back", "base": ["", ["f1", "f2"]], "mine": ["", ["f2"]], "theirs": ["", ["f1", "f2", "f3"]], "out": ["", ["f2", "f3"]] },
+    { "name": "both took the same file", "base": ["", []], "mine": ["", ["f1"]], "theirs": ["", ["f1"]], "out": ["", ["f1"]] },
+    { "name": "words from there, a recording from here", "base": ["", []], "mine": ["", ["f1"]], "theirs": ["call Anna", []], "out": ["call Anna", ["f1"]] }
+  ]
+}

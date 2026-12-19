@@ -6,6 +6,8 @@
 //     one listening, one knocking, captions, the controls), a shared screen on the stage with the strip, the chat beside it,
 //     Leave back to not joined;
 //   * the room's chat while in the meeting ("In meeting · Open", no docked call panel), the pill elsewhere;
+//   * a meeting's own outside link (19.12.2026, C35): in New meeting, before Join, on its card, in its settings, and in the
+//     calendar's form; what is no link is refused, in the calendar also a link of no known service;
 //   * the phone: the grid, a share, the chat as its own page with Back to the meeting, the page;
 //   * screenshots light and dark; no renderer errors.
 // Run: npm run test:ui (needs a fresh build). SCREENSHOTS=<dir> keeps the shots.
@@ -20,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
+import { LINK_PROBLEM, OUTSIDE_LINK_HELP } from '../../src/shared/model/meeting-addresses.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
@@ -191,6 +194,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.getByRole('button', { name: 'Leave', exact: true }).count(), 0);
   assert.equal(await page.locator('.meeting-tile.speaking.person').count(), 0, 'not joined: nobody is heard here');
   await page.locator('.meeting-join').waitFor();
+  assert.equal(await page.locator('.meeting-not-in').textContent(), 'You hear nobody here until you join');
   await laidOut('not joined, PC');
   const offCentre = () => page.evaluate(() => {
     const grid = document.querySelector('.meeting-grid').getBoundingClientRect();
@@ -279,9 +283,61 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   await go('#/calls', '.meeting-new');
   await page.locator('.meeting-new').click();
   await page.getByLabel('Meeting name').fill('Planning');
+  const typedLink = page.locator('#new-meeting-link');
+  await typedLink.fill('Room 3');
+  await page.keyboard.press('Enter');
+  await page.getByText(OUTSIDE_LINK_HELP).waitFor({ timeout: 10_000 });
+  await shot('pc-new-meeting');
+  await typedLink.fill('meet.google.com/abc-defg-hij');
   await page.keyboard.press('Enter');
   await page.locator('.meeting-empty h3', { hasText: 'Planning' }).waitFor({ timeout: 15_000 });
-  assert.match(await page.evaluate(() => location.hash), /^#\/meeting\//);
+  const planningHash = await page.evaluate(() => location.hash);
+  assert.match(planningHash, /^#\/meeting\//);
+
+  // its outside link: before Join, on its card, in its settings; a click opens exactly that address
+  const meetLink = 'https://meet.google.com/abc-defg-hij';
+  await app.evaluate(({ shell }) => { globalThis.openedLinks = []; shell.openExternal = async (url) => { globalThis.openedLinks.push(url); }; });
+  const beforeJoin = page.locator('.meeting-join-row .meeting-outside');
+  assert.equal((await beforeJoin.textContent()).trim(), 'Open in Google Meet');
+  await shot('pc-link');
+  await beforeJoin.click();
+  await page.waitForTimeout(300);
+  assert.deepEqual(await app.evaluate(() => globalThis.openedLinks), [meetLink]);
+  await go('#/calls', '.meeting-card');
+  const planning = page.locator(`.meeting-card[data-chat="${planningHash.split('/').at(-1)}"]`);
+  assert.equal((await planning.locator('.meeting-outside').textContent()).trim(), 'Google Meet');
+  assert.equal(await page.locator('.meeting-card .meeting-outside').count(), 1, 'only a meeting with a link has the button');
+  assert.equal(await planning.evaluate((card) => card.querySelector('.meeting-outside').getBoundingClientRect().left >= card.getBoundingClientRect().left), true, 'the button stays inside its card');
+  await shot('pc-page-link');
+  await planning.locator('.meeting-card-settings').click();
+  assert.equal(await page.locator('.panel-view.meeting-settings').getByRole('textbox', { name: 'Meeting link' }).inputValue(), meetLink);
+  await shot('pc-settings-link');
+  await page.keyboard.press('Escape');
+  await rpc.call('chats.update', { id: planningHash.split('/').at(-1), settings: { outsideLink: 'https://conference-rooms-berlin-1.zoom.us/wc/12345678901/join' } });
+  await planning.locator('.meeting-outside', { hasText: 'conference-rooms-berlin-1.zoom.us' }).waitFor({ timeout: 10_000 });
+  assert.equal(await planning.evaluate((card) => card.querySelector('.meeting-outside').getBoundingClientRect().left >= card.getBoundingClientRect().left), true, 'a long host name stays inside its card');
+  assert.equal(await planning.evaluate((card) => new Set([...card.querySelectorAll('.meeting-card-actions > button')].map((one) => Math.round(one.getBoundingClientRect().top))).size), 1, 'a long host name leaves Join beside it');
+  await shot('pc-page-host');
+
+  // the calendar's form takes one too, and shows it again
+  const teamsLink = 'https://teams.live.com/meet/9312345678901?p=abcDEF';
+  await go('#/tasks', 'button[aria-label="New entry"]');
+  await page.locator('button[aria-label="New entry"]').click();
+  const entry = page.locator('.event-pane');
+  await entry.getByLabel('Title').fill('Weekly');
+  await entry.getByLabel('Meeting link').fill('https://example.com/room');
+  await entry.getByRole('button', { name: 'Save' }).click();
+  await entry.locator('.event-problem', { hasText: LINK_PROBLEM }).waitFor({ timeout: 10_000 });
+  await shot('pc-entry-refused');
+  await entry.getByLabel('Meeting link').fill(teamsLink);
+  await entry.getByRole('button', { name: 'Save' }).click();
+  await entry.waitFor({ state: 'detached', timeout: 10_000 });
+  await page.locator('.cal-entry', { hasText: 'Weekly' }).first().click();
+  await entry.waitFor({ timeout: 10_000 });
+  assert.equal(await entry.getByLabel('Meeting link').inputValue(), teamsLink);
+  assert.equal(await entry.getByLabel('Notes').inputValue(), '', 'the link is no note of the person');
+  await shot('pc-entry-link');
+  await entry.getByRole('button', { name: 'Close' }).click();
 
   // only a room is a meeting: a group at the meeting's address opens as its chat
   await go(`#/meeting/${leadership.id}`, '.composer');
@@ -314,7 +370,11 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   await shot('phone-share');
   await demo('meeting-away');
   await go(meetingHash, '.meeting-join');
+  assert.equal(await page.locator('.meeting-not-in').textContent(), 'You hear nobody here until you join');
   await shot('phone-not-joined');
+  await go(planningHash, '.meeting-join-row .meeting-outside');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.meeting-join-row > *')].every((part) => { const box = part.getBoundingClientRect(); return box.left >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight; })), true, 'Join, Chat and the link fit a phone');
+  await shot('phone-link');
   await go('#/calls', '.meeting-card');
   assert.deepEqual(await page.locator('.meeting-card').evaluateAll((cards) => cards.filter((node) => {
     const [invite, join] = ['.meeting-invite', '.calls-pill'].map((part) => node.querySelector(part).getBoundingClientRect());

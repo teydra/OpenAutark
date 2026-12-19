@@ -6,7 +6,7 @@
 // AI voice notice and the voice switch; the tiles (meeting-model.ts chooses the layout: everyone in a grid, or a shared
 // screen large with the others in a strip); who knocks and who speaks next; the captions or the red Stop banner – and the
 // controls: Mute · Camera · Share · Chat · Leave, each with its word under it (the Android app adds its sound button). Not joined: the same tiles,
-// read-only, and one Join. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
+// read-only, a line that says whom this device hears, one Join and the meeting's own outside link. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
 // Owns: this screen's markup and its join/leave tones (meeting-sound.ts). Never: starts or ends audio or video itself
 // (open-meeting.ts, chat/call/call-view.ts), changes the call's state (call-live-store.ts actions), carries media.
 
@@ -26,7 +26,7 @@ import { StopBanner } from '../calls/StopBanner.tsx';
 import { micMeter, SPEAKER_FLOOR } from '../chat/call/levels.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { callMuted } from '../chat/call/mute.ts';
-import { peopleMuted, peopleSpeaking, peopleVideo, tileKey } from '../chat/call/people-call.ts';
+import { peopleHeard, peopleMuted, peopleSpeaking, peopleVideo, tileKey } from '../chat/call/people-call.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { liveMiss } from '../chat/call/realtime-call.ts';
 import { ChatView } from '../chat/ChatView.tsx';
@@ -41,12 +41,13 @@ import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
-import { meetingScene, outsideLine, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
+import { meetingScene, notInLine, outsideLine, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
 import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
 import { canInvite, inviteTo, joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
 import { Control, Controls } from './MeetingControls.tsx';
 import { guestRoom, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
+import { OutsideLink } from './OutsideLink.tsx';
 import { MeetingSettings } from './MeetingSettings.tsx';
 import { look, ScreenTile } from './MeetingTiles.tsx';
 import { SharedStage, TileGrid } from './stage.ts';
@@ -80,10 +81,12 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const pictures = usePictures(conversationId, callId, joined);
   const order = useRef<string[]>([]);
   order.current = trackShares(order.current, pictures.filter((one) => one.kind === 'screen').map((one) => shareKey(one.personId)));
+  // whose sound plays here decides who is shown as heard, not whether this device counts as in
+  const heard = peopleHeard.value.filter((one) => one.callId === callId);
   const scene = meetingScene<MediaStream>({
     members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, shareOrder: order.current,
-    speakingPeople: !joined ? NOBODY : demo ? DEMO_SPEAKING : peopleSpeaking.value, selfSpeaking, selfMuted: muted,
-    mutedPeople: joined ? peopleMuted.value : NOBODY, guests: joined ? guests.inside : [],
+    speakingPeople: demo ? (joined ? DEMO_SPEAKING : NOBODY) : new Set(heard.map((one) => one.personId).filter((id) => peopleSpeaking.value.has(id))), selfSpeaking, selfMuted: muted,
+    mutedPeople: joined ? peopleMuted.value : NOBODY, guests: joined ? guests.inside : [], heard,
   });
   // only once the roster is here: the people already in are no news
   useJoinLeaveTones(joined && members.length ? scene.tiles.filter((tile) => tile.kind === 'person').map((tile) => tile.id) : undefined);
@@ -127,12 +130,20 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
   const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId) : undefined;
-  // not joined: Join, and the chat to read or write before
+  // not joined: whom this device hears, Join, the chat to read or write before, and the meeting's outside link
+  const notIn = joined ? undefined : notInLine(scene.count, heard.map((one) => one.name), peopleHeard.value.filter((one) => one.callId !== callId).map((one) => {
+    const other = conversationMap.value.get(one.conversationId);
+    return { name: one.name, chat: other ? meetingName(other) : 'another call' };
+  }));
   const joinRow = joined ? null : (
-    <div class="meeting-join-row">
-      <JoinButton busy={joining} onJoin={join} />
-      <Control icon="chat-circle" label="Chat" on={chatOpen && !phone} pressed={chatOpen && !phone} dot={(chat?.unread ?? 0) > 0 && !chatOpen} onClick={openChat} />
-    </div>
+    <>
+      {notIn && <p class="meeting-not-in" role="status">{notIn}</p>}
+      <div class="meeting-join-row">
+        <JoinButton busy={joining} onJoin={join} />
+        <Control icon="chat-circle" label="Chat" on={chatOpen && !phone} pressed={chatOpen && !phone} dot={(chat?.unread ?? 0) > 0 && !chatOpen} onClick={openChat} />
+        {chat && <OutsideLink chat={chat} />}
+      </div>
+    </>
   );
   const knocking = joined && state ? knockingAgents(state) : [];
   const caption = joined && state && !state.stop ? captionView(state.caption, 2) : [];
@@ -226,7 +237,7 @@ function JoinButton(props: { busy: boolean; onJoin(): void }) {
 
 // ------------------------------------------------------------------ what the screen listens to
 
-const NOBODY: ReadonlySet<string> = new Set(); // not in the meeting: nobody is heard here
+const NOBODY: ReadonlySet<string> = new Set();
 const DEMO_SPEAKING: ReadonlySet<string> = new Set(['leg:Cleo']); // the demo's drawn call: Cleo is heard
 
 /** Whether this device's microphone hears its person now (the live voice's meter; people-only calls have none). */

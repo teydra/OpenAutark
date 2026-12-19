@@ -33,8 +33,12 @@ public final class PhoneAudioAsk extends Activity {
     private static final int ASK = 71;
     private static Done waiting;
     private static Runnable waitingEnd;
+    private static MediaProjection newest;
     private Done done;
     private Runnable takeEnd;
+
+    /** Whether this is the projection made last: Android ends the older one, whose KeepAlive type the newer one holds by then. Main thread. */
+    static boolean newest(MediaProjection projection) { return newest == projection; }
 
     /** Asks Android for this take's projection; `end` is what the recording notice's End does while it runs. */
     public static void ask(Context context, Runnable end, Done to) {
@@ -93,6 +97,7 @@ public final class PhoneAudioAsk extends Activity {
             if (manager != null) projection = manager.getMediaProjection(result, data);
         } catch (RuntimeException refused) { /* SecurityException: no service of that type after all */ }
         if (projection == null) { KeepAlive.phoneAudio(this, null); end(null, PhoneAudioText.FAILED); return; }
+        newest = projection;
         end(projection, null);
     }
 

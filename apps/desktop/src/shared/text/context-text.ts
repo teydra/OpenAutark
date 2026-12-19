@@ -6,7 +6,7 @@
 // is the app's own record of the session (EngineContext): its parts have plain names ("tool call", "tool result"), no
 // provider's, since their names in the request aren't known, and one line says whose record it is before the first turn.
 // The same pure function on PC and phone, and for the file a person copies.
-// Owns: the blocks, their plain-text file and the token estimate. Never: changes, redacts or fetches the snapshot.
+// Owns: the blocks, their plain-text file, the snapshot as JSON and the token estimate. Never: changes, redacts or fetches the snapshot.
 
 /** A tool as the engine names it to its model; its schema under the engine's own field (`input_schema`: Claude Code's). */
 export interface ContextTool { name: string; description?: string; input_schema?: unknown; inputSchema?: unknown }
@@ -209,6 +209,11 @@ export function contextBlocks(raw: string): ContextBlock[] {
 /** About how many tokens the blocks hold (4 characters a token, a tool or call as it is sent); the provider's own count may differ. */
 export const contextTokens = (blocks: readonly ContextBlock[]): number =>
   Math.round(blocks.reduce((sum, block) => sum + (block.kind === 'note' ? 0 : block.size ?? block.text.length), 0) / 4);
+
+/** The snapshot as pure JSON, for a person's file (CEO wish T14): the request whole, its settings and cache marks too, nothing added; undefined when only its cut end is kept. */
+export function contextJson(raw: string): string | undefined {
+  try { return JSON.stringify(JSON.parse(raw), null, 2); } catch { return undefined; }
+}
 
 /** The whole context as one plain-text file: the same text in the same order under the same names. */
 export const contextFile = (head: string, blocks: readonly ContextBlock[]): string =>

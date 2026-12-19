@@ -14,8 +14,9 @@ declare module '../contracts.ts' {
      *  `here` – the phones attached to this PC at all (phone/drivers.ts PhonesHere), app phones by device id, ADB phones by serial;
      *  `adbInstalled` – adb is installed on this PC (phone.* can work then, tools/registry.ts);
      *  `inputs` – the person's lines from the phone bubble (3.4.13, phone/bubble-input.ts);
+     *  `files` – one step on an app phone's shared storage (phone/app-driver.ts fileStep; the synced folders use it, devices/folders);
      *  `notices` – an app phone's buffered notifications after `since` (3.1.216, what a notification watch pulls, watch/notification.ts). */
-    phones?: { useOf(deviceId: string): 'on' | 'off' | undefined; here?(): { app: string[]; adb: string[] }; adbInstalled?(): boolean; inputs?: BubbleInputs; notices?(deviceId: string, since: number, signal: AbortSignal): Promise<PhoneNotices> };
+    phones?: { useOf(deviceId: string): 'on' | 'off' | undefined; here?(): { app: string[]; adb: string[] }; adbInstalled?(): boolean; inputs?: BubbleInputs; files?(deviceId: string, args: Record<string, unknown>, limitMs: number): Promise<unknown>; notices?(deviceId: string, since: number, signal: AbortSignal): Promise<PhoneNotices> };
   }
 }
 
