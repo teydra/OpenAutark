@@ -93,14 +93,14 @@ test('chat.create and chat.update add take agents, the person and colleagues ali
   assert.equal((await h.run('chat.create', { members: ['ag_ava'] })).failed, true, 'no member besides oneself');
 
   const room = (await h.run('chat.create', { title: 'Q4', members: ['ag_ben'] })).data!.chatId as string;
-  const added = await h.run('chat.update', { chatId: room, add: [ANNA] }, h.ctx('ag_ava', room));
+  const added = await h.run('chat.update', { chat: room, add: [ANNA] }, h.ctx('ag_ava', room));
   assert.equal(added.failed, false, added.text);
   assert.ok(h.active(room).includes(ANNA));
-  assert.match((await h.run('chat.update', { chatId: room, add: [GONE] })).text, /not a person of the organisation/);
+  assert.match((await h.run('chat.update', { chat: room, add: [GONE] })).text, /not a person of the organisation/);
   assert.ok(!h.active(room).includes(GONE), 'nothing changed');
-  assert.equal((await h.run('chat.update', { chatId: room, add: ['ag_ben', ANNA] })).failed, false, 'agents and colleagues together');
+  assert.equal((await h.run('chat.update', { chat: room, add: ['ag_ben', ANNA] })).failed, false, 'agents and colleagues together');
   // B-078 D7: the person is reached in my 1:1 with them or a group with them – never added to a room
-  assert.match((await h.run('chat.update', { chatId: room, add: [HUMAN_ID] })).text, /The person is not added to rooms/);
+  assert.match((await h.run('chat.update', { chat: room, add: [HUMAN_ID] })).text, /The person is not added to rooms/);
   assert.ok(!h.active(room).includes(HUMAN_ID));
 });
 

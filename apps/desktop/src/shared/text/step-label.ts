@@ -177,7 +177,8 @@ function splitStep(n: string, a: Record<string, unknown>, told: string | undefin
   if (n === 'agents.split_tell') return label('agent', 'Told', 'Telling', a.to === 'origin' ? 'my origin' : 'my parts'); // B-083
   if (n === 'agents.split_merge') {
     const discard = a.action === 'discard' || (a.action === undefined && /^\s*discard\b/i.test(told ?? ''));
-    const part = `split part${Number.isInteger(a.idx) && (a.idx as number) > 0 ? ` #${a.idx}` : ''}`;
+    const which = a.part ?? a.idx; // a journal row from before 19.12.2026 says idx
+    const part = `split part${Number.isInteger(which) && (which as number) > 0 ? ` #${which}` : ''}`;
     return discard ? label('agent', 'Discarded', 'Discarding', part) : label('agent', 'Merged', 'Merging', part);
   }
   if (n !== 'agents.split') return undefined;

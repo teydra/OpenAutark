@@ -103,14 +103,16 @@ function pcName(ctx: ToolContext, n: number): string {
 }
 
 export const sendFile = defineTool<{ to: number; path: string; at?: string }>({
-  name: 'devices.send_file',
-  description: "Sends my file or folder (with everything in it) to a linked PC: into at there, else into the same folder when that PC has it, else its inbox; a taken name gets \" (2)\". Run on that PC (device) with to: this PC, it fetches one instead.",
+  name: 'files.send',
+  replaces: { 'devices.send_file': true },
+  wire: (args) => ({ name: 'devices.send_file', args: { ...args } }), // a linked PC may still know only this name
+  description: 'Sends a file or a folder with everything in it from one linked PC to another. It lands in at, else in the same folder when the other PC has it, else in its inbox; a name already taken gets " (2)". The file is on device and goes to to, so fetching one to this PC is the same call the other way round.',
   inputSchema: {
     type: 'object', additionalProperties: false, required: ['to', 'path'],
     properties: {
-      to: { type: 'integer', minimum: 1, description: "A PC's number (legend, devices.list)." },
+      to: { type: 'integer', minimum: 1, description: 'The PC it goes to, by its number in my device list.' },
       path: { type: 'string', minLength: 1, maxLength: 1024 },
-      at: { type: 'string', minLength: 1, maxLength: 1024, description: 'An absolute folder on that PC.' },
+      at: { type: 'string', minLength: 1, maxLength: 1024, description: 'An absolute folder there.' },
     },
   },
   category: 'write_local', remote: true,

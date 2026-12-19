@@ -162,7 +162,7 @@ test('"My parts" of a group of 100: the working and unfinished parts in full, th
   })) as unknown as SplitView[];
   const { full, folded } = shownParts(parts);
   assert.deepEqual(full.map((item) => item.idx), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  assert.equal(folded, '- 90 more: 50 done, 40 not started yet – agents.split_results {"groupId", "idx"} shows one.');
+  assert.equal(folded, '- 90 more: 50 done, 40 not started yet – agents.split_results {"group", "part"} shows one.');
   assert.equal(shownParts(parts.slice(0, PARTS_FULL)).full.length, PARTS_FULL, 'a small group: each part');
   assert.equal(shownParts(parts.slice(0, PARTS_FULL)).folded, undefined);
 });

@@ -154,31 +154,32 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
   },
 });
 
-const results = defineTool<{ groupId?: string; idx?: number; steps?: number }>({
+const results = defineTool<{ group?: string; part?: number; lastSteps?: number }>({
   name: 'agents.split_results',
-  description: 'Returns the full results of my split parts, also while they run.',
+  oldFields: { groupId: 'group', idx: 'part', steps: 'lastSteps' },
+  description: 'Returns the full results of my split parts, also while they still run.',
   inputSchema: {
     type: 'object',
     properties: {
-      groupId: { type: 'string', minLength: 1, maxLength: 80, description: "Default my newest group, this thread's first; any chat's." },
-      idx: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall, description: 'One part.' },
-      steps: { type: 'integer', minimum: 1, maximum: STEPS_MAX, description: `A number from 1 to ${STEPS_MAX}, e.g. 5 (not true): instead, the last n commands of each working part.` },
+      group: { type: 'string', minLength: 1, maxLength: 80, description: 'Default my newest group; a group of any thread by its id.' },
+      part: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall, description: 'One part, by its number.' },
+      lastSteps: { type: 'integer', minimum: 1, maximum: STEPS_MAX, description: 'A number up to 30, e.g. 5: instead of results, the last n commands of each part still at work.' },
     },
     additionalProperties: false,
   },
   category: 'read',
   needs: {},
-  describe: (args) => internal(`Read ${args.steps ? 'the steps of my parts' : 'split results'}${args.groupId ? ` of ${args.groupId}` : ''}${args.idx ? ` #${args.idx}` : ''}`),
+  describe: (args) => internal(`Read ${args.lastSteps ? 'the steps of my parts' : 'split results'}${args.group ? ` of ${args.group}` : ''}${args.part ? ` #${args.part}` : ''}`),
   async run(args, ctx) {
     const splits = ctx.services.splits;
     if (!splits) return failure(UNAVAILABLE);
-    if (args.steps) {
-      const group = myGroup(ctx, args.groupId);
-      if (!group) return failure(args.groupId ? `I have no split group ${clip(args.groupId, 80)}.` : 'I have no split group yet.');
-      return text(stepsText(ctx.services.runs, group, args.steps, args.idx));
+    if (args.lastSteps) {
+      const group = myGroup(ctx, args.group);
+      if (!group) return failure(args.group ? `I have no split group ${clip(args.group, 80)}.` : 'I have no split group yet.');
+      return text(stepsText(ctx.services.runs, group, args.lastSteps, args.part));
     }
     // FIXES-3 A3: what my own turn reads here is gathered when it ends 'done' (a part's run gathers nothing).
-    return text(splits.results(ctx.agent.id, { ...(args.groupId ? { groupId: args.groupId } : {}), ...(args.idx ? { idx: args.idx } : {}), thread: ownThread(ctx), ...(ctx.split ? {} : { runId: ctx.runId }) }));
+    return text(splits.results(ctx.agent.id, { ...(args.group ? { groupId: args.group } : {}), ...(args.part ? { idx: args.part } : {}), thread: ownThread(ctx), ...(ctx.split ? {} : { runId: ctx.runId }) }));
   },
 });
 

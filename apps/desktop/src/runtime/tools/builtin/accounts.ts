@@ -15,7 +15,7 @@ import { defineTool } from './util.ts';
 import { accountSteerTools } from './account-steer.ts';
 import { cleanLabel } from '../../context/setup-facts.ts';
 
-type SignInArgs = { accountId?: string };
+type SignInArgs = { account?: string };
 
 const label = (account: Account) => cleanLabel(account.label, account.email);
 const needsSignIn = (account: Account) => account.enabled !== false && account.state === 'needs_login';
@@ -30,7 +30,7 @@ export function pickAccount(accounts: readonly Account[], accountId?: string): A
   }
   const waiting = accounts.filter(needsSignIn);
   if (!waiting.length) return 'No account needs a sign-in right now.';
-  if (waiting.length > 1) return `Several accounts need a sign-in – name one with accountId: ${list(accounts)}.`;
+  if (waiting.length > 1) return `Several accounts need a sign-in – name one with account: ${list(accounts)}.`;
   return waiting[0];
 }
 
@@ -39,15 +39,16 @@ function list(accounts: readonly Account[]): string {
 }
 
 function chosen(ctx: ToolContext, args: SignInArgs): Account | undefined {
-  try { const pick = pickAccount(ctx.services.accounts.list(), args.accountId); return typeof pick === 'string' ? undefined : pick; } catch { return undefined; }
+  try { const pick = pickAccount(ctx.services.accounts.list(), args.account); return typeof pick === 'string' ? undefined : pick; } catch { return undefined; }
 }
 
 const signIn = defineTool<SignInArgs>({
   name: 'accounts.sign_in',
-  description: "Starts the official sign-in of a signed-out model account on this PC. It opens in this PC's browser, where I finish it with screen tools; a password or code becomes a to-do for the person.",
+  oldFields: { accountId: 'account' },
+  description: "Starts the official sign-in of a signed-out model account on this PC. It opens in this PC's browser, where I finish it with the screen tools; a password or code that only the person has becomes a to-do for them.",
   inputSchema: {
     type: 'object',
-    properties: { accountId: { type: 'string', minLength: 1, maxLength: 80, description: 'Default the one that needs it.' } },
+    properties: { account: { type: 'string', minLength: 1, maxLength: 80, description: 'Default the one that needs it.' } },
     additionalProperties: false,
   },
   category: 'account',
@@ -57,7 +58,7 @@ const signIn = defineTool<SignInArgs>({
     return { summary: account ? `Start the sign-in to ${label(account)}` : 'Start an account sign-in', resource: account?.provider ?? 'accounts', reversible: true, external: false };
   },
   async run(args, ctx) {
-    const pick = pickAccount(ctx.services.accounts.list(), args.accountId);
+    const pick = pickAccount(ctx.services.accounts.list(), args.account);
     if (typeof pick === 'string') return failure(pick);
     if (pick.state !== 'needs_login' && pick.state !== 'error') return text(`${label(pick)} is signed in already (state ${pick.state}); nothing to do.`);
     let started: { started: boolean; url?: string };

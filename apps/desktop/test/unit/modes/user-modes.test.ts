@@ -341,19 +341,19 @@ test('modes.save tool: any agent defines modes; unknown skills are reported; a b
     assert.equal(list.category, 'read');
 
     const worker = agent('ag_worker');
-    const saved = await save.run({ ...NEW_MODE, skills: ['remotion', 'meal-planning'] } as never, ctx(worker));
+    const saved = await save.run({ ...NEW_MODE, mode: NEW_MODE.key, skills: ['remotion', 'meal-planning'] } as never, ctx(worker));
     assert.ok(!saved.isError, text(saved));
     assert.deepEqual(saved.structured, { ok: true, key: 'cooking', name: 'Cooking', unknownSkills: ['meal-planning'], hint: 'No skill has these names yet – save them with skills.save or fix the names.' });
-    assert.equal(save.describe?.({ key: 'cooking' } as never, ctx(worker)).summary, 'Change mode "Cooking"');
-    const replaced = await save.run({ key: 'web', instructions: 'You build our site.' } as never, ctx(worker));
+    assert.equal(save.describe?.({ mode: 'cooking' } as never, ctx(worker)).summary, 'Change mode "Cooking"');
+    const replaced = await save.run({ mode: 'web', instructions: 'You build our site.' } as never, ctx(worker));
     assert.equal((replaced.structured as { replacesBuiltin?: boolean }).replacesBuiltin, true);
 
     const all = (await list.run({} as never, ctx(worker))).structured as Array<{ key: string; source: string; replacesBuiltin?: boolean }>;
     assert.deepEqual(all.find((mode) => mode.key === 'web'), { key: 'web', name: 'Web', description: 'Build websites', source: 'user', replacesBuiltin: true });
     assert.equal(all.find((mode) => mode.key === 'video')?.source, 'builtin');
-    const one = (await list.run({ key: 'cooking' } as never, ctx(worker))).structured as { instructions: string };
+    const one = (await list.run({ mode: 'cooking' } as never, ctx(worker))).structured as { instructions: string };
     assert.equal(one.instructions, 'You plan meals.');
-    assert.ok((await list.run({ key: 'nope' } as never, ctx(worker))).isError);
+    assert.ok((await list.run({ mode: 'nope' } as never, ctx(worker))).isError);
   } finally { f.cleanup(); }
 });
 

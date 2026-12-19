@@ -93,13 +93,14 @@ function logText(ctx: ToolContext, runs: readonly Run[], items: readonly RunItem
   return lines;
 }
 
-const logTool = defineTool<{ agentId?: string; before?: string; turns?: number }>({
+const logTool = defineTool<{ agent?: string; before?: string; turns?: number }>({
   name: 'agents.log',
-  description: 'Shows what an agent or I did lately, turn by turn. Each turn with what started it, thoughts, tool calls, answers and how it ended; I read it to know what someone really did.',
+  oldFields: { agentId: 'agent' },
+  description: 'Shows what an agent or I did lately, turn by turn. Each turn comes with what started it, its thoughts, tool calls, answers and how it ended; I read it to know what someone really did.',
   inputSchema: {
     type: 'object',
     properties: {
-      agentId: { type: 'string', description: 'Id or name; default me.' },
+      agent: { type: 'string', description: 'Id or name; default me.' },
       before: { type: 'string', description: 'Turns started before this time; each page names the next.' },
       turns: { type: 'integer', minimum: 1, maximum: MAX_TURNS, description: `Default ${DEFAULT_TURNS}.` },
     },
@@ -107,10 +108,10 @@ const logTool = defineTool<{ agentId?: string; before?: string; turns?: number }
   },
   category: 'read',
   needs: {},
-  describe: (args) => internal(`Read the activity log of ${args.agentId?.trim() || 'myself'}`),
+  describe: (args) => internal(`Read the activity log of ${args.agent?.trim() || 'myself'}`),
   async run(args, ctx) {
-    const agent = findAgent(ctx, args.agentId);
-    if (!agent) return failure(`No agent "${args.agentId}" (agents.list names them).`);
+    const agent = findAgent(ctx, args.agent);
+    if (!agent) return failure(`No agent "${args.agent}" (agents.list names them).`);
     const before = args.before === undefined ? undefined : parseWhen(args.before, ctx.services.clock.now());
     if (args.before !== undefined && before === undefined) return failure('`before` is no time I can read (ISO, e.g. 2026-11-13T09:12:00Z).');
     const page = readAgentLog(ctx.services.db, agent.id, { maxRuns: Math.min(MAX_TURNS, Math.max(1, Math.floor(args.turns ?? DEFAULT_TURNS))), maxItems: 300, splits: true, ...(before === undefined ? {} : { before }) });
@@ -119,7 +120,7 @@ const logTool = defineTool<{ agentId?: string; before?: string; turns?: number }
     const lines = logText(ctx, page.runs, page.items, profileZone(ctx.services));
     let body = lines.join('\n');
     if (body.length > OUTPUT_MAX) body = `…\n${body.slice(body.length - OUTPUT_MAX)}`; // the newest stays whole
-    const earlier = page.before === undefined ? '' : `\nEarlier turns: agents.log {"agentId": "${agent.id}", "before": "${new Date(page.before).toISOString()}"}`;
+    const earlier = page.before === undefined ? '' : `\nEarlier turns: agents.log {"agent": "${agent.id}", "before": "${new Date(page.before).toISOString()}"}`;
     return text(`Activity log of ${who}, oldest first:\n${body}${earlier}`);
   },
 });

@@ -19,7 +19,10 @@ import { defineTool, internal } from './util.ts';
 const MAX_TARGETS = 10;
 const HELD_NEXT = 'Read them; send again with force: true if your line still adds something.';
 
-type SendArgs = { to?: string | string[]; text: string; level?: ChatLevel; files?: string[]; force?: boolean };
+type SendArgs = { to?: string | string[]; text: string; push?: boolean; quiet?: boolean; files?: string[]; force?: boolean };
+
+/** What `level` said until 19.12.2026, in today's two words; another value stays as it is and the schema refuses it. */
+const LEVELS: Readonly<Record<string, Pick<SendArgs, 'push' | 'quiet'>>> = { push: { push: true }, quiet: { quiet: true }, normal: {} };
 
 /** The chat and task ids `to` names (default: the turn's chat), each once, or why not. */
 function targetsOf(to: SendArgs['to'], fallback: string | undefined): string[] | string {
@@ -45,18 +48,24 @@ function unseenLines(ctx: ToolContext, conversationId: string): NewLine[] {
 
 const sendMessage = defineTool<SendArgs>({
   name: 'chat.send',
-  description: 'Posts a message into chats or task threads and confirms it went out, with its number. It posts exactly like a <chat> block (push notifies, quiet wakes nobody, files attach); I use it when I need the proof that a line arrived – the result names each message, or why a chat did not get it. In a chat with a person, when others wrote there since I last saw it, it posts nothing there and answers held: true with their lines.',
+  oldFields: { chat: 'to', chatId: 'to' },
+  shape: (args) => {
+    const { level, ...rest } = args;
+    return typeof level === 'string' && Object.hasOwn(LEVELS, level) ? { ...LEVELS[level], ...rest } : args;
+  },
+  description: 'Posts a message into chats or task threads and confirms it went out, with its number. It posts exactly like a <chat> block; I use it when I need proof that a line arrived, or want to wait for the answer in the same call (waitFor: {reply: true}). In a chat with a person where others wrote since I last looked, it posts nothing and answers held: true with their lines, so that I read them first.',
   inputSchema: {
     type: 'object',
     properties: {
       to: {
         anyOf: [{ type: 'string', minLength: 1, maxLength: 200 }, { type: 'array', items: { type: 'string', minLength: 1, maxLength: 100 }, minItems: 1, maxItems: MAX_TARGETS }],
-        description: 'A chat id or a task id (its thread), exactly as My chats or the task list shows it (e.g. 3.1.2), or a list; default this chat.',
+        description: 'A chat id or a task id (its thread) as my chats or the task list show it, e.g. 3.1.2, or up to 10 of them; default this chat.',
       },
       text: { type: 'string', minLength: 1, maxLength: 60_000 },
-      level: { type: 'string', enum: ['normal', 'push', 'quiet'], description: 'push: a notification on phone and PC; quiet: history only, wakes nobody.' },
+      push: { type: 'boolean', description: 'true: a notification on the person\'s phone and PC.' },
+      quiet: { type: 'boolean', description: 'true: history only, it wakes nobody.' },
       files: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 1000 }, maxItems: 20, description: 'Workspace paths or stored files to attach.' },
-      force: { type: 'boolean', description: 'true: post even though others wrote since I last saw the chat – after I read their lines and mine still adds something.' },
+      force: { type: 'boolean', description: 'true: post although others wrote since I last saw the chat, once I have read their lines and mine still adds something.' },
     },
     required: ['text'],
     additionalProperties: false,
@@ -67,6 +76,8 @@ const sendMessage = defineTool<SendArgs>({
   async run(args, ctx) {
     const body = stripIdle(args.text ?? '').text.trim(); // 09.12.2026: the idle mark is never shown in a chat
     if (!body) return failure('Nothing to send: text is empty.');
+    if (args.push && args.quiet) return failure('Nothing was sent: push notifies and quiet wakes nobody, so a message takes one of them.');
+    const level: ChatLevel = args.push ? 'push' : args.quiet ? 'quiet' : 'normal';
     const targets = targetsOf(args.to, ctx.conversationId);
     if (typeof targets === 'string') return failure(targets);
     const sent: Array<{ chatId: string; seq: number; messageId: string; task?: string }> = [];
@@ -84,7 +95,7 @@ const sendMessage = defineTool<SendArgs>({
         if (news.length) { heldIn.push({ chatId: where.conversationId, newLines: lineList(news) }); continue; }
       }
       try {
-        const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level: args.level ?? 'normal', body, files: args.files ?? [] });
+        const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level, body, files: args.files ?? [] });
         fileErrors.forEach((line) => fileNotes.add(line));
         sent.push({ chatId: message.conversationId, seq: message.seq, messageId: message.id, ...(where.taskRoom ? { task: to } : {}) });
       } catch (error) {

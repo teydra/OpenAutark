@@ -108,10 +108,10 @@ test('call.phone: status says what is missing; set makes the route once, checks 
   assert.deepEqual(before.value.answersNow, { no: 'answering is off' });
   assert.equal(before.value.forwarding, null);
   assert.match((before.value.publicAddress as { say: string }).say, /^No public address yet – Twilio cannot reach this PC\. Fix: /);
-  assert.equal((await run({ action: 'set', agentId: 'old' }, fresh.services)).error, true);
+  assert.equal((await run({ action: 'set', agent: 'old' }, fresh.services)).error, true);
   assert.equal((await run({ action: 'set', authTokenRef: 'secret://nope' }, fresh.services)).error, true);
-  const { routeId: _r, answer: _o, ...fields } = valid;
-  const set = await run({ action: 'set', ...fields, answer: true }, fresh.services);
+  const { routeId: _r, answer: _o, agentId: agent, ...fields } = valid;
+  const set = await run({ action: 'set', ...fields, agent, answer: true }, fresh.services);
   assert.equal(set.error, undefined);
   const route = (fresh.services.settings.get().calls.phone as PhoneAnswerSettings).routeId!;
   assert.match(route, /^[A-Za-z0-9_-]{22}$/);
@@ -129,5 +129,5 @@ test('call.phone: status says what is missing; set makes the route once, checks 
   assert.deepEqual(needs.more!({ action: 'set' }, { agentId: 'a' }), [{ capability: 'setup' }]);
   assert.deepEqual(needs.more!({}, { agentId: 'a' }), []);
   assert.equal(needs.gate, undefined);
-  assert.match(callPhone.description, /take my calls/);
+  assert.match(callPhone.description, /take their calls/);
 });

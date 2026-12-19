@@ -16,7 +16,7 @@ const ctx = {} as ToolContext; // a decoded span's plan reads nothing
 const MINUTES_45 = 45 * 60_000;
 const video: MediaInfo = { fileId: 'f'.repeat(64), kind: 'video', mime: 'video/mp4', name: 'call.mp4', size: 400_000_000, durationMs: MINUTES_45, createdAt: 1, updatedAt: 1 };
 const recording: MediaInfo = { fileId: 'a'.repeat(64), kind: 'audio', mime: 'audio/wav', name: 'call.wav', size: 300_000_000, durationMs: MINUTES_45, createdAt: 1, updatedAt: 1 };
-const plan = (info: MediaInfo, start?: number, end?: number) => listenPlan(ctx, info, { fileId: info.fileId, start, end });
+const plan = (info: MediaInfo, start?: number, end?: number) => listenPlan(ctx, info, { file: info.fileId, start, end });
 
 test('the runtime knows the decoder limit main enforces', () => {
   assert.equal(DECODE_END_MS, WHOLE_MS);

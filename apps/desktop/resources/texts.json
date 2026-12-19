@@ -237,9 +237,9 @@
    "minApp": "0.3.42"
   },
   "skills/design-together/SKILL.md": {
-   "v": 1,
-   "sha256": "5d3dfe0edef1521e1208ff6c131f16874a70503bf71aa59eff423f47ce0b8577",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "68414e50d88c588e0448c5d3499f1835f9e269767c42f540525bc74c038052a7",
+   "minApp": "0.3.69"
   },
   "skills/ffmpeg-editing/SKILL.md": {
    "v": 1,
@@ -377,8 +377,8 @@
    "minApp": "0.3.64"
   },
   "skills/team-coordination/SKILL.md": {
-   "v": 6,
-   "sha256": "17bf43d6f58122dfd3418fc75b2214c320a5dcd2df799e06c5914dc13671057d",
+   "v": 7,
+   "sha256": "8dbfe604c959a71e55a1fe62da35e242db0fdf05b8bd2d38edf582b5a2ac0f06",
    "minApp": "0.3.54"
   },
   "skills/thinking-in-pieces/SKILL.md": {

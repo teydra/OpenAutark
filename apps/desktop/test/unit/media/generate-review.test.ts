@@ -83,14 +83,14 @@ test('a video\'s start image goes through the image normalizer: a big PNG is shr
   try {
     const big = await t.put(encodePng({ width: 2400, height: 1200, channels: 3, pixels: new Uint8Array(2400 * 1200 * 3).fill(90) }), 'wide.png', 'image/png');
     t.attach(t.chat.id, big);
-    const ok = (await call('media.video', { prompt: 'pan left', imageFileId: big.id }, t.ctx())).out;
+    const ok = (await call('media.video', { prompt: 'pan left', image: big.id }, t.ctx())).out;
     assert.equal(ok.isError, undefined, textOf(ok));
     const sent = fake.calls[0].request.image!;
     assert.equal(sent.mime, 'image/png');
     assert.deepEqual(pngSize(sent.bytes), { width: 1568, height: 784 }, 'shrunk to the common edge');
     const svg = await t.put(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'), 'logo.svg', 'image/svg+xml');
     t.attach(t.chat.id, svg);
-    const refused = (await call('media.video', { prompt: 'spin', imageFileId: svg.id }, t.ctx())).out;
+    const refused = (await call('media.video', { prompt: 'spin', image: svg.id }, t.ctx())).out;
     assert.equal(refused.isError, true);
     assert.match(textOf(refused), /^This image cannot be shown: /);
     assert.equal(fake.calls.length, 1, 'nothing sent for the SVG');

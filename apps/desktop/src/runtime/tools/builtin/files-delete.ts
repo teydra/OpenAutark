@@ -140,32 +140,41 @@ export async function runDelete(paths: string[], dryRun: boolean, zones: DeleteZ
   return { content: [{ type: 'text', text: lines.join('\n') }], ...(failed ? { isError: true } : {}) };
 }
 
-const listOf = (args: { path?: string; paths?: string[] }): string[] => [...(args.path !== undefined ? [args.path] : []), ...(args.paths ?? [])];
+const listOf = ({ paths }: { paths?: string | string[] }): string[] => (typeof paths === 'string' ? [paths] : paths ?? []);
 
-export const deleteTool: ToolDef = defineTool<{ path?: string; paths?: string[]; dryRun?: boolean; dataCopy?: boolean; to?: 'bin' | 'gone' }>({
+export const deleteTool: ToolDef = defineTool<{ paths: string | string[]; dryRun?: boolean; dataCopy?: boolean; to?: 'bin' | 'gone' }>({
   name: 'files.delete',
-  description: 'Deletes files or folders by exact path, into the Recycle Bin or for good. I pick with to, as a person would. to: \'bin\' (Recycle Bin; macOS, Linux: Trash) can be got back: for the person\'s own files and whatever someone may want again. to: \'gone\' deletes for good and frees the space at once: for temporary files, build output and caches I made, to free disk space, or when the person wants it gone. Without to it goes into the bin. Where the bin cannot take something (a network drive, a refusal, a computer without the app) nothing is deleted and the result says so. dryRun first shows what would go. Each path is one absolute path, taken as it is (no shell, so spaces need no quotes); links inside go as links, never entered. A link itself (a junction) goes with its own path, as the link alone either way, never through the folder it points to (in a shell: -LiteralPath, or the real path). It refuses company data folders, this PC\'s plan logins, the app\'s installation, browser profiles, any folder holding one of them, a path that passes a link on its way, and a folder with a data copy inside – a throwaway copy in the temp folder or a workspace (a test\'s workforce.db, a copied profile) goes with dataCopy: true.',
+  // One path is a list of one, and `path` was a field of its own until 19.12.2026: the gate, the journal and an older linked PC get the list.
+  shape: (args) => {
+    const { path, paths, ...rest } = args;
+    if (path === undefined && paths === undefined) return args;
+    return { ...rest, paths: [...(path === undefined ? [] : [path]), ...(paths === undefined ? [] : Array.isArray(paths) ? paths : [paths])] };
+  },
+  description: 'Deletes files or folders by exact path, into the Recycle Bin or for good. I pick with to, as a person would: "bin" (the default; Trash on macOS and Linux) can be got back and suits the person\'s own files and whatever someone may want again; "gone" frees the space at once and suits temporary files, build output and caches I made, or what the person wants gone. Where the bin cannot take something (a network drive, a refusal, a computer without the app), nothing is deleted and the answer says so. dryRun shows first what would go. A path is taken as it is, without a shell, so spaces need no quotes. A link goes as the link alone, never through the folder it points to. What cannot be got back is refused: company data folders, this PC\'s plan logins, the app\'s installation, browser profiles, any folder that holds one of them, a path that passes a link on its way, and a folder with a copy of such data inside.',
   inputSchema: {
     type: 'object',
     properties: {
-      path: { type: 'string', minLength: 1, maxLength: 1024, description: 'One absolute path.' },
-      paths: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 1024 }, maxItems: MAX_PATHS, description: 'Several absolute paths.' },
-      dryRun: { type: 'boolean', description: 'Only show what would go.' },
-      to: { type: 'string', enum: ['bin', 'gone'], description: 'bin: into the Recycle Bin or Trash, it can be got back. gone: deleted for good, the space is free. Left out: bin.' },
-      dataCopy: { type: 'boolean', description: 'The folder is a throwaway copy of company or browser data (a data mark such as workforce.db or Local State inside) in the temp folder or a workspace: it may go. Never for real data folders, the app or real browser profiles – those stay refused.' },
+      paths: {
+        anyOf: [{ type: 'string', minLength: 1, maxLength: 1024 }, { type: 'array', items: { type: 'string', minLength: 1, maxLength: 1024 }, maxItems: MAX_PATHS }],
+        description: 'One absolute path, or up to 20.',
+      },
+      dryRun: { type: 'boolean', description: 'true: only show what would go.' },
+      to: { type: 'string', enum: ['bin', 'gone'], description: 'Default bin.' },
+      dataCopy: { type: 'boolean', description: 'true: the folder is a throwaway copy of company or browser data (a mark such as workforce.db or Local State inside) in the temp folder or a workspace, so it may go. Real data folders, the app and real browser profiles stay refused.' },
     },
+    required: ['paths'],
     additionalProperties: false,
   },
   category: 'delete', remote: true,
   // task_7ja3mcr6: write for each path it deletes (a dry run too: it reads where it would write).
-  needs: { gate: 'write', files: ['path', 'paths'], effect: ['to', 'dryRun'] },
+  needs: { gate: 'write', files: ['paths'], effect: ['to', 'dryRun'] },
   describe: (args) => {
     const all = listOf(args);
     return { summary: `${args.dryRun ? 'Check delete of' : args.to === 'gone' ? 'Delete for good' : 'Move to the bin'} ${all[0] ?? 'nothing'}${all.length > 1 ? ` and ${all.length - 1} more` : ''}`, resource: all.join(' | '), reversible: Boolean(args.dryRun) || args.to !== 'gone', external: false, ...(args.dryRun ? {} : { ask: { verb: 'delete' as const, ...(all.length > 1 ? { more: all.length - 1 } : {}), detail: all.join('\n') } }) };
   },
   async run(args, ctx) {
     const all = listOf(args);
-    if (!all.length) return { content: [{ type: 'text', text: 'No path given: path or paths names what to delete.' }], isError: true };
+    if (!all.length) return { content: [{ type: 'text', text: 'No path given: paths names what to delete.' }], isError: true };
     if (all.length > MAX_PATHS) return { content: [{ type: 'text', text: `At most ${MAX_PATHS} paths per call.` }], isError: true };
     let trash: DeleteOptions['trash'];
     try { const host = ctx.services.host; trash = host?.trash?.bind(host); } catch { trash = undefined; }

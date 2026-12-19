@@ -89,17 +89,17 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
 });
 
 type UpdateArgs = {
-  agentId?: string; name?: string; role?: string; instructions?: string; mode?: string; skills?: string[]; team?: string; effort?: Effort | 'auto'; model?: string; device?: number; homes?: number[];
-  managerId?: string; spaceId?: string; avatar?: AvatarArgs; look?: string; voice?: { name?: string; speed?: number; tone?: 'low' | 'high' }; home?: string; reason?: string;
+  agent?: string; name?: string; role?: string; instructions?: string; mode?: string; skills?: string[]; team?: string; effort?: Effort | 'auto'; model?: string; device?: number; homes?: number[];
+  manager?: string; space?: string; avatar?: AvatarArgs; look?: string; voice?: { name?: string; speed?: number; tone?: 'low' | 'high' }; home?: string; reason?: string;
 };
 
 /** Who an agent reports to and where it works. */
 function placementPatch(args: UpdateArgs, ctx: ToolContext): Partial<Agent> | string {
   const org = ctx.services.org;
   const patch: Partial<Agent> = {};
-  if (args.managerId !== undefined) patch.managerId = args.managerId || undefined; // '' = reports to the person; OrgService refuses cycles
-  if (args.spaceId !== undefined) {
-    const space = org.spaces().find((entry) => entry.id === args.spaceId);
+  if (args.manager !== undefined) patch.managerId = args.manager || undefined; // '' = reports to the person; OrgService refuses cycles
+  if (args.space !== undefined) {
+    const space = org.spaces().find((entry) => entry.id === args.space);
     if (!space) return 'This space does not exist or is archived (spaces.list shows the active ones).';
     patch.spaceId = space.id;
   }
@@ -114,32 +114,33 @@ function pickVoice(ctx: ToolContext, agentId: string, tone?: 'low' | 'high'): st
 
 const updateAgent = defineTool<UpdateArgs>({
   name: 'agents.update',
-  description: 'Changes an agent or myself: name, role, instructions, mode, model, effort, PC, manager. Each agent writes its own SYSTEM.md; to a colleague I say in a chat what I would change.',
+  oldFields: { agentId: 'agent', managerId: 'manager', spaceId: 'space' },
+  description: "Changes an agent or myself. It sets name, role, instructions, mode, model, effort, PC, manager, look and voice. Each agent writes its own SYSTEM.md; what I would change in a colleague's I tell them in a chat.",
   inputSchema: {
     type: 'object',
     properties: {
-      agentId: { type: 'string' }, name: { type: 'string', minLength: 1, maxLength: 60 }, role: { type: 'string', maxLength: 120 },
-      instructions: { type: 'string', maxLength: MAX_SYSTEM_MD, description: 'My own SYSTEM.md, whole: my role and what I have here (the app puts the standard "# How I work" on top of it each turn; my own "# How I work" as its first part stands instead).' },
-      mode: { type: 'string', description: 'Default mode.' }, skills: { type: 'array', items: { type: 'string' }, maxItems: 50, description: "Skills beyond its mode's." },
+      agent: { type: 'string', description: 'Id or name; default me.' }, name: { type: 'string', minLength: 1, maxLength: 60 }, role: { type: 'string', maxLength: 120 },
+      instructions: { type: 'string', maxLength: MAX_SYSTEM_MD, description: 'My own SYSTEM.md, whole: my role and what I have here. The app adds the team\'s standard text each turn; a "# How I work" of my own, as its first part, stands in that one\'s place.' },
+      mode: { type: 'string', description: 'Its default mode.' }, skills: { type: 'array', items: { type: 'string' }, maxItems: 50, description: "Skills beyond its mode's." },
       team: { type: 'string' },
-      effort: { type: 'string', enum: ['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'], description: "For all its turns; auto: each turn's work sets it. One hard step or task I raise with model.set." },
-      model: { type: 'string', description: "The model it settles on – the smallest that does the hardest step of its work as well as the strongest would; it runs there from its next context (another model rereads the whole context) and stays on it until it, its lead or the person names another. '' = automatic: its kind settles it, leading on the frontier tier, executing on the strong one." },
-      device: { type: 'integer', minimum: 1, description: "The number of the PC it works on: on one of the person's own PCs its turns run there too, with its record; elsewhere its computer, browser and phone tools use it. An agent stays on its PC, also while that PC is off – its work waits there; I move it only when the person asks for it." },
+      effort: { type: 'string', enum: ['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'], description: "For all its turns; auto: each turn's work sets it. One hard step or task I raise with models.set." },
+      model: { type: 'string', description: 'The model it settles on: the smallest that does the hardest step of its work as well as the strongest would. It runs there from its next context, since another model rereads the whole context, and stays on it until it, its lead or the person names another. "" is automatic: its kind settles it, leading on the frontier tier, executing on the strong one.' },
+      device: { type: 'integer', minimum: 1, description: "The number of the PC it works on. On one of the person's own PCs its turns run there too, with its record; elsewhere its computer, browser and phone tools use it. An agent stays on its PC, also while that PC is off, and its work waits there; so I move it when the person asks for it." },
       homes: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: 20, description: "The person's own PCs it is at home on, by number: its home-project files and browser sign-ins are kept on them too, so a move among them finds them. [] (the default): all of them, one linked later too." },
-      managerId: { type: 'string', description: "'' = the person; this way I hand my team over." }, spaceId: { type: 'string' },
+      manager: { type: 'string', description: '"" is the person; this is how I hand my team over.' }, space: { type: 'string' },
       avatar: {
         type: 'object', properties: { color: { type: 'integer', minimum: 0, maximum: 5 }, emoji: { type: 'string', maxLength: 16 }, fileId: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, additionalProperties: false,
-        description: "emoji ('' = initials), color, or fileId of a portrait my run made; a photo the person chose stays.",
+        description: '{emoji} ("" shows the initials), {color: 0–5} or {fileId} of a portrait my run made; a photo the person chose stays.',
       },
-      look: { type: 'string', maxLength: 240, description: "My look line: at least two things visible at thumbnail size (hair outline, face shape or age, collar). '' clears it. Skill agent-portrait." },
-      voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 }, tone: { type: 'string', enum: ['low', 'high'] } }, additionalProperties: false, description: 'Voice name and speed; name "auto": the app picks one no teammate has, with tone "low" for a name that clearly reads as a man\'s, "high" for a woman\'s; {} restores defaults. Names depend on the engine. Speed is supported by OpenAI Realtime (0.25–1.5, clamped); Live and Gemini ignore it. Shared voices speak with the session owner’s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
+      look: { type: 'string', maxLength: 240, description: 'My look in one line: at least two things visible at thumbnail size (hair outline, face shape or age, collar). "" clears it. The skill agent-portrait shows how.' },
+      voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 }, tone: { type: 'string', enum: ['low', 'high'] } }, additionalProperties: false, description: '{name, speed, tone}. A name from agents.voices, or "auto": the app picks one no teammate has, with tone "low" for a name that reads as a man\'s, "high" for a woman\'s. {} restores the defaults. Speed (0.25–1.5) works on OpenAI Realtime; Live and Gemini ignore it. A shared voice speaks with the session owner\'s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
     },
     additionalProperties: false,
   },
   category: 'agents',
-  needs: { more: (args, ctx) => (typeof args.agentId === 'string' && args.agentId.trim() && args.agentId.trim() !== ctx.agentId ? [{ capability: 'team' }] : []) }, // another agent: team
+  needs: { more: (args, ctx) => (typeof args.agent === 'string' && args.agent.trim() && args.agent.trim() !== ctx.agentId ? [{ capability: 'team' }] : []) }, // another agent: team
   describe: (args, ctx) => {
-    const id = args.agentId ?? ctx.agent.id;
+    const id = args.agent ?? ctx.agent.id;
     const reason = args.reason?.trim();
     const name = ctx.services.org.get(id)?.name ?? id;
     const home = args.home === undefined ? undefined : homeAction(ctx, args.home);
@@ -147,8 +148,8 @@ const updateAgent = defineTool<UpdateArgs>({
       args.mode === undefined ? '' : `mode ${args.mode}`,
       args.device === undefined ? '' : `works on ${worksOnLabel(ctx, args.device)}`,
       args.homes === undefined ? '' : args.homes.length ? `at home on ${args.homes.map((value) => worksOnLabel(ctx, value)).join(', ')}` : 'at home on all of my PCs',
-      args.managerId === undefined ? '' : `reports to ${ctx.services.org.get(args.managerId)?.name ?? args.managerId}`,
-      args.spaceId === undefined ? '' : `moves to ${ctx.services.org.spaces().find((space) => space.id === args.spaceId)?.name ?? args.spaceId}`,
+      args.manager === undefined ? '' : `reports to ${ctx.services.org.get(args.manager)?.name ?? args.manager}`,
+      args.space === undefined ? '' : `moves to ${ctx.services.org.spaces().find((space) => space.id === args.space)?.name ?? args.space}`,
       home?.part ?? '',
     ].filter(Boolean);
     return {
@@ -157,7 +158,7 @@ const updateAgent = defineTool<UpdateArgs>({
     };
   },
   async run(args, ctx) {
-    const targetId = args.agentId ?? ctx.agent.id;
+    const targetId = args.agent ?? ctx.agent.id;
     const target = ctx.services.org.get(targetId);
     if (!target) return failure('Agent not found.');
     const mode = args.mode === undefined ? undefined : knownMode(ctx.services, args.mode); // refused before anything changes, a move included

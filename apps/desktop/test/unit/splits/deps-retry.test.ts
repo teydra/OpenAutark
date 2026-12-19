@@ -100,7 +100,7 @@ test('a worktree part opens its own folder first, works there, and is committed 
   assert.deepEqual(w.git.finished, [splitId]);
   w.lanes.end(w.lanes.turns.find((entry) => entry.turn.idx === 2)!.turn.splitId, 'done', { answer: 'ok' });
   const text = w.splits.pendingResults('ag_ava', w.splits.list({ groupId })[0].thread)!.text;
-  assert.match(text, /Branch wf\/split-part-1 \(2 files changed, \+10 -1\): I merge it into my folder with agents\.split_merge \{"groupId":"[^"]+","idx":1,"action":"merge"\}/);
+  assert.match(text, /Branch wf\/split-part-1 \(2 files changed, \+10 -1\): I merge it into my folder with agents\.split_merge \{"group":"[^"]+","part":1,"action":"merge"\}/);
 });
 
 test('a part building on a worktree part learns where its changes are, without the merge hint (merging is its origin\'s)', async () => {

@@ -17,7 +17,7 @@ async function marked(run: (segments: (args: Record<string, unknown>) => Promise
     attach(chat.id, file);
     const ctx = { services: h.services, agent: { id: 'ag_ada', name: 'Ada' } } as never;
     await run(async (args) => {
-      const out = await mediaSegmentTools[0].run({ fileId: file.id, ...args } as never, ctx) as { isError?: boolean; content: Array<{ text: string }> };
+      const out = await mediaSegmentTools[0].run({ file: file.id, ...args } as never, ctx) as { isError?: boolean; content: Array<{ text: string }> };
       return { failed: !!out.isError, marksFile: out.isError ? '' : (JSON.parse(out.content[0].text) as { marksFile: string }).marksFile };
     });
   } finally { temp.cleanup(); }

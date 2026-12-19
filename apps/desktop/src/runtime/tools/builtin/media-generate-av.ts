@@ -53,10 +53,11 @@ const sound = generationTool<SoundArgs>({
   stored: (args, made) => ({ name: args.name ?? args.prompt, description: describedAs('sound effect', made, args.prompt), tags: ['generated', 'sound'] }),
 });
 
-type VideoArgs = { prompt: string; durationS?: number; aspect?: string; resolution?: string; imageFileId?: string; name?: string };
+type VideoArgs = { prompt: string; durationS?: number; aspect?: string; resolution?: string; image?: string; name?: string };
 
 const video = generationTool<VideoArgs>({
   name: 'media.video',
+  oldFields: { imageFileId: 'image' },
   kind: 'video',
   description: `Creates a short video clip from a description, in up to a few minutes, and stores it. ${STORED} shows it.`,
   inputSchema: {
@@ -64,12 +65,12 @@ const video = generationTool<VideoArgs>({
     properties: {
       prompt: PROMPT('Scene, action, camera, style, sound.'),
       durationS: SECONDS('video'), aspect: { type: 'string', enum: [...VIDEO_ASPECTS] }, resolution: { type: 'string', enum: [...VIDEO_RESOLUTIONS] },
-      imageFileId: { type: 'string', description: 'A stored image it starts from.' }, name: NAME,
+      image: { type: 'string', description: 'A stored image it starts from.' }, name: NAME,
     },
     required: ['prompt'], additionalProperties: false,
   },
   summary: (args) => `Create video "${clip(args.prompt, 60)}"`,
-  request: (args) => ({ prompt: args.prompt, durationS: args.durationS, aspect: args.aspect, resolution: args.resolution, imageFileId: args.imageFileId }),
+  request: (args) => ({ prompt: args.prompt, durationS: args.durationS, aspect: args.aspect, resolution: args.resolution, imageFileId: args.image }),
   status: 'creating a video',
   stored: (args, made) => ({ name: args.name ?? args.prompt, description: describedAs('video', made, args.prompt), tags: ['generated', 'video'] }),
 });

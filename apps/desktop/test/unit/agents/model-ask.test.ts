@@ -41,7 +41,7 @@ test('an idle agent is woken with one line: who, which model, their words, and h
   assert.equal(h.wakes.length, 1);
   assert.equal(h.wakes[0].agentId, h.tom.id);
   assert.equal(h.wakes[0].reason, 'manual');
-  assert.equal(h.wakes[0].note, `Stanislaus asks me to switch to ${SONNET}: "cheaper for this". My call: model.set {model: "${SONNET}", now: true} switches; if I keep my model, I tell Stanislaus why in one line.`);
+  assert.equal(h.wakes[0].note, `Stanislaus asks me to switch to ${SONNET}: "cheaper for this". My call: models.set {model: "${SONNET}", now: true} switches; if I keep my model, I tell Stanislaus why in one line.`);
   assert.deepEqual(pendingAsk(h.services, h.tom.id), { modelId: SONNET, by: 'Stanislaus', at: h.services.clock.now(), text: 'cheaper for this' });
   assert.equal(h.tom.modelPolicy?.pin, undefined, 'no pin is written');
 });

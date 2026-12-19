@@ -139,9 +139,9 @@ test('shell.exec: offered in every mode (specsFor is the same for every engine),
   const env = (f.exec.inputSchema.properties as Record<string, { description?: string }>).env.description!;
   assert.match(env, /on Windows the command reads it as \$env:NAME/i);
   assert.match(env, /never reaches me and output showing it is masked/);
-  assert.match(f.exec.description, /^Runs a shell command on this PC or a linked PC, with stored secrets in its env if needed\./);
+  assert.match(f.exec.description, /^Runs a shell command on this PC or a linked one and returns its output\./);
   // 16.12.2026: `a; b` reports only b's exit (live: `cmd /c exit 3; Write-Output next` → exit 0) – the description teaches &&.
-  assert.ok(f.exec.description.includes('a step that needs the one before follows "&&" (not in 5.1) – after ";" an earlier failure still ends as exit 0'));
+  assert.ok(f.exec.description.includes('a step that needs the one before follows "&&" (not in 5.1), because after ";" an earlier failure still ends as exit 0'));
   assert.ok(!/chain with ";"/.test(f.exec.description));
 });
 

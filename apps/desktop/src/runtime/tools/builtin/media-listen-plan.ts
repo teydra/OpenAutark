@@ -103,16 +103,16 @@ function originalSeconds(ctx: ToolContext, info: MediaInfo, format: AudioFormat)
 export interface ListenPlan { original: boolean; startMs: number; maxMs: number; seconds: number }
 
 /** The span the agent asked for: start/end in seconds, else a media: reference's time span, else from the start. */
-function askedSpan(args: { fileId: string; start?: number; end?: number }): { startMs?: number; endMs?: number } {
+function askedSpan(args: { file: string; start?: number; end?: number }): { startMs?: number; endMs?: number } {
   if (args.start !== undefined || args.end !== undefined) {
     return { startMs: args.start === undefined ? undefined : Math.round(args.start * 1000), endMs: args.end === undefined ? undefined : Math.round(args.end * 1000) };
   }
-  const ref = parseMediaRef(args.fileId.trim().toLowerCase());
+  const ref = parseMediaRef(args.file.trim().toLowerCase());
   return ref?.startMs !== undefined ? { startMs: ref.startMs, endMs: ref.endMs } : {};
 }
 
 /** What one listen sends, or why the asked span cannot be heard. A part the host decodes is clipped to end by DECODE_END_MS. */
-export function listenPlan(ctx: ToolContext, info: MediaInfo, args: { fileId: string; start?: number; end?: number }): ListenPlan | { refused: string } {
+export function listenPlan(ctx: ToolContext, info: MediaInfo, args: { file: string; start?: number; end?: number }): ListenPlan | { refused: string } {
   const asked = askedSpan(args);
   const format = audioFormat(info.mime, info.name);
   if (asked.startMs === undefined && asked.endMs === undefined && info.kind === 'audio' && format && (info.size ?? Infinity) <= AUDIO_INPUT_BYTES) {

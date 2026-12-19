@@ -66,7 +66,7 @@ test('a team of three is one call with results per hire, all reporting to the ma
   const out = await run(manager, 'agents.create', { agents: [
     { template: 'web-developer', name: 'Mara' },
     { template: 'video-editor', name: 'Jonas' },
-    { template: 'designer', name: 'Ella', spaceId: 'sp_missing' },
+    { template: 'designer', name: 'Ella', space: 'sp_missing' },
   ] });
   assert.match(summaries[0], /^Hire 3 agents: Mara \(Web developer\).*, Jonas \(Video editor\).*, Ella/);
   assert.equal(out.data.ok, false, 'one hire was refused');
@@ -143,7 +143,7 @@ test('archive: reports move up, an agent may archive itself, the last agent stay
   const { org, manager, run } = rig();
   const lead = org.create({ name: 'Lead', role: 'Team lead', managerId: manager.id, createdBy: manager.id });
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: lead.id, createdBy: manager.id });
-  const archived = await run(manager, 'agents.archive', { agentId: lead.id, reason: 'Team merged' });
+  const archived = await run(manager, 'agents.archive', { agent: lead.id, reason: 'Team merged' });
   assert.equal(archived.failed, false, archived.text);
   assert.deepEqual(archived.data.reportsMoved, ['Dev']);
   assert.equal(org.get(dev.id)?.managerId, manager.id, 'Dev now reports to the manager');
@@ -158,14 +158,14 @@ test('update: a report moves to another manager; cycles refused; avatar colour a
   const { org, manager, run } = rig();
   const lead = org.create({ name: 'Lead', role: 'Team lead', managerId: manager.id, createdBy: manager.id });
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
-  assert.equal((await run(manager, 'agents.update', { agentId: dev.id, managerId: lead.id, reason: 'Lead owns the web work' })).failed, false);
+  assert.equal((await run(manager, 'agents.update', { agent: dev.id, manager: lead.id, reason: 'Lead owns the web work' })).failed, false);
   assert.equal(org.get(dev.id)?.managerId, lead.id);
-  assert.match((await run(manager, 'agents.update', { agentId: lead.id, managerId: dev.id, reason: 'Move' })).text, /cannot report to itself or to one of its reports/);
+  assert.match((await run(manager, 'agents.update', { agent: lead.id, manager: dev.id, reason: 'Move' })).text, /cannot report to itself or to one of its reports/);
 
-  assert.equal((await run(manager, 'agents.update', { agentId: dev.id, avatar: { emoji: '🎬', color: 3 }, reason: 'Video work' })).failed, false);
+  assert.equal((await run(manager, 'agents.update', { agent: dev.id, avatar: { emoji: '🎬', color: 3 }, reason: 'Video work' })).failed, false);
   assert.deepEqual(org.get(dev.id)?.avatar, { kind: 'emoji', value: '🎬', color: 3 });
-  assert.match((await run(manager, 'agents.update', { agentId: dev.id, avatar: { emoji: 'hi' }, reason: 'Fun' })).text, /single emoji/);
-  await run(manager, 'agents.update', { agentId: dev.id, avatar: { emoji: '' }, reason: 'Plain again' });
+  assert.match((await run(manager, 'agents.update', { agent: dev.id, avatar: { emoji: 'hi' }, reason: 'Fun' })).text, /single emoji/);
+  await run(manager, 'agents.update', { agent: dev.id, avatar: { emoji: '' }, reason: 'Plain again' });
   assert.equal(org.get(dev.id)?.avatar.kind, 'initials');
 });
 
@@ -224,9 +224,9 @@ test('a mode nobody has is refused before anything changes, on an edit and on a 
 test('the key modes.save accepted finds the mode as typed: read, switch and hire', async () => {
   const { org, manager, run, cleanup } = modeRig();
   try {
-    const saved = await run(manager, 'modes.save', { key: 'Events', description: 'Plan events', instructions: 'You plan events.' });
+    const saved = await run(manager, 'modes.save', { mode: 'Events', description: 'Plan events', instructions: 'You plan events.' });
     assert.equal(saved.data.key, 'events', saved.text);
-    const read = await run(manager, 'modes.list', { key: 'Events' });
+    const read = await run(manager, 'modes.list', { mode: 'Events' });
     assert.equal(read.failed, false, read.text);
     assert.equal(read.data.key, 'events');
     const edit = await run(manager, 'agents.update', { mode: ' Events' });

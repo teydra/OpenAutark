@@ -63,7 +63,7 @@ export function splitSection(agent: Pick<Agent, 'name'>, facts: SplitFacts): str
       + 'Same knowledge, tools and way of working; what I learn here, I keep. '
       + `${PART_STANDS} `
       + 'What would change how my origin or another part works, '
-      + 'I tell it as soon as I see it (agents.split_tell – to my origin, a part, or all); agents.split_results {steps} shows what my other parts do. '
+      + 'I tell it as soon as I see it (agents.split_tell – to my origin, a part, or all); agents.split_results {lastSteps} shows what my other parts do. '
       + 'When I end, my last words and what I did on the way go back to my origin on their own and merge into it; what a chat should see now, I post there myself.',
   ];
   const others = (group?.splits ?? []).filter((item) => item.id !== split.id).map((item) => `#${item.idx} ${excerpt(item.title, 80)}`);
@@ -76,7 +76,7 @@ export function splitSection(agent: Pick<Agent, 'name'>, facts: SplitFacts): str
 
 export const ACTIVE_HEADER = '## My parts';
 export const ACTIVE_TAIL = 'Questions reach me right away. Parts marked notify return early, the rest together. '
-  + 'agents.split_tell talks to them, agents.split_results {steps} shows more of what one does.';
+  + 'agents.split_tell talks to them, agents.split_results {lastSteps} shows more of what one does.';
 const LINE_CHARS = 640;
 /** A working part's newest steps shown here (owner 13.11.2026: "was die gerade sagen … nicht Kontext überfüllt"). */
 export const RECENT_STEPS = 3;
@@ -188,7 +188,7 @@ export function shownParts(parts: readonly SplitView[]): { full: SplitView[]; fo
   for (const part of parts) if (!picked.has(part.id)) counts.set(foldedState(part), (counts.get(foldedState(part)) ?? 0) + 1);
   if (!counts.size) return { full };
   const rest = parts.length - full.length;
-  return { full, folded: `- ${rest} more: ${[...counts].map(([state, count]) => `${count} ${state}`).join(', ')} – agents.split_results {"groupId", "idx"} shows one.` };
+  return { full, folded: `- ${rest} more: ${[...counts].map(([state, count]) => `${count} ${state}`).join(', ')} – agents.split_results {"group", "part"} shows one.` };
 }
 
 /**

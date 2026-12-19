@@ -34,7 +34,7 @@ test('every device tool exists with the right category, remote flag and visibili
     'computer.scroll', 'computer.drag', 'computer.wait', 'computer.batch', 'computer.record_input', 'computer.enter_input', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot', 'browser.extract',
     'browser.tabs', 'browser.batch', 'browser.find', 'browser.console', 'browser.network', 'browser.eval', 'browser.wait', // B-055 Q7 (track E)
     'phone.devices', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.type', 'phone.key',
-    'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'devices.send_file',
+    'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'files.send',
     'phone.status', 'phone.install', 'phone.setting', 'phone.apps', 'phone.logcat', 'phone.notifications', 'phone.notification_action', 'phone.code', 'phone.emulator',
     'phone.record_input', 'phone.enter_input', // input secrets (owner 06.12.2026)
     'browser.save_totp', // X05: stores a 2FA key on this PC only
@@ -48,8 +48,8 @@ test('every device tool exists with the right category, remote flag and visibili
     if (tool.name.startsWith('computer.') || tool.name.startsWith('phone.')) assert.equal(tool.category, 'device', tool.name);
     if ((tool.name.startsWith('computer.') || tool.name.startsWith('browser.') || tool.name.startsWith('phone.')) && tool.name !== 'browser.save_totp' && tool.name !== 'browser.save_secret') assert.equal(tool.remote, true, tool.name);
   }
-  // devices.send_file is offered in every mode (no tool.modes, tools/registry.ts).
-  assert.equal(byName.get('devices.send_file')!.modes, undefined);
+  // files.send is offered in every mode (no tool.modes, tools/registry.ts).
+  assert.equal(byName.get('files.send')!.modes, undefined);
   for (const name of ['browser.open', 'browser.snapshot', 'browser.screenshot', 'browser.extract', 'browser.tabs', 'browser.find', 'browser.console', 'browser.network', 'browser.wait']) assert.equal(byName.get(name)!.category, 'read');
   for (const name of ['browser.act', 'browser.batch', 'browser.eval']) assert.equal(byName.get(name)!.category, 'device', name);
   assert.equal(byName.get('browser.save_secret')!.category, 'write_local');

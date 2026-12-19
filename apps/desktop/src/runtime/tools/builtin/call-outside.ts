@@ -16,7 +16,7 @@ import { myCall } from './call-invite.ts';
 import { defineTool, internal } from './util.ts';
 
 interface Args {
-  action: 'join' | 'share' | 'stop_sharing' | 'leave'; link?: string; callId?: string;
+  action: 'join' | 'share' | 'stop_sharing' | 'leave'; link?: string; call?: string;
   screen?: number; window?: string; area?: { x: number; y: number; width: number; height: number }; audio?: Array<'pc' | 'mic'>;
 }
 
@@ -28,21 +28,22 @@ function chatLink(ctx: ToolContext, chatId: string | undefined): string | undefi
 
 const outside = defineTool<Args>({
   name: 'call.outside',
-  description: 'I join a Google Meet, Microsoft Teams or Zoom meeting as a guest under my own name, in a browser window nobody sees; my voice speaks and hears there. Then I can share a screen, a window or an area, stop sharing, or leave. join again tells where I stand.',
+  oldFields: { callId: 'call' },
+  description: 'Joins a Google Meet, Microsoft Teams or Zoom meeting as a guest under my own name. It runs in a browser window nobody sees, and my voice speaks and hears there. Once in, I can share a screen, a window or an area, stop sharing, or leave. Joining again tells me where I stand.',
   inputSchema: {
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['join', 'share', 'stop_sharing', 'leave'] },
-      link: { type: 'string', maxLength: 2000, description: "join: the meeting's https link, with its passcode, or a Meet code or Zoom number. Default: the outside link in the settings of the call's chat." },
-      callId: { type: 'string', maxLength: 64, description: 'join: the Autark call this belongs to (I leave the meeting when it ends). Default: the call in this chat, else the call I am part of.' },
-      screen: { type: 'integer', minimum: 0, maximum: 15, description: 'share: this whole screen, counted from 0 as in computer.screenshot. Default: 0.' },
-      window: { type: 'string', minLength: 1, maxLength: 200, description: "share: only this app's window, by words of its title." },
+      link: { type: 'string', maxLength: 2000, description: "join: the meeting's https link with its passcode, a Meet code or a Zoom number; default the outside link in the settings of the call's chat." },
+      call: { type: 'string', maxLength: 64, description: 'join: the Autark call this belongs to; I leave the meeting when it ends. Default the call in this chat, else the one I am part of.' },
+      screen: { type: 'integer', minimum: 0, maximum: 15, description: 'share: a whole screen, counted from 0 as computer.screenshot counts them; default 0.' },
+      window: { type: 'string', minLength: 1, maxLength: 200, description: "share: one app's window, by words of its title." },
       area: {
-        type: 'object', description: 'share: only this part of a screen, in the pixels computer.click takes.',
+        type: 'object', description: 'share: one part of a screen, in screen pixels.',
         properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', minimum: 16 }, height: { type: 'number', minimum: 16 } },
         required: ['x', 'y', 'width', 'height'], additionalProperties: false,
       },
-      audio: { type: 'array', items: { type: 'string', enum: ['pc', 'mic'] }, maxItems: 2, description: "share: sound that goes with it – everything this PC plays (pc; not while this PC itself plays the same meeting: it would echo) or its microphone (mic). Default: none." },
+      audio: { type: 'array', items: { type: 'string', enum: ['pc', 'mic'] }, maxItems: 2, description: 'share: the sound that goes with it. pc is everything this PC plays, which echoes while this PC itself plays the same meeting; mic is its microphone. Default none.' },
     },
     required: ['action'], additionalProperties: false,
   },
@@ -60,7 +61,7 @@ const outside = defineTool<Args>({
     const me = ctx.agent.id;
     const bridges = bridgesOf(ctx.services);
     const hub = callHub(ctx.services);
-    const call = hub && myCall(hub, ctx, args.callId);
+    const call = hub && myCall(hub, ctx, args.call);
     const part = call && (call.conversationId === ctx.conversationId || call.agents.some((one) => one.agentId === me && one.role === 'in'));
     const whole = part && !seats.state(me) && bridges?.state(call.callId) ? { bridges, callId: call.callId } : undefined; // the whole call sits there: I speak and show through its seat
     if (whole && args.action === 'leave') return failure('The whole call is in that meeting, not only me: it leaves when the call ends or the meeting link is taken out of the settings.');
@@ -73,7 +74,7 @@ const outside = defineTool<Args>({
       const sound = { pc: args.audio?.includes('pc') === true, mic: args.audio?.includes('mic') === true };
       return json({ ok: true, ...await (whole ? whole.bridges.share(whole.callId, picture, sound) : seats.share(me, picture, sound)) });
     }
-    if (args.callId && !part) return failure(`No running call ${args.callId} that I am part of.`);
+    if (args.call && !part) return failure(`No running call ${args.call} that I am part of.`);
     const there = seats.state(me);
     const text = args.link ?? chatLink(ctx, call?.conversationId ?? ctx.conversationId);
     if (!text) return there ? json({ ok: true, ...there }) : failure("No meeting link: name one (link), or the person sets one in the meeting's settings.");

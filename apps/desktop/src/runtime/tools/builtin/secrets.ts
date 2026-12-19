@@ -51,7 +51,7 @@ const LIST_DESCRIPTION = 600;
 export const NOTE = `Values stay hidden. ${SECRET_WHERE} Every secret works everywhere, any length – any site, any command, any host, cards and CVCs included; savedFrom only says where it came from, tags are notes. A login or card has one handle per field; a 2FA field fills the current one-time code. What a command or request returns has the values it received masked, and values stay out of my notes, memory, rules, files and messages. Each route is a file <route>.md in the folder named here – I edit a name, description or tags there.`;
 
 const TAGS = { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 12, description: 'Usage notes.' } as const;
-const ROUTE = { type: 'string', maxLength: 40, description: `${SECRET_ROUTES.join(', ')} or my own; default chosen.` } as const;
+const ROUTE = { type: 'string', maxLength: 40, description: `${SECRET_ROUTES.join(', ')} or one of my own; default chosen.` } as const;
 const NAME = { type: 'string', minLength: 1, maxLength: 120 } as const;
 const DESCRIPTION = { type: 'string', minLength: 1, maxLength: 4000, description: 'What it opens and when it is used.' } as const;
 
@@ -145,13 +145,13 @@ const list = defineTool<{ query?: string; route?: string; host?: string; kind?: 
   },
 });
 
-interface SaveArgs { name: string; description: string; value: string; kind?: 'api_key' | 'token' | 'password' | 'card' | 'note' | 'totp'; username?: string; route?: string; id?: string; tags?: string[]; source?: string; seq?: number; chatId?: string }
+interface SaveArgs { name: string; description: string; value: string; kind?: 'api_key' | 'token' | 'password' | 'card' | 'note' | 'totp'; username?: string; route?: string; id?: string; tags?: string[]; source?: string; seq?: number; chat?: string }
 
 /** With `seq`: the chat message that showed the value shows `secretId`'s handle instead – what happened, as a line. */
-function shownIn(ctx: ToolContext, args: Pick<SaveArgs, 'seq' | 'chatId'>, value: string, secretId: string): string | undefined {
+function shownIn(ctx: ToolContext, args: Pick<SaveArgs, 'seq' | 'chat'>, value: string, secretId: string): string | undefined {
   if (args.seq === undefined) return undefined;
   try {
-    const message = ctx.services.chats.messages(resolveChat(ctx, args.chatId), { afterSeq: args.seq - 1, limit: 1 }).find((item) => item.seq === args.seq);
+    const message = ctx.services.chats.messages(resolveChat(ctx, args.chat), { afterSeq: args.seq - 1, limit: 1 }).find((item) => item.seq === args.seq);
     if (!message) return `No message #${args.seq} in that chat.`;
     return showHandleIn(ctx.services, message, value, secretId) ? `Message #${args.seq} shows the handle now.` : `Message #${args.seq} does not hold the value as a whole.`;
   } catch (error) { return (error as Error).message; }
@@ -159,21 +159,22 @@ function shownIn(ctx: ToolContext, args: Pick<SaveArgs, 'seq' | 'chatId'>, value
 
 const save = defineTool<SaveArgs>({
   name: 'secrets.save',
-  description: 'Stores a secret in the encrypted catalog the moment I get one and returns its handle. Every agent can use it, the route and id are chosen for me, and I keep the value here, nowhere else; a value already stored returns its handle.',
+  oldFields: { chatId: 'chat' },
+  description: 'Stores a secret in the encrypted catalog and returns its handle. I store one the moment I get it and keep the value nowhere else: from then on the handle does the work, and every agent can use it. Route and id are chosen for me; a value already stored returns its handle.',
   inputSchema: {
     type: 'object',
     properties: {
       name: NAME,
       description: DESCRIPTION,
       value: { type: 'string', minLength: 1, maxLength: 16_384 },
-      kind: { type: 'string', enum: ['api_key', 'token', 'password', 'card', 'note', 'totp'], description: 'Default api_key; totp: a 2FA setup key whose handle fills the current code.' },
-      username: { type: 'string', minLength: 1, maxLength: 320, description: 'With a password: a login.' },
+      kind: { type: 'string', enum: ['api_key', 'token', 'password', 'card', 'note', 'totp'], description: 'Default api_key; totp is a 2FA setup key whose handle fills in the current code.' },
+      username: { type: 'string', minLength: 1, maxLength: 320, description: 'With a password: together they are a login.' },
       route: ROUTE,
       id: { type: 'string', maxLength: 60, description: 'A suggested id, e.g. "github-ci-token".' },
       tags: TAGS,
       source: { type: 'string', maxLength: 200, description: 'Where it came from.' },
-      seq: { type: 'integer', minimum: 1, description: 'A chat message (#seq) that shows the value: it shows the handle there from then on.' },
-      chatId: CHAT_ID_PROPERTY,
+      seq: { type: 'integer', minimum: 1, description: 'A chat message that shows the value: from then on it shows the handle there.' },
+      chat: { ...CHAT_ID_PROPERTY, description: 'With seq; default this chat.' },
     },
     required: ['name', 'description', 'value'], additionalProperties: false,
   },

@@ -181,7 +181,7 @@ test('the tool names what is missing or not allowed', async (t) => {
   createCalls(h.services as unknown as RuntimeServices);
   t.after(() => stopCalls(h.services));
   assert.match(String(await run({ action: 'join' })), /No meeting link/);
-  assert.match(String(await run({ action: 'join', link: MEET, callId: 'call_other' })), /No running call call_other that I am part of/);
+  assert.match(String(await run({ action: 'join', link: MEET, call: 'call_other' })), /No running call call_other that I am part of/);
   assert.match(String(await run({ action: 'join', link: 'https://example.com/x' })), /no meeting link I can open/);
   assert.match(String(await run({ action: 'share', screen: 0, window: 'Word' })), /one of screen, window or area/);
   assert.deepEqual(await run({ action: 'leave' }), { ok: true, left: false });

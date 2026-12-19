@@ -38,20 +38,21 @@ function sharedSkill(args: Record<string, unknown>, skill: ((name: string) => Sk
   return info && info.source !== 'agent' && !info.readOnly ? info.path : undefined;
 }
 
-const saveSkill = defineTool<{ name: string; description?: string; body: string; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }>({
+const saveSkill = defineTool<{ name: string; description?: string; text: string; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }>({
   name: 'skills.save',
-  description: "Saves a way of working as my own skill, which my reports see too. The same name updates mine or makes my copy of a built-in or colleague's skill; the skill writing-skills shows what makes one steer well. With from: a public library entry's documents (.md .txt .json .yaml .yml .toml .csv) come along, never its scripts unless I say scripts: true (the security setting asks, and each file's sha256 is answered); the answer lists what was left out. A library skill grants nothing: its front matter (allowed-tools and the rest) is never written, only my own.",
+  oldFields: { body: 'text' },
+  description: "Saves a way of working as my own skill, which my reports see too. A skill is for what will be needed again: how a kind of work is done here and where it goes wrong; the skill writing-skills shows what makes one steer well. The same name updates mine, or makes my copy of a built-in or a colleague's skill. With from, the documents of a shared entry come along (.md .txt .json .yaml .yml .toml .csv) and the answer lists what was left out. Its scripts stay out unless I say scripts: true, because they are a stranger's code: the security setting asks, and each file's sha256 comes back. A shared skill grants nothing: its front matter (allowed-tools and the rest) is not written, only my own.",
   inputSchema: {
     type: 'object',
     properties: {
       name: { type: 'string', minLength: 2, maxLength: 64, description: 'lowercase-hyphen.' }, description: { type: 'string', maxLength: 1024, description: 'What it is for and when; written for me when left out.' },
-      body: { type: 'string', minLength: 1, maxLength: 60_000, description: 'Markdown, in my own words.' },
-      modes: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, maxItems: 30, description: 'Modes that list it; [] = all; left out keeps them.' },
+      text: { type: 'string', minLength: 1, maxLength: 60_000, description: 'Markdown, in my own words.' },
+      modes: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, maxItems: 30, description: 'The modes that list it; [] is all; left out keeps them.' },
       main: { type: 'boolean', description: "true: a main skill in my folder's skills/, always listed in my prompt." },
-      from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a public library entry it builds on; its documents come along and derived-from records it.' },
-      scripts: { type: 'boolean', description: "true (with from): its scripts and other code come along too – a stranger's code; I read them first (library.open {id, file})." },
+      from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a shared entry it builds on (library.find); its documents come along and derived-from records it.' },
+      scripts: { type: 'boolean', description: 'true, with from: its scripts and other code come along too. I read them first (library.open with file).' },
     },
-    required: ['name', 'body'], additionalProperties: false,
+    required: ['name', 'text'], additionalProperties: false,
   },
   category: 'write_local',
   needs: {
@@ -84,7 +85,7 @@ const saveSkill = defineTool<{ name: string; description?: string; body: string;
     // B-078: no description given – the one written before stays; a stand-in from the old body gives way to the new body's.
     const kept = existing && existing.info.description !== fallbackDescription(existing.body) ? existing.info.description : '';
     const info = ctx.services.skills.save({
-      name: args.name, description: args.description?.trim() || kept, body: args.body, ownerAgentId, modes: args.modes,
+      name: args.name, description: args.description?.trim() || kept, body: args.text, ownerAgentId, modes: args.modes,
       ...(args.main ? { main: true } : {}), ...(derivedFrom ? { derivedFrom: [derivedFrom] } : {}),
     });
     const files = entry ? await keepFiles(entry.files, (file) => readText(entry, file), info.path, args.scripts === true) : undefined;

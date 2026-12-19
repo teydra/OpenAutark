@@ -69,7 +69,7 @@ export function sightless(ctx: Pick<ToolContext, 'modelId' | 'services'>, what: 
   let model: ModelInfo | undefined;
   try { model = ctx.services.catalog.get(ctx.modelId); } catch { return undefined; }
   if (!model || model.caps.vision !== false) return undefined;
-  return `${what}, and my model (${model.name}) cannot see images. ${instead}, or switch to a model that can see (models.list, model.set).`;
+  return `${what}, and my model (${model.name}) cannot see images. ${instead}, or switch to a model that can see (models.list, models.set).`;
 }
 
 /**

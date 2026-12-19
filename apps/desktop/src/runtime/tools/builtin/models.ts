@@ -24,7 +24,7 @@ import { ask } from './models-ask.ts';
 
 const listModels = defineTool<{ category?: string; includeUnavailable?: boolean }>({
   name: 'models.list',
-  description: "Compares the models I can use, best first, with what runs now and each account's quota. model.set takes one.",
+  description: "Compares the models I can use, best first, with what runs now and each account's quota. models.set takes one.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -50,18 +50,19 @@ interface SetArgs { model?: string; account?: string; effort?: Effort; temperatu
 const NO_TASK_TEXT = 'This turn has no task of mine – I name it with task: "<id>" (tasks.list), or keep it for my next step here.';
 
 const setModel = defineTool<SetArgs>({
-  name: 'model.set',
-  description: 'Sets my model or account, and the effort or temperature of my next turn or a task. A new model runs from my next turn (now: true: at once) and reads my whole context again, so I switch seldom.',
+  name: 'models.set',
+  replaces: { 'model.set': true },
+  description: 'Sets my model or account, or the effort or temperature of my next turn or a task. A new model runs from my next turn and reads my whole context again, so I switch when the work has outgrown the model; for one hard step, more effort is enough.',
   inputSchema: {
     type: 'object',
     properties: {
-      model: { type: 'string', description: 'An id from models.list; auto: the company default again.' },
-      account: { type: 'string', description: 'An account id from models.list, taken first; auto: the usual order.' },
+      model: { type: 'string', description: 'An id from models.list; "auto": the company default again.' },
+      account: { type: 'string', description: 'An account id from models.list, taken first; "auto": the usual order.' },
       effort: { type: 'string', enum: [...EFFORT_ORDER] },
-      temperature: { type: 'number', minimum: 0, maximum: 2, description: '0–2; only models that take one.' },
-      for: { type: 'string', enum: ['next_step', 'task'], description: 'Effort and temperature: next_step (default), or every turn of the task.' },
+      temperature: { type: 'number', minimum: 0, maximum: 2, description: 'Only for models that take one.' },
+      for: { type: 'string', enum: ['next_step', 'task'], description: 'What effort and temperature hold for: my next step (default) or every turn of the task.' },
       task: { type: 'string', minLength: 1, maxLength: 120, description: "Default this turn's task." },
-      now: { type: 'boolean', description: 'true: my running turn goes on with it.' },
+      now: { type: 'boolean', description: 'true: my running turn goes on with the new model.' },
       reason: { type: 'string', maxLength: 300 },
     },
     additionalProperties: false,
@@ -159,7 +160,7 @@ function preview(ctx: ToolContext, agent: ToolContext['agent'], taskId: string |
 /** The dispatcher hands `target` to the running turn; without one it cuts at the next tool boundary and runs again at once. */
 function switchNow(ctx: ToolContext, label: string, target: { modelId: string; effort?: Effort } | undefined): boolean {
   try {
-    return ctx.services.dispatcher?.continueNow?.(ctx.agent.id, ctx.runId, `I switched to ${label} (model.set now) – I continue my work where I stopped; what I did so far is kept.`, target) ?? false;
+    return ctx.services.dispatcher?.continueNow?.(ctx.agent.id, ctx.runId, `I switched to ${label} (models.set now) – I continue my work where I stopped; what I did so far is kept.`, target) ?? false;
   } catch {
     return false;
   }

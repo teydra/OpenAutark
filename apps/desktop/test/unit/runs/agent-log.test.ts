@@ -81,7 +81,7 @@ test('agents.log tool: a colleague\'s turns as lines – start, steps with outco
   journal.item('run_a', { kind: 'note', data: { text: 'Fertig.', answer: true, visibility: 'public' } });
   journal.finish('run_a', { inputTokens: 1200, outputTokens: 30 });
   const [logTool] = agentLogTools;
-  const out = await logTool.run({ agentId: 'mia', turns: 5 }, ctxFor(h));
+  const out = await logTool.run({ agent: 'mia', turns: 5 }, ctxFor(h));
   const body = out.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
   assert.ok(!out.isError, body);
   assert.match(body, /^Activity log of Mia \(Researcher, ag_mia\), oldest first:/);
@@ -96,6 +96,6 @@ test('agents.log tool: a colleague\'s turns as lines – start, steps with outco
 
   const mine = await logTool.run({}, ctxFor(h));
   assert.match(mine.content.map((part) => (part.type === 'text' ? part.text : '')).join(''), /Tom \(me\) has no turns recorded yet/);
-  const unknown = await logTool.run({ agentId: 'Nobody' }, ctxFor(h));
+  const unknown = await logTool.run({ agent: 'Nobody' }, ctxFor(h));
   assert.equal(unknown.isError, true);
 });

@@ -44,27 +44,28 @@ function pictures(ctx: ToolContext, share: CallShare, frames: readonly LookFrame
   return { content };
 }
 
-const look = defineTool<{ room?: string; who?: string; seconds?: number }>({
+const look = defineTool<{ call?: string; who?: string; seconds?: number }>({
   name: 'call.look',
-  description: 'Shows me what is shared in the call I am in – a screen or camera – as a picture, or one a second for a few seconds. The person sees that I looked.',
+  oldFields: { room: 'call' },
+  description: 'Shows what is shared in the call I am in, a screen or a camera, as a picture. The person sees that I looked.',
   inputSchema: {
     type: 'object',
     properties: {
-      room: { type: 'string', maxLength: 128, description: "The call's chat. Default: the call in this chat, else the call I am part of." },
-      who: { type: 'string', maxLength: 120, description: 'The sharing device, by its name in the live call. Needed only when several share.' },
-      seconds: { type: 'integer', minimum: 0, maximum: LOOK_FRAMES_MAX, description: 'Watch this long, one picture a second. 0 (default): one picture now.' },
+      call: { type: 'string', maxLength: 128, description: 'Default the call in this chat, else the one I am part of.' },
+      who: { type: 'string', maxLength: 120, description: 'The sharing device by its name in the call; needed only when several share.' },
+      seconds: { type: 'integer', minimum: 0, maximum: LOOK_FRAMES_MAX, description: 'Watch this long, one picture a second; default one picture now.' },
     },
     additionalProperties: false,
   },
   category: 'read',
   needs: {},
-  describe: (args) => internal(`Look at what the call shows${args.who ? ` (${clip(args.who, 60)})` : ''}`, args.room),
+  describe: (args) => internal(`Look at what the call shows${args.who ? ` (${clip(args.who, 60)})` : ''}`, args.call),
   async run(args, ctx) {
     const hub = callHub(ctx.services);
     const log = callLogOf(ctx.services);
     if (!hub || !log) return failure('Live calls are not available in this runtime.');
-    const call = args.room ? hub.byChat(args.room) : myCall(hub, ctx, undefined);
-    if (!call) return failure(args.room ? 'No call runs in that chat.' : 'No call runs that I am part of.');
+    const call = myCall(hub, ctx, args.call);
+    if (!call) return failure(args.call ? 'No call runs in that chat.' : 'No call runs that I am part of.');
     const me = ctx.agent.id;
     const role = call.agents.find((agent) => agent.agentId === me)?.role;
     if (role !== 'in' && role !== 'listening') return failure('I am not in this call.');

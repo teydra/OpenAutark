@@ -202,6 +202,9 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   replaces?: Readonly<Record<string, true | ((args: Record<string, unknown>) => Record<string, unknown>)>>;
   /** Old field name → today's: still read where the schema knows only today's and the call does not give it. */
   oldFields?: Readonly<Record<string, string>>;
+  /** Arguments of another shape it also takes, as its code reads them: an older field with another value, one item for a
+   *  list. Read before the schema, the gate and the journal see the call (old-names.ts). */
+  shape?(args: Record<string, unknown>): Record<string, unknown>;
   /** An old tool kept callable with its own code and shown in no list: the name of the tool that stands for it today. */
   hidden?: string;
   /** This call as a linked PC of any version knows it: the name and fields it had before they changed. */

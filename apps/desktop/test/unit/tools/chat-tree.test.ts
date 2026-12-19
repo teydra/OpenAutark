@@ -37,14 +37,14 @@ test('chat.update parentId: under a chat I am in and back on top; refusals in my
   const h = setup();
   const main = h.chats.create({ title: 'Launch', agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID });
   const side = h.chats.create({ title: 'Venue', agentIds: ['ag_ava'], createdBy: HUMAN_ID });
-  const out = await h.run('chat.update', { chatId: side.id, parentId: main.id });
+  const out = await h.run('chat.update', { chat: side.id, parent: main.id });
   assert.equal(out.failed, false, out.text);
   assert.equal(h.chats.get(side.id)!.settings.parentId, main.id);
-  const deeper = await h.run('chat.update', { chatId: h.chats.create({ title: 'X', agentIds: ['ag_ava'], createdBy: HUMAN_ID }).id, parentId: side.id });
+  const deeper = await h.run('chat.update', { chat: h.chats.create({ title: 'X', agentIds: ['ag_ava'], createdBy: HUMAN_ID }).id, parent: side.id });
   assert.match(deeper.text, /^Nothing was changed\. That chat is itself a sub-chat; I put this one under its top chat instead/);
-  assert.equal((await h.run('chat.update', { chatId: side.id, parentId: '' })).data.parentId, null, 'parentId "": back on top');
+  assert.equal((await h.run('chat.update', { chat: side.id, parent: '' })).data.parentId, null, 'parentId "": back on top');
   assert.equal(h.chats.get(side.id)!.settings.parentId, undefined);
-  assert.equal((await h.run('chat.update', { chatId: main.id, parentId: side.id }, h.ctx('ag_ben'))).failed, true, 'Ben is not in Venue');
+  assert.equal((await h.run('chat.update', { chat: main.id, parent: side.id }, h.ctx('ag_ben'))).failed, true, 'Ben is not in Venue');
 });
 
 test('chat.create takes a parent; no chat.thread tool is offered', async () => {

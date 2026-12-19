@@ -58,11 +58,11 @@ test('agents.update (B-078): another agent\'s SYSTEM.md is theirs – instructio
     agentTools.find((tool) => tool.name === 'agents.update')!.run(args, { agent: as, runId: 'run_1', mode: 'manager', services, signal: new AbortController().signal, status: () => undefined } as ToolContext);
   const mara = org.require(data(await create({ name: 'Mara', role: 'Researcher', instructions: 'Find sources.' })).agentId);
   const before = org.instructions(mara.id);
-  const only = await update({ agentId: mara.id, instructions: 'Something else.' });
+  const only = await update({ agent: mara.id, instructions: 'Something else.' });
   assert.equal(only.isError, true);
   assert.match(String(only.content.map((part) => ('text' in part ? part.text : '')).join('')), /Nothing written\. SYSTEM\.md is Mara's own – they write it themselves\. I tell Mara in a chat what I would change/);
   assert.equal(org.instructions(mara.id), before, 'her text stays');
-  const mixed = data(await update({ agentId: mara.id, instructions: 'Something else.', role: 'Research lead' }));
+  const mixed = data(await update({ agent: mara.id, instructions: 'Something else.', role: 'Research lead' }));
   assert.match(mixed.instructions, /^Left as it is\. SYSTEM\.md is Mara's own/);
   assert.equal(org.require(mara.id).role, 'Research lead', 'the other fields apply');
   assert.equal(org.instructions(mara.id), before);
@@ -120,7 +120,7 @@ test('agents.create (B-078): a head stands beside me and reports to the person; 
   assert.match(text, /## My role\nHead of programming\.\n[^\n]+\n\nI lead one area of the person's work[\s\S]*\(skill head-of-staff\)\.\n\nI lead the software work\.\n\n## What I have here\n/, 'head.md stays, the creator\'s "who you are" below it');
   const own = data(await create({ template: 'head', name: 'Rosa', role: 'Head of design', instructions: '## My role\nHead of design.\n\nI lead the look.\n\n## What I have here\n- The Figma account.' }));
   assert.match(org.instructions(own.agentId), /^## My role\nHead of design\.\n\nI lead the look\.\n\nI lead one area of the person's work[\s\S]*\(skill head-of-staff\)\.\n\n## What I have here\n- The Figma account\.$/, 'an own part with its headings keeps them; head.md goes into the role');
-  const under = data(await create({ template: 'head', name: 'Quinn', role: 'Head of video', managerId: manager.id }));
+  const under = data(await create({ template: 'head', name: 'Quinn', role: 'Head of video', manager: manager.id }));
   assert.equal(org.get(under.agentId)!.managerId, manager.id);
 });
 

@@ -5,7 +5,7 @@
 // defaultPc) – it shows on their other PCs and phones too; `person` and `pc` say otherwise, `share` gives other people a
 // view they can use as well (runtime/pane/put.ts shareOn). A web page opens on that PC with its logins; without a url it
 // is my OWN browser – the live view they watch, take over and hand back (it runs where I run). `where: 'chat'` puts it
-// in a chat's area instead (this chat or `chatId`: everyone in it sees it), `where: 'agent'` a page in my area on my
+// in a chat's area instead (this chat or `chat`: everyone in it sees it), `where: 'agent'` a page in my area on my
 // agent page. `back` takes my own browser out of every pane and ends its shares. My own browser goes into a pane only
 // while it is open – the live view's state, the one the pane draws from (else the pane says "not open"); a tab that is
 // still blank is said so.
@@ -40,7 +40,7 @@ export function showUrl(input: string): string {
   }
 }
 
-interface ShowArgs { url?: string; person?: string; pc?: string; share?: string[]; where?: 'chat' | 'agent'; chatId?: string; newTab?: boolean; back?: boolean }
+interface ShowArgs { url?: string; person?: string; pc?: string; share?: string[]; where?: 'chat' | 'agent'; chat?: string; newTab?: boolean; back?: boolean }
 
 /** The person I work for: my manager when that is a person, else the CEO. */
 export function myPerson(ctx: ToolContext): string {
@@ -78,18 +78,19 @@ async function takeBack(ctx: ToolContext): Promise<number> {
 
 const show = defineTool<ShowArgs>({
   name: BROWSER_SHOW_TOOL,
-  description: "Puts something in front of a person as a tab in their side pane: the person I work for unless I name one (person: an id from my people), on their PC (pc: one of theirs; else the one I am on or their only one) – it shows on their other PCs and phones too. A web page – a site, background, a page I am building – opens there with that PC's logins, so they see it for themselves rather than only read my description. Without url it is my own browser, live (it must be open – browser.open first; else this fails and puts nothing in a pane): whoever sees it watches me work and can take it over – sign in, type what I lack – and hands it back to me; back: true takes it away again. share gives other people (ids, or 'all') the same view to use. where: 'chat' puts it in a chat's area instead (this chat or chatId: everyone in that chat), where: 'agent' a page in my area on my agent page. To read or work in a page myself I use browser.open.",
+  oldFields: { chatId: 'chat' },
+  description: 'Puts a page in front of a person as a tab in their side pane. They see it for themselves instead of reading my description: a site, a source, a page I am building. It opens with that PC\'s logins and shows on their other PCs and phones too. Without url it shows my own browser live (it is open first, through browser.open): whoever sees it watches me work and can take it over, to sign in or type what I lack, and hands it back; back: true takes it away again. where: "chat" puts the page into a chat\'s area for everyone there, where: "agent" into my area on my agent page. To read or work in a page myself, browser.open is the tool.',
   inputSchema: {
     type: 'object',
     properties: {
-      url: { type: 'string', minLength: 1, maxLength: 4000, description: 'Leave out to show my own browser.' },
-      person: { type: 'string', maxLength: 90, description: 'Whose pane (default: the person I work for).' },
-      pc: { type: 'string', maxLength: 128, description: 'Which of their PCs, by id or name.' },
-      share: { type: 'array', items: { type: 'string', maxLength: 90 }, maxItems: 50, description: "Other people who see and use it too, or ['all']." },
-      where: { type: 'string', enum: ['chat', 'agent'], description: "chat: a chat's area instead of a person's pane; agent: my area on my agent page (pages only)." },
-      chatId: { type: 'string', maxLength: 128, description: "With where: 'chat', another chat of mine." },
+      url: { type: 'string', minLength: 1, maxLength: 4000, description: 'Without it: my own browser, live.' },
+      person: { type: 'string', maxLength: 90, description: 'Whose pane, by an id from my people; default the person I work for.' },
+      pc: { type: 'string', maxLength: 128, description: 'Which of their PCs, by id or name; default the one I am on or their only one.' },
+      share: { type: 'array', items: { type: 'string', maxLength: 90 }, maxItems: 50, description: 'Other people who see and use it too, or ["all"].' },
+      where: { type: 'string', enum: ['chat', 'agent'], description: "In place of a person's pane: a chat's area, or my area on my agent page (pages only)." },
+      chat: { type: 'string', maxLength: 128, description: 'With where: "chat"; default this chat.' },
       newTab: { type: 'boolean', description: "In a chat's area or mine: else my preview tab, which my next page replaces." },
-      back: { type: 'boolean', description: 'Takes my own browser out of every pane and ends its shares.' },
+      back: { type: 'boolean', description: 'true: takes my own browser out of every pane and ends its shares.' },
     },
     additionalProperties: false,
   },
@@ -106,7 +107,7 @@ const show = defineTool<ShowArgs>({
     }
     const by: PaneBy = { id: ctx.agent.id, name: ctx.agent.name };
     if (args.where === 'chat' || args.where === 'agent') {
-      const chat = args.where === 'chat' ? (args.chatId ? resolveChat(ctx, args.chatId) : ctx.conversationId) : undefined;
+      const chat = args.where === 'chat' ? (args.chat ? resolveChat(ctx, args.chat) : ctx.conversationId) : undefined;
       if (args.where === 'chat' && !chat) throw new WorkforceError('bad_request', SHOW_NO_CHAT);
       const on = sideOn({ agent: ctx.agent, conversationId: chat }, args.where === 'agent' ? 'own' : 'chat', {});
       const place = args.where === 'agent' ? 'my area on my agent page' : chat === ctx.conversationId ? "this chat's area" : `the area of chat ${chat}`;

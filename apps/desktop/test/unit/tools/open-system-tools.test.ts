@@ -137,7 +137,7 @@ test('media.segments: a mark lands in the memory of the chat of its file, reads 
     const ctx = { services: h.services, agent: { id: 'ag_ada', name: 'Ada' } } as never;
     const tool = mediaSegmentTools[0];
     const answer = (output: unknown) => JSON.parse((output as { content: Array<{ text: string }> }).content[0].text) as { marksFile: string; parts: Array<{ n: number; text: string; start?: number; end?: number; ref: string; ffmpeg?: string }> };
-    const marked = answer(await tool.run({ fileId: file.id, text: 'He laughs', start: '0:12', end: '18.5' }, ctx));
+    const marked = answer(await tool.run({ file: file.id, text: 'He laughs', start: '0:12', end: '18.5' }, ctx));
     assert.equal(marked.marksFile, marksFile(temp.dir, media.get(file.id)!));
     const rel = path.relative(path.join(temp.dir, 'memory'), marked.marksFile).split(path.sep).join('/');
     assert.deepEqual(scopeOfPath(rel), { scope: 'conversation', scopeId: chat.id }, 'it reaches who reads that chat');
@@ -147,9 +147,9 @@ test('media.segments: a mark lands in the memory of the chat of its file, reads 
     const note = readFileSync(marked.marksFile, 'utf8');
     assert.ok(note.startsWith('---\ntitle: "Parts of clip.mp4"'));
     assert.ok(note.endsWith('\n- 0:12.0–0:18.5 He laughs\n'));
-    assert.equal(answer(await tool.run({ fileId: file.id }, ctx)).parts.length, 1, 'read again');
-    assert.deepEqual(answer(await tool.run({ fileId: file.id, remove: 1 }, ctx)).parts, []);
-    const stranger = await tool.run({ fileId: file.id }, { services: h.services, agent: { id: 'ag_bo', name: 'Bo' } } as never) as { isError?: boolean };
+    assert.equal(answer(await tool.run({ file: file.id }, ctx)).parts.length, 1, 'read again');
+    assert.deepEqual(answer(await tool.run({ file: file.id, remove: 1 }, ctx)).parts, []);
+    const stranger = await tool.run({ file: file.id }, { services: h.services, agent: { id: 'ag_bo', name: 'Bo' } } as never) as { isError?: boolean };
     assert.equal(stranger.isError, true);
   } finally { temp.cleanup(); }
 });

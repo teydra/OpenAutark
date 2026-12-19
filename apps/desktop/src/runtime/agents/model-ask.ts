@@ -20,7 +20,7 @@ const nameOf = (s: Pick<RuntimeServices, 'catalog'>, id: string): string => s.ca
 
 /** The line the agent reads (first person, like every note to it). */
 function askLine(s: Pick<RuntimeServices, 'catalog'>, ask: ModelAsk): string {
-  return `${ask.by} asks me to switch to ${nameOf(s, ask.modelId)}${ask.text ? `: "${ask.text}".` : '.'} My call: model.set {model: "${ask.modelId}", now: true} switches; if I keep my model, I tell ${ask.by} why in one line.`;
+  return `${ask.by} asks me to switch to ${nameOf(s, ask.modelId)}${ask.text ? `: "${ask.text}".` : '.'} My call: models.set {model: "${ask.modelId}", now: true} switches; if I keep my model, I tell ${ask.by} why in one line.`;
 }
 
 /** Stores the ask (a newer one replaces it) and tells the agent: its running main turn, else a new turn in its 1:1 with the person. */

@@ -42,7 +42,7 @@ function setup(t: { after: (fn: () => void) => void }) {
   const record = (chatId: string, callId: string) => callRecord(rowOf(chatId, callId))!;
   const live = async (client: TestClient) => (await client.call<{ calls: LiveCall[] }>('calls.live')).calls;
   const chatCall = async (args: Record<string, unknown>, conversationId?: string) => {
-    const tool = callTools.find((one) => one.name === 'chat.call')!;
+    const tool = callTools.find((one) => one.name === 'call.ring')!;
     const ctx: ToolContext = { agent: alex, runId: 'run_1', mode: 'general', services: f.services as RuntimeServices, signal: new AbortController().signal, status: () => undefined, ...(conversationId ? { conversationId } : {}) };
     return (await tool.run(args, ctx)).structured as Record<string, any>;
   };

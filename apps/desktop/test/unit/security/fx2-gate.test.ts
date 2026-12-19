@@ -158,7 +158,7 @@ test('skills.save over a shared skill is setup; my own skill, a new one or a mai
 
 test('files the map did not know: send_file and secrets.import read, secrets.export writes, file: URLs read, other path arguments by category', () => {
   const file = path.join(root, 'elsewhere', 'a.pdf');
-  assert.deepEqual(caps(needsOf(realTool('devices.send_file'), { to: 'Tower', path: file }, action(), ctx())), [['read', file]]);
+  assert.deepEqual(caps(needsOf(realTool('files.send'), { to: 'Tower', path: file }, action(), ctx())), [['read', file]]);
   assert.deepEqual(caps(needsOf(realTool('secrets.import'), { path: file }, action(), ctx())), [['accounts', null], ['read', file]]);
   assert.deepEqual(caps(needsOf(realTool('secrets.export'), { path: file }, action(), ctx())), [['accounts', null], ['write', file]]);
   const url = pathToFileURL(file).href;
@@ -203,7 +203,7 @@ test('every built-in and device tool of a changing category maps to a switch, or
   const devices = deviceTools({ computer: { activity: fake, platform: 'win32', canControl: () => false } as never, browser: fake, phone: fake, link: fake });
   const unmapped = [...builtinTools(), ...devices]
     .filter((tool) => CHANGING.has(tool.category) && !INTERNAL.has(tool.name))
-    .filter((tool) => needsOf(tool, { ...required(tool), agentId: 'ag_other' }, action(), { agentId: 'ag_a' }).length === 0)
+    .filter((tool) => needsOf(tool, { ...required(tool), agent: 'ag_other' }, action(), { agentId: 'ag_a' }).length === 0)
     .map((tool) => `${tool.name} (${tool.category})`);
   assert.deepEqual(unmapped, []);
 });

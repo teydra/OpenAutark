@@ -46,7 +46,7 @@ function world(t: { after(fn: () => void): void }, host: { trash?: null | ((targ
   } as unknown as ToolContext;
   const tool = fileTools().find((entry) => entry.name === 'files.delete')!;
   const run = async (args: Record<string, unknown>) => {
-    const out = await tool.run(args as never, ctx) as ToolOutput;
+    const out = await tool.run((tool.shape?.(args) ?? args) as never, ctx) as ToolOutput; // as the registry hands a call over: one path is a list of one
     const part = out.content[0];
     return { text: part.type === 'text' ? part.text : '', error: out.isError === true };
   };
@@ -316,10 +316,10 @@ test('files.delete: both choices stand in the tool text, none as the exception; 
   const tool = fileTools().find((entry) => entry.name === 'files.delete')!;
   const to = (tool.inputSchema as unknown as { properties: { to: { enum: string[] } } }).properties.to;
   assert.deepEqual(to.enum, ['bin', 'gone']);
-  for (const part of [/into the Recycle Bin or for good\./, /to: 'bin' .*got back/, /to: 'gone' deletes for good/, /Without to it goes into the bin/]) assert.match(tool.description, part);
+  for (const part of [/into the Recycle Bin or for good\./, /"bin" \(the default; [^)]*\) can be got back/, /"gone" frees the space at once/]) assert.match(tool.description, part);
   const told = (args: Record<string, unknown>) => tool.describe!(args as never, undefined as never);
-  assert.deepEqual([told({ path: '/a' }).reversible, told({ path: '/a', to: 'bin' }).reversible, told({ path: '/a', to: 'gone' }).reversible], [true, true, false]);
-  assert.equal(told({ path: '/a', to: 'gone' }).summary, 'Delete for good /a');
+  assert.deepEqual([told({ paths: ['/a'] }).reversible, told({ paths: ['/a'], to: 'bin' }).reversible, told({ paths: ['/a'], to: 'gone' }).reversible], [true, true, false]);
+  assert.equal(told({ paths: ['/a'], to: 'gone' }).summary, 'Delete for good /a');
 });
 
 test('files.delete without to moves a file and a folder into the Recycle Bin and says so; their content is still there', async (t) => {

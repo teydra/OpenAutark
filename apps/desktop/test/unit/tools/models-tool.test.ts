@@ -67,7 +67,7 @@ test('models.list: what runs now, best first, facts per line, the AA index and o
   assert.ok(text.indexOf(`- ${OPUS} `) < text.indexOf('- codex:gpt-6-luna '), text);
   assert.doesNotMatch(text, /fit [+-]|ceiling/);
   assert.match(text, /Accounts, in the order a turn takes them:\n- acc_/);
-  assert.match(text, /I have no model of my own: .* model\.set names another model, effort or account for me/);
+  assert.match(text, /I have no model of my own: .* models\.set names another model, effort or account for me/);
 });
 
 test('models.list separates measured effort scores from the overall score and labels missing data', async () => {
@@ -135,33 +135,33 @@ test('agents.update checks the pin against the catalog and stores its catalog id
   Object.assign(h.services.org, { canManage: () => true, spaces: () => [] });
   const update = async (args: Record<string, unknown>, who = boss) => updateTool.run(args, ctxFor(withModes(h.services), who, who.mode));
 
-  const bad = await update({ agentId: report.id, model: 'claude-opus-9' });
+  const bad = await update({ agent: report.id, model: 'claude-opus-9' });
   assert.equal(bad.isError, true);
   assert.match(textOf(bad), /Unknown model "claude-opus-9"\. models\.list shows the models I can pin/);
   assert.equal(h.agents.get(report.id)!.modelPolicy.pin, undefined, 'nothing stored');
-  assert.equal((await update({ agentId: report.id, model: 'openai:claude-opus-5-5' })).isError, true, 'a provider-qualified id never moves provider');
+  assert.equal((await update({ agent: report.id, model: 'openai:claude-opus-5-5' })).isError, true, 'a provider-qualified id never moves provider');
 
-  const bare = await update({ agentId: report.id, model: 'claude-opus-5-5', effort: 'high' });
+  const bare = await update({ agent: report.id, model: 'claude-opus-5-5', effort: 'high' });
   assert.equal(bare.isError, undefined, textOf(bare));
   assert.deepEqual(h.agents.get(report.id)!.modelPolicy, { pin: OPUS, effort: 'high', pinBy: { name: 'ag_boss', at: T0 } }, 'B-083: who set it');
   assert.equal((bare.structured as { model?: string }).model, OPUS);
-  assert.equal((await update({ agentId: report.id, model: 'GPT-6.1 Sol' })).isError, undefined);
+  assert.equal((await update({ agent: report.id, model: 'GPT-6.1 Sol' })).isError, undefined);
   assert.equal(h.agents.get(report.id)!.modelPolicy.pin, SOL, 'a display name resolves');
-  assert.equal((await update({ agentId: report.id, model: '' })).isError, undefined);
+  assert.equal((await update({ agent: report.id, model: '' })).isError, undefined);
   assert.equal(h.agents.get(report.id)!.modelPolicy.pin, undefined, "'' = automatic routing");
   assert.equal((await update({ model: OPUS }, report)).isError, undefined, 'an agent may pin its own model');
 
   // A model without a usable account is pinned with a note; a specialist cannot run an agent.
   h.accounts.upsert(account('acc_claude', 'claude', { state: 'needs_login' }), false);
   await h.catalog.refresh({ force: true });
-  const later = await update({ agentId: report.id, model: OPUS });
+  const later = await update({ agent: report.id, model: OPUS });
   assert.match((later.structured as { note?: string }).note ?? '', /no usable account right now/);
   const tts: ModelInfo = { id: 'openai:gpt-6-luna-tts', provider: 'openai', model: 'gpt-6-luna-tts', name: 'Luna TTS', engine: 'openai', efforts: [], caps: {}, tier: 'small', strengths: { chat: -1, tts: 0 }, available: true, accounts: ['acc_oa'], functions: ['tts'] };
   assert.deepEqual(specialistKinds(tts), ['tts']);
   assert.equal(specialistKinds(h.catalog.get(SOL)!), undefined);
   const real = h.services.catalog;
   h.services.catalog = { ...real, list: () => [...real.list(), tts], get: (id: string) => (id === tts.id ? tts : real.get(id)), refresh: async () => {} } as typeof real;
-  const special = await update({ agentId: report.id, model: tts.id });
+  const special = await update({ agent: report.id, model: tts.id });
   assert.match(textOf(special), /Luna TTS is a specialist model \(tts\) and cannot run an agent\. models\.list/);
 });
 
@@ -183,7 +183,7 @@ test('agents.update pins the plan copy of a model several providers list, not th
   const pinned = () => h.agents.get(report.id)!.modelPolicy.pin;
 
   for (const pin of ['claude-opus-5-5', 'Claude Opus 5.5']) {
-    const out = await update({ agentId: report.id, model: pin });
+    const out = await update({ agent: report.id, model: pin });
     assert.equal(out.isError, undefined, textOf(out));
     assert.equal(pinned(), OPUS, `${pin} pins the plan copy`);
     assert.equal((out.structured as { note?: string }).note,
@@ -193,14 +193,14 @@ test('agents.update pins the plan copy of a model several providers list, not th
   assert.equal(decision.modelId, OPUS);
   assert.equal(decision.accountId, 'acc_claude', 'the pinned report runs on the plan');
 
-  const explicit = await update({ agentId: report.id, model: 'anthropic:claude-opus-5-5' });
+  const explicit = await update({ agent: report.id, model: 'anthropic:claude-opus-5-5' });
   assert.equal(pinned(), 'anthropic:claude-opus-5-5', 'an exact id pins that copy');
   assert.equal((explicit.structured as { note?: string }).note, undefined);
 
   // Without a usable plan account the available API-key copy wins over the unavailable plan copy.
   h.accounts.upsert(account('acc_claude', 'claude', { state: 'needs_login' }), false);
   await h.catalog.refresh({ force: true });
-  const fallback = await update({ agentId: report.id, model: 'Claude Opus 5.5' });
+  const fallback = await update({ agent: report.id, model: 'Claude Opus 5.5' });
   assert.equal(pinned(), 'anthropic:claude-opus-5-5');
   const note = (fallback.structured as { note?: string }).note ?? '';
   assert.match(note, /pinned anthropic:claude-opus-5-5 \(API key\); also openai:claude-opus-5-5 \(API key\), claude:claude-opus-5-5 \(plan\)\./);
@@ -216,16 +216,16 @@ test('B-083 agents.update: a changed pin names who set it (self on my own), an u
   Object.assign(h.services.org, { canManage: () => true, spaces: () => [] });
   const update = async (args: Record<string, unknown>, who = boss) => updateTool.run(args, ctxFor(withModes(h.services), who, who.mode));
   const policy = () => h.agents.get('ag_rep')!.modelPolicy;
-  await update({ agentId: 'ag_rep', model: SOL, effort: 'high' });
+  await update({ agent: 'ag_rep', model: SOL, effort: 'high' });
   assert.deepEqual(policy().pinBy, person, 'the same pin again keeps the person\'s origin');
-  await update({ agentId: 'ag_rep', effort: 'auto' });
+  await update({ agent: 'ag_rep', effort: 'auto' });
   assert.deepEqual(policy().pinBy, person, 'no pin argument keeps it');
   await update({ model: OPUS }, h.agents.get('ag_rep')!);
   assert.deepEqual(policy().pinBy, { name: 'Lena', at: T0, self: true }, 'my own pin');
   assert.match(modelList({ services: h.services, agent: h.agents.get('ag_rep')! }), /My model is claude:claude-opus-5-5\./);
-  await update({ agentId: 'ag_rep', model: SOL });
+  await update({ agent: 'ag_rep', model: SOL });
   assert.deepEqual(policy().pinBy, { name: 'Konrad', at: T0 }, 'a manager\'s pin names the manager');
-  await update({ agentId: 'ag_rep', model: 'auto' });
+  await update({ agent: 'ag_rep', model: 'auto' });
   assert.equal(policy().pin, undefined);
   assert.equal(policy().pinBy, undefined, 'a cleared pin has no origin');
 });
@@ -257,7 +257,7 @@ test('B-047 D6 / B-048 E8: How I work names another model as another way in ever
   const f = fixture();
   const { stable } = f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route() });
   assert.doesNotMatch(stable, /## Models\n|stronger model/);
-  Object.assign(f.services, { tools: { get: () => undefined, specsFor: () => [{ name: 'model.set', description: '', inputSchema: {} }] } });
+  Object.assign(f.services, { tools: { get: () => undefined, specsFor: () => [{ name: 'models.set', description: '', inputSchema: {} }] } });
   const offered = f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route() }).stable;
   // 14.11.: How I work stands in each agent's SYSTEM.md, starting from the standard – the same text for every mode.
   const standard = standardFile('agent');
@@ -268,7 +268,7 @@ test('B-047 D6 / B-048 E8: How I work names another model as another way in ever
 });
 
 test('the texts that name a model say one thing: it stays until somebody names another', () => {
-  const set = modelTools.find((tool) => tool.name === 'model.set')!;
+  const set = modelTools.find((tool) => tool.name === 'models.set')!;
   assert.match(set.description, /model/);
   const create = agentOrgTools.find((tool) => tool.name === 'agents.create')!;
   assert.equal(String((create.inputSchema.properties as Record<string, { description?: string }>).model?.description), MODEL_PROPERTY.description);

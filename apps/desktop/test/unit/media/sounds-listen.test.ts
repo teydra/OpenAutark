@@ -56,7 +56,7 @@ test('media.listen without a listening model: the local hearing report – sound
     t.attach(t.chat.id, take);
     await t.media.idle();
     const ctx = withNotes(t.ctx());
-    const { action, out } = await call({ fileId: take.id, ...QUESTION }, ctx);
+    const { action, out } = await call({ file: take.id, ...QUESTION }, ctx);
     assert.equal(out.isError, undefined, textOf(out));
     const report = out.structured as Record<string, unknown>;
     assert.match(String(report.note), /^Heard locally \(no listening model\): tags, not a description/);
@@ -79,7 +79,7 @@ test('media.listen without a listening model: the local hearing report – sound
     t.attach(t.chat.id, song);
     setSoundTagger(data, undefined);
     useTagger(data, () => [{ name: 'Music', prob: 0.9 }, { name: 'Piano', prob: 0.4 }], true);
-    const music = (await call({ fileId: song.id, ...QUESTION }, t.ctx())).out.structured as Record<string, unknown>;
+    const music = (await call({ file: song.id, ...QUESTION }, t.ctx())).out.structured as Record<string, unknown>;
     assert.deepEqual(music.sounds, ['Music 0:00–0:04 (0.90)', 'Piano 0:00–0:04 (0.40)']);
     assert.match(String(music.transcriptNote), /^No speech was recognised, so nothing was transcribed; media\.transcribe transcribes it anyway\.$/);
     assert.equal(heard, 1);
@@ -97,7 +97,7 @@ test('media.listen\'s local report: a stop during the sound tagging fails clearl
     const take = await t.put(encodeWav(toneThenSilence(3, 0), RATE), 'voice.wav');
     t.attach(t.chat.id, take);
     await t.media.idle();
-    const { out } = await call({ fileId: take.id, ...QUESTION }, t.ctx('ag_ada', stop.signal));
+    const { out } = await call({ file: take.id, ...QUESTION }, t.ctx('ag_ada', stop.signal));
     assert.equal(out.isError, true);
     assert.equal(textOf(out), 'Stopped before the recording was heard.');
     await new Promise((resolve) => setImmediate(resolve));
@@ -121,7 +121,7 @@ test('media.listen with a listener: a video\'s asked span goes out as a 16 kHz W
     const clip = await t.put(mp4({ durationMs: 8000, video: { width: 640, height: 360 } }), 'clip.mp4');
     t.attach(t.chat.id, clip);
     await t.media.idle();
-    const { out } = await call({ fileId: `media:${clip.id}#t=2.000,6.000`, ...QUESTION }, t.ctx());
+    const { out } = await call({ file: `media:${clip.id}#t=2.000,6.000`, ...QUESTION }, t.ctx());
     assert.equal(out.isError, undefined, textOf(out));
     assert.ok(asked.every((input) => input.mime === 'video/mp4'), 'decoded by the host (or from its decode cache)');
     const [request] = t.chats();
@@ -144,14 +144,14 @@ test('media.listen with a listener: a video\'s asked span goes out as a 16 kHz W
     const note = await paid.put(webmWithDuration(3000), 'note.webm', 'audio/webm');
     paid.attach(paid.chat.id, note);
     await paid.media.idle();
-    const judged = await call({ fileId: note.id, ...QUESTION }, paid.ctx());
+    const judged = await call({ file: note.id, ...QUESTION }, paid.ctx());
     assert.equal(judged.out.isError, undefined, textOf(judged.out));
     assert.equal(Buffer.from(paid.chats()[0].body.messages[1].content[1].input_audio.data, 'base64').length, 44 + 4 * RATE * 2);
     assert.deepEqual(paid.spends.map((entry) => entry.amount), [0.02]);
 
-    const backwards = await call({ fileId: clip.id, start: 5, end: 3, ...QUESTION }, t.ctx());
+    const backwards = await call({ file: clip.id, start: 5, end: 3, ...QUESTION }, t.ctx());
     assert.match(textOf(backwards.out), /span ends before it starts/);
-    const outside = await call({ fileId: clip.id, start: 20, ...QUESTION }, t.ctx());
+    const outside = await call({ file: clip.id, start: 20, ...QUESTION }, t.ctx());
     assert.match(textOf(outside.out), /only 0:08 long; start inside it/);
     assert.equal(t.chats().length, 1);
   } finally { tagger.done(); await t.close(); await paid.close(); }

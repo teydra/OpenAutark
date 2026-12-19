@@ -66,9 +66,9 @@ test('agents.split_tell, model.set and agents.update name alike', async () => {
   const me = agent('ag_ava');
   h.agents.set(me.id, me);
   const ctx = { agent: me, runId: PARENT, mode: 'general', status() {}, services: { ...h.services, runs: w.runs, modes: { get: () => mode('chat') }, tasks: { get: () => undefined } } } as unknown as ToolContext;
-  const set = modelTools.find((tool) => tool.name === 'model.set')!;
+  const set = modelTools.find((tool) => tool.name === 'models.set')!;
   const answer = JSON.parse(((await set.run({ model: NAME }, ctx)).content[0] as { text: string }).text) as { modelId?: string };
-  assert.equal(answer.modelId, PLAN, 'model.set');
+  assert.equal(answer.modelId, PLAN, 'models.set');
   assert.equal(((await pinFor(ctx, NAME)) as { pin?: string }).pin, PLAN, 'agents.update');
 });
 

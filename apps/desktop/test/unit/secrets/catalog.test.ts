@@ -150,5 +150,5 @@ test('a stored value never lands anywhere else: every tool argument passes the l
 
 test('the agent guidance: save a secret straight into the catalog and use its id – never copy it elsewhere', () => {
   assert.match(NOTE, /values stay out of my notes, memory, rules, files and messages/);
-  assert.match(tool('secrets.save').description, /the moment I get one .*I keep the value here, nowhere else/);
+  assert.match(tool('secrets.save').description, /I store one the moment I get it and keep the value nowhere else/);
 });
