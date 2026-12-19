@@ -155,7 +155,7 @@ test('a reconnect clears the Google account id: nothing is written until the new
   assert.ok(w.sources.pcWriter.record.accounts().every(({ identity }) => !identity.includes('@') && !identity.includes(google.sub)), 'neither an address nor the id itself is stored');
 });
 
-test('an event made in the app on the old writer is not deleted when another PC becomes the writer (app events are local rows, not synced)', async () => {
+test('an event made in the app on the old writer is not deleted when another PC becomes the writer before its row arrived there', async () => {
   const pcs = await pcsOf(2);
   const [a, b] = pcs.all;
   const [sa, sb] = [await pcs.connect(0), await pcs.connect(1)];
@@ -165,7 +165,7 @@ test('an event made in the app on the old writer is not deleted when another PC 
   place(a, 'Steuern', '10:00');
   await until(() => pcs.google.mirrors().length === 2);
   await settle();
-  b.sources.chooseWriter(sb); // Laptop takes over; it has no row for Desk's event
+  b.sources.chooseWriter(sb); // Laptop takes over; Desk's event has not arrived there yet
   exchange(a, b);
   assert.equal(b.sources.writerStatus(sb).canWrite, true);
   b.clock.advance(60_000);
@@ -173,5 +173,24 @@ test('an event made in the app on the old writer is not deleted when another PC 
   await b.sources.sync(sb);
   await settle();
   assert.ok(pcs.google.mirrors().some((one) => one.id === mirrorId(event.id)), 'the event of the former writer is still in Google');
-  assert.equal(changes(pcs.google).slice(before).filter((call) => call.startsWith('DELETE') && call.includes(mirrorId(event.id))).length, 0, 'the new writer did not delete it: a missing local row proves nothing for an event (its to-do block mirror is another matter: tasks sync)');
+  assert.equal(changes(pcs.google).slice(before).filter((call) => call.startsWith('DELETE') && call.includes(mirrorId(event.id))).length, 0, 'the new writer did not delete it: a missing row proves nothing for an event, only its removal in the change list does');
+});
+
+test('a company entry made on a PC that is not the writer: that PC sends nothing to Google, the writer writes it once when the row arrives', async () => {
+  const pcs = await pcsOf(2);
+  const [a, b] = pcs.all;
+  const [sa, sb] = [await pcs.connect(0), await pcs.connect(1)];
+  a.sources.chooseWriter(sa);
+  exchange(a, b);
+  const before = changes(pcs.google).length;
+  const { event } = await b.calendar.add({ text: 'Trade fair', startAt: vienna(DAY, '12:00'), endAt: vienna(DAY, '13:00'), kind: 'event', company: true }, 'human');
+  b.clock.advance(60_000);
+  await b.sources.sync(sb);
+  await settle();
+  assert.equal(changes(pcs.google).length, before, 'Laptop only reads');
+  a.calendar.repo.insert(event); // the sync brings the row to Desk and tells its bus
+  a.s.bus.emit('calendar.upserted', event);
+  await until(() => pcs.google.mirrors().length === 1);
+  await settle();
+  assert.deepEqual(pcs.google.mirrors().map((one) => one.id), [mirrorId(event.id)]);
 });

@@ -55,6 +55,21 @@ export function requireTrustAgreementActor(ctx: Pick<HandlerContext, 'scope' | '
   return { kind: 'agent', id: scope.agentId, name: agent.name };
 }
 
+/** True for a proven local agent's own `wf` while this company runs in Trust AI mode. */
+export function isTrustAgent(ctx: Pick<HandlerContext, 'scope' | 'services'>): boolean {
+  try { requireTrustAgreementActor(ctx); return true; } catch { return false; }
+}
+
+/**
+ * Whose a profile, company or device here is (profiles.*, devices.give …): the person in the app window on this PC, and –
+ * CEO 19.12.2026 ("im Trust-AI-Modus geht alles") – a named local agent in Trust AI mode. Never a phone, a browser, a
+ * linked PC, or a token that names no agent.
+ */
+export function atThisPc(ctx: Pick<HandlerContext, 'scope' | 'services'>): boolean {
+  const { scope } = ctx;
+  return (scope?.kind === 'owner' && scope.desktop === true && isPersonScope(scope)) || isTrustAgent(ctx);
+}
+
 /**
  * Throws (forbidden, my own words) when this session may not make the call now; waits like a tool call when the gate asks.
  * `declared`: what the method declared at its registration.
