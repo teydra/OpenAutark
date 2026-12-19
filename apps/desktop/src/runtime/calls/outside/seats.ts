@@ -9,23 +9,18 @@ import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_LEG, type CallDevice } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, type AudioSource } from '../../../shared/model/call-live.ts';
-import { MEETING_NAMES, type MeetingAsk, type MeetingLink, type MeetingPhase, type MeetingPicture, type MeetingSound, type MeetingTell } from '../../../shared/model/outside-meeting.ts';
+import { MEETING_NAMES, type MeetingLink, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
 import type { CallLog } from '../call-log.ts';
 import { TRANSPORT, autoEngine } from '../voice/engine-choice.ts';
 import type { VoiceCalls } from '../voice/voice-calls.ts';
+import { LOOK_MS, reason, visit, waited, type DoorDeps, type Visitor } from './door.ts';
 
-const LOOK_MS = 1_000;
-/** How long `join` waits for its answer; the seat goes on at the door until DOOR_MS. */
+/** How long `join` waits for its answer; the seat goes on at the door (door.ts). */
 const ANSWER_MS = 60_000;
-const DOOR_MS = 10 * 60_000;
-const LOST_LOOKS = 5;
 
-export interface SeatDeps {
+export interface SeatDeps extends DoorDeps {
   log: Pick<CallLog, 'start' | 'end' | 'onEnd'>;
   voice: () => Pick<VoiceCalls, 'candidates' | 'connect' | 'watch' | 'onCut' | 'onRenew'> | undefined;
-  meeting: (ask: MeetingAsk) => Promise<MeetingTell>;
-  warn: (text: string, details: Record<string, unknown>) => void;
-  wait?: (ms: number) => Promise<void>;
 }
 
 export interface JoinAsk {
@@ -43,9 +38,9 @@ export interface JoinAsk {
 
 export interface SeatState { service: string; phase: MeetingPhase; text: string; callId?: string; chatId?: string; sharing?: string }
 
-interface Seat extends JoinAsk {
-  id: string; phase: MeetingPhase; words?: string; /** Why it ended, when no phase says it. */ why?: string; answered: boolean; /** Its voice is connected. */ ready: boolean; callId?: string; chatId?: string; sharing?: string;
-  over: boolean; cut: boolean; renewing: boolean; abort: AbortController; off: Array<() => void>;
+interface Seat extends JoinAsk, Visitor {
+  answered: boolean; /** Its voice is connected. */ ready: boolean; callId?: string; chatId?: string;
+  cut: boolean; renewing: boolean; abort: AbortController; off: Array<() => void>;
 }
 
 /** What a phase means for the agent, in plain words. */
@@ -63,8 +58,7 @@ export function seatText(service: string, phase: MeetingPhase, words?: string): 
   }
 }
 
-const atDoor = (phase: MeetingPhase) => phase === 'joining' || phase === 'waiting';
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const whyText = (seat: Seat, service: string) => (seat.why ? `I left ${service}: ${seat.why.replace(/\.$/, '')}.` : seatText(service, seat.phase, seat.words));
 
 export class OutsideSeats {
   private readonly deps: SeatDeps;
@@ -121,6 +115,11 @@ export class OutsideSeats {
     return true;
   }
 
+  /** The whole call goes into this meeting (bridge.ts), its agents' voice with it: their own seats there would speak twice. */
+  giveWay(callId: string, url: string): void {
+    for (const seat of this.seats.values()) if (seat.within === callId && seat.meeting.url === url) void this.leave(seat.agentId);
+  }
+
   /** The runtime stops: main closes the windows with the app; these words are for one that goes on. */
   stop(): void {
     this.off();
@@ -128,7 +127,7 @@ export class OutsideSeats {
     this.seats.clear();
   }
 
-  private wait(ms: number): Promise<void> { return this.deps.wait?.(ms) ?? new Promise((done) => { setTimeout(done, ms).unref?.(); }); }
+  private wait(ms: number): Promise<void> { return waited(this.deps, ms); }
 
   private mine(agentId: string): Seat {
     const seat = this.seats.get(agentId);
@@ -138,7 +137,7 @@ export class OutsideSeats {
 
   private told(seat: Seat): SeatState {
     const service = MEETING_NAMES[seat.meeting.service];
-    return { service, phase: seat.phase, text: seat.why ?? seatText(service, seat.phase, seat.words), ...(seat.callId ? { callId: seat.callId, chatId: seat.chatId } : {}), ...(seat.sharing ? { sharing: seat.sharing } : {}) };
+    return { service, phase: seat.phase, text: whyText(seat, service), ...(seat.callId ? { callId: seat.callId, chatId: seat.chatId } : {}), ...(seat.sharing ? { sharing: seat.sharing } : {}) };
   }
 
   /** Only a WebRTC voice tells the meeting's words from the person's (audio-port/server.ts has the same rule). */
@@ -149,36 +148,17 @@ export class OutsideSeats {
     return voice;
   }
 
-  /** The seat's life: the door, the voice, then a look each second until it is over. Resolves with why it ended, unless the agent left. */
+  /** The seat's life: the door, the voice, until it is over. Resolves with why it ended, unless the agent left. */
   private async run(seat: Seat, service: string): Promise<string | undefined> {
-    try {
-      await this.deps.meeting({ seat: seat.id, do: 'open', link: seat.meeting.url, name: seat.name });
-      for (let door = 0, lost = 0; !seat.over; await this.wait(LOOK_MS)) {
-        const seen = await this.deps.meeting({ seat: seat.id, do: 'look' }).catch((error: unknown) => { if (++lost >= LOST_LOOKS) throw error; return null; });
-        if (seat.over) return undefined;
-        if (!seen?.phase) continue;
-        lost = 0;
-        seat.phase = seen.phase;
-        seat.words = seen.words;
-        if (seen.stopped) seat.sharing = undefined;
-        if (seen.phase === 'in') {
-          if (!seat.callId) { await this.speak(seat, service); seat.ready = true; if (seat.answered && !seat.over) seat.later(seatText(service, 'in')); }
-          continue;
-        }
-        if (!atDoor(seen.phase)) break;
-        if (!seat.callId && (door += LOOK_MS) >= DOOR_MS) { seat.phase = 'refused'; seat.why = `Nobody let me into the ${service} meeting for ${DOOR_MS / 60_000} minutes, so I left its door.`; break; }
-      }
-      if (seat.over) return undefined;
-      await this.close(seat);
-      return seat.why ?? seatText(service, seat.phase, seat.words);
-    } catch (error) {
-      if (seat.over) return undefined;
-      seat.phase = seat.callId ? 'ended' : 'refused';
-      seat.why = `I left ${service}: ${reason(error)}`;
-      this.deps.warn('outside meeting failed', { agentId: seat.agentId, service, error: reason(error) });
-      await this.close(seat);
-      return seat.why;
-    }
+    await visit(this.deps, seat, async () => {
+      if (seat.phase !== 'in' || seat.callId) return;
+      await this.speak(seat, service);
+      seat.ready = true;
+      if (seat.answered && !seat.over) seat.later(seatText(service, 'in'));
+    });
+    if (seat.over) return undefined;
+    await this.close(seat);
+    return whyText(seat, service);
   }
 
   /** The meeting let it in: its own call starts and the window's connection becomes the call's voice. */
