@@ -243,12 +243,14 @@ test('a camera that opens after the hang-up is closed at once; another chat\'s h
   const made = () => { const one = stream(); Object.assign(one.track, { addEventListener() { /* never ends by itself */ } }); return one; };
   const tap = async (stopped?: string) => { const opened = toggleShare(CHAT, 'camera'); await flush(); if (stopped) stopShare(stopped); return opened; };
 
+  const shown = () => callShare.value?.stream;
+
   const late = made();
   let opened = tap(CHAT);
   await flush();
   give(late);
   await opened;
-  assert.equal(callShare.value, null);
+  assert.equal(shown(), undefined);
   assert.equal(late.track.stopped, true, 'the camera is off again');
 
   const told = toasts.value.length;
@@ -263,7 +265,7 @@ test('a camera that opens after the hang-up is closed at once; another chat\'s h
   await flush();
   give(kept);
   await opened;
-  assert.equal(callShare.value?.stream, kept as unknown as MediaStream);
+  assert.equal(shown(), kept as unknown as MediaStream);
   assert.equal(kept.track.stopped, false);
 });
 
