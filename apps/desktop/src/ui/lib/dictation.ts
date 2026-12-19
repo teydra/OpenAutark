@@ -20,12 +20,13 @@
 // microphone opens throws DictationCancelled. F27 (16.11.2026, "ein inkonsistentes System"): when the ChatGPT plan's
 // dictation was asked first and gave no text (voice.transcribe planMissed) and another way heard the take, finish() says
 // so once per take in the status line (fallbackNote) – marked words then come from that way. The same line says when only
-// the PC's small model could hear a take that nobody chose it for (voice.transcribe `fallback`, SMALL_MODEL_NOTE). F23: `heardPieces` gives the
+// the PC's small model could hear a take that nobody chose it for (voice.transcribe `fallback`, SMALL_MODEL_NOTE), and when a take is too long to go along
+// as a voice message (TOO_LONG_NOTE). F23: `heardPieces` gives the
 // latest take's pieces as each is heard (its words or why not) – the live words while recording (blocks/ui/live-words.ts,
 // a Dictation of its own on the recorder's stream, with its short `cutter`). Owner 19.11.2026: `dictationLive` says whether any
 // take of this page holds the microphone – part of the page's "voice live" (boot/voice-live.ts), so it goes on hidden. 28.11.2026: with "Include phone audio" the Android app's mix of microphone and other apps' sound is the take's one source (phone-audio.ts).
 // Owns: the take's microphone lifetime, its pieces and their format, the "can this page dictate" note and the take's
-// fallback notice. Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
+// notices. Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
 // app's port (dictation-direct.ts) or this page's held pieces, a mic left open after finish/keep/cancel, a voiceless piece to a recognizer.
 
 import { iosStoreTextOnly } from './store-text-only.ts';
@@ -135,6 +136,9 @@ export function fallbackNote(by: Exclude<HeardBy, 'plan'>): { title: string; bod
 /** Said once per take when this PC's small model wrote it because no better way could (voice.transcribe `fallback`). */
 export const SMALL_MODEL_NOTE = { title: 'Only the small local model wrote this', body: 'No better speech to text could run; unsure words are highlighted.' } as const;
 
+/** Said when a voice message was asked for and the take is larger than a file of a message may be. */
+export const TOO_LONG_NOTE = { title: 'Too long for a voice message', body: 'The recording is over 20 MB, so only its words go out.' } as const;
+
 /** How a take is heard: the language hint, the chat as context, the draft its held pieces belong to. */
 export interface HearOptions {
   language?: string;
@@ -239,10 +243,11 @@ export class Dictation {
     return { ...joined, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}), ...(whole ? { sound: whole } : {}) };
   }
 
-  /** The take's voiced pieces as one file; none when it is larger than a file of a message may be (about eleven minutes). */
+  /** The take's voiced pieces as one file; none, and a notice, when it is larger than a file of a message may be (about eleven minutes). */
   private async soundOf(take: Take): Promise<TakeFile | undefined> {
     const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob);
-    if (!spoken.length || spoken.reduce((bytes, blob) => bytes + blob.size, 0) > MAX_FILE_BYTES) return undefined;
+    if (!spoken.length) return undefined;
+    if (spoken.reduce((bytes, blob) => bytes + blob.size, 0) > MAX_FILE_BYTES) { this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
     const pcm = await Promise.all(spoken.map(async (blob) => new Uint8Array(await blob.slice(WAV_HEADER_BYTES).arrayBuffer())));
     return this.fileOf(pcm, new Date(take.startedAt), 1);
   }

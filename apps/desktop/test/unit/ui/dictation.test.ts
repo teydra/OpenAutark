@@ -11,7 +11,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Dictation, DictationCancelled, SMALL_MODEL_NOTE, TakeNotTranscribed, dictationNote, fallbackNote } from '../../../src/ui/lib/dictation.ts';
+import { Dictation, DictationCancelled, SMALL_MODEL_NOTE, TOO_LONG_NOTE, TakeNotTranscribed, dictationNote, fallbackNote } from '../../../src/ui/lib/dictation.ts';
 import type { DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import type { SampleListener } from '../../../src/ui/lib/microphone.ts';
 import { session } from '../../../src/ui/lib/session.ts';
@@ -203,7 +203,10 @@ test('a voice message asks for the sound: every voiced piece in one WAV, only wh
   const long = setup();
   await long.dictation.start();
   for (let minute = 0; minute < 12; minute++) long.speak(60);
-  assert.equal((await long.dictation.finish('en', { sound: true })).sound, undefined, 'above 20 MB: the words only');
+  const words = await long.dictation.finish('en', { sound: true });
+  assert.deepEqual([words.sound, !!words.text], [undefined, true], 'above 20 MB: the words only');
+  assert.deepEqual(long.notices, [TOO_LONG_NOTE], 'and it says so');
+  assert.deepEqual([t.notices, missing.notices], [[], []]);
 });
 
 test('with the link down the pieces are held in the page (for the draft); a discarded take drops them', async () => {

@@ -1628,7 +1628,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   with the full id as its title (`ui/lib/model-name.ts` `pickerHints`), work cards and log lines after the model. B-083: the list order is `models/order.ts` `catalogOrder` – family and version parsed from the
   provider id (dates and size markers ignored), the newest version of each family first by smarts (an unrated new version
   borrows its family's best, a gateway copy its sibling's), older versions below with `ModelInfo.newer` (the model select on an
-  agent's page and the picker on a too-small card list each model once, the newest of each family, older ones under "Older versions":
+  agent's page and the picker on a too-small card list each model once – a dated id is its own, as for the router –, the newest of each family, older ones under "Older versions":
   `ui/lib/model-fit.ts` `modelChoices`). New models
   arrive by themselves: a started catalog lists every account again every 30 min (cooling ones too – listing costs no
   quota), a version newer than every curated one takes its predecessor's prior without name and prices

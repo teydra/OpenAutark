@@ -4,8 +4,9 @@
 //   dictation: lib/dictation.ts records and uploads, the runtime transcribes; the text goes into the draft where the
 //              caret was at the mic press (dictation-insert.ts), its marks hidden beside it (draft-marks.ts). Unheard
 //              pieces become audio chips ("Transcribe again"), or a toast in a field without chips (offerRetry).
-//              Send while dictating waits for the take's text (settleTake); in an empty draft the recording goes with it: a
-//              voice message (wish 18.12.2026). A dictation ends every conversation.
+//              Send while dictating waits for the take's text (settleTake); in an empty draft of a chat with another person the
+//              recording goes with it: a voice message (wish 18.12.2026). Agents read, so a chat with agents only gets the
+//              words and no sound is stored (19.12.2026). A dictation ends every conversation.
 // Owns: which conversation and take run and their state signals. Never: audio processing or the conversation loop.
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
@@ -14,7 +15,7 @@ import type { Attachment } from '../../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
 import { conversationMap, loaded, settings, shownConversationId } from '../../lib/store.ts';
-import { chatTitle } from '../../lib/chat-naming.ts';
+import { chatTitle, otherPeople } from '../../lib/chat-naming.ts';
 import { can } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { toAttachment, uploadRef } from '../../lib/files.ts';
@@ -242,7 +243,8 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
  * caret or selection when the mic was pressed, moved along edits; appended without one), a
  * recording attached. True when the draft now holds what was said (its text, or nothing was
  * heard); false when the take came back as a recording or failed – Send then leaves the draft for
- * the person to check. `sending`: Send itself ends it – alone in the draft, it goes out as a voice message.
+ * the person to check. `sending`: Send itself ends it – alone in the
+ * draft of a chat with another person, it goes out as a voice message.
  */
 export function dictateIntoDraft(sending = false): Promise<boolean> {
   const conversationId = dictating.value;
@@ -253,7 +255,8 @@ export function dictateIntoDraft(sending = false): Promise<boolean> {
 async function takeIntoDraft(conversationId: string, sending: boolean): Promise<boolean> {
   const own = targets.get(conversationId); // this take's place: a cancelled one's late end must not delete the next take's
   const alone = () => isBlank(draftFor(conversationId).peek());
-  const result = await stopDictation({ voiceMessage: sending && alone() });
+  const chat = conversationMap.peek().get(conversationId);
+  const result = await stopDictation({ voiceMessage: sending && alone() && !!chat && otherPeople(chat).length > 0 });
   const recording = alone() ? result.recording : undefined;
   if (!recording) dropChip(result.recording); // something was typed meanwhile: the words join it
   if (result.text) insertTake(conversationId, { text: result.text, ...(result.marks ? { marks: result.marks } : {}) });

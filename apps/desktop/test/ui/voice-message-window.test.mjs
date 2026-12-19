@@ -1,7 +1,9 @@
 // Electron window check of the voice message (wish 18.12.2026, like WhatsApp) in an isolated profile with the demo engine,
 // Chromium's fake microphone fed with a humming voice and a localhost speech-to-text server that answers with set words:
 //   * an empty field shows the mic in Send's place; text slides it aside and Send stands there, emptied it comes back;
-//   * a take shows Stop and Send side by side; Send sends the recording with its words, Stop puts the words into the field;
+//   * a take shows Stop and Send side by side; in a chat with another person Send sends the recording with its words, Stop puts
+//     the words into the field;
+//   * in a chat with agents only Send sends the words alone (review PR 818);
 //   * a voice message shows its player with the words below: short ones whole, longer ones folded to one line that opens;
 //   * a take behind typed text stays text and sends no recording;
 //   * light, dark and phone width, no horizontal page scroll, no renderer errors.
@@ -90,7 +92,8 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
   await rpc.call('accounts.add', { provider: 'vllm', label: 'Local whisper', baseUrl: `http://127.0.0.1:${speech.port}/v1` });
   await rpc.call('models.list', { refresh: true });
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
-  const chat = await rpc.call('chats.create', { title: 'Offer', agentIds: [manager.id] });
+  const anna = await rpc.call('people.save', { name: 'Anna Berg', title: '', managerId: 'human' });
+  const chat = await rpc.call('chats.create', { title: 'Offer', agentIds: [manager.id], people: [anna.id] });
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
 
   const field = page.locator('.composer textarea, .composer [contenteditable="true"]').first();
@@ -115,11 +118,11 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
     }
     return last;
   };
-  const mine = async () => (await rpc.call('messages.list', { conversationId: chat.id })).filter((message) => message.authorKind === 'human');
-  const waitMine = async (count) => {
+  const mine = async (id) => (await rpc.call('messages.list', { conversationId: id })).filter((message) => message.authorKind === 'human');
+  const waitMine = async (count, id = chat.id) => {
     const until = Date.now() + 30_000;
     for (;;) {
-      const found = await mine();
+      const found = await mine(id);
       if (found.length >= count || Date.now() > until) { assert.equal(found.length, count); return found; }
       await page.waitForTimeout(150);
     }
@@ -204,15 +207,31 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
   assert.ok(fourth.body.startsWith('One more thing:'), fourth.body);
   assert.equal(fourth.attachments?.length ?? 0, 0);
 
+  // With agents only a take sent at once is text: no recording goes along and none is stored
+  const own = await rpc.call('chats.create', { title: 'Plan', agentIds: [manager.id] });
+  const voices = page.locator('.message-scroller .message audio');
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, own.id);
+  await voices.first().waitFor({ state: 'detached', timeout: 15_000 });
+  await mic.waitFor();
+  await speak();
+  await shot('6-agents-only-recording');
+  await send.click();
+  const [spoken] = await waitMine(1, own.id);
+  assert.equal(spoken.body, SHORT);
+  assert.equal(spoken.attachments?.length ?? 0, 0, 'agents get the words alone');
+  assert.equal(spoken.meta?.dictation?.fileId, undefined);
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
+  await voices.first().waitFor({ timeout: 15_000 });
+
   // Dark and phone width
   const ended = page.locator('.message-scroller');
   const toEnd = () => ended.evaluate((node) => { node.scrollTop = node.scrollHeight; });
   await toEnd();
-  await shot('6-all-light');
+  await shot('7-all-light');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await shot('7-all-dark');
+  await shot('8-all-dark');
   await speak();
-  await shot('8-recording-dark');
+  await shot('9-recording-dark');
   await page.locator('.composer button[aria-label="Cancel dictation"]').click();
   await mic.waitFor();
   await size(420, 820);
@@ -220,11 +239,11 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
   const narrow = await places();
   assert.equal(narrow.sendShown, false);
   await toEnd();
-  await shot('9-phone-dark');
+  await shot('10-phone-dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await field.fill('Hello');
   await places();
-  await shot('10-phone-typed-light');
+  await shot('11-phone-typed-light');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'no horizontal page scroll');
   assert.deepEqual(errors, []);
 });

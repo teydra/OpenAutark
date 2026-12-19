@@ -17,7 +17,7 @@ import { useDevices } from '../lib/devices.ts';
 import { can, session } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
-import { isChatModel, modelChoices } from '../lib/model-fit.ts';
+import { choiceLabel, isChatModel, modelChoices } from '../lib/model-fit.ts';
 import { AUTO } from '../lib/route-preview.ts';
 import { withSelf } from '../lib/self-identity.ts';
 import { directReachable, openContext, openDirect } from '../chat/direct.ts';
@@ -124,7 +124,7 @@ function Model(props: { agent: Agent; editable: boolean }) {
   const last = useModelRequest(agent.id, true)?.part;
   const pin = agent.modelPolicy?.pin && agent.modelPolicy.pin !== 'auto' ? agent.modelPolicy.pin : '';
   const { current, older } = modelChoices(models.value.filter((model) => model.id === pin || (model.available && isChatModel(model))), pin);
-  const option = (model: ModelInfo) => ({ value: model.id, label: model.name });
+  const option = (model: ModelInfo) => ({ value: model.id, label: choiceLabel(model, [...current, ...older]) });
   const options = [{ value: '', label: AUTO }, ...current.map(option)];
   const more = { label: 'Older versions', options: older.map(option) };
   const save = (model: string) => {

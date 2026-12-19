@@ -29,6 +29,12 @@ export function familyOf(model: string): Family {
   return { family: words.join('-'), version };
 }
 
+/**
+ * "anthropic/claude-opus-5.5", "claude-opus-5-5" -> "claudeopus55": the maker's model, whichever connection lists it. Two ids with
+ * one key are one model for the router and for the UI's lists; a dated id ("claude-opus-5-5-20261001") is a model of its own.
+ */
+export const modelKey = (model: { model: string }): string => model.model.slice(model.model.lastIndexOf('/') + 1).toLowerCase().replace(/[\s_.-]+/g, '');
+
 /** Positive when version a is newer: numeric part by part; with an equal start the longer one is newer (5.1 > 5). */
 export function compareVersions(a: readonly number[], b: readonly number[]): number {
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i];

@@ -5,7 +5,7 @@ import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
-import { CHATGPT_VOICES, VOICE_CATALOG, callVoiceProvider, voiceOn } from '../../shared/model/voice-catalog.ts';
+import { CHATGPT_VOICES, VOICE_CATALOG, callVoiceProvider, routeVoice, voiceOn } from '../../shared/model/voice-catalog.ts';
 import type { VoiceEngineId } from '../../shared/model/call-live.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { byActivity } from '../chat/list-order.ts';
@@ -45,7 +45,8 @@ export function preview(raw: string): string {
 
 /**
  * The voices an agent's profile offers: only those of the provider calls speak with now, so a pick always sounds as named. `value`
- * is the one it speaks there today – for a voice of another provider the one of its tone, '' for none chosen. Each says its
+ * is the one it speaks there today – for a voice of another provider the one of its tone, '' for none chosen. An agent that has a
+ * voice only some routes know (routeVoice: "cove") gets that one as a last choice, under its own name. Each says its
  * pitch, its name in ChatGPT where a ChatGPT plan speaks (two of ours can be one there) and which colleagues sound the same.
  * Undefined while the company has no voice for calls.
  */
@@ -56,16 +57,19 @@ export function voiceChoices(agent: Pick<Agent, 'id' | 'voice'>, team: ReadonlyA
   const plan = engine ? engine === 'codex-live' : provider === 'openai' && accounts.some((account) => account.provider === 'codex' && account.enabled !== false);
   const sound = (id: string | undefined) => (plan && id ? CHATGPT_VOICES[id] ?? id : id);
   const others = team.filter((other) => other.id !== agent.id && other.archivedAt === undefined);
-  const options = VOICE_CATALOG.filter((entry) => entry.provider === provider).map((entry) => {
-    const same = others.filter((other) => sound(voiceOn(provider, other.voice?.name)) === sound(entry.id)).map((other) => other.name);
-    const chatgpt = plan ? sound(entry.id)! : '';
-    return {
-      value: entry.id, label: entry.label,
-      hint: [entry.tone === 'low' ? 'Deep' : 'Bright', chatgpt && `${chatgpt[0].toUpperCase()}${chatgpt.slice(1)} in ChatGPT`,
-        same.length && `${same.slice(0, 2).join(', ')}${same.length > 2 ? ` +${same.length - 2}` : ''}`].filter(Boolean).join(' · '),
-    };
-  });
-  return { value: voiceOn(provider, agent.voice?.name) ?? '', options };
+  const heard = (name: string | undefined) => voiceOn(provider, name) ?? routeVoice(provider, name)?.id;
+  const titled = (id: string) => `${id[0].toUpperCase()}${id.slice(1)}`;
+  const sameAs = (id: string) => {
+    const same = others.filter((other) => sound(heard(other.voice?.name)) === sound(id)).map((other) => other.name);
+    return same.length && `Same as ${same.slice(0, 2).join(', ')}${same.length > 2 ? ` +${same.length - 2}` : ''}`;
+  };
+  const options = VOICE_CATALOG.filter((entry) => entry.provider === provider).map((entry) => ({
+    value: entry.id, label: entry.label,
+    hint: [entry.tone === 'low' ? 'Deep' : 'Bright', plan && `${titled(sound(entry.id)!)} in ChatGPT`, sameAs(entry.id)].filter(Boolean).join(' · '),
+  }));
+  const own = routeVoice(provider, agent.voice?.name);
+  if (own) options.push({ value: own.id, label: titled(own.id), hint: [own.only === 'live' ? 'Live calls only' : 'Speech files only', sameAs(own.id)].filter(Boolean).join(' · ') });
+  return { value: heard(agent.voice?.name) ?? '', options };
 }
 
 /** The authenticated connection decides, never a directory row. */

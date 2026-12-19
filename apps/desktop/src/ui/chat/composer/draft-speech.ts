@@ -1,7 +1,8 @@
 // Which chats' drafts were dictated (composer/voice.ts marks them): sent along as messages.send `speech`
 // (spokenMeta(false) – the message shows the microphone mark); a line the PC refuses comes back into the field marked
-// again (chat/pending-sends.ts). Wish 18.12.2026: a take that Send itself ended is a voice message – its recording is one
-// of the draft's files, and the line says which (`speech.recording`).
+// again (chat/pending-sends.ts). Wish 18.12.2026: a take that Send itself ended in a chat with another person is a voice
+// message – its recording is one of the draft's files, and the line says which (`speech.recording`), as long as the text is
+// still what was said: an edit makes the recording a plain file beside it (forgetRecording).
 // Owns: the per-chat "dictated" mark. Never: dictation itself (composer/voice.ts) or the draft text (draft.ts).
 
 import { signal } from '@preact/signals';
@@ -25,6 +26,11 @@ const recordings = new Map<string, string>();
 export function markDictated(conversationId: string, recording?: string): void {
   setDictated(conversationId, true);
   if (recording) recordings.set(conversationId, recording); else recordings.delete(conversationId);
+}
+
+/** The draft's text changed (draft.ts updateDraft): no file of it holds these words any more; dictated text it stays. */
+export function forgetRecording(conversationId: string): void {
+  recordings.delete(conversationId);
 }
 
 export function clearDraftSpeech(conversationId: string): void {

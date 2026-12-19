@@ -11,7 +11,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import { Icon, Popover } from '../lib/ui.tsx';
 import { confirm } from '../lib/dialog.tsx';
 import { models, updateSettings } from '../lib/store.ts';
-import { biggerModels, modelChoices } from '../lib/model-fit.ts';
+import { biggerModels, choiceLabel, modelChoices } from '../lib/model-fit.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -53,7 +53,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; className
   const item = (model: ModelInfo) => (
     <button key={model.id} type="button" class="menu-item model-option" role="menuitemradio" aria-checked={pin === model.id} title={model.id} onClick={() => void apply(model)}>
       <span class="menu-label">
-        <span>{model.name}</span>
+        <span>{choiceLabel(model, [...current, ...older])}</span>
         {paidOnly(model.id) && <small class="model-option-details">{PAID_DETAIL}</small>}
       </span>
       {pin === model.id && <Icon name="check" size={16} class="menu-check" />}

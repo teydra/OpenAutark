@@ -5,7 +5,8 @@
 // while it runs the + is an × that cancels it (composer/PlusCancel.tsx), the mic cell only shows its state.
 // Action row: [+] [spacer] [Mic] [Send] (B-083: no Ultra cell – the agent splits itself when it pays, owner 08.11.). Wish
 // 18.12.2026, like WhatsApp: with nothing to send the mic stands in Send's place; words, a file or a running take bring Send back
-// and the mic slides aside – a take then shows Stop (the words come into the field) beside Send (it goes out as a voice message).
+// and the mic slides aside – a take then shows Stop (the words come into the field) beside Send (it goes out; with another
+// person in the chat as a voice message).
 // 04.12.2026 (A2): one composer, no variant – a task's room gets this whole composer with its frame and "+" menu; "+ › Task" there
 // makes a part of the task (composer/slash.ts). Only the first caret differs: a task's room never takes it from its view.
 // How a message goes out: /important, or the Plus menu's and the Send button's right-click menu's "Send as important"

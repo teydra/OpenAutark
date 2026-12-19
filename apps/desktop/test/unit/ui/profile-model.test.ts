@@ -28,13 +28,31 @@ test("an agent's voice is chosen among the voices of the provider calls speak wi
   assert.equal(ids(undefined, [{ provider: 'anthropic' }]), undefined, 'no voice for calls, no choice');
 });
 
-test('the voice shown is the one heard today: of another provider the one of its tone, none or an unknown one is the default', () => {
+test('the voice shown is the one heard today: of another provider the one of its tone, none or one no route knows is the default', () => {
   const shown = (name: string | undefined, engine: 'gpt-live' | 'gemini-live') => voiceChoices(speaks('Ravi', name), [], engine, [])!.value;
   assert.equal(shown('coral', 'gpt-live'), 'coral');
   assert.equal(shown('coral', 'gemini-live'), 'Aoede', 'second bright voice here, second bright voice there');
   assert.equal(shown('Fenrir', 'gpt-live'), 'ash');
   assert.equal(shown(undefined, 'gpt-live'), '');
-  assert.equal(shown('cove', 'gpt-live'), '');
+  assert.equal(shown('3', 'gpt-live'), '', 'a speaker number: calls speak the default');
+  assert.equal(shown('cove', 'gemini-live'), '');
+});
+
+test('review PR 818: a voice outside the list is shown under its own name where it is spoken, and offered to nobody else', () => {
+  const last = (name: string, engine: Parameters<typeof voiceChoices>[2], team: ReturnType<typeof speaks>[] = []) => {
+    const { value, options } = voiceChoices(speaks('Ravi', name), team, engine, [])!;
+    assert.deepEqual(options.slice(0, -1).map((option) => option.value), voicesOf(engine === 'gemini-live' ? 'google' : 'openai'), 'after the offered ones');
+    assert.equal(value, options.at(-1)!.value);
+    return options.at(-1);
+  };
+  assert.deepEqual(last('Cove', 'gpt-live'), { value: 'cove', label: 'Cove', hint: 'Live calls only' });
+  assert.deepEqual(last('nova', 'gpt-live'), { value: 'nova', label: 'Nova', hint: 'Speech files only' });
+  assert.deepEqual(last('callirrhoe', 'gemini-live'), { value: 'Callirrhoe', label: 'Callirrhoe', hint: 'Speech files only' });
+  // ChatGPT speaks Verse with its Cove: both name each other there
+  assert.equal(last('cove', 'codex-live', [speaks('Lena', 'verse')])!.hint, 'Live calls only · Same as Lena');
+  const verse = voiceChoices(speaks('Lena', 'verse'), [speaks('Ravi', 'cove')], 'codex-live', [])!.options;
+  assert.equal(verse.find((option) => option.value === 'verse')!.hint, 'Deep · Cove in ChatGPT · Same as Ravi');
+  assert.deepEqual(verse.map((option) => option.value), voicesOf('openai'));
 });
 
 test('each voice says its pitch, its name in ChatGPT on a plan, and who sounds the same', () => {
@@ -42,12 +60,12 @@ test('each voice says its pitch, its name in ChatGPT on a plan, and who sounds t
   const hint = (id: string, engine: Parameters<typeof voiceChoices>[2], accounts: { provider: string; enabled?: boolean }[] = []) =>
     voiceChoices(team[0], team, engine, accounts)!.options.find((option) => option.value === id)!.hint;
   // ChatGPT speaks Marin and Alloy with one voice: both name everyone heard with it
-  assert.equal(hint('marin', 'codex-live'), 'Bright · Vale in ChatGPT · Lena, Tom +1');
-  assert.equal(hint('alloy', 'codex-live'), 'Bright · Vale in ChatGPT · Lena, Tom +1');
+  assert.equal(hint('marin', 'codex-live'), 'Bright · Vale in ChatGPT · Same as Lena, Tom +1');
+  assert.equal(hint('alloy', 'codex-live'), 'Bright · Vale in ChatGPT · Same as Lena, Tom +1');
   assert.equal(hint('ash', 'codex-live'), 'Deep · Arbor in ChatGPT', 'an archived colleague is not named');
   // with a key each voice is its own
-  assert.equal(hint('marin', 'gpt-live'), 'Bright · Tom, Ida');
-  assert.equal(hint('alloy', 'gpt-live'), 'Bright · Lena');
+  assert.equal(hint('marin', 'gpt-live'), 'Bright · Same as Tom, Ida');
+  assert.equal(hint('alloy', 'gpt-live'), 'Bright · Same as Lena');
   assert.equal(hint('ash', undefined, [{ provider: 'codex' }]), 'Deep · Arbor in ChatGPT');
   assert.equal(hint('ash', undefined, [{ provider: 'openai' }, { provider: 'codex', enabled: false }]), 'Deep');
 });

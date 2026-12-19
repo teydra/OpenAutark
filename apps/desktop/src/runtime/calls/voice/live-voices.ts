@@ -5,10 +5,8 @@
 // after about 6 s. So that route gets the ChatGPT voice of the same tone; the agent's voice stays the catalog's.
 // Owns: which voice a Live session opens with for an agent's voice name. Never: opens a session.
 
-import { CHATGPT_VOICES, speakAs, voiceIds } from '../../../shared/model/voice-catalog.ts';
+import { CHATGPT_VOICES, LIVE_ONLY_VOICES, speakAs, voiceIds } from '../../../shared/model/voice-catalog.ts';
 
-/** The voice only Live knows, and Live's default. */
-export const LIVE_ONLY_VOICES = ['cove'];
 export const LIVE_VOICES = [...LIVE_ONLY_VOICES, ...voiceIds('openai')];
 
 
