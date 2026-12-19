@@ -34,7 +34,7 @@ import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
 import { boundKey } from './session-key.ts';
 import { compactNudge } from './compact.ts';
-import { ORDERS_HELD, recordSent } from './volatile-delta.ts';
+import { forgetSent, recordSent, sentTo } from './volatile-delta.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
 
@@ -128,7 +128,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const kept = keptTotal(services, plan, turn); // package C: the session's running total before this attempt
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
   let session = turn.session?.ref; // the engine's session this attempt runs in, for the recorded context (context/model-request.ts)
-  let began = plan.split ? undefined : turn.session?.ref; // the main lane's session known to hold the person's open lines it began with
+  let marked = !turn.volatileSent?.orders; // whether the session's mark names the person's lines this turn gives (volatile-delta.ts)
+  const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id };
 
   const onEvent = (event: EngineEvent) => {
     if (ended.signal.aborted) return;
@@ -226,10 +227,11 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           }
           break;
         case 'usage':
-          // The first answer in a new session: it holds the turns it began with, also when this turn is cut before it ends (turn-finish records the rest).
-          if (!plan.split && session && session !== began) {
-            began = session;
-            recordSent(services.db, { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id }, session, { sections: ORDERS_HELD }, services.clock.now());
+          // The first answer: the session holds the person's lines this turn gives, also when the turn is cut before it ends
+          // (turn-finish adds those it got on the way) – only the session the turn was built for.
+          if (!marked && session && session === (turn.session?.ref ?? session)) {
+            marked = true;
+            recordSent(services.db, sentKey, session, { sections: sentTo(services.db, sentKey, session)?.sections ?? {}, orders: turn.volatileSent!.orders }, services.clock.now());
           }
           if (perRequest) modelCalls = (modelCalls ?? 0) + 1; // B-089
           else if (event.modelCalls !== undefined) modelCalls = event.modelCalls; // package C: the engine's own count so far
@@ -286,6 +288,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           watch.call(`bg:${event.id}`, event.running);
           break;
         case 'compacted': // KI-Runde 17.11.2026 (package S1): the engine compacted the session by itself – journaled with its own figures
+          forgetSent(services.db, sentKey); // B-049 F6: from now on nothing it was given is certain, also if this turn is cut
+          marked = true;
           services.runs.item(request.runId, { kind: 'note', data: { compacted: 'engine', ...(event.before !== undefined ? { before: event.before } : {}), ...(event.after !== undefined ? { after: event.after } : {}), ...(event.ms !== undefined ? { ms: event.ms } : {}) }, effectStatus: 'none' });
           break;
       }

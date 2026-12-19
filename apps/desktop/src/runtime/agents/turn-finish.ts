@@ -1,5 +1,5 @@
 // Turn phase 3 – integrate the result: save the native session (with its prompt key and mode, SES2; F6: after a finished turn
-// the volatile sections it then holds – none after an engine compaction –, volatile-delta.ts), post what has to be posted at
+// the volatile sections and the person's lines it then holds – none after an engine compaction –, volatile-delta.ts), post what has to be posted at
 // the end, advance the agent's read cursors (the wake's chat – B-050 round 4: also over what the turn's chat.read showed of it,
 // chat/turn-reads.ts –, and every chat whose lines were folded into the turn: one context saw them), record the cost, run the
 // ownership loop and close
@@ -69,7 +69,8 @@ import { SessionStore } from './sessions.ts';
 import { boundKey } from './session-key.ts';
 import { recordTurn } from './native-turns.ts';
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
-import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
+import { forgetSent, recordSent, type Held } from './volatile-delta.ts'; // B-049 F6
+import { personLines } from '../context/orders.ts';
 import { markApplied } from './compact.ts';
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
@@ -102,6 +103,18 @@ export function saveRepairNotes(services: RuntimeServices, agentId: string, thre
   const held = kv.get<string[]>(REPAIR_NS, key);
   const waiting = Array.isArray(held) ? held : [];
   kv.set(REPAIR_NS, key, [...new Set([...waiting.filter((note) => !notes.includes(note)), ...notes])].slice(-6), services.clock.now());
+}
+
+/** The mark a done turn leaves: what prepare gave, and the person's lines that reached the session while it ran (steered, read, folded in from other chats). */
+function gotLines(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, request: TurnRequest, ref: string, had: number, readTo: number): Held {
+  const given = turn.volatileSent!;
+  if (!given.orders) return given;
+  if (turn.session && turn.session.ref !== ref) return { sections: given.sections }; // a new session under a resumed turn: none certain
+  const own = plan.conversationId;
+  const cursor = (chatId: string) => services.chats.members(chatId).find((m) => m.memberId === plan.agent.id && !m.leftAt)?.readSeq ?? 0;
+  const orders = [...given.orders, ...(own ? [...personLines(services, own, turn.lastSeq, had), ...personLines(services, own, plan.memberCursor, readTo)] : [])];
+  for (const chatId of request.control.others?.keys() ?? []) if (chatId !== own) orders.push(...personLines(services, chatId, cursor(chatId), hadTo(request.control, chatId, own)));
+  return { sections: given.sections, orders: [...new Set(orders)] };
 }
 
 function runStatus(stop: string): RunStatus {
@@ -170,7 +183,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     if (result.session.turn) recordTurn(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, request.runId, result.session.turn, services.clock.now());
     if (turn.foldAt && stop === 'done') markApplied(services.db, agentId, thread, turn.foldAt);
     if (result.compacted) forgetSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }); // B-049 F6: compacted by the engine – nothing certain
-    else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, turn.volatileSent, services.clock.now());
+    else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, gotLines(services, plan, turn, request, result.session.ref, had, readTo), services.clock.now());
   }
 
   // What the turn said (summary, approach line): its text outside blocks, else its first block.

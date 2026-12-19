@@ -67,8 +67,11 @@ export interface RenderedLines {
   pendingSeq?: number;
 }
 
-/** The lines of messages; `ids`: the message each line is of; `persons`: which of them (indexes) a person wrote. */
-export interface RenderedMessages extends RenderedLines { ids: string[]; persons: ReadonlySet<number> }
+/**
+ * The lines of messages; `ids`: the message each line is of; `persons`: which of them (indexes) a person wrote; `edits`: the
+ * edited line an edit notice (by index) shows whole.
+ */
+export interface RenderedMessages extends RenderedLines { ids: string[]; persons: ReadonlySet<number>; edits: ReadonlyMap<number, string> }
 
 /**
  * Known secret values → `secret://` handles in text bound for a model. Chat bodies, task notes
@@ -272,8 +275,11 @@ export function replyLine(ctx: RenderContext, message: Message, byId: ReadonlyMa
   return quoted ? `(reply to ${authorName(ctx, quoted)}: ${quote(previewText(quoted.body, quoted.attachments, 120))})` : '(reply to a deleted message)';
 }
 
-/** C6: an edit or delete notice as agents read it (without "· "); null when it has nothing to add, undefined for other status lines. */
-export function changeNotice(ctx: RenderContext, line: Message, byId: ReadonlyMap<string, Message>, latest: ReadonlyMap<string, string>): string | null | undefined {
+/**
+ * C6: an edit or delete notice as agents read it (without "· "); null when it has nothing to add, undefined for other status
+ * lines. `whole` gets the edited line's id when the notice shows all of its words.
+ */
+export function changeNotice(ctx: RenderContext, line: Message, byId: ReadonlyMap<string, Message>, latest: ReadonlyMap<string, string>, whole?: (id: string) => void): string | null | undefined {
   const details = line.meta.status?.details;
   const edited = typeof details?.edited === 'string' ? details.edited : undefined;
   const deleted = typeof details?.deleted === 'string' ? details.deleted : undefined;
@@ -288,7 +294,10 @@ export function changeNotice(ctx: RenderContext, line: Message, byId: ReadonlyMa
   }
   const current = byId.has(edited!) || latest.get(edited!) !== line.id ? undefined : sameChat(ctx, edited!, line.conversationId, byId);
   if (!current) return null;
-  const text = `${authorName(ctx, current)} edited #${current.seq}; it now reads: "${excerpt(bodyText(current), EDIT_CAP).replace(/"/g, "'")}"`;
+  const words = bodyText(current);
+  const shown = excerpt(words, EDIT_CAP);
+  if (whole && !current.attachments.length && shown === words.replace(/\s+/g, ' ').trim()) whole(current.id);
+  const text = `${authorName(ctx, current)} edited #${current.seq}; it now reads: "${shown.replace(/"/g, "'")}"`;
   const note = viaNote(current);
   return note ? `${text} ${note}` : text;
 }
@@ -354,12 +363,13 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
   const ids: string[] = []; // the message each line is of: one with nothing to show has no line
   const lines: string[] = [];
   const persons = new Set<number>();
+  const edits = new Map<number, string>();
   const images: RenderedLines['images'] = [];
   let pendingSeq: number | undefined;
   let legend = false; // the dictation marks are explained once, at the first person's line that holds them
   for (const message of messages) {
     if (message.kind === 'status') {
-      const notice = changeNotice(ctx, message, byId, latest);
+      const notice = changeNotice(ctx, message, byId, latest, (id) => edits.set(lines.length, id));
       if (notice === null) continue; // nothing to add: the lines go on as if it were not there
       const text = notice ?? excerpt(message.meta.status?.text ?? message.body, 300);
       const own = notice === undefined && message.authorKind === 'agent' && message.meta.status?.details?.by === 'agent'; // an agent's own note names it
@@ -382,7 +392,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     lines.push(`${lineLabel(ctx, message)} ${text}`);
   }
   const max = options.maxImages ?? 8;
-  return { lines, ids, images: images.length > max ? images.slice(-max) : images, pendingSeq, persons };
+  return { lines, ids, images: images.length > max ? images.slice(-max) : images, pendingSeq, persons, edits };
 }
 
 /** `"text"` on one line, at most 120 characters, its double quotes as single ones. */

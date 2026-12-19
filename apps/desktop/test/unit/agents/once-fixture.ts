@@ -2,7 +2,8 @@
 // Code, Codex and HTTP engines, each with a scripted far side that keeps the conversation as the real one does – the CLI's
 // sessions and a transcript it resumes from, the app-server's threads, the messages of a stateless request. `held()` is the
 // conversation the last model request had, `once()` says that each chat line stands in it exactly once, in its role.
-// 'plain' is an engine that takes no earlier turns (ACP): there the lines stand once as text.
+// 'plain' is an engine that takes no earlier turns (ACP): there the lines stand once as text. A turn can be stopped (before the
+// model answered, or once it worked), and an engine can compact its session by itself: then only a summary is left of it.
 // Owns: nothing in production. Never: a real binary, a socket or a person's words (all content is invented).
 
 import assert from 'node:assert/strict';
@@ -12,7 +13,10 @@ import { claudeCli, BASE_ENV, TEMP } from '../engines/claude-fixture.ts';
 import { fakeFinder, fakeSpawn, memoryFiles, testSupervisor, tick } from '../engines/fakes.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { dropSessions } from '../../../src/runtime/agents/sessions.ts';
-import { steerTurn } from '../../../src/runtime/agents/dispatch-steer.ts';
+import { steerOther, steerTurn } from '../../../src/runtime/agents/dispatch-steer.ts';
+import { noteTurnRead } from '../../../src/runtime/chat/turn-reads.ts';
+import { renderContext } from '../../../src/runtime/context/delta.ts';
+import { renderMessages } from '../../../src/runtime/context/render.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
@@ -37,17 +41,50 @@ const textOf = (content: unknown): string => (typeof content === 'string' ? cont
 class Model {
   seen: Held[] = [];
   requests: Held[][] = [];
-  during?: () => Promise<void>;
+  during?: () => Promise<unknown>;
   answer = 'Done.';
+  /** When this turn is stopped: 'first' – before the model said anything –, 'late' – after `during`. */
+  stopped?: 'first' | 'late';
+  stop = () => {};
+  /** The engine compacts the session by itself in this turn, after `during`. */
+  compacts = false;
+  /** Runs once the app has heard that the engine compacted, before the turn goes on. */
+  told?: () => unknown;
+  private talk: Held[] = [];
 
-  look(conversation: readonly Held[]): void {
+  /** False: stopped before the model said anything. */
+  look(conversation: Held[]): boolean {
+    this.talk = conversation;
     this.seen = conversation.map((turn) => ({ ...turn }));
     this.requests.push(this.seen);
+    if (this.stopped === 'first') this.stop();
+    return this.stopped !== 'first';
   }
-  async work(): Promise<void> {
+  /** What a tool gave the model while it worked. */
+  hear(text: string): void { this.talk.push({ role: 'user', text }); }
+  /** False: stopped, no answer comes. */
+  async work(): Promise<boolean> {
     const during = this.during;
     this.during = undefined;
     await during?.();
+    if (!this.stopped) return true;
+    for (let n = 0; n < 5; n++) await tick(); // the app has heard the model's first sign
+    this.stop();
+    return false;
+  }
+  /** True when the engine compacted: only a summary is left. */
+  compacted(): boolean {
+    if (!this.compacts) return false;
+    this.compacts = false;
+    this.talk.splice(0, this.talk.length, { role: 'user', text: 'Summary of the conversation so far.' });
+    return true;
+  }
+  async heard(): Promise<void> {
+    const told = this.told;
+    this.told = undefined;
+    if (!told) return;
+    for (let n = 0; n < 5; n++) await tick();
+    await told();
   }
 }
 
@@ -56,7 +93,7 @@ function claude(brain: Model): Engine {
   const sessions = new Map<string, Held[]>();
   const after = (args: string[], flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
   const said = (line: any): Held => ({ role: 'user', text: textOf(line.message.content) });
-  const start = { type: 'stream_event', event: { type: 'message_start', message: { id: 'step', model: 'claude-test' } } };
+  const start = { type: 'stream_event', event: { type: 'message_start', message: { id: 'step', model: 'claude-test', usage: { input_tokens: 100, output_tokens: 1 } } } };
   const cli = claudeCli({ exit: false, turn: ({ args, child }) => {
     const resume = after(args, '--resume');
     const id = after(args, '--session-id') ?? resume!;
@@ -66,9 +103,11 @@ function claude(brain: Model): Engine {
     const users = () => child.lines.filter((line: any) => line?.type === 'user') as any[];
     void (async () => {
       talk.push(said(users()[0]));
-      brain.look(talk);
+      if (!brain.look(talk)) return;
       child.send(start);
-      await brain.work();
+      const goes = await brain.work();
+      if (brain.compacted()) { child.send({ type: 'system', subtype: 'compact_boundary', session_id: id, compact_metadata: { trigger: 'auto', pre_tokens: 180_000 } }); await brain.heard(); }
+      if (!goes) return;
       const steered = users().slice(1);
       for (const line of steered) { child.send({ ...line, isReplay: true }); talk.push(said(line)); }
       if (steered.length) { brain.look(talk); child.send(start); }
@@ -89,6 +128,8 @@ function claude(brain: Model): Engine {
 function codex(brain: Model): Engine {
   const threads = new Map<string, Held[]>();
   let turns = 0;
+  const usage = { inputTokens: 100, outputTokens: 10, totalTokens: 110 };
+  const totals = new Map<string, number>(); // the thread's running total grows with each request, as Codex counts it
   const { spawn } = fakeSpawn(({ child }) => {
     child.onLine = (msg) => {
       if (msg.id === undefined || !msg.method) return;
@@ -101,16 +142,20 @@ function codex(brain: Model): Engine {
         case 'thread/resume': return ok({ thread: { id: threadId } });
         case 'thread/inject_items': for (const item of msg.params.items) talk.push({ role: item.role, text: textOf(item.content) }); return ok({});
         case 'turn/steer': talk.push({ role: 'user', text: textOf(msg.params.input) }); brain.look(talk); return ok({ turnId: msg.params.expectedTurnId });
+        case 'turn/interrupt': ok({}); return child.send({ method: 'turn/completed', params: { threadId, turn: { id: msg.params.turnId, status: 'interrupted' } } });
         case 'turn/start': {
           const id = `turn_${++turns}`;
           ok({ turn: { id, status: 'inProgress' } });
           void (async () => {
             talk.push({ role: 'user', text: textOf(msg.params.input) });
-            brain.look(talk);
             child.send({ method: 'turn/started', params: { threadId, turn: { id, status: 'inProgress' } } });
-            await brain.work();
+            if (!brain.look(talk)) return;
+            totals.set(threadId, (totals.get(threadId) ?? 0) + usage.totalTokens);
+            child.send({ method: 'thread/tokenUsage/updated', params: { threadId, turnId: id, tokenUsage: { last: usage, total: { ...usage, totalTokens: totals.get(threadId) } } } });
+            const goes = await brain.work();
+            if (brain.compacted()) { child.send({ method: 'item/completed', params: { threadId, turnId: id, item: { id: `c_${id}`, type: 'contextCompaction' } } }); await brain.heard(); }
+            if (!goes) return;
             talk.push({ role: 'assistant', text: brain.answer });
-            child.send({ method: 'thread/tokenUsage/updated', params: { threadId, turnId: id, tokenUsage: { last: { inputTokens: 100, outputTokens: 10, totalTokens: 110 }, total: { inputTokens: 100, outputTokens: 10, totalTokens: 110 } } } });
             child.send({ method: 'item/completed', params: { threadId, turnId: id, item: { id: `m_${id}`, type: 'agentMessage', text: brain.answer } } });
             child.send({ method: 'turn/completed', params: { threadId, turn: { id, status: 'completed' } } });
           })();
@@ -152,8 +197,7 @@ const HTTP = {
 function http(kind: keyof typeof HTTP, brain: Model): Engine {
   const fetch = async (_url: unknown, init?: { body?: unknown }) => {
     if (typeof init?.body !== 'string') return new Response('{}', { status: 404 });
-    brain.look(HTTP[kind].read(JSON.parse(init.body)));
-    await brain.work();
+    if (!brain.look(HTTP[kind].read(JSON.parse(init.body))) || !await brain.work()) throw new DOMException('stopped', 'AbortError');
     return sse(HTTP[kind].write(brain.answer));
   };
   const deps = { fetch: fetch as never, apiKey: async () => 'key' };
@@ -170,9 +214,10 @@ function plain(brain: Model): Engine {
       sessions.set(ref, talk);
       input.onEvent({ type: 'session', ref, generation: 1 });
       talk.push({ role: 'user', text: [input.system.volatile, textOf(input.input)].filter(Boolean).join('\n\n') });
-      brain.look(talk);
+      const cut = { text: '', stop: 'interrupted', session: { ref, generation: 1 } };
+      if (!brain.look(talk)) return cut;
       input.onEvent({ type: 'usage', inputTokens: 100, outputTokens: 10 });
-      await brain.work();
+      if (!await brain.work()) return cut;
       talk.push({ role: 'assistant', text: brain.answer });
       return { text: brain.answer, stop: 'done', session: { ref, generation: 1 } };
     },
@@ -216,19 +261,21 @@ export function rig(kind: Kind) {
   const chat = f.chats.create({ title: 'Launch video', agentIds: [agentId], createdBy: HUMAN_ID });
   let runs = 0;
   let running: { runId: string; control: TurnControl; chatId: string } | undefined;
+  const count = (body: string) => brain.seen.map((turn) => turn.text).join('\n').split(body).length - 1;
 
   return {
     ...f, agentId, chat, brain, use,
     say(body: string, chatId = chat.id) { f.clock.advance(60_000); return f.chats.send({ conversationId: chatId, authorId: HUMAN_ID, body }); },
-    /** One turn on `chatId`: `during` runs while the model works. */
-    async turn(answer: string, { chatId = chat.id, during }: { chatId?: string; during?: () => Promise<unknown> } = {}) {
+    /** One turn on `chatId`: `during` runs while the model works; `stopped`, `compacts`: see Model. */
+    async turn(answer: string, { chatId = chat.id, during, stopped, compacts = false, told }: { chatId?: string; during?: () => Promise<unknown>; stopped?: 'first' | 'late'; compacts?: boolean; told?: () => unknown } = {}) {
       f.clock.advance(60_000);
-      Object.assign(brain, { answer, during });
+      const abort = new AbortController();
+      Object.assign(brain, { answer, during, stopped, compacts, told, stop: () => abort.abort() });
       running = { runId: `run_${++runs}`, control: { lastSeq: 0, steeredSeq: 0 }, chatId };
       const { runId, control } = running;
-      const done = await new TurnExecutor(() => s).execute({ runId, agentId, conversationId: chatId, reason: 'message', notes: [], signal: new AbortController().signal, control });
+      const done = await new TurnExecutor(() => s).execute({ runId, agentId, conversationId: chatId, reason: 'message', notes: [], signal: abort.signal, control });
       running = undefined;
-      assert.equal(done.status, 'done', JSON.stringify(done));
+      assert.equal(done.status, stopped ? 'interrupted' : 'done', JSON.stringify(done));
     },
     /** The running turn gets the lines that came meanwhile, as the dispatcher offers them: again while the engine is not ready. */
     async steer() {
@@ -236,6 +283,19 @@ export function rig(kind: Kind) {
         if (await steerTurn(s, { agentId, runId: running!.runId, control: running!.control }, running!.chatId, () => true) !== 'refused') return;
         await tick();
       }
+    },
+    /** The running turn gets another chat's new lines, as steer does its own. */
+    async fold(chatId: string) {
+      for (let tries = 0; tries < 50; tries++) {
+        if (await steerOther(s, { agentId, runId: running!.runId, control: running!.control, conversationId: running!.chatId }, chatId, () => true) !== 'refused') return;
+        await tick();
+      }
+    },
+    /** The running turn reads its own chat whole, as chat.read does. */
+    async read() {
+      const lines = f.chats.messages(running!.chatId, { limit: 50 });
+      brain.hear(renderMessages(renderContext(s, agentId), lines, { images: false }).lines.join('\n'));
+      noteTurnRead(s, running!.runId, running!.chatId, lines.at(-1)!.seq);
     },
     compact: (args: Record<string, unknown>) => compactTools.find((tool) => tool.name === 'compact')!.run(args, { services: s, agent: { id: agentId }, runId: running?.runId, conversationId: running?.chatId } as unknown as ToolContext),
     held: () => brain.seen,
@@ -261,6 +321,18 @@ export function rig(kind: Kind) {
         last = at;
       }
       for (const body of gone) assert.equal(all.includes(body), false, `not shown any more: ${body}\n${shown}`);
+    },
+    /** How often `body` stands in what the model was shown last. */
+    count,
+    /** Each of the person's lines stands there once, as theirs, with its chat and time – as a turn or, in a session that missed it, in the live block. */
+    anywhere(bodies: string[], chatId = chat.id) {
+      const shown = brain.seen.map((turn) => `--- ${turn.role}\n${turn.text}`).join('\n');
+      for (const body of bodies) {
+        assert.equal(count(body), 1, `once: ${body}\n${shown}`);
+        const turn = brain.seen.find((item) => item.text.includes(body))!;
+        assert.equal(turn.role, 'user', `the person's: ${body}\n${shown}`);
+        assert.match(turn.text.split('\n').find((item) => item.includes(body))!, new RegExp(`\\[${chatId}\\b[^\\]]* \\d\\d:\\d\\d #\\d+\\]`), `its chat and time: ${body}\n${shown}`);
+      }
     },
   };
 }

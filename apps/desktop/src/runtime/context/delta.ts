@@ -36,7 +36,10 @@ export interface DeltaResult {
   text: string;
   images: Array<{ path: string; mime: string }>;
   lastSeq: number;
-  /** The messages whose line really is in `text` (not one cut for space): a fresh start leaves exactly these out of its turns. */
+  /**
+   * The messages whose words really are in `text` (not cut for space) – also an edited line whose notice shows it whole:
+   * a fresh start leaves exactly these out of its turns.
+   */
   shown?: string[];
 }
 
@@ -135,7 +138,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   const inText = new Set(kept);
   return {
     text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq,
-    shown: freshLines.ids.filter((_, i) => inText.has(freshLines.lines[i])),
+    shown: freshLines.ids.flatMap((id, i) => !inText.has(freshLines.lines[i]) ? [] : freshLines.edits.has(i) ? [id, freshLines.edits.get(i)!] : [id]),
   };
 }
 

@@ -16,7 +16,7 @@ import { freshStart, freshText } from '../../../src/runtime/context/fresh-start.
 import { originalItem } from '../../../src/runtime/context/items.ts';
 import { ordersSection } from '../../../src/runtime/context/orders.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
-import { ORDERS_HELD, volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
+import { recordSent, sentTo, VOLATILE_SENT_NS, volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -193,12 +193,17 @@ test('a line taken out stays out however many lines are settled after it; a chat
   assert.ok(!kept.includes(gone.id));
 });
 
-test('the person\'s lines go to a session once: the mark that it holds them stays, and is never said to be out of date', () => {
-  const first = volatileDelta([{ name: 'now', text: '## Now\n09:00' }], ORDERS_HELD);
-  assert.equal(first.text, '## Now\n09:00');
-  const next = volatileDelta([{ name: 'now', text: '## Now\n09:05' }], first.sections);
-  assert.equal(next.text, '## Now\n09:05');
-  assert.deepEqual(next.sections.orders, ORDERS_HELD.orders);
+test('the person\'s lines go to a session once: its mark names the lines, and a mark from before the ids is no section', () => {
+  const h = world();
+  const key = { agentId: AGENT, conversationId: MAIN_THREAD, engine: 'claude' as const };
+  const now = { now: { hash: 'h', title: 'Now' } };
+  recordSent(h.db, key, 's1', { sections: now, orders: ['m1', 'm2@5'] }, 1);
+  assert.deepEqual(sentTo(h.db, key, 's1'), { sections: now, orders: ['m1', 'm2@5'] });
+  new KvRepo(h.db).set(VOLATILE_SENT_NS, `${AGENT}|${MAIN_THREAD}|claude`, { ref: 's1', sections: { ...now, orders: { hash: 'held', title: '' } } }, 2);
+  const old = sentTo(h.db, key, 's1')!;
+  assert.deepEqual(old, { sections: now }, 'no ids: none of the lines counts as given');
+  const next = volatileDelta([{ name: 'now', text: '## Now\n09:05' }], old.sections);
+  assert.doesNotMatch(next.text, /No longer current/, 'the old mark is never said to be out of date');
 });
 
 /** A line of the person in `conversationId`, read by the agent, a second after the one before. */

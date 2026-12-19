@@ -45,6 +45,8 @@ export interface FreshStart {
   asText?: boolean;
   /** For a split's part: the messages of its parent within the budget, without the person's open lines whole. */
   forPart?: boolean;
+  /** The person's open lines as the caller read them (null: they could not be read); unset: read here. */
+  orders?: OpenOrders | null;
 }
 
 /** The turns as one text, for an engine without `caps.history` and a part's look back. */
@@ -60,7 +62,7 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
   try { fold = readFold(services.db, input.agentId, input.thread); } catch { fold = undefined; }
   const all = contextItems(services, input.agentId, input.thread); // never throws: an unreadable part is left out
   fold = byItem(fold, all);
-  const open = input.forPart || input.thread !== MAIN_THREAD ? NO_ORDERS : readOrders(services, input);
+  const open = input.forPart || input.thread !== MAIN_THREAD ? NO_ORDERS : input.orders !== undefined ? input.orders ?? undefined : readOrders(services, input);
   const before = earlierItems(services, input, fold, all, open ?? NO_ORDERS);
   const marked = before.turns.some((turn) => hasMarks(turn.text));
   const record = [
@@ -79,8 +81,9 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
   ];
 }
 
-function readOrders(services: RuntimeServices, { agentId, given }: FreshStart): OpenOrders | undefined {
-  try { return openOrders(services, agentId, new Set(given)); } catch (error) {
+/** The person's open lines without those `given` (ids) and `held` (revisions); undefined when they cannot be read. */
+export function readOrders(services: RuntimeServices, { agentId, given }: Pick<FreshStart, 'agentId' | 'given'>, held?: readonly string[]): OpenOrders | undefined {
+  try { return openOrders(services, agentId, new Set(given), held && new Set(held)); } catch (error) {
     services.log.warn('the person\'s open lines could not be read', { agentId, error: String(error) });
     return undefined;
   }
