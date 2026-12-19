@@ -3,14 +3,18 @@
 // pictures a video track): Android's own question for this one share (PhoneAudioAsk, which also has KeepAlive take the
 // mediaProjection type), then the whole screen through a VirtualDisplay as JPEGs of at most ScreenSize.SHORT px on the short
 // side. One picture goes for each 'screen.next', at most one every FRAME_MS, and only when the screen changed; a turned
-// phone gives turned pictures. It ends with the page's 'screen.stop', Android's own stop, the notice's End, and the call or
-// the page that goes (NativePort); the projection and KeepAlive's type go with it. start, next and stop: main thread; the
-// pictures are made on a thread of their own.
+// phone gives turned pictures. It ends with the page's 'screen.stop', Android's own stop, the notice's "Stop sharing" or End, the
+// screen going off (a locked phone shows nobody anything), and the call or the page that goes (NativePort); the projection and
+// KeepAlive's type go with it. Until then the screen stays lit, so a pause in the talk does not end it. start, next and stop: main
+// thread; the pictures are made on a thread of their own.
 // Never: captures without the person's yes for this share, keeps a picture, or takes sound.
 package com.teydralab.autark.android.phoneuse;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
@@ -21,6 +25,7 @@ import android.media.projection.MediaProjection;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.DisplayMetrics;
@@ -36,6 +41,8 @@ public final class ScreenShare {
     private static final String TAG = "AutarkScreen";
     private static final int FRAME_MS = 125;
     private static final int QUALITY = 70;
+    /** The lit screen lets go by itself after this long, as KeepAlive's hold does. */
+    private static final long LIT_MAX_MS = 4 * 60 * 60_000L;
 
     private final Activity activity;
     private final Send send;
@@ -57,6 +64,7 @@ public final class ScreenShare {
         int mine = round;
         id = asked;
         Runnable end = () -> ended(asked);
+        KeepAlive.shares(end);
         PhoneAudioAsk.ask(activity, end, (projection, why) -> {
             if (mine != round) { release(projection, end); return; } // the share went while Android asked
             Capture capture = projection == null ? null : new Capture(asked, projection, end);
@@ -89,7 +97,7 @@ public final class ScreenShare {
         if (asked == null && gone != null) send.to("screen.stopped", gone, null, null);
     }
 
-    /** Android or the notice's End stopped it: the page hears. */
+    /** Android, the notice or the screen going off stopped it: the page hears. */
     private void ended(String asked) {
         if (asked.equals(id)) stop(null);
     }
@@ -110,6 +118,10 @@ public final class ScreenShare {
         private final MediaProjection.Callback watch = new MediaProjection.Callback() {
             @Override public void onStop() { ended(Capture.this.id); }
         };
+        private final BroadcastReceiver dark = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent off) { ended(Capture.this.id); }
+        };
+        private final PowerManager.WakeLock lit;
         private final Runnable offer = this::offer;
         private volatile VirtualDisplay display;
         private ImageReader reader;
@@ -120,10 +132,12 @@ public final class ScreenShare {
         private long sentAt;
         private Bitmap sheet;
 
+        @SuppressWarnings("deprecation") // SCREEN_DIM_WAKE_LOCK: no window of ours is in front while the person shows another app
         Capture(String id, MediaProjection projection, Runnable end) {
             this.id = id;
             this.projection = projection;
             this.end = end;
+            lit = activity.getSystemService(PowerManager.class).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "autark:screen-share");
             thread.start();
             work = new Handler(thread.getLooper());
         }
@@ -137,7 +151,10 @@ public final class ScreenShare {
                 reader = reader();
                 display = projection.createVirtualDisplay("Autark", size[0], size[1], screen.densityDpi,
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, work);
-                return display != null;
+                if (display == null) return false;
+                activity.registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF)); // a system broadcast only: no export flag needed
+                lit.acquire(LIT_MAX_MS);
+                return true;
             } catch (RuntimeException refused) {
                 Log.w(TAG, "no display", refused);
                 return false;
@@ -147,6 +164,8 @@ public final class ScreenShare {
         /** Main thread, once. */
         void close() {
             try { projection.unregisterCallback(watch); } catch (RuntimeException ignored) { /* gone */ }
+            try { activity.unregisterReceiver(dark); } catch (IllegalArgumentException ignored) { /* it never opened */ }
+            if (lit.isHeld()) lit.release();
             work.post(() -> {
                 work.removeCallbacksAndMessages(null);
                 if (display != null) display.release();
