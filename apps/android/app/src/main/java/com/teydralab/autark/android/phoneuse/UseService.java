@@ -125,8 +125,11 @@ public final class UseService extends AccessibilityService {
     public static void forgetDraft(Context context, String origin) {
         UseService service = current;
         TodoButton button = service == null ? null : service.todo;
-        if (button != null) button.forgetDraft(origin);
-        else new Outbox(new File(context.getFilesDir(), Outbox.FOLDER)).forget(origin); // no bubble running: its entries on the disk go
+        if (button != null) { button.forgetDraft(origin); return; }
+        File files = context.getFilesDir(); // no bubble running: its entries, its takes and its recordings on the disk go
+        new Outbox(new File(files, Outbox.FOLDER)).forget(origin);
+        HeldAudio.wipe(new File(files, HeldAudio.FOLDER));
+        new BubbleSound(new File(files, BubbleSound.FOLDER)).wipe();
     }
 
     /** The AI's bubble or its question is on the screen (main thread). */
@@ -455,6 +458,7 @@ public final class UseService extends AccessibilityService {
             if (type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && type != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
             AccessibilityNodeInfo root = window.getRoot();
             if (root == null || !getPackageName().equals(str(root.getPackageName()))) continue;
+            if (getResources().getResourceName(R.id.autark_flash).equals(root.getViewIdResourceName())) continue; // a light for a moment, no control
             Wrapped node = new Wrapped(root);
             if (type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) out.add(node);
             else if (panel == null && ScreenTree.isPanel(node, getPackageName(), BubbleTyping.class.getName())) panel = node;
@@ -623,7 +627,8 @@ public final class UseService extends AccessibilityService {
         if (type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
             String id = root.getViewIdResourceName();
             return getPackageName().equals(pkg) && (getResources().getResourceName(R.id.autark_todo).equals(id)
-                    || getResources().getResourceName(R.id.autark_ai_bar).equals(id));
+                    || getResources().getResourceName(R.id.autark_ai_bar).equals(id)
+                    || getResources().getResourceName(R.id.autark_flash).equals(id));
         }
         if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
             android.view.inputmethod.InputMethodInfo ime = getSystemService(android.view.inputmethod.InputMethodManager.class)

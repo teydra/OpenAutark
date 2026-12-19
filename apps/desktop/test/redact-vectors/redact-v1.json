@@ -1,0 +1,26 @@
+{
+  "about": "What a feedback report blacks out, run by both redactors: shared/secrets/redact-text.ts (test/unit/feedback/redact-vectors.test.ts) and the Android app's FeedbackRedact.java (apps/android/test/feedback/FeedbackRedactTest.java). `in` is joined before use: the made-up keys stand in pieces, so no scanner takes this file for a leak.",
+  "cases": [
+    { "why": "plain words stay", "in": ["The button does nothing, exit code 1. Größe: 12 px, tokens: 1200"], "out": "The button does nothing, exit code 1. Größe: 12 px, tokens: 1200" },
+    { "why": "an API key", "in": ["key sk-", "proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 end"], "out": "key [key] end" },
+    { "why": "a private key over lines", "in": ["a\n-----BEGIN RSA ", "PRIVATE KEY-----\nAAAA\nBBBB\n-----END RSA ", "PRIVATE KEY-----\nb"], "out": "a\n[private key]\nb" },
+    { "why": "a Stripe key and its webhook secret", "in": ["sk_", "live_ABCDEFGHIJKLMNOP1234, whsec", "_ABCDEFGHIJKLMNOP1234"], "out": "[key], [token]" },
+    { "why": "GitHub tokens", "in": ["gh", "p_ABCDEFGHIJKLMNOPQRSTUVWX12 github", "_pat_ABCDEFGHIJKLMNOPQRSTUVWX_12"], "out": "[token] [token]" },
+    { "why": "a Slack token up to its last letter", "in": ["(xo", "xb-1234567890-abcdefghij-)"], "out": "([token]-)" },
+    { "why": "AWS and Google keys", "in": ["AK", "IAABCDEFGHIJKLMNOP AI", "zaABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"], "out": "[key] [key]" },
+    { "why": "a JWT", "in": ["ey", "JhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop"], "out": "[token]" },
+    { "why": "the credential after Bearer and Basic, in any case", "in": ["curl bearer ", "abcdefghijkl1234 / Basic\u00a0", "dXNlcjpwYXNzd29yZA=="], "out": "curl bearer [token] / Basic\u00a0[token]" },
+    { "why": "a value after a secret's name", "in": ["password: hunter2, my-access_token = \"a b c\" OTP:'1 2'"], "out": "password: [redacted] my-access_token = [redacted] OTP:[redacted]" },
+    { "why": "German words, and a no-break space between", "in": ["Das Passwort:\u00a0geheim123! Kennwort=x"], "out": "Das Passwort:\u00a0[redacted] Kennwort=[redacted]" },
+    { "why": "a longer German word is no secret's name", "in": ["Passwortänderung: morgen"], "out": "Passwortänderung: morgen" },
+    { "why": "an address after the name stays", "in": ["cookie://settings"], "out": "cookie://settings" },
+    { "why": "secret parameters of an address", "in": ["https://x.test/a?lang=de&code=abc&page=2&session=9#state=77"], "out": "https://x.test/a?lang=de&code=[redacted]&page=2&session=[redacted]#state=[redacted]" },
+    { "why": "a parameter whose name says secret takes the rest of the address along", "in": ["https://x.test/a?code=abc&clientSecret=q1&page=2 end"], "out": "https://x.test/a?code=[redacted]&clientSecret=[redacted] end" },
+    { "why": "two words that name a secret together", "in": ["https://x.test/?session_id=5&zip_code=1010&city=Wien"], "out": "https://x.test/?session_id=[redacted]&zip_code=[redacted]&city=Wien" },
+    { "why": "an e-mail address, also behind an umlaut", "in": ["mail a.b+c@example.com or über@example.com."], "out": "mail [email] or ü[email]." },
+    { "why": "user names in home folders", "in": ["c:\\users\\Anna\\x.txt C:\\Users\\Bob B /home/carl/x /Users/dora"], "out": "c:\\users\\[user]\\x.txt C:\\Users\\[user] B /home/[user]/x /Users/[user]" },
+    { "why": "a card number, also behind a sharp s", "in": ["4111 1111 1111 1111, ß4111-1111-1111-1111"], "out": "[card], ß[card]" },
+    { "why": "a long number that is no card", "in": ["1234 5678 9012 3456"], "out": "1234 5678 9012 3456" },
+    { "why": "redacted text stays as it is", "in": ["password: [redacted] [key] [email] C:\\Users\\[user]\\x"], "out": "password: [redacted] [key] [email] C:\\Users\\[user]\\x" }
+  ]
+}

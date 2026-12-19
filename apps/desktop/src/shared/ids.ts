@@ -16,6 +16,7 @@ export type IdPrefix =
   | 'wk' // wake
   | 'kn' // knowledge item
   | 'acc' // provider account
+  | 'line' // the owner's unsent task line (runtime/tasks/draft.ts)
   | 'run' // agent run (one turn or a chain of turns)
   | 'ri' // run item (tool call, effect …)
   | 'apr' // approval
