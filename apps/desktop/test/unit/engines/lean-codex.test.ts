@@ -7,7 +7,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { hedged, LEAN_LIMITS, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
+import { hedged, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
+import { QUESTION_FILES } from '../../../src/runtime/media/question-files.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import { tempDir } from '../store/helpers.ts';
 import { createDecisionHub } from '../../../src/runtime/compose/decisions.ts';
@@ -37,7 +38,7 @@ function services(accounts: Account[] = [plan('a')]) {
   const line = (level: string) => (msg: string, data?: Record<string, unknown>) => { log.push({ level, msg, data }); };
   const files: Record<string, { name: string; mime: string; text?: string; path?: string }> = {
     pic: { name: 'shot.png', mime: 'image/png', path: picture },
-    doc: { name: 'plan.pdf', mime: 'application/pdf', text: `The forks plan. ${'x'.repeat(LEAN_LIMITS.documentChars)}` },
+    doc: { name: 'plan.pdf', mime: 'application/pdf', text: `The forks plan. ${'x'.repeat(QUESTION_FILES.documentChars)}` },
     clip: { name: 'call.mp4', mime: 'video/mp4' },
   };
   const s = {
@@ -97,7 +98,7 @@ test('pictures go as pictures, documents as their cut text, other files are name
   const parts = body.input[0].content as Array<{ type: string; text?: string; image_url?: string }>;
   assert.deepEqual(parts.map((part) => part.type), ['input_text', 'input_text', 'input_text', 'input_image']);
   assert.ok(parts[1].text!.startsWith('Document "plan.pdf":\nThe forks plan.') && parts[1].text!.endsWith('(cut here)'));
-  assert.ok(parts[1].text!.length < LEAN_LIMITS.documentChars + 60);
+  assert.ok(parts[1].text!.length < QUESTION_FILES.documentChars + 60);
   assert.match(parts[2].text!, /call\.mp4.*not readable here/);
   assert.equal(parts[3].image_url, `data:image/png;base64,${PNG.toString('base64')}`);
 });

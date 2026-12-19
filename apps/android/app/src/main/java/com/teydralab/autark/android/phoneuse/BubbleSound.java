@@ -36,6 +36,9 @@ final class BubbleSound {
     static final int PART_MS = 19 * 60_000;
     private static final Pattern NAME = Pattern.compile("([0-9]{13,})-([0-9]{4})-(dictation|audio)-([0-9]+)\\.(wav|m4a)");
 
+    /** How many names one recording tries: under a .part name it would go with the next start (clean). */
+    private static final int NAMES = 3;
+
     private final File folder;
     private int made;
 
@@ -50,12 +53,27 @@ final class BubbleSound {
         return File.createTempFile("sound-", ".part", folder);
     }
 
-    /** The finished `part` is a recording of the draft now. */
+    /** The finished `part` is a recording of the draft now; a name that is taken or fails makes way for the next one. */
     synchronized Kept keep(File part, boolean dictated, long ms, long now) throws IOException {
-        made = (made + 1) % 10_000;
-        File file = new File(folder, String.format(Locale.ROOT, "%013d-%04d-%s-%d.%s", now, made, dictated ? "dictation" : "audio", ms, dictated ? "wav" : "m4a"));
-        if (file.exists() || !part.renameTo(file)) throw new IOException("recording not kept");
-        return new Kept(file, dictated, ms);
+        for (int name = 0; name < NAMES; name++) {
+            made = (made + 1) % 10_000;
+            File file = new File(folder, String.format(Locale.ROOT, "%013d-%04d-%s-%d.%s", now, made, dictated ? "dictation" : "audio", ms, dictated ? "wav" : "m4a"));
+            if (!file.exists() && part.renameTo(file)) return new Kept(file, dictated, ms);
+        }
+        throw new IOException("recording not kept");
+    }
+
+    /** The take's recordings, each one that found no name when it ended tried once more; one that finds none again stays as it is. */
+    synchronized List<Kept> named(List<Kept> take, long now) {
+        List<Kept> out = new ArrayList<>();
+        for (Kept one : take) {
+            Kept named = one;
+            if (one.file.getName().endsWith(".part")) {
+                try { named = keep(one.file, one.dictated, one.ms, now); } catch (IOException again) { /* it still goes with this draft */ }
+            }
+            out.add(named);
+        }
+        return out;
     }
 
     /** The draft's recordings, oldest first. */

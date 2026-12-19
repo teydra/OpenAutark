@@ -1,7 +1,7 @@
 // The texts of running work. `doingText` is the one text for what a run does now – its step, else its note, "Folding its
 // context", "Working", or "Waits for you: allow a step" – for the live bar, header, chat row, Team and Work page alike.
-// The chat header's live line: who works in this chat and what (lib/working.ts runsIn; a split's parts fold into one
-// entry), in three lengths picked by width only (full, narrow window, phone), so a starting call never changes the text.
+// The chat header's live line: who works in this chat and what (lib/working.ts runsIn; all running parts of an agent fold into
+// one number), in three lengths picked by width only (full, narrow window, phone), so a starting call never changes the text.
 // The line opens the chat's live bar (LiveBar.tsx); a run's model line ("Opus 5.5 · High", plus " · T 0.3" with a
 // temperature, "T ≈0.3" when it is only the agent's stance) is the bar line's title. barStopRun picks which run a bar
 // line's Stop ends; keptHeight keeps the bar's height for a click inside its open lines.
@@ -18,7 +18,7 @@ import { shortModelName } from '../lib/model-fit.ts';
 /** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open, or a chat turn whose held step's card stands in its chat, waits for the person, tasks/asks.ts). */
 type Doing = { chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string };
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
-type LiveEntry = Doing & { agentId: string; split?: { groupId: string; of: number } };
+type LiveEntry = Doing & { agentId: string; split?: object };
 type NameOf = (id: string) => string | undefined;
 
 /** What a context fold's line says instead of its step (22.11.2026: the fold belongs in the bar, with a status that says so). */
@@ -62,21 +62,16 @@ export function lineText(run: Doing & { split?: Parameters<typeof partLabel>[0] 
   return run.split ? `${partLabel(run.split)} · ${doing}` : doing;
 }
 
-/** B-057: a split group's running parts as one note, "3 of 5 parts working". */
-function partsWorking(running: number, total: number): string {
-  return `${running} of ${total} ${total === 1 ? 'part' : 'parts'} working`;
-}
-
-/** A chat's runs as its line reads them: one per run, a split group's running parts as one (B-057: never one per split). */
+/** A chat's runs as its line reads them: one per run, and an agent's running parts as one number over all its groups, "9 parts working" (CEO 19.12.2026). */
 function lines(runs: ReadonlyArray<LiveEntry>): Array<{ agentId: string; doing: string }> {
   const out: Array<{ agentId: string; doing: string }> = [];
-  const groups = new Map<string, { line: { agentId: string; doing: string }; running: number }>();
+  const parts = new Map<string, { line: { agentId: string; doing: string }; running: number }>();
   for (const run of runs) {
     if (!run.split) { out.push({ agentId: run.agentId, doing: doingWords(run) }); continue; }
-    const known = groups.get(run.split.groupId);
-    if (known) { known.running++; known.line.doing = partsWorking(known.running, run.split.of); continue; }
-    const line = { agentId: run.agentId, doing: partsWorking(1, run.split.of) };
-    groups.set(run.split.groupId, { line, running: 1 });
+    const known = parts.get(run.agentId);
+    if (known) { known.line.doing = `${++known.running} parts working`; continue; }
+    const line = { agentId: run.agentId, doing: '1 part working' };
+    parts.set(run.agentId, { line, running: 1 });
     out.push(line);
   }
   return out;

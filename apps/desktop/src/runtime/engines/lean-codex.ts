@@ -3,7 +3,7 @@
 // Codex CLI itself talks to. Measured that day on one small routing question (gpt-6-luna, codex-cli 0.167): `codex exec`
 // 16,662 input tokens; `codex exec` with every tool, instruction block and feature switched off still 2,324; this request
 // 58 (instructions 19, input 37 and 2 more) – the body holds our system text and our input, nothing else. Images go as
-// input_image, documents (PDF, Office, text) as their extracted text, cut to LEAN_LIMITS.
+// input_image, documents (PDF, Office, text) as their extracted text, cut to QUESTION_FILES (media/question-files.ts).
 // The endpoint is not documented by OpenAI. So this is only ever the preferred way, never the only one: without a plan
 // login that has quota left (routing/helper-default.ts helperPlans), and after any failure, the answer is `undefined`
 // and the caller goes on with the decisions model. The cost lock is checked before every request; no API key ever.
@@ -22,7 +22,7 @@ import { defaultHome } from '../accounts/cli-homes.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
 import { normalizeCodexLimits } from '../accounts/limits.ts';
 import { readLoginToken, redactSecrets, type LoginToken } from '../calls/voice/login-token.ts';
-import { visionInputs } from '../media/vision-image.ts';
+import { questionFiles } from '../media/question-files.ts';
 import { helperPlans } from '../routing/helper-default.ts';
 import { refreshPlanLogin } from '../voice/plan-transcribe.ts';
 import type { StructuredRunner } from '../decision/types.ts';
@@ -33,13 +33,6 @@ export const LEAN_URL = 'https://chatgpt.com/backend-api/codex/responses';
 export const LEAN_MS = 30_000;
 /** In the decisions, the share of a request's deadline this way may use: a hanging request leaves the next way its time. */
 export const LEAN_SHARE = 0.6;
-/**
- * The longest a call waits for smaller copies of its pictures, and never over a quarter of its own time; then a picture up
- * to 2000 px goes as it is (media/vision-image.ts). A copy only saves tokens and is usually quick; on a PC short of memory
- * it ran into its 20 s and took the router's whole time, so no request was ever sent (08.12.2026).
- */
-export const LEAN_IMAGE_MS = 4_000;
-export const LEAN_LIMITS = { images: 4, documents: 4, documentChars: 6_000, allDocumentChars: 16_000, imageBytes: 8 * 1024 * 1024 };
 
 export interface LeanCall {
   /** The whole system text: the model reads no other instructions. */
@@ -103,40 +96,13 @@ function routes(s: LeanServices, tier: 'small' | 'strong'): Array<{ account: Acc
   });
 }
 
-/** The files as input parts: documents first as text, then the pictures (their copies within `imageMs`); what cannot be read is said in a line. */
-export async function leanFiles(s: LeanServices, ids: readonly string[], imageMs: number = LEAN_IMAGE_MS): Promise<Part[]> {
-  const parts: Part[] = [];
-  const images: Array<{ path: string; mime: string }> = [];
-  let documents = 0;
-  let chars = LEAN_LIMITS.allDocumentChars;
-  const line = (text: string) => parts.push({ type: 'input_text', text: s.secrets.redact(text) });
-  for (const id of ids) {
-    const file = s.files.get(id);
-    if (!file) continue;
-    const name = JSON.stringify(file.name);
-    if (file.mime.startsWith('image/')) {
-      if (images.length >= LEAN_LIMITS.images) { line(`(Picture ${name} is attached too, not shown here.)`); continue; }
-      try { images.push({ path: await s.files.local(id), mime: file.mime }); } catch { line(`(Picture ${name} is attached, its bytes are not here.)`); }
-      continue;
-    }
-    const room = Math.min(LEAN_LIMITS.documentChars, chars);
-    if (documents >= LEAN_LIMITS.documents || room <= 0) { line(`(File ${name} is attached too, not shown here.)`); continue; }
-    let text: string | undefined;
-    try { text = await s.files.text(id, room + 1); } catch { /* locked or broken: named below */ }
-    if (!text?.trim()) { line(`(File ${name} (${file.mime}) is attached, its content is not readable here.)`); continue; }
-    documents++;
-    chars -= Math.min(text.length, room);
-    line(`Document ${name}:\n${text.slice(0, room)}${text.length > room ? '\n(cut here)' : ''}`);
-  }
-  for (const image of images.length ? await visionInputs(s, images, imageMs) : []) {
-    if (image.type === 'text') { line(image.text); continue; }
-    try {
-      const bytes = await readFile(image.path);
-      if (bytes.byteLength > LEAN_LIMITS.imageBytes) line('(One attached picture is too large to show here.)');
-      else parts.push({ type: 'input_image', image_url: `data:${image.mime};base64,${bytes.toString('base64')}` });
-    } catch { line('(One attached picture could not be read.)'); }
-  }
-  return parts;
+/** The files as this endpoint's input parts; media/question-files.ts says which go and cuts them. */
+async function leanFiles(s: LeanServices, ids: readonly string[], totalMs: number): Promise<Part[]> {
+  return Promise.all((await questionFiles(s, ids, totalMs)).map(async (item): Promise<Part> => {
+    if (item.type === 'text') return { type: 'input_text', text: item.text };
+    try { return { type: 'input_image', image_url: `data:${item.mime};base64,${(await readFile(item.path)).toString('base64')}` }; }
+    catch { return { type: 'input_text', text: '(One attached picture could not be read.)' }; }
+  }));
 }
 
 /** The request's body: our system text, our input, no tool. */
@@ -298,7 +264,7 @@ export async function leanCodex(s: LeanServices, call: LeanCall, deps: LeanDeps 
   const timeout = AbortSignal.timeout(totalMs); // for all of it, the pictures and the next login included
   const signal = call.signal ? AbortSignal.any([call.signal, timeout]) : timeout;
   // the question still goes when its files cannot be prepared
-  const files = call.files?.length ? await leanFiles(s, call.files, Math.min(LEAN_IMAGE_MS, Math.ceil(totalMs / 4))).catch(() => []) : [];
+  const files = call.files?.length ? await leanFiles(s, call.files, totalMs).catch(() => []) : [];
   const clean = { ...call, system: s.secrets.redact(call.system), input: s.secrets.redact(call.input) };
   for (const { account, model } of ways) {
     call.signal?.throwIfAborted();

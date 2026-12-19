@@ -2,13 +2,13 @@
 // "Opus 5.5" above "Opus 4.6"), weaker but current models (Haiku 5.5, GPT-6 Luna) stay among the current ones, and the
 // older versions of a family follow below with `newer` naming that family's newest. Family and version come from the
 // provider model id alone, so plans, API keys, gateways and local servers all sort the same way.
-// Owns: the current/older split (the family/version parse is family.ts), ModelInfo.newer and the catalog list order.
+// Owns: the current/older split (the family/version parse is shared/model/family.ts), ModelInfo.newer and the catalog list order.
 // Never: I/O, mutating its input, or reordering the specialists among themselves (media, decision and embedding models
 // stay at the end in provider/name order – the chat menu never shows them).
 
 import type { ModelInfo } from '../../shared/model/providers.ts';
 import { byProviderName } from './catalog-merge.ts';
-import { compareVersions, familyOf, type Family } from './family.ts';
+import { compareVersions, familyOf, type Family } from '../../shared/model/family.ts';
 
 const TIER_RANK: Record<ModelInfo['tier'], number> = { frontier: 0, strong: 1, small: 2, local: 3 };
 /** A chat strength at or below this means "never" (routing/score.ts NEVER): a specialist the chat menu never shows. */

@@ -46,8 +46,8 @@ export interface DecisionRequest {
   explain?: true;
   /** Addition (task router): the context may be this long (the hub's default is 12,000 characters; at most 40,000). */
   contextChars?: number;
-  /** Addition (task router): stored files (ids) the decision is about. A way that can see them reads the pictures and the
-   * documents' text (engines/lean-codex.ts); every other way ignores them. */
+  /** Addition (task router): stored files (ids) the decision is about. The model reads the documents' text and, when it
+   * sees pictures, those too, cut to a small size (media/question-files.ts); a decision-protocol connection ignores them. */
   files?: string[];
 }
 

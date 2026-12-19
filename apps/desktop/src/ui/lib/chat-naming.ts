@@ -3,8 +3,8 @@
 // a two-member room is named after the other member; where that knows no name – no stored title and
 // nobody else in it, e.g. a default 1:1 whose partner was removed or lost their access – the UI's own
 // label "Untitled chat", never a blank), its partner (the one active member besides the caller: the other one of a two-member
-// room, or the only member of a room the caller is not in) and its quiet second line (the partner's role
-// or title, else how many are in it). Plain data, so `.ts` modules and unit tests use it; the picture is
+// room, or the only member of a room the caller is not in), the other people in it and its quiet second line (the
+// partner's role or title, else how many are in it). Plain data, so `.ts` modules and unit tests use it; the picture is
 // lib/chat-face.tsx. A task's own thread (its id is the task's, Quests 20.11.2026; marked ConversationSummary.task by the runtime –
 // rebuild tasks P1, never the id's form) is named by its task – the title as
 // the window's task map holds it now (a quest's to-dos and finished tasks too), "Task" while it holds no copy – as the runtime names it
@@ -40,6 +40,11 @@ export function memberName(id: string): string | undefined {
 
 function activeMembers(chat: ChatMembers): Member[] {
   return chat.members.filter((member) => !member.leftAt);
+}
+
+/** The people in the chat besides the caller (no agents, no external members). */
+export function otherPeople(chat: ChatMembers): Member[] {
+  return activeMembers(chat).filter((member) => member.kind === 'human' && member.memberId !== HUMAN_ID);
 }
 
 /** The chat's name for the caller (shared/text/chat-names.ts displayTitle), never empty (see the header). */

@@ -1,8 +1,10 @@
 // Owns: the way of a report written on this phone to Firebase. It is kept first – one file each, <time>-<uuid>.json, holding
 // the ready request (FeedbackReport.body: already redacted, its screenshot in it); the file's name is the document's id, so a
 // retry never makes a second report – then sent, and the file goes once Firebase has it. What stayed goes in later rounds,
-// oldest first: one that Firebase refuses stays and the next still goes; a dead connection ends the round. A phone that can
-// keep nothing (no space) still sends. One thread at a time (FeedbackSend's worker).
+// oldest first; a dead connection ends the round. What Firebase refuses for good (a 4xx that is no "busy") is not kept when it
+// is new – its text stays in the form, with the reason – and one that waited goes REFUSED_KEPT_MS after it was written, so it
+// is not sent again for ever; the next one still goes. A phone that can keep nothing (no space) still sends. One thread at a
+// time (FeedbackSend's worker).
 // Never: Android classes, the network itself (Sender), the form's draft, or a company's data.
 package com.teydralab.autark.android.feedback;
 
@@ -35,6 +37,8 @@ final class FeedbackOutbox {
         Sent(boolean safe, String error) { this.safe = safe; this.error = error; }
     }
 
+    /** How long a report that waited is tried again although Firebase refuses it: its rules may be put right meanwhile. */
+    static final long REFUSED_KEPT_MS = 3 * 24 * 60 * 60_000L;
     private static final String NAME = "[0-9]{13}-[0-9a-f-]{36}\\.json";
     private final File folder;
 
@@ -44,16 +48,18 @@ final class FeedbackOutbox {
     Sent submit(long at, String body, Sender sender) {
         String id = String.format(Locale.ROOT, "%013d", at) + "-" + UUID.randomUUID();
         boolean kept = keep(id, body);
+        boolean refused = false;
         String error;
         try {
             Answer answer = sender.send(id, body);
+            refused = refused(answer.status);
             error = FeedbackReport.arrived(answer.status) ? null : FeedbackReport.refusal(answer.status, answer.body);
         } catch (IOException dead) {
             error = dead instanceof UnknownHostException ? "no internet connection" : dead instanceof SocketTimeoutException ? "the connection is too slow"
                     : dead.getMessage() == null ? dead.getClass().getSimpleName() : dead.getMessage();
         }
-        if (error == null) file(id).delete(); // a file that stays answers 409 in the next round and goes then
-        return new Sent(kept || error == null, error);
+        if (error == null || refused) file(id).delete(); // a file that stays answers 409 in the next round and goes then
+        return new Sent(error == null || (kept && !refused), error);
     }
 
     private boolean keep(String id, String body) {
@@ -78,9 +84,12 @@ final class FeedbackOutbox {
         return ids;
     }
 
-    /** Sends what waits. True when another round soon may bring more: the connection died, or Firebase is busy; a report it
-     *  refuses for good waits for the app's next start or return. */
-    boolean round(Sender sender) {
+    /** Firebase will not take this report as it is; 408 and 429 only say "not now". */
+    private static boolean refused(int status) { return status >= 400 && status < 500 && status != 408 && status != 429 && !FeedbackReport.arrived(status); }
+
+    /** Sends what waits at `now`. True when another round soon may bring more: the connection died, or Firebase is busy; a report
+     *  it refuses waits for the app's next start or return, and goes once it is REFUSED_KEPT_MS old. */
+    boolean round(Sender sender, long now) {
         boolean soon = false;
         for (String id : waiting()) {
             String body;
@@ -88,7 +97,8 @@ final class FeedbackOutbox {
             try {
                 int status = sender.send(id, body).status;
                 if (FeedbackReport.arrived(status)) file(id).delete();
-                else if (status == 429 || status >= 500) soon = true;
+                else if (!refused(status)) soon = true;
+                else if (now - Long.parseLong(id.substring(0, 13)) >= REFUSED_KEPT_MS) file(id).delete();
             } catch (IOException dead) {
                 return true;
             }

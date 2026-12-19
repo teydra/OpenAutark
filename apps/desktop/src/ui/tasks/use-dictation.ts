@@ -43,7 +43,7 @@ export async function stopFieldTake(key: string, append: (said: string) => void)
   for (const piece of outcome.kept ?? []) {
     const kept = line ? uploadedChip(piece) : piece;
     if (line && !heldKey(kept.fileId)) line.add(kept); // one still held joins the line once it is uploaded (voice.ts flushHeld)
-    if (!outcome.recording) offerRetry(kept, append, outcome.error, key);
+    if (!outcome.unheard) offerRetry(kept, append, outcome.error, key);
   }
   return outcome.text ?? '';
 }

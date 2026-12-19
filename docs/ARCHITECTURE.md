@@ -1634,11 +1634,12 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   "Claude Code", "OpenRouter", "Ollama", else the service's or connection's name); pickers show it as the row's hint
   with the full id as its title (`ui/lib/model-name.ts` `pickerHints`), work cards and log lines after the model. B-083: the list order is `models/order.ts` `catalogOrder` – family and version parsed from the
   provider id (dates and size markers ignored), the newest version of each family first by smarts (an unrated new version
-  borrows its family's best, a gateway copy its sibling's), older versions below with `ModelInfo.newer` (the composer
-  shows only the newest of each family; an older one by search or while chosen, under "Older versions"). New models
+  borrows its family's best, a gateway copy its sibling's), older versions below with `ModelInfo.newer` (the model select on an
+  agent's page and the picker on a too-small card list each model once – a dated id is its own, as for the router –, the newest of each family, older ones under "Older versions":
+  `ui/lib/model-fit.ts` `modelChoices`). New models
   arrive by themselves: a started catalog lists every account again every 30 min (cooling ones too – listing costs no
   quota), a version newer than every curated one takes its predecessor's prior without name and prices
-  (`Priors.forNewer`, family parse in `models/family.ts`), and Claude Code and Codex – which learn models only with new
+  (`Priors.forNewer`, family parse in `shared/model/family.ts`), and Claude Code and Codex – which learn models only with new
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).
@@ -1719,7 +1720,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   tokens, stripped as far as it goes 2,324, this request 58. The endpoint is undocumented, so it is only a preferred way:
   the task router's picks (purpose `route`) take it first while the Decisions use is on `auto` and a plan has quota left
   (`routing/helper-default.ts` `helperPlans`); otherwise, and after any failure, the decision model answers the same
-  question. Never an API key.
+  question, with the same files (19.12.2026, `media/question-files.ts`: at most 4 pictures and 4 documents, 16,000
+  characters together; a model without eyes gets the pictures' names, and one that refuses them is asked once more without).
+  Never an API key.
 * **One model system – providers, keys, models, ten uses** (`shared/model/models-uses.ts`, `routing/uses-settings.ts`,
   `shared/model/providers-connect.ts`; owner 01.11.: provider, then API key, then the models to choose, in one simple
   system). A connection is a provider plus a key (or a plan found on this PC, or a local server); every connection lists
@@ -2684,8 +2687,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   whatever the chat's notification level: that PC pushes once, urgent, to every owner phone (own and held
   subscriptions, TTL = the ring time; the notice stays until touched and vibrates), every PC rings its window once
   (`host.notify`), and every window shows a status line "<agent> calls · <why>" with Accept (opens the chat and
-  answers) and Decline, plus a WebAudio ring tone scheduled once for the rest of the ring (`ui/chat/call/call-notices.ts`
-  from `calls.live` – the ringing and running calls, also an event on topic `chats`; a running call only while its PC
+  answers) and Decline, plus the person's ring tone (`notifications.ringtone`, `ui/chat/call/ring-tone.ts`) in WebAudio,
+  scheduled once for the rest of the ring (`ui/chat/call/call-notices.ts` from `calls.live` – the ringing and running calls, also an event on topic `chats`; a running call only while its PC
   is this one or reachable). A device takes the call with `calls.start {conversationId, callId}` (or
   `calls.realtimeOpen` with `callId`): it answers a ring – the agent's opening line follows – or takes a running call
   over from another device; the row's holder (`callHolder` = `<pc>/<participant>`) writes it from then on, and the old

@@ -58,7 +58,7 @@ public final class FeedbackSend {
 
     private static void flush(Context app) {
         WORKER.execute(() -> {
-            boolean soon = outbox(app).round(sender(app));
+            boolean soon = outbox(app).round(sender(app), System.currentTimeMillis());
             MAIN.post(() -> later(app, soon));
         });
     }

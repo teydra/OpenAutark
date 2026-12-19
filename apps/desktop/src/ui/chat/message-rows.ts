@@ -10,7 +10,7 @@
 
 import { callLine, callRecord, type CallLine } from '../../shared/model/call.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { Message } from '../../shared/model/chat.ts';
+import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 
 /** The call a call's line belongs to (its meta.call id, or a join/leave note's details.callId). */
@@ -51,6 +51,15 @@ export function quoteOf(message: Pick<Message, 'kind' | 'body' | 'meta'>): KeptL
     ...(at !== undefined ? { at } : {}), ...(conversationId ? { conversationId } : {}), ...(messageId ? { messageId } : {}),
   };
 }
+
+/** A voice message's recording: the file its words were heard from (meta.dictation), when there are words and the file is still there. */
+export function spokenFile(message: Pick<Message, 'body' | 'meta' | 'attachments'>): Attachment | undefined {
+  const dictation = message.meta.dictation as { fileId?: unknown; failed?: unknown } | undefined;
+  return dictation && !dictation.failed && message.body.trim() ? message.attachments.find((file) => file.fileId === dictation.fileId) : undefined;
+}
+
+/** True when a voice message's words are more than one short line: they fold to their first words. */
+export const spokenFolds = (text: string): boolean => text.trim().length > 80 || text.trim().includes('\n');
 
 /** True when a kept line is longer than its folded block shows (more than KEPT_LINES lines or KEPT_CHARS characters). */
 export function keptFolds(text: string): boolean {

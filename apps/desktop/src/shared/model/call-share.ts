@@ -6,6 +6,9 @@
 
 export type CallShareKind = 'screen' | 'camera';
 
+/** How long a device whose link to its PC is down stays in its call, and keeps what it shows there. */
+export const DROP_GRACE_MS = 30_000;
+
 /** One device showing something in a call: its key, its label (what call.look's `who` takes) and what it shows. */
 export interface CallShare { device: string; name: string; kind: CallShareKind }
 

@@ -118,7 +118,7 @@ final class AudioNote {
     Take stop() {
         level();
         close();
-        List<BubbleSound.Kept> all = new ArrayList<>(parts);
+        List<BubbleSound.Kept> all = sound.named(parts, System.currentTimeMillis());
         parts.clear();
         return all.isEmpty() ? null : new Take(all, !loud && earlier >= SILENT_AFTER_MS);
     }
@@ -137,7 +137,7 @@ final class AudioNote {
         if ((!ok && ms < BubbleSound.PART_MS) || part.length() == 0) { part.delete(); return; }
         earlier += ms;
         try { parts.add(sound.keep(part, false, ms, System.currentTimeMillis())); }
-        catch (IOException unnamed) { parts.add(new BubbleSound.Kept(part, false, ms)); } // it still goes with this draft
+        catch (IOException unnamed) { parts.add(new BubbleSound.Kept(part, false, ms)); } // stop() tries again; it still goes with this draft
     }
 
     /** Drops the take: nothing is kept. */
