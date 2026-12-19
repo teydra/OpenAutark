@@ -38,8 +38,10 @@ test('one click: no second menu, no "Switch now?" pop-up, no `now`', () => {
   assert.match(read('team/Profile.tsx'), /switchRequest\(agent\.id, agent\.modelPolicy, model\)/);
 });
 
-test('19.12.2026 (owner): the profile shows the model that runs – a pinned agent its pin (or the stand-in routing gives it), the others their last request', () => {
-  assert.equal(runningModel({ pin: SOL, last: OPUS }), SOL, 'the pin the agent accepted is what runs next, whatever the last request used');
+test('19.12.2026 (owner): the profile shows the model that runs – in a turn that turn\'s; between turns a pinned agent its pin (or the stand-in routing gives it), the others their last request', () => {
+  assert.equal(runningModel({ now: OPUS, pin: SOL, last: HAIKU, next: SOL }), OPUS, 'its turn runs on another model than the pin: that one');
+  assert.equal(runningModel({ now: HAIKU, last: OPUS, next: SOL }), HAIKU, 'no pin: the running turn too');
+  assert.equal(runningModel({ now: undefined, pin: SOL, last: OPUS }), SOL, 'between turns: the pin the agent accepted is what runs next, whatever the last request used');
   assert.equal(runningModel({ pin: SOL, last: OPUS, next: HAIKU }), HAIKU, 'a stand-in while the pin cannot run');
   assert.equal(runningModel({ last: OPUS, next: SOL }), OPUS, 'no pin: the model of the last request');
   assert.equal(runningModel({ pin: 'auto', last: OPUS, next: SOL }), OPUS, "'auto' is no pin");
@@ -75,5 +77,6 @@ test('the profile names no start model, no "Auto" and no last-used text', () => 
   const profile = read('team/Profile.tsx');
   assert.doesNotMatch(profile, /Start model|Last used|\bAUTO\b|'Auto'/);
   assert.match(profile, /<span>Model<\/span>/);
-  assert.match(profile, /useRoutePreview\(agent\.id, undefined, \[pin, last\?\.runId\], false\)/, 'a model that has not run yet shows what its next turn would use');
+  assert.match(profile, /useRoutePreview\(agent\.id, undefined, \[pin, last\?\.runId, models\.value, settings\.value\]\)/, 'asked anew when the pin, the accounts\' models or the settings change');
+  assert.match(profile, /runningModel\(\{ now: now\?\.model, pin, last: last\?\.model, next \}\)/);
 });

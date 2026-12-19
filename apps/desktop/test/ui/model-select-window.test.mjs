@@ -4,7 +4,7 @@
 // a fixed list in the page (as ollama-not-running-window.test.mjs does) and models.setPolicy is only recorded.
 // 19.12.2026 (owner, 2.1.33): the profile has ONE row "Model" with the model that runs – no "Start model", no "Auto", no "Last used";
 // an agent that has not run yet shows the model its next turn would use. agents.context (the last request) and routing.preview
-// are answered from the page too. Shots at desktop width and at 390 px, light and dark.
+// are answered from the page too, and the running turn (agent.activity) is pushed into it. Shots at desktop width and at 390 px, light and dark.
 // Run: npm run build && node --test test/ui/model-select-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -42,9 +42,12 @@ const FAKE = `(() => {
   };
   MessagePort.prototype.postMessage = function (frame, ...rest) {
     const method = frame && typeof frame === 'object' ? frame.method : undefined;
+    if (method) window.__wfEmit = (event, data) => dispatch.call(this, new MessageEvent('message', { data: { event, data } }));
     if (!(method in answers)) return post.call(this, frame, ...rest);
     if (method === 'models.setPolicy') window.__wfPolicies.push(frame.params);
-    setTimeout(() => dispatch.call(this, new MessageEvent('message', { data: { id: frame.id, result: answers[method]() } })), 0);
+    const noRoute = method === 'routing.preview' && !window.__wfRunning.next; // the model cannot run and nothing may stand in
+    const reply = noRoute ? { error: { code: 'unavailable', message: 'No account can run it now' } } : { result: answers[method]() };
+    setTimeout(() => dispatch.call(this, new MessageEvent('message', { data: { id: frame.id, ...reply } })), 0);
   };
 })();`;
 
@@ -137,6 +140,27 @@ test('the agent page offers each model once; older versions unfold by click and 
   await page.waitForTimeout(300);
   await page.evaluate((id) => { location.hash = `#/team/${id}`; }, manager.id);
   await row.locator('.select-value:not(.is-empty)').waitFor({ timeout: 15_000 });
+
+  // A pinned agent: its pin between turns, the turn's own model while one runs on another, and the new pin at once when nothing can run it.
+  const shows = async (name, why) => {
+    await row.locator('.select-value', { hasText: name }).waitFor({ timeout: 15_000 }).catch(() => undefined);
+    assert.deepEqual(await rowText(), ['Model', name], why);
+  };
+  const pinTo = (pin, next) => page.evaluate(([agent, model, route]) => {
+    window.__wfRunning = { last: 'claude:claude-opus-5-5', next: route };
+    window.__wfEmit('agent.upserted', { ...agent, modelPolicy: model ? { pin: model } : undefined });
+  }, [manager, pin, next]);
+  const turn = (model) => page.evaluate(([agentId, id]) => window.__wfEmit('agent.activity', { active: id ? [{ agentId, runId: 'run-now', note: '', startedAt: 1, model: id }] : [] }), [manager.id, model]);
+  await pinTo('codex:gpt-6.1-sol', 'codex:gpt-6.1-sol');
+  await shows('GPT-6.1 Sol', 'pinned, between turns: the pin');
+  await turn('claude:claude-haiku-5-5');
+  await shows('Claude Haiku 5.5', 'its turn went on with another model: the row shows that one');
+  await turn(null);
+  await shows('GPT-6.1 Sol', 'the turn ended: the pin again');
+  await pinTo('claude:claude-opus-4-6', null);
+  await shows('Claude Opus 4.6', 'a new pin nothing can run now: the pin, never the model from before');
+  await pinTo(null, 'claude:claude-opus-5-5');
+  await shows('Claude Opus 5.5', 'no pin: the last request');
 
   // 390 px, as on the phone: the row fits and shows the model, light and dark; the list opens there too.
   await size(390, 844);

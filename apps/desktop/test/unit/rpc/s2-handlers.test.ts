@@ -35,6 +35,7 @@ function setup() {
   const data = tempDir('wf-s2-');
   const agent: { id: string; name: string; mode: string; modelPolicy?: Record<string, unknown> } = { id: 'ag_01jab3k9z7mx2c4q', name: 'Manager', mode: 'manager' };
   const profile = { name: 'Alex', company: 'Studio' };
+  const gate: { usable: boolean; runs: Array<{ agentId: string; runId: string; split?: unknown }> } = { usable: true, runs: [] };
   const services = {
     db,
     paths: { data: data.dir },
@@ -64,7 +65,7 @@ function setup() {
       msg_small: { id, authorId: agent.id, state: 'failed', meta: { modelContextRejected: 'ollama:gemma3:1b' } },
       msg_plain: { id, authorId: agent.id, state: 'failed', meta: {} },
     } as Record<string, unknown>)[id] },
-    dispatcher: { activity: () => [] },
+    dispatcher: { activity: () => gate.runs, accountsUsable: () => gate.usable },
     wakes: { wake: record('wakes.wake') },
     log: { info: record('log.info') },
     modes: { get: (key: string) => ({ key }) },
@@ -116,7 +117,7 @@ function setup() {
     return entry.handler(params as never, ctx);
   }
   const named = (name: string) => calls.filter((entry) => entry[0] === name);
-  return { table, call, calls, named, db, services, data: data.dir, agent, profile, companyKeys };
+  return { table, call, calls, named, db, services, data: data.dir, agent, profile, gate, companyKeys };
 }
 
 async function rejectsCode(promise: Promise<unknown>, code: string): Promise<void> {
@@ -364,6 +365,30 @@ test('16.12.2026 models.setPolicy on a "too small" card (`failed`): the pick is 
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' }, failed: 'msg_plain' }, FULL_SECURE);
   assert.deepEqual(stored()?.[1], { pin: 'ollama:gemma3:1b' }, 'a failure that was no size limit: the agent is asked');
   assert.equal(named('wakes.wake').length, 1);
+});
+
+test('19.12.2026 models.setPolicy for an agent whose model cannot run: no turn of it can hear an ask, so the pick is set at once in the person\'s name', async () => {
+  const { call, named, agent, gate, db } = setup();
+  const AGENT = 'ag_01jab3k9z7mx2c4q';
+  const stored = () => named('policies.set').at(-1)?.slice(1);
+  const pick = { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol', effort: 'high' } };
+  agent.modelPolicy = { pin: 'claude:claude-opus-5-5', pinBy: { name: 'Manager', at: 5 } };
+  gate.usable = false;
+  // its own turn still runs: it hears the ask there
+  gate.runs = [{ agentId: AGENT, runId: 'run_1' }];
+  await call('models.setPolicy', pick, FULL_SECURE);
+  assert.deepEqual(stored()?.[1], { pin: 'claude:claude-opus-5-5', effort: 'high', pinBy: { name: 'Manager', at: 5 } });
+  assert.equal(pendingAsk({ db }, AGENT)?.modelId, 'codex:gpt-6.1-sol');
+  const asks = named('wakes.wake').length;
+  // only a part of it runs: no turn of its own can start
+  gate.runs = [{ agentId: AGENT, runId: 'run_2', split: { idx: 1 } }];
+  await call('models.setPolicy', pick, FULL_SECURE);
+  assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'codex:gpt-6.1-sol', effort: 'high', pinBy: { name: 'Alex', at: 1_000 } }], 'set now');
+  assert.equal(pendingAsk({ db }, AGENT), undefined, 'the older ask is answered by it');
+  assert.equal(named('wakes.wake').length, asks, 'nothing asked');
+  // the same model again (another field changed) keeps who set it
+  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'claude:claude-opus-5-5', effort: 'low' } }, FULL_SECURE);
+  assert.deepEqual(stored()?.[1], { pin: 'claude:claude-opus-5-5', effort: 'low', pinBy: { name: 'Manager', at: 5 } });
 });
 
 test('every phone reads usage and models with a refresh and sets an agent\'s policy; phone access over a secure transport', async () => {

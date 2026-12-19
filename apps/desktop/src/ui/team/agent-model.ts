@@ -19,13 +19,14 @@ export function paidPickConfirm(name: string) {
 }
 
 /**
- * The model an agent runs on right now (a catalog id): one with a pin of its own runs on what routing gives its next turn (`next`,
- * a stand-in while the pin cannot run), else on the pin; one without a pin runs on the model of its last request (`last`) and, if it
- * has never run, on the one its next turn would use. Undefined while none of these is known.
+ * The model an agent runs on right now (a catalog id): while a turn of its own runs, that turn's model (`now`). Between turns, one
+ * with a pin of its own stands on what routing gives its next turn (`next`, a stand-in while the pin cannot run), else on the pin;
+ * one without a pin on the model of its last request (`last`) and, if it has never run, on the one its next turn would use.
+ * Undefined while none of these is known.
  */
-export function runningModel(input: { pin?: string; last?: string; next?: string }): string | undefined {
+export function runningModel(input: { now?: string; pin?: string; last?: string; next?: string }): string | undefined {
   const pinned = !!input.pin && input.pin !== 'auto';
-  return (pinned ? input.next ?? input.pin : input.last ?? input.next) || undefined;
+  return (input.now ?? (pinned ? input.next ?? input.pin : input.last ?? input.next)) || undefined;
 }
 
 export interface ModelRow {

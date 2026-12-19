@@ -11,7 +11,7 @@ import { AgentAvatar, Icon, Select } from '../lib/ui.tsx';
 import { accounts, agentName, agents, allAgents, conversations, knownAgentMap, models, settings, upsertById } from '../lib/store.ts';
 import { isPersonSession, people, peopleMap, upsertPerson } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
-import { presenceOfAgent } from '../lib/working.ts';
+import { ownRun, presenceOfAgent } from '../lib/working.ts';
 import { useDevices } from '../lib/devices.ts';
 import { can, session } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -121,10 +121,11 @@ function AgentState({ agent }: { agent: Agent }) {
 function Model(props: { agent: Agent; editable: boolean }) {
   const { agent } = props;
   const pin = agent.modelPolicy?.pin;
+  const now = ownRun(agent.id);
   const last = useModelRequest(agent.id, true)?.part;
-  const next = useRoutePreview(agent.id, undefined, [pin, last?.runId], false)?.modelId;
-  const running = runningModel({ pin, last: last?.model, next });
-  const { value, options, more } = modelRow(models.value, running, last?.model === running ? last?.modelName : undefined);
+  const next = useRoutePreview(agent.id, undefined, [pin, last?.runId, models.value, settings.value])?.modelId;
+  const running = runningModel({ now: now?.model, pin, last: last?.model, next });
+  const { value, options, more } = modelRow(models.value, running, [now, last].find((run) => run?.model === running)?.modelName);
   const save = (model: string) => {
     void rpc.call('models.setPolicy', switchRequest(agent.id, agent.modelPolicy, model)).catch((error) => toastError(error, 'Could not save the model'));
   };
