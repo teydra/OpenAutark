@@ -218,7 +218,7 @@ test('desktop wiring: the manual download goes through the injected opener; only
   const updates = new DesktopUpdates({
     updater: fakeUpdater().updater,
     packaged: true, enabled: true, platform: 'darwin', arch: 'arm64', version: '0.2.0',
-    autoDownload: () => true,
+    autoDownload: () => true, beta: () => false,
     renderer: { rendererReady: true, prepareRestart: async () => true },
     idleSeconds: () => 600,
     runtime: { readiness: async () => ({ ready: true }), prepareRestart: async () => {}, stop: async () => {}, start: () => {} },

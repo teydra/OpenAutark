@@ -7,16 +7,27 @@
 
 import type { Attachment } from '../../../shared/model/chat.ts';
 import type { TextMarks } from '../../../shared/voice/marks.ts';
-import { dictation, dictationNote, type KeptPiece } from '../../lib/dictation.ts';
+import { dictation, dictationNote, type KeptPiece, type TakeFile } from '../../lib/dictation.ts';
 import { toAttachment } from '../../lib/files.ts';
-import { heldAttachment, takeStore, type HeldTake } from '../../lib/take-store.ts';
+import { heldAttachment, heldKey, takeStore, type HeldTake } from '../../lib/take-store.ts';
 import { pushToast } from '../../lib/toasts.ts';
 
 /**
  * What a stopped take gave: its text (marks beside it), its unheard pieces as audio chips (`kept`, `error`: why), or
- * `failed` (a toast said why).
+ * `failed` (a toast said why). `recording`: all of it as one chip, for the voice message it goes out as.
  */
-export interface DictationOutcome { text?: string; marks?: TextMarks; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number }
+export interface DictationOutcome { text?: string; marks?: TextMarks; recording?: Attachment; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number }
+
+/** The whole take as a chip held on this device (the chat's outbox uploads it with the line); none when it cannot be held – then the words go alone. */
+export async function recordingChip(sound: TakeFile, owner: string): Promise<Attachment | undefined> {
+  return takeStore.hold(sound.blob, sound.name, owner).then(heldAttachment, () => undefined);
+}
+
+/** A chip that goes nowhere: the piece this device held for it is deleted. */
+export function dropChip(chip: Attachment | undefined): void {
+  const key = chip && heldKey(chip.fileId);
+  if (key) void takeStore.drop(key);
+}
 
 /** The take ended without words and without a recording to keep. */
 export function sayNothingHeard(): void {

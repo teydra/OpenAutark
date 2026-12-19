@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { VOICE_CATALOG, catalogVoice, companyVoiceProviders, offeredVoices, speakAs, voiceIds, voiceOn } from '../../../src/shared/model/voice-catalog.ts';
+import { CHATGPT_VOICES, VOICE_CATALOG, callVoiceProvider, catalogVoice, companyVoiceProviders, offeredVoices, speakAs, voiceIds, voiceOn } from '../../../src/shared/model/voice-catalog.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-voices.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { adapterFor } from '../../../src/runtime/calls/realtime/adapters.ts';
@@ -32,6 +32,19 @@ test('every catalog voice plays on every route of its provider: Live, the Realti
       assert.equal(google.voice(entry.id), entry.id);
     }
   }
+});
+
+test('calls speak with the provider of the chosen call voice; with none chosen the first route the company has', () => {
+  for (const engine of ['codex-live', 'gpt-live', 'gpt-realtime'] as const) assert.equal(callVoiceProvider(engine, [key('google')]), 'openai');
+  assert.equal(callVoiceProvider('gemini-live', [key('openai')]), 'google');
+  assert.equal(callVoiceProvider(undefined, [key('google'), key('codex')]), 'openai');
+  assert.equal(callVoiceProvider(undefined, [key('google')]), 'google');
+  assert.equal(callVoiceProvider(undefined, [key('anthropic'), { provider: 'google', enabled: false }]), undefined);
+  assert.equal(callVoiceProvider(undefined, []), undefined);
+});
+
+test("ChatGPT's plan has a voice for every OpenAI voice offered", () => {
+  for (const id of voiceIds('openai')) assert.ok(CHATGPT_VOICES[id], id);
 });
 
 test('voices only some routes know are not offered: cove (Live only), fable, nova, onyx (speech only)', () => {

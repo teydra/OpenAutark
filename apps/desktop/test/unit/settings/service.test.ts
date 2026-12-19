@@ -28,6 +28,7 @@ test('defaults cover the full Settings shape with the confirmed values', () => {
   assert.equal(s.profile.timezone, 'Europe/Berlin');
   assert.equal(s.profile.language, 'en'); // owner 18.11.2026: English on every PC
   assert.deepEqual(s.notifications.pushFor, ['todo', 'blocker', 'important']);
+  assert.equal(s.notifications.ringtone, 'bell');
   assert.equal(s.preferences.sidebarWidth, 288);
   assert.equal(s.preferences.enterSends, true);
   assert.equal(s.chat?.rankedSearch, false);
@@ -96,6 +97,7 @@ test('validation rejects out-of-range values and unknown keys without writing', 
   rejects({ profile: { timezone: 'Mars/Base' } });
   rejects({ notifications: { quietHours: { from: '25:00', to: '07:00' } } });
   rejects({ notifications: { pushFor: ['spam'] } });
+  rejects({ notifications: { ringtone: 'siren' } });
   rejects({ permissions: { mode: 'autonomous' } }); // the section is gone
   rejects({ feedback: { includeDiagnostics: true } }); // gone too
   assert.equal(settings.get().preferences.sidebarWidth, 288);

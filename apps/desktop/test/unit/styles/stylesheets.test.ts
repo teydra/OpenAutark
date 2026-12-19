@@ -91,6 +91,24 @@ test('dark tokens are the same set for the explicit and the system dark theme', 
   const warm = blockVars(tokens, ':root[data-theme=light]');
   for (const name of warm) assert.ok(light.has(name), `${name} has a Light value but no base value`);
   for (const name of ['--chrome', '--sidebar', '--surface', '--text', '--line', '--selected']) assert.ok(warm.has(name), `Light must set ${name}`);
+  // 19.12.2026: its text, status and provider colors read on its own page, sidebar and header (WCAG AA) – a plan's badge in the rail was 3.6:1
+  const values = (selector: string) => {
+    const from = tokens.indexOf(`${selector} {`);
+    return Object.fromEntries([...tokens.slice(from, tokens.indexOf('\n}', from)).matchAll(/(--[\w-]+):\s*(#[0-9a-f]{3,6});/g)].map((m) => [m[1], m[2]]));
+  };
+  const luminance = (hex: string) => {
+    const full = hex.length === 4 ? [...hex.slice(1)].map((c) => c + c).join('') : hex.slice(1);
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const shown = { ...values(':root'), ...values(':root[data-theme=light]') };
+  const inks = ['--text', '--secondary', '--muted', '--danger', '--warn', '--success', '--connecting', '--remote',
+    ...Object.keys(shown).filter((name) => /^--provider-/.test(name) && !name.endsWith('-bar'))];
+  assert.ok(inks.length >= 14, 'the provider colors are among them');
+  for (const ink of inks) for (const ground of ['--surface', '--sidebar', '--chrome']) {
+    const [high, low] = [luminance(shown[ink]), luminance(shown[ground])].sort((a, b) => b - a);
+    assert.ok((high + 0.05) / (low + 0.05) >= 4.5, `Light: ${ink} on ${ground} is ${((high + 0.05) / (low + 0.05)).toFixed(2)}:1`);
+  }
 });
 
 test('the stylesheet index imports every other stylesheet once, tokens first', () => {

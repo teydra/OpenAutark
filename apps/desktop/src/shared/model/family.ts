@@ -1,5 +1,6 @@
 // A model id's family and version ("anthropic/claude-opus-5.5" → claude-opus, [5, 5]), from the provider model id alone.
-// The catalog order (order.ts) and the priors (priors.ts: a new version inherits its predecessor's entry) read it.
+// The catalog order (runtime models/order.ts), the priors (a new version inherits its predecessor's entry), the router and the
+// model lists of the UI (ui/lib/model-fit.ts modelChoices) read it.
 // Owns: the family/version parse and the version comparison. Never: I/O.
 
 /** A model id's family key and version ("anthropic/claude-opus-5.5" → claude-opus, [5, 5]). */
@@ -27,6 +28,12 @@ export function familyOf(model: string): Family {
   }
   return { family: words.join('-'), version };
 }
+
+/**
+ * "anthropic/claude-opus-5.5", "claude-opus-5-5" -> "claudeopus55": the maker's model, whichever connection lists it. Two ids with
+ * one key are one model for the router and for the UI's lists; a dated id ("claude-opus-5-5-20261001") is a model of its own.
+ */
+export const modelKey = (model: { model: string }): string => model.model.slice(model.model.lastIndexOf('/') + 1).toLowerCase().replace(/[\s_.-]+/g, '');
 
 /** Positive when version a is newer: numeric part by part; with an equal start the longer one is newer (5.1 > 5). */
 export function compareVersions(a: readonly number[], b: readonly number[]): number {

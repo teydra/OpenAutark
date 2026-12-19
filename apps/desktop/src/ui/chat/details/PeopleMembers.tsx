@@ -15,11 +15,6 @@ import { toastError } from '../../lib/toasts.ts';
 import { AgentAvatar, confirm, Icon, Menu } from '../../lib/ui.tsx';
 import type { MenuItem } from '../../lib/ui.tsx';
 
-/** Human members of the chat other than the one using this app ('human'). */
-export function personMembers(chat: ConversationSummary): Member[] {
-  return chat.members.filter((member) => member.kind === 'human' && member.memberId !== 'human' && !member.leftAt);
-}
-
 /** People the Add picker offers: active colleagues (and, on a person's device, the CEO) not in the chat yet. */
 export function peopleCandidates(chat: ConversationSummary, query: string): Person[] {
   const present = new Set(chat.members.filter((member) => !member.leftAt).map((member) => member.memberId));
