@@ -38,7 +38,7 @@ function company(t: TestContext, address: string, id: string | null, name: strin
   const faster = options.faster ?? 1;
   const service = new UpdateService(updater, {
     packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0',
-    autoDownload: () => true,
+    autoDownload: () => true, beta: () => false,
     facts: () => share.facts(),
     prepareInstall: (to) => share.drainAll(to),
     cancelInstall: () => { share.resumeAll(); },
@@ -352,7 +352,7 @@ async function desktop(t: TestContext, address: string, id: string | null, name:
   const can = { stop: Promise.resolve(), installing: false, auto: false };
   const window = new RendererLink({ onReadyChange: () => updates?.reevaluate() });
   const h = desktopDeps({
-    updater, autoDownload: () => can.auto, log: (line) => { log.push(line); }, renderer: window,
+    updater, autoDownload: () => can.auto, beta: () => false, log: (line) => { log.push(line); }, renderer: window,
     now: () => Date.now() * 50, setTimer, clearTimer: (handle) => { clearTimeout(handle as NodeJS.Timeout); },
     share: { address, companyId: id, company: () => name, installing: () => can.installing, quit: () => { h.order.push('quit'); } },
     install: {

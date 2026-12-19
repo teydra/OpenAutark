@@ -144,6 +144,16 @@ test('an older or the same version is refused before anything is fetched', linux
   try { assert.equal(newer.direct('9.9.9', `${newer.body}install\n`).status, 0); } finally { newer.end(); }
 });
 
+test('a beta installs over an older version, the official version over its beta, never a beta over the official one', linux, () => {
+  for (const [installed, next, status] of [['9.9.8', '9.9.9-beta.2', 0], ['9.9.9~beta.1', '9.9.9-beta.2', 0], ['9.9.9~beta.2', '9.9.9', 0], ['9.9.9', '9.9.9-beta.2', 17]] as const) {
+    const here = pc({ installed, version: next.replace('-', '~') }); // electron-builder packages 9.9.9-beta.2 as 9.9.9~beta.2
+    try {
+      assert.equal(here.direct(next, `${here.body}install\n`).status, status, `${next} over ${installed}`);
+      assert.equal(here.fetched().some((url) => url.endsWith(`/download/v${next}/latest-linux.yml`)), status === 0);
+    } finally { here.end(); }
+  }
+});
+
 test('no published release (offline, 404, no .deb in it, a bad checksum) installs nothing and offers the terminal way', linux, async () => {
   const body = 'package bytes\n'.repeat(200_000);
   const feeds = [null, 'version: 9.9.9\nfiles:\n  - url: autark-linux-x64.AppImage\n    sha512: abc\n    size: 3\n', feedOf({ sha512: 'not base64 of 64 bytes', size: body.length }), feedOf({ sha512: sha512(body), size: 0 })];
