@@ -57,7 +57,7 @@ test('dictationPrompt: last reply and words go as data before the request; nothi
 });
 
 test('B-080 F7, B-082: the legend an agent reads is one point in its own voice – no ask-rule, no "as heard"', () => {
-  assert.equal(MARKS_LEGEND, '(In dictated text ⟦?reading|sure %|other words %⟧ is a place the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best. ⟦Diktat⟧…⟦/Diktat⟧ holds what the person spoke: the whole message, or the spoken part of a partly typed one.)');
+  assert.equal(MARKS_LEGEND, '(In dictated text ⟦?reading|sure %|other words %⟧ is a place the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best. ⟦Diktat⟧…⟦/Diktat⟧ holds what the person spoke: the whole message, or the spoken part of a partly typed one. ⟦~…⟧ is a stamp from the sound, hidden from the person: a pause and its length, or how it is spoken from there on, compared with the rest of the take; it stands a few words exact, and "sounds …" is an impression, not a fact.)');
   assert.doesNotMatch(MARKS_LEGEND, /as heard/);
   assert.doesNotMatch(MARKS_LEGEND, /\bask\b|\byou\b|only when|must/i);
 });
