@@ -182,6 +182,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.getByRole('button', { name: 'Leave', exact: true }).count(), 0);
   assert.equal(await page.locator('.meeting-tile.speaking.person').count(), 0, 'not joined: nobody is heard here');
   await page.locator('.meeting-join').waitFor();
+  assert.equal(await page.locator('.meeting-not-in').textContent(), 'You hear nobody here until you join');
   await laidOut('not joined, PC');
   const offCentre = () => page.evaluate(() => {
     const grid = document.querySelector('.meeting-grid').getBoundingClientRect();
@@ -305,6 +306,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   await shot('phone-share');
   await demo('meeting-away');
   await go(meetingHash, '.meeting-join');
+  assert.equal(await page.locator('.meeting-not-in').textContent(), 'You hear nobody here until you join');
   await shot('phone-not-joined');
   await go('#/calls', '.meeting-card');
   assert.deepEqual(await page.locator('.meeting-card').evaluateAll((cards) => cards.filter((node) => {

@@ -2,7 +2,8 @@
 // screen's rules as plain functions over the call's roster and the pictures people show: who has a tile – from calls.live's
 // LiveCall.members, which every PC gets, so the holder and a PC that joined show the same ones; the holder's live state
 // (CallLiveState, only there) adds what its agents do – and in which order (this device's person first as "You", the other
-// people, then the agents, those in before those listening), which
+// people, then the agents, those in before those listening) – whoever is heard here has one, also while the roster does not
+// name them –, what a device that is not in says beside Join about whom it hears, which
 // shared screen takes the stage (the newest; any other one is a tile), how many columns the grid has and how large a tile
 // is (the layout chooses itself from the tile count and the stage's size – no layout menu), and the Meetings page's line
 // of a room ("3 here").
@@ -61,6 +62,8 @@ export interface MeetingInput<S = unknown> {
   mutedPeople?: ReadonlySet<string>;
   /** Who came by the guest link: the call's roster does not know them. `id`: the key their pictures and speaking carry. */
   guests?: ReadonlyArray<{ id: string; name: string }>;
+  /** Whose sound of this call plays on this device now (people-call.ts peopleHeard): nobody is heard without a tile. */
+  heard?: ReadonlyArray<{ personId: string; name: string; guest?: true }>;
   selfSpeaking: boolean;
   selfMuted: boolean;
 }
@@ -113,7 +116,31 @@ function personTiles<S>(input: MeetingInput<S>): MeetingTile<S>[] {
   if (input.joined) add(HUMAN_ID, input.selfName, true);
   for (const one of people) if (!own(one)) add(one.key, one.member.name, false);
   for (const guest of input.guests ?? []) add(guest.id, guest.name, false, true);
+  // heard before the roster names them, or never named by it; this person's own other device stays "You"
+  const mine = (name: string) => input.joined && (name === input.selfName || people.some((one) => own(one) && one.member.device === name));
+  for (const one of input.heard ?? []) if (one.guest || !mine(one.name)) add(one.personId, one.name || 'Someone', false, one.guest);
   return [...tiles.values()];
+}
+
+/** Names in a line: "Cleo", "Cleo and Dan", "Cleo, Dan and 2 more". */
+function nameList(names: readonly string[]): string {
+  if (names.length < 3) return names.join(' and ');
+  return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
+}
+
+/**
+ * Beside Join on a device that is not in the meeting: whom it hears. Nobody of this meeting (said only when somebody is
+ * there), the moment its sound takes to end, or – while this window is in another call – the people of that one, so a voice
+ * is never taken for somebody of this meeting. `chat`: the name of the chat their call is in.
+ */
+export function notInLine(count: number, here: readonly string[], elsewhere: ReadonlyArray<{ name: string; chat: string }>): string | undefined {
+  const names = (all: readonly string[]) => nameList([...new Set(all.map((name) => name || 'Someone'))]);
+  if (here.length) return `You still hear ${names(here)}`;
+  if (elsewhere.length) {
+    const chats = new Set(elsewhere.map((one) => one.chat));
+    return `You hear ${names(elsewhere.map((one) => one.name))} from ${chats.size === 1 ? [...chats][0] : 'other calls'}, nobody from here`;
+  }
+  return count ? 'You hear nobody here until you join' : undefined;
 }
 
 /** Who is on the screen: the stage (a shared screen) and the tiles, in their order. */
