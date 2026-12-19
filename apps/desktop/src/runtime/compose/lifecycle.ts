@@ -43,7 +43,7 @@ export interface StopStep {
 
 /**
  * Stop order: the restart pause, the dispatcher (no new turns), then realtime calls and the calendar, sign-ins, timers,
- * watchers, the client-facing servers with the device connections (meeting server, LAN
+ * watchers, the PC's cleaning, the client-facing servers with the device connections (meeting server, LAN
  * answers) before the peer listener, the mesh, engines and child processes, the file owners of the data
  * folder before its watcher, and the database last.
  */
@@ -61,6 +61,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'scheduler', run: () => core.scheduler.stop() }, // B-044: awaits the last next-due.json write (no temp file left)
     { name: 'catalog', run: () => core.catalog.stop() },
     { name: 'public library', run: () => closeCatalogs() }, // 04.12.2026: the catalogue file and its retry timer (library/catalog.ts)
+    { name: 'PC cleanup', run: () => network.cleanup?.stop() }, // before the computer service its closing runs through
     { name: 'browser', run: () => network.browser.close?.() },
     { name: 'computer', run: () => network.computer.dispose?.() },
     { name: 'rpc', run: () => network.rpc.close() },

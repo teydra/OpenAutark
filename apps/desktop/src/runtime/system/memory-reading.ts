@@ -10,6 +10,7 @@
 // - macOS: the kernel's pressure level (kern.memorystatus_vm_pressure_level; 4 = critical).
 // Each reading is cached and refreshed in the background, so the gate's synchronous check never waits on a process.
 // heavyApps lists the biggest programs on this PC for the person's and the agents' one line – read only while turns wait long.
+// OWN_OR_SYSTEM, the names that are no other app, also serves the rule of what may be closed (unused-programs.ts).
 // readPrograms, below it, is the one read of the process list (waits/probes.ts asks it whether a program still runs).
 // Owns: those readings and their parsing. Never: closes, signals or changes another program.
 
@@ -167,7 +168,7 @@ function readMacLevel(): number | undefined {
 export interface HeavyApp { name: string; bytes: number }
 
 /** Autark's own processes and the system's are not "other apps" the person could close. */
-const OWN_OR_SYSTEM = new Set([
+export const OWN_OR_SYSTEM: ReadonlySet<string> = new Set([
   'autark', 'autark helper', 'autark helper (renderer)', 'autark helper (gpu)', 'autarkdesktopbroker', 'claude', 'codex',
   'system', 'registry', 'memory compression', 'secure system', 'svchost', 'dwm', 'csrss', 'lsass', 'services', 'wininit', 'winlogon',
   'smss', 'fontdrvhost', 'msmpeng', 'searchhost', 'explorer', 'systemd', 'kernel_task', 'launchd', 'windowserver',

@@ -1,20 +1,20 @@
 // An agent's context as its model has it (CEO 15.12., 17.12. + 18.12.2026): the one redacted snapshot (agents.context, synced to
 // linked PCs, read by phones from the owner PC) as one running text in the order the model reads it – system prompt, tools, then
 // the messages with each call and its result –, every part under the name it has in the request and only a slight tint per kind;
-// no folds, cards or headings. Beside it a rail that finds a part (ContextRail.tsx), above it the whole of it as one file
-// (context-file.ts). Shown in the chat's side panel (chat/ChatContext.tsx; a sheet on the phone) and on the agent's Activity
+// no folds, cards or headings. Beside it a rail that finds a part (ContextRail.tsx), above it the whole of it as one file,
+// as this text or as the pure JSON (context-file.ts). Shown in the chat's side panel (chat/ChatContext.tsx; a sheet on the phone) and on the agent's Activity
 // page, never in a pop-up. Every part is there whole, nothing has to be opened; a long context stays light because what is off
 // screen is not laid out (activity.css content-visibility, with the height its text will take).
 // Owns: drawing the blocks. Never: fetches anything but agents.context, reads a local file, orders the parts or guesses what is not recorded.
 
 import { useMemo, useRef, useState } from 'preact/hooks';
 import type { ContextPart } from '../../shared/api/methods.ts';
-import { contextBlocks, contextFile, contextTokens, type ContextArea, type ContextBlock } from '../../shared/text/context-text.ts';
+import { contextBlocks, contextFile, contextJson, contextTokens, type ContextArea, type ContextBlock } from '../../shared/text/context-text.ts';
 import { fullDate } from '../lib/format.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { ContextRail } from './ContextRail.tsx';
-import { copyContextFile } from './context-file.ts';
+import { copyContextFile, type ContextFileType } from './context-file.ts';
 import { blockKeys, textPieces, textRows } from './context-pieces.ts';
 import { useModelRequest } from './use-model-request.ts';
 
@@ -36,15 +36,19 @@ function Block({ block, area, stop }: { block: ContextBlock; area?: ContextArea;
 
 function Context({ part }: { part: ContextPart }) {
   const root = useRef<HTMLElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<ContextFileType | null>(null);
   const blocks = useMemo(() => contextBlocks(part.text), [part.text]);
   const messages = useMemo(() => blocks.filter(isMessage), [blocks]);
   const areas = useMemo(() => [...new Set(blocks.map((block) => block.area))], [blocks]);
   const head = `${part.modelName || part.model} · ${part.engine} · ${fullDate(part.at)}`;
   const size = `about ${count(contextTokens(blocks))} tokens`;
-  const copy = async () => {
-    setBusy(true);
-    try { await copyContextFile(contextFile(`${head}\n${size}, secrets masked`, blocks), part.at); } catch (error) { toastError(error, 'Could not copy the file'); } finally { setBusy(false); }
+  const copy = async (type: ContextFileType) => {
+    setBusy(type);
+    try {
+      const text = type === 'json' ? contextJson(part.text) : contextFile(`${head}\n${size}, secrets masked`, blocks);
+      if (text === undefined) throw new Error('This request was too long to keep whole, so there is no JSON of it. Copy as file has the end of it.');
+      await copyContextFile(text, part.at, type);
+    } catch (error) { toastError(error, 'Could not copy the file'); } finally { setBusy(null); }
   };
   // The rail moves with every scroll; the blocks are drawn once per snapshot.
   const body = useMemo(() => {
@@ -58,7 +62,8 @@ function Context({ part }: { part: ContextPart }) {
     <section class="activity-context" ref={root}>
       <header class="ctx-head">
         <div><strong>{head}</strong><small>{size} · secrets masked{part.cut && ' · shortened, it is too long to keep whole'}</small></div>
-        <Button icon="copy" busy={busy} onClick={() => void copy()}>Copy as file</Button>
+        <Button icon="copy" busy={busy === 'txt'} disabled={busy !== null} onClick={() => void copy('txt')}>Copy as file</Button>
+        <Button icon="copy" busy={busy === 'json'} disabled={busy !== null} onClick={() => void copy('json')}>Copy as JSON</Button>
       </header>
       <div class="ctx-grid">
         <div class="ctx-blocks">{body}</div>
