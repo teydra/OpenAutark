@@ -83,10 +83,18 @@ export function hasMarks(text: string): boolean {
   return text.includes(MARK_OPEN) || text.includes(DICTATION_OPEN) || text.includes(STAMP_OPEN);
 }
 
-const INLINE = /⟦\?([^⟧]*)⟧|⟦~([^⟧]*)⟧|⟦Diktat⟧|⟦\/Diktat⟧/g;
+const INLINE = /⟦\?([^⟦⟧]*)⟧|⟦~([^⟦⟧]*)⟧|⟦Diktat⟧|⟦\/Diktat⟧/g;
 
-/** An inline text (⟦?…⟧ marks, ⟦~…⟧ stamps, ⟦Diktat⟧ tags) as plain text with its spans; an unreadable place ("…") leaves no span, an unknown stamp nothing. */
-export function spansFromInline(inline: string): MarkedText {
+const SAY = `(?:${[...SAYS].sort((a, b) => b.length - a.length).join('|')}|pause [1-9]\\d{0,3} s)`;
+/** A whole mark (kept) or what a hearing model left of one it wrote wrongly, with the spaces after it: a listed stamp without
+ *  its ~ or one of its brackets, or one of our brackets alone. Ordinary brackets are the person's words. */
+const LEFTOVER = new RegExp(`⟦[?~][^⟦⟧]*⟧|⟦/?Diktat⟧|(?:(?:⟦~?|~)\\s*${SAY}\\s*⟧|⟦~\\s*${SAY}(?![\\p{L}\\p{N}])|⟦[~?]?|⟧)( *)`, 'giu');
+const withoutLeftovers = (inline: string) => inline.replace(LEFTOVER, (whole: string, spaces: string | undefined, at: number) =>
+  (spaces === undefined ? whole : !at || /\s/.test(inline[at - 1]!) ? '' : spaces));
+
+/** An inline text (⟦?…⟧ marks, ⟦~…⟧ stamps, ⟦Diktat⟧ tags) as plain text with its spans; an unreadable place ("…") leaves no span, an unknown or broken stamp nothing. */
+export function spansFromInline(heard: string): MarkedText {
+  const inline = withoutLeftovers(heard);
   let text = '';
   let at = 0;
   let open = -1;
@@ -245,4 +253,4 @@ export function markUncertainWords(text: string, words: ReadonlyArray<{ text: st
 }
 
 /** For an agent reading a person's message with marks (context/render.ts adds it once); in my own voice, one point. */
-export const MARKS_LEGEND = '(In dictated text ⟦?reading|sure %|other words %⟧ is a place the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best. ⟦Diktat⟧…⟦/Diktat⟧ holds what the person spoke: the whole message, or the spoken part of a partly typed one. ⟦~…⟧ is a stamp from the sound, hidden from the person: a pause and its length, or how it is spoken from there on, compared with the rest of the take; it stands a few words exact, and "sounds …" is an impression, not a fact.)';
+export const MARKS_LEGEND = '(In dictated text ⟦?reading|sure %|other words %⟧ is a place the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best. ⟦Diktat⟧…⟦/Diktat⟧ holds what the person spoke: the whole message, or the spoken part of a partly typed one. ⟦~…⟧ is a stamp from the sound, hidden from the person: a pause and its length, or how it is spoken from there on, compared with the rest of the take; it stands a few words exact, and "sounds …" is an impression, not a fact. These marks are for me alone: I put none of them into anything I write, quote or send.)';

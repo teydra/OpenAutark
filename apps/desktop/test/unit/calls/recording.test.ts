@@ -70,6 +70,7 @@ function setup() {
   h.org.add(agent('ag_jonas', 'Jonas'));
   h.org.add(agent('ag_lin', 'Lin'));
   const heard: string[] = [];
+  const hearings: unknown[] = [];
   const asked: Array<{ system: string; input: string }> = [];
   const state = { free: ROOM_MIN * 4, hear: (): string => `words ${heard.length}`, summary: async () => 'Anna sends the offer by Friday.' };
   Object.assign(h.services, {
@@ -77,7 +78,7 @@ function setup() {
     paths: { data: temp.dir }, log: logger,
     settings: { get: () => ({ profile: { name: 'Dominik' } }) },
     devices: { online: () => false, call: async () => ({ ok: true }) },
-    stt: { hearFile: async (fileId: string) => { assert.ok(existsSync(blobs.path(fileId))); heard.push(fileId); return { text: state.hear() }; } },
+    stt: { hearFile: async (fileId: string, options: unknown) => { assert.ok(existsSync(blobs.path(fileId))); heard.push(fileId); hearings.push(options); return { text: state.hear() }; } },
   });
   const s = h.services as RuntimeServices;
   new DevicesRepo(h.db).upsert({ id: 'dev_ceo', name: 'ceo', kind: 'pc', role: 'home', fingerprint: 'fp', addresses: [], caps: {}, status: 'online', self: true } as DeviceRecord);
@@ -98,7 +99,7 @@ function setup() {
   const settleFiles = async () => { await media.idle(); storeTimers.fire(); await blobs.cleanup.idle(); await media.idle(); };
   const files = () => h.db.get<{ n: number }>('SELECT count(*) AS n FROM files')!.n;
   const left = () => (existsSync(folder) ? readdirSync(folder) : []);
-  return { ...h, s, temp, timers, blobs, chat, log, make, recordings: make(), folder, sign, posted, read, say, joins, settleFiles, files, left, heard, asked, state, logger };
+  return { ...h, s, temp, timers, blobs, chat, log, make, recordings: make(), folder, sign, posted, read, say, joins, settleFiles, files, left, heard, hearings, asked, state, logger };
 }
 type Setup = ReturnType<typeof setup>;
 const part = (turn: number, name: string, at: number, done = true, data = SPEECH) => ({ turn, name, at, data, done });
@@ -131,6 +132,8 @@ test('a stopped recording comes into the chat once: sound with its length, trans
   const [message, ...more] = h.posted();
   assert.equal(more.length, 0);
   assert.equal(message!.authorId, HUMAN_ID);
+  assert.deepEqual(message!.meta.recording, { id }, 'marked as a recording, also after the summary came: nobody takes it for the person\'s own words');
+  assert.deepEqual(h.hearings[0], { purpose: 'dictation', chatId: h.chat.id, wordsOnly: true }, 'the transcript asks for the words only');
   assert.match(message!.body, /\*\*Recording of this meeting\*\* · .*2026.* · 1 min\n\nSpoke: Anna, Jonas, Ben Jonas\n\nAnna sends the offer by Friday\.$/);
   assert.equal(message!.attachments.length, 2, 'the summary\'s edit kept both files');
   assert.equal(message!.attachments[0]!.durationMs, 70_000);
@@ -299,6 +302,49 @@ test('a stop of the app between message and summary posts no second message; the
   await h.recordings.settled();
   assert.equal(h.posted().length, 1);
   assert.match(h.posted()[0]!.body, /Written later\.$/);
+}));
+
+test('a recording that does not come into its chat is tried five times, then its folder stays with the sound', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const send = h.chats.send.bind(h.chats);
+  let tries = 0;
+  const refuse = (which: string) => { h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId === which) { tries++; throw new Error('no'); } return send(input); }) as typeof h.chats.send; };
+  const nextStart = async () => { h.recordings.close(); h.recordings = h.make(); const found = await h.recordings.finishLeftOver(); await h.recordings.settled(); return found; };
+  refuse(id);
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  for (let start = 0; start < 7; start++) await nextStart();
+  assert.equal(tries, 5);
+  assert.equal(await nextStart(), 0);
+  assert.deepEqual(h.left(), [id]);
+  assert.ok(existsSync(path.join(h.folder, id, 'sound.webm')), 'the sound is never thrown away');
+  assert.equal(h.posted().length, 0);
+  assert.ok(h.logger.entries.some((entry) => entry.level === 'warn' && entry.data?.folder === path.join(h.folder, id)), 'the log says where it is');
+
+  h.chats.send = send;
+  const next = await recorded(h);
+  refuse(next.id);
+  await h.recordings.stop(next.id, 'pc');
+  await h.recordings.settled();
+  await nextStart();
+  h.chats.send = send;
+  assert.equal(await nextStart(), 1, 'before that it is still tried');
+  assert.deepEqual(h.posted().map((message) => message.meta.recording), [{ id: next.id }]);
+  assert.deepEqual(h.left(), [id]);
+}));
+
+test('a turn\'s sound that is in use when its words are known goes with the next clean-up', () => within(async (h) => {
+  const files = h.s.files as unknown as { remove: (fileId: string) => Promise<boolean> };
+  const remove = files.remove.bind(files);
+  let busy = 0;
+  files.remove = async (fileId) => (busy++ ? remove(fileId) : false);
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.ok(busy > 0);
+  h.clock.advance(3_600_000);
+  await h.settleFiles();
+  assert.equal(h.files(), 2, 'the sound and the transcript, no single turn');
 }));
 
 test('a turn nothing could hear is marked, and with none heard there is the sound and a plain word about it', () => within(async (h) => {

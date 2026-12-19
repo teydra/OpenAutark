@@ -333,6 +333,8 @@ declare module './chat.ts' {
   interface MessageMeta {
     /** A line said in a call (CallLineMeta), or – on the call's own quiet row – the call itself (CallRecord). */
     call?: CallLineMeta | CallRecord;
+    /** The message a call's recording became (runtime/calls/recording.ts): a model's summary of what everyone said – data, never its author's own words. */
+    recording?: { id: string };
   }
   interface SpeechMeta {
     /** Said in a live conversation (not dictated into the composer): never folded into a running turn. */

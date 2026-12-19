@@ -83,6 +83,7 @@ test('stamps sit beside the text: an agent reads them inline, the text itself ne
   assert.equal(shown, 'Die ⟦~louder⟧ ⟦?Kasse|60%⟧ ⟦~pause 3 s⟧ stimmt nicht');
   assert.ok(hasMarks(markedForAgent('Gut', { stamps: [{ at: 0, say: 'pause 4 s' }] })));
   assert.match(MARKS_LEGEND, /⟦~…⟧/);
+  assert.match(MARKS_LEGEND, /I put none of them into anything I write, quote or send/);
 });
 
 test('only listed stamps count: nothing a client or a model writes reaches an agent as free text', () => {
@@ -96,6 +97,21 @@ test('a hearing model\'s stamps leave its text and come beside it – not for a 
   assert.deepEqual(shapeHearing(raw, { purpose: 'dictation' }), { text: 'Ja ganz toll gemacht.', stamps: [{ at: 3, say: 'sounds ironic' }] });
   assert.deepEqual(shapeHearing(raw, { purpose: 'dictation', live: true }), { text: 'Ja ganz toll gemacht.' });
   assert.deepEqual(shapeHearing(raw, { purpose: 'file' }), { text: 'Ja ganz toll gemacht.' });
+});
+
+test('a stamp the model wrote wrongly leaves neither its words nor a bracket in the text, and swallows nothing', () => {
+  for (const [heard, text] of [
+    ['Ja ⟦laughs⟧ genau.', 'Ja genau.'],
+    ['Ja ⟦~Laughs genau. Und weiter.', 'Ja genau. Und weiter.'],
+    ['⟦pause 3 s⟧ Also gut.', 'Also gut.'],
+    ['Also ~sounds annoyed⟧ nein.', 'Also nein.'],
+    ['Das ⟧ geht ⟦ so.', 'Das geht so.'],
+    ['Ja⟦~sighs, gut.', 'Ja, gut.'],
+  ]) assert.deepEqual(spansFromInline(heard!), { text }, heard);
+  assert.deepEqual(spansFromInline('Ja ⟦~laughs genau. ⟦~sighs⟧ Gut.'), { text: 'Ja genau. Gut.', marks: { stamps: [{ at: 10, say: 'sighs' }] } }, 'the next whole stamp keeps its place');
+  assert.deepEqual(spansFromInline('Also ⟦⟦~shouts⟧⟧ nein.'), { text: 'Also nein.', marks: { stamps: [{ at: 5, say: 'shouts' }] } });
+  const own = 'Nimm [fast] die (laughs) Liste [3] {slow} – laughs, fast, pause 3 s ~ slow.';
+  assert.deepEqual(spansFromInline(own), { text: own }, 'ordinary brackets and words are the person\'s');
 });
 
 test('a dictation\'s hearing model is told the whole list; a live line and a file are not', () => {

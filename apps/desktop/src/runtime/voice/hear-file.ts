@@ -36,6 +36,8 @@ export interface HearOptions {
   chatId?: string;
   /** Dictation: a spoken conversation line – never marked. */
   live?: boolean;
+  /** Dictation: the words only – the model that hears writes no alternatives and no stamps (a meeting's transcript). */
+  wordsOnly?: boolean;
 }
 
 /** The text, plain, with whatever else the way that heard it gave. Keys are present only when they have a value. */

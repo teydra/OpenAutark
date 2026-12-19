@@ -18,6 +18,7 @@ import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import { isOutsideLeg, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
+import { queueReclaim } from '../chat/reclaim.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { ChatOpener } from '../decision/engine-runner.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
@@ -41,6 +42,8 @@ const SUMMARY_MS = 120_000;
 const SUMMARY_PART = 40_000;
 /** So many turns lost one after another: nothing here can hear, so the rest is not tried. */
 const DEAF_AFTER = 3;
+/** A recording that could not be brought into its chat at so many starts is left where it is, sound and all. */
+const FINISH_TRIES = 5;
 const LOG = 'log.jsonl';
 const SOUND = 'sound.webm';
 const RATE = 16_000;
@@ -53,9 +56,11 @@ type Why = 'stopped' | 'left' | 'quiet' | 'disk' | 'long' | 'restart' | 'unseen'
 interface Start { id: string; conversationId: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
 interface Turn { turn: number; name: string; at: number; done?: true; text?: string; lost?: true }
 /** One line of the log; together they are the recording as far as it is known. */
-type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string };
+type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string } | { failed: true };
 interface Recording {
   start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number; who?: string }; posted?: string;
+  /** How often it could not be finished. */
+  failed: number;
   /** Bytes of sound, and when the last of it came. */
   bytes: number; lastAt: number;
   writes: Promise<void>; hearing: Promise<void>; idle?: unknown; lostInARow: number;
@@ -111,6 +116,7 @@ function take(rec: Recording, line: Line): void {
     if (turn && line.text !== undefined) turn.text = line.text;
     else if (turn) turn.lost = true;
   } else if ('end' in line) rec.end = { why: line.end, at: line.at, ...(line.who ? { who: line.who } : {}) };
+  else if ('failed' in line) rec.failed++;
   else rec.posted = line.posted;
 }
 
@@ -205,6 +211,7 @@ export class Recordings {
       if (this.all.has(name)) continue;
       const rec = await this.load(path.join(this.root, name));
       if (!rec) { await rm(path.join(this.root, name), { recursive: true, force: true }); continue; } // stopped before its first sound
+      if (!rec.posted && rec.failed >= FINISH_TRIES) { this.s.log.warn('call recording left in its folder: it could not be finished', { recording: rec.start.id, folder: rec.dir, tries: rec.failed }); continue; }
       found++;
       this.all.set(rec.start.id, rec);
       for (const turn of rec.turns.values()) if (turn.done && turn.text === undefined && !turn.lost) this.hearSoon(rec, turn.turn);
@@ -225,7 +232,7 @@ export class Recordings {
   async settled(): Promise<void> { while (this.ending.size) await Promise.all(this.ending); }
 
   private blank(start: Start, dir: string): Recording {
-    return { start, dir, turns: new Map(), bytes: 0, lastAt: start.startedAt, writes: Promise.resolve(), hearing: Promise.resolve(), lostInARow: 0 };
+    return { start, dir, turns: new Map(), failed: 0, bytes: 0, lastAt: start.startedAt, writes: Promise.resolve(), hearing: Promise.resolve(), lostInARow: 0 };
   }
 
   private running(id: string, deviceKey: string): Recording {
@@ -345,6 +352,7 @@ export class Recordings {
       await rm(rec.dir, { recursive: true, force: true, maxRetries: 3 });
     } catch (error) {
       this.s.log.warn('call recording not finished; the next start tries again', { recording: id, error: String(error) });
+      if (!this.stopped) await this.jot(rec, { failed: true });
     } finally { this.all.delete(id); }
   }
 
@@ -371,8 +379,8 @@ export class Recordings {
 
   private async words(rec: Recording, turn: Turn, pcm: Uint8Array): Promise<string> {
     const file = await this.s.files.put(pcm16Wav([pcm], RATE), `${rec.start.id}-${turn.turn}.wav`, 'audio/wav');
-    try { return flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId: rec.start.conversationId })).text, 20_000); } finally {
-      await reclaimerOf(this.s.files)?.remove(file.id).catch(() => undefined);
+    try { return flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId: rec.start.conversationId, wordsOnly: true })).text, 20_000); } finally {
+      if (!await reclaimerOf(this.s.files)?.remove(file.id).catch(() => false)) queueReclaim(this.s.files, [file.id]); // in use just now: the clean-up takes it
     }
   }
 
@@ -420,7 +428,7 @@ export class Recordings {
       ...(!lost && !words ? ['No words were heard in it.'] : []),
       ...(words ? [PENDING] : []),
     ].join('\n\n');
-    const message = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id });
+    const message = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } });
     await this.jot(rec, { posted: message.id });
     this.s.log.info('call recording posted', { recording: id, message: message.id, spoke: names.length, lost });
   }
