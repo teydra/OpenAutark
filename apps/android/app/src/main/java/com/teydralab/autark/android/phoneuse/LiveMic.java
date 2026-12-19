@@ -36,17 +36,29 @@ final class LiveMic {
     private final Sink sink;
     private final Runnable lost;
     private final Clock clock;
+    /** "Hey Autark"'s listener: silence since every try is a microphone it cannot have (review of PR 837: it stayed open, deaf). */
+    private final boolean listener;
     private volatile boolean running = true;
+    private volatile String why;
 
     /** `lost` runs once when the microphone cannot be brought back. */
-    LiveMic(Opener opener, Sink sink, Runnable lost, Clock clock) {
+    LiveMic(Opener opener, Sink sink, Runnable lost, Clock clock) { this(opener, sink, lost, clock, false); }
+
+    /** `listener`: a recorder that stayed digitally silent after the last try is lost too – a take records the silence on,
+     *  as the person may speak yet; a listener that hears nothing is no listener, and Android silences one this way when the
+     *  app may not use the microphone from the background. */
+    LiveMic(Opener opener, Sink sink, Runnable lost, Clock clock, boolean listener) {
         this.opener = opener;
         this.sink = sink;
         this.lost = lost;
         this.clock = clock;
+        this.listener = listener;
     }
 
     void stop() { running = false; }
+
+    /** Why the microphone was lost, for the log ("gave only silence", "gave no sound", "could not be opened", "broke"); null before. */
+    String why() { return why; }
 
     /** Reads `first` (open already) until stop(); the Mic's own thread. */
     void run(Recorder first) {
@@ -72,12 +84,16 @@ final class LiveMic {
                 }
                 long wait = DEAD_MS << tries;
                 boolean gone = count < 0 || now - last >= wait;
-                boolean silent = !live && now - opened >= wait && tries < TRIES; // after the last try the silence is recorded on
+                boolean silent = !live && now - opened >= wait && (tries < TRIES || listener); // a take records the last silence on
                 if (!gone && !silent) {
                     if (count == 0) clock.pause(POLL_MS);
                     continue;
                 }
-                if (tries == TRIES) { if (running) lost.run(); return; }
+                if (tries == TRIES) {
+                    why = mic == null ? "could not be opened" : count < 0 ? "broke" : gone ? "gave no sound" : "gave only silence";
+                    if (running) lost.run();
+                    return;
+                }
                 tries++;
                 if (mic != null) mic.close(); // first: a second recorder beside it would share its fate
                 mic = null;
