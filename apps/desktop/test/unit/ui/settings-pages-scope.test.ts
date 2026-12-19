@@ -39,7 +39,7 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
   devices: { source: read('settings/DevicesGroup.tsx'), holds: [] },
   pc: {
     source: read('settings/PcBehavior.tsx') + part(callVoice, 'AudioPortGroup'),
-    holds: ['calls.audioPort', 'notifications.computerUse', 'preferences.keepPcAwake', 'preferences.openAtLogin', 'preferences.wakeForWork'],
+    holds: ['calls.audioPort', 'notifications.computerUse', 'preferences.closeUnused', 'preferences.keepPcAwake', 'preferences.openAtLogin', 'preferences.wakeForWork'],
   },
   profile: {
     source: part(read('settings/ProfilePage.tsx'), 'OwnRows') + part(read('settings/ProfilePage.tsx'), 'ProfilePage'),

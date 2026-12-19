@@ -2,19 +2,22 @@
 // 20.11.2026: no second toggle for that), keep it awake without keeping the screen on, wake it for work, the line while an agent
 // uses it, and what is missing on it: the desktop broker (01.12.2026, BrokerRow.tsx), a bash (bash-view.ts), Chromium's sandbox
 // (08.12.2026, SandboxRow.tsx), the floating bubble on Wayland (main/bubble-owner.ts).
+// 19.12.2026: the switch for closing programs nobody uses, with the last cleaning (runtime/system/pc-cleanup.ts).
 // In the PC's own window these rows are part of Settings › General; on a phone or in a browser they are the page "PC settings"
 // under "Your PC" (19.12.2026, CEO: no Windows setting is offered as the phone's own), headed with the PC's name. A securely
 // paired owner phone changes them there (owner 12.11.2026); colleagues and plain-LAN devices do not.
 // Owns: these rows and their mapping onto Settings fields. Never: a value a phone or browser keeps for itself (GeneralPage.tsx).
 
-import type { NotificationSettings, Preferences } from '../../shared/model/system.ts';
+import { securityOf, type NotificationSettings, type Preferences } from '../../shared/model/system.ts';
 import { useThisPc } from '../lib/devices.ts';
+import { logTime } from '../lib/format.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { canEditOwnerSettings } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { bashRowView } from './bash-view.ts';
 import { BrokerRow } from './BrokerRow.tsx';
+import { cleanHint } from './clean-view.ts';
 import { act, Group, Row, Toggle } from './controls.tsx';
 import { pcTitle, PLACE, thePc } from './place.ts';
 import { SandboxRow } from './SandboxRow.tsx';
@@ -39,6 +42,8 @@ export function PcBehavior() {
   const installed = systemInfo.value?.packaged === true; // the launcher registers only in the installed app
   const pcOs = bridge ? os : systemInfo.value?.platform === 'win32' ? 'windows' : 'other'; // the PC's, not this phone's
   const start = pcOs === 'windows' ? 'Start with Windows' : 'Start at login';
+  const cleaned = systemInfo.value?.lastCleanup;
+  const decides = securityOf(value).mode === 'trust'; // Trust AI and Full Autark
   const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
 
   return (
@@ -51,6 +56,11 @@ export function PcBehavior() {
       {mine && (
         <Row label={`Keep ${thePc} awake`} hint="On battery only while agents are working">
           <Toggle label={`Keep ${thePc} awake`} checked={prefs.keepPcAwake} onChange={(keepPcAwake) => void setPrefs({ keepPcAwake })} />
+        </Row>
+      )}
+      {mine && pcOs === 'windows' && installed && (
+        <Row label="Close programs nobody uses" hint={cleanHint(thePc, decides, cleaned && { names: cleaned.names, when: logTime(cleaned.at) })}>
+          <Toggle label="Close programs nobody uses" checked={prefs.closeUnused !== false} onChange={(closeUnused) => void setPrefs({ closeUnused })} />
         </Row>
       )}
       {mine && pcOs === 'windows' && installed && (

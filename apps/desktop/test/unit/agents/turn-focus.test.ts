@@ -36,6 +36,13 @@ test('more lines than the window: the newest is the focus and its image asks for
   assert.deepEqual(await plan(), { focus: 'news 72', needsVision: false });
 });
 
+test('2.1.34: an image in a person\'s line before the window asks for vision too – the turn gets that line', async () => {
+  const h = rig();
+  h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Look at this', attachments: [{ fileId: 'file_1', mime: 'image/png', name: 'test.png', size: 1 }] });
+  for (let line = 1; line <= 65; line++) h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: `news ${line}` });
+  assert.equal((await planTurn(h.services, h.request({ reason: 'message' })))!.needsVision, true);
+});
+
 test('my task is the focus; the person\'s newest line wins over it', async () => {
   const h = rig();
   const task = h.tasks.create({ conversationId: h.chat.id, title: 'Postfach-Abgleich der Antworten', notes: 'Wer hat schon auf die Mail geantwortet?', assigneeId: h.tom.id, createdBy: 'human' });

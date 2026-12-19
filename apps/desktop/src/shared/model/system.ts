@@ -46,6 +46,8 @@ export interface Preferences {
   keepPcAwake: boolean;
   /** 16.12.2026: Windows wakes this PC from sleep for work with a time (the launcher task's WakeToRun, main/launcher-windows.ts). Absent = on. */
   wakeForWork?: boolean;
+  /** 19.12.2026, Windows: Autark closes heavy programs nobody uses when memory is short (runtime/system/pc-cleanup.ts). Absent = on. */
+  closeUnused?: boolean;
   /** 19.12.2026: this person gets beta versions too, on every PC and phone of theirs but Apple's (shared/model/autark-releases.ts). Absent = off. */
   betaVersions?: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
@@ -259,6 +261,8 @@ export interface SystemInfo {
   sandboxOff?: SandboxOff;
   /** 16.12.2026, Windows: whether the power plan lets timers wake this PC, on mains and on battery (runtime/day/wake-timers.ts). */
   wakeTimers?: { ac: boolean; battery: boolean };
+  /** 19.12.2026: the last regular cleaning that closed programs on this PC (runtime/system/pc-cleanup.ts). */
+  lastCleanup?: { at: number; names: string[]; bytes: number };
 }
 
 /** Present only when the app runs without the sandbox; `fix`: the command for one terminal, where we know one. */

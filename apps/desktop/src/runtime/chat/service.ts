@@ -8,7 +8,8 @@
 // puts its sub-chats back on top. A silent line leaves last_message_at/updated_at alone; an agent's quiet text that
 // @mentions a person is a normal line. send()'s runtime-only `deliver: false` stores and announces without delivering.
 // A send's clientId names the message: the same id again returns the stored line when chat and author match, any
-// other match is a conflict.
+// other match is a conflict. An agent's read cursor that moves also announces 'sync.seen' – the ticks of a phone read
+// "the agent had the line in a model call" from sync.receipts, not from the summary.
 // Owns: every write to conversations/members/messages/drafts and the chat events.
 // Never: decides who is woken (DeliveryService, after commit), copies message text into other tables, or removes a file.
 
@@ -47,6 +48,7 @@ import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
+import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { chatSection } from '../../shared/text/chat-sections.ts';
 
 
@@ -296,7 +298,10 @@ export class ChatServiceImpl implements ChatService {
   markRead(conversationId: string, memberId: string, seq: number): void {
     const moved = this.convs.advanceRead(conversationId, memberId, seq);
     // F-52: a person's unread too; an agent's cursor is the third tick of the person's lines (ui/chat/receipts.ts) – the window learns it moved
-    if (moved) this.emitConversation(conversationId);
+    if (!moved) return;
+    this.emitConversation(conversationId);
+    // A phone does not get the agent's cursor in a summary (its chats are its own store's): it reads "had it in a model call" per line from sync.receipts, so the ticks read again here (ui/chat/line-receipts.ts).
+    if (memberId !== HUMAN_ID && !isPersonId(memberId)) this.s.bus.emit('sync.seen', {});
   }
 
   search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean } = {}): Array<{ message: Message; snippet: string }> {

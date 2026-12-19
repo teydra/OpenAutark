@@ -31,7 +31,7 @@ export interface ConversationSettings {
   room?: true;
   guests?: GuestAccess; // a meeting's guests (absent = 'ask'; ui/meeting/guest-host.ts)
   defaultRoom?: true;
-  outsideLink?: string; // this meeting's own https link on Google Meet, Teams, Zoom … (shared/model/meeting-addresses.ts outsideLinkOf)
+  outsideLink?: string; // this meeting's own https link on Google Meet, Teams or Zoom (shared/model/meeting-addresses.ts outsideLinkOf)
   notifications?: NotificationLevel;
   sound?: boolean;
   mode?: string; // active mode for this chat (status line on change)

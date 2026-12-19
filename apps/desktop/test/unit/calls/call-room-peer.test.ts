@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { AUDIO_PORT_LEG, callRecord } from '../../../src/shared/model/call.ts';
+import { AUDIO_PORT_LEG, callRecord, OUTSIDE_LEG, type CallJoin } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { callPeers, LEGS_PER_PC, sendSignal, servePeer, PEER_METHOD } from '../../../src/runtime/calls/call-peer.ts';
+import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { agent, harness } from '../chat/harness.ts';
 /** Every local leg counts as live (CallLog.live); S1's own test passes the real log. */
@@ -31,7 +32,7 @@ function setup(room = true) {
   const local = { participant: 'device:phone', name: 'phone', pc: 'dev_ava' };
   const remotePc = { participant: 'device:pc', name: 'laptop', pc: 'dev_ben', person: 'Ben' };
   const remotePhone = { participant: 'device:mobile', name: 'mobile', pc: 'dev_ben', person: 'Ben' };
-  const setJoined = (joined: typeof local[]) => writeCallRow(s, row.id, record => ({ ...record, joined }));
+  const setJoined = (joined: CallJoin[]) => writeCallRow(s, row.id, record => ({ ...record, joined }));
   setJoined([local, remotePc, remotePhone]);
   return { ...h, s, chat, id, log, sent, events, local, remotePc, remotePhone, setJoined };
 }
@@ -45,6 +46,21 @@ test('room peers include active PC and handset endpoints on both PCs, but not se
   assert.equal(h.sent.length, 0, 'same PC does not use mesh');
   assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'pc', 'dev_ben/device:mobile', hello, LIVE), true);
   assert.deepEqual(h.sent.at(-1), { pc: 'dev_ben', method: PEER_METHOD, params: { op: 'signal', conversationId: h.chat.id, callId: h.id, from: 'dev_ava/device:pc', to: 'dev_ben/device:mobile', data: hello } });
+});
+
+test('a room peer is an own device of the owner by the proven person, never by a name alone; the seat in an outside meeting is nobody', () => {
+  const h = setup();
+  const self = ownerPersonId(h.s);
+  h.setJoined([
+    { ...h.local, name: 'Galaxy S9', personId: self }, // a phone here, its person without a name
+    { ...h.remotePc, person: 'Ava', personId: self }, // a second PC of theirs
+    { ...h.remotePhone, person: 'Ava', personId: 'user:7' }, // a colleague of the same name
+    { participant: `device:${OUTSIDE_LEG}`, name: 'Google Meet', pc: 'dev_ava', person: 'Google Meet' },
+  ]);
+  const own = () => Object.fromEntries(callPeers(h.s, h.chat.id, h.id, 'pc', LIVE).peers.map((peer) => [peer.id, peer.own]));
+  assert.deepEqual(own(), { 'dev_ava/device:phone': true, 'dev_ben/device:pc': true, 'dev_ben/device:mobile': undefined, 'dev_ava/device:outside': undefined });
+  h.setJoined([{ ...h.local, person: 'Ava' }, h.remotePc]); // rows of older apps name no person id
+  assert.deepEqual(own(), { 'dev_ava/device:phone': true, 'dev_ben/device:pc': undefined });
 });
 
 test('room incoming signal requires authenticated sender PC and two active legs in the same room', async () => {

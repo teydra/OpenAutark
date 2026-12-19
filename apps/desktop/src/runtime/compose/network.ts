@@ -41,6 +41,8 @@ import { posixShellInfo } from '../engines/posix-shell.ts'; // task_ss5jx8n6
 import { wakeTimersInfo } from '../day/wake-timers.ts'; // 16.12.2026: "Wake this PC for scheduled work" says when Windows blocks it
 import { RestartPause } from './restart-pause.ts';
 import { settingsTools } from '../settings/pages-tool.ts';
+import { createPcCleanup } from './pc-cleanup.ts';
+import type { PcCleanup } from '../system/pc-cleanup.ts';
 
 export interface NetworkOptions {
   core: Core;
@@ -69,6 +71,8 @@ export interface Network {
   devices?: { stop(): void };
   /** The updater's restart pause (system.prepareRestart): closed first at shutdown, so its timer never starts agent work again. */
   restartPause?: RestartPause;
+  /** The regular cleaning of this PC (compose/pc-cleanup.ts), in the installed app. */
+  cleanup?: PcCleanup;
   extras: RpcExtras;
   announceCaps(): Promise<void>;
 }
@@ -97,6 +101,7 @@ export function createNetwork(options: NetworkOptions): Network {
     s.tools.register(signInTool(signIn));
     void signIn.start();
   }
+  const cleanup = s.host.app.packaged && !process.env.WORKFORCE_TEST_DATA ? createPcCleanup(s, computer) : undefined; // 19.12.2026: memory and own temporary files, every 30 minutes
   const browser = new BrowserService({ paths: s.paths, log: s.log, guard: navGuardOf(services) }); // 25.11.2026: Secure mode's site check (browser/nav-guard.ts)
   startBrowserView(services, browser); // the person's live view of agent browsers (rpc browser.*)
   registerSideView(core.mesh, services); // B-076: this PC's side-browser tabs for the owner's other PCs (mesh side.*)
@@ -132,6 +137,7 @@ export function createNetwork(options: NetworkOptions): Network {
         deviceId: core.identity.deviceId, deviceName: core.mesh.self().name, packaged: s.host.app.packaged, startedAt: options.startedAt, peer: devices.peer.state(),
         notice: readStartNotice(s), ...posixShellInfo(), ...wakeTimersInfo(), // task_ss5jx8n6: Settings › General names a PC without any bash
         ...(s.host.app.sandboxOff ? { sandboxOff: s.host.app.sandboxOff } : {}),
+        ...(cleanup?.last() ? { lastCleanup: cleanup.last() } : {}),
       }),
       resources: (): ResourceState => ({
         freeMemoryMb: Math.round(os.freemem() / 1048576), totalMemoryMb: Math.round(os.totalmem() / 1048576),
@@ -195,7 +201,7 @@ export function createNetwork(options: NetworkOptions): Network {
     rpc, http, pwa: devices.pwa, computer, browser, portability, extras,
     peer: devices.peer,
     devices: { stop: devices.stop },
-    restartPause,
+    restartPause, cleanup,
     /** What this PC offers linked PCs (computer use, browser); phones are probed on request only. */
     announceCaps: devices.announceCaps,
   });
