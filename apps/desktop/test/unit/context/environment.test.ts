@@ -114,7 +114,7 @@ test('folders: the company data with what lies inside it, and the CEO\'s own fil
   const data = path.resolve('/appdata/Acme');
   const line = foldersLine(f.services, f.vid, '/home/alex');
   assert.ok(line.startsWith(`Folders here: the company's data in ${data} (README.md maps it; workspace holds the team's work, `), line);
-  assert.ok(line.endsWith("my own files) and the CEO's own files in /home/alex."), line);
+  assert.ok(line.endsWith("my own files) and the CEO's own files in /home/alex, where what I make for them goes too, beside what it belongs to."), line);
 });
 
 test('around: settings are files – changed there too in Trust AI, read there in Secure; then the mode\'s line', () => {

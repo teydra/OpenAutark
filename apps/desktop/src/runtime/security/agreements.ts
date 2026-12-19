@@ -40,6 +40,7 @@ function trustLine(security: SecuritySettings): string {
     held.length ? `The app holds what it sees of these until the CEO answers: ${held.join(', ')}.` : 'The app holds none of my steps for an answer.',
     steps.length ? `One it cannot see ${UNSEEN} I bring to the CEO myself.` : '',
     feedback === 'no' ? "Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either." : '',
+    "A code sent to the CEO's phone or mail for a login I read there myself.",
   ].filter(Boolean).join(' ');
 }
 

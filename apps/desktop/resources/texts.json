@@ -52,8 +52,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-talking.md": {
-   "v": 1,
-   "sha256": "ea75e7384e2e9e077b006f7d9a7c7be098ba79a809cf87be7f24397da047fcf5",
+   "v": 2,
+   "sha256": "947644c8e7478cca307dc2382170aae1a6abbda02e00b4cc53a365f01db6c88a",
    "minApp": "0.3.69"
   },
   "prompts/work-thinking.md": {
@@ -62,8 +62,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 1,
-   "sha256": "327a1ba9cfbc668e267a4920ee0281e60dcff9f4df603a1027cb8287ba053537",
+   "v": 2,
+   "sha256": "3a93b1d068e2c883b49756440a45d57448fd0908f225bbc317c5a60dec65679f",
    "minApp": "0.3.69"
   },
   "prompts/work.md": {

@@ -232,7 +232,7 @@ export function foldersLine(services: RuntimeServices, agent: Pick<Agent, 'id'>,
   const self = safe(() => services.numbers?.self(), undefined);
   const owner = self && services.numbers?.user(self.user);
   const whose = owner && owner.role !== 'ceo' ? `${cleanLabel(owner.name)}'s` : "the CEO's";
-  return `Folders here: the company's data in ${data} (${ROOT_README} maps it; ${inside(workspace)} holds the team's work, ${inside(agentFolder(data, agent.id))} my own files) and ${whose} own files in ${home}.`;
+  return `Folders here: the company's data in ${data} (${ROOT_README} maps it; ${inside(workspace)} holds the team's work, ${inside(agentFolder(data, agent.id))} my own files) and ${whose} own files in ${home}, where what I make for them goes too, beside what it belongs to.`;
 }
 
 /** The system's state, only while a part of it is not all right (root/status.ts; the details are in its file). */
