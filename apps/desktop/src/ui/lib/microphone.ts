@@ -36,6 +36,8 @@ export interface MicrophoneOptions {
   /** Plain capture without echo cancellation, noise suppression and gain control. On Android these make the WebView record
    *  as a call (VOICE_COMMUNICATION: the phone switches to call mode and dims other apps); dictation only needs the voice. */
   plain?: boolean;
+  /** The caller watches that blocks come (live-microphone.ts): do not wait for the audio graph to run. */
+  watched?: boolean;
   /** More audio constraints, e.g. a chosen device (blocks/ui/recorder.ts). */
   constraints?: MediaTrackConstraints;
 }
@@ -47,6 +49,7 @@ export async function openMicrophone(onSamples?: SampleListener, options: Microp
     ...(options.sampleRate ? { sampleRate: options.sampleRate } : {}),
     ...(options.blockMs ? { blockMs: options.blockMs } : {}),
     ...(options.stream ? { stream: options.stream } : {}),
+    ...(options.watched ? { watched: true } : {}),
     mediaDevices: typeof navigator === 'undefined' ? undefined : navigator.mediaDevices,
     arm: () => bridge?.armMedia(['audio']),
     constraints: constraints(options.plain, options.constraints as Record<string, unknown> | undefined),
