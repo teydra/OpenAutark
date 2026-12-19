@@ -67,13 +67,13 @@ test('the first start of this version sends nothing: a frozen section says what 
 });
 
 test('the other values of one PC never travel, and an older PC\'s copy of them changes nothing', async () => {
-  const own = { preferences: { keepPcAwake: true, wakeForWork: true }, notifications: { computerUse: true }, pointer: { pace: 0.7 } };
+  const own = { preferences: { keepPcAwake: true, wakeForWork: true, closeUnused: true }, notifications: { computerUse: true }, pointer: { pace: 0.7 } };
   const net = new Net();
   const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });
   const b = withStore(net, 'dev_b', { profile: { name: 'Alex' }, ...structuredClone(own) });
   link(a, b);
   await settled();
-  const names = ['preferences.keepPcAwake', 'preferences.wakeForWork', 'notifications.computerUse', 'pointer.pace'];
+  const names = ['preferences.keepPcAwake', 'preferences.wakeForWork', 'preferences.closeUnused', 'notifications.computerUse', 'pointer.pace'];
   const units = syncedSettings(b.store.current);
   assert.deepEqual(names.filter((name) => name in units), []);
   assert.equal(part(a, 'pointer')?.pace, undefined, 'the speed stays on B');

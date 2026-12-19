@@ -38,6 +38,9 @@
 // (agents/turn-finish.ts), so the agent's own last answer sits after the cursor – the line "das" meant. Left out: this
 // turn's own lines there (it wrote them) and rows with nothing to read (a stop without text); a failed or
 // stopped row keeps the delta's note. They move no cursor and count in no `lines`.
+// 19.12.2026 (2.1.34): a person's new line comes whole, as in the delta (context/render.ts bodyText, WHOLE_CHARS) – cut at
+// MAX_BODY, the end of a long dictation never reached the agent, yet its tick said "read"; a colleague's is still cut there.
+// A fold still carries at most MAX_CHARS: the line that would pass it waits for the next turn (held), the first always goes.
 // Each steered line elides a mini-app to `[mini-app "title"]` and notes a failed or stopped row, as the delta does.
 // B-083 (owner 08.11.2026: Ultra is one being): steerNote hands a note between the agent's own turns – a part to its
 // origin, the origin to a part, a part to another – into the running turn as it is (the frame names who speaks); like a
@@ -60,9 +63,10 @@ export const NEW_LINES = 'New lines while I work:';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { renderContext } from '../context/delta.ts';
 import { viaNote } from '../context/via-note.ts';
-import { agentBody, attachmentLines, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
+import { agentBody, attachmentLines, bodyText, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
+import { WHOLE_CHARS } from '../tools/outputs.ts';
 import { steeredClosingLine } from './closing-line.ts'; // 09.12.2026, task 3.4.46
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
 import type { EngineId } from '../../shared/model/providers.ts';
@@ -71,6 +75,7 @@ import { appendContext } from '../context/context-file.ts';
 
 const MAX_LINES = 50;
 const MAX_BODY = 2000;
+const MAX_CHARS = MAX_LINES * MAX_BODY;
 /** The earlier lines a fold of another chat carries (see the header): how many, each body's cap, the whole block's cap. */
 const EARLIER_LINES = 3;
 const EARLIER_BODY = 500;
@@ -85,7 +90,7 @@ export interface SteerInput {
   /** Highest seq covered; becomes control.steeredSeq after a successful steer. */
   lastSeq: number;
   lines: number;
-  /** A line after lastSeq waits for the next turn (a recording, live speech): the turn does not have every line. */
+  /** A line after lastSeq waits for the next turn (a recording, live speech, no space left): the turn does not have every line. */
   held?: boolean;
 }
 
@@ -95,9 +100,13 @@ export function heldBack(message: Message): boolean {
   return message.meta?.speech?.live === true;
 }
 
-function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, Message>, max = MAX_BODY): string {
-  const raw = elideApps(agentBody(message)); // B-082: a person's hidden marks written in, a mini-app elided, as in the delta
-  const body = neutralize(raw.length > max ? `${raw.slice(0, max)}…` : raw).trim();
+/** One line; `max` caps its body (an earlier line), without it a person's comes whole and anyone else's is cut at MAX_BODY. */
+function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, Message>, max?: number): string {
+  const cut = (cap: number) => {
+    const raw = elideApps(agentBody(message)); // B-082: a person's hidden marks written in, a mini-app elided, as in the delta
+    return neutralize(raw.length > cap ? `${raw.slice(0, cap)}…` : raw).trim();
+  };
+  const body = max === undefined && message.authorKind === 'human' ? bodyText(message, WHOLE_CHARS) : cut(max ?? MAX_BODY);
   const state = stateNote(message);
   const level = messageLevel(message);
   const flag = level === 'important' ? '(important) ' : '';
@@ -129,6 +138,7 @@ export function steerInput(
   let marked = false; // B-082: MARKS_LEGEND once when a person's line has unsure places
   let firstShown: number | undefined; // the earlier lines end just before it
   const lines: string[] = [];
+  let chars = 0;
   for (const message of messages) {
     const own = message.authorId === agentId;
     if (!own && message.state === 'streaming') { // no final text yet: with a line after it, its answer takes a new seq at the end (B-080: a visible row too)
@@ -136,12 +146,15 @@ export function steerInput(
       continue;
     }
     if (!own && message.kind !== 'status' && heldBack(message)) { held = true; break; } // the next turn brings it in full
+    const line = own || message.kind === 'status' ? undefined : render(ctx, message, byId);
+    if (line !== undefined && chars && chars + line.length > MAX_CHARS) { held = true; break; }
     lastSeq = message.seq;
     const notice = message.kind === 'status' ? changeNotice(ctx, message, byId, latest) : undefined;
     if (notice) { firstShown ??= message.seq; lines.push(`· ${notice}`); continue; } // C6: an edit/delete notice, as in the delta
-    if (own || message.kind === 'status') continue;
+    if (line === undefined) continue;
     firstShown ??= message.seq;
-    lines.push(render(ctx, message, byId));
+    chars += line.length;
+    lines.push(line);
     marked ||= message.authorKind === 'human' && hasMarks(agentBody(message));
   }
   if (lastSeq === afterSeq && !held) return undefined;

@@ -57,7 +57,7 @@ export function clipboardText(value: unknown): string {
 
 /** The one name the page may give a copied file (ui/team/context-file.ts): no folder, no device name. */
 export function contextFileName(value: unknown): string {
-  if (typeof value !== 'string' || !/^context-[0-9-]{1,40}\.txt$/.test(value)) throw new IpcArgError('name');
+  if (typeof value !== 'string' || !/^context-[0-9-]{1,40}\.(txt|json)$/.test(value)) throw new IpcArgError('name');
   return value;
 }
 

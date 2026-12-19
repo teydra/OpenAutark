@@ -237,7 +237,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   for (const row of rows) {
     if (info && rowHas(row, info.dividerBefore)) nodes.push(divider());
     const held = row.kind === 'message' ? receipts[row.message.id] : undefined;
-    const receipt = row.kind === 'message' ? receiptFor(row.message, members, (memberId) => Boolean(held?.members.includes(memberId)), agentHere) : undefined;
+    const receipt = row.kind === 'message' ? receiptFor(row.message, members, (memberId) => Boolean(held?.members.includes(memberId)), agentHere, (memberId) => Boolean(held?.seen?.includes(memberId))) : undefined;
     nodes.push(row.kind === 'call'
       ? <CallTranscript key={row.callId} messages={row.messages} />
       : row.kind === 'message'

@@ -16,6 +16,7 @@ export interface ModelAsk { modelId: string; by: string; at: number; text?: stri
 
 type Services = Pick<RuntimeServices, 'db' | 'clock' | 'catalog' | 'dispatcher' | 'wakes' | 'log'>;
 
+const wakeKey = (agentId: string): string => `model-ask:${agentId}`;
 const nameOf = (s: Pick<RuntimeServices, 'catalog'>, id: string): string => s.catalog.get(id)?.name ?? id;
 
 /** The line the agent reads (first person, like every note to it). */
@@ -28,7 +29,7 @@ export function askModel(s: Services, agentId: string, input: Omit<ModelAsk, 'at
   const ask: ModelAsk = { ...input, at: s.clock.now() };
   new KvRepo(s.db).set(NS, agentId, ask, ask.at);
   const line = askLine(s, ask);
-  const wake = () => s.wakes.wake({ agentId, reason: 'manual', conversationId: findDirect(s, agentId, HUMAN_ID), note: line, coalesceKey: `model-ask:${agentId}` });
+  const wake = () => s.wakes.wake({ agentId, reason: 'manual', conversationId: findDirect(s, agentId, HUMAN_ID), note: line, coalesceKey: wakeKey(agentId) });
   const run = s.dispatcher.activity().find((item) => item.agentId === agentId && !item.split);
   if (!run || typeof s.dispatcher.tell !== 'function') return wake();
   s.dispatcher.tell(agentId, run.runId, line, wake).catch(wake);
@@ -42,6 +43,12 @@ export function pendingAsk(s: Pick<RuntimeServices, 'db'>, agentId: string): Mod
 export function dropAsk(s: Pick<RuntimeServices, 'db'>, agentId: string, since?: number): void {
   const ask = pendingAsk(s, agentId);
   if (ask && (since === undefined || since >= ask.at)) new KvRepo(s.db).delete(NS, agentId);
+}
+
+/** The person's newer pick is set without the agent: an older ask goes, with the turn that still waits to tell it. */
+export function withdrawAsk(s: Pick<RuntimeServices, 'db' | 'wakes'>, agentId: string): void {
+  dropAsk(s, agentId);
+  s.wakes.cancelKey?.(agentId, wakeKey(agentId));
 }
 
 /**

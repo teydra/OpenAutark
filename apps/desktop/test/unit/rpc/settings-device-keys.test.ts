@@ -19,7 +19,7 @@ test('a plain-LAN device may not change the PC preferences; the secure phone and
   const lan = new TestClient(f.server, { ...phoneScope, deviceId: 'dev_lan_prefs', secure: false });
   const phone = new TestClient(f.server, phoneScope);
   const before = f.services.settings.get().preferences;
-  for (const key of ['openAtLogin', 'keepPcAwake', 'wakeForWork', 'relistCodexOnQuickRestart'] as const) {
+  for (const key of ['openAtLogin', 'keepPcAwake', 'wakeForWork', 'closeUnused', 'relistCodexOnQuickRestart'] as const) {
     const refused = await lan.request('settings.update', { preferences: { theme: 'dark', [key]: !before[key] } });
     assert.equal(refused.error?.code, 'forbidden', key);
     assert.equal((refused.error?.details as { key?: string } | undefined)?.key, key);
