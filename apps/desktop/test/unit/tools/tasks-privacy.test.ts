@@ -16,6 +16,7 @@ import { addLine } from '../../../src/runtime/tasks/line.ts';
 import { startOf } from '../../../src/ui/chat/task-start.ts';
 import { myQuestsSection } from '../../../src/runtime/context/quest-text.ts';
 import { peopleRig } from '../people/rig.ts';
+import { runToday } from './today.ts';
 
 const PRIVATE = 'Anna soll das Intro aufnehmen. PRIVAT: der Kunde will sie eigentlich loswerden.';
 
@@ -29,7 +30,7 @@ function rig(t: { after: (fn: () => void) => void }) {
     signal: new AbortController().signal, status: () => {},
   });
   const run = async (name: string, args: Record<string, unknown>, context: ToolContext) => {
-    const out = await taskTools.find((tool) => tool.name === name)!.run(args as never, context);
+    const out = await runToday(taskTools, name, args as Record<string, unknown>, context);
     const text = String((out.content[0] as { text?: string }).text);
     assert.equal(out.isError, undefined, text);
     return text;

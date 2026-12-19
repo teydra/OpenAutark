@@ -1,9 +1,9 @@
 // KI-Runde 17.11.2026 (package T, contract 6.4): what the tool texts carry for a brief and for the one-line list –
 // phone.say opens with the ask, phone.key names the app phone's keys with notifications, a note from a part wakes its
 // origin for a whole turn, a part's brief names what it carries and its model the piece, tasks take an effort and no
-// model (Quests round 20.11.2026: tasks.add and tasks.update with for), `at` is the person's time – work among agents starts
-// now –, an ask I answer with questions is unfinished (its to-do waits on the person), one tasks.update carries words,
-// owner, wait and the end; caps: a brief 12,000, a result 4,000.
+// model (Quests round 20.11.2026: with for; tasks.save now, which tasks.add and tasks.update reach), `at` is the person's
+// time – work among agents starts now –, what only the person can answer goes to them as an ask on the work, one
+// tasks.save carries words, owner, wait and the end; caps: a brief 12,000, a result 4,000.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -39,16 +39,15 @@ test('splits: a note from a part wakes the origin for a whole turn; the brief na
   assert.equal(part.brief.maxLength, 12_000);
 });
 
-test('tasks: an effort and no model on add and update; at is when it happens; one update carries words, owner, wait and the end', () => {
-  for (const name of ['tasks.add', 'tasks.update']) {
-    assert.ok(!props(name).includes('model') && props(name).includes('effort'), name);
-    assert.match(String(prop(name, 'at').description), /^When it happens: a person does it then, an agent is woken for it then \(work that starts now has none\)\./, name); // FIXREAL 1
-    assert.ok(!props(name).includes('dueAt'), name);
-  }
-  assert.match(String(prop('tasks.add', 'quest').description), /"new" makes this item itself the quest: its title is the goal, not a step, it holds no time, and its to-dos follow with further tasks\.add \{quest: <its id>\}/); // FIXREAL 2
-  assert.match(def('tasks.add').description, /An ask I answer with questions is unfinished: its to-do waits on the person\./); // FIXREAL2 4 (REAL-2: six questions, nothing stored)
-  assert.ok(validate({ title: 'x', model: 'cheap' }, def('tasks.add').inputSchema).length > 0, 'a model is refused');
-  for (const key of ['for', 'status', 'waiting', 'result', 'quest', 'after']) assert.ok(props('tasks.update').includes(key), key);
-  assert.match(def('tasks.update').description, /the moment it stops being true I change it/);
-  assert.equal(prop('tasks.update', 'result').maxLength, 4_000);
+test('tasks: an effort and no model on tasks.save; at is when it happens; one save carries words, owner, wait and the end', () => {
+  const name = 'tasks.save'; // tasks.add and tasks.update reach it (its replaces)
+  assert.ok(!props(name).includes('model') && props(name).includes('effort'), name);
+  assert.match(String(prop(name, 'at').description), /^When it happens: a person gets one notice then and does it, an agent is woken for it then; work that starts now has none/, name); // FIXREAL 1
+  assert.ok(!props(name).includes('dueAt'), name);
+  assert.match(String(prop(name, 'quest').description), /"new": this item is itself the quest, its title the goal, and its to-dos follow with quest: <its id>/); // FIXREAL 2
+  assert.match(def(name).description, /What only the person can answer I put to them here too \(ask\), so the question and its answer stay with the work\./); // FIXREAL2 4 (REAL-2: six questions, nothing stored)
+  assert.ok(validate({ title: 'x', model: 'cheap' }, def(name).inputSchema).length > 0, 'a model is refused');
+  for (const key of ['for', 'status', 'waiting', 'result', 'quest', 'after']) assert.ok(props(name).includes(key), key);
+  assert.match(def(name).description, /I change it the moment it stops being true/);
+  assert.equal(prop(name, 'result').maxLength, 4_000);
 });

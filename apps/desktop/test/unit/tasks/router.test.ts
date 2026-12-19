@@ -196,7 +196,7 @@ test('the same task gets the same owner through each entry point: the Tasks page
   const typed = await quickCreate(h.services as RuntimeServices, { text: title }, HUMAN_ID);
   const fromLine = (await h.tasks.placed(typed.task.id))!;
   const ctx = { agent: h.org.get('ag_leo')!, runId: 'run_1', mode: 'manager', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
-  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title, for: 'team', doneWhen: 'Each fork reviewed' } as never, ctx);
+  const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run({ title, for: 'team', doneWhen: 'Each fork reviewed' } as never, ctx);
   const added = h.tasks.get(JSON.parse(String((out.content[0] as { text?: string }).text)).taskId)!;
   const mine = h.tasks.create({ title, assigneeKind: 'human', createdBy: HUMAN_ID });
   await h.tasks.give(mine.id, 'team', HUMAN_ID);
@@ -210,7 +210,7 @@ test('the same task gets the same owner through each entry point: the Tasks page
 test('an agent asks the router with tasks.add {for: "team"}: the answer names the owner and the router\'s why', async () => {
   const h = company((request) => ({ choice: h.label('Jonas')(request), confidence: 0.8, reason: 'Jonas – a clear code fix in his own craft.' }));
   const ctx = { agent: h.org.get('ag_konrad')!, runId: 'run_1', mode: 'manager', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
-  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Fix the login crash', for: 'team', doneWhen: 'Login works again' } as never, ctx);
+  const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run({ title: 'Fix the login crash', for: 'team', doneWhen: 'Login works again' } as never, ctx);
   const answer = JSON.parse(String((out.content[0] as { text?: string }).text));
   assert.equal(answer.owner, 'Jonas (ag_jonas)');
   assert.equal(answer.routed, 'Jonas – a clear code fix in his own craft.');

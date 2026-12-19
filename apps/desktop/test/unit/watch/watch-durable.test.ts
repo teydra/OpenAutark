@@ -19,7 +19,7 @@ function setup(t: { after(fn: () => void): void }) {
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
   const watch = async (when: unknown) => {
-    const tool = taskTools.find((entry) => entry.name === 'tasks.add')!;
+    const tool = taskTools.find((entry) => entry.name === 'tasks.save')!;
     const ctx = { agent: f.org.get('ag_ava'), runId: 'run_1', mode: 'general', services: f.services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
     return ((await tool.run({ title: 'Tell me.', when }, ctx)) as ToolOutput).structured as { taskId: string };
   };

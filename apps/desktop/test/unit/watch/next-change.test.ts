@@ -13,6 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { agent } from '../chat/harness.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
+import { runToday } from '../tools/today.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { noticesOf, type PhoneNotice } from '../../../src/runtime/phone/notifications.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -29,9 +30,8 @@ function setup(t: { after(fn: () => void): void }) {
   /** tasks.add, or tasks.update of `id`; one clock tick later each time, so every watch has its own key. */
   const set = async (when: unknown, id?: string) => {
     f.clock.advance(1);
-    const tool = taskTools.find((entry) => entry.name === (id ? 'tasks.update' : 'tasks.add'))!;
     const ctx = { agent: f.org.get('ag_ava'), runId: 'run_1', mode: 'general', services: f.services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
-    const result = (await tool.run(id ? { id, when } : { title: 'Tell me.', when }, ctx)) as ToolOutput;
+    const result = (await runToday(taskTools, id ? 'tasks.update' : 'tasks.add', id ? { id, when } : { title: 'Tell me.', when }, ctx)) as ToolOutput;
     assert.ok(!result.isError, JSON.stringify(result.content));
     return id ?? (result.structured as { taskId: string }).taskId;
   };

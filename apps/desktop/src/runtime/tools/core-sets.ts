@@ -12,13 +12,13 @@ export const FIND_TOOL = 'tools.find';
 export const CALL_TOOL = 'tools.call';
 export const META_TOOLS: readonly string[] = [FIND_TOOL, CALL_TOOL];
 
-/** Every mode: my context, chats, tasks, knowledge, parts and colleagues, the web and a shell elsewhere. */
+/** Every mode: my context, chats, tasks, knowledge, my parts, the web and a shell elsewhere (with META_TOOLS, 16). */
 export const BASE_CORE: readonly string[] = [
   'compact', 'context.restore',
-  'chat.read', 'chat.direct',
-  'tasks.add', 'tasks.list', 'tasks.update',
+  'chat.read', 'chat.open',
+  'tasks.save', 'tasks.list',
   'knowledge.find', 'knowledge.open', 'memory.write',
-  'agents.split', 'agents.split_tell', 'agents.create',
+  'agents.split', 'agents.split_tell', 'agents.split_results',
   'web.fetch', 'shell.exec',
 ];
 
@@ -26,8 +26,9 @@ const BROWSER = ['browser.open', 'browser.snapshot', 'browser.act', 'browser.scr
 const COMPUTER = ['computer.windows', 'computer.ui_tree', 'computer.act', 'computer.screenshot'];
 const MEDIA = ['media.listen', 'media.transcribe', 'media.search', 'media.view'];
 
-/** A built-in mode whose work needs more than the base set; a saved mode gets these by the tool families its patterns name. */
+/** A built-in mode whose work needs more than the base set; a saved mode gets these by the tool families its patterns name. A mode that leads hires. */
 const MODE_CORE: Readonly<Record<string, readonly string[]>> = {
+  manager: ['agents.create'],
   browser: BROWSER, finance: BROWSER, social: [...BROWSER, ...MEDIA], research: BROWSER, web: BROWSER,
   computer: COMPUTER, video: [...MEDIA, 'media.video', 'media.speak'], secretary: ['calendar.list'],
 };

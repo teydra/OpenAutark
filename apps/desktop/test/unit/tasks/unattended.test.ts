@@ -15,6 +15,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { setup } from '../agents/fixture.ts';
 import { agent } from '../chat/harness.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
+import { runToday } from '../tools/today.ts';
 
 test('a scheduled run that found nothing leaves one quiet line in the task, no chat line, no unread mark, no notice', async () => {
   const h = setup();
@@ -39,7 +40,7 @@ function tools() {
   h.org.add(agent('ag_ida', 'Ida', { role: 'QA' }));
   const ctx: ToolContext = { agent: h.org.get('ag_ida')!, runId: 'run_1', mode: 'general', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} };
   const call = async (name: string, args: Record<string, unknown>) => {
-    const out = await taskTools.find((tool) => tool.name === name)!.run(args as never, ctx);
+    const out = await runToday(taskTools, name, args as Record<string, unknown>, ctx);
     const text = String((out.content[0] as { text?: string }).text);
     assert.notEqual(out.isError, true, text);
     return text;

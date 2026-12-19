@@ -62,7 +62,7 @@ function rig() {
 test('an engine without its own tools holds the small core set plus file and web tools; the rest is one tools.call away', () => {
   const { registry, mode, tom } = rig();
   const offer = registry.offerFor(tom, mode, HTTP);
-  assert.ok(names(offer).includes(FIND_TOOL) && names(offer).includes(CALL_TOOL) && names(offer).includes('files.write') && names(offer).includes('tasks.add'));
+  assert.ok(names(offer).includes(FIND_TOOL) && names(offer).includes(CALL_TOOL) && names(offer).includes('files.write') && names(offer).includes('tasks.save'));
   assert.ok(names(offer).length <= 24, `direct: ${names(offer).join(', ')}`);
   const usable = registry.specsFor(tom, mode);
   assert.ok(chars(offer) < chars(usable) / 3, `schemas ${chars(offer)} of ${chars(usable)} characters`);

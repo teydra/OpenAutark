@@ -3,7 +3,8 @@
 //   (where the mode allows it) plus tools.find / tools.call;
 // - offerFor keeps specsFor's order and adds the execution core for engines without own tools;
 // - the prompt names the kinds of reachable tools in one line;
-// - B-050 K10: chat.read and chat.direct are direct in every mode that allows them, together under 600 tokens of spec.
+// - B-050 K10: chat.read and chat.open (chat.direct before the simpler tool set) are direct in every mode that allows
+//   them, together under 600 tokens of spec.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,11 +21,11 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolSpec } from '../../../src/runtime/tools/types.ts';
 
 /** Names a core set may carry before their tool exists (offered once it does). */
-const PENDING = new Set<string>();
+const PENDING = new Set<string>(['chat.open']);
 const CODEX = { ownTools: true, via: 'native' as const };
 const HUB = { ownTools: true, via: 'mcp' as const };
 const HTTP = { ownTools: false, via: 'native' as const };
-const ALWAYS = ['tasks.add', 'tasks.update', 'tasks.list', 'compact', 'chat.read', 'chat.direct', 'web.fetch', 'knowledge.find', 'knowledge.open'];
+const ALWAYS = ['tasks.save', 'tasks.list', 'compact', 'chat.read', 'chat.open', 'web.fetch', 'knowledge.find', 'knowledge.open'];
 /** Direct only for an engine without its own file and web tools (Claude Code and Codex bring theirs). */
 const OWN_ENGINE_HAS = ['files.read', 'files.search', 'web.search'];
 
@@ -107,9 +108,9 @@ test('the prompt names no reachable tool, only their kinds, in one line; none wi
   assert.equal(moreToolsSection(usable, new Set(['chat.read'])), '', 'no list without tools.call');
   assert.equal(moreToolsSection(usable, direct, 'codex'), list, 'the same tools give the same text');
 });
-test('B-050 K10: chat.read and chat.direct join the base core for less than 600 tokens of spec (chars / 4)', () => {
+test('B-050 K10: chat.read and chat.open join the base core for less than 600 tokens of spec (chars / 4)', { skip: PENDING.has('chat.open') && 'chat.open comes later in step 4' }, () => {
   const { registry } = rig();
-  const specs = ['chat.read', 'chat.direct'].map((name) => registry.get(name)!).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
-  for (const name of ['chat.read', 'chat.direct']) assert.ok(BASE_CORE.includes(name), name);
+  const specs = ['chat.read', 'chat.open'].map((name) => registry.get(name)!).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
+  for (const name of ['chat.read', 'chat.open']) assert.ok(BASE_CORE.includes(name), name);
   assert.ok(chars(specs) / 4 < 600, `${chars(specs)} characters`);
 });

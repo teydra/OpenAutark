@@ -206,7 +206,7 @@ async function add(args: AddArgs, ctx: ToolContext) {
   if (quest && (args.at?.trim() || args.repeat?.trim() || args.minutes !== undefined)) return failure(QUEST_TIME);
   const time = timeOf(ctx, args.at, 'at');
   if ('refused' in time) return failure(time.refused);
-  const wait = args.waiting?.trim() ? waitOf(ctx, args.waiting) : undefined;
+  const wait = args.waiting ? waitOf(ctx, args.waiting) : undefined; // "" is no wait; a blank line is refused
   if (typeof wait === 'string') return failure(wait);
   const conversationId = chatIfAny(ctx, undefined);
   let widget: UiBlock | undefined;
@@ -297,7 +297,7 @@ async function change(args: SaveArgs, ctx: ToolContext) {
   }), ...(args.fact?.trim() ? { fact: args.fact } : {}) };
   if (args.minutes === undefined && time.day && current.minutes !== undefined) patch.minutes = null; // the length went with the clock time the day replaces
   if (args.quest !== undefined) patch.parentId = into ?? null;
-  if (args.waiting?.trim()) { // the line alone marks it waiting
+  if (args.waiting) { // the line alone marks it waiting; a blank one is refused, as before
     const wait = waitOf(ctx, args.waiting);
     if (typeof wait === 'string') return failure(wait);
     patch.status = 'waiting';
