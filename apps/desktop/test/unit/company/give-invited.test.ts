@@ -2,14 +2,15 @@
 // - active with a join time, CEO where asked, one audit line; a failure half way leaves them invited;
 // - someone whose access was removed is still refused;
 // - the reverse makes them invited again, unless they joined by themselves since or have another device or browser;
-// - both reach the company's other PC by the sync.
+// - both reach the company's other PC by the sync;
+// - a removal for good never takes them from under the device, made before the gift was heard of or apart from it.
 // Owns: these assertions only. Never: gifts to active people (give.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { give, giveBack, givenWith } from '../../../src/runtime/company/give.ts';
 import { first, second } from '../numbers/rig.ts';
-import { idOf, linked, whose, type Pc } from './give-rig.ts';
+import { idOf, linked, off, on, whose, type Pc } from './give-rig.ts';
 import { quiet } from '../devices/switch-rig.ts';
 
 /** A person added by the CEO who has joined with nothing yet. */
@@ -93,3 +94,49 @@ test('the joining and its reverse reach the company\'s other PC', async (t) => {
   assert.deepEqual(state(notebook, bea), INVITED);
   assert.equal(whose(notebook).Tower, 'human');
 });
+
+test('a gift without the CEO role reaches the other PC: they are in as a member', async (t) => {
+  const { world, pcs: [tower, notebook] } = await linked(t, [first, second]);
+  const bea = invite(tower);
+  await quiet(world);
+  give(tower.deps, { devices: [idOf(tower, 'Pixel')], to: bea });
+  await quiet(world);
+  for (const pc of [tower, notebook]) {
+    assert.deepEqual(state(pc, bea), { status: 'active', joined: true, role: 'member' });
+    assert.equal(whose(pc).Pixel, bea);
+  }
+});
+
+test('whoever holds a device is not removed for good, also where their joining is not known yet', async (t) => {
+  const { pcs: [pc] } = await linked(t, [first]);
+  const bea = invite(pc);
+  const pixel = pc.numbers.deviceByRef(idOf(pc, 'Pixel'))!;
+  pc.numbers.put({ list: 'devices', entry: { ...pixel, user: pc.numbers.userOf(bea)!.n } }); // the device's line came, the row's not
+  assert.throws(() => pc.deps.people.remove(bea), { code: 'conflict', message: /has a device in the company already/ });
+  assert.deepEqual(state(pc, bea), INVITED);
+  pc.numbers.put({ list: 'devices', entry: pixel });
+  pc.deps.people.remove(bea);
+  assert.equal(pc.deps.people.get(bea), undefined);
+});
+
+for (const removedLast of [true, false]) for (const asked of [false, true]) {
+  test(`removed on one PC and given a device on the other apart (${removedLast ? 'removed' : 'given'} last, ${asked ? 'the other' : 'its own'} side first): they stay with it on both`, async (t) => {
+    const { world, pcs: [tower, notebook] } = await linked(t, [first, second]);
+    const bea = invite(tower);
+    await quiet(world);
+    off(world, notebook);
+    const steps = [() => give(tower.deps, { devices: [first], to: bea, ceo: true, name: 'Kim' }), () => notebook.deps.people.remove(bea)];
+    for (const step of removedLast ? steps : steps.reverse()) { step(); await quiet(world); }
+    assert.equal(notebook.deps.people.get(bea), undefined);
+    on(world, notebook, asked);
+    await quiet(world);
+    for (const pc of [tower, notebook]) {
+      assert.deepEqual(state(pc, bea), { status: 'active', joined: true, role: 'ceo' });
+      assert.equal(whose(pc).Tower, bea);
+      assert.deepEqual({ role: pc.numbers.userOf(bea)?.role, status: pc.numbers.userOf(bea)?.status, name: pc.numbers.userOf(bea)?.name }, { role: 'ceo', status: 'active', name: 'Bea' });
+    }
+    giveBack(tower.deps, first);
+    await quiet(world);
+    for (const pc of [tower, notebook]) assert.deepEqual(state(pc, bea), INVITED);
+  });
+}

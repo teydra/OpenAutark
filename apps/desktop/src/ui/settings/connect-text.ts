@@ -232,8 +232,8 @@ export function giveText(gift: { devices: string[]; to: string; ceo: boolean; jo
 
 /** "Given 14:02. Tower and Galaxy go back to Kim; Anna is a member again." */
 export function giveBackText(back: NonNullable<DeviceGift['back']>, holder: string, time: (at: number) => string): string {
-  const again = [back.member ? 'a member' : '', back.invited ? 'only invited' : ''].filter(Boolean).join(' and ');
-  return `Given ${time(back.at)}. ${listed(back.devices)} ${back.devices.length === 1 ? 'goes' : 'go'} back to ${back.to}${again && `; ${holder} is ${again} again`}.`;
+  const again = back.member ? `a member again${back.invited ? ' and no longer joined' : ''}` : back.invited ? 'only invited again' : '';
+  return `Given ${time(back.at)}. ${listed(back.devices)} ${back.devices.length === 1 ? 'goes' : 'go'} back to ${back.to}${again && `; ${holder} is ${again}`}.`;
 }
 
 /**

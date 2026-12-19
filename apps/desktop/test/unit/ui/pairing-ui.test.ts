@@ -140,7 +140,7 @@ test('"Belongs to…" stands in the same menu, only on a computer of a CEO; its 
   assert.equal(giveText({ devices: ['Pixel'], to: 'Anna', ceo: false, joins: true }), 'Pixel will belong to Anna, who joins the company.');
   assert.equal(giveText({ devices: ['Tower'], to: 'Anna', ceo: true, joins: true }), 'Tower will belong to Anna, who joins the company and becomes a CEO.');
   assert.equal(giveBackText({ to: 'Kim', at: 1, devices: ['Pixel'], invited: true }, 'Anna', () => '14:02'), 'Given 14:02. Pixel goes back to Kim; Anna is only invited again.');
-  assert.equal(giveBackText({ to: 'Kim', at: 1, devices: ['Tower'], member: true, invited: true }, 'Anna', () => '14:02'), 'Given 14:02. Tower goes back to Kim; Anna is a member and only invited again.');
+  assert.equal(giveBackText({ to: 'Kim', at: 1, devices: ['Tower'], member: true, invited: true }, 'Anna', () => '14:02'), 'Given 14:02. Tower goes back to Kim; Anna is a member again and no longer joined.');
 });
 
 // Einfach-Runde 2 (point 20): what needs a secure transport is each method's own rule (session.info tells the UI), so

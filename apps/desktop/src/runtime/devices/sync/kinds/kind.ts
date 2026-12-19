@@ -63,7 +63,7 @@ export interface Kind {
   skips?(key: string, ctx: Ctx): boolean;
   /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
-  /** Removes it; 'kept' (async kinds): what is here is newer than the removal and stays. */
+  /** Removes it; 'kept': what is here stays against the removal and goes back as this device's change. */
   drop(key: string, ctx: Ctx): void | 'kept' | Promise<void | 'kept'>;
   /** A state that stands for a removal and still says what it removed (a home file's vector): it travels and arrives through `write`. */
   removal?(state: State): boolean;
