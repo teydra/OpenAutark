@@ -65,6 +65,20 @@ test('a call of a meeting with a link brings one seat along, with its names; it 
   assert.equal(f.asked.length, count, 'nothing is asked after the end');
 });
 
+test('a recording stands first on the card the people outside see, as long as it runs', async (t) => {
+  const f = setup(t);
+  const callId = f.log.start(f.chat.id, PC);
+  f.log.joinDevice(f.chat.id, callId, PC, new AbortController().signal);
+  const card = () => { const last = f.asked.findLast((one) => one.do === 'people'); return last?.do === 'people' ? last.names : []; };
+  await f.until(() => card().includes('Ben'), 'the card');
+  assert.ok(!card().some((line) => /recording/.test(line)), 'nothing before somebody records');
+  f.log.tellRecording(f.chat.id, callId, PC, { id: 'rec1', startedAt: 1 });
+  await f.until(() => /^● .+ is recording this meeting$/.test(card()[0] ?? ''), 'first on the card');
+  assert.ok(card().includes('Ben'), 'the names stay');
+  f.log.tellRecording(f.chat.id, callId, PC, { id: 'rec1' });
+  await f.until(() => !card().some((line) => /recording/.test(line)), 'gone with it');
+});
+
 test('a meeting alone keeps no call: when the last person leaves, the call and the seat end', async (t) => {
   const f = setup(t);
   const here = new AbortController();
