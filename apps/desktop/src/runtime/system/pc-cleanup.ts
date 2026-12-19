@@ -5,7 +5,7 @@
 // - When memory is short (isShort) a run looks for heavy programs that stand unused (unused-programs.ts) and lets a small model
 //   judge each, biggest first, until memory is enough or MOST were asked to close. One run per PC and EVERY_MS for all companies
 //   (the state file); below CRITICAL_BYTES, where turns wait, at each tick.
-// - A program that stayed open, or that the model wants to keep, is left alone for STAYED_MS.
+// - A program that stayed open or runs on without its window, or that the model wants to keep, is left alone for STAYED_MS.
 // - Only with the person's switch on and in a mode in which Autark decides itself (deps.allowed). What was closed is written to
 //   logs/pc-cleanup.md and Settings › General, without a message.
 // Owns: when a run happens, its order, its state and that list. Never: ends a process, closes what the rule keeps, or closes
@@ -107,7 +107,7 @@ export class PcCleanup {
       const result = yes ? await deps.close(program, signal) : undefined;
       if (result === 'closed') closed.push(program);
       else for (const pid of program.pids) state.stayed[pid] = now;
-      if (result === 'closed' || result === 'open') deps.note({ at: now, by: `the regular cleaning, ${gbOf(freeOf(room))} of memory was free`, program, result });
+      if (result && result !== 'used') deps.note({ at: now, by: `the regular cleaning, ${gbOf(freeOf(room))} of memory was free`, program, result });
       room = await deps.room();
     }
     if (closed.length) state.last = { at: now, names: closed.map((one) => one.name), bytes: closed.reduce((sum, one) => sum + one.bytes, 0) };
@@ -138,7 +138,9 @@ export function judgement(program: Program, redact: (text: string) => string): D
 
 const titlesOf = (program: Program, redact: (text: string) => string): string[] => program.windows.slice(0, 20).map((one) => redact(one.title.replace(/\s+/g, ' ')).slice(0, 160));
 
-export interface ClosingNote { at: number; /** Who closed it and why. */ by: string; program: Program; result: 'closed' | 'open' }
+export interface ClosingNote { at: number; /** Who closed it and why. */ by: string; program: Program; result: Exclude<CloseResult, 'used'> }
+
+const WHAT: Record<ClosingNote['result'], string> = { closed: 'closed', hidden: 'window closed, runs on in the background', open: 'asked to close, stayed open' };
 
 const LOG_HEAD = '# Programs Autark asked to close\n\nTo free memory on this PC, newest first. The switch is in Settings › General, "Close programs nobody uses".\n\n';
 
@@ -147,7 +149,6 @@ export function noteClosing(file: string, { at, by, program, result }: ClosingNo
   let lines: string[] = [];
   try { lines = readFileSync(file, 'utf8').split('\n').filter((line) => line.startsWith('- ')); } catch { /* the first one */ }
   const when = new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' ');
-  const what = result === 'closed' ? 'closed' : 'asked to close, stayed open';
-  const line = `- ${when} · ${program.name}, ${gbOf(program.bytes)} · ${what} · by ${redact(by)} · windows: ${titlesOf(program, redact).join(' | ')}`;
+  const line = `- ${when} · ${program.name}, ${gbOf(program.bytes)} · ${WHAT[result]} · by ${redact(by)} · windows: ${titlesOf(program, redact).join(' | ')}`;
   writeAtomic(file, `${LOG_HEAD}${[line, ...lines].slice(0, LOG_LINES).join('\n')}\n`);
 }

@@ -11,7 +11,7 @@ import { batch, effect } from '@preact/signals';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { newId } from '../../shared/ids.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
-import { mergeDraft, type DraftBody, type DraftState, type SaveTaskDraft, type SaveTaskDraftResult, type TaskDraft } from '../../shared/model/task-draft.ts';
+import { DRAFT_FILES_MAX, DRAFT_TEXT_MAX, mergeDraft, type DraftBody, type DraftState, type SaveTaskDraft, type SaveTaskDraftResult, type TaskDraft } from '../../shared/model/task-draft.ts';
 import { choiceAfterEdit } from '../../shared/model/task-line.ts';
 import { keepTakes } from '../chat/composer/field-words.ts';
 import { dayZone } from '../lib/day-store.ts';
@@ -60,6 +60,8 @@ export interface LineSyncDeps {
   zone(): string | undefined;
   /** Files the PC does not have (its data was lost): they left the line. */
   gone(files: Attachment[]): void;
+  /** The line is more than the PC takes: it stays on this device until it fits again (said once). */
+  tooBig(what: 'words' | 'files'): void;
 }
 
 export class LineSync {
@@ -78,6 +80,8 @@ export class LineSync {
   private writing: Promise<void> | null = null;
   private unwritten = false;
   private stored = true;
+  /** What the PC does not take of the line as it is (tooBig was said). */
+  private over: 'words' | 'files' | undefined;
 
   constructor(deps: LineSyncDeps) { this.d = deps; }
 
@@ -123,6 +127,7 @@ export class LineSync {
 
   private changed(): void {
     void this.keep();
+    if (!this.dirty()) this.over = undefined; // as the PC has it: it fits
     if (this.d.line.giving.peek() || (!this.dirty() && !this.stale)) return;
     const empty = same(this.current(), EMPTY); // a given line goes from the other side at once
     if (this.timer !== undefined && !empty) return;
@@ -169,7 +174,7 @@ export class LineSync {
       this.stale = false;
       this.take(theirs);
     }
-    if (!this.dirty()) return;
+    if (!this.dirty() || !this.fits()) return;
     const save: Sent = { id: this.d.id(), body: this.current() };
     this.sent = [...this.sent, save].slice(-SENT_MAX);
     await this.keep(); // the page may close before the answer
@@ -184,6 +189,14 @@ export class LineSync {
     else if (held()) this.stale = true;
     else this.take(answer);
     if (this.dirty()) this.again = true;
+  }
+
+  private fits(): boolean {
+    const { text, attachments } = this.current();
+    const over = text.length > DRAFT_TEXT_MAX ? 'words' : attachments.length > DRAFT_FILES_MAX ? 'files' : undefined;
+    if (over && over !== this.over) this.d.tooBig(over);
+    this.over = over;
+    return !over;
   }
 
   private agreed(answer: DraftState & { missing?: string[] }, body: Body): void {
@@ -226,7 +239,7 @@ export class LineSync {
   private failed(error: unknown): void {
     this.stale = true; // a save may have arrived all the same
     const code = error instanceof RpcError ? error.code : undefined;
-    if (code === 'unavailable' || code === 'bad_request' || code === 'forbidden') return; // the next link or the next change tries again
+    if (code === 'bad_request' || code === 'forbidden') return; // the same again is refused again: the next link or the next change tries
     this.retry = setTimeout(() => { void this.round(); }, againIn(++this.tries, PACE.send));
     (this.retry as { unref?: () => void }).unref?.(); // never keeps a test process alive
   }
@@ -251,6 +264,7 @@ export function startLineSync(): void {
     open: () => rpc.status.peek() === 'open' && can('tasks.saveDraft'),
     id: () => newId('up'), zone: () => dayZone.peek(),
     gone: (files) => pushToast({ title: 'No longer on your PC', body: files.map((file) => file.name || 'File').join(', '), tone: 'error' }, 10_000),
+    tooBig: (what) => pushToast({ title: 'Not saved on your PC', body: what === 'words' ? `More than ${DRAFT_TEXT_MAX.toLocaleString('en')} characters` : `More than ${DRAFT_FILES_MAX} files`, tone: 'error' }, 10_000),
   });
   sync = here;
   rpc.on('task.draft', (event) => here.news(event));

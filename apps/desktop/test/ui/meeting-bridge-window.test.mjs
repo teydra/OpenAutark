@@ -26,9 +26,11 @@ import { heardOutside, listen, meetings, pictureOutside, standIn } from './lib/m
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const INSIDE = 1310; // Hz; neither is an overtone of the other
+// Hz. Microphones are levelled up so far that two voices at once clip in the mix, and clipping adds 2a - b and 2b - a: neither
+// may lie near the third tone, or it reads as an echo (a guest at 2130 Hz left 2 x 1310 - 2130 = 490 Hz at -40 dB).
+const INSIDE = 1310;
 const OUTSIDE = 500;
-const GUEST = 2130;
+const GUEST = 2870;
 const TONES = [INSIDE, OUTSIDE, GUEST];
 
 /** 48 kHz mono 16-bit: a quiet tone, on and off, so no noise filter takes it for a hum. */
