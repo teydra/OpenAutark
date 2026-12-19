@@ -16,8 +16,8 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 
 /** The modules replaced, by their path under src/ui. */
 const STUBS: Record<string, string> = {
-  'lib/ui.tsx': `export { Popover, Menu } from './popover.tsx';
-    export const HumanAvatar = () => null; export const IconButton = () => null; export const paletteIndex = () => 0;`,
+  'lib/ui.tsx': `import { h } from 'preact'; export { Popover, Menu } from './popover.tsx';
+    export const HumanAvatar = () => null; export const IconButton = (props) => h('button', { class: 'icon-button', 'aria-label': props.label, onClick: props.onClick }); export const paletteIndex = () => 0;`,
   'lib/icons.tsx': 'export const Icon = () => null;',
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);
@@ -27,13 +27,14 @@ const STUBS: Record<string, string> = {
   'lib/platform.ts': `export const platform = 'pwa'; export const bridge = undefined;`,
   'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) }; export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }',
   'lib/toasts.ts': 'export const toastError = () => {}; export const pushToast = () => {};',
-  'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const session = signal(null);`,
+  'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const canEditOwnerSettings = () => true; export const session = signal(null);`,
   'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none;
     export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
   'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',
   'feedback/popover-state.ts': 'export const openFeedback = () => {};',
   'settings/controls.tsx': 'export const act = async () => undefined;',
+  'settings/ProfilePage.tsx': `import { h } from 'preact'; export const OwnProfilePanel = ({ open }) => open ? h('div', { class: 'own-profile-panel' }) : null;`,
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';`,
   'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
@@ -183,6 +184,16 @@ test('phone: one tap on the profile button opens one sheet – a pointer or the 
   assert.deepEqual(sheets(), ['Profile'], 'a mouse event without a tap');
   fire(badge('fritz1'), 'focusin');
   assert.deepEqual(sheets(), ['Profile'], 'the focus without a tap');
+});
+
+test('phone: the pencil beside the own picture closes the sheet and opens the own name and picture (CEO 19.12.2026)', async () => {
+  const { sheets, sheet, tap, body } = profileOpen();
+  await settle(5);
+  assert.equal(body.byClass('own-profile-panel').length, 0);
+  tap(sheet('Profile').byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Edit your name and picture')!);
+  await settle(5);
+  assert.deepEqual(sheets(), []);
+  assert.equal(body.byClass('own-profile-panel').length, 1);
 });
 
 test('phone: a badge\'s details open by a tap on it; every way of closing them leaves the profile sheet', async () => {
@@ -399,6 +410,18 @@ test('Connect to an existing company: Cancel while it looks – an answer that c
   answer({ ok: true });
   await settle(5);
   assert.deepEqual(it.made().map(([method]) => method), ['remote.find']);
+});
+
+test('profiles of one name are told apart by their companies, never by an id', () => {
+  const { page, body, root } = open(false);
+  const entry = (label: string, id: string, current = false) => ({ id: label, label, folder: label.toLowerCase(), current, profile: { id, name: 'Alex Lane', username: 'alex.lane' } });
+  const entries = [entry('Bakery', 'own', true), entry('Studio', 'e1abb6-two'), entry('Garden', 'e1abb6-two'), entry('Garage', '77aa01-three')];
+  page.act(() => page.render(page.h(page.JoinProfileForm, { entries, close() {} }), root));
+  const rows = body.byClass('user-pick-row').map((row) => row.textContent);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0]!, /Studio, Garden/);
+  assert.match(rows[1]!, /Garage/);
+  assert.doesNotMatch(rows.join(), /e1abb6|77aa01/);
 });
 
 test('Join another profile: only the others here are offered, and one is joined by choosing it and saving', async () => {

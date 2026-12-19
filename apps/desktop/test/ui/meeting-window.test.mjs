@@ -134,9 +134,18 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
       await page.waitForTimeout(50);
       assert.equal(await opener.evaluate((node) => node === document.activeElement), true, 'the focus is back on the gear');
       // this meeting's own link outside: a Meet code becomes its link, an emptied field takes it out
+      await page.evaluate(() => new MutationObserver((_, seen) => {
+        const input = document.querySelector('input[aria-label="Meeting link"]');
+        if (!input) return;
+        seen.disconnect();
+        input.value = 'typed at once';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }).observe(document.body, { childList: true, subtree: true }));
       await opener.click();
       await panel.waitFor();
       const link = panel.getByLabel('Meeting link');
+      await page.waitForTimeout(200);
+      assert.equal(await link.inputValue(), 'typed at once', 'what is typed as the field appears stays');
       for (const [typed, kept] of [['abc-defg-hij', 'https://meet.google.com/abc-defg-hij'], ['', '']]) {
         await link.fill(typed);
         await link.press('Enter');
@@ -287,7 +296,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.tab-bar').count(), 0, 'a meeting is its own screen');
   assert.equal(await page.locator('.meeting-grid').getAttribute('data-columns'), '2');
   await laidOut('joined, phone');
-  assert.deepEqual(await words(), ['Mute', 'Share', 'Chat'], 'a phone shows no camera tiles, so it has no camera button (#595 v2)');
+  assert.deepEqual(await words(), ['Mute', 'Camera', 'Share', 'Chat'], 'a phone has the camera and sharing in its bar');
   await shot('phone-joined');
   await button('Chat').click();
   await page.locator('.mobile-main .composer').waitFor({ timeout: 15_000 });

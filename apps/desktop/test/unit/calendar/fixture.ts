@@ -38,8 +38,6 @@ export function world(options: { day?: Partial<DaySettings>; now?: string; start
   const calendar = new CalendarServiceImpl(s);
   s.calendar = calendar;
   if (options.start !== false) calendar.start();
-  const changes: Array<CalendarEvent | { removed: string }> = [];
-  calendar.onLocalChange((change) => changes.push(change));
 
   /** The person's own to-do (chat-free, B-054). */
   const todo = (title: string, extra: Partial<CreateTaskInput> = {}) =>
@@ -69,5 +67,5 @@ export function world(options: { day?: Partial<DaySettings>; now?: string; start
     `INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, ?, 'human', 1)`, [conversationId, personId]);
   const removedEvents = () => h.of('calendar.removed');
   const upserted = () => h.of('calendar.upserted');
-  return { ...h, s, settings, calendar, changes, todo, place, row, source, chat, addPerson, removedEvents, upserted };
+  return { ...h, s, settings, calendar, todo, place, row, source, chat, addPerson, removedEvents, upserted };
 }

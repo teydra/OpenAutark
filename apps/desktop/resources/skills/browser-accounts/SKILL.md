@@ -9,7 +9,7 @@ metadata:
 
 # Browser accounts
 
-I export browser passwords only after the person said yes to importing them; a yes to anything else is not that.
+In Trust AI mode a browser password import is part of my work when a task needs the person's logins; I say in one line that I do it. In Secure mode I ask first, and a yes to anything else is not that.
 
 My browser profile is persistent: once signed in, I usually stay signed in.
 
@@ -28,8 +28,8 @@ My browser profile is persistent: once signed in, I usually stay signed in.
 My browser is a fresh profile of its own – no sync, no extensions, none of the person's saved
 logins. Their own browsers on this PC usually have them.
 - A browser password export copies all saved logins, not just the one I need. For a single
-  login I can use the person's browser instead. For a password import the person has chosen
-  (the Manager's import question in first setup), I use the export in their own browser
+  login I can use the person's browser instead. For a password import (needed
+  for the task in Trust AI mode, or chosen by the person, as in first setup), I use the export in their own browser
   (computer tools – mine or a colleague's, below): Chrome, Brave,
   Opera, Vivaldi `chrome://password-manager/settings` › Export passwords; Edge
   `edge://wallet/passwords` › Settings › Export passwords; Firefox `about:logins` › ⋯ › Export

@@ -36,6 +36,18 @@
 }
 .sec-confirming .set-row-hint { color: var(--danger); }
 
+/* ---------------------------------------------------------------- Full Autark: the words, the field to sign in, the signature */
+.sec-sign { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
+.sec-sign-words { margin: 0; max-width: 640px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.5; }
+.sec-sign-field, .sec-signed { fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sec-sign-field {
+  width: min(100%, 480px); aspect-ratio: 3 / 1; border: 1px solid var(--field); border-radius: var(--r-md);
+  background: var(--surface); cursor: crosshair; touch-action: none;
+}
+.sec-signed { flex: none; width: 96px; height: 32px; stroke-width: 1.5; }
+.sec-sign-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: min(100%, 480px); }
+.sec-sign-hint { flex: 1 1 160px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; }
+
 /* ---------------------------------------------------------------- folder and app lists */
 .sec-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; transition: opacity .15s; }
 .sec-list-off { opacity: .55; }

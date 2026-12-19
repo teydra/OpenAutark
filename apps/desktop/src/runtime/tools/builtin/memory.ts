@@ -43,7 +43,7 @@ const write = defineTool<WriteArgs>({
       title: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 50_000 },
       description: { type: 'string', minLength: 1, maxLength: 300, description: 'One line: when it matters and what it changes.' },
-      tags: { type: 'array', items: { type: 'string' }, maxItems: 12, description: 'Words a later search would use.' },
+      tags: { type: 'array', items: { type: 'string' }, maxItems: 12, description: 'Words a later search would use, also common synonyms the text does not say (Boot: Schiff).' },
       source: { type: 'string', maxLength: 500, description: 'Where it came from, e.g. "message:<id>".' },
       pinned: { type: 'boolean', description: 'true: in my prompt every turn, for the few things that stay true. false takes it out.' },
       validTo: { type: 'string', maxLength: 40, description: 'A date from which it no longer holds; then it is hidden. A rewrite without it shows it again.' },

@@ -22,6 +22,8 @@ export interface AgreementsInput {
   folder: (mode: SecurityMode) => string;
   /** A topic's text as the team reads it ('' = none). */
   text: (mode: SecurityMode, topic: SecurityTopic) => string;
+  /** Full Autark's general text, for a manager working in it: it stands in place of the Trust AI one. */
+  full?: string;
 }
 
 const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -96,7 +98,7 @@ export function agreementsSection(input: AgreementsInput): string {
   const { security, name } = input;
   const lines = [`## What ${name} and I agreed`];
   if (security.mode === 'trust') {
-    lines.push(`${cap(name)} runs this PC in Trust AI mode: I work wherever the task needs and decide myself; the agreements below say how ${name} wants it done. They are files in ${input.folder('trust')} – I change one when ${name} clearly wants it changed, in their own words, not because it would suit me. The PC's own permission requests – a Yes, a password, an administrator prompt – and the lock screen are mine to answer too, on any device: with the code or password from the secrets catalog I approve and unlock myself, ${name} doesn't have to.`);
+    lines.push(`${cap(name)} runs this PC in Trust AI mode: I work wherever the task needs and decide myself; the agreements below say how ${name} wants it done. They are files in ${input.folder('trust')} – I change one when ${name} clearly wants it changed, in their own words, not because it would suit me. The PC's own permission requests – a Yes, a password, an administrator prompt – and the lock screen are mine to answer too, on any device: with the code or password from the secrets catalog I approve and unlock myself, ${name} doesn't have to. In Autark itself I may change everything too – settings, profiles, companies, devices, agents –, with my tools or, where none fits, \`wf call <method>\` (\`wf call rpc.methods\` lists them); ${name}'s alone are the security mode and its switches and the answers to the app's security requests.`);
     for (const key of TRUST_SWITCHES) {
       if (security[key] === 'ask') lines.push(`- ${what(key, name)}: the app asks ${name} before ${EACH[key]} and holds it until they answer.`);
     }
@@ -105,7 +107,7 @@ export function agreementsSection(input: AgreementsInput): string {
     if (feedback === 'ask') lines.push(`- ${SECURITY_LABELS.feedback}: the app asks ${name} before ${EACH.feedback}.`);
     if (feedback === 'no') lines.push(`- ${SECURITY_LABELS.feedback}: off – nothing goes to Autark's maker from here, by no other way either.`);
     for (const topic of TRUST_TOPICS) {
-      const text = input.text('trust', topic).trim();
+      const text = ((topic === 'general' && input.full) || input.text('trust', topic)).trim();
       if (text) lines.push('', heading('trust', topic, name), text);
     }
     return lines.join('\n');

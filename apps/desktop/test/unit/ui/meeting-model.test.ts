@@ -21,7 +21,7 @@ const STATE: Pick<CallLiveState, 'agents' | 'stop' | 'floor'> = {
 };
 
 const input = (over: Partial<MeetingInput<string>> = {}): MeetingInput<string> => ({
-  members: MEMBERS, keyOf, state: STATE, joined: true, selfName: 'Mia', pictures: [], cameras: true, shareOrder: [], speakingPeople: new Set(), selfSpeaking: false, selfMuted: false, ...over,
+  members: MEMBERS, keyOf, state: STATE, joined: true, selfName: 'Mia', pictures: [], shareOrder: [], speakingPeople: new Set(), selfSpeaking: false, selfMuted: false, ...over,
 });
 const keys = (scene: ReturnType<typeof meetingScene>) => scene.tiles.map((tile) => tile.key);
 
@@ -89,14 +89,14 @@ test('a camera picture goes into its person\'s tile; the newest shared screen ta
   assert.deepEqual(trackShares(order, [shareKey('human')]), ['screen:human'], 'a stopped share leaves');
 });
 
-test('a phone gets no camera tiles in v2: cameras are left out, a shared screen still takes the stage', () => {
+test('cameras stay on the tiles of their people while a shared screen takes the stage', () => {
   const pictures = [
     { personId: 'leg:Cleo', kind: 'camera' as const, stream: 'cleo-cam' },
     { personId: 'human', kind: 'camera' as const, stream: 'my-cam' },
     { personId: 'leg:Cleo', kind: 'screen' as const, stream: 'cleo-screen' },
   ];
-  const scene = meetingScene(input({ pictures, cameras: false, shareOrder: [shareKey('leg:Cleo')] }));
-  assert.ok(scene.tiles.every((tile) => tile.stream === undefined), 'no tile carries a camera picture');
+  const scene = meetingScene(input({ pictures, shareOrder: [shareKey('leg:Cleo')] }));
+  assert.deepEqual(scene.tiles.flatMap((tile) => tile.stream ?? []).sort(), ['cleo-cam', 'my-cam']);
   assert.equal(scene.stage?.stream, 'cleo-screen');
 });
 

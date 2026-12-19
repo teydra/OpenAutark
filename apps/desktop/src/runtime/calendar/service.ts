@@ -3,7 +3,7 @@
 // person's line as a to-do at that time), moves (rev-checked; an event moved by a person is pinned: setBy 'person'; a
 // to-do row moved moves the to-do's `at`/`minutes`), removal (an event goes; a to-do only loses its time), busy spans,
 // the zone and the sources not synced for > 24 h. Every change of a row – a to-do's time too (a task.upserted
-// listener) – is sent as 'calendar.upserted' / 'calendar.removed' and handed to the sources' mirror hook (onLocalChange).
+// listener) – is sent as 'calendar.upserted' / 'calendar.removed' (the Google mirror follows them too).
 // Owns: calendar rows and their events. Never: task text copies (a to-do row has no title), writes a read-only source's
 // row, or polls.
 
@@ -21,8 +21,6 @@ import { busySpans, conflicts, setByOf, type Span } from './rules.ts';
 export type CalendarDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'settings' | 'tasks'>
   & Partial<Pick<RuntimeServices, 'log' | 'scheduler' | 'org' | 'chats' | 'wakes'>>;
 
-export type LocalChange = CalendarEvent | { removed: string };
-
 const STALE_MS = 24 * 60 * 60_000;
 const MIN = 60_000;
 /** Done to-dos older than this are no longer followed for their removal (the mirror's window looks back 7 days). */
@@ -37,7 +35,6 @@ export function profileZone(s: Pick<RuntimeServices, 'settings'>): string {
 export class CalendarServiceImpl implements CalendarService {
   readonly s: CalendarDeps;
   readonly repo: CalendarRepo;
-  private readonly listeners = new Set<(change: LocalChange) => void>();
   /** The to-dos that have a row now, with whose calendar it is in (their row's going is sent as removed). */
   private readonly shown = new Map<string, string>();
   /** Events made from a slot click lately, by `<by>:<clientId>` (calendar/add.ts: a resend answers the same row). */
@@ -115,11 +112,6 @@ export class CalendarServiceImpl implements CalendarService {
     return busySpans(this.repo.inRange(ownerId, from, to).filter((row) => row.state !== 'done'));
   }
 
-  onLocalChange(listener: (event: LocalChange) => void): () => void {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  }
-
   // ------------------------------------------------------------- shared by add.ts and the agent tools
 
   /** The zone all day math uses. */
@@ -184,18 +176,10 @@ export class CalendarServiceImpl implements CalendarService {
 
   private changed(event: CalendarEvent): CalendarEvent {
     this.s.bus.emit('calendar.upserted', event);
-    this.tell(event);
     return event;
   }
 
   private removed(id: string, ownerId: string, taskId?: string): void {
     this.s.bus.emit('calendar.removed', taskId ? { id, ownerId, taskId } : { id, ownerId });
-    this.tell({ removed: id });
-  }
-
-  private tell(change: LocalChange): void {
-    for (const listener of [...this.listeners]) {
-      try { listener(change); } catch (error) { this.s.log?.warn('calendar mirror listener failed', { error: String(error) }); }
-    }
   }
 }

@@ -59,8 +59,6 @@ export class FakeCalendar implements CalendarService {
     return this.list(ownerId, from, to).events.filter((e) => e.kind === 'event' || e.setBy === 'person').map(({ startAt, endAt }) => ({ startAt, endAt }));
   }
 
-  onLocalChange(): () => void { return () => undefined; }
-
   private row(fields: Partial<CalendarEvent> & Pick<CalendarEvent, 'kind' | 'startAt' | 'endAt' | 'setBy'>): CalendarEvent {
     const now = this.now();
     return { id: `cev_${++this.seq}`, ownerId: HUMAN_ID, sourceId: 'local', state: 'planned', createdBy: HUMAN_ID, rev: 0, createdAt: now, updatedAt: now, ...fields };

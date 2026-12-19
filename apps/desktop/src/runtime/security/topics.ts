@@ -128,6 +128,11 @@ export class SecurityTopics {
     return text.length > MAX_TOPIC_TEXT ? text.slice(0, MAX_TOPIC_TEXT).trimEnd() : text;
   }
 
+  /** The general text of Full Autark (trust/general.full.md), which its managers read in place of the Trust AI one. */
+  fullText(): string {
+    return fillName(shippedDefault(this.deps.resourcesDir, 'trust', 'general', 'full', this.deps.standard), this.name());
+  }
+
   /** Where an agent's own copy of a Trust AI text lies (undefined for an id no folder can hold). */
   agentFile(topic: SecurityTopic, agentId: string): string | undefined {
     return isCoreFolderName(agentId) ? path.join(agentFolder(this.deps.dataDir, agentId), SECURITY_DIR, 'trust', `${topic}.md`) : undefined;

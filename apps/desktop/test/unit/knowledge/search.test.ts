@@ -12,6 +12,7 @@ import { setup } from '../tools/helpers.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { Tagger } from '../../../src/runtime/knowledge/tagger.ts';
 import { pagesOf } from '../../../src/runtime/knowledge/open.ts';
+import { memoryTools } from '../../../src/runtime/tools/builtin/memory.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -226,6 +227,22 @@ test('WS7 B: a reversed preference replaces its note instead of adding to it (me
   assert.equal(hits.length, 1, 'one note');
   assert.match(knowledge.open('ag_tom', hits[0].id).text, /pictures again/);
   assert.doesNotMatch(knowledge.open('ag_tom', hits[0].id).text, /Always give/);
+});
+
+test('both writers of tags are asked for synonyms, so "Schiff" finds the notes that only say "Boot"', async (t) => {
+  const { h, knowledge, services } = world(t);
+  for (let line = 1; line <= 30; line++) h.chats.send({ conversationId: h.chat.id, body: `Zeile ${line}: das Boot liegt im Hafen`, authorId: HUMAN_ID });
+  let system = '';
+  (services as RuntimeServices & { splitHelper?: (request: { system: string }) => Promise<unknown> }).splitHelper = async (request) => {
+    system = request.system;
+    return { structured: { ranges: [{ from: 1, to: 30, title: 'Boot im Hafen', summary: 'The boat stays in the harbour.', tags: ['Boot', ...(/common synonyms/.test(system) ? ['Schiff'] : [])] }] }, text: '' };
+  };
+  assert.equal(await new Tagger(() => services).tag(h.chat.id), 1);
+  const asked = (memoryTools[0].inputSchema as unknown as { properties: { tags: { description: string } } }).properties.tags.description;
+  assert.match(asked, /common synonyms/);
+  knowledge.memoryWrite({ folder: 'company', title: 'Liegeplatz', text: 'Das Boot liegt an Steg 4.', tags: ['Boot', 'Schiff'] });
+  const hits = await knowledge.search('Schiff', 5, by);
+  assert.deepEqual(hits.map((hit) => hit.id).sort(), [`note:chats:${h.chat.id}:000001-000030.md`, 'note:company:liegeplatz.md']);
 });
 
 const FAR = 'padding '.repeat(50);
