@@ -89,7 +89,7 @@ export function AboutCard() {
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
   const manager = managerAgent(agents.value);
-  const route = useRoutePreview(manager?.id, undefined, [models.value, manager?.modelPolicy, settings.value], false); // asked anew when the catalog or the Manager's model changes
+  const route = useRoutePreview(manager?.id, undefined, [models.value, manager?.modelPolicy, settings.value]); // asked anew when the catalog or the Manager's model changes
   const model = modelShortName(route?.modelId);
   const noTools = cannotUseTools(models.value, route?.modelId); // 3.1.223: only models that cannot call tools are left – say so, and offer the way out of the 'too small' card
 
