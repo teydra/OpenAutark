@@ -113,7 +113,6 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
 
   /** Owner 18.12.2026: the settings sit at each meeting, opened from its card and inside it; Back, Escape and × show the place under them again. */
   const ownSettings = async (kind) => {
-    const hash = () => page.evaluate(() => location.hash);
     const at = (wanted) => page.waitForFunction((value) => location.hash === value, wanted, { timeout: 10_000 });
     const panel = page.locator('.panel-view.meeting-settings');
     assert.equal(await page.locator('.frame-header button[aria-label="Meeting settings"], .mobile-top button[aria-label="Meeting settings"]').count(), 0, 'no gear in the top bar');
@@ -125,7 +124,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
       await page.keyboard.press('Enter');
       await panel.waitFor({ timeout: 10_000 });
       assert.equal(await panel.locator('.details-member').count() > 0, true, 'who is in the meeting');
-      for (const label of ['Name', 'Notifications', 'Teams, Zoom and Google Meet', 'Delete meeting']) assert.equal(await panel.locator('.set-row-label', { hasText: label }).count(), 1, label);
+      for (const label of ['Name', 'Notifications', 'Google Meet, Teams or Zoom', 'Delete meeting']) assert.equal(await panel.locator('.set-row-label', { hasText: label }).count(), 1, label);
       assert.equal(await panel.evaluate((node) => node.contains(document.activeElement)), true, 'the keyboard is in the settings');
       assert.equal(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), true, 'nothing is wider than the panel');
       await shot(`${kind}-settings-${from === '#/calls' ? 'list' : 'meeting'}`);
@@ -134,16 +133,26 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
       await at(from);
       await page.waitForTimeout(50);
       assert.equal(await opener.evaluate((node) => node === document.activeElement), true, 'the focus is back on the gear');
-      // the person's own addresses, and back
+      // this meeting's own link outside: a Meet code becomes its link, an emptied field takes it out
+      await page.evaluate(() => new MutationObserver((_, seen) => {
+        const input = document.querySelector('input[aria-label="Meeting link"]');
+        if (!input) return;
+        seen.disconnect();
+        input.value = 'typed at once';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }).observe(document.body, { childList: true, subtree: true }));
       await opener.click();
       await panel.waitFor();
-      const open = await hash();
-      await panel.locator('.set-row', { hasText: 'Teams, Zoom and Google Meet' }).getByRole('button', { name: 'Open' }).click();
-      await page.locator('.settings-content[data-section="meetings"]').waitFor();
-      if (kind === 'phone') await shot(`phone-addresses-${from === '#/calls' ? 'list' : 'meeting'}`);
-      await page.locator(kind === 'phone' ? '.mobile-top .frame-header-lead button' : '.settings-top .frame-header-lead button').click();
-      await at(open);
-      await panel.waitFor();
+      const link = panel.getByLabel('Meeting link');
+      await page.waitForTimeout(200);
+      assert.equal(await link.inputValue(), 'typed at once', 'what is typed as the field appears stays');
+      for (const [typed, kept] of [['abc-defg-hij', 'https://meet.google.com/abc-defg-hij'], ['', '']]) {
+        await link.fill(typed);
+        await link.press('Enter');
+        await page.waitForFunction(([input, value]) => input.value === value, [await link.elementHandle(), kept], { timeout: 10_000 });
+        if (kept) await shot(`${kind}-link-${from === '#/calls' ? 'list' : 'meeting'}`);
+      }
+      assert.equal((await rpc.call('chats.get', { id: design.id })).settings.outsideLink, undefined, 'the link is out again');
       await panel.locator('.dialog-header button[aria-label="Close"]').click();
       await panel.waitFor({ state: 'detached' });
       await at(from);
@@ -288,7 +297,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.tab-bar').count(), 0, 'a meeting is its own screen');
   assert.equal(await page.locator('.meeting-grid').getAttribute('data-columns'), '2');
   await laidOut('joined, phone');
-  assert.deepEqual(await words(), ['Mute', 'Share', 'Chat'], 'a phone shows no camera tiles, so it has no camera button (#595 v2)');
+  assert.deepEqual(await words(), ['Mute', 'Camera', 'Share', 'Chat'], 'a phone has the camera and sharing in its bar');
   await shot('phone-joined');
   await button('Chat').click();
   await page.locator('.mobile-main .composer').waitFor({ timeout: 15_000 });

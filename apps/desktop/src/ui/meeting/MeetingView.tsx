@@ -33,6 +33,7 @@ import { ChatView } from '../chat/ChatView.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { ChatFace } from '../lib/chat-face.tsx';
+import { messagesFor } from '../lib/chat-lines.ts';
 import { backCell, Header, type HeaderCell } from '../lib/header.tsx';
 import { navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -40,7 +41,7 @@ import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
-import { meetingScene, notInLine, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
+import { meetingScene, notInLine, outsideLine, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
 import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
 import { canInvite, inviteTo, joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
 import { Control, Controls } from './MeetingControls.tsx';
@@ -82,7 +83,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   // whose sound plays here decides who is shown as heard, not whether this device counts as in
   const heard = peopleHeard.value.filter((one) => one.callId === callId);
   const scene = meetingScene<MediaStream>({
-    members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, cameras: !phone, shareOrder: order.current,
+    members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, shareOrder: order.current,
     speakingPeople: demo ? (joined ? DEMO_SPEAKING : NOBODY) : new Set(heard.map((one) => one.personId).filter((id) => peopleSpeaking.value.has(id))), selfSpeaking, selfMuted: muted,
     mutedPeople: joined ? peopleMuted.value : NOBODY, guests: joined ? guests.inside : [], heard,
   });
@@ -127,6 +128,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
+  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId) : undefined;
   // not joined: whom this device hears, Join, and the chat to read or write before
   const notIn = joined ? undefined : notInLine(scene.count, heard.map((one) => one.name), peopleHeard.value.filter((one) => one.callId !== callId).map((one) => {
     const other = conversationMap.value.get(one.conversationId);
@@ -165,6 +167,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
             </div>
           )}
 
+          {outside && <p class="meeting-notice outside" role="status">{outside}</p>}
           {scene.count === 0 && !scene.stage ? (
             <div class="meeting-empty">
               {chat && <ChatFace chat={chat} size={72} />}

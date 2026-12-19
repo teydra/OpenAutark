@@ -30,6 +30,7 @@
 // mix.failed, mix.alone, mix.lost, each with the take's id (lib/phone-audio.ts).
 // HOTWORD 16.12.2026: page → app {t:'hotword', on?}, app → page {t:'hotword', on, available, title, text} (replayed) –
 // the phone's "Listen for 'Hey Autark'" switch (lib/hotword.ts); an older app never answers and the row stays hidden.
+// BETA 19.12.2026: page → app {t:'beta', on}, app → page {t:'beta', on} – the person's "Beta versions" (lib/beta.ts).
 // UPDATE: app → page update.idle {id}; page → app update.idle {id, ready}, a fresh readiness reply before a silent update.
 // CLIP 01.12.2026: page → app clip {id} (the clipboard's picture, read at a tap), app → page clip {id, name, mime, data} or
 // {id, problem}; 'status' says clip:true (pwa/clip-picture.ts).
@@ -40,6 +41,8 @@
 // 18.12.2026: a 'download' of a stored file names it as `file`; 'saved' says it back when the app can open it, and page → app
 // open {file} is answered opened {file, error?, gone?} (pwa/phone-download.ts openSaved).
 // CALLS: app → page call.native {ids} (replayed) – the rings the app shows itself (chat/call/call-notices.ts ringingHere).
+// SCREEN 19.12.2026: page → app screen.start, screen.next, screen.stop; app → page screen.started, screen.frame, screen.failed,
+// screen.stopped, each with the share's id; 'status' says screenShare:true (chat/call/phone-screen.ts).
 // AI DATA 18.12.2026: page → app ai.consent (the iPhone app shows its AI data question again); its 'status' says aiConsent:true.
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 

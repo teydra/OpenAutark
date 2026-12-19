@@ -7,6 +7,9 @@
 // where it lets an app update itself, else its one confirm dialog); otherwise the line's "Update" does it. The
 // found release is remembered, so the line is there at once on the next start, even offline; after a failed download it
 // is forgotten, and "Try again" reads the feed anew before it downloads – by itself until the feed answers.
+// The person's "Beta versions" switch (Settings › About, settings.preferences.betaVersions; the page says it as
+// {t:'beta', on}) is kept here for the looks without a page: on, the feed is the newest beta's while one is newer than the
+// official version; off, a beta is neither looked for nor offered nor installed, and the app on the phone stays.
 // An install from Google Play and the Play build read no feed: Play updates them itself, and a GitHub release says nothing
 // about what Play offers (UpdateRelease.source). Their line, as often as a feed check, is the neutral "Check in Google
 // Play", which opens Autark's Play page – no version, no "available".
@@ -31,13 +34,11 @@ import com.teydralab.autark.android.relay.Json;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 final class UpdateCheck {
-    private static final int MAX_BYTES = 16 * 1024;
+    private static final int MAX_BYTES = 256 * 1024; // the list of releases carries their notes
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean fetching;
     /** "Try again" waits for the next answer: a release found downloads at once. Main thread only. */
@@ -64,11 +65,36 @@ final class UpdateCheck {
         if (SelfUpdate.busy()) { SelfUpdate.attach(activity, bar::step); return; }
         long installed = installedCode(activity);
         boolean lite = lite(activity);
-        Map<String, Object> known = UpdateRelease.newer(preferences.getString("release", ""), installed, lite);
+        Map<String, Object> known = wanted(activity, UpdateRelease.newer(preferences.getString("release", ""), installed, lite));
         if (known != null) present(activity, bar, known);
         else if (preferences.contains("release")) preferences.edit().remove("release").apply(); // installed now
         if (!fetching && UpdateRelease.due(preferences.getLong("checkedAt", 0), System.currentTimeMillis())) look(activity, installed, lite);
     }
+
+    /** True with the person's "Beta versions" switch on, as a page last said it. */
+    static boolean beta(Context context) { return preferences(context).getBoolean("beta", false); }
+
+    /** A page says the person's switch (main thread). Changed, what was found before goes and the feed is read at once. */
+    static void beta(Context context, boolean on) {
+        if (beta(context) == on) return;
+        preferences(context).edit().putBoolean("beta", on).apply();
+        forget(context);
+        MainActivity shown = MainActivity.shown();
+        if (shown == null || shown.isDestroyed()) return;
+        if (!SelfUpdate.busy()) shown.updates().hide(); // a line that offers the other channel's version
+        start(shown, shown.updates());
+    }
+
+    /** The release unless it is a beta and the switch is off. */
+    static Map<String, Object> wanted(Context context, Map<String, Object> release) { return UpdateRelease.wanted(release, beta(context)); }
+
+    /** The feed this person's updates come from (off the main thread). */
+    static String feed(Context context, boolean lite) throws IOException {
+        return UpdateRelease.read(releaseTag(context), UpdateRelease.feed(lite), UpdateCheck::fetch);
+    }
+
+    /** The beta this person's updates come from, or null for the official release (off the main thread). */
+    static String releaseTag(Context context) { return UpdateRelease.tag(beta(context), UpdateCheck::fetch); }
 
     /** Floor hint 0.3.29: a PC said this app is too old for it – the feed is read now, not after its minute (start's rules otherwise). */
     static void now(Activity activity, UpdateBar bar) {
@@ -105,7 +131,7 @@ final class UpdateCheck {
             Map<String, Object> release = null;
             boolean answered = true;
             try {
-                String json = fetch(UpdateRelease.feed(lite));
+                String json = feed(context, lite);
                 preferences.edit().putLong("checkedAt", System.currentTimeMillis()).apply();
                 release = UpdateRelease.newer(json, installed, lite);
                 if (release != null) preferences.edit().putString("release", json).apply();
@@ -129,6 +155,7 @@ final class UpdateCheck {
         if (retry) MAIN.postDelayed(LOOK_AGAIN, Again.againIn(unanswered, Again.SEND));
         MainActivity shown = MainActivity.shown();
         if (shown == null || shown.isFinishing() || shown.isDestroyed() || SelfUpdate.busy()) return; // the next start shows what is remembered
+        release = wanted(shown, release); // the switch may have gone off meanwhile
         if (release != null && wanted && UpdateRelease.route(release) == UpdateRelease.Route.DOWNLOAD) SelfUpdate.start(shown, release, shown.updates()::step, UpdateCheck::again);
         else if (release != null) present(shown, shown.updates(), release);
         else if (retry) shown.updates().step("The update could not be loaded. It goes on by itself.", -1, null, null);
@@ -213,13 +240,8 @@ final class UpdateCheck {
     @SuppressWarnings("deprecation")
     private static long legacyCode(PackageInfo info) { return info.versionCode; }
 
-    private static String fetch(String feed) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(feed).openConnection();
-        connection.setConnectTimeout(10_000);
-        connection.setReadTimeout(10_000);
-        connection.setInstanceFollowRedirects(true);
-        try (InputStream in = connection.getInputStream()) {
-            if (connection.getResponseCode() != 200) throw new IOException("HTTP " + connection.getResponseCode());
+    private static String fetch(String url) throws IOException {
+        try (InputStream in = PhoneUi.open(url)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[4096];
             int read;
@@ -228,8 +250,6 @@ final class UpdateCheck {
                 if (out.size() > MAX_BYTES) throw new IOException("too large");
             }
             return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            connection.disconnect();
         }
     }
 }

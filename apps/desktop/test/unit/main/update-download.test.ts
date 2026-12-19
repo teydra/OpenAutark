@@ -19,7 +19,7 @@ const nodeFetch: Fetch = (url, init) => fetch(url, init);
 const resumable = (url: string, base: string): RealUpdater => withResume(realUpdater(url, base) as RealUpdater & ResumableUpdater, nodeFetch, CancellationToken);
 /** One company's service over its updater; nothing to drain. */
 const serviceOf = (updater: RealUpdater, hooks: ReturnType<typeof fakeClock>['hooks']) => new UpdateService(updater, {
-  packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0', autoDownload: () => false,
+  packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0', autoDownload: () => false, beta: () => false,
   facts: async () => ({ rendererReady: true, idleSeconds: 0, runtimeReady: true }),
   prepareInstall: async () => {}, openExternal: () => {}, changed: () => {}, ...hooks,
 });

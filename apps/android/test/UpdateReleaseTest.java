@@ -4,21 +4,82 @@
 // real-device installation, Play Protect or a Google Play update.
 package com.teydralab.autark.android;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 public final class UpdateReleaseTest {
     private static int checks;
+
+    private static String atom(String... tags) {
+        StringBuilder out = new StringBuilder("<feed>");
+        for (String tag : tags) out.append("<entry><link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/teydra/OpenAutark/releases/tag/").append(tag).append("\"/></entry>");
+        return out.append("</feed>").toString();
+    }
+
+    private static List<String> versions(String... tags) { return new ArrayList<>(UpdateRelease.versions(atom(tags))); }
+
+    /** The "Beta versions" switch: off never asks about or takes a beta, on takes the newest beta until the official version is out. */
+    private static void betas() throws IOException {
+        String latest = "https://github.com/teydra/OpenAutark/releases/latest/download/", tagged = "https://github.com/teydra/OpenAutark/releases/download/";
+        List<String> asked = new ArrayList<>(), drafts = new ArrayList<>();
+        String[] releases = { atom("v0.3.70-beta.2", "v0.3.70-beta.1", "v0.3.69") };
+        UpdateRelease.Net<String> github = url -> {
+            asked.add(url);
+            if (url.equals(UpdateRelease.RELEASES)) return releases[0];
+            if (url.endsWith("/missing")) { if (url.startsWith(tagged)) throw new FileNotFoundException(url); }
+            for (String draft : drafts) if (url.startsWith(tagged + draft + "/")) throw new FileNotFoundException(url);
+            return url;
+        };
+        for (String name : new String[] { UpdateRelease.feed(false), UpdateRelease.feed(true), "ui.json", "ui.json.sig" }) {
+            asked.clear();
+            check(UpdateRelease.read(UpdateRelease.tag(false, github), name, github).equals(latest + name));
+            check(asked.equals(List.of(latest + name)));                                    // off: the official release and nothing else
+            check(UpdateRelease.read(UpdateRelease.tag(true, github), name, github).equals(tagged + "v0.3.70-beta.2/" + name));
+        }
+        check(UpdateRelease.read("v0.3.70-beta.2", "missing", github).equals(latest + "missing")); // a beta without the phone's files
+        try { UpdateRelease.read("v0.3.70-beta.2", "x", url -> { throw new IOException("offline"); }); check(false); } catch (IOException offline) { check(offline.getMessage().equals("offline")); }
+        releases[0] = atom("v0.3.70", "v0.3.70-beta.2", "v0.3.69");
+        check(UpdateRelease.read(UpdateRelease.tag(true, github), "ui.json", github).equals(latest + "ui.json")); // the official version ends its betas
+        // A pushed tag is in the list before its files are public: it hides neither an older beta nor the official version.
+        drafts.add("v0.3.70");
+        check("v0.3.70-beta.2".equals(UpdateRelease.tag(true, github)));
+        drafts.add("v0.3.70-beta.2");
+        releases[0] = atom("v0.3.70-beta.2", "v0.3.70-beta.1", "v0.3.69");
+        check("v0.3.70-beta.1".equals(UpdateRelease.tag(true, github)));
+        drafts.add("v0.3.70-beta.1");
+        check(UpdateRelease.tag(true, github) == null);                                              // v0.3.69 is out
+        drafts.add("v0.3.69");
+        check(UpdateRelease.tag(true, github) == null);
+        // A list or a beta that cannot be read (GitHub answers 503) holds back no official update.
+        check(UpdateRelease.tag(true, url -> { throw new IOException("HTTP 503"); }) == null);
+        check(UpdateRelease.tag(true, url -> { if (url.equals(UpdateRelease.RELEASES)) return atom("v0.3.70-beta.1", "v0.3.69"); throw new IOException("HTTP 503"); }) == null);
+        check(versions("v0.3.70-beta.9", "v0.3.70-beta.10", "v0.3.69").equals(List.of("v0.3.70-beta.10", "v0.3.70-beta.9", "v0.3.69")));
+        check(versions("v0.3.70", "v0.4.0-beta.1").equals(List.of("v0.4.0-beta.1", "v0.3.70")));          // the next version's beta
+        check(versions("v0.3.9-beta.1", "v0.3.10").equals(List.of("v0.3.10", "v0.3.9-beta.1")));          // an older version's beta
+        check(versions("library-catalog", "v0.3.70-rc.1", "internal-v9.9.9-beta.1", "v0.3.69").equals(List.of("v0.3.69")));
+        check(UpdateRelease.versions("&lt;a href=&quot;https://github.com/teydra/OpenAutark/releases/tag/v9.9.9-beta.1&quot;").isEmpty()); // words in release notes
+        check(versions().isEmpty());
+        String json = "{\"versionCode\":75,\"versionName\":\"0.3.70-beta.1\",\"url\":\"" + tagged + "v0.3.70-beta.1/autark-android.apk\"}";
+        Map<String, Object> beta = UpdateRelease.newer(json, 74, false), official = UpdateRelease.newer(json.replace("-beta.1", "").replace("75", "76"), 75, false);
+        check(beta != null && UpdateRelease.wanted(beta, true) == beta && UpdateRelease.wanted(beta, false) == null);
+        check(official != null && UpdateRelease.wanted(official, true) == official && UpdateRelease.wanted(official, false) == official); // everyone, beta phones too
+        check(UpdateRelease.wanted(null, true) == null && UpdateRelease.newer(json, 75, false) == null);
+    }
 
     public static void main(String[] args) throws IOException {
         String full = "{\"versionCode\":6,\"url\":\"https://github.com/teydra/OpenAutark/releases/download/v0.3.6/autark-android.apk\"}";
         String lite = full.replace("autark-android.apk", "autark-android-lite.apk").replace("{", "{\"channel\":\"lite\",");
         check(!UpdateRelease.feed(true).equals(UpdateRelease.feed(false)));
-        check(UpdateRelease.feed(true).endsWith("latest-android-lite.json"));
-        check(UpdateRelease.feed(false).endsWith("latest-android.json"));
+        check(UpdateRelease.feed(true).equals("latest-android-lite.json"));
+        check(UpdateRelease.feed(false).equals("latest-android.json"));
+        betas();
         check(UpdateRelease.newer(full, 5, false) != null);
         check(UpdateRelease.newer(full, 5, true) == null);
         check(UpdateRelease.newer(lite, 5, true) != null);
@@ -122,7 +183,21 @@ public final class UpdateReleaseTest {
         for (String feedOnly : new String[] {"offer(", "look(", "SelfUpdate.", "getString(", "versionName", "Json."}) check(!playBranch.contains(feedOnly));
         for (String later : new String[] {"present(", "look(", "SelfUpdate.attach(", "getString(\"release\""}) check(start.indexOf(later) > play + playBranch.length());
         check(playBranch.contains("UpdateRelease.due("));                                   // not on every return to the app
-        check(count(updateCheck, "UpdateRelease.feed(") == 1 && body(updateCheck, "private static void look(").contains("UpdateRelease.feed("));
+        check(count(updateCheck, "UpdateRelease.feed(") == 1 && body(updateCheck, "static String feed(").contains("UpdateRelease.feed("));
+        check(count(updateCheck, "UpdateRelease.tag(") == 1 && updateCheck.contains("UpdateRelease.tag(beta(context), UpdateCheck::fetch)"));
+        check(body(updateCheck, "private static void look(").contains("feed(context, lite)") && !playBranch.contains("feed("));
+        // A beta remembered, found or ready as the switch goes off is neither shown nor installed.
+        check(start.contains("known = wanted(activity, ") && body(updateCheck, "private static void deliver(").contains("release = wanted(shown, release)"));
+        String commit = body(site, "private static void commit(");
+        check(commit.indexOf("UpdateCheck.wanted(update.context, update.release) == null") > 0 && commit.indexOf("UpdateCheck.wanted(") < commit.indexOf("session.commit("));
+        check(count(site, "session.commit(") == 1);
+        String flip = body(updateCheck, "static void beta(");
+        check(flip.contains("if (beta(context) == on) return;") && flip.indexOf("putBoolean(\"beta\", on)") < flip.indexOf("forget(context)") && flip.indexOf("forget(context)") < flip.indexOf("start(shown"));
+        // The interface-only update takes the same release as the APK, asked once a look.
+        String phoneUi = read(root, "app/src/main/java/com/teydralab/autark/android/PhoneUi.java");
+        String resumed = body(phoneUi, "static void resumed(");
+        check(resumed.indexOf("UpdateCheck.releaseTag(app)") > 0 && resumed.indexOf("UpdateCheck.releaseTag(app)") < resumed.indexOf("UpdateRelease.read(tag, name, PhoneUi::open)"));
+        check(count(phoneUi, "UiUpdate.BASE") == 1);                                       // the header's word only: no second address
         check(count(updateCheck, "openPlay(") == 2 && !updateCheck.contains("in Google Play\""));
         String playOpen = body(updateCheck, "private static void openPlay(");
         check(playOpen.contains("market://details?id=") && playOpen.contains("InstallSource.PLAY_STORE") && playOpen.contains("https://play.google.com/store/apps/details?id="));

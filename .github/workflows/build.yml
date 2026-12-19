@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - name: Check the release guard syntax and archive the tracked desktop tree
         run: |
-          for script in check-desktop-draft mac-signed-feed mac-notarize mac-ci-sign; do
+          for script in check-desktop-draft check-above-published mac-signed-feed mac-notarize mac-ci-sign; do
             bash -n ".github/release-ci/$script.sh"
           done
           python3 .github/release-ci/test-mac-feed-manifest.py
