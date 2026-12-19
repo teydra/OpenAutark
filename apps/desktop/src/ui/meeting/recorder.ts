@@ -203,5 +203,5 @@ export async function startRecording(conversationId: string, callId: string, wis
 export async function stopRecording(): Promise<void> {
   if (!stop) return;
   await stop();
-  pushToast({ title: 'Recording stopped', body: 'The recording, its transcript and a summary come into this meeting’s chat.' });
+  pushToast({ title: 'Recording stopped', body: 'It follows in the meeting’s chat.' });
 }

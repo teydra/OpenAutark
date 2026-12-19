@@ -383,13 +383,13 @@ export class Recordings {
     const names = [...new Set(said.map((line) => line.name))];
     const lost = [...rec.turns.values()].filter((turn) => turn.lost).length;
     const words = said.length > lost;
-    const transcript = [`# ${title}: transcript`, '', `${day(startedAt)}, ${lasted(long)}. Spoke: ${names.join(', ')}.`, '', ...said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`), ''].join('\n');
+    const transcript = [`# ${title}: transcript`, `${day(startedAt)}, ${lasted(long)}. Spoke: ${names.join(', ')}.`, ...said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`)].join('\n\n') + '\n'; // Markdown joins single lines: each is a paragraph, here and in the message
     const attachments: Attachment[] = [];
     if (rec.bytes) {
       const named = path.join(rec.dir, `${name}.webm`);
       if (!(await writeWithDuration(path.join(rec.dir, SOUND), named, long))) await copyFile(path.join(rec.dir, SOUND), named);
       const sound = await this.s.files.putPath(named, 'audio/webm');
-      attachments.push({ ...toAttachment(sound), durationMs: long });
+      attachments.push({ ...toAttachment(sound), mime: 'audio/webm', durationMs: long }); // the store names every WebM video/webm by its bytes; the chat shows a player at once
       if (words) storeHearing(this.s, sound.id, transcript);
     }
     if (words) attachments.push(toAttachment(await this.s.files.put(Buffer.from(transcript, 'utf8'), `${name} transcript.md`, 'text/markdown')));
@@ -401,8 +401,8 @@ export class Recordings {
       ...(lost && !words ? ['Nothing here could turn the spoken words into text, so there is no transcript and no summary.'] : []),
       ...(lost && words ? [`${lost === 1 ? 'One spoken part' : `${lost} spoken parts`} could not be turned into text; the transcript marks ${lost === 1 ? 'it' : 'them'}.`] : []),
       ...(!lost && !words ? ['No words were heard in it.'] : []),
-      ...(words ? ['', PENDING] : []),
-    ].join('\n');
+      ...(words ? [PENDING] : []),
+    ].join('\n\n');
     const message = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id });
     await this.jot(rec, { posted: message.id });
     this.s.log.info('call recording posted', { recording: id, message: message.id, spoke: names.length, lost });

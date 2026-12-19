@@ -126,14 +126,15 @@ test('a stopped recording comes into the chat once: sound with its length, trans
   const [message, ...more] = h.posted();
   assert.equal(more.length, 0);
   assert.equal(message!.authorId, HUMAN_ID);
-  assert.match(message!.body, /\*\*Recording of this meeting\*\* · .*2026.* · 1 min\nSpoke: Anna, Jonas, Ben Jonas\n\nAnna sends the offer by Friday\.$/);
+  assert.match(message!.body, /\*\*Recording of this meeting\*\* · .*2026.* · 1 min\n\nSpoke: Anna, Jonas, Ben Jonas\n\nAnna sends the offer by Friday\.$/);
   assert.equal(message!.attachments.length, 2, 'the summary\'s edit kept both files');
   assert.equal(message!.attachments[0]!.durationMs, 70_000);
+  assert.equal(message!.attachments[0]!.mime, 'audio/webm', 'a player in the chat, not a video');
   const sound = h.read(message!, /\.webm$/);
   assert.equal((await matroskaFacts({ size: sound.length, read: async (at, length) => sound.subarray(at, at + length) }))?.durationMs, 70_000, 'a player can show its length');
   const transcript = h.read(message!, /transcript\.md$/).toString('utf8');
   assert.match(transcript, /# Sales all: transcript/);
-  assert.match(transcript, /\[00:00:02\] Anna: words 1\n\[00:01:05\] Jonas: I checked the stock\.\n\[00:01:06\] Ben Jonas: words 2\n/);
+  assert.match(transcript, /\[00:00:02\] Anna: words 1\n\n\[00:01:05\] Jonas: I checked the stock\.\n\n\[00:01:06\] Ben Jonas: words 2\n/);
   assert.equal(storedForAgent(h.db, message!.attachments[0]!.fileId), transcript, 'an agent that opens the sound reads who said what');
   assert.match(h.asked[0]!.input, /only the dates/);
   assert.equal(h.dueRows().length, wakes, 'nobody is woken by it');
@@ -214,7 +215,7 @@ test('after a crash the next start brings the recording into the chat, also an u
   const [message, ...more] = h.posted();
   assert.equal(more.length, 0);
   assert.match(message!.body, /The app stopped while it recorded; the last seconds may be missing\./);
-  assert.match(h.read(message!, /transcript\.md$/).toString('utf8'), /Anna: .+\n\[00:01:00\] Ben: /);
+  assert.match(h.read(message!, /transcript\.md$/).toString('utf8'), /Anna: .+\n\n\[00:01:00\] Ben: /);
   assert.deepEqual(h.left(), []);
   assert.equal(await h.make().finishLeftOver(), 0);
 }));
