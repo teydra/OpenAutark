@@ -41,10 +41,11 @@ import { SessionStore, type SessionBinding } from './sessions.ts';
 import { pendingRoute } from './next-route.ts';
 import { offeredTools, promptKey } from './session-key.ts';
 import { carries, sentTo, volatileDelta } from './volatile-delta.ts'; // B-049 F6
+import { standingHash, standingNews, standingOf, startOf } from './stable-delta.ts';
 import { compactNudge, foldPending, readFold } from './compact.ts';
 import { freshStart } from '../context/fresh-start.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
-import { chooseSession } from './session-choice.ts';
+import { beginsAnew, chooseSession } from './session-choice.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
@@ -221,6 +222,11 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const info = services.catalog.get(route.modelId);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
   const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
+  // A session that begins reads the newest texts: GitHub is asked first (at most every 10 minutes, for at most 5 s – on a call without waiting).
+  if (services.texts && beginsAnew(services, plan, engine, account.id, route, info?.caps.contextTokens)) {
+    const look = services.texts.beforeSession();
+    if (!plan.callId) await look;
+  }
   const prompt = services.context.prompt(promptInput);
   const offer = offeredTools(services, plan, engine.caps);
   const key = promptKey(prompt);
@@ -244,8 +250,13 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const wakeNotes = cut ? request.notes.filter((wake) => !isRestartNote(wake.text)) : request.notes;
   const results = splitResults(services, plan); // B-057 S6: the agent's own turn gets its settled splits' results once
   // A resumed native session gets only the volatile sections changed since its last finished turn.
-  const sent = session && !seeded ? sentTo(services.db, { agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id }, session.ref) : undefined;
+  const held = { agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id };
+  const sent = session && !seeded ? sentTo(services.db, held, session.ref) : undefined;
   const shown = prompt.sections ? volatileDelta(prompt.sections, sent?.sections) : undefined;
+  // And the lines of its standing text that changed since it began.
+  const began = session ? startOf(services.db, held, session.ref) : undefined;
+  const standing = standingOf(prompt.stableSections ?? []);
+  const news = standingNews(standing, began, sent?.told);
   // FIXREAL: a reminder's quest as it stands comes once – under its note when this turn's live block leaves its section out.
   const snapshot = plan.task && wakeNotes.some((wake) => (wake.reason ?? request.reason) === 'schedule') && !carries(prompt.sections, shown, 'task')
     ? reminderSnapshot(services, plan.task.id, plan.agent.id, displayZone(timezone)) : undefined;
@@ -268,11 +279,11 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (record) lines.unshift(PROJECTION.history, record, PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: [...lines, ...(closing ? [closing] : [])].join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
-  const volatile = shown ? shown.text : prompt.volatile;
+  const volatile = [news, shown ? shown.text : prompt.volatile].filter(Boolean).join('\n\n');
   return {
     route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
     ...(foldPending(fold) ? { foldAt: fold!.at } : {}),
-    input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor), ...(shown ? { volatileSent: { sections: shown.sections } } : {}),
+    input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor), ...(shown ? { volatileSent: { sections: shown.sections, ...(began ? { told: standingHash(standing) } : {}) } } : {}),
     ...(results ? { splitParts: results.splitIds } : {}), // B-057: these parts are gathered when this turn ends done
   };
 }

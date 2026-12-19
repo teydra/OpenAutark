@@ -54,7 +54,7 @@ export class Context implements ContextService {
   prompt(input: { agent: Agent; conversationId?: string; taskId?: string; thread?: string; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): PromptParts {
     const services = this.deps.services();
     const stable = stableSections(services, this.templates, { agent: input.agent, mode: input.mode, route: input.route, ...(input.direct ? { direct: input.direct } : {}), split: !!input.thread && isSplitThread(input.thread) })
-      .map((section) => ({ ...section, text: redactText(services, section.text) }));
+      .map((section) => ({ ...section, text: redactText(services, section.text), ...(section.standard === undefined ? {} : { standard: redactText(services, section.standard) }) }));
     // B-049 F6: the volatile part also by section (built once – some sections show once), each redacted.
     const sections = volatileSections(services, { agent: input.agent, conversationId: input.conversationId, taskId: input.taskId, thread: input.thread, mode: input.mode, route: input.route })
       .map((section) => ({ ...section, text: redactText(services, section.text) }));

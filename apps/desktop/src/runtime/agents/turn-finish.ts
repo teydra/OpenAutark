@@ -70,6 +70,7 @@ import { boundKey } from './session-key.ts';
 import { recordTurn } from './native-turns.ts';
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
 import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
+import { recordBegin } from './stable-delta.ts';
 import { markApplied } from './compact.ts';
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
@@ -164,6 +165,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       contextTokens: attempt.usage.contextTokens, model: turn.route.modelId, updatedAt: services.clock.now(),
       promptKey: boundKey(turn, result.session.ref), mode: plan.mode.key,
     });
+    recordBegin(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, turn, result.session.ref, services.clock.now());
     // Package C: the engine's running total of this session, kept with its binding – a session bound only now had no row to keep it in.
     if (attempt.costTotal?.ref === result.session.ref) new SessionStore(services.db).setCostTotal(agentId, thread, turn.engine.id, attempt.costTotal);
     // The run's native turn on that session (a split's fork starts after it).

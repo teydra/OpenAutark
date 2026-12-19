@@ -4,8 +4,8 @@
 // (always the agent's own); "## What <the person> and I agreed" (security/agreements.ts).
 // It changes only with an own act (SYSTEM.md, settings, org, mode, skills), this PC or app version, or the tool offer
 // (a phone paired, adb installed, an embedding model up or down). No model tier: 'lite' rich answers only for a model
-// that runs here (runsHere). Each section has a fixed name (stableSections), so a resumed session gets only changed
-// sections (agents/volatile-delta.ts stableDelta). Deterministic: the same inputs give byte-identical text.
+// that runs here (runsHere). Each section has a fixed name (stableSections), so a resumed session hears only the changed
+// lines of those it should (agents/stable-delta.ts). Deterministic: the same inputs give byte-identical text.
 // Owns: the placeholder values, section names and order.
 // Never: timestamps, task state, memory or anything else per turn (prompt-volatile.ts).
 
@@ -23,7 +23,7 @@ import type { PromptTemplates } from './templates.ts';
 import '../contracts/people.ts';
 import { coreInstructions, mainSkillsSection, systemMdSection } from '../agent-core/prompt.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
-import { standardHow } from '../org/standard.ts';
+import { STANDARD, standardHow } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { environmentSection, languageName, offeredTools } from './environment.ts';
 import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
@@ -152,12 +152,21 @@ export function securitySection(services: RuntimeServices, name: string, agentId
  * file's own part – then how I work (owner 06.12.2026: who one is and what one does there first, then how): the file's
  * own "# How I work" when it begins with one, else the team's standard (org/standard.ts: its parts for my kind and this
  * PC's mode; the app's own text or the company's copy), read now, so a new standard reaches me with my next turn.
+ * Beside the whole text: `standard`, the app's own part of it ('' when that is mine or the company's), and `own`, the rest
+ * with the kind and the mode the standard was picked for – another kind or mode is no new version of a text.
  */
-export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>): string {
-  const own = ownHowIWork(coreInstructions(services, agent));
+export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText' | 'resolve'>, agent: Agent, values: Readonly<Record<string, string>>): { text: string; own: string; standard: string } {
+  const mine = ownHowIWork(coreInstructions(services, agent));
   const mode = safe(() => securityOf(services.settings.get()).mode, 'trust' as const);
-  const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode), '');
-  return [own.rest, how, companyHow(templates, values)].filter(Boolean).join('\n\n');
+  const kind = kindOf(agent, safe(() => services.org.list(), [] as Agent[]));
+  const how = mine.how || safe(() => standardHow(templates, kind, values, mode), '');
+  const company = companyHow(templates, values);
+  const standard = !mine.how && safe(() => templates.resolve(STANDARD).level === 'standard', false) ? how : '';
+  return {
+    text: [mine.rest, how, company].filter(Boolean).join('\n\n'),
+    own: [mine.rest, standard ? `${kind} ${mode}` : how, company].join('\u0000'),
+    standard,
+  };
 }
 
 /**
@@ -170,8 +179,8 @@ export function companyHow(templates: Pick<PromptTemplates, 'renderText'>, value
   return text ? [`## How we work here (${values.user_name || 'the person'})`, text].join('\n') : '';
 }
 
-/** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, language). */
-export interface StableSection { name: string; text: string }
+/** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, language); `own` and `standard`: systemMdText. */
+export interface StableSection { name: string; text: string; own?: string; standard?: string }
 
 /** The stable prompt's non-empty sections in reading order; joined by a blank line they are the system prompt (context/service.ts). */
 export function stableSections(services: RuntimeServices, templates: PromptTemplates, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; direct?: readonly string[]; split?: boolean }): StableSection[] {
@@ -181,7 +190,7 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
   const file = systemMdText(services, templates, agent, values);
   const sections: StableSection[] = [
     { name: 'identity', text: templates.render('identity', values) },
-    { name: 'system-md', text: systemMdSection(services, agent, file ? safe(() => services.secrets.redact(file), file) : '') },
+    { name: 'system-md', text: systemMdSection(services, agent, file.text ? safe(() => services.secrets.redact(file.text), file.text) : ''), own: file.own, standard: file.standard },
     { name: 'environment', text: environmentSection(services, { agent, mode, route }, offered) }, // this PC, workspace, web, screen
     { name: 'skills', text: skillsSection(services, templates, agent, mode, offered) },
     { name: 'more-tools', text: moreToolsFor(services, input) },

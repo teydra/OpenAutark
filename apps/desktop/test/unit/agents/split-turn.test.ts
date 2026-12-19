@@ -15,6 +15,7 @@ import { fixture, model } from '../context/fixture.ts';
 import { account } from '../models/harness.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
+import { recordStart, STANDING_CHANGED } from '../../../src/runtime/agents/stable-delta.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { PART_STANDS, ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
@@ -279,6 +280,15 @@ test('a split\'s first turn is seeded once (here: a native fork) and bound under
   await h.runSplit('run_s3', h.splitTurn({ splitId: 'sp_3', idx: 3, title: 'Outro', context: 'fork', firstTurn: false }));
   assert.equal(h.forks.length, 1, 'not a first turn: no seed');
   assert.equal(h.inputs[2].session, undefined);
+});
+
+test('a native fork hears what changed in the standing text since its parent\'s session began: it replays that prompt', async () => {
+  const h = setup({ sessions: true, fork: true });
+  const parent = { agentId: h.agentId, conversationId: h.chat.id, engine: 'claude' as const };
+  new SessionStore(h.s.db).save({ ...parent, accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, updatedAt: 0 });
+  recordStart(h.s.db, parent, 'parent_sess', { language: '## Language\nWe write Latin.' }, 0);
+  await h.runSplit('run_s2', h.splitTurn({ context: 'fork' }));
+  assert.ok(h.inputs[0].system.volatile.startsWith(STANDING_CHANGED) && h.inputs[0].system.volatile.includes('was: We write Latin.'));
 });
 
 test('FIXES-3 B1: a native fork carries its parent\'s running cost total (Claude Code, measured 18.11.2026) – the part\'s first turn stores only its own cost', async () => {

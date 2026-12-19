@@ -3,8 +3,8 @@
 // since the last turn it finished (each keeps its own "## " header), plus one line naming the sections no longer current.
 // A new, renewed or rebuilt session – and a stateless engine – gets every section.
 // State: kv 'volatile-sent', key `<agentId>|<conversationId or ''>|<engine>`, value { ref, sections: { name: { hash,
-// title } } } – what session `ref` held after its last finished ('done') turn; another ref counts
-// as nothing sent.
+// title } }, told? } – what session `ref` held after its last finished ('done') turn; another ref counts
+// as nothing sent. `told`: the standing text it last heard news of (agents/stable-delta.ts).
 // Forgotten (forgetSent) when the engine compacted the session by itself (EngineTurnResult.compacted).
 // Whether a turn's live block carries a section (carries) lets a reminder's note bring its quest only when the live block
 // leaves the "## Current quest" out (agents/turn-prepare.ts – one copy).
@@ -22,8 +22,8 @@ export const VOLATILE_SENT_NS = 'volatile-sent';
 interface SentSection { hash: string; title: string }
 export type SentSections = Record<string, SentSection>;
 export interface SentKey { agentId: string; conversationId: string; engine: EngineId }
-/** What a session holds: the volatile sections it was sent. */
-export interface Held { sections: SentSections }
+/** What a session holds: the volatile sections it was sent, and the hash of the standing text it was told of. */
+export interface Held { sections: SentSections; told?: string }
 
 interface Stored extends Held { ref: string }
 
@@ -44,7 +44,7 @@ export function sentTo(db: Db, key: SentKey, ref: string): Held | undefined {
   try {
     const stored = new KvRepo(db).get<Stored>(VOLATILE_SENT_NS, keyOf(key));
     if (!stored || stored.ref !== ref || !stored.sections || typeof stored.sections !== 'object') return undefined;
-    return { sections: stored.sections };
+    return { sections: stored.sections, ...(typeof stored.told === 'string' ? { told: stored.told } : {}) };
   } catch { return undefined; }
 }
 
