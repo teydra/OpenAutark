@@ -287,10 +287,10 @@ export class AppPhones implements PhoneDriver {
       .catch(tooOldFor('gesture', `${NEEDS_RECORD_APP} Nothing was touched.`));
   }
 
-  fileStep(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
+  fileStep(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
     const cleanup = args.action === 'abort' || args.action === 'pause';
     const begin = args.action === 'pull' || args.action === 'push';
-    return this.ask(this.pick(serial), 'files', args, { by: step?.by, signal: step?.signal }, cleanup ? 3_000 : begin ? 90_000 : undefined);
+    return this.ask(this.pick(serial), 'files', args, { by: step?.by, signal: step?.signal }, limitMs ?? (cleanup ? 3_000 : begin ? 90_000 : undefined));
   }
 
   /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone; with a `job` the person's ✕ stops it and 'done' reaches the phone like for every step. */
