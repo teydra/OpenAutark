@@ -58,7 +58,9 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
 
   // The profile's Activity row opens the page.
   await page.evaluate((id) => { location.hash = `#/team/${id}`; }, manager.id);
-  await page.locator('.agent-view .profile').getByText(/Last used: .+/).waitFor({ timeout: 15_000 });
+  // the profile's one Model row names the model that ran – no "Start model", no "Last used"
+  await page.locator('.agent-view .profile .profile-field', { hasText: 'Model' }).locator('.select-value:not(.is-empty)').waitFor({ timeout: 15_000 });
+  assert.doesNotMatch(await page.locator('.agent-view .profile').innerText(), /Start model|Last used/);
   await page.locator('.agent-view .profile').getByRole('button', { name: 'Activity' }).click();
   const view = page.locator('.agent-activity');
   await view.locator('.log-turn').first().waitFor({ timeout: 15_000 });

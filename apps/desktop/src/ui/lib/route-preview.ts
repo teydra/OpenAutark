@@ -1,17 +1,12 @@
-// The model routing takes now for an agent while the picker in front of the person has nothing chosen
-// (routing.preview with ignorePin: router rules only, no model call). B-083 (owner 08.11.: the Auto system was
-// missing) replaces B-072's "never a mode word": the "nothing chosen" option is "Auto" – nothing is suggested, the AI
-// decides. 23.1.47: the composer's "Auto" names no model; the routed model shows
-// where a run is introduced (onboarding/AboutCard.tsx).
-// Owns: that one call as a hook and the words of the "nothing chosen" option. Never: picks, stores or guesses a model.
+// The model routing takes now for an agent (routing.preview: router rules only, no model call) – with nothing chosen in a
+// picker, or as the agent is (its own pin included: the agent page's Model row for an agent that has not run yet, the first
+// run's last card in onboarding/AboutCard.tsx). 19.12.2026 (owner): there is no "Auto" option – a picker shows a model.
+// Owns: that one call as a hook. Never: picks, stores or guesses a model.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import { rpc } from './rpc.ts';
 import { can } from './session.ts';
-
-/** The "nothing chosen" option: nothing is suggested, the AI decides each turn. */
-export const AUTO = 'Auto';
 
 /**
  * The route for `agentId` with nothing chosen in the picker (`conversationId`: in that chat). Undefined until it
