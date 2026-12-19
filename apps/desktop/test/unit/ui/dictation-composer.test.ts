@@ -55,7 +55,7 @@ test('the AudioWorklet tap is its own bundle next to index.html (the CSP allows 
   assert.match(build, /const uiOutput = iosStore \? 'app\/ios-store-ui' : 'app\/ui';/);
   assert.match(build, /entryPoints: \['src\/ui\/lib\/pcm-worklet\.ts'\], outfile: output\('pcm-worklet\.js'\)/);
   assert.match(read('src/ui/lib/pcm-worklet.ts'), /export const PCM_TAP_MODULE = 'pcm-worklet\.js';/);
-  assert.match(read('src/ui/lib/dictation.ts'), /\{ sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true \}/, 'dictation asks for 16 kHz, plain (no call processing)');
+  assert.match(read('src/ui/lib/dictation.ts'), /\{ sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true \}/, 'dictation asks for 16 kHz, plain (no call processing), and watches that it hears');
 });
 
 test('B-082: a take goes in with its marks hidden; unheard recordings stay as chips or toasts with "Transcribe again"', () => {

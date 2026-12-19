@@ -1,0 +1,98 @@
+// Owns: the reading loop of the bubble's microphone (Mic) – it takes what the recorder has, hands it on in full blocks, and
+// (19.12.2026, owner: every now and then a dictation records nothing, the next try works) sees to it that a take really
+// hears: a recorder that gives no samples, only digital silence since it opened, or an error is closed and opened again,
+// each time after a longer wait, at most TRIES times in a row. A live microphone is never exactly zero for that long, however
+// quiet the room. Silence after it was heard is left alone: another app has the microphone then, and Android gives it back.
+// Never: touches Android (Mic does), opens a second recorder beside the first, or hands on a block after stop().
+package com.teydralab.autark.android.phoneuse;
+
+final class LiveMic {
+    /** One open recorder. */
+    interface Recorder {
+        /** Copies the samples there are now, without waiting for more; 0: none yet, below 0: it stopped answering. */
+        int read(short[] into, int from, int count);
+        void close();
+    }
+
+    /** Opens the microphone; null when it cannot be had now. */
+    interface Opener { Recorder open(); }
+
+    interface Sink { void heard(short[] block, int count); }
+
+    interface Clock {
+        long now();
+        void pause(long ms) throws InterruptedException;
+    }
+
+    static final int BLOCK = 1_024;
+    /** So long a recorder may give nothing before it is opened again; doubled with every try in a row. */
+    static final long DEAD_MS = 500;
+    static final int TRIES = 4;
+    /** The wait before a recorder that broke, or could not be had, is opened again. */
+    private static final long BROKEN_MS = 300;
+    private static final long POLL_MS = 10;
+
+    private final Opener opener;
+    private final Sink sink;
+    private final Runnable lost;
+    private final Clock clock;
+    private volatile boolean running = true;
+
+    /** `lost` runs once when the microphone cannot be brought back. */
+    LiveMic(Opener opener, Sink sink, Runnable lost, Clock clock) {
+        this.opener = opener;
+        this.sink = sink;
+        this.lost = lost;
+        this.clock = clock;
+    }
+
+    void stop() { running = false; }
+
+    /** Reads `first` (open already) until stop(); the Mic's own thread. */
+    void run(Recorder first) {
+        Recorder mic = first;
+        short[] block = new short[BLOCK];
+        int filled = 0;
+        int tries = 0;
+        boolean live = false; // this recorder gave a sample that is not zero
+        long opened = clock.now();
+        long last = opened;
+        try {
+            while (running) {
+                int count = mic == null ? -1 : mic.read(block, filled, BLOCK - filled);
+                long now = clock.now();
+                if (count > 0) {
+                    last = now;
+                    for (int i = filled; i < filled + count && !live; i++) if (block[i] != 0) { live = true; tries = 0; }
+                    filled += count;
+                    if (filled == BLOCK) {
+                        filled = 0;
+                        if (running) sink.heard(block, BLOCK);
+                    }
+                }
+                long wait = DEAD_MS << tries;
+                boolean gone = count < 0 || now - last >= wait;
+                boolean silent = !live && now - opened >= wait && tries < TRIES; // after the last try the silence is recorded on
+                if (!gone && !silent) {
+                    if (count == 0) clock.pause(POLL_MS);
+                    continue;
+                }
+                if (tries == TRIES) { if (running) lost.run(); return; }
+                tries++;
+                if (mic != null) mic.close(); // first: a second recorder beside it would share its fate
+                mic = null;
+                if (count < 0) { // at once it would only break again
+                    for (long until = clock.now() + BROKEN_MS; running && clock.now() < until; ) clock.pause(POLL_MS);
+                }
+                if (!running) return;
+                mic = opener.open();
+                live = false;
+                opened = last = clock.now();
+            }
+        } catch (InterruptedException end) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (mic != null) mic.close();
+        }
+    }
+}
