@@ -1,7 +1,7 @@
 /* Composer (reference: Codex/ChatGPT desktop composer): compact auto-growing field on a 20 px rounded
    surface and one action row of fixed cells – [+] [spacer: the dictation waveform]
-   [mic] [send] –, @/slash suggestions and the
-   attachment chips. Nothing in the row changes size on a click.
+   [mic] [send], with nothing to send the mic alone in send's place –, @/slash suggestions and the
+   attachment chips.
    04.12.2026 (A2): one composer, no variant – a task's room shows this same one (the slim line's rules went).
    Owns: these components. Never: message rendering (chat.css), generic menu/popover chrome
    (base.css), colors outside tokens.css. */
@@ -61,7 +61,7 @@
    row shows no hover box – an open menu keeps its own. */
 @media (hover: none) {
   .composer-actions .chip:hover:not([aria-expanded=true]),
-  .composer-actions .icon-button:hover:not(.selected):not([aria-expanded=true]) { background: none; }
+  .composer-actions .icon-button:hover:not(.selected):not(.in-send-place):not([aria-expanded=true]) { background: none; }
 }
 
 
@@ -76,10 +76,18 @@
 /* Primary round button: Send; empty or busy drafts are visibly disabled. */
 .send-button {
   display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%;
-  background: var(--text); color: var(--surface); transition: opacity .12s;
+  background: var(--text); color: var(--surface); transition: opacity .16s, transform .16s, margin .16s, visibility .16s;
 }
 .send-button:hover:not(:disabled) { opacity: .86; }
 .send-button:disabled { opacity: .3; }
+/* nothing to send (wish 18.12.2026, like WhatsApp): Send waits unseen behind the mic, which stands in its place and look;
+   when it comes back the mic slides aside (the margin: its own width and the row's gap) */
+.composer-actions .send-button.away { margin-left: -40px; opacity: 0; visibility: hidden; transform: scale(.5); }
+.composer .composer-actions .icon-button.in-send-place { width: 36px; height: 36px; border-radius: 50%; background: var(--text); color: var(--surface); }
+.composer-actions .in-send-place .icon { opacity: 1; }
+.composer-actions .in-send-place:hover:not(:disabled) { opacity: .86; }
+.composer-actions .in-send-place:disabled:not(.dictation-busy) { opacity: .3; }
+@media (prefers-reduced-motion: reduce) { .send-button { transition: none; } }
 @keyframes wf-live { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--text) 8%, transparent); } }
 
 /* attachments being added (chips above the field) */
@@ -107,6 +115,7 @@ dialog textarea.input { resize: vertical; min-height: 72px; line-height: 1.5; }
 /* a narrow composer (phone, very small column): the cells closer */
 @container composer (max-width: 360px) {
   .composer-actions { gap: 2px; }
+  .composer-actions .send-button.away { margin-left: -38px; }
 }
 .model-menu .menu-item .menu-hint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 

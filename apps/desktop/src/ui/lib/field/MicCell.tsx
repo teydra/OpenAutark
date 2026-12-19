@@ -36,6 +36,8 @@ export interface MicCellProps {
   size?: 'small';
   disabled?: boolean;
   hideWithoutText?: boolean;
+  /** The chat composer with nothing to send: the mic stands in Send's place, in its filled round look. */
+  inSendPlace?: boolean;
 }
 
 export function MicCell(props: MicCellProps) {
@@ -43,14 +45,15 @@ export function MicCell(props: MicCellProps) {
   const key = props.draftKey;
   const small = props.size === 'small';
   const busy = transcribing.value.has(key) ? 'Transcribing dictation' : dictationStarting.value === key ? 'Starting dictation' : '';
-  if (busy) return <button type="button" class={`icon-button${small ? ' small' : ''} dictation-busy`} aria-label={busy} title={busy} disabled><Spinner size={small ? 14 : 16} label={busy} /></button>;
+  const place = props.inSendPlace ? ' in-send-place' : '';
+  if (busy) return <button type="button" class={`icon-button${small ? ' small' : ''} dictation-busy${place}`} aria-label={busy} title={busy} disabled><Spinner size={small ? 14 : 16} label={busy} /></button>;
   const active = dictating.value === key;
   const note = active ? undefined : dictationNote();
   const loading = waitsForSpeechModel(note);
   if (props.hideWithoutText && note && !loading) return null;
   const label = active ? 'Stop dictation' : 'Dictate';
   return (
-    <IconButton icon={active ? 'stop' : 'microphone'} {...(small ? { size: 'small' as const } : {})} label={label} pressed={active}
+    <IconButton icon={active ? 'stop' : 'microphone'} {...(small ? { size: 'small' as const } : {})} label={label} pressed={active} class={place.trim()}
       title={note ?? label} disabled={props.disabled || loading}
       onMouseDown={(event) => event.preventDefault()} // the field keeps its focus and caret
       onClick={props.onToggle} />

@@ -30,7 +30,7 @@ import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
 import { otherPerson, sendRingReply } from './call-peer.ts';
-import { quiet, thisPc, writeCallRow } from './call-row.ts';
+import { ownerPersonId, quiet, thisPc, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { flat } from './voice-text.ts';
 
@@ -232,7 +232,7 @@ export class Rings {
       const running = state === 'running';
       out.push({
         callId, rowId, conversationId, state,
-        ...(running ? { members: callRoster(record, callHub(s)?.state(record.id)?.agents, (id) => this.nameOf(id), quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You') } : {}),
+        ...(running ? { members: callRoster(record, callHub(s)?.state(record.id)?.agents, (id) => this.nameOf(id), quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You', { personId: ownerPersonId(s), pc }) } : {}),
         ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: record.ring.why, until: record.ring.until } : {}),
         ...(record.ring && state === 'ringing' ? { ...this.ringExtras(record.ring, pc), phoneRing: this.phoneRing(callId, record.ring) } : {}),
         ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record), ...(record.holderOut ? {} : { soundOn: record.name }) } : {}), // owner 19.11.2026: with the devices joined beside it

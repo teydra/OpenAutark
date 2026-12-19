@@ -1,5 +1,5 @@
-// How a named model is found (B-083 D5: one lookup for every place that names a model), and what "the same model" is:
-// one provider model on several connections (a plan and a key) is one model for the router.
+// How a named model is found (B-083 D5: one lookup for every place that names a model). One provider model on
+// several connections (a plan and a key) is one model for the router (shared/model/family.ts modelKey).
 // 08.12.2026 (live: "Claude Fable 5.2" in agents.split took the catalog's first copy, the pay-per-use anthropic: key):
 // copies of one name are taken as they can run - routeOrder.
 // 3.4.63: a family or provider word ("grok", "gemini") names that family's best model, the last step of the one lookup.
@@ -11,10 +11,7 @@ import { compareAccounts } from '../../shared/model/account-order.ts';
 import { ENGINE_PROVIDERS } from '../accounts/candidates.ts';
 import { withinPlan } from '../accounts/paid-lock.ts';
 import { runnableAccounts } from './pool.ts';
-import { familyOf } from '../models/family.ts';
-
-/** "anthropic/claude-opus-5.5", "claude-opus-5-5" -> "claudeopus55": the maker's model, whichever connection lists it. */
-export const modelKey = (model: Pick<ModelInfo, 'model'>): string => model.model.slice(model.model.lastIndexOf('/') + 1).toLowerCase().replace(/[\s_.-]+/g, '');
+import { familyOf } from '../../shared/model/family.ts';
 
 /** "claude", "gpt", "gemini" ... - whose model it is, as far as a stand-in cares. */
 export const makerOf = (model: Pick<ModelInfo, 'model'>): string => familyOf(model.model.slice(model.model.lastIndexOf('/') + 1)).family.split('-')[0];

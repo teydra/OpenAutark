@@ -20,12 +20,13 @@
 // microphone opens throws DictationCancelled. F27 (16.11.2026, "ein inkonsistentes System"): when the ChatGPT plan's
 // dictation was asked first and gave no text (voice.transcribe planMissed) and another way heard the take, finish() says
 // so once per take in the status line (fallbackNote) – marked words then come from that way. The same line says when only
-// the PC's small model could hear a take that nobody chose it for (voice.transcribe `fallback`, SMALL_MODEL_NOTE). F23: `heardPieces` gives the
+// the PC's small model could hear a take that nobody chose it for (voice.transcribe `fallback`, SMALL_MODEL_NOTE), and when a take is too long to go along
+// as a voice message (TOO_LONG_NOTE). F23: `heardPieces` gives the
 // latest take's pieces as each is heard (its words or why not) – the live words while recording (blocks/ui/live-words.ts,
 // a Dictation of its own on the recorder's stream, with its short `cutter`). Owner 19.11.2026: `dictationLive` says whether any
 // take of this page holds the microphone – part of the page's "voice live" (boot/voice-live.ts), so it goes on hidden. 28.11.2026: with "Include phone audio" the Android app's mix of microphone and other apps' sound is the take's one source (phone-audio.ts).
 // Owns: the take's microphone lifetime, its pieces and their format, the "can this page dictate" note and the take's
-// fallback notice. Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
+// notices. Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
 // app's port (dictation-direct.ts) or this page's held pieces, a mic left open after finish/keep/cancel, a voiceless piece to a recognizer.
 
 import { iosStoreTextOnly } from './store-text-only.ts';
@@ -41,11 +42,11 @@ import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import { cleanMarks, type MarkedText, type TextMarks } from '../../shared/voice/marks.ts';
 import { measuredStamps, type SpokenPiece, type TakeSound } from '../../shared/voice/stamps.ts';
 import { pcmHasVoice } from '../../shared/voice/voiced.ts';
-import { pcm16Wav } from '../../shared/voice/wav.ts';
+import { pcm16Wav, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
 import { pullPercent, running } from '../settings/speech-models-text.ts';
 import { speechPulls, watchSpeechPulls } from '../settings/speech-models.ts';
 import { directHearing, type DirectHearing } from './dictation-direct.ts';
-import { uploadRef } from './files.ts';
+import { MAX_FILE_BYTES, uploadRef } from './files.ts';
 import { liveMicrophone } from './live-microphone.ts';
 import { openMicrophone } from './microphone.ts';
 import type { Microphone, SampleListener } from './microphone.ts';
@@ -75,8 +76,8 @@ export const dictationLevels = new LevelHistory(48);
 /** A piece that was not heard: its upload (`ref`) or, with the link down, held in this page (`held`); `error`: why. */
 export interface KeptPiece { ref?: FileRef; held?: HeldTake; error?: string; lengthMs: number }
 
-/** A finished take: its text ('' when nothing was heard), the marks beside it, the pieces kept unheard, `lost`: voiced pieces that could be neither uploaded nor held. */
-export interface DictationResult { text: string; marks?: TextMarks; kept?: KeptPiece[]; lost?: number }
+/** A finished take: its text ('' when nothing was heard), the marks beside it, the pieces kept unheard, `lost`: voiced pieces that could be neither uploaded nor held, `sound` (asked for, every piece heard, small enough to send): what was said as one file. */
+export interface DictationResult { text: string; marks?: TextMarks; kept?: KeptPiece[]; lost?: number; sound?: TakeFile }
 
 /** Nothing of the take was heard; `kept` holds its pieces worth keeping (`recording`: the first upload), `lost` those that could not be kept. */
 export class TakeNotTranscribed extends Error {
@@ -137,6 +138,9 @@ export function fallbackNote(by: Exclude<HeardBy, 'plan'>): { title: string; bod
 /** Said once per take when this PC's small model wrote it because no better way could (voice.transcribe `fallback`). */
 export const SMALL_MODEL_NOTE = { title: 'Only the small local model wrote this', body: 'No better speech to text could run; unsure words are highlighted.' } as const;
 
+/** Said when a voice message was asked for and the take is larger than a file of a message may be. */
+export const TOO_LONG_NOTE = { title: 'Too long for a voice message', body: 'The recording is over 20 MB, so only its words go out.' } as const;
+
 /** How a take is heard: the language hint, the chat as context, the draft its held pieces belong to. */
 export interface HearOptions {
   language?: string;
@@ -148,8 +152,8 @@ export interface HearOptions {
 
 type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 
-/** A piece's file as it goes up: always a 16 kHz WAV (see the header). */
-interface TakeFile { blob: Blob; name: string }
+/** A piece's file as it goes up, or a whole take's `sound`: always a 16 kHz WAV (see the header). */
+export interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). */
 interface TakePiece { file: TakeFile; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
@@ -214,8 +218,8 @@ export class Dictation {
     take.startedAt = this.deps.now();
   }
 
-  /** Stops the take and waits for its last pieces ('' when nothing was recorded or heard); `language` is a hint ("de", "en-US"). */
-  async finish(language?: string, { chatId }: { attachable?: boolean; chatId?: string } = {}): Promise<DictationResult> {
+  /** Stops the take and waits for its last pieces ('' when nothing was recorded or heard); `language` is a hint ("de", "en-US"); `sound`: the take's sound comes along (a voice message). */
+  async finish(language?: string, { chatId, sound }: { chatId?: string; sound?: boolean } = {}): Promise<DictationResult> {
     const take = this.stopTake();
     if (!take) return { text: '' };
     if (language !== undefined) take.options.language = language;
@@ -237,7 +241,17 @@ export class Dictation {
       if (entry) kept.push(entry); else lost += 1;
     }
     if (!joined.text && failure !== undefined) throw new TakeNotTranscribed(failure, kept, lost);
-    return { ...joined, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}) };
+    const whole = sound && joined.text && !kept.length && !lost ? await this.soundOf(take) : undefined;
+    return { ...joined, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}), ...(whole ? { sound: whole } : {}) };
+  }
+
+  /** The take's voiced pieces as one file; none, and a notice, when it is larger than a file of a message may be (about eleven minutes). */
+  private async soundOf(take: Take): Promise<TakeFile | undefined> {
+    const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob);
+    if (!spoken.length) return undefined;
+    if (spoken.reduce((bytes, blob) => bytes + blob.size, 0) > MAX_FILE_BYTES) { this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
+    const pcm = await Promise.all(spoken.map(async (blob) => new Uint8Array(await blob.slice(WAV_HEADER_BYTES).arrayBuffer())));
+    return this.fileOf(pcm, new Date(take.startedAt), 1);
   }
 
   /** Stops the take and stores its pieces without hearing them (audio attachments): what saved, and how many voiced pieces did not (a piece without voice is no loss). */

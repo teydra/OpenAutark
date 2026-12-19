@@ -62,6 +62,7 @@ function patch(conversationId: string, part: Partial<GuestRoom>): void {
 /** This window's connections with the guests of one host; closed while there is none, so the microphone opens only for them. */
 class GuestCircle {
   private open: ReturnType<typeof peopleCircle> | undefined;
+  private readonly names = new Map<string, string>();
   private readonly call: { conversationId: string; callId: string };
   private readonly send: (to: string, signal: CallSignal) => boolean;
 
@@ -73,7 +74,8 @@ class GuestCircle {
   update(me: string, guests: ReadonlyArray<{ id: string; name: string; media?: boolean }>): void {
     const peers = guests.filter((guest) => guest.media).map(({ id, name }) => ({ id, name }));
     if (!peers.length) return this.stop();
-    this.open ??= peopleCircle({ ...this.call, person: guestKey, send: async (to, data) => this.send(to, data), guests: true });
+    for (const { id, name } of peers) this.names.set(id, name);
+    this.open ??= peopleCircle({ ...this.call, person: guestKey, name: (id) => this.names.get(id) ?? '', send: async (to, data) => this.send(to, data), guests: true });
     this.open.audio.update(me, peers);
   }
 
