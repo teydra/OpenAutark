@@ -11,6 +11,7 @@ export interface AppPaths {
   /** Directory holding package.json, app/, resources/, assets/ (app.asar when packaged). */
   root: string;
   preload: string;
+  meetingPreload: string; // an agent's meeting window (main/meeting-window.ts)
   runtime: string;
   ui: string;
   sandboxLib: string; // app/ui/sandbox (wf.js)
@@ -37,6 +38,7 @@ export function appPaths(input: PathInput): AppPaths {
   return {
     root,
     preload: path.join(build, 'preload.cjs'),
+    meetingPreload: path.join(build, 'meeting.cjs'),
     runtime: path.join(build, 'runtime.mjs'),
     ui: path.join(build, 'ui'),
     sandboxLib: path.join(build, 'ui', 'sandbox'),

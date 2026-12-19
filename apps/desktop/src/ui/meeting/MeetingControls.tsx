@@ -1,10 +1,10 @@
-// 3.1.184: a meeting's buttons – Mute · Camera · Share · (the Android app's sound button) · Chat · Leave, each with its word under it.
+// 3.1.184: a meeting's buttons – Mute · Camera · (a phone's Flip) · Share · (the Android app's sound button) · Chat · Leave, each with its word under it.
 // Owns: the buttons' markup and what each one calls. Never: the call's state (call-live-store.ts, chat/call/call-view.ts).
 
 import type { VNode } from 'preact';
 import { AudioPicker } from '../calls/AudioPicker.tsx';
 import { audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRoute } from '../calls/phone-route.ts';
-import { callShare, canShare, toggleShare } from '../chat/call/call-view.ts';
+import { callShare, canShare, flipCamera, toggleShare } from '../chat/call/call-view.ts';
 import { setCallMuted } from '../chat/call/mute.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { look } from './MeetingTiles.tsx';
@@ -25,12 +25,13 @@ export function Controls(props: { conversationId: string; phone: boolean; muted:
         <Control icon={muted ? 'microphone-slash' : 'microphone'} label={muted ? 'Unmute' : 'Mute'} on={muted} tone={muted ? 'off' : undefined} onClick={() => setCallMuted(!muted)} />
         <AudioPicker compact />
       </span>
-      {!props.phone && canShare('camera') && ( // v2: a phone shows no camera tiles, so it has no camera button
+      {canShare('camera') && (
         <Control
           icon={share === 'camera' ? 'video-camera' : 'video-camera-slash'} label={share === 'camera' ? 'Turn camera off' : 'Turn camera on'} word="Camera" on={share === 'camera'}
           onClick={() => void toggleShare(conversationId, 'camera')}
         />
       )}
+      {props.phone && share === 'camera' && <Control icon="camera-rotate" label="Switch between front and back camera" word="Flip" onClick={() => void flipCamera(conversationId)} />}
       {canShare('screen') && (
         <Control
           icon="monitor-arrow-up" label={share === 'screen' ? 'Stop sharing' : 'Share screen'} word="Share" on={share === 'screen'}

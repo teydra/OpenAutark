@@ -104,7 +104,7 @@ export class GuestRoom {
     const agents = others.filter((person) => person.agent && person.speaking).map((person) => person.id);
     return meetingScene<MediaStream>({
       members, keyOf: (member) => member.id ?? member.name, state: undefined, joined: true, selfName: '',
-      pictures, cameras: true, shareOrder: this.shares,
+      pictures, shareOrder: this.shares,
       speakingPeople: new Set([...speaking, ...agents]),
       mutedPeople: new Set([...this.far].filter(([, media]) => media.muted).map(([id]) => id)),
       guests: others.filter((person) => person.guest),
