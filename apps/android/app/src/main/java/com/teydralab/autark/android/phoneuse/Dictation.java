@@ -227,11 +227,12 @@ final class Dictation {
         if (take.heard(block, count)) end();
         if (!called) return;
         short[] first = check.heard(block, count);
-        if (first != null) run(() -> checked(WakeCheck.words(first, checker)));
-        if (WakeCheck.quiet(now, began, spokeAt)) end(); // nobody speaks any more: the owner finishes it the usual way
+        if (first != null && !run(() -> check.answer(first, checker, this::checked))) check.unasked();
+        // nobody speaks any more: the owner finishes it the usual way – once the check said whether it was a wrong reaction
+        if (check.ends(now, began, spokeAt)) end();
     }
 
-    /** The worker: what the take's first seconds held (WakeCheck.words). */
+    /** The worker: what the take's first seconds held (WakeCheck.answer). */
     private void checked(Boolean words) {
         if (words == null || cancelled) return; // nobody could hear them now: on, unchecked
         if (words) confirmed = true;
@@ -258,11 +259,13 @@ final class Dictation {
 
     private interface Job { void run() throws InterruptedException; }
 
-    private void run(Job job) {
+    /** Queues the job on the worker; false when the worker is gone (cancelled or finished). */
+    private boolean run(Job job) {
         try {
             work.execute(() -> {
                 try { job.run(); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
             });
-        } catch (RuntimeException shutDown) { /* cancelled */ }
+            return true;
+        } catch (RuntimeException shutDown) { return false; }
     }
 }

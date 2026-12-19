@@ -355,10 +355,8 @@ final class TodoButton {
     private WakeWord wake;
     /** The words were heard: the panel is opening and takes over the listener's microphone (only with `wake`). */
     private boolean wakeTake;
-    /** Not before this (elapsedRealtime): the microphone could not be had. */
-    private long wakeNot;
-    /** Times in a row the listener lost its microphone: the pause before the next try grows (Hotword.again). */
-    private int wakeLosses;
+    /** When the listener may open again after it lost its microphone (main thread). */
+    private final WakePace wakePace = new WakePace();
     /** How the bubble looked before the words opened the panel: a wrong reaction folds back to it. */
     private Look wakeFrom = Look.PANEL;
     private final Runnable wakeLate = this::stopWake;
@@ -2849,11 +2847,14 @@ final class TodoButton {
      *  free; looked at again every Hotword.CHECK_MS while the switch is on (a take ended, a call went, the screen came on). */
     private void followWake() {
         main.removeCallbacks(wakeCheck);
-        if (closed || !Hotword.on(service)) { stopWake(); return; }
-        if (root == null || locked()) { stopWake(); wakeLosses = 0; wakeNot = 0; } // a new screen-on tries at once
+        boolean on = !closed && Hotword.on(service), shown = root != null && !locked();
+        // the switch off, a new screen-on or Autark in front start the pause anew: the bubble tries at once when it shows again
+        boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, shown, appFront);
+        if (!on) { stopWake(); return; }
+        if (!shown) stopWake();
         else if (!wakeTake) { // else its microphone waits for the panel, at most WAKE_MS
             if (appFront || micBusy()) stopWake();
-            else if (wake == null && SystemClock.elapsedRealtime() >= wakeNot) listen();
+            else if (wake == null && may) listen();
         }
         main.postDelayed(wakeCheck, Hotword.CHECK_MS);
     }
@@ -2872,10 +2873,9 @@ final class TodoButton {
     private void wakeLost(WakeWord listener) {
         String why = listener.why();
         stopWake();
-        long pause = Hotword.again(wakeLosses++);
+        long pause = wakePace.lost(SystemClock.elapsedRealtime());
         android.util.Log.w("autark", "Hey Autark: the microphone " + (why != null ? why : "went") + " (service holds microphone: " + KeepAlive.micTypeHeld()
                 + "); again in " + pause / 1000 + " s");
-        wakeNot = SystemClock.elapsedRealtime() + pause;
     }
 
     /** Something of the bubble or the page uses the microphone, or is about to. */
@@ -2899,7 +2899,7 @@ final class TodoButton {
         if (closed || root == null || micBusy()) { stopWake(); return; }
         glow.show(look == Look.PANEL ? mic : look == Look.TAB ? tab : dot);
         wakeTake = true;
-        wakeLosses = 0;
+        wakePace.heard();
         wakeFrom = look;
         main.postDelayed(wakeLate, WAKE_MS);
         if (look != Look.PANEL) open(); // its window says when the field is there (attach)

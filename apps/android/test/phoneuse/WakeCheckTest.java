@@ -1,7 +1,8 @@
 // Owns: host checks of the second check of a take "Hey Autark" started (WakeCheck; review of PR 837, finding 1): its first
 // CHECK_MS are handed over exactly once, they hold the words only when the hearing's text has them near its start, nobody
 // to hear them leaves the take unchecked, a take without voice holds none and goes to nobody, and a take ends on QUIET_MS
-// without speech. Never: the hearing itself (Dictation.hearer) or a device.
+// without speech – not while the check's answer is out, and only after that answer was said (second review, finding A).
+// Never: the hearing itself (Dictation.hearer) or a device.
 package com.teydralab.autark.android.phoneuse;
 
 public final class WakeCheckTest {
@@ -55,6 +56,33 @@ public final class WakeCheckTest {
         check(!WakeCheck.quiet(15_000, 0, 6_000), "speech restarts the count");
         check(WakeCheck.quiet(16_000, 0, 6_000), "QUIET_MS after the last speech");
         check(!WakeCheck.quiet(15_000, 6_000, 0), "a take's own beginning counts, not an old speech mark");
+
+        // a quiet end waits for the check: a slow hearing's "wrong" comes first, then the take may end (finding A)
+        WakeCheck slow = new WakeCheck();
+        check(slow.ends(10_000, 0, 0), "before the first seconds are complete, quiet ends the take as usual");
+        short[] firstSeconds = null;
+        while (firstSeconds == null) firstSeconds = slow.heard(spoken, spoken.length);
+        check(!slow.ends(60_000, 0, 0), "the first seconds went to the hearing: no quiet end while their answer is out");
+        boolean[] endedBeforeAnswer = { true };
+        Boolean[] answer = new Boolean[1];
+        slow.answer(firstSeconds, other, words -> { answer[0] = words; endedBeforeAnswer[0] = slow.ends(60_000, 0, 0); });
+        check(Boolean.FALSE.equals(answer[0]), "the answer is said: a wrong reaction");
+        check(!endedBeforeAnswer[0], "while the answer is said the take still may not end on quiet");
+        check(slow.ends(60_000, 0, 0), "once it was said, quiet ends the take");
+        check(!slow.ends(60_000, 55_000, 0), "and still only after QUIET_MS without speech");
+
+        WakeCheck broken = new WakeCheck();
+        short[] brokenFirst = null;
+        while (brokenFirst == null) brokenFirst = broken.heard(spoken, spoken.length);
+        HeldAudio.Hearer fails = (wav, before) -> { throw new IllegalStateException("a hearing's own error"); };
+        try { broken.answer(brokenFirst, fails, words -> { }); check(false, "the hearing's error goes on to the worker"); }
+        catch (IllegalStateException expected) { /* the worker's to log */ }
+        check(broken.ends(60_000, 0, 0), "an error of the hearing does not switch the quiet end off");
+
+        WakeCheck gone = new WakeCheck();
+        while (gone.heard(spoken, spoken.length) == null) { /* fill */ }
+        gone.unasked();
+        check(gone.ends(60_000, 0, 0), "a check whose worker was gone does not hold the take open");
         System.out.println("WakeCheckTest: " + assertions + " assertions passed");
     }
 }

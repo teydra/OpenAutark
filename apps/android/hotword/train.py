@@ -152,7 +152,7 @@ def main(folder, steps, path):
             print(step, round(loss.item(), 4), round(time.time() - began), flush=True)
         if step % 1000 == 999 or step == steps - 1:
             report(net, test)
-            write(net, path, .9)
+            write(net, path, .85)
             torch.save(net.state_dict(), path + ".pt")
 
 

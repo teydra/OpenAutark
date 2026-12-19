@@ -81,15 +81,30 @@ public final class WakeWordTest {
 
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String follow = part(button, "    private void followWake() {", "    private void listen() {");
-        check(follow.contains("if (closed || !Hotword.on(service)) { stopWake(); return; }") && follow.indexOf("Hotword.on(service)") < follow.indexOf("listen();"),
+        check(follow.contains("boolean on = !closed && Hotword.on(service), shown = root != null && !locked();")
+                && follow.contains("if (!on) { stopWake(); return; }") && follow.indexOf("if (!on)") < follow.indexOf("listen();"),
                 "switched off the microphone is not opened");
-        check(follow.contains("if (root == null || locked()) { stopWake(); wakeLosses = 0; wakeNot = 0; }") && follow.contains("if (appFront || micBusy()) stopWake();"),
-                "no listening without the bubble, in the app, locked or with the microphone busy; a new screen-on tries at once");
+        check(follow.contains("if (!shown) stopWake();") && follow.contains("if (appFront || micBusy()) stopWake();"),
+                "no listening without the bubble, in the app, locked or with the microphone busy");
+        // second review of PR 837, finding B: every look goes through the pace, so the switch, a new screen-on and Autark in
+        // front start a lost microphone's pause anew (WakePaceTest), before a switched-off look returns
+        int pace = follow.indexOf("boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, shown, appFront);");
+        check(pace >= 0 && pace < follow.indexOf("if (!on)") && follow.contains("else if (wake == null && may) listen();"),
+                "the person's remedies let the listener try at once");
+        check(!button.contains("wakeLosses") && !button.contains("wakeNot"), "no second count of losses beside the pace");
         // review of PR 837: a lost microphone is said in the log with its reason, and tried again ever later (15 s, 1 min, 5 min)
         String lost = part(button, "    private void wakeLost(", "    private void stopWake() {");
-        check(lost.contains("listener.why()") && lost.contains("Hotword.again(wakeLosses++)") && lost.contains("KeepAlive.micTypeHeld()"),
+        check(lost.contains("listener.why()") && lost.contains("long pause = wakePace.lost(SystemClock.elapsedRealtime());") && lost.contains("KeepAlive.micTypeHeld()"),
                 "the reason, the microphone type and the pause are logged");
-        check(hotword.contains("static long again(int losses) { return losses <= 0 ? AGAIN_MS : losses == 1 ? 60_000 : 300_000; }"), "the pause grows");
+        check(part(button, "    private void woke() {", "    private void wakeDictate() {").contains("wakePace.heard();"), "a hit: the next loss is a first one");
+        // finding C: Android 8/9 never opens it, also with a key an earlier build stored there
+        check(hotword.contains("return available(context) && place(context).getBoolean(KEY, false);"), "the switch counts only where it can listen");
+        // finding A: a take from the words ends on quiet only once its check said whether it was a wrong reaction (WakeCheckTest)
+        String dictation = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java");
+        String heard = part(dictation, "    private void heard(short[] block, int count) {", "    private void checked(Boolean words) {");
+        check(heard.contains("check.answer(first, checker, this::checked)") && heard.contains("check.unasked();")
+                && heard.contains("if (check.ends(now, began, spokeAt)) end();") && !heard.contains("WakeCheck.quiet("),
+                "the quiet end waits for the check's answer");
         check(hotword.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q") && hotword.contains("hasMicrophone(context)"),
                 "only where Android lets a service keep the microphone (10+) and there is one");
         check(hotword.contains("similar words can set it off"), "the setting says it can react to similar words");

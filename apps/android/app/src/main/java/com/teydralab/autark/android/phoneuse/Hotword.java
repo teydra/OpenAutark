@@ -26,9 +26,6 @@ public final class Hotword {
     public static final int MIC_REQUEST = 49;
     /** TodoButton looks again this often while the switch is on (a take ended, the screen came on). */
     static final long CHECK_MS = 2_000;
-    /** A microphone that could not be had is asked for again after this long; the same again after 60 s, then every 5 minutes
-     *  (again), until a hit or a new screen-on (review of PR 837: five opens every half minute, the green dot blinking). */
-    static final long AGAIN_MS = 15_000;
     /** The words and the moment the net needs to be sure: so much from before it heard them belongs to the take. Review of PR
      *  837: the training words last up to 1.3 s and a hit comes up to 0.5 s after them, so 1.8 s had no room for a slow
      *  "Hey … Autark", whose cut start also weakens the take's text check (WakeCheck). Memory only. */
@@ -40,7 +37,8 @@ public final class Hotword {
         return context.getSharedPreferences("todo_button", Context.MODE_PRIVATE);
     }
 
-    public static boolean on(Context context) { return place(context).getBoolean(KEY, false); }
+    /** The switch, on a phone that can listen at all: a key an earlier build stored on Android 8 or 9 does not open it there. */
+    public static boolean on(Context context) { return available(context) && place(context).getBoolean(KEY, false); }
 
     /** Android 10 and newer: before it, an app that keeps the microphone open keeps every other app from it (the phone's own
      *  assistant, a voice message, a video) while the bubble shows (review of PR 837). */
@@ -49,9 +47,6 @@ public final class Hotword {
     private static boolean supported() { return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q; }
 
     private static boolean hasMicrophone(Context context) { return context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE); }
-
-    /** The pause after the listener lost its microphone `losses` times in a row before (0: the first loss). */
-    static long again(int losses) { return losses <= 0 ? AGAIN_MS : losses == 1 ? 60_000 : 300_000; }
 
     public static String title() { return "Listen for “Hey Autark”"; }
 
@@ -79,7 +74,7 @@ public final class Hotword {
 
     /** The service holds the microphone while the switch is on and allowed (main thread; MainActivity in front, the switch). */
     public static void follow(Context context) {
-        KeepAlive.hotword(context, on(context) && available(context) && Mic.allowed(context));
+        KeepAlive.hotword(context, on(context) && Mic.allowed(context));
     }
 
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words). */
