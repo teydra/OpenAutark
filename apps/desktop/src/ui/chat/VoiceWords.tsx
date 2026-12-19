@@ -11,8 +11,8 @@ export function VoiceWords(props: { text: string; children: ComponentChildren })
   const [open, setOpen] = useState(false);
   if (!spokenFolds(props.text)) return <>{props.children}</>;
   return (
-    <div class="voice-words">
-      <button type="button" class="voice-words-fold" aria-expanded={open} title={open ? 'Hide the transcript' : 'Show the transcript'} onClick={() => setOpen(!open)}>
+    <div class="spoken-words">
+      <button type="button" class="spoken-words-fold" aria-expanded={open} title={open ? 'Hide the transcript' : 'Show the transcript'} onClick={() => setOpen(!open)}>
         <Icon name={open ? 'caret-down' : 'caret-right'} size={11} />
         <span>{open ? 'Transcript' : props.text.trim()}</span>
       </button>

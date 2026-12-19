@@ -154,16 +154,26 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
   assert.match(first.attachments[0].mime, /^audio\//);
   assert.equal(first.meta.dictation?.fileId, first.attachments[0].fileId, 'and is named as the spoken one');
 
-  const row = page.locator('.message-scroller .message', { has: page.locator('.voice-words') }).first();
+  const row = page.locator('.message-scroller .message', { has: page.locator('.spoken-words') }).first();
   await row.waitFor({ timeout: 15_000 });
-  const fold = row.locator('.voice-words-fold');
+  const fold = row.locator('.spoken-words-fold');
   assert.equal(await fold.getAttribute('aria-expanded'), 'false');
   assert.equal((await fold.innerText()).trim(), LONG, 'the fold shows the first words, cut by width alone');
   assert.ok((await fold.boundingBox()).height < 40, 'on one line');
+  const look = () => row.evaluate((node) => {
+    const box = (selector) => node.querySelector(selector).getBoundingClientRect();
+    const bubble = box('.message-content');
+    return { below: Math.round(bubble.bottom - box('.spoken-words').bottom), width: Math.round(bubble.width), player: [Math.round(box('audio').left), Math.round(box('audio').width)] };
+  });
+  const folded = await look();
+  assert.ok(folded.below <= 12 && folded.width <= 400, `the bubble closes around the player and the fold: ${JSON.stringify(folded)}`);
   await shot('4-folded-light');
   await fold.click();
-  await row.locator('.voice-words .md').waitFor();
-  assert.ok((await row.locator('.voice-words .md').innerText()).includes('when both are right'), 'opened, the whole transcript');
+  await row.locator('.spoken-words .md').waitFor();
+  assert.ok((await row.locator('.spoken-words .md').innerText()).includes('when both are right'), 'opened, the whole transcript');
+  const opened = await look();
+  assert.ok(opened.below <= 12, `no empty strip below the words: ${JSON.stringify(opened)}`);
+  assert.deepEqual(opened.player, folded.player, 'unfolding moves nothing above');
   await shot('5-open-light');
 
   // Short words stand whole, without a fold
@@ -173,7 +183,7 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
   const second = (await waitMine(2)).at(-1);
   assert.equal(second.body, SHORT);
   assert.equal(second.attachments.length, 1);
-  assert.equal(await page.locator('.voice-words').count(), 1, 'a short voice message has no fold');
+  assert.equal(await page.locator('.spoken-words').count(), 1, 'a short voice message has no fold');
 
   // Stop puts the words into the field; sent from there they are text
   await speak();
