@@ -70,7 +70,7 @@ export function splitSection(facts: SplitFacts): string {
 }
 
 export const ACTIVE_HEADER = '## My parts';
-export const ACTIVE_TAIL = 'Questions reach me right away. Parts marked notify return early, the rest together. '
+export const ACTIVE_TAIL = 'Questions reach me right away. Parts marked notify, and parts that did not finish, return early, the rest together. '
   + 'agents.split_tell talks to them, agents.split_results {steps} shows more of what one does.';
 const LINE_CHARS = 640;
 /** A working part's newest steps shown here (owner 13.11.2026: "was die gerade sagen … nicht Kontext überfüllt"). */

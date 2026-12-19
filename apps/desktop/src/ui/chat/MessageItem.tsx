@@ -73,7 +73,7 @@ function Failure(props: { message: Message; superseded?: boolean }) {
   const required = modelLimitOf(message);
   const agent = required ? agentMap.value.get(message.authorId) : undefined;
   const canChoose = agent && can('models.setPolicy');
-  // 3.4.60: why the chosen model did not run, when that is the news; the button names the start model once one is picked
+  // 3.4.60: why the chosen model did not run, when that is the news; the button names the model once one is picked
   const missed = modelMissedOf(message);
   const pin = agent?.modelPolicy?.pin;
   const chosen = pin && pin !== 'auto' && pin !== message.meta.modelContextRejected ? modelShortName(pin) : undefined;

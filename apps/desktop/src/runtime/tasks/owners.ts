@@ -180,7 +180,7 @@ export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
   if (typeof dispatcher?.activity !== 'function') return;
   if (!isHumanActor(by)) { tellRuns(t, dispatcher, task, by); return; }
   let running: Array<{ agentId: string; conversationId?: string }>;
-  try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
+  try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by, undefined, true); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
   try { running = dispatcher.activity().filter(run => run.taskId === task.id); } catch { return; }
   for (const run of running) {
     dispatcher.interrupt(run.agentId, run.conversationId).catch((error: unknown) => {

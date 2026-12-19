@@ -5,8 +5,9 @@
 //   plays, or the work a command in it does, counts for it. What runs below Autark is Autark's, also a browser an agent opened.
 // - It stays open when it is in use or that cannot be told: somebody used this PC in the last IDLE_MS (Windows keeps no time per
 //   program, so only an unused PC proves an unused window), it is in front, plays or records sound, works, shows a dialog, has no
-//   window, has a title that says unsaved, or is of a kind whose open work Windows does not show (KEPT: terminals, editors of
-//   documents, virtual machines, remote screens). A private window stays too: it does not come back.
+//   window, has a title that says unsaved, or is of a kind whose open work Windows does not show (KEPT: terminals, code
+//   editors, editors of documents, mail and chat programs, downloads, virtual machines, remote screens). A private window
+//   stays too: it does not come back.
 // Owns: that rule and its sums. Never: reads the PC (computer/programs.ts does) or closes anything.
 
 import { OWN_OR_SYSTEM } from './memory-reading.ts';
@@ -48,6 +49,10 @@ export interface Program {
 const OWN = /^(autark|electron|claude|codex)/i;
 const KEPT = new RegExp(`^(${[
   'windowsterminal', 'wt', 'cmd', 'powershell', 'pwsh', 'conhost', 'openconsole', 'mintty', 'alacritty', 'wezterm.*', 'putty', 'kitty', // a command may run in it
+  'code( - insiders)?', 'vscodium', 'codium', 'cursor', 'windsurf', 'zed', 'devenv', 'sublime_text', 'notepad\\+\\+', 'eclipse', // a job in its terminal, an unsaved file
+  '(idea|pycharm|webstorm|phpstorm|rider|clion|goland|rubymine|rustrover|datagrip|studio|netbeans)(64)?',
+  'thunderbird', 'betterbird', 'mailspring', 'slack', '(ms-)?teams', 'discord.*', 'whatsapp.*', 'telegram', 'signal', 'zoom', 'webex.*', 'skype', 'element', 'threema.*', // a draft, or the next call
+  'qbittorrent', 'utorrent', 'transmission-qt', 'deluge', 'steam', 'epicgameslauncher', 'battle\\.net', 'jdownloader.*', 'idman', 'fdm', // a download
   'mstsc', 'teamviewer.*', 'anydesk', 'rustdesk', 'parsec.*', '.*vnc.*', // somebody else's screen
   'vmware.*', 'virtualbox.*', 'vmconnect', 'vmmem.*', 'qemu.*', 'docker.*', // a whole machine
   'winword', 'excel', 'powerpnt', 'onenote', 'msaccess', 'mspub', 'visio', 'outlook', 'olk', 'soffice.*', // a document or draft
