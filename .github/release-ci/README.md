@@ -102,10 +102,10 @@ The jobs refuse a draft whose mark does not fit its tag; the Android job also re
 above every published one, because who has that beta would never be offered it. So after `0.4.0-beta.1` a fix for everyone
 is `0.4.0` or higher, not `0.3.71`.
 
-**Apple:** official versions only (Stanislaus Hees, 19.12.2026); Mac, iPhone and iPad show no switch. Betas do not belong on
+**Apple:** official versions only (owner, 19.12.2026); Mac, iPhone and iPad show no switch. Betas do not belong on
 the App Store but in TestFlight ([App Review Guidelines 2.2](https://developer.apple.com/app-store/review/guidelines/#beta-testing)).
 
-**Microsoft Store:** official versions only (Stanislaus Hees, 19.12.2026), submitted as our own signed `.exe` installer. The
+**Microsoft Store:** official versions only (owner, 19.12.2026), submitted as our own signed `.exe` installer. The
 Store never updates such an app on a PC that has it; it lets the app update itself
 ([Microsoft, updates of MSI/EXE apps](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/publish-update-to-your-app-on-store)).
 So a Store install is like a website install: the switch shows and works there, and nobody has to be enrolled. Submit each
