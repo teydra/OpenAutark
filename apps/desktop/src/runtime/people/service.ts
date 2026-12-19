@@ -221,6 +221,15 @@ export class PeopleService {
     return this.emit(id);
   }
 
+  /** An invited person is in (active, joined now), or only invited again: a part of a gift of devices, which writes the one audit line (company/give.ts). */
+  setJoined(id: string, joined: boolean): Person {
+    const person = this.repo.get(id);
+    if (!person || person.owner || person.status !== (joined ? 'invited' : 'active')) throw new WorkforceError('conflict', 'This person\'s access was changed meanwhile.');
+    const now = this.deps.clock.now();
+    this.repo.save({ ...person, status: joined ? 'active' : 'invited', joinedAt: joined ? person.joinedAt ?? now : undefined, updatedAt: now });
+    return this.emit(id);
+  }
+
   /** Removes one device of a person (its token ends; the connection closes). */
   removeDevice(id: string, deviceId: string, by: string = HUMAN_ID): Person {
     this.require(id);
