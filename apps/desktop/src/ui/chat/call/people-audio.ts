@@ -8,7 +8,8 @@
 // trickle: an SDP goes out with its candidates (≤ GATHER_MS of gathering). The SDP that goes out asks the other side to
 // send Opus mono with in-band FEC and DTX at ≤ AUDIO_MAX_BPS (tunedOpus); the sender caps itself the same way. No
 // buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection is offered
-// again by the offerer, up to RETRIES times on the one waiting rule (shared/flow/again.ts). Mute (mute.ts) disables the microphone track; leaving closes every
+// again by the offerer, and a signal that did not go out is sent again, up to RETRIES times on the one waiting rule
+// (shared/flow/again.ts); once this window's own link is back, every peer it is not connected to is greeted anew. Mute (mute.ts) disables the microphone track; leaving closes every
 // connection and the microphone.
 // Audio and video. The same connection also carries the agents' live voice this window plays and
 // its camera or screen (people-media.ts: three slots made with the first offer, swapped without negotiating again;
@@ -26,8 +27,8 @@ import { PeerSlots, type Outgoing, type PeerMedia, type SlotLike, type SlotPeer 
 export const AUDIO_MAX_BPS = 40_000;
 /** How long an SDP waits for its candidates before it goes out with those it has. */
 export const GATHER_MS = 1_500;
-/** A failed connection is offered again this many times, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4 s). */
-export const RETRIES = 3;
+/** Tries again in a row, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4, 8, 16 s) – about as long as a PC keeps a dropped device in the call. */
+export const RETRIES = 5;
 
 interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
 const MEDIA_CHANNEL = 'autark-media-state-v1';
@@ -105,13 +106,13 @@ export class PeopleAudio {
 
   constructor(deps: PeopleAudioDeps) { this.deps = deps; }
 
-  /** Who this window is and whom it hears now: new peers are greeted, gone ones closed. */
-  update(me: string, peers: readonly CallPeer[]): void {
+  /** Who this window is and whom it hears now: new peers are greeted, gone ones closed. `relinked`: its link to its PC was down, signals may be lost – whoever is not connected is greeted too. */
+  update(me: string, peers: readonly CallPeer[], relinked = false): void {
     if (this.closed) return;
     this.me = me;
     const next = new Set(peers.map((peer) => peer.id).filter((id) => id !== me));
     for (const id of [...this.links.keys()]) if (!next.has(id)) { void this.deps.send(id, { op: 'bye' }).catch(() => false); this.drop(id); }
-    const added = [...next].filter((id) => !this.peers.has(id));
+    const added = [...next].filter((id) => !this.peers.has(id) || (relinked && this.links.get(id)?.pc.connectionState !== 'connected'));
     this.peers = next;
     for (const id of added) this.greet(id);
   }
@@ -164,7 +165,16 @@ export class PeopleAudio {
 
   private greet(id: string): void {
     if (this.offers(id)) void this.offer(id).catch(() => undefined);
-    else void this.deps.send(id, { op: 'hello' }).catch(() => false);
+    else void this.say(id, { op: 'hello' });
+  }
+
+  /** Sends a signal, again while it does not go out – only as long as the link to `id` is the one it was for. */
+  private async say(id: string, data: CallSignal): Promise<void> {
+    const link = this.links.get(id);
+    for (let tries = 1; !this.closed && this.peers.has(id) && this.links.get(id) === link; tries++) {
+      if (await this.deps.send(id, data).catch(() => false) || tries > RETRIES) return;
+      await this.wait(againIn(tries, PACE.link));
+    }
   }
 
   private microphone(): Promise<MediaStream | undefined> {
@@ -219,6 +229,7 @@ export class PeopleAudio {
         link.slots.select('off', false);
         this.report(id, link);
       }
+      if (pc.connectionState === 'connected') link.tries = 0;
       if (pc.connectionState === 'failed') void this.again(id, link).catch(() => undefined);
     };
     const stream = await this.microphone();
@@ -276,7 +287,7 @@ export class PeopleAudio {
     }
     const sdp = pc.localDescription?.sdp;
     if (!sdp || this.links.get(id) !== link) return;
-    await this.deps.send(id, { op, sdp: tunedOpus(sdp) }).catch(() => false);
+    await this.say(id, { op, sdp: tunedOpus(sdp) });
   }
 
   private async again(id: string, link: Link): Promise<void> {
