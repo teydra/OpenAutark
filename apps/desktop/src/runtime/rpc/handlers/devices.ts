@@ -113,9 +113,9 @@ export function register(table: HandlerTable): void {
     else ctx.extras.mesh.revoke(deviceId);
     return { ok: true };
   });
-  table.add('devices.commOnly', { agent: 'person-secure', secure: true, params: {
+  table.add('devices.commOnly', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'The device switch "Agents may work on this device", from an agent only in Trust AI mode, when the person asked for it. on: true switches agents off there – no agent runs anything on it (no commands, screen, files or phone control); the person still chats and adds things.',
+    description: 'The device switch "Agents may work on this device", the person\'s alone in every mode: it is their way to keep agents off a device. on: true switches agents off there – no agent runs anything on it (no commands, screen, files or phone control); the person still chats and adds things.',
     properties: { id: { type: 'string', maxLength: 128 }, on: { type: 'boolean' } },
     required: ['id', 'on'],
     additionalProperties: false,
