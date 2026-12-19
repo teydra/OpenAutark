@@ -16,7 +16,7 @@ import { HTTPS_NOTE, blockedNote, can, session } from '../../../src/ui/lib/sessi
 import { ANDROID_APP_NOTIFY, pushHint } from '../../../src/ui/settings/connect-text.ts';
 
 const ADMIN = ['remote.state', 'remote.decide', 'remote.connect', 'remote.confirm', 'remote.cancel', 'remote.relay', 'remote.qr', 'remote.newCompanyId',
-  'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'voice.pullLocal'] as const;
+  'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'folders.list', 'folders.settle', 'folders.end', 'voice.pullLocal'] as const;
 const EVENTS = ['remote.updated', 'relay.updated', 'device.upserted'] as const;
 
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };

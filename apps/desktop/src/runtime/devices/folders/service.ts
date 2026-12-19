@@ -152,7 +152,7 @@ export class FolderSync {
    * Decides a conflict as it was shown: `keep` a version (its member) or 'both'. Done on the device that has the kept version
    * when it can be reached, else on one that is part of the folder and can bring it.
    */
-  async settle(input: { folder: string; path: string; shown: string; keep: string }): Promise<void> {
+  async settle(input: { folder: string; path: string; shown: string; keep: string; agentId?: string }): Promise<void> {
     const members = this.store.members(input.folder);
     if (!members.size) throw new WorkforceError('not_found', 'There is no such synced folder.');
     const kept = members.get(input.keep);
@@ -173,10 +173,10 @@ export class FolderSync {
   async serve(ask: Record<string, unknown>, from: string): Promise<unknown> {
     const { op, folder, member, path: given } = ask;
     if (typeof folder !== 'string') throw bad('Unknown folder request.');
+    const agentId = ask.agentId === undefined ? undefined : String(ask.agentId);
     if (op === 'root' && typeof given === 'string') {
-      const { device, agentId } = ask;
-      const place = { device: typeof device === 'string' ? device : selfId(this.s.db), path: given };
-      return { path: await (place.device === selfId(this.s.db) ? this.root(place.path, folder, ask.make === true, typeof agentId === 'string' ? agentId : undefined) : this.phoneRoot(place, folder, ask.make === true, agentId !== undefined)) };
+      const place = { device: typeof ask.device === 'string' ? ask.device : selfId(this.s.db), path: given };
+      return { path: await (place.device === selfId(this.s.db) ? this.root(given, folder, ask.make === true, agentId) : this.phoneRoot(place, folder, ask.make === true, agentId)) };
     }
     if (![...this.store.members(folder).values()].some((one) => runnerOf(one) === from)) throw new WorkforceError('forbidden', 'That device has no part in this folder.');
     if (op === 'piece' && typeof member === 'string' && typeof ask.sha === 'string' && SHA256.test(ask.sha) && Number.isSafeInteger(ask.offset) && (ask.offset as number) >= 0) {
@@ -186,7 +186,9 @@ export class FolderSync {
     }
     if (op === 'settle' && typeof given === 'string' && typeof ask.shown === 'string' && typeof ask.keep === 'string') {
       const here = this.here(folder);
-      const engine = (here.find(([id]) => id === ask.keep) ?? here[0])?.[1];
+      const [id, engine] = here.find(([one]) => one === ask.keep) ?? here[0] ?? [];
+      const place = id && this.store.member(folder, id);
+      if (place) this.letAgent(agentId, place.device === selfId(this.s.db) ? place.path : undefined);
       const why = engine ? await engine.settle(given, ask.shown, ask.keep) : 'This folder does not run there now.';
       if (why) throw new WorkforceError(why === SAID.anew ? 'conflict' : 'unavailable', why);
       return { ok: true };
@@ -223,11 +225,7 @@ export class FolderSync {
     const root = path.resolve(given);
     const why = localAbsolute(given) ? this.refusal({ device: selfId(this.s.db), path: root }, folder) : `${given} is no whole path of a folder on ${this.nameOf(selfId(this.s.db))}.`;
     if (why) throw bad(why);
-    if (agentId) {
-      let verdict = 'open';
-      try { if (this.s.security) verdict = this.s.security.check({ agentId, capability: 'write', path: root, fingerprint: '' }); } catch { verdict = 'ask'; }
-      if (verdict !== 'open' || commOnlyDevice(this.s.db)) throw new WorkforceError('forbidden', `Changing files in ${root} is closed to agents on ${this.nameOf(selfId(this.s.db))}.`);
-    }
+    this.letAgent(agentId, root);
     const there = await stat(root).catch(() => undefined);
     if (there && !there.isDirectory()) throw bad(`${root} is a file.`);
     if (!there && !(await stat(path.dirname(root)).catch(() => undefined))?.isDirectory()) throw bad(`${path.dirname(root)} does not exist.`);
@@ -236,13 +234,24 @@ export class FolderSync {
   }
 
   /** The same on a phone this PC reaches; its path starts in the shared storage, however it was named. */
-  private async phoneRoot({ device, path: given }: Place, folder: string, make: boolean, agent: boolean): Promise<string> {
-    if (agent && commOnlyDevice(this.s.db)) throw new WorkforceError('forbidden', `Agents may not work on ${this.nameOf(selfId(this.s.db))}, which holds that phone.`);
+  private async phoneRoot({ device, path: given }: Place, folder: string, make: boolean, agentId?: string): Promise<string> {
+    this.letAgent(agentId);
     const root = given.normalize('NFC').replace(/^\/?(sdcard|storage\/emulated\/0)\//, '').replace(/\/+$/, '');
     const why = this.refusal({ device, path: root }, folder);
     if (why) throw bad(why);
     await phoneStep(this.phone(device), root, 'root', { make });
     return root;
+  }
+
+  /** An agent's step: only where agents may work, and in a folder of this device only where they may change files. */
+  private letAgent(agentId: string | undefined, root?: string): void {
+    if (agentId === undefined) return;
+    const here = this.nameOf(selfId(this.s.db));
+    if (commOnlyDevice(this.s.db)) throw new WorkforceError('forbidden', `Agents may not work on ${here}.`);
+    if (root === undefined || !this.s.security) return;
+    let verdict = 'ask';
+    try { verdict = this.s.security.check({ agentId, capability: 'write', path: root, fingerprint: '' }); } catch { /* no answer is no */ }
+    if (verdict !== 'open') throw new WorkforceError('forbidden', `Changing files in ${root} is closed to agents on ${here} (Settings › Security there).`);
   }
 
   private phone(device: string): PhoneStep {
