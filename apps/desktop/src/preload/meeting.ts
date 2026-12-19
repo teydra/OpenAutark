@@ -5,4 +5,4 @@
 import { contextBridge } from 'electron';
 import { meetingPage } from './meeting-page.ts';
 
-contextBridge.executeInMainWorld({ func: meetingPage });
+contextBridge.executeInMainWorld({ func: meetingPage, args: [process.argv.includes('--autark-camera')] });

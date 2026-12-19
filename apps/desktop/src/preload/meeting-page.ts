@@ -1,6 +1,7 @@
 // What an agent's hidden meeting window runs in the page before the meeting service's own code (19.12.2026). The page gets
 // an invented microphone and screen instead of this PC's, and the window itself is the other end of the agent's voice call:
 // what the meeting says goes to the voice, what the voice says goes to the meeting, and neither ever comes back (no echo).
+// A whole call's seat (`camera`) also has an invented camera: the names of who is in that call.
 // Frames of the same origin share one seat (Zoom joins inside a frame).
 // Owns: the seat object main talks to (window.autarkSeat), the two sound paths, the shared picture and its crop.
 // Never: reads anything outside itself – Electron sends this one function into the page as text (preload/meeting.ts) –,
@@ -13,9 +14,10 @@ export interface Seat extends MeetingPage {
   hear(track: MediaStreamTrack): void;
   mic(): MediaStream;
   screen(): MediaStream | null;
+  camera(): MediaStreamTrack;
 }
 
-export function meetingPage(): void {
+export function meetingPage(camera = false): void {
   type Frame = VideoFrame;
   interface Pipe {
     MediaStreamTrackProcessor: new (init: { track: MediaStreamTrack }) => { readable: ReadableStream<Frame> };
@@ -99,7 +101,48 @@ export function meetingPage(): void {
       return { track: out, stop: () => { on = false; clearInterval(again); void reader.cancel().catch(() => undefined); last?.close(); last = null; out.stop(); } };
     };
 
+    let names: string[] = [];
+    let film: MediaStreamTrack | null = null;
+    let films: MediaStreamTrack[] = [];
+    /** A card with the names. It is sent again and again, as a camera would: who joins later gets a picture too. */
+    const filmed = (): MediaStreamTrack => {
+      const { MediaStreamTrackGenerator: Generator } = window as unknown as Pipe;
+      const out = new Generator({ kind: 'video' });
+      const writer = out.writable.getWriter();
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280;
+      canvas.height = 720;
+      const pen = canvas.getContext('2d')!;
+      let drawn = '';
+      const draw = (): void => {
+        drawn = names.join('\n');
+        pen.fillStyle = '#16181d';
+        pen.fillRect(0, 0, 1280, 720);
+        pen.textAlign = 'center';
+        pen.textBaseline = 'middle';
+        pen.fillStyle = '#9aa3b2';
+        pen.font = '34px system-ui, sans-serif';
+        pen.fillText('In this call on Autark', 640, 80);
+        const rows = names.length > 16 ? [...names.slice(0, 15), `and ${names.length - 15} more`] : names;
+        const columns = rows.length > 6 ? 2 : 1;
+        const lines = Math.ceil(rows.length / columns);
+        const step = Math.min(110, 560 / Math.max(1, lines));
+        pen.fillStyle = '#ffffff';
+        pen.font = `600 ${Math.round(step * 0.58)}px system-ui, sans-serif`;
+        for (const [at, name] of rows.entries()) pen.fillText(name, columns === 1 ? 640 : at % 2 ? 950 : 330, 400 + (Math.floor(at / columns) - (lines - 1) / 2) * step, columns === 1 ? 1200 : 580);
+      };
+      draw();
+      setInterval(() => {
+        if (drawn !== names.join('\n')) draw();
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(performance.now() * 1000) });
+        writer.write(frame).catch(() => frame.close());
+      }, 200);
+      return out;
+    };
+
     return {
+      roster: (next) => { names = next; },
+      camera: () => { film ??= filmed(); const mine = film.clone(); films.push(mine); return mine; },
       hear: (track) => {
         if (track.kind !== 'audio' || voices.has(track)) return;
         voices.add(track);
@@ -148,7 +191,7 @@ export function meetingPage(): void {
         return { width: Math.round(width * (crop?.width ?? 1)), height: Math.round(height * (crop?.height ?? 1)) };
       },
       unshare,
-      state: () => ({ heard: heardLevel(), spoken: saidLevel(), voices: voices.size, leg: leg?.connectionState ?? 'none', sharing: shared !== null, taken }),
+      state: () => ({ heard: heardLevel(), spoken: saidLevel(), voices: voices.size, leg: leg?.connectionState ?? 'none', sharing: shared !== null, taken, filmed: (films = films.filter((track) => track.readyState === 'live')).some((track) => track.enabled) }),
     };
   };
 
@@ -159,8 +202,12 @@ export function meetingPage(): void {
 
   const about = { deviceId: 'default', groupId: 'autark', kind: 'audioinput' as const, label: 'Autark' };
   const refuse = (name: string, text: string): Promise<never> => Promise.reject(new DOMException(text, name));
-  devices.enumerateDevices = async () => [{ ...about, toJSON: () => about }];
-  devices.getUserMedia = async (wanted) => (wanted?.audio ? seat.mic() : refuse('NotFoundError', 'Requested device not found'));
+  const all = camera ? [about, { ...about, deviceId: 'autark-names', kind: 'videoinput' as const }] : [about];
+  devices.enumerateDevices = async () => all.map((one) => ({ ...one, toJSON: () => one }));
+  devices.getUserMedia = async (wanted) => {
+    const tracks = [...(wanted?.audio ? seat.mic().getTracks() : []), ...(wanted?.video && camera ? [seat.camera()] : [])];
+    return tracks.length ? new MediaStream(tracks) : refuse('NotFoundError', 'Requested device not found');
+  };
   devices.getDisplayMedia = async () => seat.screen() ?? refuse('NotAllowedError', 'Permission denied');
   here.RTCPeerConnection = new Proxy(NativePeer, {
     construct(target, args, self) {

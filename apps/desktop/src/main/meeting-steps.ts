@@ -6,9 +6,9 @@
 
 import type { MeetingPhase, MeetingService } from '../shared/model/outside-meeting.ts';
 
-/** `name`: the field's selector; the rest are patterns – of a button's label (enter, leave, confirm, present) or of the page's text. */
+/** `name`: the field's selector; the rest are patterns – of a button's label (enter, leave, confirm, present, camera: turns it on) or of the page's text. */
 export interface MeetingWords {
-  name: string; enter: string; leave: string; confirm: string; present: string[];
+  name: string; enter: string; leave: string; confirm: string; present: string[]; camera: string;
   waiting: string; refused: string; ended: string; signin: string; passcode: string; noShare: string;
 }
 
@@ -20,6 +20,7 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     enter: '^(ask to join|join now|join anyway|continue without camera)$',
     leave: '^leave call$', confirm: '^just leave the call$',
     present: ['^(present now|share screen)$', '^(your entire screen|a window|entire screen)$'],
+    camera: '^turn on camera',
     waiting: "asking to be let in|you'll join the (call|meeting) when|please wait until|waiting for .{0,40}let you in",
     refused: "you can't join this (video )?call|denied your request|request to join was denied|no one responded|check your meeting code|invalid video call",
     ended: "you('ve)? left the (meeting|call)|removed (you )?from the (meeting|call)|the (meeting|call) has ended",
@@ -31,6 +32,7 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     enter: '^(continue on this browser|join now)$',
     leave: '^leave( |\\(|$)', confirm: '^leave$',
     present: ['^share( |\\(|$)', '^(screen, window,? or tab|screen|window)'],
+    camera: '^turn (on (camera|video)|(camera|video) on)',
     waiting: "let you in|we've let people in the meeting know|when the meeting starts|waiting for .{0,40}admit",
     refused: "denied access|request to join was declined|no one responded|(couldn't|can't) (find|join) (the|this) meeting|meeting (isn't|is not) available",
     ended: 'you left the meeting|removed from (the|this) meeting|meeting (has )?ended',
@@ -42,6 +44,7 @@ export const MEETING_WORDS: Record<MeetingService, MeetingWords> = {
     enter: '^join$',
     leave: '^leave$', confirm: '^leave meeting$',
     present: ['^share( screen)?$'],
+    camera: '^start (my )?video',
     waiting: 'host (will|has not|to) (let you in|start|joined)[^.]{0,40}|waiting for the host|please wait[^.]{0,60}host|(meeting|webinar) has not started',
     refused: 'maximum number of attendees|(meeting|link) (id )?is (not valid|invalid)|invalid meeting|has expired|host has another meeting',
     ended: '(meeting|it) (has been|was|is) ended|ended (this|the) meeting|removed (you )?(by|from)[^.]{0,30}|you have been removed',
