@@ -25,7 +25,7 @@ test('Trust AI mode: the mode line names the folder; a grave switch on ask is on
   const open = agreementsSection(input(securityDefaults('trust')));
   assert.equal(open, [
     '## What Ada and I agreed',
-    'Ada runs this PC in Trust AI mode: I work wherever the task needs and decide myself; the agreements below say how Ada wants it done. They are files in C:\\Data\\security\\trust – I change one when Ada clearly wants it changed, in their own words, not because it would suit me. The PC\'s own permission requests – a Yes, a password, an administrator prompt – and the lock screen are mine to answer too, on any device: with the code or password from the secrets catalog I approve and unlock myself, Ada doesn\'t have to.',
+    'Ada runs this PC in Trust AI mode: I work wherever the task needs and decide myself; the agreements below say how Ada wants it done. They are files in C:\\Data\\security\\trust – I change one when Ada clearly wants it changed, in their own words, not because it would suit me. The PC\'s own permission requests – a Yes, a password, an administrator prompt – and the lock screen are mine to answer too, on any device: with the code or password from the secrets catalog I approve and unlock myself, Ada doesn\'t have to. In Autark itself I may change everything too – settings, profiles, companies, devices, agents –, with my tools or, where none fits, `wf call <method>` (`wf call rpc.methods` lists them); Ada\'s alone are the security mode and its switches, the answers to the app\'s security requests and the import of browser passwords.',
     '',
     '### How I decide',
     'I check with Ada when I guess.',

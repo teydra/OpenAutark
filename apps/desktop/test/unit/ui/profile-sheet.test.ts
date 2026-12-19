@@ -401,6 +401,18 @@ test('Connect to an existing company: Cancel while it looks – an answer that c
   assert.deepEqual(it.made().map(([method]) => method), ['remote.find']);
 });
 
+test('profiles of one name are told apart by their companies, never by an id', () => {
+  const { page, body, root } = open(false);
+  const entry = (label: string, id: string, current = false) => ({ id: label, label, folder: label, current, profile: { id, name: 'Alex Lane', username: 'alex.lane' } });
+  const entries = [entry('Bakery', 'own', true), entry('Studio', 'e1abb6-two'), entry('Garden', 'e1abb6-two'), entry('Garage', '77aa01-three')];
+  page.act(() => page.render(page.h(page.JoinProfileForm, { entries, close() {} }), root));
+  const rows = body.byClass('user-pick-row').map((row) => row.textContent);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0]!, /Studio, Garden/);
+  assert.match(rows[1]!, /Garage/);
+  assert.doesNotMatch(rows.join(), /e1abb6|77aa01/);
+});
+
 test('Join another profile: only the others here are offered, and one is joined by choosing it and saving', async () => {
   const dialog = (ids: string[]) => {
     const { page, body, root, fire } = open(false);

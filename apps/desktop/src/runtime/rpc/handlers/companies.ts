@@ -16,7 +16,7 @@ import path from 'node:path';
 import { profileEntries, createForProfile, joinProfile, saveProfile } from '../../root/profiles.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
-import { isCompanyId, isCompanyStart } from '../../../shared/model/companies.ts';
+import { isCompanyId, isCompanyStart, type CompanyEntry } from '../../../shared/model/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
 import { callCompany, companyFolder, listCompanies, withOtherFacts, withPictures } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
@@ -26,6 +26,7 @@ import type { MeshApi } from '../extras.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { LEFT } from '../../devices/away.ts';
 import { crossCompany } from '../../security/rpc-needs.ts';
+import { atThisPc, isTrustAgent } from '../../security/rpc-guard.ts';
 
 /** How long companies.list with facts waits for each other company's own. */
 const FACTS_MS = 3_000;
@@ -42,30 +43,43 @@ function absolute(o: Record<string, unknown>, key: string): string {
   return path.isAbsolute(value) ? value : bad(key, 'an absolute path');
 }
 
+/** An entry as an agent reads it: whose profile it is, without the picture's data. */
+function withoutPhoto(entry: CompanyEntry): CompanyEntry {
+  if (!entry.profile) return entry;
+  const { photo: _photo, ...profile } = entry.profile;
+  return { ...entry, profile };
+}
+
 export function register(table: HandlerTable): void {
   const desktop = (ctx: HandlerContext) => ctx.scope.kind === 'owner' && ctx.scope.desktop;
-  table.add('profiles.save', { agent: 'person', secure: true, params: {
-    type: 'object', properties: { name: { type: 'string', maxLength: 120 }, photo: { type: ['string', 'null'], maxLength: 48000 } }, required: ['name'], additionalProperties: false,
+  table.add('profiles.save', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'Renames the profile this company belongs to on this PC, or changes its picture, in all its companies. From an agent only in Trust AI mode, when the person asked for it.',
+    properties: { name: { type: 'string', maxLength: 120 }, photo: { type: ['string', 'null'], maxLength: 48000 } }, required: ['name'], additionalProperties: false,
   } }, (params, ctx) => {
-    if (!desktop(ctx)) throw new WorkforceError('forbidden', 'Edit profiles on the PC.');
+    if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Edit profiles on the PC.');
     const saved = saveProfile(ctx.services.host.app, params.name, params.photo);
     ctx.services.settings.update({ profile: { name: saved.name } });
     return saved;
   });
-  table.add('profiles.join', { agent: 'person', secure: true, params: {
-    type: 'object', properties: { profileId: { type: 'string', maxLength: 36 } }, required: ['profileId'], additionalProperties: false,
+  table.add('profiles.join', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'This company goes to another profile on this PC: its name, calendar, phones and plan sign-ins. profileId: profile.id in companies.list, checked by the companies that use it – names can be the same. From an agent only in Trust AI mode, when the person asked for exactly this.',
+    properties: { profileId: { type: 'string', maxLength: 36 } }, required: ['profileId'], additionalProperties: false,
   } }, (params, ctx) => {
-    if (!desktop(ctx)) throw new WorkforceError('forbidden', 'Join profiles on the PC.');
+    if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Join profiles on the PC.');
     const { app } = ctx.services.host;
     const joined = joinProfile(app, profileEntries(app, listCompanies(app)), params.profileId);
     ctx.services.settings.update({ profile: { name: joined.name } });
     return joined;
   });
-  table.add('profiles.createCompany', { agent: 'person', secure: true, params: {
-    type: 'object', properties: { start: { type: 'string', enum: ['join'] }, code: { type: 'string', maxLength: 200 }, company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } }, additionalProperties: false,
+  table.add('profiles.createCompany', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'A new company on this PC for a profile (profileId, or name for a new one); start: join connects it to the company behind code. From an agent only in Trust AI mode, when the person asked for it.',
+    properties: { start: { type: 'string', enum: ['join'] }, code: { type: 'string', maxLength: 200 }, company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } }, additionalProperties: false,
   } }, (params, ctx) => {
     const { host } = ctx.services;
-    if (!desktop(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
+    if (!atThisPc(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
     const wanted = params.code === undefined ? params : { ...params, code: pairCode(input(params), 'code') };
     const id = createForProfile(host.app, profileEntries(host.app, listCompanies(host.app)), wanted);
     // CEO 17.12.2026 (#281): "New company" goes straight into setting it up (--start=new); joining stays its own path
@@ -80,7 +94,8 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const { app } = ctx.services.host;
     const entries = withOwnFacts(ctx.services, listCompanies(app));
-    const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : entries; // the pictures only for the profile menu, never an agent's answer
+    // the pictures only for the profile menu, never an agent's answer; an agent that may join profiles sees which ones there are
+    const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : isTrustAgent(ctx) ? profileEntries(app, entries).map(withoutPhoto) : entries;
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
   table.add('companies.remove', { agent: crossCompany, secure: true, params: {

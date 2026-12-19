@@ -1,7 +1,7 @@
 // One switch per device, on by default: "Agents may work on this device" (Settings; 17.12.2026 it replaced the per-PC
 // security option otherPcs). Off, no agent runs anything on that device or reaches into it – no commands, screen, files
 // or phone control –, while the person still chats and puts things in. Its flag is the devices list's `commOnly`
-// (runtime/numbers setCommOnly, RPC devices.commOnly – the person's alone; it travels with the list, so each device and
+// (runtime/numbers setCommOnly, RPC devices.commOnly – the person's, and an agent's in Trust AI mode; it travels with the list, so each device and
 // the legend know it; the companies of one PC share this PC's: agents-off.ts). This file is the one check each door asks:
 // - a tool call (tools/placement.ts place): refused when the device it would run on – this one, or another PC, a call
 //   forwarded from a linked PC too – has agents off, naming that device;
