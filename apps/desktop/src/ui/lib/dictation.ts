@@ -39,8 +39,8 @@ import { useValue } from '../../shared/model/models-uses.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { languageHint } from '../../shared/voice/conversation.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
-import { cleanMarks, type MarkedText, type TextMarks } from '../../shared/voice/marks.ts';
-import { measuredStamps, type SpokenPiece, type TakeSound } from '../../shared/voice/stamps.ts';
+import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
+import type { SpokenPiece, TakeSound } from '../../shared/voice/stamps.ts';
 import { pcmHasVoice } from '../../shared/voice/voiced.ts';
 import { pcm16Wav, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
 import { pullPercent, running } from '../settings/speech-models-text.ts';
@@ -58,6 +58,7 @@ import { accounts, models, settings } from './store.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore, type HeldTake } from './take-store.ts';
+import { markedOf, stamped } from './take-text.ts';
 import { pushToast } from './toasts.ts';
 
 /** A piece at least this long is kept when it was not heard (B-082: from 1 s on). */
@@ -390,19 +391,6 @@ export class Dictation {
     if (last) this.addPiece(take, last, false);
     return take.pieces.length ? take : null;
   }
-}
-
-function markedOf(heard: ResultOf<'voice.transcribe'> | undefined): MarkedText {
-  const text = typeof heard?.text === 'string' ? heard.text : '';
-  const marks = cleanMarks(text, { uncertain: heard?.marks, stamps: heard?.stamps });
-  return marks ? { text, marks } : { text };
-}
-
-/** C30: the heard pieces with what their samples say as stamps beside the text – measured against the whole take, so only now. */
-function stamped(pieces: readonly TakePiece[]): MarkedText[] {
-  const heard = pieces.flatMap((piece) => (piece.heard ? [{ ...piece.heard, sound: piece.sound, words: piece.words }] : []));
-  const measured = measuredStamps(heard);
-  return heard.map(({ text, marks }, index) => ({ text, marks: cleanMarks(text, { ...marks, stamps: [...measured[index], ...(marks?.stamps ?? [])] }) }));
 }
 
 function keptOf(stored: Stored, piece: TakePiece): KeptPiece | null {
