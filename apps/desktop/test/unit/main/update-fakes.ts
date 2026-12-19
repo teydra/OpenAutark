@@ -17,7 +17,7 @@ export function desktopDeps(overrides: Partial<DesktopUpdatesDeps> = {}) {
   const deps: DesktopUpdatesDeps = {
     updater: inactiveUpdater(),
     packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0',
-    autoDownload: () => true,
+    autoDownload: () => true, beta: () => false,
     renderer: { rendererReady: true, prepareRestart: async () => { order.push('drafts'); return true; } },
     idleSeconds: () => 600,
     runtime: {
@@ -109,7 +109,7 @@ export function harness(options: Partial<UpdateServiceOptions> & { script?: Para
   const facts = { rendererReady: true, idleSeconds: options.idle ?? 600, runtimeReady: true };
   const service = new UpdateService(updater, {
     packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0',
-    autoDownload: () => false,
+    autoDownload: () => false, beta: () => false,
     facts: async () => ({ ...facts }),
     prepareInstall: async () => { order.push('drain'); },
     cancelInstall: () => { order.push('resume'); },

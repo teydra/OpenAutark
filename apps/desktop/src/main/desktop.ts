@@ -61,6 +61,7 @@ import { SideDriver } from './side-driver/driver.ts'; // B-055 F1
 import { SideCaster } from './side-driver/caster.ts'; // B-076
 import { OWNER_ALIAS } from '../shared/model/people.ts';
 import { companyLabel } from '../shared/model/companies.ts';
+import { offersBetas } from '../shared/model/autark-releases.ts';
 import type { AppInfo } from '../shared/api/host-bridge.ts';
 import { personalDownloads } from './workspace-downloads.ts';
 import { WorkStopControl, type WorkStopRpc } from './work-stop.ts';
@@ -288,6 +289,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     arch: process.arch,
     version: app.getVersion(),
     autoDownload: () => true, // updates always download by themselves
+    beta: () => offersBetas(platform) && settings.preferences().betaVersions,
     renderer,
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     runtime: {
@@ -319,6 +321,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     const changed = changedPreferences(next, previous), prefs = settings.preferences();
     if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
+    if (prefs.betaVersions !== (previous?.preferences.betaVersions ?? false)) desktopUpdates.channelChanged();
     if (changed.includes('openAtLogin') || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(prefs.openAtLogin, launcher)); task.arm(); } // B-044 "Keep agents running"; wake
     const wakeHelper = next.devices?.wakeHelper !== false; // 0.3.19: "Wake while closed" – the broker's waker registration (sleeper.ts)
     if (!previous || wakeHelper !== (previous.devices?.wakeHelper !== false)) void applyWaker(wakeHelper, waker);

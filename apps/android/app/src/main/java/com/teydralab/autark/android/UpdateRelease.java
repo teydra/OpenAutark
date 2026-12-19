@@ -1,16 +1,27 @@
 // Owns: channel-specific APK update feeds, which installs read them at all (website APKs; Google Play updates its own),
-// release selection, when the feed is due again, when an update downloads by itself, and the progress and integrity
+// official version or beta (the person's "Beta versions" switch), release selection, when the feed is due again, when an update downloads by itself, and the progress and integrity
 // rules of the in-app download – all testable without Android. Owner 10.11.2026: an update downloads by itself, no
 // searching for the right file (.local/android-autoupdate/OWNER-2026-11-10.md).
-// Never: offers a full APK to a Lite client, takes a GitHub release as evidence of Google Play, or installs an update.
+// Never: asks about betas with the switch off, offers a full APK to a Lite client, takes a GitHub release as evidence of Google Play, or installs an update.
 package com.teydralab.autark.android;
 
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.UiUpdate;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 final class UpdateRelease {
     private static final String BASE = "https://github.com/teydra/OpenAutark/";
+    /** The newest releases, betas among them (`releases/latest` never names one), and tags whose files are not public yet. */
+    static final String RELEASES = BASE + "releases.atom";
+    private static final Pattern VERSION = Pattern.compile("href=\"" + Pattern.quote(BASE) + "releases/tag/(v(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})(?:-beta\\.(\\d{1,6}))?)\"");
     /** An APK larger than this is no Autark update (the app is about 4 MB). */
     static final long MAX_APK_BYTES = 64L * 1024 * 1024;
     /** The feed is read on start and on every return to the app, at most this often: a fix reaches the phone the next time
@@ -45,8 +56,56 @@ final class UpdateRelease {
         return now < checkedAt || now - checkedAt >= INTERVAL_MS;
     }
 
+    /** The feed's file name in a release. */
     static String feed(boolean lite) {
-        return BASE + "releases/latest/download/latest-android" + (lite ? "-lite" : "") + ".json";
+        return "latest-android" + (lite ? "-lite" : "") + ".json";
+    }
+
+    /** Reads one address; a file that is not there is a FileNotFoundException. */
+    interface Net<T> { T open(String url) throws IOException; }
+
+    /** The tag this person's updates come from: the newest version that is out (its APK feed is there) when that is a beta,
+     * or null for the official release – also while the list cannot be read, so official updates never wait for it. With
+     * the switch off nothing is asked: an install without it never learns of a beta. */
+    static String tag(boolean betas, Net<String> net) {
+        if (!betas) return null;
+        try {
+            for (String tag : versions(net.open(RELEASES))) {
+                try { net.open(file(tag, feed(false))); return tag.contains("-") ? tag : null; }
+                catch (FileNotFoundException unpublished) { /* a release in the making: the version below it */ }
+            }
+        } catch (IOException unread) { /* the next look asks for betas again */ }
+        return null;
+    }
+
+    private static String file(String tag, String name) { return BASE + "releases/download/" + tag + "/" + name; }
+
+    /** A release's file `name`: the beta's when `tag` names one that carries it, else the latest official release's. */
+    static <T> T read(String tag, String name, Net<T> net) throws IOException {
+        if (tag != null) {
+            try { return net.open(file(tag, name)); }
+            catch (FileNotFoundException none) { /* a beta without this file: the official one holds */ }
+        }
+        return net.open(UiUpdate.BASE + name);
+    }
+
+    /** The versions among the releases (vX.Y.Z, vX.Y.Z-beta.N), the highest first: X.Y.Z is above all its betas. */
+    static Collection<String> versions(String atom) {
+        Map<String, String> tags = new TreeMap<>(Collections.reverseOrder());
+        Matcher found = VERSION.matcher(atom);
+        while (found.find()) {
+            StringBuilder rank = new StringBuilder();
+            for (int at = 2; at < 6; at++) rank.append(String.format(Locale.ROOT, "%07d", found.group(at) == null ? 9_999_999 : Integer.parseInt(found.group(at))));
+            tags.put(rank.toString(), found.group(1));
+        }
+        return tags.values();
+    }
+
+    /** The release when this person takes it: never a beta while the switch is off, however it got here (remembered,
+     * downloading or waiting as the switch went off). */
+    static Map<String, Object> wanted(Map<String, Object> release, boolean betas) {
+        String version = release == null ? null : Json.str(release, "versionName");
+        return betas || version == null || !version.contains("-") ? release : null;
     }
 
     static Map<String, Object> newer(String json, long installed, boolean lite) {

@@ -63,7 +63,7 @@ export function installedPackageVersion(root = '/'): string | undefined {
   try {
     const status = readFileSync(path.join(root, 'var', 'lib', 'dpkg', 'status'), 'utf8');
     const record = status.split('\n\n').find(block => /^Package: autark$/m.test(block));
-    return record && /^Status: \S+ ok installed$/m.test(record) ? /^Version: (\S+)$/m.exec(record)?.[1] : undefined;
+    return record && /^Status: \S+ ok installed$/m.test(record) ? /^Version: (\S+)$/m.exec(record)?.[1]?.replace('~', '-') : undefined;
   } catch {
     return undefined;
   }
