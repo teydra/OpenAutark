@@ -15,12 +15,12 @@
 import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { PersonAudit, PersonScopes } from '../../shared/model/people.ts';
+import type { PersonAudit } from '../../shared/model/people.ts';
 import type { Bus } from '../bus.ts';
 import type { Clock } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { Feed } from '../devices/sync/feed.ts';
-import { ASSIGNED, deviceKey, leftWith, memberRights, noteGift, personKey } from '../devices/sync/kinds/assigned.ts';
+import { ASSIGNED, deviceKey, leftWith, noteGift, personKey } from '../devices/sync/kinds/assigned.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 import { cleanName } from '../org/validate.ts';
 import type { PeopleService } from '../people/service.ts';
@@ -189,22 +189,10 @@ export function giveBack(deps: GiveDeps, ref: string): string[] {
   whole(deps, [to.ref, from.ref], () => {
     if (gift.name && numbers.user(from.n)?.name === gift.name.now) rename(deps, from, gift.name.was); // a name changed since stays
     moveTo(deps, devices, from.n);
-    if (member) memberAgain(deps, to.ref);
+    if (member) people.save({ id: to.ref, role: 'member' }, HUMAN_ID, ONE_LINE); // with the rights and manager they have as one
     record(deps, to.ref, 'devices_returned', { devices: gift.devices, from: gift.from });
   });
   return refsOf(numbers, from.n, to.n);
-}
-
-/** A member again, with the rights and manager they have as one; a space or manager that is gone since is left out, never widened. */
-function memberAgain(deps: GiveDeps, id: string): void {
-  const { rights, manager } = memberRights(deps.db, id)!;
-  const spaces = new Set(deps.db.all<{ id: string }>('SELECT id FROM spaces WHERE archived_at IS NULL').map((row) => row.id));
-  const scopes: PersonScopes = { ...rights, spaces: rights.spaces === 'all' ? 'all' : rights.spaces.filter((space) => spaces.has(space)) };
-  const save = (managerId: string | null) => deps.people.save({ id, role: 'member', managerId, scopes }, HUMAN_ID, ONE_LINE);
-  try { save(manager); } catch (error) {
-    if (manager === null || !(error instanceof WorkforceError)) throw error;
-    save(null);
-  }
 }
 
 const refsOf = (numbers: Numbers, ...users: number[]): string[] => numbers.devices().flatMap((device) => (device.ref && users.includes(device.user) ? [device.ref] : []));

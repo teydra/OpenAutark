@@ -45,6 +45,24 @@ test('every device of a CEO knows what a new CEO had as a member, also one that 
   }
 });
 
+test('a role taken back alone gives the rights and manager back on every PC', async (t) => {
+  const { world, pcs } = await linked(t, [first, second]);
+  const [tower] = pcs;
+  edit(tower, { startChats: false, assignAgents: false });
+  const before = rights(tower);
+  const reports = manager(tower);
+  assert.ok(reports);
+  tower.deps.people.save({ id: ANNA, role: 'ceo' }, 'human');
+  await quiet(world);
+  tower.deps.people.save({ id: ANNA, role: 'member' }, 'human');
+  await quiet(world);
+  for (const pc of pcs) {
+    assert.equal(role(pc), 'member', pc.id);
+    assert.deepEqual(rights(pc), before, pc.id);
+    assert.equal(manager(pc), reports, pc.id);
+  }
+});
+
 for (const asked of [false, true]) {
   const who = asked ? 'the other PC asks first' : 'it asks first';
 

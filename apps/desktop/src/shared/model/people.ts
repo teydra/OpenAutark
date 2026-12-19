@@ -36,6 +36,7 @@ export interface PersonScopes {
 /** Stored scopes without a known value read as these; a new person gets every space, the private one too (people/service.ts, 18.11.2026; the person dialog's
  *  "Also your private agents" keeps them to the shared ones). */
 export const DEFAULT_PERSON_SCOPES: PersonScopes = { spaces: [], startChats: true, assignAgents: true };
+export const NEW_PERSON_SCOPES: PersonScopes = { ...DEFAULT_PERSON_SCOPES, spaces: 'all' };
 
 /** F13: a member of the organisation, or a CEO beside the owner (the owner's own row is 'ceo'). */
 export type PersonRole = 'member' | 'ceo';
