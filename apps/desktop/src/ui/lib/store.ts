@@ -275,7 +275,7 @@ export async function loadAll(): Promise<void> {
     // The Tasks page's calendar window (lib/day-store.ts; only what this connection may read).
     if (current && !current()) return;
     if (attempt) attempt.admit();
-    else void loadDay(undefined, { tz: snapshot.settings.profile?.timezone });
+    else void loadDay(undefined, { tz: settings.peek()?.profile?.timezone }); // the shown settings: a newer state may have come during the load
     // Each chat's `last` goes into its list; lists lacking it catch up – the open chat first, then at most CATCH_UP_MAX.
     const open = shownConversationId.value;
     if (open && messages.has(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
@@ -305,8 +305,15 @@ let unanswered = 0; // this page's settings changes the PC has not answered yet
 let settingsReceived = 0; // states taken from events and answers: a load that began before one does not undo it
 
 /** The PC's settings, from an event or an answer. Never over a newer change of this page that is still on its way: an older
- *  state would show again for a moment, and the next step (a column divider's arrow key) would start from it (07.12.2026). */
-export function receiveSettings(next: Settings): void { if (!unanswered) { settings.value = next; settingsReceived++; } }
+ *  state would show again for a moment, and the next step (a column divider's arrow key) would start from it (07.12.2026).
+ *  It is kept as `missed`: when the change fails, the page falls back to it, not to what it showed before. */
+export function receiveSettings(next: Settings): void {
+  if (unanswered) { missed = next; return; }
+  missed = undefined;
+  settings.value = next;
+  settingsReceived++;
+}
+let missed: Settings | undefined;
 
 /** Optimistic settings change (local first, then persisted; reverts on error). */
 export async function updateSettings(patch: SettingsPatch): Promise<void> {
@@ -323,7 +330,8 @@ export async function updateSettings(patch: SettingsPatch): Promise<void> {
   try {
     saved = await rpc.call('settings.update', patch);
   } catch (error) {
-    settings.value = before;
+    settings.value = missed ?? before;
+    if (missed) settingsReceived++; // a load that began before it does not undo it
     throw error;
   } finally {
     unanswered--;
