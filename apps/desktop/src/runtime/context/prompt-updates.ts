@@ -6,13 +6,14 @@
 //   else the top agent, on its own PC); a Secure text is the person's, so the reviewer only tells them;
 // - an agent's own copy (<data>/agents/<id>/prompts|security/trust/…) or own "# How I work" → that agent, on its PC.
 // A text Autark no longer ships (19.12.2026: language, skills, the security texts) leaves no standard: a copy that only
-// repeats the old one goes, an edited one stays as the company's or the agent's own (context/company-page.ts shows it).
+// repeats the old one goes (in either mode), an edited one stays as the company's or the agent's own (context/company-page.ts
+// shows it), and the team's reviewer hears once, in one note naming them all, that no standard stands under them any more.
 // Both texts are kept whole under <data>/prompts/updates (a synced folder).
 // State: kv 'prompt-defaults', key = the standard's path, value { text, offered?, pendingFrom? }.
 // Never: overwrites an edited copy, calls a model directly, or puts custom text or secret values in references.
 
 import { createHash } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Paths, RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -183,14 +184,48 @@ function removeCompanyCopy(s: Services, item: Reviewable): void {
   else rmSync(item.company, { force: true });
 }
 
-/** Autark ships this text no more: the copies that only repeat the last standard go, the edited ones stay. */
-function standardGone(s: Services, item: Reviewable, before: string, active: readonly Agent[]): void {
-  if (copyOf(item.company) === before) removeCompanyCopy(s, item);
+/**
+ * Autark ships this text no more: the copies that only repeat the last standard go (an agent's security copy in either
+ * mode – Secure ignores it, and the cleanup must not fail there at every start), the edited ones stay. Returns those.
+ */
+function standardGone(s: Services, item: Reviewable, before: string, active: readonly Agent[]): Kept[] {
+  const kept: Kept[] = [];
+  const company = copyOf(item.company);
+  if (company === before) removeCompanyCopy(s, item);
+  else if (company) kept.push({ file: item.company });
   for (const { agent, file, text } of ownersOf(s, item, active)) {
-    if (text !== before) continue;
-    if (item.security) securityTopics(s as RuntimeServices).saveAgent(item.security.topic, agent.id, null);
+    if (text !== before) { kept.push({ file, owner: agent.name || agent.id }); continue; }
+    if (item.security) securityTopics(s as RuntimeServices).removeAgentCopy(item.security.topic, agent.id);
     else rmSync(file, { force: true });
   }
+  return kept;
+}
+
+/** An edited copy left by a text Autark ships no more (owner: the agent whose own copy it is). */
+interface Kept { file: string; owner?: string }
+/** The copies a note on texts no longer shipped names at most. */
+const GONE_LINES_MAX = 40;
+
+/** Texts Autark ships no more, with edited copies left: the team's reviewer hears it once, all of them in one note. */
+function tellGone(s: Services, reviewer: Agent, gone: ReadonlyArray<{ item: Reviewable; kept: readonly Kept[] }>): void {
+  const companySecure = securityOf(s.settings.get()).mode === 'secure';
+  const secure = gone.some(({ item }) => item.security && (item.security.mode === 'secure' || companySecure));
+  const seen = new Set<string>(); // a topic that had a second standard names its copy once, if the other one left it
+  const lines = gone.flatMap(({ item, kept }) => kept.filter(({ file }) => !seen.has(file) && seen.add(file) && existsSync(file))
+    .map(({ file, owner }) => `- ${item.rel}: ${file}${owner ? ` (${owner}'s own)` : ''}`));
+  if (!lines.length) return;
+  const note = [
+    'Autark no longer ships these texts, so no standard stands under them any more. The copies my team or its agents changed were kept and still stand for whoever reads them:',
+    ...lines.slice(0, GONE_LINES_MAX),
+    ...(lines.length > GONE_LINES_MAX ? [`- and ${lines.length - GONE_LINES_MAX} more of the same kind`] : []),
+    'What Autark says on these subjects now stands in my own prompt. I compare each copy with it: one that only repeats or contradicts it goes, one that holds our own agreements stays (what is ours alone can also stand on the company page, prompts/company-how.md in the data folder). An agent\'s own copy is that agent\'s: I tell it in one line.',
+    ...(secure ? ['A security text in Secure mode is the person\'s: I tell them in one line what it says and what I would do, and they decide in Settings › Security.'] : []),
+    'tools.find / tools.call find any tools I need.',
+  ].join('\n');
+  s.wakes.wake({
+    agentId: reviewer.id, reason: 'review', note, coalesceKey: `standard-gone:${revision(note)}`,
+    origin: { source: 'system-prompt:gone', label: 'Texts Autark no longer ships' },
+  });
 }
 
 /** The standard last seen of a text: its record; before KI-Texte a prompt's record had its bare name ("identity"). */
@@ -208,14 +243,16 @@ function previousOf(state: KvRepo, rel: string): DefaultState | undefined {
 export function reviewTexts(s: Services): void {
   const state = new KvRepo(s.db);
   const active = s.org.list().filter((agent) => agent.archivedAt === undefined);
+  const gone: Array<{ item: Reviewable; kept: Kept[] }> = [];
   for (const item of reviewables(s)) {
     try {
       const text = standardOf(s, item.rel);
       const previous = previousOf(state, item.rel);
       if (!text) {
         if (!previous?.text) continue;
-        standardGone(s, item, previous.text, active);
-        state.set(NS, item.rel, { text: '' }, s.clock.now());
+        const kept = standardGone(s, item, previous.text, active);
+        if (kept.length) gone.push({ item, kept }); // recorded once the reviewer heard it, below
+        else state.set(NS, item.rel, { text: '' }, s.clock.now());
         continue;
       }
       const changed = previous !== undefined && previous.text !== text;
@@ -241,6 +278,17 @@ export function reviewTexts(s: Services): void {
       });
     } catch (error) {
       s.log.warn('text standard not reviewed', { text: item.rel, error: String(error) });
+    }
+  }
+  const reviewer = gone.length ? reviewerHere(s, active) : undefined;
+  if (reviewer) { // without one at home here nothing is recorded: the next start tells it
+    try {
+      s.db.tx(() => {
+        tellGone(s, reviewer, gone);
+        for (const { item } of gone) state.set(NS, item.rel, { text: '' }, s.clock.now());
+      });
+    } catch (error) {
+      s.log.warn('texts no longer shipped not told', { error: String(error) });
     }
   }
   s.prompts?.invalidate();

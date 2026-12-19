@@ -67,6 +67,8 @@ const COMPANY_TEXTS = {
 } as const satisfies Record<string, { name: PromptName; title: string }>;
 /** Said when someone writes a copy of one of Autark's texts where none stands. */
 const SHIPPED = 'This text is Autark\'s own and comes with its updates. What your company wants differently goes into "What we settled here".';
+/** 19.12.2026: language and the Trust AI texts stand in Autark's own prompt; an agent's copy from before stays and can be edited. */
+const NO_NEW_COPY = 'Autark says this in every agent\'s prompt now, so an agent gets no new copy of it; one from before stays editable. What your company wants differently goes into "What we settled here".';
 type CompanyTextId = keyof typeof COMPANY_TEXTS;
 const isCompanyText = (id: string): id is CompanyTextId => Object.hasOwn(COMPANY_TEXTS, id);
 
@@ -201,6 +203,7 @@ export function setAgentText(s: RuntimeServices, agentId: string, id: string, te
     const set = prompts(s);
     const file = set.agentFile('language', agent.id);
     if (!file) throw new WorkforceError('bad_request', 'Invalid agent folder.');
+    if (clean !== null && languageBlock(s, agent).level !== 'agent') throw new WorkforceError('bad_request', NO_NEW_COPY);
     const company = set.resolve('language').text;
     writeOrRemove(file, clean === null || clean === company ? null : clean);
     return languageBlock(s, agent);
@@ -208,7 +211,9 @@ export function setAgentText(s: RuntimeServices, agentId: string, id: string, te
   if (id.startsWith('security/trust/')) {
     const topic = id.slice('security/trust/'.length) as SecurityTopic;
     if (!(TRUST_TOPICS as readonly string[]).includes(topic)) throw new WorkforceError('bad_request', `No Trust AI agreement is named ${topic}.`);
-    securityTopics(s).saveAgent(topic, agent.id, clean);
+    const topics = securityTopics(s);
+    if (clean !== null && trustHere(s) && topics.agentText('trust', topic, agent.id) === null) throw new WorkforceError('bad_request', NO_NEW_COPY);
+    topics.saveAgent(topic, agent.id, clean);
     return securityBlock(s, agent, topic);
   }
   throw new WorkforceError('bad_request', 'An agent\'s own texts are how, system, language and security/trust/<topic>.');

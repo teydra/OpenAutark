@@ -20,7 +20,7 @@ export function meText(templates: Templates, facts: MeFacts): string {
 /** The lines a hire's file began with before 19.12.2026, as Autark wrote them – an edited one is the agent's own and stays. */
 const OLD_TEMPLATE_LINES: readonly RegExp[] = [
   /^In my first turn I write who I serve, what I do and what good work looks like here .*then delete this line\.$/,
-  /^- This PC is my workplace: its files and apps, the browser with .* logins and the secrets catalog; how far I go on my own stands under "What .* and I agreed"\.$/,
+  /^- This PC(?: \([^)]*\))? is my workplace: its files and apps, the browser with .* logins and the secrets catalog; how far I go on my own stands under "What .* and I agreed"\.$/,
   /^- Agreements with .*: none yet\.$/,
 ];
 

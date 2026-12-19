@@ -1,6 +1,7 @@
 // Owns: the security mode's live line (runtime/security/agreements.ts): Trust AI names only what the app holds, with the
 // limit of what it sees; Full Autark adds its own line; Secure says what is open, what asks first and what is closed, from
-// the switches as stored; deterministic. Never: the gate itself (policy and service tests).
+// the switches as stored; wherever the app can hold a step, that a held or declined one has not happened;
+// deterministic. Never: the gate itself (policy and service tests).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { securityLine } from '../../../src/runtime/security/agreements.ts';
@@ -18,14 +19,14 @@ test('Trust AI, everything open: what I decide, what stays the CEO\'s, and that 
 
 test('Trust AI with switches on ask: exactly those are named, with what the app cannot see', () => {
   const held = trust({ money: 'ask', publish: 'ask', message: 'ask' });
-  assert.match(held, /The app holds what it sees of these until the CEO answers: a payment, a public post, a message to someone outside the company, a report to Autark's maker\. One it cannot see \(in another app, on a phone, behind a button it does not recognise\) I bring to the CEO myself\. A code sent /);
+  assert.match(held, /The app holds what it sees of these until the CEO answers: a payment, a public post, a message to someone outside the company, a report to Autark's maker\. One it cannot see \(in another app, on a phone, behind a button it does not recognise\) I bring to the CEO myself\. What was held or declined has not happened, and I say so\. A code sent /);
   assert.ok(held.endsWith(CODE), held);
   assert.match(trust({ money: 'ask' }), /until the CEO answers: a payment\. One it cannot see/);
   assert.doesNotMatch(trust({ commands: 'ask', setup: 'ask' }), /until the CEO answers/, 'the other switches hold nothing in this mode');
 });
 
 test('Trust AI: a report to the maker is held, open or switched off as its own switch says', () => {
-  assert.match(trust({ feedback: 'ask' }), /until the CEO answers: a report to Autark's maker\. A code sent /, 'the app sees every one: no sentence about what it cannot see');
+  assert.match(trust({ feedback: 'ask' }), /until the CEO answers: a report to Autark's maker\. What was held or declined has not happened, and I say so\. A code sent /, 'the app sees every one: no sentence about what it cannot see');
   assert.match(trust({ feedback: 'no' }), /Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either\. A code sent /);
   assert.doesNotMatch(trust({ message: 'ask', feedback: 'yes' }), /maker/);
 });
@@ -44,7 +45,7 @@ test('Secure mode as it starts: own folders, web search and the team are open, t
   const [head, open, asks, closed, ...more] = secure();
   assert.deepEqual(more, []);
   assert.ok(!secure({ accounts: 'yes' }).join(' ').includes(CODE), 'a login code is read on one\'s own in Trust AI only');
-  assert.match(head!, /^Secure mode: some things here are closed\. .* look for no way around\. The CEO's alone: the security mode, its switches/);
+  assert.match(head!, /^Secure mode: some things here are closed\. .* look for no way around\. What was held or declined has not happened, and I say so\. The CEO's alone: the security mode, its switches/);
   assert.equal(open, "Open without asking: reading in the team's own folders (the workspace, the company's data without its keys, secrets, sign-ins and database, the app's resources, the company's temp folder); "
     + "changing files in the workspace (not its shared skills), my own folder, the company's memory and its temp folder; searching the web; hiring, changing and archiving agents.");
   assert.equal(asks, "The app asks first: reading elsewhere; changing files elsewhere; the first visit to any other site; each app I operate; each command; each use of a person's phone; "

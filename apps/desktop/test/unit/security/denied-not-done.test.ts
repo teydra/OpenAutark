@@ -4,17 +4,18 @@
 // - the gate's texts start with BLOCKED and say never to report it as done (security/service.ts);
 // - Claude Code: the deny message is that text (engines/claude/permissions.ts), also when the gate fails;
 // - Codex: its decline carries no words of ours, so the text is steered into the running turn (codex/turn.ts, approvals.ts);
-// - ACP: the protocol's reject carries no text either – the chat line and the standing text carry it (resources/prompts/work-undo.md);
+// - ACP: the protocol's reject carries no text either – the chat line and the live security line carry it (security/agreements.ts);
 // - a declined or closed step leaves a quiet "Blocked: …" line in the chat it was asked from.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { agent, harness } from '../chat/harness.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { BLOCKED, declinedText, Security } from '../../../src/runtime/security/service.ts';
+import { securityLine } from '../../../src/runtime/security/agreements.ts';
+import { fixture, route, VIDEO_MODE } from '../context/fixture.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { hostRequests, secureTurn } from '../../../src/runtime/engines/claude/permissions.ts';
@@ -28,6 +29,7 @@ import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from '../engines/fak
 import { fakeSecurity } from '../engines/security-fake.ts';
 
 const root = path.resolve('denied-root');
+const NOT_DONE = 'What was held or declined has not happened, and I say so.';
 
 function setup(security: Partial<SecuritySettings> = {}, waitMs = 5_000) {
   const h = harness();
@@ -162,7 +164,23 @@ test('acp: a declined step is rejected (the protocol carries no text – the cha
   assert.deepEqual(permissionOutcome(options, allowed ? 'allow' : 'deny'), { outcome: { outcome: 'selected', optionId: 'r' } });
 });
 
-test('prompt: the standing text says that what was held or declined has not happened', () => {
-  const text = readFileSync(path.resolve(import.meta.dirname, '../../../resources/prompts/work-undo.md'), 'utf8');
-  assert.match(text, /What was held or declined has not happened, and I say so/);
+test('prompt: the live security line says a held or declined step has not happened (Secure; Trust AI while a switch asks), also for an agent with its own "# How I work" and for a part', () => {
+  const line = (security: SecuritySettings) => securityLine({ security });
+  assert.ok(line(securityDefaults('secure')).includes(NOT_DONE), 'Secure');
+  for (const key of ['money', 'publish', 'message', 'feedback'] as const) assert.ok(line({ ...securityDefaults('trust'), [key]: 'ask' }).includes(NOT_DONE), `Trust AI with ${key} on ask`);
+  assert.ok(!line(securityDefaults('trust')).includes(NOT_DONE), 'an all-open Trust AI holds nothing, so it says nothing of it');
+  const f = fixture();
+  const own = f.org.add({ ...f.vid, instructions: '# How I work\nMy own way of working.\n\n## My role\nVideo editor.' });
+  const whole = (security: SecuritySettings, who = own, thread?: string): string => {
+    f.services.settings = { get: () => ({ profile: f.profile, security }) } as never;
+    const { stable, volatile } = f.context.prompt({ agent: who, mode: VIDEO_MODE, route: route(), thread });
+    if (who === own) assert.ok(!stable.includes('## What cannot be undone'), 'the own text stands in place of the six areas');
+    return `${stable}\n${volatile}`;
+  };
+  const times = (text: string): number => text.split(NOT_DONE).length - 1;
+  assert.equal(times(whole(securityDefaults('secure'))), 1, 'Secure, own "# How I work"');
+  assert.equal(times(whole({ ...securityDefaults('trust'), money: 'ask' })), 1, 'Trust AI with an asking switch, own "# How I work"');
+  assert.equal(times(whole(securityDefaults('trust'))), 0, 'Trust AI with nothing asking');
+  assert.equal(times(whole(securityDefaults('secure'), f.manager)), 1, "Autark's own \"# How I work\": once, in the security line");
+  assert.equal(times(whole(securityDefaults('secure'), f.manager, 'split:spl_1')), 1, 'a split part reads it too');
 });

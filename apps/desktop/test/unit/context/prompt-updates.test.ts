@@ -1,7 +1,8 @@
 // Owns: following each text's standard and one review per edited copy (context/prompt-updates.ts, KI-Texte 02.12.2026) –
 // untouched copies go, so the new standard stands, an edited company copy goes to the reviewer once with the changed lines, an agent's own copy
-// and its own "# How I work" reach that agent once, a reviewer on another PC keeps the change waiting, and the first
-// look only records.
+// and its own "# How I work" reach that agent once, a reviewer on another PC keeps the change waiting, the first
+// look only records, and a text no longer shipped takes its untouched copies (in either mode) and names the edited ones
+// to the reviewer in one note.
 // Never: calls live models or changes real user data.
 
 import { test } from 'node:test';
@@ -177,10 +178,10 @@ test('an agent\'s own copy of a text (agents/<id>/prompts/identity.md) hears a c
   assert.equal(f.queue.list('manager').length, 0, 'no company copy, no reviewer');
 });
 
-test('a text Autark no longer ships: an untouched copy goes with it, an edited one stays and nobody is woken', (t) => {
+test('a text Autark no longer ships: an untouched copy goes with it, an edited one stays and the reviewer hears it once, naming it', (t) => {
   const f = setup(); t.after(f.done);
   const old = 'I speak with them in their language.';
-  f.agents([{ id: 'manager', template: 'manager' }, { id: 'lena' }, { id: 'ole' }] as Agent[]);
+  f.agents([{ id: 'manager', template: 'manager' }, { id: 'lena', name: 'Lena' }, { id: 'ole' }] as Agent[]);
   const agentFile = (id: string) => path.join(f.data, 'agents', id, 'prompts', 'language.md');
   for (const [id, text] of [['lena', 'Maria reads German best.'], ['ole', old]] as const) {
     mkdirSync(path.dirname(agentFile(id)), { recursive: true });
@@ -191,7 +192,40 @@ test('a text Autark no longer ships: an untouched copy goes with it, an edited o
   assert.equal(existsSync(f.file('language')), false, 'the untouched company copy');
   assert.equal(existsSync(agentFile('ole')), false, 'the untouched copy of an agent');
   assert.equal(readFileSync(agentFile('lena'), 'utf8'), 'Maria reads German best.');
-  assert.equal(f.queue.pending(), 0);
+  const wakes = f.queue.list('manager');
+  assert.equal(wakes.length, 1, 'once, across two starts');
+  assert.equal(wakes[0].origin?.source, 'system-prompt:gone');
+  assert.ok(wakes[0].note!.includes(`- prompts/language.md: ${agentFile('lena')} (Lena's own)`), 'names the kept copy and whose it is');
+  assert.ok(!wakes[0].note!.includes(agentFile('ole')) && !wakes[0].note!.includes('Secure mode'));
+  assert.equal(f.queue.list('lena').length + f.queue.list('ole').length, 0, 'the reviewer tells an agent, the app does not');
+  assert.equal(f.warnings.length, 0);
+});
+
+test('Secure mode: an untouched agent copy of a security text Autark no longer ships goes without failing; the edited one stays, and a note that failed is told at the next start, once', (t) => {
+  const f = setup(); t.after(f.done);
+  Object.assign(f.s, { settings: { get: () => ({ security: { mode: 'secure' } }) } });
+  const shipped = path.join(f.s.paths.resources, 'security', 'trust', 'money.md');
+  const copy = (id: string) => path.join(f.data, 'agents', id, 'security', 'trust', 'money.md');
+  const old = 'I pay what the job needs.';
+  mkdirSync(path.dirname(shipped), { recursive: true }); writeFileSync(shipped, old);
+  for (const [id, text] of [['ole', old], ['lena', 'I pay nothing above 20 euros.']] as const) {
+    mkdirSync(path.dirname(copy(id)), { recursive: true }); writeFileSync(copy(id), text);
+  }
+  f.agents([{ id: 'manager', template: 'manager' }, { id: 'lena' }, { id: 'ole' }] as Agent[]);
+  reviewTexts(f.s);
+  rmSync(shipped);
+  const failing = { wake: () => { throw new Error('wake failed'); } } as unknown as RuntimeServices['wakes'];
+  reviewTexts({ ...f.s, wakes: failing });
+  assert.equal(existsSync(copy('ole')), false, 'removed in Secure mode too');
+  assert.equal(readFileSync(copy('lena'), 'utf8'), 'I pay nothing above 20 euros.');
+  assert.equal(f.warnings.length, 1, 'only the failed note, not the cleanup');
+  assert.notEqual(new KvRepo(f.db).get<{ text: string }>('prompt-defaults', 'security/trust/money.md')?.text, '', 'not told: not recorded');
+  reviewTexts(f.s); reviewTexts(f.s);
+  const wakes = f.queue.list('manager');
+  assert.equal(wakes.length, 1, 'told at the next start, then settled');
+  assert.ok(wakes[0].note!.includes(copy('lena')) && wakes[0].note!.includes('Secure mode is the person\'s'));
+  assert.equal(new KvRepo(f.db).get<{ text: string }>('prompt-defaults', 'security/trust/money.md')?.text, '');
+  assert.equal(f.warnings.length, 1);
 });
 
 test('a company copy someone wrote outlives the text it stood in for', (t) => {

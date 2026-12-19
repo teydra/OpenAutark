@@ -6,13 +6,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fixture, route, VIDEO_MODE } from './fixture.ts';
 import { Context } from '../../../src/runtime/context/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
-import { agentPrompt, companyBlocks, setCompanyText } from '../../../src/runtime/texts/blocks.ts';
+import { agentPrompt, companyBlocks, setAgentText, setCompanyText } from '../../../src/runtime/texts/blocks.ts';
 
 const LINES = 'Opus leads; parts go to Codex while its week has quota.\nEvery invoice total is checked twice for {{user_name}}.';
 const SHOWN = 'Opus leads; parts go to Codex while its week has quota.\nEvery invoice total is checked twice for Alex.';
@@ -63,6 +63,26 @@ test('Settings › AI lists the company texts in one order: the company\'s own l
   try {
     assert.deepEqual(companyBlocks(t.f.services).map((block) => block.id), ['company-how', 'how']);
     assert.throws(() => setCompanyText(t.f.services, 'identity', 'x'), /company-how/);
+  } finally { t.done(); }
+});
+
+test('an agent gets no new copy of language or a Trust AI text; one from before stays in force and editable, and removable', () => {
+  const t = setup();
+  try {
+    Object.assign(t.f.services.paths, { data: t.data });
+    t.f.services.settings = { get: () => ({ profile: t.f.profile, security: { mode: 'trust' } }) } as never;
+    const id = t.f.vid.id;
+    assert.throws(() => setAgentText(t.f.services, id, 'language', 'We write Danish.'), /no new copy/);
+    assert.throws(() => setAgentText(t.f.services, id, 'security/trust/money', 'I pay up to 20 euros.'), /no new copy/);
+    const language = path.join(t.data, 'agents', id, 'prompts', 'language.md');
+    const money = path.join(t.data, 'agents', id, 'security', 'trust', 'money.md');
+    assert.ok(!existsSync(language) && !existsSync(money), 'nothing written');
+    for (const file of [language, money]) { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, 'From before.\n'); }
+    assert.equal(setAgentText(t.f.services, id, 'language', 'We write Danish.').level, 'agent');
+    assert.equal(readFileSync(language, 'utf8'), 'We write Danish.\n');
+    assert.equal(setAgentText(t.f.services, id, 'security/trust/money', 'I pay up to 20 euros.').text, 'I pay up to 20 euros.');
+    setAgentText(t.f.services, id, 'language', null); setAgentText(t.f.services, id, 'security/trust/money', null);
+    assert.ok(!existsSync(language) && !existsSync(money), 'removed');
   } finally { t.done(); }
 });
 
