@@ -223,6 +223,12 @@ final class SelfUpdate {
     }
 
     private static void commit(Staged update, boolean silent) {
+        if (UpdateCheck.wanted(update.context, update.release) == null) { // the switch went off while it loaded or waited
+            discard(update.session);
+            UpdateCheck.forget(update.context);
+            MAIN.post(() -> failed("Beta versions are off, so " + name(update.release) + " was not installed."));
+            return;
+        }
         String name = name(update.release);
         step(silent ? "Installing " + name + " – Autark closes for a moment" : "Installing " + name + "…", 100, null, null);
         Intent status = new Intent(update.context, UpdateReceiver.class).setAction(ACTION_STATUS);

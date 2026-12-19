@@ -11,12 +11,14 @@ export interface AppPaths {
   /** Directory holding package.json, app/, resources/, assets/ (app.asar when packaged). */
   root: string;
   preload: string;
+  meetingPreload: string; // an agent's meeting window (main/meeting-window.ts)
   runtime: string;
   ui: string;
   sandboxLib: string; // app/ui/sandbox (wf.js)
   icon: string;
   /** The video preview window's page script (scripts/build.mjs: app/media-preview-page.js). */
   previewPage: string;
+  bridgePage: string; // the page that carries a call's sound into an outside meeting (main/bridge-window.ts)
   data: string; // userData
   /** Main's folder for the preview copies being written (the runtime stores each and removes it). */
   previews: string;
@@ -37,11 +39,13 @@ export function appPaths(input: PathInput): AppPaths {
   return {
     root,
     preload: path.join(build, 'preload.cjs'),
+    meetingPreload: path.join(build, 'meeting.cjs'),
     runtime: path.join(build, 'runtime.mjs'),
     ui: path.join(build, 'ui'),
     sandboxLib: path.join(build, 'ui', 'sandbox'),
     icon: path.join(root, 'assets', 'icon.png'),
     previewPage: path.join(build, 'media-preview-page.js'),
+    bridgePage: path.join(build, 'meeting-bridge-page.js'),
     data,
     previews: path.join(data, 'previews'),
     blobs: path.join(data, 'blobs'),

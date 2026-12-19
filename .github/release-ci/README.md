@@ -1,6 +1,6 @@
 # OpenAutark release runners
 
-Run these on a checked `vX.Y.Z` release tag in `teydra/OpenAutark`, not on a branch.
+Run these on a checked `vX.Y.Z` (or beta `vX.Y.Z-beta.N`, see [Beta versions](#beta-versions)) release tag in `teydra/OpenAutark`, not on a branch.
 Create the GitHub release as an **unpublished draft** for the existing tag before dispatching.
 Do not publish while any release job can still upload assets.
 
@@ -80,6 +80,41 @@ source or provenance you have not checked.
 The tag push still runs `windows-release-unpacked.yml`. Verify the resulting unsigned
 folder and receipt, then use the existing local SimplySign/S9 and installer workflow.
 Neither the Windows signing credentials nor the TOTP seed go to GitHub.
+
+## Beta versions
+
+A beta is `X.Y.Z-beta.N`, released from main like every version, with its GitHub release marked as a **prerelease**. That
+mark keeps it from everyone whose switch Settings > About > Beta versions is off: they only ask `releases/latest`, which
+never names a prerelease. Everywhere `0.3.70-beta.1` < `0.3.70-beta.2` < `0.3.70` < `0.3.71-beta.1`, so the official
+version also replaces its betas on the devices of beta users.
+
+1. On main: the version `X.Y.Z-beta.N` in `apps/desktop/package.json` (and its lock file) and as `versionName` in
+   `apps/android/app/build.gradle`, there also `versionCode` + 1 (a plain counter: every release, beta or official, takes
+   the next number), and a section `## X.Y.Z-beta.N` in `apps/desktop/resources/updates.md`.
+2. Push the tag `vX.Y.Z-beta.N` and create its draft:
+   `gh release create vX.Y.Z-beta.N --verify-tag --draft --prerelease --title "Autark X.Y.Z-beta.N" --notes "…"`.
+3. Windows, Linux, Android and `ui-publish.mjs` exactly as for an official version, with the same file names. No Mac run.
+4. Publish: `gh release edit vX.Y.Z-beta.N --draft=false --prerelease`.
+5. The official version later: the same steps with `X.Y.Z`, the next `versionCode`, a draft **without** `--prerelease`, and
+   the Mac run; publish with `gh release edit vX.Y.Z --draft=false --latest`.
+
+GitHub's public feed names a tag as soon as it is pushed, before its draft is published. Until then beta users' PCs get the
+official version and their phones the newest version that is out. So delete the tag of a draft you give up.
+
+The jobs refuse a draft whose mark does not fit its tag, and a version (Android: also a `versionCode`) that is not above
+every published one, because who has that beta would never be offered it. So after `0.4.0-beta.1` a fix for everyone
+is `0.4.0` or higher, not `0.3.71`.
+
+**Apple:** official versions only (owner, 19.12.2026); Mac, iPhone and iPad show no switch. Betas do not belong on
+the App Store but in TestFlight ([App Review Guidelines 2.2](https://developer.apple.com/app-store/review/guidelines/#beta-testing)).
+
+**Microsoft Store:** official versions only (owner, 19.12.2026), submitted as our own signed `.exe` installer. The
+Store never updates such an app on a PC that has it; it lets the app update itself
+([Microsoft, updates of MSI/EXE apps](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/publish-update-to-your-app-on-store)).
+So a Store install is like a website install: the switch shows and works there, and nobody has to be enrolled. Submit each
+official version there too, for new customers. The installer needs a versioned HTTPS address whose file never changes, a silent
+offline install, and a signature from a CA of the Microsoft Trusted Root Program on it and on every program file in it
+([package requirements](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/app-package-requirements)).
 
 ## Mac staging provenance policy (not a signing gate)
 

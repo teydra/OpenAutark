@@ -33,6 +33,9 @@ export interface CaptureOptions {
   blockMs?: number;
   /** An open stream to listen to instead of opening the microphone; close() leaves its tracks running. */
   stream?: CaptureStream;
+  /** The caller watches that blocks come (ui/lib/live-microphone.ts): opened without waiting for the graph to run, as a
+   *  context that never answers would hold it on "starting". Others wait, so a graph that cannot run is an error to them. */
+  watched?: boolean;
   /** Where the blocks go; without it only the stream is opened. */
   onSamples?: CaptureListener;
   /** The AudioWorklet module and processor name to tap with; absent or failing: the ScriptProcessorNode. */
@@ -155,7 +158,9 @@ export async function openCapture(options: CaptureOptions = {}): Promise<Capture
     source.connect(tap.node);
     tap.node.connect(mute);
     mute.connect(context.destination);
-    await context.resume();
+    const running = context.resume();
+    if (options.watched) void running.catch(() => undefined);
+    else await running;
     return {
       stream,
       close: () => {
