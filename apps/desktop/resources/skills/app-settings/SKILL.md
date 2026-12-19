@@ -1,12 +1,26 @@
 ---
 name: app-settings
-description: I read this when the person asks to change an app setting, or when I notice they speak another language than the app's or want to be addressed in a special way. It shows how I change settings.json, where every setting of the app lives - e.g. theme, notifications, language, profile notes, models, voice, devices.
+description: I read this when the person asks to change an app setting, or when I notice they speak another language than the app's or want to be addressed in a special way. It shows the tools settings.open and settings.change, also for another PC or a phone, and settings.json, where the app's settings live - e.g. theme, notifications, language, profile notes, models, voice, devices, text size.
 metadata:
   modes:
     - none
 ---
 
-# Changing the app's settings file
+# Changing the app's settings
+
+## The quick way: the pages as routes
+Each Settings page is a route to a file. `settings.open` without arguments lists the pages with one line and the file of
+each; `settings.open {page}` shows every setting of it with its value and meaning, and every command a person has there
+with its params. `settings.change {set: {"preferences.theme": "dark"}}` sets keys (`null` = the default) and answers with
+what holds now; `settings.change {call: {method, params}}` runs one of the commands.
+- **Another PC:** `device: <number>` on either tool works on that PC's own settings while it is reachable.
+- **A phone or browser:** it keeps its text sizes, phone audio and "Hey Autark" itself: `screen: <number>` with the
+  `screen.*` keys, while Autark is open there. Without `screen` they are those of the PC's window.
+- A device that does not answer says so, and nothing changed there.
+- What asks the person in Secure mode asks here too. The section `security` and the steps marked as the person's own
+  stay theirs in every mode. A secret goes in as its `secret://` handle.
+
+## The file
 
 All settings live in one file: `settings.json` in the Autark data folder (my prompt names the folder; its
 `README.md` maps it). In `settings.json` every setting is there with its current value, and the comment line above
@@ -66,7 +80,7 @@ address), Outlook / Microsoft 365 / Teams (action 'microsoft': a sign-in link, w
 `calendar.microsoftClientId`; else the published ICS address), iCloud, Fastmail, Nextcloud, GMX, web.de, Posteo,
 mailbox.org (action 'caldav': the address and an app password saved first as a secret, passed as `secret://<id>`),
 anything else by ICS link – a secret one (Google's iCal address) saved as a secret and passed as `secret://<id>`; a speech model of this PC downloads with
-`wf call voice.localModels` / `wf call voice.pullLocal '{"id":"…"}'`; phone access from outside the network: skill
+the commands `voice.localModels` and `voice.pullLocal` of the page `pc`; phone access from outside the network: skill
 `phone-access`.
 
 ## Everything else: calling the running app
