@@ -63,7 +63,7 @@ export const callLogOf = (services: object): CallLog | undefined => logs.get(ser
 /** The runtime's rings (chat.call, calls.decline/live), or undefined (tests, headless setups). */
 export const ringsOf = (services: object): Rings | undefined => rings.get(services);
 
-/** The recordings of this runtime's calls (calls.record.*), or undefined (tests, headless setups). */
+/** The recordings of this runtime's calls (calls.recordStart and its kin), or undefined (tests, headless setups). */
 export const recordingsOf = (services: object): Recordings | undefined => recordings.get(services);
 
 /** Start-up: a recording a crash or stop cut off comes into its chat with what was kept. Returns how many. */

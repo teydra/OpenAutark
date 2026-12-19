@@ -167,16 +167,16 @@ export async function startRecording(conversationId: string, callId: string, wis
   const mix = new CallMix(conversationId, callId);
   try {
     const noMic = await mix.openOwn().then(() => false, () => true);
-    const { id } = await rpc.call('calls.record.start', { conversationId, callId, ...(wish.trim() ? { wish: wish.trim() } : {}) });
+    const { id } = await rpc.call('calls.recordStart', { conversationId, callId, ...(wish.trim() ? { wish: wish.trim() } : {}) });
     let over = false;
     let off = () => undefined as void;
     const ended = () => { over = true; off(); stop = undefined; if (ownRecording.peek()?.id === id) ownRecording.value = null; };
     const feed = new RecordingFeed({
-      audio: (data) => rpc.call('calls.record.audio', { id, data }),
-      speech: (part) => rpc.call('calls.record.speech', { id, ...part }),
+      audio: (data) => rpc.call('calls.recordAudio', { id, data }),
+      speech: (part) => rpc.call('calls.recordSpeech', { id, ...part }),
       failed: (error) => { const told = over; ended(); mix.close(); if (!told) tellEnd(error); },
     });
-    try { mix.begin(feed); } catch (error) { void rpc.call('calls.record.stop', { id }).catch(() => undefined); throw error; }
+    try { mix.begin(feed); } catch (error) { void rpc.call('calls.recordStop', { id }).catch(() => undefined); throw error; }
     ownRecording.value = { conversationId, callId, id };
     /** `left`: the runtime ends it by itself; the last piece is still tried. */
     const finish = async (left: boolean) => {
@@ -184,7 +184,7 @@ export async function startRecording(conversationId: string, callId: string, wis
       ended();
       await mix.end();
       await feed.end();
-      if (!left) await rpc.call('calls.record.stop', { id }); // also when the last piece failed: its error says why
+      if (!left) await rpc.call('calls.recordStop', { id }); // also when the last piece failed: its error says why
     };
     stop = () => finish(false);
     off = effect(() => {

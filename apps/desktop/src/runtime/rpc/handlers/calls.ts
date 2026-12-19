@@ -203,7 +203,7 @@ export function register(table: HandlerTable): void {
     callLog(ctx).end(text(o, 'callId', { max: 64 }), callDevice(ctx).key);
     return { ok: true };
   });
-  table.add('calls.record.start', { agent: 'person', secure: true, params: {
+  table.add('calls.recordStart', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'Records the call this PC is in, once everyone in it can see that; wish: what the summary should hold.',
     properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, wish: { type: ['string', 'null'], maxLength: 2000 } },
@@ -213,7 +213,7 @@ export function register(table: HandlerTable): void {
     const { device, found } = recordings(ctx);
     return found.start(id(o, 'conversationId'), text(o, 'callId', { max: 64 }), device, optText(o, 'wish', { max: 2000, multiline: true }));
   });
-  table.add('calls.record.audio', { agent: 'person', secure: true, params: {
+  table.add('calls.recordAudio', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'The next bytes of a recording\'s mixed sound, in order.',
     properties: { id: { type: ['string', 'null'], maxLength: 64 }, data: { type: ['string', 'null'], maxLength: SOUND_PIECE } },
@@ -224,7 +224,7 @@ export function register(table: HandlerTable): void {
     await found.audio(text(o, 'id', { max: 64 }), device.key, decodeBase64(text(o, 'data', { max: SOUND_PIECE }), 'data'));
     return { ok: true };
   });
-  table.add('calls.record.speech', { agent: 'person', secure: true, params: {
+  table.add('calls.recordSpeech', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'The next sound of one person\'s turn in a recording (16 kHz PCM16), at ms into it; done closes the turn.',
     properties: {
@@ -246,7 +246,7 @@ export function register(table: HandlerTable): void {
     });
     return { ok: true };
   });
-  table.add('calls.record.stop', { agent: 'person', secure: true, params: {
+  table.add('calls.recordStop', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'Ends a recording; its sound, transcript and summary come into the call\'s chat.',
     properties: { id: { type: ['string', 'null'], maxLength: 64 } },

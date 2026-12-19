@@ -35,7 +35,7 @@ export function RecordControl(props: { conversationId: string }) {
   const { conversationId } = props;
   const [busy, setBusy] = useState(false);
   const call = callOf(conversationId);
-  if (platform !== 'desktop' || !can('calls.record.start') || !canRecord() || !call) return null;
+  if (platform !== 'desktop' || !can('calls.recordStart') || !canRecord() || !call) return null;
   if (ownRecording.value?.conversationId === conversationId) {
     const stop = () => { setBusy(true); void stopRecording().catch((error: unknown) => toastError(error, 'Recording not stopped')).finally(() => setBusy(false)); };
     return <Control icon="stop-circle" label="Stop recording" word="Stop" on pressed disabled={busy} onClick={stop} />;
