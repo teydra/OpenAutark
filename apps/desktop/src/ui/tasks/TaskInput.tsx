@@ -16,7 +16,7 @@ import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { FileChips, LinePlus } from './LineExtras.tsx';
 import { sendLine } from './page-actions.ts';
 import { isMine } from './page-model.ts';
-import { clearLine, lineOf, type PageScope } from './page-state.ts';
+import { clearLine, lineOf, micKey, type PageScope } from './page-state.ts';
 import { useFieldDictation } from './use-dictation.ts';
 import { joinSaid, phraseText } from './when-text.ts';
 
@@ -41,8 +41,8 @@ export function TaskInput(props: { scope: PageScope }) {
   const [given, setGiven] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
-  const micKey = `tasks:${props.scope}`;
-  const mic = useFieldDictation(micKey, (said) => { line.text.value = joinSaid(line.text.peek(), said); });
+  const key = micKey(props.scope);
+  const mic = useFieldDictation(key, (said) => { line.text.value = joinSaid(line.text.peek(), said); });
   const now = todoClock.value;
   const zone = dayZone.value;
   const phrases = timesOf(text, Date.now(), zone);
@@ -54,13 +54,19 @@ export function TaskInput(props: { scope: PageScope }) {
     fitHeight(el, 160);
   }, [text]);
 
-  const giving = useRef(false); // claimed before the dictated words are awaited: a second Give meanwhile would send the line twice
   const submit = async () => {
-    if (busy || uploads > 0 || giving.current) return;
-    giving.current = true;
+    if (busy || uploads > 0 || line.giving.peek()) return;
+    line.giving.value = true; // claimed before the dictated words are awaited: a second Give meanwhile would send the line twice
+    try {
+      if (!await give()) return;
+    } finally { line.giving.value = false; setBusy(false); }
+    field.current?.focus();
+  };
+  /** False: there was nothing to give. */
+  const give = async (): Promise<boolean> => {
     const said = await mic.settle();
     if (said) line.text.value = joinSaid(line.text.peek(), said);
-    if (!line.text.peek().trim() && !line.files.peek().length) { giving.current = false; return; }
+    if (!line.text.peek().trim() && !line.files.peek().length) return false;
     setBusy(true);
     const [given0, files0] = [line.text.peek(), line.files.peek()];
     const sent = await sendLine(given0, line.choice.peek(), files0);
@@ -74,9 +80,7 @@ export function TaskInput(props: { scope: PageScope }) {
       else if (sent.failed.length) line.choice.value = choiceAfter(given0, sent.failed, choice, Date.now(), zone); // the retry keeps its time choice
       if (sent.keepFiles || files !== files0) line.files.value = files; // the first line failed: its files reached no task
     }
-    giving.current = false;
-    setBusy(false);
-    field.current?.focus();
+    return true;
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
@@ -106,12 +110,12 @@ export function TaskInput(props: { scope: PageScope }) {
             onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop; }}
             onKeyDown={onKeyDown} />
         </div>
-        <MicCell draftKey={micKey} size="small" hideWithoutText disabled={busy} onToggle={() => void mic.toggle()} />
+        <MicCell draftKey={key} size="small" hideWithoutText disabled={busy} onToggle={() => void mic.toggle()} />
         <IconButton icon="arrow-up" size="small" label="Give" type="submit" class="task-input-go"
           disabled={busy || uploads > 0 || (!has && !mic.active && !mic.transcribing)} />
       </div>
       <div class="task-input-chips">
-        <FileChips line={line} busy={uploads} />
+        <FileChips line={line} busy={uploads} again={mic.again} />
         {used && (
           <span class="task-chip when">
             <Icon name="bell" size={13} />{phraseText(used, now, zone)}

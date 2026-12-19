@@ -1,5 +1,5 @@
 // The one field's + (review R2.8/R2.4): a click picks files – they go with the new task, on its first log line and its row. While a take
-// records or is transcribed the + is the × that cancels it (chat/composer/PlusCancel.tsx). The picked files show as removable chips in the field's one chip row ("Uploading…" while one goes up).
+// records or is transcribed the + is the × that cancels it (chat/composer/PlusCancel.tsx). The picked files and kept recordings show as removable chips in the field's one chip row ("Uploading…" while one goes up); a recording has "Transcribe again".
 // 04.12.2026: the owner removed the field's "task with parts" mode (its mark went); the receiver decides whether a line needs parts.
 // Owns: the file pick and the file chips. Never: sends the line (TaskInput.tsx) or routes it.
 
@@ -37,22 +37,23 @@ export function LinePlus(props: { line: Line; mic: FieldDictation; onBusy: (delt
   );
 }
 
-function FileChip(props: { file: Attachment; onRemove: () => void }) {
+function FileChip(props: { file: Attachment; onRemove: () => void; onAgain?: () => void }) {
   return (
     <span class="task-chip file" title={props.file.name}>
       <Icon name="paperclip" size={12} /><span class="task-chip-text">{props.file.name ?? 'File'}</span>
+      {props.onAgain && <button type="button" class="task-chip-x" aria-label="Transcribe again" title="Transcribe again" onClick={props.onAgain}><Icon name="microphone" size={12} /></button>}
       <button type="button" class="task-chip-x" aria-label={`Remove ${props.file.name ?? 'the file'}`} title="Remove" onClick={props.onRemove}>×</button>
     </span>
   );
 }
 
-/** The picked files as chips (and "Uploading…" while one goes up). */
-export function FileChips(props: { line: Line; busy: number }) {
-  const { line } = props;
+/** The line's files as chips (and "Uploading…" while one goes up). `again`: hears a recording once more, its words take its place. */
+export function FileChips(props: { line: Line; busy: number; again?: FieldDictation['again'] }) {
+  const { line, again } = props;
   return (
     <>
       {line.files.value.map((file, index) => (
-        <FileChip key={`${file.fileId}:${index}`} file={file} onRemove={() => { line.files.value = line.files.peek().filter((_, at) => at !== index); }} />
+        <FileChip key={`${file.fileId}:${index}`} file={file} {...(again && file.mime.startsWith('audio/') ? { onAgain: () => again(file) } : {})} onRemove={() => { line.files.value = line.files.peek().filter((_, at) => at !== index); }} />
       ))}
       {props.busy > 0 && <span class="task-chip">Uploading…</span>}
     </>

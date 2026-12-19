@@ -164,7 +164,9 @@ public final class ForgetWipeTest {
 
         String drop = between(todo, "void forgetDraft(String origin)", "private void draftSent()");
         check(drop.contains("stopAudio(false)") && drop.contains("dropDictation()") && drop.contains("dropHold()") && drop.contains("draftSent()") && drop.contains("outbox.forget(origin)"), "the bubble's draft, take, recording and that company's outbox entries go unkept");
-        check(between(service, "public static void forgetDraft(Context context, String origin)", "}\n").contains("button.forgetDraft(origin)") && service.contains("new Outbox(new File(context.getFilesDir(), Outbox.FOLDER)).forget(origin)"), "UseService hands Forget to the bubble, or drops the outbox entries on the disk itself");
+        check(drop.contains("take.cancel()") && drop.contains("HeldAudio.wipe(takes);") && drop.contains("sound.wipe();") && drop.indexOf("take.cancel()") < drop.indexOf("dropDictation()") && drop.indexOf("dropHold()") < drop.indexOf("HeldAudio.wipe(takes);"), "its takes and recordings go from the disk, none is left for a later start");
+        check(service.contains("HeldAudio.wipe(new File(files, HeldAudio.FOLDER));") && service.contains("new BubbleSound(new File(files, BubbleSound.FOLDER)).wipe();"), "also without a running bubble");
+        check(between(service, "public static void forgetDraft(Context context, String origin)", "}\n").contains("button.forgetDraft(origin)") && service.contains("new Outbox(new File(files, Outbox.FOLDER)).forget(origin)"), "UseService hands Forget to the bubble, or drops the outbox entries on the disk itself");
 
         System.out.println("ForgetWipeTest: " + checks + " checks passed");
     }
