@@ -26,6 +26,7 @@ import { ownerOf } from '../rules.ts';
 import { CalendarWriter, CONNECT_ONCE } from '../writer.ts';
 import { SourceRows } from './apply.ts';
 import { CaldavCalendar } from './caldav/index.ts';
+import { mirrored } from './google-events.ts';
 import { GoogleMirror } from './google-mirror.ts';
 import { GoogleCalendar } from './google.ts';
 import { globalFetch, HttpFailure, type FetchFn } from './http.ts';
@@ -97,14 +98,17 @@ export class CalendarSourcesImpl implements CalendarSources {
     });
   }
 
-  /** Subscribes the triggers: power events, the local calendar's changes (the Google mirror) and one sync shortly after start. */
+  /** Subscribes the triggers: power events, the app's own calendar rows (the Google mirror) and one sync shortly after start. */
   start(): void {
     if (this.started) return;
     this.started = true;
     this.mirror.start();
     const host = this.s.host;
     if (host?.onPower) this.offs.push(host.onPower((event) => { if (event === 'resume' || event === 'unlock') void this.sync(undefined, 'resume').catch(() => undefined); }));
-    if (this.s.calendar) this.offs.push(this.s.calendar.onLocalChange((change) => this.mirror.changed(change)));
+    this.offs.push(
+      this.s.bus.on('calendar.upserted', (row) => { if (mirrored(row)) this.mirror.changed(row); }),
+      this.s.bus.on('calendar.removed', (row) => { if (!row.sourceId) this.mirror.changed(row); }),
+    );
     this.startTimer = this.timers.set(() => { this.startTimer = undefined; void this.sync(undefined, 'start').catch(() => undefined); }, START_DELAY_MS);
   }
 

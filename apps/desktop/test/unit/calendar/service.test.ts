@@ -4,7 +4,7 @@
 // clicks (calendar.add: a to-do is the person's line at that time – day/intake.ts –, an event a row with its title,
 // 'auto' reads nothing from the text, a resend answers the first result); moves (an event rev-checked and pinned, a
 // to-do row moves the to-do's time), removal (an event goes, a to-do only loses its time), busy spans – every change,
-// a to-do's time too, sent as calendar.upserted / calendar.removed and handed to the sources' mirror hook.
+// a to-do's time too, sent as calendar.upserted / calendar.removed (what the Google mirror follows).
 // Owns: checks of runtime/calendar/{service,add}.ts only.
 
 import { test } from 'node:test';
@@ -68,7 +68,7 @@ test("a slot click with a to-do: the person's line at that time – their own to
   assert.deepEqual([task.title, task.assigneeKind, task.createdBy, task.conversationId, task.at, task.minutes], ['Steuern', 'human', HUMAN_ID, undefined, at('10:00'), 45], 'chat-free (B-054)');
   assert.deepEqual([event.kind, event.id, event.taskId, event.title, event.setBy, event.startAt, event.endAt, event.ownerId], ['todo', task.id, task.id, undefined, 'person', at('10:00'), at('10:45'), HUMAN_ID]);
   assert.equal(w.wakes.list('ag_mara').length, 0, 'a line that stays theirs wakes nobody (tasks/quick.ts, the one intake)');
-  assert.ok(w.changes.some((change) => 'id' in change && change.id === task.id), 'the mirror hears the to-do\'s row');
+  assert.ok(w.upserted().some((row) => row.id === task.id), 'the mirror hears the to-do\'s row');
   const plain = await w.calendar.add({ text: 'Küche aufräumen 45 min', startAt: at('13:00') }, HUMAN_ID);
   assert.deepEqual([plain.task?.minutes, plain.event.endAt], [undefined, at('13:30')], 'no guessing from words: the default length');
   const only = world({ now: '08:00', day: { aiHelps: false } });
