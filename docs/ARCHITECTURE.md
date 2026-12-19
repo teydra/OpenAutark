@@ -897,7 +897,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   name, carry over model pin, effort, voice, team and home with `agents.update`, optionally copy memory notes, tell the
   person. The team menu's "Duplicate…" (shown only when `can('agents.create')`) opens the Manager's 1:1 with "Duplicate
   <name>" in the composer (`duplicateRequest` in `team/set-up-with-ai.ts`). Export writes one redacted JSON file. Team patterns (`patterns/*`, `resources/patterns`) are example teams a
-  manager reads (`patterns.find/load`) and hires from with `agents.create`; importing an agent system from elsewhere is the skill
+  manager reads (`agents.templates`) and hires from with `agents.create`; importing an agent system from elsewhere is the skill
   `import-agent-system` (the AI reads CrewAI, Claude subagents, AGENTS.md or role lists and calls `agents.create`).
 * **The agent's folder** (`agent-core/*`): `<data>/agents/<id>/SYSTEM.md` is the one place its instructions live
   (Schlank 26.11.2026: no table, list, event or synced row carries a copy; the old `agents.instructions` column stays

@@ -90,7 +90,6 @@
   "media.describe": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "media.image": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "media.listen": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["social","social/bare","video","video/bare","saved-hands","saved-hands/bare"],"notOffered":[]},
-  "media.look": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["social","social/bare","video","video/bare","saved-hands","saved-hands/bare"],"notOffered":[]},
   "media.music": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "media.search": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["social","social/bare","video","video/bare","saved-hands","saved-hands/bare"],"notOffered":[]},
   "media.segments": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
