@@ -4,7 +4,7 @@
 /** One device's copy of a synced folder. */
 export interface FolderMember {
   id: string;
-  /** The device's id and its name. */
+  /** The device's id and its name, with its number where two here have one name ("Laptop (2)"). */
   device: string;
   name: string;
   path: string;
@@ -23,7 +23,7 @@ export interface FolderMember {
 export interface FolderVersion {
   /** What to hand in to keep this one (a member's id). */
   keep: string;
-  /** The names of the devices that hold it. */
+  /** The names of the devices that hold it, as in FolderMember. */
   devices: string[];
   size: number;
   at: number;

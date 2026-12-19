@@ -217,6 +217,16 @@ export class FolderSync {
 
   private nameOf(device: string): string { return new DevicesRepo(this.s.db).get(device)?.name ?? 'a device not linked here'; }
 
+  /** What a folder's devices are called where one picks between them: those of one name with their number, "Laptop (2)". */
+  private labels(members: Map<string, Member>): Map<string, string> {
+    const repo = new DevicesRepo(this.s.db);
+    const names = [...members.values()].map(({ device }) => this.nameOf(device));
+    return new Map([...members].map(([id, { device }], index) => {
+      const n = names.filter((one) => one === names[index]).length > 1 ? repo.get(device)?.n : undefined;
+      return [id, n === undefined ? names[index] : `${names[index]} (${n})`];
+    }));
+  }
+
   /** A member goes: first every device hears it, then all that is known of it here. Inside a transaction. */
   private leave(folder: string, member: string): void {
     this.store.changed(MEMBERS, `${folder}/${member}`, true);
@@ -338,6 +348,7 @@ export class FolderSync {
 
   private view(id: string, members: Map<string, Member>): FolderView {
     const me = selfId(this.s.db);
+    const labels = this.labels(members);
     const conflicts: FolderConflict[] = [];
     const waiting = new Map<string, number>();
     let conflictCount = 0;
@@ -349,7 +360,7 @@ export class FolderSync {
       } else if (++conflictCount <= SHOWN) {
         conflicts.push({
           path: rel, shown: token(rows),
-          versions: versions.map((head) => ({ keep: head.members[0], devices: head.members.map((one) => this.nameOf(members.get(one)!.device)), size: head.size, at: head.at, ...(head.sha ? {} : { deleted: true as const }) })),
+          versions: versions.map((head) => ({ keep: head.members[0], devices: head.members.map((one) => labels.get(one)!), size: head.size, at: head.at, ...(head.sha ? {} : { deleted: true as const }) })),
         });
       }
     }
@@ -358,7 +369,7 @@ export class FolderSync {
       members: [...members].map(([member, record]) => {
         const state = this.store.state(id, member);
         return {
-          id: member, device: record.device, name: this.nameOf(record.device), path: record.path,
+          id: member, device: record.device, name: labels.get(member)!, path: record.path,
           online: runnerOf(record) === me || this.s.devices.online(runnerOf(record)),
           ...(state?.hold ? { hold: state.hold } : {}), files: this.store.count(id, member), waiting: waiting.get(member) ?? 0, problems: state?.problems ?? 0,
         };

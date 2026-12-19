@@ -56,6 +56,25 @@ test('edits on both sides while apart: after the reconnect both hold the same, o
   assert.ok(readdirSync(b.file(`${OWN}/trash`), { recursive: true, withFileTypes: true }).some((one) => one.isFile() && readFileSync(path.join(one.parentPath, one.name), 'utf8') === 'from b'));
 });
 
+test('devices of one name are told apart by their number, wherever one picks between them', async (t) => {
+  const { net, all: [a, b, c] } = mesh(t, 'a', 'b', 'c');
+  a.write('both.md', 'common');
+  await a.folders.set({ name: 'Notes', places: places(a, b, c) });
+  await calm(a, b, c);
+  for (const device of [a, b, c]) for (const [index, one] of [a, b].entries()) device.pc.h.services.db.run('UPDATE devices SET name = ?, n = ? WHERE id = ?', ['Laptop', index + 21, one.id]);
+  down(net);
+  a.write('both.md', 'from a'); b.write('both.md', 'from b, longer');
+  await calm(a, b, c);
+  up(net);
+  await calm(a, b, c);
+  for (const device of [a, b, c]) {
+    const [folder] = device.folders.list();
+    assert.deepEqual(folder.members.map((one) => one.name).sort(), ['Laptop (21)', 'Laptop (22)', 'c'], device.id);
+    const sizes = Object.fromEntries(folder.conflicts[0].versions.map((one) => [one.devices.join(), one.size]));
+    assert.equal(sizes['Laptop (22)'], 14, JSON.stringify(sizes));
+  }
+});
+
 test('a file saved just now reaches the others within seconds, at the set-up and later', async (t) => {
   const { all: [a, b] } = mesh(t, 'a', 'b');
   mkdirSync(a.root, { recursive: true });
