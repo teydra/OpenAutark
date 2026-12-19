@@ -236,6 +236,7 @@ export class Rings {
         ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: record.ring.why, until: record.ring.until } : {}),
         ...(record.ring && state === 'ringing' ? { ...this.ringExtras(record.ring, pc), phoneRing: this.phoneRing(callId, record.ring) } : {}),
         ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record), ...(record.holderOut ? {} : { soundOn: record.name }) } : {}), // owner 19.11.2026: with the devices joined beside it
+        ...(running && record.recording ? { recording: record.recording } : {}),
         ...(last ? { last: { name: last.name, text: flat(last.text, LAST_TEXT) } } : {}),
         ...(state === 'running' && record.pc && record.pc !== pc && otherPerson(s, record.pc) ? { others: true as const } : {}),
       });

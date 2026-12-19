@@ -126,6 +126,15 @@ export class SecurityTopics {
     return { topic, text: mine ?? company, isDefault: mine === null };
   }
 
+  /**
+   * Autark's own cleanup (context/prompt-updates.ts): an agent's copy that only repeated a standard Autark no longer ships
+   * goes, in either mode – it changes nothing anyone reads (Secure mode reads no agent copy).
+   */
+  removeAgentCopy(topic: SecurityTopic, agentId: string): void {
+    const file = this.agentFile(topic, agentId);
+    if (file) this.writeDoc(this.docAt(file), null);
+  }
+
   /** Every topic of a mode as Settings › Security shows it. */
   list(mode: SecurityMode): TopicText[] {
     return SECURITY_TOPICS.map((topic) => this.entry(mode, topic));

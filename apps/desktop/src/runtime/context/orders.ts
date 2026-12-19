@@ -33,7 +33,7 @@ export const ORDERS_RULE = 'The person\'s open lines stand word for word, each u
 interface Settled { done: string[]; replaced: Record<string, string> }
 export interface OrdersChange { done?: string[]; replaced?: Array<{ id: string; by: string }> }
 
-const isPersons = (message: Message) => message.authorKind === 'human' && (message.kind === 'text' || message.kind === 'answer');
+const isPersons = (message: Message) => message.authorKind === 'human' && (message.kind === 'text' || message.kind === 'answer') && !message.meta.recording;
 const settled = (s: RuntimeServices, agentId: string): Settled => new KvRepo(s.db).get<Settled>(NS, agentId) ?? { done: [], replaced: {} };
 /** A line's id, with the time of its last edit when it has one: edited words are not the ones that were settled. */
 const revision = (m: Message) => (m.editedAt === undefined ? m.id : `${m.id}@${m.editedAt}`);
@@ -52,6 +52,7 @@ function openLines(s: RuntimeServices, agentId: string, out: string[]): Message[
   return s.db.all<Row>(
     `SELECT x.* FROM members m JOIN messages x ON x.conversation_id = m.conversation_id AND x.seq <= m.read_seq
      WHERE m.member_id = ? AND m.left_at IS NULL AND x.author_kind = 'human' AND x.kind IN ('text', 'answer') AND x.state <> 'streaming'
+       AND json_extract(x.meta, '$.recording') IS NULL
        AND x.id || ifnull('@' || x.edited_at, '') NOT IN (SELECT value FROM json_each(?))
      ORDER BY x.created_at DESC, x.conversation_id, x.seq DESC LIMIT ?`,
     [agentId, JSON.stringify(out), OPEN_LINES],

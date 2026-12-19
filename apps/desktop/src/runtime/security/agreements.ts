@@ -3,6 +3,8 @@
 // - Trust AI: I decide; of the switches that can be set to ask there, only those that are.
 // - Full Autark (on top of Trust AI, for an agent that leads): the same, then how its turns go on by themselves.
 // - Secure: what is open, what the app asks for first, what is closed.
+// Wherever the app can hold a step, the line also says that a held or declined step has not happened: it is the one
+// text every agent and part reads, also one with its own "# How I work" (resources/prompts/work-undo.md keeps the rest).
 // The runtime holds the switches itself (runtime/security/policy.ts); these lines are the facts, so an agent knows them
 // before it meets the gate. What the company wrote about a topic stands on its page (context/company-page.ts).
 // Owns: these words. Never: reads files or settings itself (the caller passes them), decides a call.
@@ -18,6 +20,8 @@ export interface SecurityLineInput {
 
 const CEOS_OWN = "The CEO's alone: the security mode, its switches and the answers to the app's requests.";
 const UNSEEN = '(in another app, on a phone, behind a button it does not recognise)';
+/** Said wherever the app can hold a step: Secure always, Trust AI while a switch asks (25.11.2026: a declined step reported as done). */
+const NOT_DONE = 'What was held or declined has not happened, and I say so.';
 
 /** The line of the mode the company runs in. */
 export function securityLine({ security, full }: SecurityLineInput): string {
@@ -39,6 +43,7 @@ function trustLine(security: SecuritySettings): string {
     CEOS_OWN,
     held.length ? `The app holds what it sees of these until the CEO answers: ${held.join(', ')}.` : 'The app holds none of my steps for an answer.',
     steps.length ? `One it cannot see ${UNSEEN} I bring to the CEO myself.` : '',
+    held.length ? NOT_DONE : '',
     feedback === 'no' ? "Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either." : '',
     "A code sent to the CEO's phone or mail for a login I read there myself.",
   ].filter(Boolean).join(' ');
@@ -89,7 +94,7 @@ function secureLine(security: SecuritySettings): string {
     if (security[key] === 'yes') open.push(yes); else asks.push(each);
   }
   return [
-    `Secure mode: some things here are closed. When I need one, the app holds the step and asks the CEO, who opens it once, always for that setting or always for that place; meanwhile I go on with what is open and look for no way around. ${CEOS_OWN}`,
+    `Secure mode: some things here are closed. When I need one, the app holds the step and asks the CEO, who opens it once, always for that setting or always for that place; meanwhile I go on with what is open and look for no way around. ${NOT_DONE} ${CEOS_OWN}`,
     `Open without asking: ${open.join('; ')}.`,
     ...(asks.length ? [`The app asks first: ${asks.join('; ')}.`] : []),
     `Closed: spending money (the app refuses stored payment data and the pay and order buttons it recognises; a payment it cannot see ${UNSEEN} is still not mine to make), reports to Autark's maker, and operating Autark's own window.`,

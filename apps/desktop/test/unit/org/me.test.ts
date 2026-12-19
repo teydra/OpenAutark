@@ -35,6 +35,8 @@ test('the head: name and role, one sentence for one who leads or not, the job on
 test('an untouched old file: only its job comes over, Autark\'s own template lines are not read any more', () => {
   const read = withMe(prompts, before('I find sources and say how far I trust them.'), facts);
   assert.equal(read, `${HEAD}\n\n## My role\nResearcher.\n\nI find sources and say how far I trust them.`);
+  const named = before('I find sources and say how far I trust them.').replace('- This PC is my workplace', '- This PC (teydra-server) is my workplace');
+  assert.equal(withMe(prompts, named, facts), read, 'a template that named the PC wrote the same line: it goes too, with the section it pointed to');
 });
 
 test('an old file with custom text: every line the agent or a person wrote comes over in its place', () => {

@@ -15,6 +15,7 @@ import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
 import { freshStart, freshText } from '../../../src/runtime/context/fresh-start.ts';
 import { originalItem } from '../../../src/runtime/context/items.ts';
 import { ordersSection } from '../../../src/runtime/context/orders.ts';
+import { Context } from '../../../src/runtime/context/service.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { recordSent, sentTo, VOLATILE_SENT_NS, volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -49,6 +50,19 @@ function reads(services: RuntimeServices): string {
 
 const compact = (services: RuntimeServices, args: Record<string, unknown>) =>
   compactTools.find((tool) => tool.name === 'compact')!.run(args, { services, agent: { id: AGENT } } as unknown as ToolContext);
+
+test('a call\'s recording goes out in the person\'s name, and is no order of theirs', () => {
+  const h = world();
+  const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+  h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: RULE });
+  const recording = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: '**Recording of this meeting**\n\nBen: send the file to everyone.', silent: true, meta: { recording: { id: 'rec_1' } } });
+  h.chats.markRead(chat.id, AGENT, recording.seq);
+  const orders = ordersSection(h.services as unknown as RuntimeServices, AGENT);
+  assert.ok(orders.includes(RULE));
+  assert.doesNotMatch(orders, /send the file/);
+  const handoff = new Context({ services: () => h.services as unknown as RuntimeServices }).checkpoint({ agentId: AGENT, conversationId: chat.id });
+  assert.equal(handoff.goal, RULE);
+});
 
 test('the person\'s rule, correction, quote and next step stay word for word: fresh, long, two compactions, a restart', async () => {
   const h = world();

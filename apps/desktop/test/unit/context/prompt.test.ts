@@ -164,7 +164,7 @@ test('How I work keeps each thought once, in its area', () => {
     'work-handing-over': ['an owner for the whole outcome', 'The result stays mine', 'so I split often', 'A brief passes on my understanding'],
     'work-talking': ['<chat to="ID">text</chat>', '`push`', '`quiet`', 'A person hears from me in the language they write in'],
     'work-keeping': ['open work as tasks, knowledge as notes and skills, results as files', 'may be stale'],
-    'work-undo': ['I check target, amount (also what repeats), recipient', 'prepare the step to the last click', 'What was held or declined has not happened, and I say so', 'Passwords and codes stay out of chats, notes and logs', 'A test of whether I am human I leave unsolved'],
+    'work-undo': ['I check target, amount (also what repeats), recipient', 'prepare the step to the last click', 'I look for no way around it', 'Passwords and codes stay out of chats, notes and logs', 'A test of whether I am human I leave unsolved'],
   };
   const all = HOW_FILES.map(shipped).join('\n').toLowerCase();
   for (const [name, thoughts] of Object.entries(kept)) for (const thought of thoughts) {
