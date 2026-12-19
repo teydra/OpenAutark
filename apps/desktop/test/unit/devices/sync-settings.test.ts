@@ -251,6 +251,7 @@ test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other 
   assert.ok(units.includes('profile.notes'), 'a key older PCs know as a unit');
   assert.ok(!units.includes('notifications.computerUse') && !units.includes('preferences.keepPcAwake'), 'what belongs to one PC is no unit any more');
   assert.ok(units.includes('usage.count'), 'the usage switch (10.12.2026) travels as its own unit');
+  assert.ok(units.includes('notifications.ringtone'), 'the ring tone (wish 18.12.2026) is the person\'s on each of their PCs');
 });
 
 test('the beta switch follows the person to their other PC, on and off again', async () => {

@@ -192,7 +192,7 @@ export class ChatServiceImpl implements ChatService {
       // an agent's quiet text that names a person is a normal line, as its quiet run answer (publish-message.ts)
       silent: authorKind === 'agent' && (input.kind ?? 'text') === 'text' ? quietUnlessPerson(input.silent, mentions) : input.silent ?? input.kind === 'status',
       // SM8: a dictated/spoken human message carries the recognizer's uncertainty (validated, capped).
-      meta: authorKind === 'human' ? withSpeech(input.meta ?? {}, input.speech, input.body, input.marks) : input.meta ?? {}, // B-082: + meta.marks
+      meta: authorKind === 'human' ? withSpeech(input.meta ?? {}, input.speech, input.body, input.marks, input.attachments) : input.meta ?? {}, // B-082: + meta.marks; a voice message: + meta.dictation
       createdAt: now,
     };
     if (replyTo) message.replyTo = replyTo.id;

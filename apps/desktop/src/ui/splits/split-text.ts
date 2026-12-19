@@ -1,5 +1,5 @@
 // Splits as the person reads them (B-057 S18, shared/model/splits.ts): the words and pure rules of every split row –
-// the parent's step line "Split · 3 of 5 done", a group's live line "3 of 5 parts working", a part "#3 title", its
+// the parent's step line "Split · 3 of 5 done", a part "#3 title", its
 // model · effort slot (the run's when it ran, else what the agent asked for; B-083: the part page adds "T 0.3" when it
 // has a temperature), its status icon kind and duration – and
 // the selectors the views share: the groups under an agent in the team sidebar (active and recently finished), the

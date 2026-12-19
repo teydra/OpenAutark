@@ -5,7 +5,7 @@
 //      approval any more – agents may do everything); all end done, committed on their branches;
 //   2. "Launch check" chat: #1 hangs ([[hang:bash]] – running until stopped), #2 answers, #3 waits for #1 (after).
 // Checked:
-//   (a) the chat: the header's live line says "1 of 3 parts working" and opens the live bar's lines; the running part's
+//   (a) the chat: the header's live line says "1 part working" and opens the live bar's lines; the running part's
 //       line ("#1 …", no Stop of its own) opens to its steps and its group's split rows (spinner / done / waiting), a
 //       part row to its steps; the header, the composer and the line keep their boxes (20.11.2026: the bar replaced the
 //       working popover), and opening a part row moves none of the part rows above it (the bar keeps its height and
@@ -201,7 +201,7 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
   const barParts = partLine.locator('.live-bar-parts');
   const openPart = async () => {
     await go(`#/chat/${launch.id}`, '.message-scroller');
-    await page.waitForFunction(() => /1 of 3 parts working/.test(document.querySelector('.chat-sub .chat-live')?.getAttribute('title') ?? ''), null, { timeout: 20_000 });
+    await page.waitForFunction(() => /1 part working/.test(document.querySelector('.chat-sub .chat-live')?.getAttribute('title') ?? ''), null, { timeout: 20_000 });
     await partLine.waitFor({ timeout: 10_000 });
     if ((await partLine.locator('.live-bar-caret').getAttribute('aria-expanded')) !== 'true') await page.locator('.chat-sub .chat-live').click();
     await barParts.locator('.split-row').nth(2).waitFor({ timeout: 15_000 });
