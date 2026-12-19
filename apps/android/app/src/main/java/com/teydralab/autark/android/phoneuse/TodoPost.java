@@ -5,12 +5,15 @@
 // rebuild tasks P7) and the upload frames. Since the attach menu (owner 24.11.2026, task_r0y9wcex: "Foto
 // aufnehmen … Ton aufnehmen und das direkt mitschicken, also nicht transkribieren … Dateien vom Handy anhängen") also its
 // files – a photo from the camera app, an audio recording sent as audio (never heard by a recognizer) and files from the
-// phone's picker – each a file in the app's cache (BubblePick, AudioNote) with its name for the agent; they go up in
-// files.uploadChunk pieces of CHUNK bytes (a whole file never sits in memory or in one socket frame).
+// phone's picker – each a file in the app's cache (BubblePick; recordings: BubbleSound) with its name for the agent; they go up in
+// files.uploadChunk pieces of CHUNK bytes (a whole file never sits in memory or in one socket frame). A recording or file of the
+// line shared with the Tasks page that this phone does not have is an Item without a path (onPc, DraftSync): its id goes along.
 // Pure, so a host test pins it.
 // Never: Android classes, or the person's text (that goes only in BubbleChat's tasks.addLine frame).
 package com.teydralab.autark.android.phoneuse;
 
+import com.teydralab.autark.android.relay.Json;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -43,6 +46,8 @@ final class TodoPost {
         final FutureTask<Shot> capture;
         private Page(FutureTask<Shot> capture) { this.capture = capture; }
         static Page required(FutureTask<Shot> capture) { return new Page(java.util.Objects.requireNonNull(capture)); }
+        /** Another person reads there: no picture of the screen of its own accord. */
+        static Page none() { return new Page(null); }
         boolean omitted() { return capture == null; }
         void cancel() { if (!omitted()) capture.cancel(true); }
     }
@@ -53,7 +58,8 @@ final class TodoPost {
     void missingPage(boolean missing) { missingPage = missing; }
     Page withoutScreenshot() { return missingPage ? new Page(null) : null; }
 
-    /** One file of the attach menu: what it is, where the phone keeps it, its name for the agent, its type and size; its file id once uploaded. */
+    /** One file of the line: what it is, where the phone keeps it (empty: on the PC only), its name for the agent, its type and size;
+     *  its file on the PC {fileId, name …} once the shared line has it there (DraftSync). */
     static final class Item {
         static final String PHOTO = "photo", AUDIO = "audio", FILE = "file";
         final String kind;
@@ -63,7 +69,7 @@ final class TodoPost {
         final long bytes;
         /** An audio recording's length (ms), else 0. */
         final long durationMs;
-        volatile String fileId;
+        volatile Map<String, Object> pc;
         Item(String kind, String path, String name, String mime, long bytes, long durationMs) {
             this.kind = kind;
             this.path = path;
@@ -72,6 +78,19 @@ final class TodoPost {
             this.bytes = bytes;
             this.durationMs = durationMs;
         }
+
+        /** A file of the shared line that is on the PC only: it takes none of this phone's space or limits. */
+        static Item onPc(Map<String, Object> file) {
+            String name = Json.str(file, "name"), mime = Json.str(file, "mime");
+            Object ms = file.get("durationMs");
+            Item item = new Item(mime != null && mime.startsWith("audio/") ? AUDIO : FILE, "", name == null || name.isEmpty() ? "File" : name, mime, 0,
+                    ms instanceof Number ? ((Number) ms).longValue() : 0);
+            item.pc = file;
+            return item;
+        }
+
+        /** Whether its bytes are on this phone. */
+        boolean here() { return !path.isEmpty(); }
     }
 
     private final List<Shot> shots = new ArrayList<>();
@@ -102,6 +121,9 @@ final class TodoPost {
         return null;
     }
 
+    /** A recording of the person's: it is there already and goes with the words, whatever the attach menu's limits say. */
+    synchronized void keep(Item item) { files.add(item); }
+
     synchronized void detach(Item item) { files.remove(item); }
 
     synchronized List<Item> files() { return Collections.unmodifiableList(new ArrayList<>(files)); }
@@ -115,6 +137,13 @@ final class TodoPost {
 
     /** Whether nothing goes with the words: no shot and no file. */
     synchronized boolean bare() { return shots.isEmpty() && files.isEmpty(); }
+
+    /** Whether a restart would lose something of the draft: a shot, or a file that is none of its recordings on the disk. */
+    synchronized boolean unsaved(BubbleSound sound) {
+        if (!shots.isEmpty()) return true;
+        for (Item file : files) if (file.here() && !sound.holds(new File(file.path))) return true;
+        return false;
+    }
 
     /** Fresh Send image is not draft state: don't change the draft's retry id or show a stale automatic shot. */
     synchronized List<Shot> shotsWith(Shot currentPage) {
