@@ -151,7 +151,7 @@ function BetaRow() {
   const on = settings.value?.preferences.betaVersions === true;
   const keeps = !on && isBeta(systemInfo.value?.version ?? '');
   return (
-    <Row label="Beta versions" hint={keeps ? 'You keep this beta until the next official version is out.' : 'Get new versions before everyone else, in all your companies and on all your devices.'} reserve={bridge ? true : 2}>
+    <Row label="Beta versions" hint={keeps ? 'You keep this beta until the next official version is out.' : 'New versions first, in every company and on every device.'} reserve={bridge ? true : 2}>
       <Toggle label="Beta versions" checked={on} onChange={(betaVersions) => void act(() => updateSettings({ preferences: { betaVersions } }), 'Could not save')} />
     </Row>
   );
