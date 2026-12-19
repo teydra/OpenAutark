@@ -32,8 +32,8 @@
    "minApp": "0.3.57"
   },
   "prompts/standard.md": {
-   "v": 65,
-   "sha256": "ee560884539ab8c581ac25fb98f64214d1a4e0648de08e997a87db9be69889a5",
+   "v": 69,
+   "sha256": "9c32f0f92dbd3e13f17a5fb89f201f61f9315b1248205f6910be4a1b19b97d36",
    "minApp": "0.3.60"
   },
   "security/secure/accounts.md": {
@@ -52,9 +52,9 @@
    "minApp": "0.3.27"
   },
   "security/secure/general.md": {
-   "v": 1,
-   "sha256": "ee62ea47dc7723bcde0c931875037fa2aca8fdd230d799f3218728792a23d4aa",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "6c5d2c7dee74f65bbd1759973749727cea8212599d6f9ac57a89288d675d9cba",
+   "minApp": "0.3.69"
   },
   "security/secure/money.md": {
    "v": 1,
@@ -86,10 +86,15 @@
    "sha256": "13b0872416dc9019e9245c4afefb186fe94797cabb54159208851c3cf8702456",
    "minApp": "0.3.27"
   },
-  "security/trust/general.md": {
+  "security/trust/general.full.md": {
    "v": 1,
-   "sha256": "3b3b97cfd672900e21a94a75a16f0465f5bf65afc86bacd4d88f5ad751db4432",
-   "minApp": "0.3.27"
+   "sha256": "6cad05516a0a1dc1263a002f8a06ba6d66aff1757cd7e2a99e6bf59364a86f1b",
+   "minApp": "0.3.69"
+  },
+  "security/trust/general.md": {
+   "v": 2,
+   "sha256": "9e5315fca8883a4f4b29382a314285950f5b5044adc401f9933a6026f2f31e4a",
+   "minApp": "0.3.69"
   },
   "security/trust/message.md": {
    "v": 1,
@@ -107,9 +112,9 @@
    "minApp": "0.3.27"
   },
   "security/trust/publish.md": {
-   "v": 1,
-   "sha256": "0d42861ea7d9a7c1af5835563bb30b9ef8e20c851f683c1cf448c33e4e3bda5b",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "9977f58064546ac0c9fa6ae3f6025643e54df8026f961c3ecc54f7e2003277b9",
+   "minApp": "0.3.69"
   },
   "security/trust/setup.md": {
    "v": 2,
@@ -192,9 +197,9 @@
    "minApp": "0.3.27"
   },
   "skills/browser-accounts/SKILL.md": {
-   "v": 5,
-   "sha256": "bad6fd8eb573d0ced6558ee82438d2bf3c046d8cdeaf3782c6c45af598109e85",
-   "minApp": "0.3.43"
+   "v": 6,
+   "sha256": "4228daf95105a7642f69745c29c131a04c880fdc58ce7a5cd45935c75e249868",
+   "minApp": "0.3.69"
   },
   "skills/ceo-assistant/SKILL.md": {
    "v": 1,
@@ -352,9 +357,9 @@
    "minApp": "0.3.27"
   },
   "skills/splitting/SKILL.md": {
-   "v": 4,
-   "sha256": "35cf209a558edb272c40f1fd3d0311aa4712060262addcf427e1285a2bf486a4",
-   "minApp": "0.3.59"
+   "v": 5,
+   "sha256": "b084b50e3afa071fe58eab7aec7eea07904de96cdfb5b6a260cb2991a3afb024",
+   "minApp": "0.3.69"
   },
   "skills/system-doctor/SKILL.md": {
    "v": 3,

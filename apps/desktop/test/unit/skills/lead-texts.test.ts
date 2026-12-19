@@ -79,7 +79,7 @@ test('a SYSTEM.md keeps the person\'s words verbatim, my lessons marked as mine;
 // 25.11.2026 (Konrad's brief): the depth follows the amount of work – a head per area, topic leads under it where much comes in, a lead is no relay.
 test('the organisation is as deep as its work: a head per area, topic leads where much comes in; the shape is explained and another proposed', () => {
   const lead = text('prompts/standard-manager.md');
-  assert.match(lead, /Few colleagues with clear jobs/); // the depth itself lives in org-setup-onboarding since the short standard (14.12.2026)
+  assert.match(lead, /Few permanent colleagues with clear jobs/); // the depth itself lives in org-setup-onboarding since the short standard (14.12.2026)
   assert.match(skill('org-setup-onboarding'), /depth follows the\s+amount of work/);
   assert.match(skill('org-setup-onboarding'), /A lead under me\*\* when results wait on my look for hours/);
   assert.match(skill('org-setup-onboarding'), /One level less\*\* when a lead has one doer or passes work on unchanged: a relay/);
