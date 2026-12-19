@@ -121,6 +121,22 @@ test('a refused microphone leaves the guest muted in the meeting; allowed later 
   assert.deepEqual([net.room.state.muted, net.room.state.problem, net.seen.mics, net.seen.peers.length], [false, undefined, 2, 1]);
 });
 
+test('while the browser still asks for the microphone the page can say so, and nobody has knocked yet', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { seen, fragment, letIn } = await hosted(net);
+  const answer = Promise.withResolvers<void>();
+  net.seen.prompt = answer.promise;
+  void net.room.join(fragment, 'Jo');
+  assert.ok(!net.room.state.asksMic, 'not at once: an allowed microphone opens sooner');
+  await until('the page knows the question is open', () => net.room.state.asksMic === true);
+  assert.deepEqual([net.room.state.phase, seen.guests.length], ['joining', 0]);
+  answer.resolve();
+  await until('waiting', () => net.room.state.phase === 'waiting');
+  assert.equal(net.room.state.asksMic, false);
+  await letIn('Jo');
+  await until('in', () => net.room.state.phase === 'in');
+});
+
 test('joined muted, the microphone is not asked for before Unmute', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const { fragment, letIn } = await hosted(net);

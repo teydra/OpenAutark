@@ -114,6 +114,10 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   const [busy, setBusy] = useState(false);
   const gone = useRef(false);
   useEffect(() => () => { gone.current = true; }, []);
+  const said = useRef<HTMLParagraphElement>(null);
+  const looking = useRef<HTMLParagraphElement>(null);
+  // the profiles above can fill the panel: what Connect or Create says must not stay below its edge
+  useEffect(() => { if (failure || busy) (failure ? said : looking).current?.scrollIntoView?.({ block: 'nearest' }); }, [failure, busy]);
   const existing = profiles.get(selected);
   const code = readCode(typed);
   const ready = (join ? code.digits : company.trim()) && (existing || name.trim());
@@ -140,8 +144,8 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
       <Photo name={name} photo={photo} change={change} />
       <p class="dialog-text">Saved on this PC. You can change your picture later in Settings › Profile, the company logo at the top of Settings.</p>
     </>}
-    <p class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p>
-    {join && <p class="dialog-text" role="status" hidden={!busy}>{busy && 'Looking for the company…'}</p>}
+    <p ref={said} class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p>
+    {join && <p ref={looking} class="dialog-text" role="status" hidden={!busy}>{busy && 'Looking for the company…'}</p>}
   </>;
   return <Dialog open onClose={close} title={join ? 'Connect to an existing company' : 'New company'} width={420}>
     <form id="local-profile" class="local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>

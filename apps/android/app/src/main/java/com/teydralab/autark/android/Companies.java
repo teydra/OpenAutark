@@ -115,7 +115,9 @@ final class Companies {
         for (Map<String, Object> row : list) {
             PhoneConnection.Paired kept = paired(row);
             Object user = kept == null || kept.company == null ? null : kept.company.row.get("user");
-            String name = user instanceof Map ? Json.str(cast(user), "name") : null;
+            // The card follows a rename; the pairing's own record keeps the name of that day ("CEO").
+            String card = Json.str(row, "person");
+            String name = card != null && !card.trim().isEmpty() ? card : user instanceof Map ? Json.str(cast(user), "name") : null;
             if (name != null && !name.trim().isEmpty() && !names.contains(name)) names.add(name);
         }
         return names;

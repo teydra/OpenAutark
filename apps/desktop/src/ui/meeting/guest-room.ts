@@ -34,8 +34,13 @@ export interface GuestMedia {
   close(): void;
 }
 
+/** A microphone that is allowed already opens sooner: then the page says nothing about it. */
+const MIC_ASKS_MS = 600;
+
 export interface GuestState {
   phase: 'join' | 'joining' | 'waiting' | 'in' | 'over';
+  /** While joining: the browser's question for the microphone is still open, and nothing goes on before its answer. */
+  asksMic?: boolean;
   gone?: GuestGone;
   /** The host's app knows only the chat (0.3.67 and older). */
   legacy: boolean;
@@ -113,13 +118,17 @@ export class GuestRoom {
     // nothing is opened for a link or a name that cannot work
     const problem = !guestInvitation(fragment) ? LINK_PROBLEM : !cleanGuestName(name) ? NAME_PROBLEM : undefined;
     if (problem) { this.set({ phase: 'join', problem }); return; }
-    this.set({ phase: 'joining', gone: undefined, problem: undefined, people: [], lines: [], legacy: false });
+    this.set({ phase: 'joining', asksMic: false, gone: undefined, problem: undefined, people: [], lines: [], legacy: false });
     const run = ++this.run;
     const mine = () => run === this.run;
     try {
       this.media.voice(); // inside the click: from here the browser lets this page play sound
-      if (!this.state.muted) await this.openMic();
+      if (!this.state.muted) {
+        const asks = setTimeout(() => { if (mine()) this.set({ asksMic: true }); }, MIC_ASKS_MS);
+        await this.openMic().finally(() => clearTimeout(asks));
+      }
       if (!mine()) return;
+      if (this.state.asksMic) this.set({ asksMic: false });
       const session = await joinAsGuest({
         waiting: () => { if (mine()) this.set({ phase: 'waiting' }); },
         inside: ({ you, legacy }) => { if (mine()) this.inside(you, legacy); },

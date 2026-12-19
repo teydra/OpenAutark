@@ -199,7 +199,7 @@ export class FloatBar {
       case 'close': this.details = null; this.place('dot', false); break;
       case 'fold': this.place('tab', false); break;
       case 'unfold': this.dot = dotFromTab(this.window.bounds(), this.area()); this.place('dot', false); break;
-      case 'hide': this.details = null; this.setHidden(true); break; // the dot's or the panel's ×
+      case 'hide': this.details = null; this.setHidden(true); break; // the dot's ×
       case 'app': this.deps.open(this.call ? { conversationId: this.call.conversationId } : {}); break;
       case 'hangup': this.hangUp(); break;
       case 'go': { const to = quickTarget(action.to); if (to) this.deps.open(to); break; }

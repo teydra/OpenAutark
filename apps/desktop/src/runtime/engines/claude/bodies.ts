@@ -1,6 +1,8 @@
 // The requests of a Claude Code turn as it really sends them: asked to (lean.ts bodiesEnv), the CLI writes each request body
 // into a folder of the turn before it sends it. They are read at each model request, so the context view shows what the model
-// has and nothing put together (CEO 18.12.2026). A web search runs in a request of its own; that one is not the agent's context.
+// has (CEO 18.12.2026). A web search runs in a request of its own; that one is not the agent's context. After a session's first
+// request Claude Code sends only what is new and names the answer it goes on from (previous_message_id, seen live 19.12.2026
+// with 2.1.352): the whole is then the request before, that answer as the CLI wrote it down, and the new messages.
 // Owns: the turn's body folder, which body is the agent's and, at a start, the folders a crash left. Never: leaves a body on disk
 // after the turn (nothing in it is masked), or makes one up – a CLI that writes none leaves the app's own record, under its own
 // name ('engine').
@@ -16,12 +18,19 @@ import { CORE_TOOLS } from './lean.ts';
 /** The CLI writes a body while it sends it: it is whole some 20 ms later (measured 18.12.2026), so a look waits for it, a second at most. */
 const WRITE_WAIT_MS = 25, WRITE_WAITS = 40;
 
+/** What the model has of a request; the account's ids, limits and switches stay out. */
+interface Whole extends Record<string, unknown> { system: unknown; tools: unknown; messages: unknown[] }
+
 export class RequestBodies {
   readonly dir: string;
   private readonly files: FileOps;
   private readonly agentTurn: boolean;
   private readonly onRequest: NonNullable<EngineTurnInput['onRequest']>;
   private recorded = false;
+  /** The agent's newest request, whole, and the file it came in. */
+  private last?: { file: string; body: Whole };
+  /** The same with its answer `id`: what the next request goes on from, also when that one is sent again. */
+  private answered?: { id: string; body: Whole };
   private looking: Promise<void> = Promise.resolve();
 
   constructor(files: FileOps, dir: string, agentTurn: boolean, onRequest: NonNullable<EngineTurnInput['onRequest']>) {
@@ -50,21 +59,54 @@ export class RequestBodies {
     return this.looking;
   }
 
-  /** Only what the model has goes on: the account's ids, limits and switches of the request stay out. Read files are deleted. */
-  private async newest(): Promise<{ body?: Record<string, unknown>; unfinished: boolean }> {
-    let found: Record<string, unknown> | undefined;
+  /** The agent's newest request since the last look, whole. The oldest is read first, as a later one may go on from it; read files are deleted. */
+  private async newest(): Promise<{ body?: Whole; unfinished: boolean }> {
+    let found: Whole | undefined;
     let unfinished = false;
-    for (const name of (await this.files.files(this.dir)).reverse()) {
+    for (const name of await this.files.files(this.dir)) {
       if (!name.endsWith('.request.json')) continue;
-      const file = path.join(this.dir, name);
-      if (!found) {
-        let body: unknown;
-        try { body = JSON.parse(Buffer.from(await this.files.readFile(file)).toString('utf8')); } catch { unfinished = true; continue; } // not whole yet: it stays for another look
-        if (isRecord(body) && this.isAgents(body)) found = { system: body.system, tools: body.tools, messages: body.messages };
-      }
-      await this.files.rm(file).catch(() => undefined);
+      let sent: unknown;
+      try { sent = await this.json(name); } catch { unfinished = true; continue; } // not whole yet: it stays for another look
+      const body = isRecord(sent) ? await this.whole(sent) : undefined;
+      if (body) { found = body; this.last = { file: name, body }; }
+      else if (unfinished) continue; // it may go on from the one still being written
+      await this.files.rm(path.join(this.dir, name)).catch(() => undefined);
     }
     return { body: found, unfinished };
+  }
+
+  /** A request as the model has it; none when it is not the agent's, or goes on from an answer that isn't one to the agent's last request. */
+  private async whole(sent: Record<string, unknown>): Promise<Whole | undefined> {
+    const messages = Array.isArray(sent.messages) ? sent.messages as unknown[] : [];
+    const id = sent.previous_message_id;
+    if (typeof id !== 'string' || sent.tools !== undefined) return this.isAgents(sent) ? { system: sent.system, tools: sent.tools, messages } : undefined;
+    if (this.answered?.id !== id) {
+      const answer = await this.answer(id).catch(() => undefined);
+      if (!answer || !this.last) return undefined;
+      const { body } = this.last;
+      this.answered = { id, body: { ...body, messages: [...body.messages, answer] } };
+    }
+    const { body } = this.answered;
+    // A note the CLI marks so is taken out again once the next user message is there.
+    const past = messages.some((message) => isRecord(message) && message.role === 'user')
+      ? body.messages.filter((message) => !isRecord(message) || message.clear_at !== 'next_user_message') : body.messages;
+    return { ...body, messages: [...past, ...messages] };
+  }
+
+  /** The answer `id` to the agent's last request: the CLI's index names the files of both. */
+  private async answer(id: string): Promise<{ role: 'assistant'; content: unknown } | undefined> {
+    const index = Buffer.from(await this.files.readFile(path.join(this.dir, 'index.jsonl'))).toString('utf8');
+    const entry: unknown = JSON.parse(index.split('\n').findLast((line) => line.includes(id)) ?? 'null');
+    if (!isRecord(entry) || entry.message_id !== id || entry.request_file !== this.last?.file || typeof entry.response_file !== 'string') return undefined;
+    const name = path.basename(entry.response_file);
+    const answer = await this.json(name);
+    if (!isRecord(answer) || answer.id !== id) return undefined;
+    await this.files.rm(path.join(this.dir, name)).catch(() => undefined);
+    return { role: 'assistant', content: answer.content };
+  }
+
+  private async json(name: string): Promise<unknown> {
+    return JSON.parse(Buffer.from(await this.files.readFile(path.join(this.dir, name))).toString('utf8'));
   }
 
   private isAgents({ tools }: Record<string, unknown>): boolean {

@@ -164,7 +164,7 @@ test("the panel's × while a take is heard (unhear): its words go nowhere, the t
   assert.equal((await bar.act({ act: 'hear', wav: Buffer.alloc(2000).toString('base64') })).text, 'Please fix the header', 'the next take is heard again');
   assert.deepEqual(readAction({ act: 'unhear' }), { act: 'unhear' });
   const page = floatPage();
-  assert.match(page, /\$\('close'\)\.onclick = \(\) => \{ if \(!cancelTake\(\)\) act\(\{ act: 'hide' \}\); \};/, 'the × cancels a running take first, else puts the bubble away');
+  assert.match(page, /\$\('close'\)\.onclick = \(\) => \{ if \(!cancelTake\(\)\) act\(\{ act: 'close' \}\); \};/, 'the × cancels a running take first, else closes the panel');
   assert.match(page, /if \(rec\) await micToggle\(\); else if \(hearing\) await hearing\.done;/, 'Send takes the words along');
 });
 
@@ -481,10 +481,12 @@ test('the dot has a × that puts the bubble away (act hide)', async () => {
   const r = rig();
   await r.bar.act({ act: 'hide' });
   assert.equal(r.visible(), false);
-  const panel = rig(); // CEO 17.12.2026: the panel's × puts it away too, not only back to the dot
+  assert.match(html, /\$\('close'\)\.onclick = \(\) => \{ if \(!cancelTake\(\)\) act\(\{ act: 'close' \}\); \}/);
+  const panel = rig(); // CEO 18.12.2026: the panel's × closes only the panel, the dot stays
   await panel.bar.act({ act: 'open' });
-  await panel.bar.act({ act: 'hide' });
-  assert.equal(panel.visible(), false);
+  await panel.bar.act({ act: 'close' });
+  assert.equal(panel.visible(), true);
+  assert.equal(panel.bounds().width, DOT);
 });
 
 test('a press that rests, then moves, drags (CEO 17.12.2026: "manchmal nicht bewegen"); panel and pill drag from their free space', () => {
