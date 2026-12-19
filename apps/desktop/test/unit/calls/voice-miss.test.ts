@@ -2,6 +2,7 @@
 // falls to the free voice in silence. The runtime says which live voice the person expects (calls.engines `expected`,
 // engine-choice.ts expectedLive); liveEngine (ui/chat/call/realtime-call.ts) says whether this page runs it or why not;
 // calls.voiceMiss (VoiceCalls.note) puts the one fallback line into the call and the reason into the log.
+// calls.voiceSound puts the state of a device's audio for the other people into the log, and nothing into the call.
 // Owns: these assertions only. Never: a real microphone, peer connection or provider.
 
 import { test } from 'node:test';
@@ -99,4 +100,20 @@ test('calls.voiceMiss: the one fallback line in the chat (with its callId) and t
   assert.equal(entry?.data.why, 'The live voice did not connect.');
   await assert.rejects(owner.call('calls.voiceMiss', { conversationId: 'c1', engine: 'auto', why: 'x' }), /engine/);
   await assert.rejects(owner.call('calls.voiceMiss', { conversationId: 'c1', engine: 'codex-live', why: 'x'.repeat(301) }), /why/);
+});
+
+test('calls.voiceSound: the state of the audio for the other people is one line in the log', async (t) => {
+  const table = s1Table();
+  callsVoice(table);
+  const f = rpcFixture({ table });
+  t.after(f.cleanup);
+  const logged: Array<{ msg: string; data: Record<string, unknown> }> = [];
+  const services = f.services as unknown as Record<string, unknown>;
+  services.log = { ...(services.log as object), info: (msg: string, data: Record<string, unknown>) => { logged.push({ msg, data }); } };
+  const owner = new TestClient(f.server, OWNER);
+  assert.deepEqual(await owner.call('calls.voiceSound', { conversationId: 'c1', callId: 'call_1', state: 'suspended' }), { ok: true });
+  assert.deepEqual(await owner.call('calls.voiceSound', { conversationId: 'c1', state: 'no-context' }), { ok: true });
+  const lines = logged.filter((one) => one.msg === 'call voice to the others').map(({ data }) => [data.callId, data.conversationId, data.state]);
+  assert.deepEqual(lines, [['call_1', 'c1', 'suspended'], [undefined, 'c1', 'no-context']]);
+  await assert.rejects(owner.call('calls.voiceSound', { conversationId: 'c1', state: 'loud' }), /state/);
 });
