@@ -1,24 +1,29 @@
-// Builds the model table an AI picks models by: intelligence on Artificial Analysis' scale and cost per task as two
-// separate figures, from the open sources in sources.mts. Not in the app or in a workflow yet (19.12.2026).
-//   node scripts/model-priors/table.mts --out <dir>                  live: Arena and Epoch need no account; AA with
+// Builds the model table an AI picks models by, from the open sources in sources.mts: an overall score, intelligence alone,
+// cost per task and cost per solved task as separate figures, people's votes beside them. Not in the app or in a workflow
+// yet (19.12.2026).
+//   node scripts/model-priors/table.mts --out <dir>                  live: no account needed; AA with
 //                                                                    ARTIFICIAL_ANALYSIS_API_KEY, or --aa <recorded file>
-//   node scripts/model-priors/table.mts --recorded <dir> --out <dir> no network: arena.json, epoch.csv and aa.json in <dir>
+//   node scripts/model-priors/table.mts --recorded <dir> --out <dir> no network: the files of RECORDED and aa.json in <dir>
 //   --last <table.json>  the table of the run before (default: the one in --out)
-// It writes table.json (figures, and each source's answer for the next run), table.md, lines.md (what the AI reads beside
-// the table) and report.md (fits, misses, names without a match).
+// It writes table.json (figures, and each source's answer for the next run), table.md, table-without-aa.md, lines.md (what
+// the AI reads beside the table) and report.md (fits, misses, names without a match).
 //
-// Intelligence: each source is put on AA's scale by the straight line that gives the models it shares with AA the same
-// mean and the same spread, fitted anew every run from one release of each source; a model's figure is the plain mean of
-// its sources. Compared on 19.12.2026 by leaving each model out in turn (24 models in all three, mean miss in points): this
-// line 2.9, least squares 2.9 (but it pulls the extremes to the middle), median slope 2.8, a curve 2.5 (within chance, and
-// it turns downwards outside the compared range); weighting the sources changed nothing.
-// Which effort: Arena's best-scoring effort of the model; AA's row of that same effort, or its best row where no effort is
-// stated; Epoch states none.
+// Scale: each source is put on AA's by the straight line that gives it the mean and the spread of the other sources on the
+// models they share, all lines fitted in turns until they stand still. Overall: each skill (general, agentic, coding) one
+// vote, its sources weighted by the inverse of their squared error against the others, at most twice the median weight.
+// Compared on 19.12.2026 by hiding each known value and predicting it from the model's other sources (126 values, mean miss
+// in points): this 3.49, all sources weighted alike 3.48, without skills 3.45, outliers damped 3.49 – within chance; with a
+// made-up source of wrong values 5.72, where the plain mean misses by 6.56.
+// Which effort: the one Arena rates the model best at (else the next source that states one). A source counts at exactly
+// that effort, or when it states none. For its line a source that ran another effort is compared at its own: with the figures
+// that state none left out there, SWE-rebench would share too few models and the mean miss stay the same (3.6, 19.12.2026).
+// Cost per task: Arena's, with DeepSWE's divided by how much dearer its tasks are on the same models and efforts. Cost per
+// solved task stays apart per test: two tests agree too little on it (r 0.41 on 21 models) for one scale.
 // Effort note: points per doubling of the cost between two measured efforts of one model, against the median of all such
-// steps. A note needs the 95% bounds of the step clear of that median, also with any one step left out.
-// A source that fails, shrinks to half or no longer follows AA is left out of the run and its last good answer used.
+// steps of the same test. A note needs the 95% bounds of the step clear of that median, also with any one step left out.
+// A source that fails, shrinks to half or no longer follows the others is left out and its last good answer used.
 // Owns: the scale, the averages, the effort notes, the choice between a fresh and the last good answer, the written files.
-// Never: folds cost and intelligence into one number, guesses a match, or writes anything when no table can be built.
+// Never: folds cost and scores into one number, guesses a match or a gap, or writes anything when no table can be built.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -27,22 +32,26 @@ import { parseArgs } from 'node:util';
 import type { Effort } from '../../apps/desktop/src/shared/model/providers.ts';
 import { EFFORT_ORDER, effortRank } from '../../apps/desktop/src/runtime/models/efforts.ts';
 import { fetchAa, KEY_ENV } from './generate.mts';
-import { CREDITS, fetchArena, fetchEpoch, matchModels, readAa, readArena, readEpoch } from './sources.mts';
-import type { Answer, Figure, Matched, SourceId } from './sources.mts';
+import { FETCH, matchModels, readAa, readArena, readDeepswe, readEpoch, readLlmbenchmark, readSwerebench, readVotes, SOURCE_IDS, SOURCES } from './sources.mts';
+import type { Answer, Answers, Figure, Matched, OpenId, SourceId } from './sources.mts';
 
-/** Fewer shared models than this fix no line; a source that follows AA less closely measures something else (Arena's text board: 0.55). */
-export const MIN_PAIRS = 10;
-export const MIN_R = 0.8;
+/** Fewer shared models than this fix no line and no cost scale. */
+export const MIN_PAIRS = 8;
+/** A source that follows the others less than this is broken; one that is only inexact gets less weight instead. */
+export const MIN_R = 0.5;
 /** Fewer effort steps than this have no "usual". */
 export const MIN_STEPS = 5;
 /** A step that costs hardly more has no value per doubling. */
 const MIN_RATIO = 1.1;
 /** A model only Epoch knows stands in the table when it came out this many days before Epoch's newest one, or later. */
 const RECENT_DAYS = 365;
-const NAMES: Record<SourceId, string> = { arena: 'Arena', epoch: 'Epoch', aa: 'Artificial Analysis' };
-const OPEN = ['arena', 'epoch'] as const;
-type OpenId = typeof OPEN[number];
-type Pair = readonly [x: number, aa: number];
+const ROUNDS = 25;
+/** The sources with a vote in the overall score, and the tests that name a cost (Arena's dollars are the scale of the others). */
+const RATING = SOURCE_IDS.filter((id) => SOURCES[id].skill);
+const SKILLS = [...new Set(RATING.map((id) => SOURCES[id].skill))];
+const COST_TESTS = ['arena', 'deepswe', 'swerebench'] as const;
+const SOLVED_TESTS = ['swerebench', 'deepswe', 'llmbenchmark'] as const;
+type Pair = readonly [x: number, y: number];
 
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const miss = (values: readonly number[]) => (values.length ? mean(values.map(Math.abs)) : undefined);
@@ -50,12 +59,20 @@ function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   return (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;
 }
+const weightedMean = (parts: ReadonlyArray<readonly [value: number, weight: number]>) => parts.reduce((sum, [value, weight]) => sum + value * weight, 0) / parts.reduce((sum, [, weight]) => sum + weight, 0);
 
-/** A source's scores on AA's scale: aa = offset + slope × score; from/to: the scores it was compared on. */
-export interface Line { slope: number; offset: number; r: number; pairs: number; from: number; to: number }
+const best = (figures: readonly Figure[] = []) => figures.reduce<Figure | undefined>((top, figure) => (top && top.score >= figure.score ? top : figure), undefined);
+/** A source's figure of a model at one effort: measured at exactly it, or at an effort the source does not state. */
+const figureAt = (model: Matched, id: SourceId, effort?: Effort) => best(model.figures[id]?.filter((figure) => !figure.effort || !effort || figure.effort === effort));
+/** The effort a model is rated at. */
+const ratedEffort = (model: Matched) => (['arena', 'swerebench', 'deepswe', 'aa'] as const).map((id) => best(model.figures[id]?.filter((figure) => figure.effort))?.effort).find(Boolean);
 
-/** The straight line with AA's mean and spread over the shared models. */
-export function fitLine(pairs: readonly Pair[]): Line {
+/** A source's scores on AA's scale: offset + slope × score; from/to: the scores it was compared on. */
+export interface Line { slope: number; offset: number; r: number; pairs: number; from: number; to: number; error: number; weight: number }
+export type Lines = Partial<Record<SourceId, Line>>;
+
+/** The straight line that gives the x the mean and the spread of the y. */
+export function fitLine(pairs: readonly Pair[]): Pick<Line, 'slope' | 'offset' | 'r' | 'pairs' | 'from' | 'to'> {
   const xs = pairs.map(([x]) => x);
   const ys = pairs.map(([, y]) => y);
   const [mx, my] = [mean(xs), mean(ys)];
@@ -67,50 +84,88 @@ export function fitLine(pairs: readonly Pair[]): Line {
 
 const onAa = (line: Line, score: number) => line.offset + line.slope * score;
 
-/** The one figure per source a model is rated by. */
-interface Rated { model: Matched; effort?: Effort; aa?: number; arena?: number; epoch?: number }
+/** One model in one source, beside what the others measured at that same effort. */
+interface Sample { model: Matched; own: Figure; others: Array<readonly [SourceId, Figure]> }
+type Samples = Partial<Record<SourceId, Sample[]>>;
 
-function rateModel(model: Matched, report: string[]): Rated {
-  const best = (figures: readonly Figure[]) => figures.reduce<Figure | undefined>((top, figure) => (top && top.score >= figure.score ? top : figure), undefined);
-  const arena = best(model.arena);
-  const aa = best(model.aa.filter((figure) => !figure.effort || !arena?.effort || figure.effort === arena.effort));
-  if (model.aa.length && !aa) report.push(`aa: ${model.name} is rated at ${model.aa.map((figure) => figure.effort).join(', ')}, Arena's best is ${arena?.effort} – AA's figure left out`);
-  return { model, effort: arena?.effort ?? aa?.effort, aa: aa?.score, arena: arena?.score, epoch: model.epoch?.score };
+function samplesOf(models: readonly Matched[]): Samples {
+  return Object.fromEntries(RATING.map((id) => [id, models.flatMap((model): Sample[] => {
+    const effort = ratedEffort(model);
+    const own = figureAt(model, id, effort) ?? best(model.figures[id]); // a source that ran other efforts is compared at its own
+    const others = own ? RATING.flatMap((other) => {
+      const figure = other === id ? undefined : figureAt(model, other, own.effort ?? effort);
+      return figure ? [[other, figure] as const] : [];
+    }) : [];
+    return own && others.length ? [{ model, own, others }] : [];
+  })]));
 }
 
-const pairsOf = (rated: readonly Rated[], id: OpenId) => rated.flatMap((row): Pair[] => (row[id] !== undefined && row.aa !== undefined ? [[row[id], row.aa]] : []));
-
-function lineOf(rated: readonly Rated[], id: OpenId): Line {
-  const pairs = pairsOf(rated, id);
-  if (pairs.length < MIN_PAIRS) throw new Error(`${NAMES[id]}: only ${pairs.length} models shared with AA`);
-  const line = fitLine(pairs);
-  if (!(line.r >= MIN_R)) throw new Error(`${NAMES[id]}: does not follow AA (r ${line.r.toFixed(2)} on ${line.pairs} models)`);
-  return line;
+/** Every source's line and weight, as if the hidden value were not known. A source that shares too few models has none. */
+function fitSources(samples: Samples, hidden?: { id: SourceId; model: Matched }): Lines {
+  const lines: Lines = { aa: { slope: 1, offset: 0, r: NaN, pairs: 0, from: -Infinity, to: Infinity, error: NaN, weight: NaN } };
+  const isHidden = (id: SourceId, { model }: Sample) => hidden?.id === id && hidden.model === model;
+  const pairsOf = (id: SourceId) => (samples[id] ?? []).flatMap((sample): Pair[] => {
+    const values = isHidden(id, sample) ? [] : sample.others.flatMap(([other, figure]) => (lines[other] && !isHidden(other, sample) ? [onAa(lines[other], figure.score)] : []));
+    return values.length ? [[sample.own.score, mean(values)]] : [];
+  });
+  for (let round = 0; round < ROUNDS; round += 1) {
+    for (const id of RATING) {
+      const pairs = id === 'aa' ? [] : pairsOf(id);
+      const line = pairs.length >= MIN_PAIRS ? fitLine(pairs) : undefined;
+      if (line && Number.isFinite(line.slope)) lines[id] = { ...line, error: NaN, weight: NaN };
+    }
+  }
+  for (const id of RATING) {
+    const line = lines[id];
+    if (!line) continue;
+    const pairs = pairsOf(id);
+    const error = Math.sqrt(mean(pairs.map(([score, others]) => (onAa(line, score) - others) ** 2)));
+    Object.assign(line, { r: pairs.length ? fitLine(pairs).r : NaN, pairs: pairs.length, error, weight: 1 / Math.max(error, 1) ** 2 }); // no test is exact to less than a point
+  }
+  const cap = 2 * median(Object.values(lines).map((line) => line.weight));
+  for (const line of Object.values(lines)) line.weight = Math.min(line.weight, cap);
+  return lines;
 }
 
-/** One step up in effort of one model, in points on AA's scale. */
-export interface Step { key: string; name: string; from: Effort; to: Effort; points: number; ratio: number; value: number; low: number; high: number; verdict: 'better' | 'worse' | 'usual'; flips: boolean }
+/** Why a source cannot be put on the scale; undefined when it can. */
+function misfit(lines: Lines, id: SourceId): string | undefined {
+  const line = lines[id];
+  if (!line || line.pairs < MIN_PAIRS) return `${SOURCES[id].name}: shares fewer than ${MIN_PAIRS} models with the others`;
+  return line.r >= MIN_R ? undefined : `${SOURCES[id].name}: does not follow the others (r ${line.r.toFixed(2)} on ${line.pairs} models)`;
+}
 
-/** Every measured step up and its value (points per doubling of the cost) against the usual one. */
-export function effortSteps(models: readonly Matched[], slope: number): { usual?: number; steps: Step[]; report: string[] } {
+/** The mean of the values on AA's scale: each skill one vote, weighted by the mean weight of its sources. */
+function scoreOf(values: ReadonlyArray<readonly [SourceId, number]>, lines: Lines): number | undefined {
+  const skills = SKILLS.flatMap((skill) => {
+    const parts = values.filter(([id]) => SOURCES[id].skill === skill).map(([id, value]) => [value, lines[id]!.weight] as const);
+    return parts.length ? [[weightedMean(parts), mean(parts.map(([, weight]) => weight))] as const] : [];
+  });
+  return skills.length ? weightedMean(skills) : undefined;
+}
+
+/** One step up in effort of one model in one test, in points on AA's scale. */
+export interface Step { test: SourceId; key: string; name: string; from: Effort; to: Effort; points: number; ratio: number; value: number; low: number; high: number; verdict: 'better' | 'worse' | 'usual'; flips: boolean }
+
+/** Every step up one test measured and its value (points per doubling of the cost) against the usual one there. */
+export function effortSteps(models: readonly Matched[], test: SourceId, slope: number): { usual?: number; steps: Step[]; report: string[] } {
   const report: string[] = [];
   const steps = models.flatMap((model): Step[] => {
-    const measured = model.arena.filter((figure) => figure.effort && figure.cost).sort((a, b) => effortRank(a.effort!) - effortRank(b.effort!));
+    const measured = (model.figures[test] ?? []).filter((figure) => figure.effort && figure.cost).sort((a, b) => effortRank(a.effort!) - effortRank(b.effort!));
     return measured.slice(1).flatMap((up, index): Step[] => {
       const down = measured[index];
       const ratio = up.cost! / down.cost!;
       if (ratio < MIN_RATIO) {
-        report.push(`${model.name}: ${up.effort} costs ${ratio.toFixed(2)}× of ${down.effort} – no value per cost`);
+        report.push(`${model.name} in ${SOURCES[test].name}: ${up.effort} costs ${ratio.toFixed(2)}× of ${down.effort} – no value per cost`);
         return [];
       }
       const half = (figure: Figure) => ((figure.high ?? figure.score) - (figure.low ?? figure.score)) / 2;
       const points = slope * (up.score - down.score);
       const bound = slope * Math.hypot(half(up), half(down)); // the two are measured apart from each other
       const doublings = Math.log2(ratio);
-      return [{ key: model.key, name: model.name, from: down.effort!, to: up.effort!, points, ratio, value: points / doublings, low: (points - bound) / doublings, high: (points + bound) / doublings, verdict: 'usual', flips: false }];
+      return [{ test, key: model.key, name: model.name, from: down.effort!, to: up.effort!, points, ratio, value: points / doublings, low: (points - bound) / doublings, high: (points + bound) / doublings, verdict: 'usual', flips: false }];
     });
   });
-  if (steps.length < MIN_STEPS) return { steps, report: [...report, `only ${steps.length} effort steps with a cost on both sides: no effort notes`] };
+  if (steps.length < MIN_STEPS) return { steps, report: [...report, `${SOURCES[test].name}: only ${steps.length} effort steps with a cost on both sides, no effort notes from it`] };
   const usual = median(steps.map((step) => step.value));
   const verdict = (step: Step, middle: number) => (step.low > middle ? 'better' : step.high < middle ? 'worse' : 'usual');
   for (const step of steps) {
@@ -120,167 +175,264 @@ export function effortSteps(models: readonly Matched[], slope: number): { usual?
   return { usual, steps, report };
 }
 
-const effortNote = (step: Step) => `${step.from} → ${step.to}: ${step.points < 0 ? '−' : '+'}${Math.abs(step.points).toFixed(0)} points for ${step.ratio.toFixed(1)}× the cost, ${step.verdict} value than usual`;
+/** The steps that earn a note: clear, not flipping, and no other test finds the opposite. */
+export const notedSteps = (steps: readonly Step[]) => steps.filter((step) => step.verdict !== 'usual' && !step.flips
+  && !steps.some((other) => other.key === step.key && other.from === step.from && other.to === step.to && other.verdict !== 'usual' && other.verdict !== step.verdict));
+const effortNote = (step: Step) => `${step.from} → ${step.to}: ${step.points < 0 ? '−' : '+'}${Math.abs(step.points).toFixed(0)} points for ${step.ratio.toFixed(1)}× the cost in ${SOURCES[step.test].name}, ${step.verdict} value than usual`;
 
-/** One model of the table. Intelligence 0..100 on AA's scale; costs in US dollars per task. */
+/** How much dearer a test's tasks are than Arena's on the same models and efforts. `off`: the factor a hidden one is missed by. */
+export interface CostScale { size: number; pairs: number; off?: number }
+
+export function costScales(models: readonly Matched[]): Partial<Record<SourceId, CostScale>> {
+  return Object.fromEntries(COST_TESTS.flatMap((test) => {
+    const ratios = models.flatMap((model) => (model.figures[test] ?? []).flatMap((figure) => {
+      const same = model.figures.arena?.find((other) => other.effort === figure.effort)?.cost;
+      return figure.cost && same ? [Math.log(figure.cost / same)] : [];
+    }));
+    if (!ratios.length) return [];
+    const middle = mean(ratios);
+    const off = ratios.length > 1 ? Math.exp(mean(ratios.map((ratio) => Math.abs(ratio - middle) * ratios.length / (ratios.length - 1)))) : undefined;
+    return [[test, { size: Math.exp(middle), pairs: ratios.length, off }]];
+  }));
+}
+
+/** One model of the table: scores 0..100 on AA's scale, costs in US dollars. */
 export interface Row {
   key: string;
   name: string;
-  intelligence: number;
-  /** The same mean without AA's own figure; none when AA is the only source. */
-  withoutAa?: number;
+  overall: number;
+  /** AA and Epoch alone: broad tests with exact answers. */
+  intelligence?: number;
+  /** Both without AA's own figure; none when AA is the only source. */
+  open?: { overall: number; intelligence?: number };
+  /** The sources in the overall score. */
   sources: SourceId[];
-  /** The effort the intelligence belongs to, where a source states it. */
+  /** The effort the scores belong to, where a source states it. */
   effort?: Effort;
-  costByEffort?: Partial<Record<Effort, number>>;
-  /** The cost where the source states no effort. */
-  cost?: number;
+  /** Per task, solved or not, in Arena's dollars; `from`: the tests behind it; no effort where the test states none. */
+  costs: Array<{ effort?: Effort; dollars: number; from: SourceId[] }>;
+  /** Per solved task, in each test's own dollars: compare only inside one test. */
+  solved: Array<{ test: SourceId; effort?: Effort; dollars: number }>;
+  votes?: { rating: number; effort?: Effort };
   note?: string;
-  /** A score lies outside the models its source shares with AA: the line is drawn on. */
-  extended?: true;
+  /** Sources whose score lies outside the models they were compared on: their line is drawn on. */
+  extended?: SourceId[];
 }
 
-/** How far the figures miss a source that was left out (mean, points); undefined without models to compare. */
-export interface Misses { arena?: number; epoch?: number; both?: number; models: number; epochFromArena?: number; epochFromArenaAndAa?: number; arenaFromEpoch?: number; arenaFromEpochAndAa?: number; worst: string[] }
+/** How far a hidden value of one source is missed by the model's other sources (mean, points). */
+export interface Misses {
+  all?: number;
+  count: number;
+  bySource: Partial<Record<SourceId, { miss: number; count: number }>>;
+  /** The same hidden values of the open sources, predicted with AA among the others and without it. */
+  withAa?: number;
+  withoutAa?: number;
+  compared: number;
+  worst: string[];
+}
 
-function missesOf(rated: readonly Rated[]): Misses {
-  const left = (row: Rated, id: OpenId) => (row[id] === undefined ? undefined : onAa(fitLine(pairsOf(rated.filter((other) => other !== row), id)), row[id]));
-  const known = rated.filter((row) => row.aa !== undefined);
-  const rows = known.map((row) => ({ name: row.model.name, aa: row.aa!, arena: left(row, 'arena'), epoch: left(row, 'epoch') }));
-  const all = rows.flatMap(({ name, aa, arena, epoch }) => (arena !== undefined && epoch !== undefined ? [{ name, aa, arena, epoch }] : []));
-  const both = all.map((row) => ({ name: row.name, by: (row.arena + row.epoch) / 2 - row.aa }));
+function missesOf(samples: Samples): Misses {
+  const seen = RATING.flatMap((id) => (samples[id] ?? []).flatMap((sample) => {
+    if (sample.others.length < 2) return [];
+    const lines = fitSources(samples, { id, model: sample.model });
+    const line = lines[id];
+    const known = sample.others.flatMap(([other, figure]) => (lines[other] ? [[other, onAa(lines[other], figure.score)] as const] : []));
+    if (!line || known.length < 2) return [];
+    const actual = onAa(line, sample.own.score);
+    const open = known.filter(([other]) => other !== 'aa');
+    return [{ id, name: sample.model.name, by: scoreOf(known, lines)! - actual, ...(open.length < known.length ? { without: scoreOf(open, lines)! - actual } : {}) }];
+  }));
+  const both = seen.filter((entry) => entry.without !== undefined);
   return {
-    arena: miss(rows.flatMap((row) => (row.arena === undefined ? [] : [row.arena - row.aa]))),
-    epoch: miss(rows.flatMap((row) => (row.epoch === undefined ? [] : [row.epoch - row.aa]))),
-    both: miss(both.map((row) => row.by)),
-    models: all.length,
-    epochFromArena: miss(all.map((row) => row.arena - row.epoch)),
-    epochFromArenaAndAa: miss(all.map((row) => (row.arena + row.aa) / 2 - row.epoch)),
-    arenaFromEpoch: miss(all.map((row) => row.epoch - row.arena)),
-    arenaFromEpochAndAa: miss(all.map((row) => (row.epoch + row.aa) / 2 - row.arena)),
-    worst: both.sort((a, b) => Math.abs(b.by) - Math.abs(a.by)).slice(0, 5).map((row) => `${row.name} ${row.by > 0 ? '+' : ''}${row.by.toFixed(1)}`),
+    all: miss(seen.map((entry) => entry.by)),
+    count: seen.length,
+    bySource: Object.fromEntries(RATING.flatMap((id) => {
+      const own = seen.filter((entry) => entry.id === id);
+      return own.length ? [[id, { miss: miss(own.map((entry) => entry.by))!, count: own.length }]] : [];
+    })),
+    withAa: miss(both.map((entry) => entry.by)),
+    withoutAa: miss(both.map((entry) => entry.without!)),
+    compared: both.length,
+    worst: [...seen].sort((a, b) => Math.abs(b.by) - Math.abs(a.by)).slice(0, 8).map((entry) => `${entry.name} in ${SOURCES[entry.id].name} ${signed(-entry.by)}`),
   };
 }
 
 export interface Table {
   rows: Row[];
-  lines: Partial<Record<OpenId, Line>>;
+  lines: Lines;
   misses: Misses;
-  usual?: number;
+  costs: Partial<Record<SourceId, CostScale>>;
+  usual: Partial<Record<SourceId, number>>;
   steps: Step[];
   report: string[];
 }
 
-/** The table from the answers at hand; throws when a source cannot be put on AA's scale. */
-export function buildTable(answers: Partial<Record<SourceId, Answer>>): Table {
+const round = (value: number) => Math.round(Math.max(0, Math.min(100, value)) * 10) / 10;
+const signed = (value: number) => `${value < 0 ? '−' : '+'}${Math.abs(value).toFixed(1)}`;
+
+/** The table from the answers at hand; throws when a source cannot be put on the scale. */
+export function buildTable(answers: Answers): Table {
   if (!answers.aa) throw new Error('no figures of Artificial Analysis: there is no scale to put the others on');
   const { models, report } = matchModels(answers);
-  const rated = models.map((model) => rateModel(model, report));
-  const lines: Table['lines'] = {};
-  for (const id of OPEN) if (answers[id]) lines[id] = lineOf(rated, id);
-  const { usual, steps, report: stepReport } = lines.arena ? effortSteps(models, lines.arena.slope) : { usual: undefined, steps: [], report: [] };
+  const samples = samplesOf(models);
+  const lines = fitSources(samples);
+  for (const id of RATING) {
+    const why = answers[id] && misfit(lines, id);
+    if (why) throw new Error(why);
+  }
+  const costs = costScales(models);
+  const usual: Table['usual'] = {};
+  const steps: Step[] = [];
+  for (const test of COST_TESTS) {
+    const line = lines[test];
+    if (!line) continue;
+    const measured = effortSteps(models, test, line.slope);
+    usual[test] = measured.usual;
+    steps.push(...measured.steps);
+    report.push(...measured.report);
+  }
+  const noted = notedSteps(steps);
   const newest = Date.parse(answers.epoch?.date ?? '');
-  const recent = (figure: Figure | undefined) => figure?.released !== undefined && newest - Date.parse(figure.released) <= RECENT_DAYS * 86_400_000;
-  const older: string[] = [];
-  const low: string[] = [];
-  const rows = rated.flatMap((row): Row[] => {
-    const { model } = row;
-    if (row.aa === undefined && row.arena === undefined && !recent(model.epoch)) {
-      older.push(model.name);
+  const recent = (model: Matched) => model.figures.epoch?.some((figure) => figure.released && newest - Date.parse(figure.released) <= RECENT_DAYS * 86_400_000);
+  const left = { older: [] as string[], low: [] as string[], unrated: [] as Matched[] };
+  const rows = models.flatMap((model): Row[] => {
+    const effort = ratedEffort(model);
+    const known = RATING.filter((id) => model.figures[id]?.length);
+    if (!known.length) {
+      left.unrated.push(model);
       return [];
     }
-    const scaled = OPEN.flatMap((id) => (row[id] !== undefined && lines[id] ? [{ id, value: onAa(lines[id], row[id]), outside: row[id] < lines[id].from || row[id] > lines[id].to }] : []));
-    const open = scaled.map((entry) => entry.value);
-    const intelligence = mean(row.aa !== undefined ? [row.aa, ...open] : open);
-    if (!(intelligence > 0)) {
-      low.push(model.name);
+    if (known.every((id) => id === 'epoch') && !recent(model)) {
+      left.older.push(model.name);
       return [];
     }
-    const priced = model.arena.filter((figure) => figure.cost !== undefined);
-    const byEffort = EFFORT_ORDER.flatMap((effort) => priced.filter((figure) => figure.effort === effort).map((figure) => [effort, figure.cost]));
-    const plain = priced.find((figure) => !figure.effort)?.cost;
-    const notes = steps.filter((step) => step.key === model.key && step.verdict !== 'usual' && !step.flips).map(effortNote);
+    const extended: SourceId[] = [];
+    const values = known.flatMap((id) => {
+      const figure = figureAt(model, id, effort);
+      if (!figure) report.push(`${model.name}: ${SOURCES[id].name} rates it at ${model.figures[id]!.map((other) => other.effort).join(', ')}, the table at ${effort} – not in its overall score`);
+      if (!figure) return [];
+      if (figure.score < lines[id]!.from || figure.score > lines[id]!.to) extended.push(id);
+      return [[id, onAa(lines[id]!, figure.score)] as const];
+    });
+    const general = values.filter(([id]) => SOURCES[id].skill === 'general');
+    const open = ([id]: readonly [SourceId, number]) => id !== 'aa';
+    const [overall, intelligence, openOverall, openIntelligence] = [values, general, values.filter(open), general.filter(open)].map((part) => scoreOf(part, lines));
+    if (overall === undefined || !(overall > 0)) {
+      left.low.push(model.name);
+      return [];
+    }
+    const priced = [...EFFORT_ORDER, undefined].flatMap((at) => {
+      const from = COST_TESTS.filter((test) => (test === 'arena' || (costs[test]?.pairs ?? 0) >= MIN_PAIRS) && model.figures[test]?.some((figure) => figure.effort === at && figure.cost));
+      const logs = from.map((test) => Math.log(model.figures[test]!.find((figure) => figure.effort === at && figure.cost)!.cost! / (test === 'arena' ? 1 : costs[test]!.size)));
+      return from.length ? [{ ...(at ? { effort: at } : {}), dollars: Math.exp(mean(logs)), from }] : [];
+    });
+    const nearest = (id: SourceId) => figureAt(model, id, effort) ?? best(model.figures[id]); // another effort is named beside its figure
+    const solved = SOLVED_TESTS.flatMap((test) => {
+      const figure = nearest(test);
+      return figure?.solved ? [{ test, ...(figure.effort ? { effort: figure.effort } : {}), dollars: figure.solved }] : [];
+    });
+    const votes = nearest('votes');
+    const notes = noted.filter((step) => step.key === model.key).map(effortNote);
     return [{
       key: model.key,
       name: model.name,
-      intelligence: round(Math.min(100, intelligence)),
-      ...(open.length ? { withoutAa: round(Math.max(0, Math.min(100, mean(open)))) } : {}),
-      sources: [...(row.aa !== undefined ? ['aa' as const] : []), ...scaled.map((entry) => entry.id)],
-      ...(row.effort ? { effort: row.effort } : {}),
-      ...(byEffort.length ? { costByEffort: Object.fromEntries(byEffort) as Row['costByEffort'] } : {}),
-      ...(plain !== undefined ? { cost: plain } : {}),
+      overall: round(overall),
+      ...(intelligence !== undefined ? { intelligence: round(intelligence) } : {}),
+      ...(openOverall !== undefined ? { open: { overall: round(openOverall), ...(openIntelligence !== undefined ? { intelligence: round(openIntelligence) } : {}) } } : {}),
+      sources: values.map(([id]) => id),
+      ...(effort ? { effort } : {}),
+      costs: priced,
+      solved,
+      ...(votes ? { votes: { rating: Math.round(votes.score), ...(votes.effort ? { effort: votes.effort } : {}) } } : {}),
       ...(notes.length ? { note: notes.join('; ') } : {}),
-      ...(scaled.some((entry) => entry.outside) ? { extended: true as const } : {}),
+      ...(extended.length ? { extended } : {}),
     }];
-  }).sort((a, b) => b.intelligence - a.intelligence || a.name.localeCompare(b.name));
-  if (low.length) report.push(`at or below 0 on AA's scale, left out: ${low.join(', ')}`);
-  if (older.length) report.push(`only in Epoch and older than ${RECENT_DAYS} days before its newest model, left out: ${older.length} models`);
-  return { rows, lines, misses: missesOf(rated), usual, steps, report: [...report, ...stepReport] };
+  }).sort(byOverall);
+  if (left.low.length) report.push(`at or below 0 on AA's scale, left out: ${left.low.join(', ')}`);
+  if (left.older.length) report.push(`only in Epoch and older than ${RECENT_DAYS} days before its newest model, left out: ${left.older.length} models`);
+  for (const id of SOURCE_IDS.filter((source) => !SOURCES[source].skill)) {
+    const names = left.unrated.filter((model) => model.figures[id]).map((model) => model.name);
+    if (names.length) report.push(`${SOURCES[id].name}: ${names.length} models no test of the overall score knows, left out: ${names.join(', ')}`);
+  }
+  return { rows, lines, misses: missesOf(samples), costs, usual, steps, report };
 }
 
-const round = (value: number) => Math.round(value * 10) / 10;
+const byOverall = (a: Row, b: Row) => b.overall - a.overall || a.name.localeCompare(b.name);
+
+/** The same rows without AA's own figures; the lines of the others still come from its scale. */
+export function rowsWithoutAa(rows: readonly Row[]): Row[] {
+  return rows.flatMap((row): Row[] => {
+    if (!row.open) return [];
+    const { intelligence: _, ...rest } = row;
+    return [{ ...rest, ...row.open, sources: row.sources.filter((id) => id !== 'aa') }];
+  }).sort(byOverall);
+}
 
 /** What a run got from one source: its answer, or why there is none. */
 export type Got = { answer: Answer } | { error: string };
 /** The answer a run uses, and whether it is the one of an earlier run. */
 export interface Used { answer?: Answer; lastGood: boolean; why?: string }
 
-/** A fresh answer that holds against the last good one and AA, else the last good one; AA first – it is the scale. */
-export function chooseAnswers(got: Record<SourceId, Got>, last: Partial<Record<SourceId, Answer>>): Record<SourceId, Used> {
-  const choose = (id: SourceId, holds: (answer: Answer) => void): Used => {
-    const fresh = got[id];
-    const before = last[id];
-    try {
-      if ('error' in fresh) throw new Error(fresh.error);
-      if (before && fresh.answer.figures.length < before.figures.length / 2) throw new Error(`${NAMES[id]}: ${fresh.answer.figures.length} rows, ${before.figures.length} the last time`);
-      if (before && id !== 'aa' && fresh.answer.date < before.date) throw new Error(`${NAMES[id]}: of ${fresh.answer.date}, older than the last good one of ${before.date}`);
-      holds(fresh.answer);
-      return { answer: fresh.answer, lastGood: false };
-    } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
-      try {
-        if (before) holds(before);
-        return { answer: before, lastGood: before !== undefined, why };
-      } catch (stale) {
-        return { lastGood: false, why: `${why}; the last good answer does not fit either: ${stale instanceof Error ? stale.message : String(stale)}` };
-      }
-    }
-  };
-  const aa = choose('aa', () => undefined);
-  const follows = (id: OpenId) => (answer: Answer) => {
-    if (aa.answer) lineOf(matchModels({ aa: aa.answer, [id]: answer }).models.map((model) => rateModel(model, [])), id);
-  };
-  return { aa, arena: choose('arena', follows('arena')), epoch: choose('epoch', follows('epoch')) };
+const answersOf = (used: Record<SourceId, Used>): Answers => Object.fromEntries(SOURCE_IDS.flatMap((id) => (used[id].answer ? [[id, used[id].answer]] : [])));
+
+/**
+ * Each source's fresh answer when it holds against its last good one, else that one. Then the sources are put on one scale:
+ * the one that follows the others least, if it is broken, gives way to its last good answer or drops out, until all fit.
+ */
+export function chooseAnswers(got: Record<SourceId, Got>, last: Answers): Record<SourceId, Used> {
+  const used = Object.fromEntries(SOURCE_IDS.map((id): [SourceId, Used] => {
+    const [fresh, before] = [got[id], last[id]];
+    const why = 'error' in fresh ? fresh.error
+      : before && fresh.answer.figures.length < before.figures.length / 2 ? `${SOURCES[id].name}: ${fresh.answer.figures.length} rows, ${before.figures.length} the last time`
+      : before && id !== 'aa' && fresh.answer.date < before.date ? `${SOURCES[id].name}: of ${fresh.answer.date}, older than the last good one of ${before.date}`
+      : undefined;
+    return [id, 'answer' in fresh && !why ? { answer: fresh.answer, lastGood: false } : { answer: before, lastGood: before !== undefined, why }];
+  })) as Record<SourceId, Used>;
+  while (used.aa.answer) {
+    const lines = fitSources(samplesOf(matchModels(answersOf(used)).models));
+    const [worst] = RATING.filter((id) => used[id].answer && misfit(lines, id)).sort((a, b) => (lines[a]?.r || -1) - (lines[b]?.r || -1));
+    if (!worst || RATING.every((id) => id === 'aa' || !used[id].answer)) break;
+    const why = [used[worst].why, misfit(lines, worst)].filter(Boolean).join('; the last good answer does not fit either: ');
+    used[worst] = !used[worst].lastGood && last[worst] ? { answer: last[worst], lastGood: true, why } : { lastGood: false, why };
+  }
+  return used;
 }
 
-const dollars = (value: number) => `$${value >= 1 ? value.toFixed(2) : value.toFixed(value >= 0.1 ? 2 : 3)}`;
+const dollars = (value: number) => `$${value.toFixed(value >= 0.1 ? 2 : 3)}`;
 const cell = (text: string) => text.replaceAll('|', '/').replace(/([[\]<>*_`])/g, '\\$1');
-const costText = (row: Row) => (Object.entries(row.costByEffort ?? {}).map(([effort, cost]) => `${effort} ${dollars(cost)}`).join(' · ') || (row.cost !== undefined ? `${dollars(row.cost)} (effort not stated)` : '–'));
-const sourcesText = (row: Row) => (row.sources.length === 1 ? `1 (${NAMES[row.sources[0]]} only)` : String(row.sources.length));
+const short = (id: SourceId) => (id === 'aa' ? 'AA' : SOURCES[id].name);
+const costText = (row: Row) => row.costs.map((cost) => `${cost.effort ?? 'effort not stated'} ${cost.from.includes('arena') ? '' : '~'}${dollars(cost.dollars)}`).join(' · ') || '–';
+const solvedText = (row: Row) => row.solved.map((entry) => `${short(entry.test)}${entry.effort ? ` ${entry.effort}` : ''} ${dollars(entry.dollars)}`).join(' · ') || '–';
+const sourcesText = (row: Row) => `${row.sources.length} (${row.sources.map(short).join(', ')}${row.sources.length === 1 ? ' only' : ''})`;
+const votesText = ({ votes }: Row) => (votes ? `${votes.rating}${votes.effort ? ` (${votes.effort})` : ''}` : '–');
+const listed = (used: Record<SourceId, Used>) => SOURCE_IDS.filter((id) => used[id].answer);
+const dated = (id: SourceId, used: Record<SourceId, Used>) => `${used[id].answer?.date}${used[id].lastGood ? ' (last good answer)' : ''}`;
 
-function sourceLine(used: Record<SourceId, Used>): string {
-  return (['aa', 'arena', 'epoch'] as const).flatMap((id) => (used[id].answer ? [`${CREDITS[id]}, ${used[id].answer.date}${used[id].lastGood ? ' (last good answer)' : ''}`] : [])).join('; ');
-}
-
-export function tableText(table: Table, used: Record<SourceId, Used>): string {
-  const rows = table.rows.map((row) => `| ${cell(row.name)} | ${row.extended ? '~' : ''}${row.intelligence.toFixed(0)}${row.effort ? ` (${row.effort})` : ''} | ${sourcesText(row)} | ${costText(row)} | ${row.note ?? ''} |`);
+/** The table as Markdown; `rows` are the table's, or the ones without AA. */
+export function tableText(rows: readonly Row[], used: Record<SourceId, Used>): string {
+  const lines = rows.map((row) => `| ${[
+    cell(row.name),
+    `${row.extended?.some((id) => row.sources.includes(id)) ? '~' : ''}${row.overall.toFixed(0)}${row.effort ? ` (${row.effort})` : ''}`,
+    row.intelligence?.toFixed(0) ?? '–', sourcesText(row), costText(row), solvedText(row), votesText(row), row.note ?? '',
+  ].join(' | ')} |`);
   return [
     '# Model table', '',
-    `Sources: ${sourceLine(used)}. Scores of Arena and Epoch rescaled to Artificial Analysis' scale and averaged.`, '',
-    "In brackets: the effort the figure belongs to, where a source states it. ~ = outside the models compared with Artificial Analysis. Cost: median US dollars per task in Arena.", '',
-    '| Model | Intelligence | Sources | Cost per task by effort | Effort note |', '|---|---|---|---|---|', ...rows, '',
+    "Overall: agent work, coding and general tests, each skill one vote, on Artificial Analysis' scale, at the effort in brackets. Intelligence: general tests with exact answers alone. ~ beside a score: outside the models its source was compared on. Cost per task in Arena's dollars, solved or not; ~ there: worked out from DeepSWE alone. Cost per solved task: compare only inside one test. Votes: the rating people's votes give an answer. –: not measured.", '',
+    '| Model | Overall | Intelligence | Tests | Cost per task by effort | Cost per solved task | Votes | Effort note |', '|---|---|---|---|---|---|---|---|', ...lines, '',
+    'Sources, rescaled and averaged:', '', ...listed(used).map((id) => `- ${short(id)}: ${SOURCES[id].credit}, ${dated(id, used)} – licence: ${SOURCES[id].licence}`), '',
   ].join('\n');
 }
 
 /** The lines an AI reads beside the table. */
 export function guideText(table: Table, used: Record<SourceId, Used>): string {
-  const off = table.misses.both ?? table.misses.epoch ?? table.misses.arena;
+  const usual = COST_TESTS.flatMap((test) => (table.usual[test] !== undefined ? [`${table.usual[test].toFixed(0)} in ${short(test)}`] : []));
   return [
-    `Model table from ${sourceLine(used)}.`,
-    `Intelligence: the mean of these sources on Artificial Analysis' 0–100 scale, at the effort in brackets.${off ? ` A figure is off by about ${off.toFixed(0)} points, so a smaller gap is no difference;` : ''} one with a single source is less sure.`,
-    'Cost per task: the median US dollars of real agent tasks in Arena at that effort, whether they succeeded or not. Intelligence and cost are separate on purpose: you weigh them for the job at hand.',
-    `An effort note stands only where one step up is clearly better or worse value than usual${table.usual ? ` (usual: about ${table.usual.toFixed(0)} points for twice the cost)` : ''}. No note: nothing unusual measured, or nothing measured.`,
-    'All of this comes from tests of demanding agent work. On simple jobs the models lie closer together than here, so a cheaper one often does as well.',
+    `Model table from ${listed(used).map((id) => `${SOURCES[id].name} ${dated(id, used)}`).join(', ')}.`,
+    `Overall: agent work, coding and general tests together, 0–100, at the effort in brackets.${table.misses.all ? ` Off by about ${table.misses.all.toFixed(0)} points, so a smaller gap is no difference;` : ''} with a single test it is less sure. Intelligence: the general tests alone.`,
+    "Good for what: Arena measures real agent sessions and their price, so it says most about agent work; Artificial Analysis and Epoch about exact answers, SWE-rebench and DeepSWE about coding. People's votes show which answers people like, and can reward style and length.",
+    'For easy jobs look at the cost per task (solved or not), for hard ones at the cost per solved task, and compare that only inside the same test. Both are comparison figures, not a forecast for your job.',
+    `An effort note stands only where one step up is clearly better or worse value than usual${usual.length ? ` (usual for twice the cost: ${usual.join(', ')} points)` : ''}. No note: nothing unusual measured, or nothing measured.`,
+    'These are tests of demanding work. On simple jobs the models lie closer together than here, so a cheaper one often does as well.',
     'Where your own experience with a model disagrees with the table, your experience counts.', '',
   ].join('\n');
 }
@@ -288,31 +440,38 @@ export function guideText(table: Table, used: Record<SourceId, Used>): string {
 const points = (value: number | undefined) => (value === undefined ? '–' : value.toFixed(1));
 
 export function reportText(table: Table, used: Record<SourceId, Used>): string {
-  const { misses } = table;
-  const moved = table.rows.filter((row) => row.sources.includes('aa') && row.withoutAa !== undefined).map((row) => ({ row, by: row.withoutAa! - row.intelligence })).sort((a, b) => Math.abs(b.by) - Math.abs(a.by));
+  const { misses, lines, costs } = table;
+  const total = Object.values(lines).reduce((sum, line) => sum + line.weight, 0);
+  const moved = table.rows.flatMap((row) => (row.open && row.sources.includes('aa') ? [{ row, by: row.open.overall - row.overall }] : [])).sort((a, b) => Math.abs(b.by) - Math.abs(a.by));
   const alone = (id: SourceId) => table.rows.filter((row) => row.sources.length === 1 && row.sources[0] === id).map((row) => row.name);
   return [
     '# Report', '', '## Sources', '',
-    ...(['aa', 'arena', 'epoch'] as const).map((id) => `- ${CREDITS[id]}: ${used[id].answer ? `${used[id].answer.figures.length} rows of ${used[id].answer.date}${used[id].lastGood ? ', the LAST GOOD answer' : ''}${used[id].answer.basesOnly ? ', base names only (best variant, version and effort not stated)' : ''}${used[id].answer.skipped ? `, ${used[id].answer.skipped} rows without a usable name or score` : ''}` : 'LEFT OUT'}${used[id].why ? ` – ${used[id].why}` : ''}`),
-    '', "## Fit to Artificial Analysis' scale", '', '| Source | shared models | r | points = | mean miss, model left out |', '|---|---|---|---|---|',
-    ...OPEN.flatMap((id) => (table.lines[id] ? [`| ${NAMES[id]} | ${table.lines[id].pairs} | ${table.lines[id].r.toFixed(2)} | ${table.lines[id].offset.toFixed(2)} + ${table.lines[id].slope.toFixed(3)} × score | ${points(misses[id])} |`] : [])),
-    '', `Mean of Arena and Epoch against AA, each model left out of both lines in turn: ${points(misses.both)} points on ${misses.models} models. Furthest off: ${misses.worst.join(', ') || '–'}.`,
+    ...SOURCE_IDS.map((id) => {
+      const { answer, lastGood, why } = used[id];
+      return `- ${SOURCES[id].credit}; licence: ${SOURCES[id].licence}. ${answer ? `${answer.figures.length} rows of ${answer.date}${lastGood ? ', the LAST GOOD answer' : ''}${answer.basesOnly ? ', base names only (best variant, version and effort not stated)' : ''}${answer.skipped ? `, ${answer.skipped} rows without a usable name or score` : ''}` : 'LEFT OUT'}${why ? ` – ${why}` : ''}`;
+    }),
+    '', "## Fit on Artificial Analysis' scale", '', 'r: how well a source follows the mean of the others. Weight: its share if a model had every source and no skills. Miss: a value hidden and predicted from the other sources of that model (two or more).', '',
+    '| Source | skill | shared models | r | points = | weight | mean miss, value hidden |', '|---|---|---|---|---|---|---|',
+    ...RATING.flatMap((id) => {
+      const line = lines[id];
+      return line ? [`| ${SOURCES[id].name} | ${SOURCES[id].skill} | ${line.pairs} | ${line.r.toFixed(2)} | ${id === 'aa' ? 'the scale' : `${line.offset.toFixed(2)} + ${line.slope.toFixed(3)} × score`} | ${(line.weight / total).toFixed(2)} | ${misses.bySource[id] ? `${points(misses.bySource[id].miss)} on ${misses.bySource[id].count}` : '–'} |`] : [];
+    }),
+    '', `All together: ${points(misses.all)} points on ${misses.count} hidden values. Furthest from what the others say: ${misses.worst.join(', ') || '–'}.`,
     '', '## With and without Artificial Analysis', '',
-    `AA cannot be tested against itself, so this asks how near the figure comes to a source it does not know (${misses.models} models, each left out of the lines):`, '',
-    '| Unknown source | without AA | with AA |', '|---|---|---|',
-    `| Epoch | Arena alone ${points(misses.epochFromArena)} | Arena and AA ${points(misses.epochFromArenaAndAa)} |`,
-    `| Arena | Epoch alone ${points(misses.arenaFromEpoch)} | Epoch and AA ${points(misses.arenaFromEpochAndAa)} |`,
-    '', `Leaving AA's figures out moves ${moved.length} models by ${points(miss(moved.map((entry) => entry.by)))} points on average; most: ${moved.slice(0, 8).map(({ row, by }) => `${row.name} ${row.intelligence.toFixed(0)} → ${row.withoutAa!.toFixed(0)} (${by > 0 ? '+' : ''}${by.toFixed(1)})`).join(', ') || '–'}. Models that would then have no figure: ${alone('aa').length}. The two lines above still come from AA: without it there is no scale.`,
-    '', '## Effort steps', '', `Usual: ${points(table.usual)} points per doubling of the cost (median). A note needs the bounds clear of it, with any one step left out too.`, '',
-    '| Step | points | cost | points per doubling (95% bounds) | verdict |', '|---|---|---|---|---|',
-    ...table.steps.map((step) => `| ${cell(step.name)} ${step.from} → ${step.to} | ${step.points.toFixed(1)} | ${step.ratio.toFixed(2)}× | ${step.value.toFixed(1)} (${step.low.toFixed(1)} to ${step.high.toFixed(1)}) | ${step.verdict}${step.flips ? ', flips when one step is left out: no note' : ''} |`),
-    '', '## Names', '', ...(['aa', 'arena', 'epoch'] as const).map((id) => `- Only in ${NAMES[id]}: ${alone(id).join(', ') || 'none'}`), ...table.report.map((line) => `- ${line}`), '',
+    `The same ${misses.compared} hidden values of the open sources, predicted with AA among the others: ${points(misses.withAa)} points off; without it: ${points(misses.withoutAa)}. AA's own values, predicted from the open sources: ${points(misses.bySource.aa?.miss)}.`,
+    '', `Leaving AA's figures out moves the overall score of ${moved.length} models by ${points(miss(moved.map((entry) => entry.by)))} points on average; most: ${moved.slice(0, 8).map(({ row, by }) => `${row.name} ${row.overall.toFixed(0)} → ${row.open!.overall.toFixed(0)} (${signed(by)})`).join(', ') || '–'}. Models that would then have no score: ${alone('aa').length}; no intelligence: ${table.rows.filter((row) => row.intelligence !== undefined && row.open?.intelligence === undefined).length}. The lines still come from AA: without it there is no scale.`,
+    '', '## Cost per task', '', "How much dearer a test's tasks are than Arena's, on the same models and efforts. Fewer than " + `${MIN_PAIRS} shared: not used.`, '',
+    ...COST_TESTS.filter((test) => test !== 'arena').map((test) => `- ${SOURCES[test].name}: ${costs[test] ? `${costs[test].size.toFixed(2)}× on ${costs[test].pairs} shared, a hidden one off by ${costs[test].off?.toFixed(2) ?? '–'}×${costs[test].pairs < MIN_PAIRS ? ' – not used' : ''}` : 'nothing shared – not used'}`),
+    '', '## Effort steps', '', `Usual points per doubling of the cost (median): ${COST_TESTS.map((test) => `${SOURCES[test].name} ${points(table.usual[test])}`).join(', ')}. A note needs the bounds clear of it, with any one step left out too, and no other test that finds the opposite.`, '',
+    '| Test | Step | points | cost | points per doubling (95% bounds) | verdict |', '|---|---|---|---|---|---|',
+    ...table.steps.map((step) => `| ${SOURCES[step.test].name} | ${cell(step.name)} ${step.from} → ${step.to} | ${step.points.toFixed(1)} | ${step.ratio.toFixed(2)}× | ${step.value.toFixed(1)} (${step.low.toFixed(1)} to ${step.high.toFixed(1)}) | ${step.verdict}${step.flips ? ', flips when one step is left out: no note' : ''} |`),
+    '', '## Names', '', ...RATING.map((id) => `- Only in ${SOURCES[id].name}: ${alone(id).join(', ') || 'none'}`), ...table.report.map((line) => `- ${line}`), '',
   ].join('\n');
 }
 
 /** The answers the table of an earlier run was built from. */
-export function readLast(file: string): Partial<Record<SourceId, Answer>> {
-  const sources = (JSON.parse(readFileSync(file, 'utf8')) as { sources?: Partial<Record<SourceId, Answer>> }).sources ?? {};
+export function readLast(file: string): Answers {
+  const { sources = {} } = JSON.parse(readFileSync(file, 'utf8')) as { sources?: Answers };
   for (const answer of Object.values(sources)) {
     if (typeof answer?.date !== 'string' || !Array.isArray(answer.figures) || !answer.figures.every((figure) => typeof figure?.name === 'string' && Number.isFinite(figure.score))) throw new Error(`${file} is no model table`);
   }
@@ -327,6 +486,16 @@ async function got(read: () => Answer | Promise<Answer>): Promise<Got> {
   }
 }
 
+/** The recorded answers, one file per source. */
+const RECORDED: Record<OpenId, readonly [file: string, read: (text: string) => Answer]> = {
+  epoch: ['epoch.csv', readEpoch],
+  arena: ['arena.json', (text) => readArena([JSON.parse(text)].flat())],
+  swerebench: ['swerebench.html', readSwerebench],
+  deepswe: ['deepswe.csv', readDeepswe],
+  llmbenchmark: ['llmbenchmark.html', readLlmbenchmark],
+  votes: ['votes.json', (text) => readVotes([JSON.parse(text)].flat())],
+};
+
 /** A recorded AA answer: pages as of today, a feed as of the day its `$source` names. */
 function aaFile(file: string, today: string): Answer {
   const json = JSON.parse(readFileSync(file, 'utf8')) as { $source?: unknown };
@@ -340,23 +509,22 @@ export async function main(args: readonly string[], env: Record<string, string |
   const out = path.resolve(values.out);
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
-  const { recorded, aa } = values;
+  const { recorded } = values;
+  const aa = values.aa ?? (recorded && path.join(recorded, 'aa.json'));
   const key = env[KEY_ENV]?.trim();
-  const fresh: Record<SourceId, Got> = recorded ? {
-    arena: await got(() => { const json: unknown = JSON.parse(readFileSync(path.join(recorded, 'arena.json'), 'utf8')); return readArena(Array.isArray(json) ? json : [json]); }),
-    epoch: await got(() => readEpoch(readFileSync(path.join(recorded, 'epoch.csv'), 'utf8'))),
-    aa: await got(() => aaFile(aa ?? path.join(recorded, 'aa.json'), today)),
-  } : {
-    arena: await got(() => fetchArena()),
-    epoch: await got(() => fetchEpoch()),
+  const fresh = {
     aa: await got(async () => {
       if (aa) return aaFile(aa, today);
       if (!key) throw new Error(`${KEY_ENV} is not set`);
       return readAa(await fetchAa(key), today);
     }),
-  };
+  } as Record<SourceId, Got>;
+  for (const id of Object.keys(FETCH) as OpenId[]) {
+    const [file, read] = RECORDED[id];
+    fresh[id] = await got(() => (recorded ? read(readFileSync(path.join(recorded, file), 'utf8')) : FETCH[id]()));
+  }
   const lastFile = values.last ?? path.join(out, 'table.json');
-  let last: Partial<Record<SourceId, Answer>> = {};
+  let last: Answers = {};
   if (values.last || existsSync(lastFile)) {
     try {
       last = readLast(lastFile);
@@ -365,13 +533,14 @@ export async function main(args: readonly string[], env: Record<string, string |
     }
   }
   const used = chooseAnswers(fresh, last);
-  for (const id of Object.keys(used) as SourceId[]) if (used[id].why) print(`${NAMES[id]} left out of this run (${used[id].why})${used[id].lastGood ? `: the last good answer of ${used[id].answer?.date} stays` : ''}`);
-  const answers = Object.fromEntries(Object.entries(used).flatMap(([id, { answer }]) => (answer ? [[id, answer]] : []))) as Partial<Record<SourceId, Answer>>;
-  if (!answers.arena && !answers.epoch) throw new Error('neither Arena nor Epoch has a usable answer: no table');
+  for (const id of SOURCE_IDS) if (used[id].why) print(`${SOURCES[id].name} left out of this run (${used[id].why})${used[id].lastGood ? `: the last good answer of ${used[id].answer?.date} stays` : ''}`);
+  const answers = answersOf(used);
+  if (!RATING.some((id) => id !== 'aa' && answers[id])) throw new Error('no open source has a usable answer: no table');
   const table = buildTable(answers);
   const files = {
-    'table.json': `${JSON.stringify({ $source: `${sourceLine(used)}. Arena and Epoch rescaled to Artificial Analysis' scale.`, built: now, usualStep: table.usual, rows: table.rows, sources: answers })}\n`,
-    'table.md': tableText(table, used),
+    'table.json': `${JSON.stringify({ $source: `${listed(used).map((id) => `${SOURCES[id].credit}, ${dated(id, used)}, licence: ${SOURCES[id].licence}`).join('; ')}. Rescaled and averaged.`, built: now, usualStep: table.usual, rows: table.rows, sources: answers })}\n`,
+    'table.md': tableText(table.rows, used),
+    'table-without-aa.md': tableText(rowsWithoutAa(table.rows), { ...used, aa: { lastGood: false } }),
     'lines.md': guideText(table, used),
     'report.md': reportText(table, used),
   };

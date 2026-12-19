@@ -1,0 +1,28 @@
+{
+  "num_rows_total": 22,
+  "partial": false,
+  "rows": [
+    {"row_idx":0,"row":{"model_name":"GPT-6.3 Astra (Max)","organization":"openai","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1545.2478133731245,"rating_lower":1534.210687862572,"rating_upper":1556.284938883677}},
+    {"row_idx":1,"row":{"model_name":"Gemini 4 Neon (xHigh)","organization":"google","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1523.5120610088952,"rating_lower":1517.1882086880626,"rating_upper":1529.8359133297276}},
+    {"row_idx":2,"row":{"model_name":"Claude Opus 5.5 (High)","organization":"anthropic","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1510.7505394334635,"rating_lower":1505.5121476526133,"rating_upper":1515.9889312143139}},
+    {"row_idx":3,"row":{"model_name":"Muse Wonder (Max)","organization":"meta","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1504.8162470022035,"rating_lower":1499.649032217435,"rating_upper":1509.983461786972}},
+    {"row_idx":4,"row":{"model_name":"Claude Fable 5.2 (Max)","organization":"anthropic","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1480.9471611076667,"rating_lower":1473.9396540616663,"rating_upper":1487.9546681536672}},
+    {"row_idx":5,"row":{"model_name":"Claude Sonnet 5.5 (xHigh)","organization":"anthropic","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1469.5855401994386,"rating_lower":1464.3591492654582,"rating_upper":1474.811931133419}},
+    {"row_idx":6,"row":{"model_name":"MiMo-V2.6-Flash","organization":"xiaomi","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1450.9915473403023,"rating_lower":1446.624835020201,"rating_upper":1455.3582596604033}},
+    {"row_idx":7,"row":{"model_name":"GPT-6.1 Sol (Max)","organization":"openai","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1445.989830170819,"rating_lower":1440.5749242829913,"rating_upper":1451.4047360586464}},
+    {"row_idx":8,"row":{"model_name":"GPT-6.1 Terra (Max)","organization":"openai","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1425.2372927138565,"rating_lower":1418.7222729515556,"rating_upper":1431.7523124761574}},
+    {"row_idx":9,"row":{"model_name":"Inkling 2 Small","organization":"thinky","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1401.650776413786,"rating_lower":1389.8971180751873,"rating_upper":1413.4044347523848}},
+    {"row_idx":10,"row":{"model_name":"Claude Haiku 5.5 (High)","organization":"anthropic","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1398.9215277021588,"rating_lower":1393.7288649760503,"rating_upper":1404.1141904282674}},
+    {"row_idx":11,"row":{"model_name":"Grok 4.7 (xHigh)","organization":"xai","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1398.8046846839954,"rating_lower":1394.104731146113,"rating_upper":1403.504638221878}},
+    {"row_idx":12,"row":{"model_name":"GPT-6 Luna (Max)","organization":"openai","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1388.5406348170375,"rating_lower":1384.9655151056588,"rating_upper":1392.1157545284163}},
+    {"row_idx":13,"row":{"model_name":"Gemini 4 Carbon (High)","organization":"google","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1537.3505517145636,"rating_lower":1530.7668853702328,"rating_upper":1543.9342180588947}},
+    {"row_idx":14,"row":{"model_name":"Gemini 4 Argon (High)","organization":"google","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1530.9041021840017,"rating_lower":1526.385953578257,"rating_upper":1535.4222507897464}},
+    {"row_idx":15,"row":{"model_name":"Claude Fable 5.1 (Max)","organization":"anthropic","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1510.6728545653655,"rating_lower":1505.693400411987,"rating_upper":1515.6523087187443}},
+    {"row_idx":16,"row":{"model_name":"Claude Opus 5 (Max)","organization":"anthropic","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1506.2909733046056,"rating_lower":1501.6023848520465,"rating_upper":1510.9795617571647}},
+    {"row_idx":17,"row":{"model_name":"Gemini 4 Hydrogen (xHigh)","organization":"google","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1505.9908958808091,"rating_lower":1499.6824050094735,"rating_upper":1512.299386752145}},
+    {"row_idx":18,"row":{"model_name":"Gemini Helium (xHigh)","organization":"google","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1502.7734238382734,"rating_lower":1493.2368654434513,"rating_upper":1512.3099822330955}},
+    {"row_idx":19,"row":{"model_name":"Claude Opus 5 (High)","organization":"anthropic","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1502.1442638941664,"rating_lower":1498.529213899973,"rating_upper":1505.7593138883597}},
+    {"row_idx":20,"row":{"model_name":"Claude Opus 4.6 (High)","organization":"anthropic","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1501.5912864856948,"rating_lower":1498.3543400705498,"rating_upper":1504.8282329008398}},
+    {"row_idx":21,"row":{"model_name":"Gemini 3.8 Flash (High)","organization":"google","category":"overall","leaderboard_publish_date":"2026-12-18","rating":1499.1340329411107,"rating_lower":1495.4532385932127,"rating_upper":1502.8148272890085}}
+  ]
+}

@@ -1,35 +1,53 @@
 // The open sources of the model table (table.mts): what each one answers, brought to one list of figures per source, and
-// the exact match of their model names.
-//   Arena  – the agent leaderboard of the Hugging Face dataset lmarena-ai/leaderboard-dataset (CC BY 4.0): score with 95%
-//            bounds and the median price per task, per model and effort. The score is relative to the models in the same
-//            release, so scores of two releases are never mixed.
-//   Epoch  – the Epoch Capabilities Index, https://epoch.ai/data/eci_scores.csv (Creative Commons Attribution): one score
-//            per model, its effort not stated.
-//   AA     – Artificial Analysis' free model list (generate.mts fetches it with the key), or the `aaIndex` table of a
-//            built feed: there a model is only its base name, its version and effort are not stated.
-// Owns: fetching and checking the Arena and Epoch answers, reading AA's figures, the identity of a name (base, version,
-// effort). An answer that is empty, cut or shaped differently throws: the caller keeps its last good figures.
+// the exact match of their model names. SOURCES names each with its credit and its licence. None needs an account except
+// Artificial Analysis (generate.mts fetches its list with the key; the `aaIndex` table of a built feed serves as well:
+// there a model is only its base name, its version and effort are not stated).
+//   Arena's scores are relative to the models in the same release, so scores of two releases are never mixed.
+//   DeepSWE comes as one CSV in Epoch's zip of all its benchmarks, SWE-rebench as the data inside its page, LLMBenchmark's
+//   cost per solved task as a table of its page.
+// Owns: fetching and checking the answers, reading their figures, the identity of a name (base, version, effort). An answer
+// that is empty, cut or shaped differently throws: the caller keeps its last good figures.
 // Never: guesses a match, computes a score, or writes a file.
 
+import { inflateRawSync } from 'node:zlib';
 import type { Effort } from '../../apps/desktop/src/shared/model/providers.ts';
 import { baseOf, effortOf } from '../../apps/desktop/src/runtime/models/priors.ts';
 import { parseAaPage } from './generate.mts';
 
-export const ARENA_URL = 'https://datasets-server.huggingface.co/rows?dataset=lmarena-ai%2Fleaderboard-dataset&config=agent&split=latest';
-export const EPOCH_URL = 'https://epoch.ai/data/eci_scores.csv';
-export const CREDITS = {
-  arena: 'Arena agent leaderboard (Hugging Face dataset lmarena-ai/leaderboard-dataset, CC BY 4.0)',
-  epoch: "Epoch AI, 'Epoch Capabilities Index' (https://epoch.ai/eci, Creative Commons Attribution)",
-  aa: 'Artificial Analysis (https://artificialanalysis.ai)',
+const HUGGING = 'https://datasets-server.huggingface.co';
+export const URLS = {
+  arena: `${HUGGING}/rows?dataset=lmarena-ai%2Fleaderboard-dataset&config=agent&split=latest`,
+  votes: `${HUGGING}/filter?dataset=lmarena-ai%2Fleaderboard-dataset&config=text&split=latest&where=${encodeURIComponent('"category"=\'overall\'')}`,
+  epoch: 'https://epoch.ai/data/eci_scores.csv',
+  deepswe: 'https://epoch.ai/data/benchmark_data.zip',
+  swerebench: 'https://swe-rebench.com/',
+  llmbenchmark: 'https://llmbenchmark.ai/cost-per-task',
 } as const;
-export type SourceId = keyof typeof CREDITS;
+/** `skill`: what a source rates in the overall score, each skill one vote there; a source without one is part of no score. */
+export const SOURCES = {
+  aa: { name: 'Artificial Analysis', skill: 'general', credit: 'Artificial Analysis (https://artificialanalysis.ai)', licence: 'its free access allows no redistribution' },
+  epoch: { name: 'Epoch', skill: 'general', credit: "Epoch AI, 'Epoch Capabilities Index' (https://epoch.ai/eci)", licence: 'CC BY' },
+  arena: { name: 'Arena', skill: 'agentic', credit: 'Arena agent leaderboard (Hugging Face dataset lmarena-ai/leaderboard-dataset)', licence: 'CC BY 4.0' },
+  swerebench: { name: 'SWE-rebench', skill: 'coding', credit: 'SWE-rebench (https://swe-rebench.com)', licence: 'its dataset CC BY 4.0, its page states none' },
+  deepswe: { name: 'DeepSWE', skill: 'coding', credit: 'DeepSWE (https://deepswe.datacurve.ai, as collected by Epoch AI, https://epoch.ai/benchmarks)', licence: 'its code Apache-2.0, its figures state none' },
+  llmbenchmark: { name: 'LLMBenchmark', skill: undefined, credit: 'LLMBenchmark.ai (https://llmbenchmark.ai)', licence: 'CC BY 4.0' },
+  votes: { name: 'Arena votes', skill: undefined, credit: 'Arena text leaderboard (same dataset as the agent one)', licence: 'CC BY 4.0' },
+} as const;
+export type SourceId = keyof typeof SOURCES;
+export const SOURCE_IDS = Object.keys(SOURCES) as SourceId[];
+export type Answers = Partial<Record<SourceId, Answer>>;
 
-/** Fewer rows than this is no whole answer of any of the three. */
+/** Fewer rows than this is no whole answer; SWE-rebench runs only some models on its newest problems. */
 export const MIN_ROWS = 20;
-const ARENA_PAGE = 100;
+const MIN_ROWS_SWEREBENCH = 8;
+const PAGE_ROWS = 100;
 const MAX_PAGES = 20;
-const MAX_CHARS = 5_000_000;
+const MAX_BYTES = 5_000_000;
+/** SWE-rebench's page carries every problem window of every model (8.4 MB on 19.12.2026). */
+const MAX_BYTES_SWEREBENCH = 30_000_000;
 const TIMEOUT_MS = 30_000;
+/** The chance behind a share of so few tasks is wider than the bounds DeepSWE publishes over its four runs. */
+const DEEPSWE_TASKS = 113;
 
 /** One measured figure of one model as its source names it. */
 export interface Figure {
@@ -39,11 +57,13 @@ export interface Figure {
   score: number;
   low?: number;
   high?: number;
-  /** Median US dollars per task. */
+  /** US dollars per task, solved or not: the median in Arena, the mean elsewhere. */
   cost?: number;
+  /** US dollars per solved task; only where the source measures how many tasks were solved. */
+  solved?: number;
   released?: string;
 }
-/** What one source said; `date`: its release (Arena), its newest model (Epoch) or the day it was read (AA). */
+/** What one source said; `date`: its release, its newest model or problem, or the day it was read. */
 export interface Answer {
   date: string;
   figures: Figure[];
@@ -52,7 +72,7 @@ export interface Answer {
   /** Rows left out because their name or score is none. */
   skipped?: number;
 }
-export type Get = (url: string) => Promise<string>;
+export type Get = (url: string, maxBytes?: number) => Promise<Buffer>;
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -68,60 +88,130 @@ function plainName(value: unknown): string | undefined {
   return /^[\p{L}\p{N}][\p{L}\p{N} .+\-_/:,&()[\]]{0,79}$/u.test(name) ? name : undefined;
 }
 
+const isDay = (value: string | undefined) => value !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const released = (value: string) => (isDay(value) ? { released: value } : {});
+const newest = (figures: readonly Figure[]) => figures.flatMap((figure) => figure.released ?? []).sort().at(-1);
+
 /** The answer of `count` rows, when it is a whole one: enough rows, at most one in ten without a name or a score, a date. */
-function whole(source: string, figures: Figure[], count: number, date: string | undefined): Answer {
-  if (figures.length < MIN_ROWS) throw new Error(`${source}: only ${figures.length} usable rows`);
+function whole(source: string, figures: Figure[], count: number, date: string | undefined, least = MIN_ROWS): Answer {
+  if (figures.length < least) throw new Error(`${source}: only ${figures.length} usable rows`);
   const skipped = count - figures.length;
   if (skipped > count / 10) throw new Error(`${source}: ${skipped} of ${count} rows without a name or a score`);
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`${source}: no date`);
+  if (!date || !isDay(date)) throw new Error(`${source}: no date`);
   return { date, figures, ...(skipped ? { skipped } : {}) };
 }
 
-/** Arena's answer pages (`{ rows: [{ row }], num_rows_total, partial }`) → figures of the one release they come from. */
-export function readArena(pages: readonly unknown[]): Answer {
-  const rows = pages.flatMap((page) => {
+/** One of Arena's boards (pages of `{ rows: [{ row }], num_rows_total, partial }`) → figures of the one release they come from. */
+function readBoard(source: string, pages: readonly unknown[], value: string, lower: string, upper: string, price?: string): Answer {
+  const all = pages.flatMap((page) => {
     const list = record(page).rows;
-    if (!Array.isArray(list)) throw new Error('Arena: no list of rows');
+    if (!Array.isArray(list)) throw new Error(`${source}: no list of rows`);
     return list.map((item) => record(record(item).row));
   });
-  if (pages.some((page) => record(page).partial === true || num(record(page).num_rows_total) !== rows.length)) throw new Error(`Arena: the answer is cut (${rows.length} rows)`);
-  const overall = rows.filter((row) => row.category === 'overall');
-  const dates = new Set(overall.map((row) => row.leaderboard_publish_date));
-  if (dates.size > 1) throw new Error('Arena: rows of more than one release');
-  for (const column of ['model_name', 'score', 'score_ci_lower', 'score_ci_upper', 'cost_per_task_p50']) if (!overall.every((row) => column in row)) throw new Error(`Arena: no column "${column}"`);
-  const figures = overall.flatMap((row): Figure[] => {
+  if (pages.some((page) => record(page).partial === true || num(record(page).num_rows_total) !== all.length)) throw new Error(`${source}: the answer is cut (${all.length} rows)`);
+  const rows = all.filter((row) => row.category === 'overall');
+  const dates = new Set(rows.map((row) => row.leaderboard_publish_date));
+  if (dates.size > 1) throw new Error(`${source}: rows of more than one release`);
+  for (const column of ['model_name', value, lower, upper, ...(price ? [price] : [])]) if (!rows.every((row) => column in row)) throw new Error(`${source}: no column "${column}"`);
+  const figures = rows.flatMap((row): Figure[] => {
     const name = plainName(row.model_name);
-    const [score, low, high] = [num(row.score), num(row.score_ci_lower), num(row.score_ci_upper)];
+    const [score, low, high] = [num(row[value]), num(row[lower]), num(row[upper])];
     if (!name || score === undefined || low === undefined || high === undefined || low > score || high < score) return [];
-    const cost = num(row.cost_per_task_p50);
+    const cost = price ? num(row[price]) : undefined;
     return [{ name, org: plainName(row.organization), effort: statedEffort(name), score, low, high, ...(cost !== undefined && cost > 0 ? { cost } : {}) }];
   });
   const [date] = dates;
-  return whole('Arena', figures, overall.length, typeof date === 'string' ? date.slice(0, 10) : undefined);
+  return whole(source, figures, rows.length, typeof date === 'string' ? date.slice(0, 10) : undefined);
 }
 
+/** Arena's agent board: the score of real agent sessions with 95% bounds and the median price per task, per model and effort. */
+export const readArena = (pages: readonly unknown[]) => readBoard('Arena', pages, 'score', 'score_ci_lower', 'score_ci_upper', 'cost_per_task_p50');
+/** Arena's text board: the rating people's votes between two answers give. */
+export const readVotes = (pages: readonly unknown[]) => readBoard('Arena votes', pages, 'rating', 'rating_lower', 'rating_upper');
+
 /** One CSV text → its rows by column name (quoted fields may hold commas, quotes and line breaks). */
-function csvRows(text: string): Array<Record<string, string>> {
+function csvRows(text: string, source: string, columns: readonly string[]): Array<Record<string, string>> {
   const lines: string[][] = [[]];
   for (const [, quoted, plain, end] of text.matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
     lines[lines.length - 1].push(quoted !== undefined ? quoted.replaceAll('""', '"') : plain);
     if (end !== ',') lines.push([]);
   }
-  const [head, ...body] = lines.filter((line) => line.some(Boolean));
-  return body.map((line) => Object.fromEntries((head ?? []).map((column, index) => [column, line[index] ?? ''])));
+  const [head = [], ...body] = lines.filter((line) => line.some(Boolean));
+  for (const column of columns) if (!head.includes(column)) throw new Error(`${source}: no column "${column}"`);
+  return body.map((line) => Object.fromEntries(head.map((column, index) => [column, line[index] ?? ''])));
 }
 
-/** Epoch's CSV → figures; its rows name no effort. */
+const numberIn = (text: string) => (text.trim() ? Number(text) : NaN);
+
+/** Epoch's index as CSV → figures; its rows name no effort. */
 export function readEpoch(text: string): Answer {
-  const rows = csvRows(text);
-  for (const column of ['Display name', 'eci', 'date', 'Organization']) if (!(column in (rows[0] ?? {}))) throw new Error(`Epoch: no column "${column}"`);
+  const rows = csvRows(text, 'Epoch', ['Display name', 'eci', 'date', 'Organization']);
   const figures = rows.flatMap((row): Figure[] => {
     const name = plainName(row['Display name']);
-    const score = row.eci.trim() ? Number(row.eci) : NaN;
-    if (!name || !Number.isFinite(score)) return [];
-    return [{ name, org: plainName(row.Organization), score, ...(/^\d{4}-\d{2}-\d{2}$/.test(row.date) ? { released: row.date } : {}) }];
+    const score = numberIn(row.eci);
+    return name && Number.isFinite(score) ? [{ name, org: plainName(row.Organization), score, ...released(row.date) }] : [];
   });
-  return whole('Epoch', figures, rows.length, figures.flatMap((figure) => figure.released ?? []).sort().at(-1));
+  return whole('Epoch', figures, rows.length, newest(figures));
+}
+
+/** The mean cost of a task, and what a solved one cost at this share of solved tasks (percent). */
+const costs = (share: number, cost: number | undefined) => (cost !== undefined && cost > 0 ? { cost, ...(share > 0 ? { solved: cost / (share / 100) } : {}) } : {});
+
+/** DeepSWE's CSV: the share of its coding tasks solved and the mean cost, per model and effort. */
+export function readDeepswe(text: string): Answer {
+  const rows = csvRows(text, 'DeepSWE', ['Model version', 'Pass@1', 'Reasoning effort', 'Release date', 'Organization', 'Mean cost (USD)']);
+  const figures = rows.flatMap((row): Figure[] => {
+    const name = plainName(row['Model version'].replace(/_[a-z]+$/, '')); // "gpt-5.6-sol_max": the effort has a column of its own
+    const share = 100 * numberIn(row['Pass@1']);
+    if (!name || !(share >= 0 && share <= 100)) return [];
+    const half = 1.96 * Math.sqrt(share * (100 - share) / DEEPSWE_TASKS);
+    return [{ name, org: plainName(row.Organization), effort: effortOf(`model (${row['Reasoning effort']})`), score: share, low: share - half, high: share + half, ...costs(share, numberIn(row['Mean cost (USD)'])), ...released(row['Release date']) }];
+  });
+  return whole('DeepSWE', figures, rows.length, newest(figures));
+}
+
+/**
+ * SWE-rebench's page: each model's share of solved problems per window of problems ("from:to" in milliseconds). Figures
+ * compare only inside one window, so all come from one: the newest end, of these the most models, then the longest.
+ */
+export function readSwerebench(html: string): Answer {
+  const data = [...html.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)].map(([, text]) => JSON.parse(text) as string).join('');
+  const starts = [...data.matchAll(/"modelId":"[^"]*","modelName":"([^"]*)"/g)];
+  const windows = new Map<string, Figure[]>();
+  for (const [index, start] of starts.entries()) {
+    const entry = data.slice(start.index, starts[index + 1]?.index); // never on into the next model's figures
+    const name = plainName(start[1].replace(/^(?=(?:opus|sonnet|haiku|fable)\b)/i, 'Claude ')); // Anthropic's stand there without "Claude"
+    const results = /"rangeStats":\{"all":\{((?:"\d+:\d+":\{[^{}]*\},?)*)\}/.exec(entry)?.[1];
+    if (!name || results === undefined || !entry.includes('"instance_type":"model"')) continue;
+    for (const [, window, text] of results.matchAll(/"(\d+:\d+)":(\{[^{}]*\})/g)) {
+      const { resolvedRate, sem, instanceCosts } = record(JSON.parse(text));
+      const [share, error] = [num(resolvedRate), num(sem)];
+      if (!share || share < 0 || share > 100 || error === undefined) continue; // 0: not run on this window
+      windows.set(window, [...windows.get(window) ?? [], { name, effort: statedEffort(name), score: share, low: share - 1.96 * error, high: share + 1.96 * error, ...costs(share, num(instanceCosts)) }]);
+    }
+  }
+  const times = (window: string) => window.split(':').map(Number);
+  const [best] = [...windows].sort(([a, x], [b, y]) => times(b)[1] - times(a)[1] || y.length - x.length || times(a)[0] - times(b)[0]);
+  if (!best) throw new Error('SWE-rebench: no results in the page');
+  return whole('SWE-rebench', best[1], best[1].length, new Date(times(best[0])[1]).toISOString().slice(0, 10), MIN_ROWS_SWEREBENCH);
+}
+
+/** LLMBenchmark's own figure: what one solved task of SWE-bench Verified cost. A model is named by its page's address. */
+export function readLlmbenchmark(html: string): Answer {
+  const table = html.split('<table').find((part) => part.includes('One attempt'))?.split('</table>')[0] ?? '';
+  const [head = [], ...rows] = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(([, row]) => [...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map(([, text]) => text));
+  const plain = (text = '') => text.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+  const [model, solved, attempt, resolved] = ['Model', 'Cost per solved task', 'One attempt', 'Resolved'].map((column) => {
+    const index = head.findIndex((text) => plain(text) === column);
+    if (index < 0) throw new Error(`LLMBenchmark: no column "${column}"`);
+    return index;
+  });
+  const figures = rows.flatMap((row): Figure[] => {
+    const name = plainName(/href="\/models\/([^"/]+)"/.exec(row[model] ?? '')?.[1]);
+    const [perSolved, cost, share] = [solved, attempt, resolved].map((column) => numberIn(plain(row[column]).replace(/[$,%]/g, '')));
+    return name && perSolved > 0 && share > 0 && share <= 100 ? [{ name, score: share, solved: perSolved, ...(cost > 0 ? { cost } : {}) }] : [];
+  });
+  return whole('LLMBenchmark', figures, rows.length, /\bread <time datetime="([^"]*)"/.exec(html)?.[1]);
 }
 
 /** AA's pages, or a built feed with its `aaIndex` table, → figures. */
@@ -142,27 +232,58 @@ export function readAa(json: unknown, date: string): Answer {
 
 const onScale = (score: unknown): score is number => num(score) !== undefined && (score as number) > 0 && (score as number) <= 100;
 
-const getText: Get = async (url) => {
+async function load(url: string): Promise<{ status: number; bytes: Buffer }> {
   const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const text = await response.text();
-  if (text.length > MAX_CHARS) throw new Error(`an answer of ${text.length} characters`);
-  return text;
+  return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()) };
+}
+
+/** One GET. A connection that hangs or breaks gets another try: Hugging Face's filter answers in 0.3 s or not within 90 (19.12.2026). */
+const getFile: Get = async (url, maxBytes = MAX_BYTES) => {
+  const again = () => load(url);
+  const { status, bytes } = await load(url).catch(again).catch(again);
+  if (status !== 200) throw new Error(`HTTP ${status}`);
+  if (bytes.length > maxBytes) throw new Error(`an answer of ${bytes.length} bytes`);
+  return bytes;
 };
 
-export async function fetchArena(get: Get = getText): Promise<Answer> {
-  const pages: unknown[] = [];
-  for (let offset = 0; offset < ARENA_PAGE * MAX_PAGES; offset += ARENA_PAGE) {
-    const page: unknown = JSON.parse(await get(`${ARENA_URL}&offset=${offset}&length=${ARENA_PAGE}`));
-    pages.push(page);
-    if ((num(record(page).num_rows_total) ?? 0) <= offset + ARENA_PAGE) break;
+/** One file out of a zip archive, by its name. */
+export function unzipped(zip: Buffer, name: string): Buffer {
+  const end = zip.lastIndexOf('PK\x05\x06', undefined, 'latin1');
+  if (end < 0) throw new Error('no zip archive');
+  let at = zip.readUInt32LE(end + 16);
+  for (let left = zip.readUInt16LE(end + 10); left > 0; left -= 1) {
+    const nameLength = zip.readUInt16LE(at + 28);
+    if (zip.toString('utf8', at + 46, at + 46 + nameLength).split('/').at(-1) === name) {
+      const local = zip.readUInt32LE(at + 42);
+      const from = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const packed = zip.subarray(from, from + zip.readUInt32LE(at + 20));
+      return zip.readUInt16LE(at + 10) === 0 ? packed : inflateRawSync(packed, { maxOutputLength: MAX_BYTES });
+    }
+    at += 46 + nameLength + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
   }
-  return readArena(pages);
+  throw new Error(`no ${name} in the archive`);
 }
 
-export async function fetchEpoch(get: Get = getText): Promise<Answer> {
-  return readEpoch(await get(EPOCH_URL));
+async function boardPages(url: string, get: Get): Promise<unknown[]> {
+  const pages: unknown[] = [];
+  for (let offset = 0; offset < PAGE_ROWS * MAX_PAGES; offset += PAGE_ROWS) {
+    const page: unknown = JSON.parse(String(await get(`${url}&offset=${offset}&length=${PAGE_ROWS}`)));
+    pages.push(page);
+    if ((num(record(page).num_rows_total) ?? 0) <= offset + PAGE_ROWS) break;
+  }
+  return pages;
 }
+
+/** The sources that need no account; AA's list comes from generate.mts fetchAa. */
+export type OpenId = Exclude<SourceId, 'aa'>;
+export const FETCH: Record<OpenId, (get?: Get) => Promise<Answer>> = {
+  epoch: async (get = getFile) => readEpoch(String(await get(URLS.epoch))),
+  arena: async (get = getFile) => readArena(await boardPages(URLS.arena, get)),
+  swerebench: async (get = getFile) => readSwerebench(String(await get(URLS.swerebench, MAX_BYTES_SWEREBENCH))),
+  deepswe: async (get = getFile) => readDeepswe(String(unzipped(await get(URLS.deepswe), 'deepswe_external.csv'))),
+  llmbenchmark: async (get = getFile) => readLlmbenchmark(String(await get(URLS.llmbenchmark))),
+  votes: async (get = getFile) => readVotes(await boardPages(URLS.votes, get)),
+};
 
 /** What baseOf drops from a name's end: effort and noise words, numbers of four digits and more. */
 const dropped = (word: string) => baseOf(`x ${word}`) === 'x';
@@ -191,16 +312,14 @@ export interface Matched {
   /** The base name (priors.ts baseOf), with the version behind it when the name carries one. */
   key: string;
   name: string;
-  arena: Figure[];
-  epoch?: Figure;
-  aa: Figure[];
+  figures: Partial<Record<SourceId, Figure[]>>;
 }
 
 /**
  * Same base, same version → one model. A name without its maker ("Hy4" by tencent) is the same as maker and name
  * ("Tencent Hy4") when a source writes it so. What fits more than one model is left out.
  */
-export function matchModels(answers: Partial<Record<SourceId, Answer>>): { models: Matched[]; report: string[] } {
+export function matchModels(answers: Answers): { models: Matched[]; report: string[] } {
   const report: string[] = [];
   const models = new Map<string, Matched>();
   const all = Object.values(answers).flatMap((answer) => answer.figures);
@@ -215,8 +334,13 @@ export function matchModels(answers: Partial<Record<SourceId, Answer>>): { model
     const [full, second] = makers.get(baseOf(text)) ?? [];
     return full && !second ? full : baseOf(text);
   };
+  const add = (key: string, name: string, id: SourceId, figures: Figure[]) => {
+    const model = models.get(key) ?? { key, name, figures: {} };
+    model.figures[id] = [...model.figures[id] ?? [], ...figures];
+    models.set(key, model);
+  };
   const versions = new Map<string, Set<string>>();
-  for (const id of ['epoch', 'arena', 'aa'] as const) {
+  for (const id of new Set<SourceId>(['epoch', 'arena', ...SOURCE_IDS])) { // the first one that knows a model names it
     const answer = answers[id];
     if (!answer || answer.basesOnly) continue;
     const seen = new Map<string, Figure[]>();
@@ -224,33 +348,22 @@ export function matchModels(answers: Partial<Record<SourceId, Answer>>): { model
       const base = nameOf(figure.name);
       const version = versionOf(figure.name);
       versions.set(base, (versions.get(base) ?? new Set()).add(version));
-      const key = version ? `${base} ${version}` : base;
-      seen.set(`${key}|${figure.effort ?? ''}`, [...(seen.get(`${key}|${figure.effort ?? ''}`) ?? []), figure]);
+      const place = `${version ? `${base} ${version}` : base}|${figure.effort ?? ''}`;
+      seen.set(place, [...seen.get(place) ?? [], figure]);
     }
     for (const [place, figures] of seen) {
-      const key = place.slice(0, place.indexOf('|'));
       if (figures.length > 1 && id !== 'aa') { // AA lists variants of one effort ("with fallback"): its best one counts, as in the feed
-        report.push(`${id}: ${figures.map((figure) => figure.name).join(' and ')} are one name – left out`);
+        report.push(`${SOURCES[id].name}: ${figures.map((figure) => figure.name).join(' and ')} are one name – left out`);
         continue;
       }
-      const name = figures[0].name.replace(/\s*\([^)]*\)/g, (group) => (statedEffort(group) ? '' : group)).trim();
-      const model = models.get(key) ?? { key, name, arena: [], aa: [] };
-      if (id === 'epoch') model.epoch = figures[0];
-      else model[id].push(...figures);
-      models.set(key, model);
+      add(place.slice(0, place.indexOf('|')), figures[0].name.replace(/\s*[([][^)\]]*[)\]]/g, (group) => (statedEffort(group) ? '' : group)).trim(), id, figures);
     }
   }
-  if (answers.aa?.basesOnly) {
-    for (const figure of answers.aa.figures) {
-      const base = nameOf(figure.name);
-      const known = [...versions.get(base) ?? []];
-      if (known.length > 1) {
-        report.push(`aa: ${figure.name} ${figure.score} could be any of ${known.map((version) => (version ? `"${version}"` : 'the plain name')).join(', ')} – left out`);
-        continue;
-      }
-      const key = known[0] ? `${base} ${known[0]}` : base;
-      models.set(key, { ...(models.get(key) ?? { key, name: figure.name, arena: [] }), aa: [figure] });
-    }
+  for (const figure of answers.aa?.basesOnly ? answers.aa.figures : []) {
+    const base = nameOf(figure.name);
+    const known = [...versions.get(base) ?? []];
+    if (known.length > 1) report.push(`${SOURCES.aa.name}: ${figure.name} ${figure.score} could be any of ${known.map((version) => (version ? `"${version}"` : 'the plain name')).join(', ')} – left out`);
+    else add(known[0] ? `${base} ${known[0]}` : base, figure.name, 'aa', [figure]);
   }
   return { models: [...models.values()], report };
 }
