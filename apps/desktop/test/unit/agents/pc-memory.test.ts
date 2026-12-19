@@ -28,10 +28,10 @@ interface Turn { person?: boolean; parent?: string }
 function pc(t: TestContext, options: { folder?: boolean } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'pc-memory-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const state = { now: 1_000_000, free: 8 * GIB, inUse: undefined as number | undefined, gb: 0, dead: new Set<number>(), usage: undefined as PcUsage | undefined, listing: undefined as Promise<void> | undefined, measured: 0, awaited: new Set<string>() };
+  const state = { now: 1_000_000, free: 8 * GIB, inUse: undefined as number | undefined, dead: new Set<number>(), usage: undefined as PcUsage | undefined, listing: undefined as Promise<void> | undefined, measured: 0, awaited: new Set<string>() };
   const checks = new Set<() => void>();
   let pids = 100;
-  const company = (id: string, gb?: number) => {
+  const company = (id: string) => {
     const pid = ++pids;
     const started: string[] = [];
     const notes: WaitNote[] = [];
@@ -39,7 +39,7 @@ function pc(t: TestContext, options: { folder?: boolean } = {}) {
     let relieved = 0;
     const memory = new PcMemory({
       ...(options.folder === false ? {} : { dir }), id, pid, now: () => state.now, alive: (other) => !state.dead.has(other), total: TOTAL,
-      limitGb: () => gb ?? state.gb, relieve: async () => { relieved += 1; }, inUse: () => state.inUse,
+      relieve: async () => { relieved += 1; }, inUse: () => state.inUse,
       measure: async () => { state.measured += 1; await state.listing; return state.usage; }, onHeavy: (found) => heavy.push(found),
     });
     const gate = new TurnMemoryGate({
@@ -57,7 +57,7 @@ function pc(t: TestContext, options: { folder?: boolean } = {}) {
   const all: Array<ReturnType<typeof company>> = [];
   return {
     dir, state,
-    company: (id: string, gb?: number) => { const made = company(id, gb); all.push(made); return made; },
+    company: (id: string) => { const made = company(id); all.push(made); return made; },
     /** Time passes: every company's beat, then every gate's re-check. */
     async pass(ms: number) {
       for (let left = ms; left > 0; left -= BEAT_MS) {
@@ -389,25 +389,26 @@ test('an entry that could not be written is written at the next beat', async (t)
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).turns.length, 1, 'before: up to a minute later');
 });
 
-test('the budget: half of the RAM or the number the person set, 3 GB at least', () => {
-  assert.equal(budgetOf(12 * GIB, 0), 6 * GIB);
-  assert.equal(budgetOf(4 * GIB, 0), 3 * GIB);
-  assert.equal(budgetOf(64 * GIB, 0), 32 * GIB);
-  assert.equal(budgetOf(12 * GIB, 8), 8 * GIB);
-  assert.equal(budgetOf(12 * GIB, 1), 3 * GIB, 'less would only ever hold parts back');
+test('the budget is automatic: half of the RAM, 3 GB at least', () => {
+  assert.equal(budgetOf(12 * GIB), 6 * GIB);
+  assert.equal(budgetOf(4 * GIB), 3 * GIB, 'less would only ever hold parts back');
+  assert.equal(budgetOf(64 * GIB), 32 * GIB);
 });
 
-test('the budget set in one company holds for every company: the smallest number set counts', async (t) => {
+test('19.12.2026: the number an older version still writes into its entry changes nothing, the rest of the entry counts', async (t) => {
   const f = pc(t);
   const a = f.company('first');
-  f.company('company-2', 8);
-  const c = f.company('company-3', 5);
-  assert.deepEqual([a.memory.budget(), c.memory.budget()], [5 * GIB, 5 * GIB], 'an automatic company follows the others');
-  f.state.dead.add(c.pid);
-  assert.equal(a.memory.budget(), 8 * GIB, 'a company that is off sets nothing');
-  f.state.gb = 4; // the person sets it in the first company while nobody works
+  const old = f.company('company-2');
+  await old.run('b1');
+  writeFileSync(old.file, JSON.stringify({ ...JSON.parse(readFileSync(old.file, 'utf8')), gb: 40 }));
+  f.state.usage = { bytes: 7 * GIB, heavy: [] }; // over the automatic 6 GiB, far below 40
+  await a.run('parent');
   await f.pass(BEAT_MS);
-  assert.equal(JSON.parse(readFileSync(a.file, 'utf8')).gb, 4, 'the others read it at the next look');
+  assert.equal(a.memory.look().turns.length, 1, 'its turn is seen');
+  assert.equal(a.memory.look().use?.budget, 6 * GIB);
+  void a.run('part', { parent: 'parent' });
+  await flush();
+  assert.deepEqual(a.started, ['parent'], 'the automatic limit holds the part back');
 });
 
 test('the ledger holds numbers only, and a wait for the budget has its own words', async (t) => {

@@ -16,7 +16,7 @@ import { openContextMenu } from '../lib/context-menu.tsx';
 import { deviceList } from '../lib/devices.ts';
 import { listTime } from '../lib/format.ts';
 import { isPersonSession, people } from '../lib/people.ts';
-import { isMobile, openExternal, platform } from '../lib/platform.ts';
+import { openExternal, platform } from '../lib/platform.ts';
 import type { MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -29,6 +29,7 @@ import { useConnectState } from './connect-rows.tsx';
 import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
+import { hereTitle } from './place.ts';
 
 /** The device list: the window's one list (lib/devices.ts – live from the device, again whenever the connection opens, kept
  *  current by its events); on a phone or browser the kept one until then. */
@@ -111,7 +112,7 @@ function BrowserRows() {
   const iosTab = !nativeApp && /iPhone|iPad|iPod/.test(navigator.userAgent) && !isStandalone();
   const hint = pushHint(current, { person: isPersonSession(), chat: can('messages.send'), iosTab, androidApp, nativeApp });
   return (
-    <Group title={isMobile.value || isPhoneApp() ? 'This phone' : 'This browser'} id="settings-this-phone">
+    <Group title={hereTitle()} id="settings-this-phone">
       {!isStandalone() && !isPhoneApp() && (
         <Row label="Install app" hint={installAvailable.value ? undefined : 'Use “Add to Home Screen” in the browser menu'}>
           {installAvailable.value && <button type="button" class="button ghost small" onClick={() => void promptInstall()}>Install</button>}

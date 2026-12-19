@@ -1,4 +1,4 @@
-// Settings › General › "Speech models on this PC", the page's last group (so a removed model moves nothing below it): one
+// "Speech models on this PC", the last group of the PC's rows (Settings › General, on a phone › PC settings) (so a removed model moves nothing below it): one
 // row per local speech model that is here or on its way – job, languages and size, "In use" or its download's progress,
 // and Remove (voice.removeLocal, after one confirm). The app downloads and chooses them itself; the AI changes the choice.
 // Owns: these rows. Never: downloads a model or decides what it says (speech-models-text.ts).
@@ -11,6 +11,7 @@ import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { Group, Row, useBusy } from './controls.tsx';
+import { thePc } from './place.ts';
 import { running, speechRowView } from './speech-models-text.ts';
 import { localModels, readLocalModels, speechPulls, watchSpeechPulls } from './speech-models.ts';
 
@@ -25,7 +26,7 @@ function SpeechModelRow(props: { model: LocalSpeechModel }) {
     chosen: voice?.localStt === model.id,
   });
   const remove = async () => {
-    if (!(await confirm({ title: `Remove ${model.label}?`, body: 'Its files leave this PC. The AI can download it again.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirm({ title: `Remove ${model.label}?`, body: `Its files leave ${thePc}. The AI can download it again.`, confirmLabel: 'Remove', danger: true }))) return;
     await runRemove(async () => {
       await rpc.call('voice.removeLocal', { id: model.id });
       await readLocalModels();
@@ -46,7 +47,7 @@ export function SpeechModelRows() {
   const here = LOCAL_SPEECH_MODELS.filter((model) => offers.some((offer) => offer.id === model.id && offer.installed) || running(speechPulls.value[model.id]));
   if (!here.length) return null;
   return (
-    <Group title="Speech models on this PC" id="settings-speech-models">
+    <Group title={`Speech models on ${thePc}`} id="settings-speech-models">
       {here.map((model) => <SpeechModelRow key={model.id} model={model} />)}
     </Group>
   );
