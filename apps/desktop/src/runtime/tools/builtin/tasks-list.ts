@@ -6,6 +6,9 @@
 // its thread (context/render.ts) – a to-do of a quest its quest's room, one log per task (P4), and its own earlier lines. No
 // time is printed on agent work. 04.12.2026 (A4, one owner): `given` – what I gave away that is still open (it left
 // "## My quests"; context/quest-text.ts givenWork), a quest as its line, a to-do with its owner and state.
+// 19.12.2026 (simpler tool set, Stanislaus #144): a task read whole also says what it has used so far and the company's
+// limit per task (settings ai.taskSpendUsd; tasks/ownership.ts spentCheck pauses past it), so spend.used is an old name
+// of this tool – its taskId is `id`, and an empty id is the task I work on. `search` is now `query` (oldFields).
 // Owns: this tool and its line format for a lone to-do. Never: writes anything.
 
 import type { ToolContext } from '../types.ts';
@@ -20,6 +23,7 @@ import { renderTask, taskAge } from '../../context/task-text.ts';
 import { givenWork, isQuest, myQuestsSection, nextNoteOn, nextNoteWords, noteIdsOf, questLine, questSnapshot, todoState } from '../../context/quest-text.ts';
 import { namesFor, type NoteNames } from '../../tasks/names.ts';
 import { relatedWork } from '../../tasks/related.ts';
+import { aiOf } from '../../../shared/model/system.ts';
 import { defineTool, internal } from './util.ts';
 import { receiverOf, requireTask } from './tasks-util.ts';
 import { roomOf } from '../../tasks/thread.ts';
@@ -43,7 +47,10 @@ function whole(ctx: ToolContext, id: string): string {
   const now = s.clock.now();
   const names = namesFor(s, zone);
   const quest = isQuest(task);
-  const lines = [renderTask(s, task, zone, quest ? '## Quest' : '## To-do'), quest ? 'Now:' : task.parentId ? 'Its quest now:' : 'Now:', ...questSnapshot(s, task, ctx.agent.id, zone, true)];
+  const limit = s.settings ? aiOf(s.settings.get()).taskSpendUsd : undefined; // a host without settings states none
+  const lines = [renderTask(s, task, zone, quest ? '## Quest' : '## To-do'), ...(task.spent ? [] : ['Used so far: nothing priced yet']), // renderTask names a price
+    ...(limit === undefined ? [] : [limit ? `Limit per task: $${limit}, then Autark pauses it and asks.` : 'No limit per task.']),
+    quest ? 'Now:' : task.parentId ? 'Its quest now:' : 'Now:', ...questSnapshot(s, task, ctx.agent.id, zone, true)];
   const holder = quest ? task : task.parentId ? s.tasks.get(task.parentId) ?? task : task; // the quest its snapshot shows
   const note = nextNoteWords(nextNoteOn(s, noteIdsOf(holder)), ctx.agent.id, names, now);
   if (note) lines.push(`${note.charAt(0).toUpperCase()}${note.slice(1)}${holder.id === task.id ? '' : ` (on ${holder.id})`}.`);
@@ -101,41 +108,47 @@ function givenLines(ctx: ToolContext, names: NoteNames, now: number): string[] {
   return givenWork(s, ctx.agent.id).map((task) => openLine(ctx, task, names, now));
 }
 
-export const listTool = defineTool<{ id?: string; who?: string; search?: string; done?: boolean; given?: boolean }>({
+export const listTool = defineTool<{ id?: string; who?: string; query?: string; done?: boolean; given?: boolean }>({
   name: 'tasks.list',
-  description: 'Shows the work as it stands: my quests one line each, or one quest or to-do whole. With an id I see every to-do in it for me, my colleagues and the person, with who, when and since when, and its thread. What I gave away is no longer mine: given shows it, with who has it and how it stands.',
+  description: "Shows the work as it stands: my quests one line each, or one quest or to-do whole. With an id I see every to-do in it, for me, my colleagues and the person, with who has it, when and since when, its thread, and what it has used so far against the company's limit per task.",
   inputSchema: {
     type: 'object',
     properties: {
       id: { type: 'string', description: 'One quest or to-do, whole.' },
       who: { type: 'string', description: '"me" (default), a colleague or a person by name or id, "person", or "all".' },
-      search: { type: 'string', maxLength: 2000, description: 'Words – a line, a title – whose open work I want to find.' },
-      done: { type: 'boolean', description: `What ended in the last ${DONE_DAYS} days.` },
-      given: { type: 'boolean', description: 'What I gave away that is still open – its owner hears it is theirs, I hear how it ends.' },
+      query: { type: 'string', maxLength: 2000, description: 'Words from a line or a title, to find the open work they belong to.' },
+      done: { type: 'boolean', description: `true: what ended in the last ${DONE_DAYS} days.` },
+      given: { type: 'boolean', description: 'true: what I gave away and is still open, with who has it and how it stands.' },
     },
     additionalProperties: false,
   },
   category: 'read',
   needs: {},
+  replaces: { 'spend.used': (args) => ({ id: typeof args.taskId === 'string' ? args.taskId : '' }) },
+  oldFields: { search: 'query' },
   describe: (args) => internal(args.id ? `Read ${args.id}` : args.given ? 'List what I gave away' : 'List the work', args.id),
   async run(args, ctx) {
-    if (args.id?.trim()) return text(whole(ctx, args.id.trim()));
+    if (args.id !== undefined) { // "" (spend.used without taskId): the task I work on
+      const id = args.id.trim() || ctx.taskId || ctx.split?.parentTaskId;
+      return id ? text(whole(ctx, id)) : failure('No task: name one with id.');
+    }
     const s = ctx.services;
     const zone = profileZone(s);
     const now = s.clock.now();
     const names = namesFor(s, zone);
     if (args.given) { const lines = givenLines(ctx, names, now); return text(lines.length ? lines.join('\n') : 'I gave away nothing that is still open.'); }
-    const who = args.who?.trim() || (args.search ? 'all' : 'me');
+    const search = args.query;
+    const who = args.who?.trim() || (search ? 'all' : 'me');
     const owner = ownerFilter(ctx, who);
     if (typeof owner === 'string') return failure(owner);
     const ownerId = owner ? owner.assigneeId ?? (owner.assigneeKind === 'human' ? HUMAN_ID : undefined) : undefined;
     if (args.done) {
-      const ended = s.tasks.list({ ...owner, completedSince: now - DONE_DAYS * DAY, ...(args.search ? { search: args.search } : {}), includeSteps: true, limit: 50 })
+      const ended = s.tasks.list({ ...owner, completedSince: now - DONE_DAYS * DAY, ...(search ? { search } : {}), includeSteps: true, limit: 50 })
         .filter((task) => ownerId === undefined || ownerOf(task) === ownerId);
       return text(ended.length ? ended.map((task) => `${todoLine(task, ctx.agent.id, names, now, false)}${task.result ? ` – ${excerpt(task.result.summary, 160)}` : ''} · ${taskAge(task, zone, now)}`).join('\n') : 'Nothing ended in that time.');
     }
-    if (args.search?.trim()) {
-      const hits = relatedWork(s, args.search, 10, ownerId === undefined ? undefined : (row) => ownerOf(row) !== ownerId);
+    if (search?.trim()) {
+      const hits = relatedWork(s, search, 10, ownerId === undefined ? undefined : (row) => ownerOf(row) !== ownerId);
       const found = hits.map((hit) => s.tasks.get(hit.id)).filter((task): task is TaskView => !!task);
       return text(found.length ? found.map((task) => openLine(ctx, task, names, now)).join('\n') : 'No open work fits these words.');
     }
