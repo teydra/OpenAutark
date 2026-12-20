@@ -172,15 +172,15 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => bye(params, ctx));
   table.add('devices.wake', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'Wakes my own linked PC whose app is closed: a signed wake through the meeting server to its wake helper (runtime/devices/wake.ts).',
+    description: 'Wakes my own linked PC: a Wake-on-LAN packet by its learned MACs (asleep or off, runtime/devices/wol.ts) and a signed wake through the meeting server to its wake helper (app closed, runtime/devices/wake.ts).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const wake = meshOf(ctx).wake;
     if (!wake) throw new WorkforceError('unavailable', 'Waking PCs is not available on this PC.');
-    await wake.call(ctx.extras.mesh, id(o));
-    return { ok: true };
+    const answer: { packet?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
+    return { ok: true, ...(answer?.packet ? { packet: true } : {}) }; // packet: a Wake-on-LAN packet went too (wol.ts)
   });
 
   // ---------------------------------------------------------------- phone / browser access

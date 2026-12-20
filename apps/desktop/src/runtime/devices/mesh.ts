@@ -27,7 +27,8 @@ import { withLink } from './link-quality.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts';
 import { MeshRetries, type RetryReason } from './mesh-retry.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
-import { sendWake, wakeKey, type Waker } from './wake.ts';
+import { ownPc, sendWake, wakeKey, type Waker } from './wake.ts';
+import { ownMacs, wakeOnLan } from './wol.ts';
 import { EVERY_LINK, MeshMethods, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
 import { behindOf } from './sync/health.ts';
@@ -147,7 +148,21 @@ export class DeviceMesh implements DeviceService {
   /** Before a deliberate stop: why this PC goes, to every live link (away.ts, at most BYE_MS). */
   bye(reason: ByeReason): Promise<void> { return sayBye([...this.links.values()].filter((link) => !link.peer.channel.closed).map((link) => link.peer), reason); }
   /** Wakes a linked own PC whose app is closed, through its wake helper (wake.ts). */
-  wake(deviceId: string): Promise<void> { return sendWake(this.waker, this.repo.get(deviceId), (data) => this.deps.identity.sign(data), this.deps.clock.now()); }
+  /**
+   * Wakes a linked own PC: a Wake-on-LAN packet by its learned MACs first (asleep or off – wol.ts), then the signed wake to
+   * its helper (app closed – wake.ts). When only the packet could go, that counts: the woken PC's app connects by itself.
+   */
+  async wake(deviceId: string): Promise<{ packet: boolean }> {
+    const record = this.repo.get(deviceId), now = this.deps.clock.now();
+    const packet = record && ownPc(record) ? await wakeOnLan(this, record, { now, force: true }) : false;
+    try { await sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now); } catch (error) { if (!packet) throw error; }
+    return { packet };
+  }
+  /** 8-L3: a packet for my own linked PC that a call could not reach, at most once per RESEND_MS (call-ends.ts). */
+  lanWake(deviceId: string): Promise<boolean> {
+    const record = this.repo.get(deviceId);
+    return record && ownPc(record) && record.status !== 'online' ? wakeOnLan(this, record, { now: this.deps.clock.now() }) : Promise.resolve(false);
+  }
 
   /** This PC's identity as the connect flow presents it. */
   selfInfo(): PeerInfo {
@@ -219,7 +234,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   /** Called once at startup, after the peer listener is up: connects every linked PC. */
-  start(): void { this.updateSelf({ caps: { wakeKey: wakeKey(this.deps.db, this.deps.clock.now()).pub } }); this.reconnect(); }
+  start(): void { this.updateSelf({ caps: { wakeKey: wakeKey(this.deps.db, this.deps.clock.now()).pub, macs: ownMacs() } }); this.reconnect(); } // 8-L3: my MACs, for a Wake-on-LAN packet while I sleep
 
   /** Dials every linked PC without a live link (event-driven, never a timer). A live link is the keepalive's to judge. */
   reconnect(): void {
