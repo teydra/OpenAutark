@@ -1,20 +1,24 @@
-// Quiet parts return together when the group settles. A notify part can wake its origin earlier with just the
-// unread notify results. The wake queue keeps the earliest dueAt for the group, so finishes close together cost
+// Quiet parts return together when the group settles. A notify part, and any part that did not finish (ended.ts
+// comesAtOnce), wakes its origin earlier with just the unread results of such parts. The wake queue keeps the earliest dueAt for the group, so finishes close together cost
 // one turn. Questions use a separate key: gathering a result must never withdraw an unread question.
 // A successful turn gathers only the results it saw. A settled group whose parts all reached it is 'gathered'.
-// A group the person stopped wakes nobody. agents.split_results reads the full texts (results); FIXES-3 A3 (18.11.2026,
+// A group ended from outside – a person stopped it, all work or its agent stopped, its chat was deleted, its turn is lost –
+// tells its origin once who ended it and how far it came (groupEnded); one that ended with the origin's own stopped turn
+// wakes nobody (runner.ts stop, `quiet`). agents.split_results reads the full texts (results); FIXES-3 A3 (18.11.2026,
 // measured: one extra quiet turn for results the agent had already read): the ended parts it showed are gathered when the
 // reading turn ends 'done', like an input block's.
 // Decision 10 (17.11.2026): while the turn that split waits for a part (wait.ts) that part's end wakes nobody – the call
 // that split it brings the same block back inside the turn (waitedResults), and those parts are gathered when that turn
 // ends 'done' like the next turn's block. When the call's answer reaches nobody (it was cut, or its turn failed) the
 // ended parts it held wake their origin once (wakeUnread).
-// Owns: settle, the origin's wakes, pendingResults, markGathered, results and the waiting call's block. Never: starts or
+// Owns: settle, the origin's wakes (groupEnded among them), pendingResults, markGathered, results and the waiting call's block. Never: starts or
 // stops a split.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { isPaused } from '../../shared/model/tasks.ts';
 import type { Split, SplitGroup } from '../../shared/model/splits.ts';
 import { isTerminal, type SplitCore } from './core.ts';
+import { comesAtOnce } from './ended.ts';
 import { fullResults, resultsBlock, type Did } from './results.ts';
 import { partDigest } from './digest.ts';
 import type { WaitNote } from './wait.ts';
@@ -53,14 +57,37 @@ function wakeOrigin(core: SplitCore, group: SplitGroup, note: string, dueAt = co
   });
 }
 
-/** A notify part ended for good: its origin wakes after the brief batching window, its siblings may still work (a stopped group wakes nobody). */
+/** A part that comes back at once ended for good (ended.ts comesAtOnce): its origin wakes after the brief batching window, its siblings may still work. */
 export function returned(core: SplitCore, splitId: string): void {
   const split = core.repo.getSplit(splitId);
-  if (!split?.notify || !isTerminal(split.status) || core.waits.waiting(splitId)) return;
+  if (!split || !comesAtOnce(split) || !isTerminal(split.status) || core.waits.waiting(splitId)) return;
   const group = core.repo.getGroup(split.groupId);
   if (group?.status !== 'running') return;
   try { wakeOrigin(core, group, returnNote(group, split), core.now() + BATCH_MS); } catch (error) {
     core.deps.log.warn('a part\'s return did not wake its origin; its group\'s end will', { splitId, error: String(error) });
+  }
+}
+
+/** What the origin reads when a whole group ended from outside: who ended it, how far it came, how its results are read. */
+function endedNote(group: SplitGroup, splits: readonly Split[], why: string): string {
+  const done = splits.filter((split) => split.status === 'done').length;
+  return `My ${splits.length === 1 ? 'part' : `${splits.length} parts`} for "${cut(group.goal, NOTE_GOAL)}" ended before the work was through. ${why} ${done ? `${done} of ${splits.length}` : 'None'} finished; agents.split_results {"groupId":"${group.id}"} shows what each brought back. `
+    + 'What a person stopped starts again only when they ask; otherwise I go on with what is still needed, or say what is missing to whoever waits for it.';
+}
+
+/**
+ * A whole group ended from outside (`why`, as its parts say it): its origin wakes once, except for a turn of it that waits
+ * for these parts – its call comes back with them. `chatGone`: the chat it was split in is deleted, so the wake names none;
+ * a paused task is left out too, since a wake about it is dropped.
+ */
+export function groupEnded(core: SplitCore, group: SplitGroup, why: string, chatGone = false): void {
+  const splits = core.repo.listSplits({ groupId: group.id });
+  if (!splits.length || splits.some((split) => core.waits.waiting(split.id))) return;
+  const task = group.taskId ? core.services()?.tasks?.get(group.taskId) : undefined;
+  const { conversationId, taskId, ...rest } = group;
+  const about = { ...rest, ...(conversationId && !chatGone ? { conversationId } : {}), ...(taskId && !(task && isPaused(task)) ? { taskId } : {}) };
+  try { wakeOrigin(core, about, endedNote(group, splits, why)); } catch (error) {
+    core.deps.log.warn('the end of a split group did not wake its origin', { groupId: group.id, error: String(error) });
   }
 }
 
@@ -78,12 +105,12 @@ export function settle(core: SplitCore, groupId: string): boolean {
   return true;
 }
 
-export const visible = (group: SplitGroup, split: Split) => group.status !== 'running' || split.notify === true;
+export const visible = (group: SplitGroup, split: Split) => group.status !== 'running' || comesAtOnce(split);
 const waiting = (split: Split) => isTerminal(split.status) && split.gatheredAt === undefined;
 
 /**
  * Decision 10: the ended parts of `group` that reached nobody – their wake was skipped while a call waited for them, and
- * that call's answer was not read – wake the origin once, with the notes they sent it meanwhile (a stopped group wakes nobody).
+ * that call's answer was not read – wake the origin once, with the notes they sent it meanwhile.
  */
 export function wakeUnread(core: SplitCore, group: SplitGroup, notes: readonly WaitNote[] = []): void {
   if (group.status !== 'running' && group.status !== 'settled') return;
@@ -114,7 +141,7 @@ export function pendingResults(core: SplitCore, agentId: string, thread: string)
 /** Decision 10: how many characters of my parts' notes while I waited ride in that call's result. */
 const NOTES_CHARS = 6_000;
 export const TOLD_WAITING = 'What my parts told me while I waited:';
-export const STILL_WORKING = 'My remaining results come back together, or earlier for parts marked notify.';
+export const STILL_WORKING = 'My remaining results come back together, or earlier for parts marked notify or not finished.';
 
 /** The notes of a wait as lines, newest last, within NOTES_CHARS; [] when none came. */
 function notesText(notes: readonly WaitNote[]): string[] {

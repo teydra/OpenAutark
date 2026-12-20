@@ -1,6 +1,6 @@
 // Wave 3: Main Skills in <data>/agents/<id>/skills are part of the one skill library.
 // - save with `main` creates one in the agent's folder (a taken name is refused); saving it again stays there;
-// - the agent's prompt lists them in their own section (never the full text) and its index and suggestions leave
+// - the agent's prompt names them in one line (never the full text) and its index and suggestions leave
 //   them out; other agents do not see them by default; skills.list names them; disabled ones are not listed;
 // - an agent file import with `main` lands in the Main Skills, waiting for review;
 // Owns: these assertions only.
@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { mainSkillsSection } from '../../../src/runtime/agent-core/prompt.ts';
+import { mainSkillsLine } from '../../../src/runtime/agent-core/prompt.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -57,16 +57,10 @@ test('the prompt lists an agent\'s Main Skills apart from its index; other agent
     f.skills.save({ name: 'checklist', description: 'Final checklist before sending a text.', body: 'Check.', ownerAgentId: writer.id, main: true });
     f.skills.save({ name: 'shared-tips', description: 'Tips for every agent', body: 'Tip.' });
     const writerNow = f.org.get(writer.id)!;
-    const section = mainSkillsSection(services, writerNow);
-    assert.equal(section, [
-      'My main skills (in my folder, knowledge.open by name):',
-      '- checklist – Final checklist before sending a text.',
-      '- house-style – Our house style for every text.',
-    ].join('\n'));
-    assert.ok(!section.includes('SECRET BODY'), 'never the full text');
+    assert.equal(mainSkillsLine(services, writerNow), 'My main skills: checklist, house-style.', 'names only');
     assert.deepEqual(f.skills.indexFor(writerNow, writing).map((skill) => skill.name), ['shared-tips'], 'the index leaves them out');
     assert.deepEqual(f.skills.indexFor(f.org.get(other.id)!, writing).map((skill) => skill.name), ['shared-tips'], 'another agent does not see them');
-    assert.equal(mainSkillsSection(services, f.org.get(other.id)!), '');
+    assert.equal(mainSkillsLine(services, f.org.get(other.id)!), '');
   } finally { f.cleanup(); }
 });
 
@@ -96,6 +90,6 @@ test('a hand-written SKILL.md that needs a fix is named in agents.core; without 
     f.time.advance(5000);
     const info = f.core.info(writer.id, false);
     assert.deepEqual(info.skillProblems, [{ folder: 'binary', problem: 'not-text' }, { folder: 'no-text', problem: 'no-description' }]);
-    assert.match(mainSkillsSection(services, f.org.get(writer.id)!), /\n- no-text – Body only\.$/, 'B-078 D12: a missing description is the body\'s first sentence until one is generated');
+    assert.equal(mainSkillsLine(services, f.org.get(writer.id)!), 'My main skills: binary, no-text.', 'B-078 D12: one without a description is still named');
   } finally { f.cleanup(); }
 });

@@ -271,7 +271,10 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).
     answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
   }));
-  if (record) lines.unshift(PROJECTION.history, record, PROJECTION.fresh);
+  // After a compaction not yet taken up the record opens with the handover's own header (after-compaction.md), else with the
+  // history one (projection.ts); neither says how the session began.
+  const head = foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
+  if (record) lines.unshift(head, record, PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   const volatile = shown ? shown.text : prompt.volatile;

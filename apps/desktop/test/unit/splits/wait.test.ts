@@ -2,7 +2,7 @@
 // real split service and the real split tools –
 // - the parts start at the call, not at the turn's end, and the call answers with each part's closing words, its model
 //   and how it ended; those parts wake nobody and are gathered when that turn ends 'done' (FIXES-2 A2);
-// - a part that failed stands in the same result with its reason;
+// - a part that failed ends the wait at once with its reason; the parts still working come back later;
 // - the person stops the turn that waits (afterParentTurn 'stopped', on every engine whatever the call's signal says):
 //   its groups stop as the person's and nobody wakes (FIXES-2 A1); a call cut for another reason (an urgent line, the
 //   stall watch, a shutdown, the hub's lease) leaves them working, and the parts that ended meanwhile wake the origin;
@@ -83,17 +83,18 @@ test('a waiting split starts its parts at the call and brings both closing words
   assert.equal(w.lanes.started.length, 2, 'the turn\'s end starts nothing again');
 });
 
-test('a part that failed stands in the same result with its reason', async () => {
+test('a part that failed ends the wait at once with its reason; the other comes back when it ends', async () => {
   const w = world();
   const { splitIds } = waiting(w);
   const result = w.splits.waitFor({ agentId: 'ag_ava', runId: PARENT, splitIds, signal: new AbortController().signal });
   w.lanes.end(w.lanes.started[0], 'failed', { error: 'There is no drive D: on this PC.' });
-  w.lanes.end(w.lanes.started[1], 'done', { answer: 'Twelve videos on the channel.' });
   const waited = await result;
-  assert.equal(waited.ended, 'parts');
+  assert.equal(waited.ended, 'early');
   assert.match(waited.text, /### #1 Look on D: – failed – There is no drive D: on this PC\./);
-  assert.match(waited.text, /### #2 List the channel – done/);
-  assert.equal(w.wakes.list('ag_ava').length, 0);
+  assert.match(waited.text, new RegExp(STILL_WORKING));
+  assert.equal(w.wakes.list('ag_ava').length, 0, 'the call brought it back');
+  w.lanes.end(w.lanes.started[1], 'done', { answer: 'Twelve videos on the channel.' });
+  assert.equal(w.wakes.list('ag_ava').length, 1, 'the other one wakes its origin');
 });
 
 /** How the dispatcher aborts a turn (agents/dispatch-runs.ts abortTurn): its reason names the kind of stop. */

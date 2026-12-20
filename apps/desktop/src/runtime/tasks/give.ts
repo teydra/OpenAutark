@@ -137,7 +137,7 @@ function routerInstructions(s: TaskServiceImpl['s']): string {
 
 /**
  * "team": the one owner the task router picks now (task router, 07.12.2026, owner: "richtige Intelligenz"): one decision
- * with explain over every target's card (router/context.ts – role, "## My role", open work, chats), the similar open work
+ * with explain over every target's card (router/context.ts – role, job, open work, chats), the similar open work
  * and the company picture, under resources/prompts/router.md. A named target is the pick, with its one-line why (`routed`);
  * the hub's "none" → the manager, with what is unclear and the closest target (`routed.unsure`); no answer twice → the
  * manager too, said as such (`routed.failed`) – never a random agent. The task's own row (row first, owner after) is no "similar work" of itself (`task.id`).

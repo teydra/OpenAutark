@@ -53,10 +53,12 @@ export function contextText(contextTokens: number, due: boolean): string {
   return due ? `${size}, so I compact (\`compact\`) at the next good point.` : `${size}.`;
 }
 
-/** The live sections without the context line – for a turn on a new session, which the old session's size does not describe. */
+/** The live sections without the context sentence – for a turn on a new session, which the old session's size does not describe.
+ *  It ends its line (the Now line's last sentence, prompt-volatile.ts nowSection); a line left empty goes with it. */
 export function withoutContextLine<T extends { name: string; text: string }>(sections: T[]): T[] {
+  const cut = (line: string): string => (line.includes(CONTEXT_PREFIX) ? line.slice(0, line.indexOf(CONTEXT_PREFIX)).trimEnd() : line);
   return sections.map((section) => section.name === 'now'
-    ? { ...section, text: section.text.split('\n').filter((line) => !line.startsWith(CONTEXT_PREFIX)).join('\n') }
+    ? { ...section, text: section.text.split('\n').map(cut).filter((line, at, all) => line || all.length === 1).join('\n') }
     : section);
 }
 

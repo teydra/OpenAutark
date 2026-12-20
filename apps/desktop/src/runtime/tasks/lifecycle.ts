@@ -9,20 +9,21 @@
 //   turn end, a closed quest ends its open to-dos, every giver hears how it ended (nearest first, once each; nobody when
 //   it ends quietly), the quest's owner hears a to-do ended, what waits on it goes on (depends.ts), an ask to the person
 //   dropped without their word asks back;
-// - removed: wakes, schedules and mini-app takes go.
+// - removed: wakes, schedules and mini-app takes go; whoever gave it hears it (givers.ts, as for a pause).
 // Every wake and notice is on the task, never in a chat. A new part that is an agent's ask has no "Part:" line.
 // Owns: wakes, notifications and status lines that follow a task change. Never: wakes the one who made the change,
 // or wakes archived agents.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { giverOf, isFinished, isPaused, type Task, ownerOf, proofOf, stateWord } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, ownerOf, proofOf, stateWord } from '../../shared/model/tasks.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { stopRuns } from './owners.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { waitsEnded } from './depends.ts';
 import { tell, tellGiven, withdrawWait } from './give.ts';
+import { giversNearestFirst, stoodStill } from './givers.ts';
 import { nameOf } from './names.ts';
 import { endNote, endWaitOn, pieceEnded } from './transitions.ts';
 import { closeTodos, openTodos, reopenTodos } from './quests.ts';
@@ -174,6 +175,7 @@ export class TaskLifecycle {
     }
     stopRuns(this.t, task, by);
     for (const gone of [task, ...parts]) waitsEnded(this.t, gone, 'removed');
+    stoodStill(this.t, task, by, `was removed by ${nameOf(s, by)} before it was finished.`);
   }
 }
 
@@ -230,12 +232,6 @@ function dropWaitLine(t: TaskServiceImpl, task: Task): void {
 /** An agent's ask to a person (a person's to-do with a widget an agent made): its line in the room is the asker's own. */
 function agentAsk(task: Task): boolean {
   return task.assigneeKind === 'human' && task.widget !== undefined && !isHumanActor(task.createdBy) && task.createdBy !== SYSTEM_ID;
-}
-
-/** Who handed `task` on, nearest first, each once: its giver (giverOf), then its chain (ledger.givers) back to the first. */
-function giversNearestFirst(task: Task): string[] {
-  const chain = [giverOf(task), ...[...(task.ledger.givers ?? [])].reverse()];
-  return chain.filter((id, index) => id && chain.indexOf(id) === index);
 }
 
 /** A to-do the person answered through its widget or declined: their own line in the chat says it (answer-receipt.ts). */

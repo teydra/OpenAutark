@@ -91,7 +91,7 @@ export class FakeLanes {
    * is still the dispatcher's (agents/dispatch-runs.ts: turn-finish runs inside the lane, its entry goes in `finally`) –
    * then the lane freed and the lane-free listeners fired.
    */
-  end(splitId: string, status: EndStatus, options: { answer?: string; retryable?: boolean; requeue?: boolean; wait?: boolean; error?: string; costUsd?: number } = {}): string {
+  end(splitId: string, status: EndStatus, options: { answer?: string; retryable?: boolean; requeue?: boolean; goesOn?: boolean; wait?: boolean; error?: string; costUsd?: number } = {}): string {
     const lane = this.lanes.get(splitId);
     if (!lane) throw new Error(`no lane for ${splitId}`);
     const { splits, runs, clock } = this.w();
@@ -106,7 +106,7 @@ export class FakeLanes {
       ...(options.costUsd !== undefined ? { costUsd: options.costUsd } : {}), ...(options.error ? { error: options.error } : {}),
     });
     splits.onSplitRunEnd(splitId, {
-      runId: lane.runId, status, ...(options.retryable ? { retryable: true } : {}), ...(options.requeue ? { requeue: true } : {}),
+      runId: lane.runId, status, ...(options.retryable ? { retryable: true } : {}), ...(options.requeue ? { requeue: true } : {}), ...(options.goesOn ? { goesOn: true } : {}),
       ...(options.wait ? { wait: true } : {}), ...(options.error ? { error: options.error } : {}),
     });
     if (this.lanes.get(splitId) === lane) this.lanes.delete(splitId);

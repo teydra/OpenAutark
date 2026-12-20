@@ -3,6 +3,8 @@
 // are what the turn is for. 13.11.2026: never a chat's history – there is none in an agent.
 // 11.12.2026 (3.4.46): the record ends with my own last message, so the header after it names the record's end. A bare
 // "What is new:" read as the last line of that message: Haiku twice "corrected" it in the person's chat, a line they never saw.
+// Which header it is says why the session is fresh: after a compaction the shipped text resources/prompts/after-compaction.md,
+// whose first words are PROJECTION.compacted; in every other case (a first turn, a restart, another engine) the history one.
 // Only turn-prepare.ts writes a header line: a body line equal to one is escaped (quoteHeaders, in
 // render.ts neutralize() and for notes). Also the marks of chat lines render.ts writes and
 // the fake engine (engines/fake.ts) reads: the agent's own author label and the notes of a
@@ -16,6 +18,7 @@
 
 export const PROJECTION = {
   history: 'What came before:',
+  compacted: 'What follows is my handover and the messages still open',
   fresh: 'That was before. What is new since then:',
 } as const;
 
@@ -30,18 +33,18 @@ export const HELD = {
 } as const;
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const HEADER_LINE = new RegExp(`^(${Object.values(PROJECTION).map(literal).join('|')})$`, 'gm');
+const HEADER_LINE = new RegExp(`^(?:${literal(PROJECTION.history)}|${literal(PROJECTION.fresh)})$|^${literal(PROJECTION.compacted)}`, 'gm');
 
-/** Escapes lines that equal a section header ("\New messages:"), so text cannot end or start the history. */
+/** Escapes lines that are a section header ("\New messages:") or begin as the one after a compaction, so text cannot end or start the history. */
 export function quoteHeaders(text: string): string {
-  return text.replace(HEADER_LINE, '\\$1');
+  return text.replace(HEADER_LINE, '\\$&');
 }
 
-/** Where `header` starts a paragraph of its own line (the turn input joins its parts with blank lines), or -1. */
-function paragraphAt(text: string, header: string, from = 0): number {
+/** Where `header` starts a paragraph (the turn input joins its parts with blank lines) and is its whole line, with `open` only the line's beginning; or -1. */
+function paragraphAt(text: string, header: string, from = 0, open = false): number {
   for (let at = text.indexOf(header, from); at >= 0; at = text.indexOf(header, at + 1)) {
     const starts = at === 0 || text.startsWith('\n\n', at - 2);
-    const ends = at + header.length === text.length || text[at + header.length] === '\n';
+    const ends = open || at + header.length === text.length || text[at + header.length] === '\n';
     if (starts && ends) return at;
   }
   return -1;
@@ -52,8 +55,9 @@ function paragraphAt(text: string, header: string, from = 0): number {
  * nothing new follows). An input without it (a resumed session's input, notes only) comes back unchanged.
  */
 export function withoutHistory(text: string): string {
-  const start = paragraphAt(text, PROJECTION.history);
-  if (start < 0) return text;
+  const starts = [paragraphAt(text, PROJECTION.history), paragraphAt(text, PROJECTION.compacted, 0, true)].filter((at) => at >= 0);
+  if (!starts.length) return text;
+  const start = Math.min(...starts);
   const fresh = paragraphAt(text, PROJECTION.fresh, start);
   const end = fresh < 0 ? text.length : fresh + PROJECTION.fresh.length + 1;
   return `${text.slice(0, start)}${text.slice(end)}`.trim();

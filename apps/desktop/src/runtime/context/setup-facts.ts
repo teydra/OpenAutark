@@ -1,6 +1,6 @@
 // The app's live state, for the read tool app.status (tools/builtin/app-status.ts): first run, spaces, agents per space
 // with their managers, accounts, usable strong models, paid use, linked PCs, paired phones/browsers. No turn
-// carries the list. The decision models stand by name (usesLine). Every prompt carries one models line (modelsFactsLine:
+// carries the list. The decision models stand by name (usesLine). Every prompt carries one model table (modelsTable:
 // price, AA index, plan/key/local) as its own volatile section ('models'), so a catalog change renews no session.
 // context/environment.ts reuses cleanLabel and linkedPcs. An account shows what holds it (accounts/plan-hold.ts): "at its
 // limit until <time>" or "cooling until <time>".
@@ -18,7 +18,7 @@ import { decisionConnection } from '../decision/systemone.ts';
 import { isDecisionModelName } from '../models/catalog-merge.ts';
 import { helperModel } from '../routing/helper-default.ts';
 import { resolvePin, routeOrder } from '../routing/pins.ts';
-import { factsLine, specialistKinds } from '../routing/model-facts.ts';
+import { factsTable, specialistKinds } from '../routing/model-facts.ts';
 import { availableEntries, modelAccess } from '../routing/pool.ts';
 import { RunRepo } from '../store/runs.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts'; // B-080
@@ -105,16 +105,16 @@ function modelFacts(services: RuntimeServices): NonNullable<SetupFacts['models']
 const RECENT_MODEL_RUNS = 512;
 
 /**
- * B-078 (D16): the models line of every agent's prompt (B-089: the volatile section 'models', context/prompt-volatile.ts) – the work
- * models that can run now with list price, AA index and how a turn on each is paid (routing/model-facts.ts factsLine); ''
- * when the catalog cannot be read or nothing is connected. Recent use orders the shortlist (RECENT_MODEL_RUNS).
+ * The model table of every agent's prompt (the volatile section 'models', context/prompt-volatile.ts): the work models that
+ * can run now with list price, AA index, how a turn on each is paid and our note (routing/model-facts.ts factsTable); ''
+ * when the catalog cannot be read or nothing is connected. Recent use decides which of them stand in it (RECENT_MODEL_RUNS).
  */
-export function modelsFactsLine(services: RuntimeServices): string {
+export function modelsTable(services: RuntimeServices): string {
   return quiet(() => {
     const { autoFor } = modelAccess(services); // what Auto may pick: a key kept to images is no work model here (pool.ts)
     const entries = availableEntries(services.catalog.list().filter((model) => !specialistKinds(model)), autoFor);
     const recent = quiet(() => new RunRepo(services.db).recentModelCounts(RECENT_MODEL_RUNS), []);
-    return factsLine(entries, recent);
+    return factsTable(entries, recent);
   }, '');
 }
 

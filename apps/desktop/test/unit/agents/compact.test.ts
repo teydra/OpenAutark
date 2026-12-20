@@ -117,6 +117,9 @@ test('a fold starts one session fresh; compacting is due before the hard limit',
   const now = { name: 'now', text: `Time: 9:00\n${contextText(61_000, true)}\nTasks: 2 open` };
   const other = { name: 'team', text: contextText(61_000, false) };
   assert.deepEqual(withoutContextLine([now, other]), [{ name: 'now', text: 'Time: 9:00\nTasks: 2 open' }, other]);
+  // The Now line as prompt-volatile.ts joins it: the size is its last sentence; the rest of the line stays.
+  const joined = { name: 'now', text: `Now: Sun 20 Dec 2026, 4:00 (Europe/Vienna). I run on Claude Opus 5.5 at effort high. ${contextText(61_000, true)}` };
+  assert.deepEqual(withoutContextLine([joined]), [{ name: 'now', text: 'Now: Sun 20 Dec 2026, 4:00 (Europe/Vienna). I run on Claude Opus 5.5 at effort high.' }]);
 });
 
 test('a near-empty handover is refused and the history stays; an empty one changes nothing', () => {
