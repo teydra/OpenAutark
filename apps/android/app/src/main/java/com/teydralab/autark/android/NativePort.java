@@ -36,8 +36,8 @@
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
 // 19.12.2026 (the phone's screen in a call): 'screen.start' {id} – Android's question, then 'screen.started' {id} or 'screen.failed'
 // {id, problem}; each 'screen.next' {id} is answered by one 'screen.frame' {id, data} (a JPEG, base64) once the screen changed;
-// 'screen.stop' {id} ends it, 'screen.stopped' {id} says the phone did (phoneuse/ScreenShare); a page that goes or whose voice
-// ends stops it too; 'status' says screenShare:true.
+// 'screen.stop' {id} ends it, 'screen.stopped' {id} says the phone did (phoneuse/ScreenShare); a page that goes stops it too, and
+// one whose voice or link to the PC stays away for as long as phoneuse/ShareWait gives it; 'status' says screenShare:true.
 // task_zz5dc291 01.12.2026: the page's 'clip' {id} (a tap on "Paste picture from clipboard") – ClipPicture reads the
 // clipboard's picture then and answers 'clip' {id, name, mime, data} or {id, problem}; 'status' says clip:true.
 // 07.12.2026 (calls rebuild P3): the page's 'call.audioRoutes' is answered {t:'call.audioRoutes', routes:['earpiece'|'speaker'|'bluetooth'…],
@@ -82,6 +82,7 @@ import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
 import com.teydralab.autark.android.phoneuse.PhoneAudioText;
 import com.teydralab.autark.android.phoneuse.PlanHearing;
 import com.teydralab.autark.android.phoneuse.ScreenShare;
+import com.teydralab.autark.android.phoneuse.ShareWait;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
@@ -152,6 +153,9 @@ final class NativePort {
     private int mixRound;
     private String mixId;
     private final ScreenShare screen;
+    /** How long a shared screen outlives its call's voice or link (main thread), and what happens then. */
+    private final ShareWait shareWait;
+    private final Runnable shareEnds;
     /** The bubble's state to the page ('bubble.state'). */
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
@@ -165,6 +169,8 @@ final class NativePort {
         this.speech = new PhoneSpeech(activity, (id) -> send(message("speechDone", "id", id)));
         this.downloads = new PhoneDownloads(activity, (name, file) -> send(message("saved", "name", name, "file", file)));
         this.screen = new ScreenShare(activity, (type, id, key, value) -> send(key == null ? message(type, "id", id) : message(type, "id", id, key, value)));
+        this.shareEnds = () -> screen.stop(null);
+        this.shareWait = new ShareWait(SystemClock::uptimeMillis, (ms) -> { main.removeCallbacks(shareEnds); if (ms != ShareWait.NONE) main.postDelayed(shareEnds, ms); });
     }
 
     /** A new main-frame document finished loading in view (PhoneNavigation: newDocument). Main thread. */
@@ -446,6 +452,7 @@ final class NativePort {
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
         screen.stop(null);
+        shareWait.gone(); // the next page's share is not this one's
         mixStop(null);
         if (port != null) { try { port.close(); } catch (IllegalStateException ignored) { /* already closed */ } }
         port = null;
@@ -521,7 +528,10 @@ final class NativePort {
                     posted.accept(syncGeneration, listener.inFront());
                 });
             }
-            @Override public void state(boolean up, String pc) { sendText(mine, Json.write(pc == null ? Json.map("t", "link.state", "up", up, "syncReady", true) : Json.map("t", "link.state", "up", up, "syncReady", true, "pc", pc))); }
+            @Override public void state(boolean up, String pc) {
+                main.post(() -> { if (port == mine) shareWait.link(up); }); // before the page hears it, and so before its voice ends over it
+                sendText(mine, Json.write(pc == null ? Json.map("t", "link.state", "up", up, "syncReady", true) : Json.map("t", "link.state", "up", up, "syncReady", true, "pc", pc)));
+            }
         };
         attached.attach(sink);
     }
@@ -552,7 +562,7 @@ final class NativePort {
     }
     private void voice(boolean on, String kind, boolean connected) {
         voice = on;
-        if (!on) screen.stop(null); // the call is over, and in the background the page stands still now
+        shareWait.voice(on);
         listener.voiceLive(on, kind, connected);
     }
 
