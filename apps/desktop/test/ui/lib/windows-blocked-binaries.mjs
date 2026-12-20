@@ -5,6 +5,8 @@
 // - Electron's installer unpacks its zip with an unsigned native module, so node_modules/electron/dist never appeared and
 //   `require('electron')` threw. ensureElectron unpacks the same zip with Windows' own tar.exe, as electron's install.js would;
 // - Playwright's chrome-headless-shell.exe (page tests): chooseChromium hands them the signed Chrome or Edge instead.
+// electron.exe itself is unsigned in some versions (45.4.1 on 20.12.2026); no test file can work around that, so ensureElectron
+// says so once instead of every window test failing with "Process failed to launch!".
 // On every other PC this file does nothing.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -44,15 +46,21 @@ export function ensureElectron() {
   const exe = path.join(electron, 'dist', 'electron.exe');
   if (!existsSync(path.join(electron, 'package.json'))) return 'electron not installed';
   const version = JSON.parse(readFileSync(path.join(electron, 'package.json'), 'utf8')).version;
-  if (existsSync(exe) && existsSync(path.join(electron, 'path.txt'))) return 'present';
-  const zip = cachedZip(version);
-  if (!zip) return `no cached electron-v${version} zip (run once: npx install-electron --no, or download it into the electron cache)`;
-  mkdirSync(path.join(electron, 'dist'), { recursive: true });
-  const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
-  const result = spawnSync(tar, ['-xf', zip, '-C', path.join(electron, 'dist')], { stdio: 'ignore', windowsHide: true });
-  if (result.status !== 0 || !existsSync(exe)) return `tar.exe could not unpack ${zip}`;
-  writeFileSync(path.join(electron, 'path.txt'), 'electron.exe');
-  return 'unpacked';
+  let state = 'present';
+  if (!existsSync(exe) || !existsSync(path.join(electron, 'path.txt'))) {
+    const zip = cachedZip(version);
+    if (!zip) return `no cached electron-v${version} zip (run once: npx install-electron --no, or download it into the electron cache)`;
+    mkdirSync(path.join(electron, 'dist'), { recursive: true });
+    const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    const result = spawnSync(tar, ['-xf', zip, '-C', path.join(electron, 'dist')], { stdio: 'ignore', windowsHide: true });
+    if (result.status !== 0 || !existsSync(exe)) return `tar.exe could not unpack ${zip}`;
+    writeFileSync(path.join(electron, 'path.txt'), 'electron.exe');
+    state = 'unpacked';
+  }
+  // electron.exe of some versions is unsigned too; then Playwright only says "Process failed to launch!".
+  const probe = spawnSync(exe, ['--version'], { stdio: 'ignore', windowsHide: true, timeout: 20_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+  if (probe.error) return `Windows refuses ${exe} (${probe.error.code || probe.error.message}; Smart App Control?) – window tests cannot start on this PC, page tests still run`;
+  return state;
 }
 
 /** Page tests launch Playwright's own headless shell, which is unsigned too: where Windows refuses it, they get the signed

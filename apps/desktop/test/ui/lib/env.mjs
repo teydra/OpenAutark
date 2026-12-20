@@ -17,7 +17,7 @@ process.env.AUTARK_NO_COUNT = '1';
 redirectEsbuild();
 await chooseChromium();
 const electronState = ensureElectron();
-if (process.platform === 'win32' && !['present', 'unpacked'].includes(electronState)) console.warn(`window tests: no Electron – ${electronState}`);
+if (process.platform === 'win32' && !['present', 'unpacked'].includes(electronState)) console.warn(`window tests: no usable Electron – ${electronState}`);
 const launch = electron.launch.bind(electron);
 electron.launch = (options = {}) => launch({ ...options, args: [...(options.args ?? []), '--mute-audio'] });
 if (process.platform === 'linux') {
