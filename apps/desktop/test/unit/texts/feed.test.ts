@@ -350,13 +350,16 @@ test('a changed skill text stands in its whole folder: the skill\'s other files 
   s.ship('skills/probe/more.md', 'shipped more', 1);
   s.write(s.resources, 'skills/probe/scripts/run.mjs', 'run');
   s.ship('skills/other/SKILL.md', skill('other').replace('name: probe', 'name: other'), 1);
+  s.ship('skills/loose.md', 'shipped loose', 1);
   const library = () => new SkillLibrary({ paths: { workspace: path.join(s.data, 'ws'), resources: s.resources }, clock: s.time, home: '', feedSkills: () => s.standards.skillsDir() });
+  assert.equal(s.standards.skillsDir(), undefined, 'a feed folder from before is not read until this start built it');
   assert.match(library().get('probe')!.body, /shipped body/);
-  await s.pull(published(10, { 'skills/probe/SKILL.md': { text: skill('feed body'), v: 2 }, 'skills/added/SKILL.md': { text: skill('added').replace('name: probe', 'name: added'), v: 1 } }));
+  await s.pull(published(10, { 'skills/probe/SKILL.md': { text: skill('feed body'), v: 2 }, 'skills/added/SKILL.md': { text: skill('added').replace('name: probe', 'name: added'), v: 1 }, 'skills/loose.md': { text: 'feed loose', v: 2 } }));
   assert.match(library().get('probe')!.body, /feed body/);
   assert.match(library().get('added')!.body, /added/);
   assert.match(library().get('other')!.body, /other/);
   const dir = s.standards.skillsDir()!;
+  assert.equal(existsSync(path.join(dir, 'loose.md')), false, 'a file right under skills/ is no skill\'s and breaks none');
   assert.deepEqual([readFileSync(path.join(dir, 'probe', 'more.md'), 'utf8'), readFileSync(path.join(dir, 'probe', 'scripts', 'run.mjs'), 'utf8')], ['shipped more', 'run']);
   assert.equal(existsSync(path.join(dir, 'other')), false, 'an unchanged skill is read from the app');
   // only a file beside an unchanged SKILL.md changes

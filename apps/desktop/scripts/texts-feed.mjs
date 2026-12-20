@@ -4,6 +4,7 @@
 //   keygen <file>              a new key: the private half into <file> (outside this repository), the line for feed-keys.ts printed
 //   show                       what would be signed from this checkout, as Markdown for the person who signs it
 //   release [--commit <sha>]   main's texts, shown; with the commit just shown: signed with TEXTS_FEED_KEY, checked, published
+//                              (--first: on a branch no key of this app signed, after a person looked at it)
 //   sign --out <dir>           feed.json and its texts into <dir>, signed with TEXTS_FEED_KEY (PEM or one-line base64 PKCS8)
 //   publish --out <dir>        checks <dir> as an app would and against what is published, then commits it to `texts-feed`
 //   current                    exit 1 when main has a newer text than this checkout (the release build runs it)
@@ -40,7 +41,8 @@ export function pemOf(value = '') {
 }
 
 function run(cwd, args, options = {}) {
-  const result = spawnSync('git', args, { cwd, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...options, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...options.env } });
+  const { TEXTS_FEED_KEY: _key, ...env } = process.env; // git, its hooks and helpers never see the private key
+  const result = spawnSync('git', args, { cwd, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...options, env: { ...env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...options.env } });
   if (result.error) throw result.error;
   return result;
 }
@@ -127,9 +129,13 @@ export function check(out, before, { keys = FEED_KEYS } = {}) {
   return feed;
 }
 
-/** One commit on `texts-feed` with the new feed; the texts the last one named stay for an app that just read it. */
-export function publish(out, { repo = REPO, remote = 'origin', keys = FEED_KEYS } = {}) {
+/**
+ * One commit on `texts-feed` with the new feed; the texts the last one named stay for an app that just read it. A branch
+ * whose feed no key of this app signed – written by hand, or by a key since taken out – is built on only with `first`.
+ */
+export function publish(out, { repo = REPO, remote = 'origin', keys = FEED_KEYS, first = false } = {}) {
   const last = published(repo, { remote, keys });
+  if (last.head && !last.feed?.commit && !first) throw new Error(`texts-feed holds ${last.head}, which no key of this app signed: look at it, then publish again with --first`);
   const feed = check(out, last.feed, { keys });
   if (!feed.commit) throw new Error('the signed file does not name its commit');
   if (last.feed?.commit && run(repo, ['merge-base', '--is-ancestor', last.feed.commit, feed.commit]).status !== 0) throw new Error(`${feed.commit} does not follow the published ${last.feed.commit}`);
@@ -172,6 +178,8 @@ export function show({ repo = REPO, remote = 'origin', keys = FEED_KEYS, web = '
     const known = run(repo, ['cat-file', '-e', `${before.commit}^{commit}`]).status === 0;
     const code = known ? line(repo, ['diff', '--name-only', before.commit, 'HEAD', '--', ...SIGNING_CODE]) : 'the last signed commit is not in this history';
     if (code) out.push('> [!CAUTION]', '> **What signs the texts changed too.** `release` signs with the code of its own checkout; read these changes line by line before that checkout takes them:', ...code.split('\n').map((name) => `> - ${name}`), '');
+    const app = known && changed.length ? line(repo, ['diff', '--name-only', before.commit, 'HEAD', '--', 'apps/desktop/src']).split('\n').filter(Boolean) : [];
+    if (app.length) out.push('> [!WARNING]', `> **The app's code changed too** (${app.length} file${app.length === 1 ? '' : 's'} in \`apps/desktop/src\`). A text reaches the released apps its window names, and they lack that code: a text below that leans on it names \`minApp:\` with the version that brings it (docs/TEXT-FEED.md).`, '');
   } else {
     out.push('> [!CAUTION]', `> **${last.head ? 'What is published now carries no signature this app trusts' : 'Nothing was signed before'}.** So there is nothing to compare with: read the signing code and the texts at this commit.`, '');
   }
@@ -197,7 +205,7 @@ export function show({ repo = REPO, remote = 'origin', keys = FEED_KEYS, web = '
  * that came in between gets signed – they are signed with `pem`, checked as an app would and published. The code that runs
  * is this checkout's: a push to main changes what is signed, never what signs it.
  */
-export function release({ repo = REPO, remote = 'origin', keys = FEED_KEYS, pem, commit, now, web = '' } = {}) {
+export function release({ repo = REPO, remote = 'origin', keys = FEED_KEYS, pem, commit, now, web = '', first = false } = {}) {
   git(repo, ['fetch', '--quiet', '--no-tags', remote, 'refs/heads/main']);
   const main = line(repo, ['rev-parse', 'FETCH_HEAD']);
   const dir = mkdtempSync(path.join(os.tmpdir(), 'texts-release-'));
@@ -212,7 +220,7 @@ export function release({ repo = REPO, remote = 'origin', keys = FEED_KEYS, pem,
     if (!shown.changed) throw new Error('nothing changed since the last signature');
     const out = path.join(dir, 'out');
     signInto(out, { repo: tree, pem, keys, now });
-    return { main, shown, code, ...publish(out, { repo: tree, remote, keys }) };
+    return { main, shown, code, ...publish(out, { repo: tree, remote, keys, first }) };
   } finally {
     run(repo, ['worktree', 'remove', '--force', tree]);
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
@@ -227,6 +235,9 @@ export function newer(here, there) {
 async function main([command, ...rest]) {
   const option = (name) => { const at = rest.indexOf(`--${name}`); return at < 0 ? undefined : rest[at + 1]; };
   const out = () => { const dir = option('out'); if (!dir) throw new Error(`${command} needs --out <dir>`); return path.resolve(dir); };
+  const first = rest.includes('--first');
+  const key = process.env.TEXTS_FEED_KEY;
+  delete process.env.TEXTS_FEED_KEY; // held here only: no child of this process inherits it
   if (command === 'keygen') {
     const file = path.resolve(rest[0] ?? '');
     if (!rest[0] || !path.relative(REPO, file).startsWith('..') && !path.isAbsolute(path.relative(REPO, file))) throw new Error('keygen needs a file outside this repository');
@@ -237,17 +248,17 @@ async function main([command, ...rest]) {
     console.log(show({ web: WEB }).text);
   } else if (command === 'release') {
     const commit = option('commit');
-    const done = release({ pem: commit ? process.env.TEXTS_FEED_KEY : undefined, commit, web: WEB });
+    const done = release({ pem: commit ? key : undefined, commit, web: WEB, first });
     if (!commit) {
       console.log(done.shown.text);
       if (done.code) console.log(`> [!CAUTION]\n> **main signs differently than this checkout** (${done.code.split('\n').join(', ')}): this checkout's code signs. Read \`git diff HEAD ${done.main}\` for them before you bring it up to main.\n`);
       console.log(done.shown.changed ? `To sign and publish it: TEXTS_FEED_KEY=… node scripts/texts-feed.mjs release --commit ${done.main}` : 'Nothing to sign.');
     } else console.log(`published serial ${done.serial} as ${done.commit} from ${done.main}`);
   } else if (command === 'sign') {
-    signInto(out(), { pem: process.env.TEXTS_FEED_KEY });
+    signInto(out(), { pem: key });
     console.log('signed');
   } else if (command === 'publish') {
-    const done = publish(out());
+    const done = publish(out(), { first });
     console.log(`published serial ${done.serial} as ${done.commit}`);
   } else if (command === 'current') {
     // Never --depth here: in a full clone it cuts the history off, for every worktree of it.
@@ -255,7 +266,7 @@ async function main([command, ...rest]) {
     const behind = newer(JSON.parse(readFileSync(path.join(REPO, ...RESOURCES.split('/'), 'texts.json'), 'utf8')), JSON.parse(git(REPO, ['show', `FETCH_HEAD:${RESOURCES}/texts.json`]).toString('utf8')));
     if (behind.length) throw new Error(`main has newer AI texts than this build: ${behind.join(', ')}. Tag a commit that holds them.`);
     console.log('the AI texts are those of main');
-  } else throw new Error('texts-feed.mjs keygen <file> | show | release [--commit <sha>] | sign --out <dir> | publish --out <dir> | current');
+  } else throw new Error('texts-feed.mjs keygen <file> | show | release [--commit <sha> [--first]] | sign --out <dir> | publish --out <dir> [--first] | current');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

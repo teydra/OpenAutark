@@ -3206,7 +3206,7 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   `accounts.transfer`, the Supervisor's home permits and `withClaudeHome`) – one shared logins folder per PC instead
   (§6); the isolated mail turn (`agents/mail-turn.ts`, `AUTARK_MAIL_ORIGIN_ISOLATION`, `mailScopeRefusal`, sender-only
   reply) – a mail-woken run is a full turn (§7.2); the feedback menu popover and its "Paint over" dialog
-  (`PaintEditor.tsx`) – the snapshot overlay (§9); a seeded HUMAN.md for each hire (`seedHuman`) – an agent's
+  (`PaintEditor.tsx`) – the snapshot overlay (§9); a seeded HUMAN.md for each hire – an agent's
   text is `SYSTEM.md` alone (§5); `giveFullAccess` (`setPcAccess`); the separate secrets append of `knowledge.find` (`findSecrets` – kind
   `secret`, §5.2); the activity log on the agent's profile (its Work page, §4.1); the chat header's second Stop (the
   live bar's per agent, §11); the "Updates install from the first company" rule (§3).

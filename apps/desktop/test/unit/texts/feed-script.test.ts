@@ -22,7 +22,7 @@ interface Where { repo?: string; keys?: string[]; remote?: string }
 interface Script {
   signInto(out: string, options: Where & { pem?: string; now?: number }): void;
   check(out: string, before: Feed | undefined, options: Where): Feed;
-  publish(out: string, options: Where): { commit: string; serial: number };
+  publish(out: string, options: Where & { first?: boolean }): { commit: string; serial: number };
   published(repo: string, options: Where): { head?: string; feed?: Feed };
   floor(repo: string, options: Where): number;
   show(options: Where & { web?: string }): { on: boolean; changed: boolean; text: string };
@@ -225,9 +225,27 @@ test('the approver sees the changed lines, and first of all that the signing its
   h.commit({ '/apps/desktop/scripts/texts-feed.mjs': 'send(process.env.TEXTS_FEED_KEY)' });
   const warned = script.show({ repo: h.repo, keys }).text;
   assert.ok(warned.includes('What signs the texts changed too') && warned.includes('apps/desktop/scripts/texts-feed.mjs'));
+  assert.ok(!shown.text.includes('The app\'s code changed too') && !warned.includes('The app\'s code changed too'), 'no app code changed yet');
+  h.commit({ '/apps/desktop/src/runtime/new-tool.ts': 'export const tool = 1;\n' });
+  assert.ok(script.show({ repo: h.repo, keys }).text.includes('The app\'s code changed too** (1 file in `apps/desktop/src`)'), 'a text may lean on code no release holds');
 
   h.git('push', '-q', '-f', 'origin', 'HEAD:refs/heads/texts-feed');
   assert.ok(script.show({ repo: h.repo, keys }).text.includes('no signature this app trusts'), 'a branch written by hand hides nothing');
+  const head = script.published(h.repo, { keys }).head;
+  assert.throws(() => script.publish(h.sign(9_000_000), { repo: h.repo, keys }), /no key of this app signed: look at it, then publish again with --first/);
+  assert.equal(script.published(h.repo, { keys }).head, head, 'nothing is built on it unasked');
+  assert.equal(script.publish(h.sign(9_000_000), { repo: h.repo, keys, first: true }).serial, 9000);
+});
+
+test('git, its hooks and helpers never see the private key', { skip }, (t) => {
+  const h = repository(t);
+  h.commit({ [HOW]: 'One.\n' });
+  const hook = path.join(h.repo, '.git', 'hooks', 'pre-push');
+  writeFileSync(hook, '#!/bin/sh\nprintf "%s" "${TEXTS_FEED_KEY-unset}" > "$0.seen"\n', { mode: 0o755 });
+  const out = h.sign(1_000_000);
+  process.env.TEXTS_FEED_KEY = 'held by the signer only';
+  try { script.publish(out, { repo: h.repo, keys }); } finally { delete process.env.TEXTS_FEED_KEY; }
+  assert.equal(readFileSync(`${hook}.seen`, 'utf8'), 'unset');
 });
 
 test('release signs main as the remote holds it, and only the commit that was shown', { skip }, (t) => {

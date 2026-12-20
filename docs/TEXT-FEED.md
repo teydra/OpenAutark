@@ -74,6 +74,9 @@ A release build also stops when main has newer texts than the tagged commit: mer
 - Read what `release` printed: every changed line, and what each text reaches.
 - If it says that main signs differently than this checkout, do not bring the checkout up to main before those files were
   read on GitHub itself.
+- If it says that the app's code changed too, each text that leans on that code names the coming version as `minApp:`.
+- If `texts-feed` holds something no key of this app signed, `release --commit` refuses. Look at that branch; only when it
+  holds nothing to keep, sign again with `--first`.
 - A change nobody expected is not signed.
 
 ## What this does not stop

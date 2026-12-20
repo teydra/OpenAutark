@@ -32,11 +32,12 @@ function filesIn(dir: string, rel = ''): string[] {
 /** Builds the folders below `dir` from the shipped skills and the feed's copies (`rel`: "skills/<name>/…"). */
 export function buildFeedSkills(resources: string, dir: string, texts: ReadonlyArray<{ rel: string; copy: string }>): void {
   const wanted = new Map<string, string>(); // path below `dir` → the file its bytes come from
-  for (const name of new Set(texts.map(({ rel }) => rel.split('/')[1]!))) {
+  const foldered = texts.filter(({ rel }) => rel.split('/').length > 2); // a skill is a folder: a file right under skills/ is no skill's
+  for (const name of new Set(foldered.map(({ rel }) => rel.split('/')[1]!))) {
     const shipped = path.join(resources, 'skills', name);
     for (const file of filesIn(shipped)) wanted.set(`${name}/${file}`, path.join(shipped, file));
   }
-  for (const { rel, copy } of texts) wanted.set(rel.slice('skills/'.length), copy);
+  for (const { rel, copy } of foldered) wanted.set(rel.slice('skills/'.length), copy);
   for (const file of filesIn(dir)) if (!wanted.has(file)) rmSync(path.join(dir, file), { force: true });
   for (const name of existsSync(dir) ? readdirSync(dir) : []) {
     if (![...wanted.keys()].some((file) => file.startsWith(`${name}/`))) rmSync(path.join(dir, name), { recursive: true, force: true });

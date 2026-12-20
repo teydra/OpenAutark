@@ -93,6 +93,7 @@ export class Standards {
   private readonly deps: StandardsDeps;
   private shipped?: Manifest;
   private readonly cache = new Map<string, StandardText | null>();
+  private settled = false; // the feed's skills folder is read only once settle() made it true (a key gone or another app's copies)
 
   constructor(deps: StandardsDeps) {
     this.deps = deps;
@@ -172,9 +173,9 @@ export class Standards {
     this.cache.clear();
   }
 
-  /** The folder the skill library reads the feed's skills from (undefined while the feed is off). */
+  /** The folder the skill library reads the feed's skills from (undefined while the feed is off, and before the first settle()). */
   skillsDir(): string | undefined {
-    return this.on ? path.join(this.deps.data, FEED_DIR, 'skills') : undefined;
+    return this.on && this.settled ? path.join(this.deps.data, FEED_DIR, 'skills') : undefined;
   }
 
   /**
@@ -203,7 +204,13 @@ export class Standards {
     }
     this.sweep(new Set([...Object.values(state.texts), ...Object.values(state.tasks)].map((entry) => `${entry.sha256}.md`)));
     const skills = Object.keys(state.texts).filter((rel) => rel.startsWith('skills/')).map((rel) => ({ rel, copy: this.feedFile(state.texts[rel]!) }));
-    try { buildFeedSkills(this.deps.resources, path.join(this.deps.data, FEED_DIR, 'skills'), skills); } catch (error) { this.deps.log?.warn('feed skills not built', { error: String(error) }); }
+    try {
+      buildFeedSkills(this.deps.resources, path.join(this.deps.data, FEED_DIR, 'skills'), skills);
+      this.settled = true;
+    } catch (error) {
+      this.settled = false; // a folder half built is not read: the shipped skills stand
+      this.deps.log?.warn('feed skills not built', { error: String(error) });
+    }
     return gone;
   }
 
