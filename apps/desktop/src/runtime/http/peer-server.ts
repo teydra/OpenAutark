@@ -9,10 +9,12 @@
 // reach, so a fresh install meets no Windows Firewall question; a request from another network comes through the
 // meeting server. Triggers: holds, device and settings events, host resume (`refresh`); the linking window's end is
 // the one timer. 'lan' binds 0.0.0.0 (and '::' IPv6-only while this PC has a global IPv6 address –
-// B-078: such an address is reachable from outside without the router), 'tailscale' only this PC's
+// B-078: such an address needs no NAT, only the router's firewall open), 'tailscale' only this PC's
 // tailnet addresses (re-read on every trigger), 'off' never opens. A PC behind a router is reached
 // from outside when this port is forwarded: B-078 maps it itself while open in 'lan' mode (NAT-PMP or
-// UPnP, http/portmap.ts) and advertises the outside address first. Nothing here adds firewall rules.
+// UPnP, http/portmap.ts) and advertises the outside address first; b7 G1 (20.12.2026) asks the router for an IPv6
+// pinhole the same way (PCP or UPnP IGDv2, http/pinhole.ts), so a phone on mobile data dials this PC directly.
+// Nothing here adds rules to this PC's own firewall.
 // Owns: when and where it listens (remembered fallback → configured port → any free port) and
 // its state. Never: client routes (/rpc, /ws, /mcp, /files, the UI), or cutting established peer
 // sockets when the listener closes (only shutdown closes them).
@@ -27,6 +29,7 @@ import { globalIpv6, lanAddresses, MAX_PEER_ADDRESSES, peerAddresses, type Inter
 import { KvRepo } from '../store/kv.ts';
 import { isBusy, listenOn, validPort } from './listen.ts';
 import { PeerRoutes, type PeerListenMode, type PhoneAccept } from './peer.ts';
+import type { Pinhole } from './pinhole.ts';
 import { PortKeeper, type PortMap } from './portmap.ts';
 import { closeServers, errorText } from './request.ts';
 import type { MeshAccept, PairingHttp } from './types.ts';
@@ -64,6 +67,8 @@ export interface PeerServerDeps {
   fallbackAddresses?: () => string[];
   /** B-078: maps the port on the home router while open in 'lan' mode (http/portmap.ts); none in tests. */
   portmap?: Pick<PortMap, 'map'>;
+  /** b7 G1: the router's IPv6 pinhole for the port while open in 'lan' mode (http/pinhole.ts); none in tests. */
+  pinhole?: Pick<Pinhole, 'map'>;
 }
 
 interface Open { mode: PeerListenMode; port: number; key: string; servers: Server[] }
@@ -121,12 +126,15 @@ export class PeerServer {
   private closed = false;
 
   private readonly keeper?: PortKeeper;
+  private readonly holes?: PortKeeper;
 
   constructor(deps: PeerServerDeps) {
     this.deps = deps;
     this.routes = new PeerRoutes({ pairing: deps.pairing, mesh: deps.mesh, phones: deps.phones, log: deps.log, interfaces: deps.interfaces, allowedHosts: deps.allowedHosts });
     // The router's outside address joins the addresses when it maps (or leaves them): the linked PCs hear it at once.
     this.keeper = deps.portmap ? new PortKeeper(deps.portmap, (url) => { this.deps.log().info('peer port mapping', { mapped: Boolean(url) }); this.announce(); }) : undefined;
+    // The IPv6 addresses are advertised anyway (peerAddresses): the pinhole only lets them through the router.
+    this.holes = deps.pinhole ? new PortKeeper(deps.pinhole, () => undefined) : undefined;
   }
 
   /** Subscribes to device/settings events and opens the listener if it is needed now. */
@@ -264,7 +272,7 @@ export class PeerServer {
       if (configured > 0 && port !== configured) log.warn('peer port busy; using another port', { configured, port });
       log.info('peer listener open', { hosts, port });
       this.set({ status: 'open', mode, port });
-      if (mode === 'lan') void this.keeper?.start(port);
+      if (mode === 'lan') { void this.keeper?.start(port); if (hosts.includes('::')) void this.holes?.start(port); }
       for (const listener of this.openListeners) {
         try { listener(); } catch (error) { log.warn('peer listener open hook failed', { error: errorText(error) }); }
       }
@@ -327,6 +335,7 @@ export class PeerServer {
     if (!open) return;
     this.open = undefined;
     void this.keeper?.stop();
+    void this.holes?.stop();
     for (const server of open.servers) {
       this.draining.add(server);
       server.once('close', () => this.draining.delete(server));

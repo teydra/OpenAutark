@@ -26,6 +26,7 @@ import type { CompanyStart } from '../../shared/model/companies.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import type { PairingHttp, RpcAttach } from '../http/types.ts';
 import { LINKING_WINDOW_MS, PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
+import { Pinhole } from '../http/pinhole.ts';
 import { PortMap } from '../http/portmap.ts';
 import { PushService } from '../pwa/push.ts';
 import { pushPeopleMessages } from '../pwa/person-push.ts';
@@ -256,8 +257,9 @@ export function createDevices(input: DevicesInput): Devices {
     pairing: http, mesh, phones: bridge, log: () => s.log, bus: s.bus, remember: rememberedPeerPort(() => s),
     config: () => ({ mode: peerMode(), port: s.settings.get().devices.peerPort }),
     linked: () => hasLinkedPc(mesh.list()) || hasRelayPhone(devicesRepo.list({ kinds: ['phone'] })), // F29: my phone's direct socket
-    // B-078: the home router maps the peer port while it listens (a test profile never touches the router)
-    ...(process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: new PortMap({ log: () => s.log }) }),
+    // B-078: the home router maps the peer port while it listens, b7 G1: and opens its IPv6 firewall for it (a test
+    // profile never touches the router)
+    ...(process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: new PortMap({ log: () => s.log }), pinhole: new Pinhole({ log: () => s.log }) }),
     // A test profile's listener stays on this PC (no Windows Firewall question on a shared screen) and says so: it
     // advertises the loopback address it listens on, not this PC's LAN addresses (another Autark may hold that port there).
     ...(loopbackOnly() ? { hosts: () => ['127.0.0.1'], advertise: (port: number) => [`http://127.0.0.1:${port}`] } : {}),
