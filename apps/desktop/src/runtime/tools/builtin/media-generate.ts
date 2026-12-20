@@ -11,6 +11,7 @@ import { avGenerationTools } from './media-generate-av.ts';
 import { NAME, STORED } from './media-common.ts';
 import { describedAs, generationTool } from './media-generate-flow.ts';
 import { clip } from './util.ts';
+import { sendVoiceMessage } from './voice-message.ts';
 
 type ImageArgs = { prompt: string; size?: ImageSize; quality?: ImageQuality; name?: string };
 
@@ -34,12 +35,12 @@ const image = generationTool<ImageArgs>({
   extra: (_args, made) => (typeof made.meta?.revisedPrompt === 'string' ? { revisedPrompt: made.meta.revisedPrompt } : {}),
 });
 
-type SpeakArgs = { text: string; voice?: string; format?: SpeechFormat; language?: string; name?: string };
+type SpeakArgs = { text: string; voice?: string; format?: SpeechFormat; language?: string; name?: string; send?: boolean };
 
 const speak = generationTool<SpeakArgs>({
   name: 'media.speak',
   kind: 'speech',
-  description: `Turns up to ${GENERATE_LIMITS.speechChars} characters of text into speech and stores it. ${STORED} plays it.`,
+  description: `Turns up to ${GENERATE_LIMITS.speechChars} characters of text into speech and stores it. ${STORED} plays it. With send it goes into this chat as my voice message, its words below it.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -48,10 +49,11 @@ const speak = generationTool<SpeakArgs>({
       format: { type: 'string', enum: [...SPEECH_FORMATS] },
       language: { type: 'string', maxLength: 8, description: "ISO code; default the text's." },
       name: NAME,
+      send: { type: 'boolean', description: 'true: send it into this chat as my voice message (a player, its words folded below), like a person\'s.' },
     },
     required: ['text'], additionalProperties: false,
   },
-  summary: (args) => `Speak "${clip(args.text, 60)}"`,
+  summary: (args) => `${args.send ? 'Send a voice message' : 'Speak'} "${clip(args.text, 60)}"`,
   request: (args, ctx) => ({
     prompt: '', text: args.text, format: args.format, language: args.language,
     voice: args.voice?.trim() || ctx.services.org.get(ctx.agent.id)?.voice?.name || ctx.agent.voice?.name,
@@ -62,6 +64,7 @@ const speak = generationTool<SpeakArgs>({
     description: describedAs('speech', made, args.text, made.voice ? `, voice ${made.voice}` : ''),
   }),
   extra: (_args, made) => ({ voice: made.voice, ...(made.language ? { language: made.language } : {}) }),
+  after: (args, ctx, info) => (args.send ? sendVoiceMessage(ctx, args.text, info) : undefined), // b1 G4
 });
 
 export const generationTools: ToolDef[] = [image, speak, ...avGenerationTools];

@@ -42,6 +42,8 @@ interface GenerationToolSpec<A> extends Pick<ToolDef, 'oldFields'> {
   stored(args: A, made: Made): { name: string; description: string; tags: string[] };
   /** Extra result fields. */
   extra?(args: A, made: Made): Record<string, unknown>;
+  /** After the file is stored: a further step on it (media.speak sends a voice message); its fields join the result. */
+  after?(args: A, ctx: ToolContext, info: MediaInfo, made: Made): Record<string, unknown> | undefined;
 }
 
 /** Books the price of a paid generation on the agent (model usage, like tokens). */
@@ -151,11 +153,12 @@ export function generationTool<A extends object>(spec: GenerationToolSpec<A>): T
         const stored = spec.stored(args, made);
         const info = await storeGenerated(ctx, made, { name: fileName(stored.name, made), description: stored.description, tags: stored.tags });
         if (usd !== undefined) recordSpend(ctx, usd, info.fileId);
+        const then = spec.after?.(args, ctx, info, made);
         return json({
           ok: true, fileId: info.fileId, mime: info.mime, bytes: info.size, model: made.model,
           ...(made.durationMs ? { durationS: Math.round(made.durationMs / 100) / 10 } : {}),
           ...(spec.extra?.(args, made) ?? {}), ...(made.note ? { fallback: made.note } : {}),
-          ui: mediaSnippet(info), note: info.conversationId ? SHOW_NOTE : UNLINKED_NOTE,
+          ui: mediaSnippet(info), note: info.conversationId ? SHOW_NOTE : UNLINKED_NOTE, ...then,
         });
       } catch (error) {
         return generationFailure(ctx, error, usd, answered, `Creating the ${ABILITY[spec.kind].noun} failed.`, spec.name);
