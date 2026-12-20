@@ -38,7 +38,7 @@ test('validation: unknown option and "none" give no choice; confidence is clampe
   let answer: DecisionResult = { choice: 'banana', confidence: 0.99, by: 'x' };
   const llm = stub('llm', () => answer);
   const hub = new DecisionHub({ backends: [llm.backend] });
-  assert.deepEqual(await hub.decide(choice), { confidence: 0, by: 'x', outcome: 'unsure' });
+  assert.deepEqual(await hub.decide(choice), { confidence: 0, by: 'x', outcome: 'unsure', failed: ['llm'] }, '4F2: a fixed way that gave no answer is named');
   answer = { choice: 'none', confidence: 0.9, by: 'x' };
   assert.deepEqual(await hub.decide(choice), { confidence: 0.9, by: 'x', outcome: 'none_fit', none: true });
   answer = { choice: 'TIMER', confidence: 7, by: 'x' };
@@ -72,10 +72,20 @@ test('a timed-out choice is unsure; outcomeOf derives the outcome for services w
   const hub = new DecisionHub({ backends: [slow.backend] });
   const pending = hub.decide({ ...choice, timeoutMs: 1000 });
   t.mock.timers.tick(1000);
-  assert.deepEqual(await pending, { confidence: 0, by: 'timeout', outcome: 'unsure' });
+  assert.deepEqual(await pending, { confidence: 0, by: 'timeout', failed: ['llm'], outcome: 'unsure' });
   assert.equal(outcomeOf({ choice: 'timer', confidence: 0.9, by: 'fake' }), 'choice');
   assert.equal(outcomeOf({ choice: 'timer', confidence: 0.2, by: 'fake' }), 'unsure');
   assert.equal(outcomeOf({ confidence: 0.9, by: 'hub', outcome: 'none_fit' }), 'none_fit');
+});
+
+test('4F2: a routing way that times out without an error still names the model it was routed to', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const slow = stub('llm', () => new Error('unused'));
+  const routing: DecisionBackend = { ...slow.backend, routes: true, decide: (_request, _signal, onModel) => { onModel?.('model-x'); return new Promise(() => {}); } };
+  const hub = new DecisionHub({ backends: [routing] });
+  const pending = hub.decide({ ...choice, timeoutMs: 1000 });
+  t.mock.timers.tick(1000);
+  assert.deepEqual(await pending, { confidence: 0, by: 'timeout', failed: ['model-x'], outcome: 'unsure' });
 });
 
 test('a request with its own deadline has that time, not the default of one attempt', async () => {
@@ -86,7 +96,7 @@ test('a request with its own deadline has that time, not the default of one atte
   });
   const hub = new DecisionHub({ backends: [slow.backend], timeoutMs: 5 });
   assert.deepEqual(await hub.decide({ ...choice, timeoutMs: 5000 }), { choice: 'timer', confidence: 0.9, by: 'llm', outcome: 'choice' });
-  assert.deepEqual(await hub.decide(choice), { confidence: 0, by: 'none', outcome: 'unsure' }, 'without one the default stands');
+  assert.deepEqual(await hub.decide(choice), { confidence: 0, by: 'none', failed: ['llm'], outcome: 'unsure' }, 'without one the default stands');
 });
 
 test('a stopped request aborts the running call, tries no further backend and answers by "stopped"', async () => {

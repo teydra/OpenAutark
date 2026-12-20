@@ -31,6 +31,7 @@ import type { RunItem, WakeReason } from '../../shared/model/runs.ts';
 import type { ActionCategory } from '../tools/types.ts';
 import { effectful } from '../agents/turn-types.ts';
 import { isPauseLine, pauseTeam } from './line-pause.ts';
+import { callHub } from '../calls/live/hub-of.ts';
 
 
 export type DeliveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock' | 'db'>
@@ -62,7 +63,10 @@ export class DeliveryRouter {
    * rate and ends a back-and-forth pause (loop-guard.ts).
    */
   agentLine(message: Message, addressed = false): boolean {
-    const verdict = this.guard.agentMessage(message.conversationId, message.authorId, message.createdAt, addressed || this.worked(message));
+    // Audit 7-1.3 (20.12.2026): in a live call agents answer the people speaking – the call is the work between the lines,
+    // so its lines never count as a back-and-forth (the rate cap still holds).
+    const live = addressed || this.inCall(message.conversationId) || this.worked(message);
+    const verdict = this.guard.agentMessage(message.conversationId, message.authorId, message.createdAt, live);
     if (verdict === 'ok') return true;
     this.pauseLine(message, verdict);
     return false;
@@ -261,6 +265,11 @@ export class DeliveryRouter {
       this.s.log?.warn('looking up the waiting task failed', { conversationId, agentId, error: String(error) });
       return null;
     }
+  }
+
+  /** Whether a live call runs in this chat now (calls/live/hub-of.ts; an ended call leaves the hub). */
+  private inCall(conversationId: string): boolean {
+    try { return Boolean(callHub(this.s)?.byChat(conversationId)); } catch { return false; }
   }
 
   /** B-080: whether the line's run did work (journalWorked); false without a run or when its journal cannot say. */

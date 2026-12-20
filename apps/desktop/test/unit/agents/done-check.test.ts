@@ -8,7 +8,7 @@ import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { isPaused } from '../../../src/shared/model/tasks.ts';
 import type { WakeReason } from '../../../src/shared/model/runs.ts';
-import { BRAKE_SAME, BRAKE_TURNS, NUDGES } from '../../../src/runtime/tasks/ownership.ts';
+import { BRAKE_SAME, BRAKE_TURNS, NUDGES, QUIET_MS } from '../../../src/runtime/tasks/ownership.ts';
 import { setup } from './fixture.ts';
 
 function world() {
@@ -82,12 +82,25 @@ test('the brake: the same turn without progress BRAKE_SAME times in a row pauses
   assert.ok(isPaused(h.tasks.get(h.task.id)!), 'paused');
   assert.equal(h.nudges().length, 0, 'a paused task is not woken');
   const line = h.chats.messages(h.task.id).find((message) => /Autark paused this task/.test(message.body ?? ''));
-  assert.match(line?.body ?? '', new RegExp(`${BRAKE_SAME} turns in a row ended the same way without progress \\(Checking the folder again\\.\\)\\. A line here resumes it\\.`));
-
+  assert.match(line?.body ?? '', new RegExp(`${BRAKE_SAME} turns in a row ended the same way without progress \\(Checking the folder again\\.\\)\\. A line here or Resume in its menu goes on\\.`));
   h.tasks.resume(h.task.id, 'human');
   await h.turn('task', 'Checking the folder again.');
   await h.turn('retry', 'Checking the folder again.');
   assert.ok(!isPaused(h.tasks.get(h.task.id)!), 'a fresh count after the resume');
+});
+
+test('4F3 the brake: turns that fail before any work (the engine or router gave no answer) are not "the same way" – they never pause the task by themselves', async () => {
+  const h = world();
+  const fail = async () => {
+    h.wakes.claim(h.tom.id);
+    h.state.script = async () => { throw new Error('structured runner: no answer (model-a)'); };
+    await new TurnExecutor(() => h.services).execute(h.request({ runId: `run_fail_${Math.random()}`, taskId: h.task.id, reason: 'retry' }));
+  };
+  for (let i = 0; i < BRAKE_SAME + 1; i++) await fail();
+  assert.ok(!isPaused(h.tasks.get(h.task.id)!), 'router/engine failures in a row do not pause');
+  assert.ok(!h.chats.messages(h.task.id).some((message) => /Autark paused this task/.test(message.body ?? '')));
+  for (let i = 0; i < BRAKE_SAME; i++) await h.turn('retry', 'Checking the folder again.');
+  assert.ok(isPaused(h.tasks.get(h.task.id)!), 'the same real turn BRAKE_SAME times still pauses');
 });
 
 test('the brake: BRAKE_TURNS automatic turns in a row pause even honest work; a non-automatic turn starts the count again', async () => {
@@ -99,4 +112,34 @@ test('the brake: BRAKE_TURNS automatic turns in a row pause even honest work; a 
   await h.turn('retry', 'One more.', true);
   assert.ok(isPaused(h.tasks.get(h.task.id)!));
   assert.ok(h.chats.messages(h.task.id).some((message) => (message.body ?? '').includes(`${BRAKE_TURNS} automatic turns in a row`)));
+});
+
+test('2#91 + 2#13 the quiet pass: an open task quiet for QUIET_MS with nothing to wake it nudges its owner once per quiet stretch; a time, a wake or a fresh sign keeps it quiet', async () => {
+  const h = world();
+  const quiet = () => h.wakes.list(h.tom.id).filter((w) => w.taskId === h.task.id && w.claimedAt === undefined && /quiet for/.test(w.note ?? ''));
+  h.wakes.claim(h.tom.id);
+  assert.equal(h.ownership.quietPass(), 0, 'just made: not quiet yet');
+  h.clock.advance(QUIET_MS - 60_000);
+  assert.equal(h.ownership.quietPass(), 0, 'not long enough');
+
+  h.clock.advance(2 * 60_000);
+  assert.equal(h.ownership.quietPass(), 1);
+  assert.equal(quiet().length, 1);
+  assert.equal(quiet()[0].reason, 'retry', 'an automatic turn: the brake counts it');
+  assert.match(quiet()[0].note ?? '', /^"Write the notes" has been open and quiet for 31 min and nothing will wake me for it/);
+  h.wakes.claim(h.tom.id);
+  h.clock.advance(QUIET_MS);
+  assert.equal(h.ownership.quietPass(), 0, 'once per quiet stretch, not every pass');
+
+  h.tasks.update(h.task.id, { at: h.clock.now() + 3_600_000 }, 'human'); // a new sign and a time ahead
+  h.clock.advance(QUIET_MS + 60_000);
+  assert.equal(h.ownership.quietPass(), 0, 'its time wakes it');
+  h.tasks.update(h.task.id, { at: null } as never, 'human');
+  h.wakes.wake({ agentId: h.tom.id, reason: 'message', taskId: h.task.id, conversationId: h.chat.id });
+  h.clock.advance(QUIET_MS + 60_000);
+  assert.equal(h.ownership.quietPass(), 0, 'a queued wake');
+  h.wakes.claim(h.tom.id);
+  assert.equal(h.ownership.quietPass(), 0, 'a wake just claimed: its turn may still run');
+  h.clock.advance(QUIET_MS);
+  assert.equal(h.ownership.quietPass(), 1, 'a claim long ago is a lost turn: the next quiet stretch nudges again');
 });
