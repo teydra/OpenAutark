@@ -12,10 +12,10 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
-import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
-import { voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
+import { voiceSession, voiceSessions } from '../../lib/shell-state.ts';
+import { showVoiceState } from './voice-state.ts';
 import { conversationMap, loaded, shownConversationId } from '../../lib/store.ts';
-import { chatTitle, otherPeople } from '../../lib/chat-naming.ts';
+import { otherPeople } from '../../lib/chat-naming.ts';
 import { can } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { toAttachment, uploadRef } from '../../lib/files.ts';
@@ -37,20 +37,6 @@ import { ConversationCancelled, createBrowserConversation, type PageConversation
 /** "Start conversation" is offered: this connection may transcribe and send, and this page can record (reactive). */
 export function conversationAvailable(): boolean {
   return can('voice.transcribe') && can('messages.send') && can('files.upload') && can('chats.get') && !recordingProblem();
-}
-
-/** The loop's state (the microphone and every chat; error: why one ended) as the shell shows it. */
-function showVoiceState(mic: VoiceSessionView | null, error: string | undefined, sessions: readonly VoiceSessionEntry[]): void {
-  const before = voiceSessions.peek();
-  voiceSessions.value = voiceChats(mic, sessions);
-  if (error) toastError(new Error(error), endedTitle(before, voiceSessions.peek()));
-}
-
-/** "Conversation in Research ended" when one of several ended, else "Conversation ended". */
-function endedTitle(before: readonly VoiceChat[], after: readonly VoiceChat[]): string {
-  const gone = before.filter((chat) => !after.some((left) => left.conversationId === chat.conversationId));
-  const chat = gone.length === 1 && after.length ? conversationMap.peek().get(gone[0].conversationId) : undefined;
-  return chat ? `Conversation in ${chatTitle(chat)} ended` : 'Conversation ended'; // B-050 K2: a default 1:1 by its partner
 }
 
 let page: PageConversation | null = null;

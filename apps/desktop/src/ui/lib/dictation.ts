@@ -25,16 +25,12 @@
 // a Dictation of its own on the recorder's stream, with its short `cutter`). Owner 19.11.2026: `dictationLive` says whether any
 // take of this page holds the microphone – part of the page's "voice live" (boot/voice-live.ts), so it goes on hidden. 28.11.2026: with "Include phone audio" the Android app's mix of microphone and other apps' sound is the take's one source (phone-audio.ts).
 // Owns: the take's microphone lifetime, its pieces and their format, the "can this page dictate" note and the take's
-// notices. Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
+// notices (its notes and the "can this page dictate" line: dictation-notes.ts). Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
 // app's port (dictation-direct.ts) or this page's held pieces, a mic left open after finish/keep/cancel, a voiceless piece to a recognizer.
 
-import { iosStoreTextOnly } from './store-text-only.ts';
 import { signal } from '@preact/signals';
 import type { ResultOf } from '../../shared/api/methods.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
-import { localSpeechModel } from '../../shared/model/local-speech-models.ts';
-import { functionCandidates } from '../../shared/model/providers.ts';
-import { useValue } from '../../shared/model/models-uses.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { languageHint } from '../../shared/voice/conversation.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
@@ -42,24 +38,25 @@ import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
 import type { SpokenPiece, TakeSound } from '../../shared/voice/stamps.ts';
 import { androidVoiceSpan, pcmHasVoice } from '../../shared/voice/voiced.ts';
 import { pcm16Wav, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
-import { pullPercent, running } from '../settings/speech-models-text.ts';
-import { speechPulls, watchSpeechPulls } from '../settings/speech-models.ts';
 import { AndroidPieces } from './android-pieces.ts';
 import { directHearing, type DirectHearing } from './dictation-direct.ts';
+import { dictationProblem, fallbackNote, SMALL_MODEL_NOTE, TOO_LONG_NOTE } from './dictation-notes.ts';
 import { MAX_FILE_BYTES, uploadRef } from './files.ts';
 import { liveMicrophone } from './live-microphone.ts';
 import { openMicrophone } from './microphone.ts';
 import type { Microphone } from './microphone.ts';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
-import { nativeDictationMic, withPhoneAudio, type DictationSamples } from './phone-audio.ts';
+import { withPhoneAudio, type DictationSamples } from './phone-audio.ts';
 import { RpcError, rpc } from './rpc.ts';
-import { blockedNote, supportsVoicedWindow } from './session.ts';
-import { accounts, models, settings } from './store.ts';
+import { supportsVoicedWindow } from './session.ts';
+import { accounts } from './store.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore, type HeldTake } from './take-store.ts';
 import { markedOf, stamped } from './take-text.ts';
 import { pushToast } from './toasts.ts';
+
+export { dictationNote, fallbackNote, recordingProblem, SMALL_MODEL_NOTE, TOO_LONG_NOTE } from './dictation-notes.ts';
 
 /** A piece at least this long is kept when it was not heard (B-082: from 1 s on). */
 export const KEEP_TAKE_MS = 1000;
@@ -129,18 +126,6 @@ export type Cutter = Pick<PieceCutter, 'push' | 'flush'>;
 
 /** F23: one piece of the latest take once heard, in order – its words, or why it was not heard; `ms`: its length. */
 export interface HeardPiece { ms: number; text?: string; error?: string }
-
-/** F27: what finish() says once per take when the ChatGPT plan's dictation gave no text and `by` heard the take. */
-export function fallbackNote(by: Exclude<HeardBy, 'plan'>): { title: string; body: string } {
-  const who = by === 'local' ? 'This PC\'s speech model wrote it' : by === 'service' ? 'The transcription service wrote it' : 'A listening model wrote it';
-  return { title: 'ChatGPT dictation was not reachable', body: by === 'service' ? `${who}.` : `${who}; unsure words are highlighted.` };
-}
-
-/** Said once per take when this PC's small model wrote it because no better way could (voice.transcribe `fallback`). */
-export const SMALL_MODEL_NOTE = { title: 'Only the small local model wrote this', body: 'No better speech to text could run; unsure words are highlighted.' } as const;
-
-/** Said when a voice message was asked for and the take is larger than a file of a message may be. */
-export const TOO_LONG_NOTE = { title: 'Too long for a voice message', body: 'The recording is over 20 MB, so only its words go out.' } as const;
 
 /** How a take is heard: the language hint, the chat as context, the draft its held pieces belong to. */
 export interface HearOptions {
@@ -435,36 +420,6 @@ function keptOf(stored: Stored, piece: TakePiece): KeptPiece | null {
 }
 
 // ------------------------------------------------------------------ this page
-
-/** Why this browser cannot record, or undefined. */
-export function recordingProblem(): string | undefined {
-  if (iosStoreTextOnly()) return 'Dictation is unavailable in this app.';
-  const supported = typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof AudioContext !== 'undefined';
-  if (supported) return undefined;
-  if (typeof isSecureContext === 'boolean' && !isSecureContext) return 'Open the HTTPS address to dictate: browsers allow the microphone only there.';
-  return 'This browser cannot record audio.';
-}
-
-/** "Speech model downloading NN %" while this PC's first speech model downloads and no transcription service could hear meanwhile. */
-function downloadNote(): string | undefined {
-  watchSpeechPulls();
-  const current = settings.value;
-  if (current?.voice?.localStt) return undefined;
-  if (functionCandidates('stt', useValue(current?.routing, 'stt'), models.value).length) return undefined; // a service hears meanwhile
-  const pull = Object.values(speechPulls.value).find((entry) => running(entry) && localSpeechModel(entry.id)?.purpose === 'stt');
-  if (!pull) return undefined;
-  return pull.state === 'unpacking' ? 'Speech model unpacking…' : `Speech model downloading ${pullPercent(pull)} %`;
-}
-
-/** Why the mic gives no text on this page right now (reactive), or undefined when it can dictate. */
-export function dictationNote(): string | undefined {
-  return blockedNote('voice.transcribe') ?? blockedNote('files.upload') ?? dictationProblem() ?? downloadNote();
-}
-
-// Native mic-only dictation does not require Web Audio. Calls and recorders still do.
-function dictationProblem(): string | undefined {
-  return nativeDictationMic() ? undefined : recordingProblem();
-}
 
 /** This page's dictation: the browser's microphone (kept live: live-microphone.ts) or the app's native one (phone-audio.ts), the app's rpc, held pieces in this page's IndexedDB. */
 export const dictation = new Dictation({
