@@ -26,7 +26,9 @@
 // service is also of type mediaProjection – Android hands out a MediaProjection only to such a service – and of type
 // microphone, its notice "Recording" with End (the take's own end); the type goes with the take (PhoneAudio.stop). Below
 // Android 14 the manifest's types hold anyway. 19.12.2026: the phone's screen shared in a call (phoneuse/ScreenShare) holds the
-// type the same way, and End ends it with the call. 07.12.2026 (calls rebuild P3): a call accepted from a ring (nativeCall, CallSession –
+// type the same way; meanwhile the call's notice says "Sharing your screen" with "Stop sharing" beside End, which ends both. A share
+// counts as the call while its voice is away for a moment, and touches neither wake lock, audio focus nor route. When it ends from the
+// background and Android refuses the call's smaller set of types, the service stays as it was and the call keeps its microphone. 07.12.2026 (calls rebuild P3): a call accepted from a ring (nativeCall, CallSession –
 // the Accept tap has the app on screen) makes the service a phone call at once: types phoneCall and microphone, its notice "Call
 // running" with End (which also ends the session and Telecom's connection), until the page's voice is over; a type Android refuses
 // (phoneCall without a Telecom call, microphone from the background) goes first-refused-first and the plainer ones stay.
@@ -53,10 +55,12 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 import java.util.Locale;
 import java.util.Objects;
 
 public final class KeepAlive extends Service {
+    private static final String TAG = "AutarkKeepAlive";
     private static final String CHANNEL = "background";
     private static final String VOICE_CHANNEL = "voice";
     private static final int ID = 4121;
@@ -64,6 +68,7 @@ public final class KeepAlive extends Service {
     private static final String END = "com.teydralab.autark.android.VOICE_END";
     private static final String LIVE = "live";
     private static final String HOTWORD_OFF = "com.teydralab.autark.android.HOTWORD_OFF";
+    private static final String SCREEN_STOP = "com.teydralab.autark.android.SCREEN_STOP";
     /** The wake lock lets go by itself after this long, should the page's 'off' never come. */
     private static final long HOLD_MAX_MS = 4 * 60 * 60_000L;
     private static volatile boolean running;
@@ -75,6 +80,8 @@ public final class KeepAlive extends Service {
     private static String pageKind;
     /** A take with the phone's sound or a shared screen runs (its End), or null. */
     private static Runnable phoneEnd;
+    /** The End of the latest shared screen (shares): while it is phoneEnd, the notice says that the screen is shared. */
+    private static Runnable screenEnd;
     /** A call accepted from a ring runs (CallSession, calls rebuild P3): the service is also of type phoneCall, and a call. */
     private static boolean nativeCall;
     /** "Hey Autark" listens (phoneuse/Hotword): the microphone type, and its own notice while no voice is live. */
@@ -89,6 +96,7 @@ public final class KeepAlive extends Service {
     /** The mediaProjection type is wanted, and whether the running foreground has it. */
     private boolean projection;
     private boolean projecting;
+    private boolean sharing;
     /** The phoneCall type is wanted (an accepted ring's call), and whether the running foreground has it. */
     private boolean phoneCallWanted;
     private boolean phoneCall;
@@ -152,8 +160,15 @@ public final class KeepAlive extends Service {
         return false;
     }
 
-    /** The shared screen whose End is `end` is over: the type goes, unless a newer projection holds it by now. Main thread. */
-    public static void phoneAudioEnded(Context context, Runnable end) { if (phoneEnd == end) phoneAudio(context, null); }
+    /** `end` is a shared screen's, not a take's (ScreenShare, before Android's question): the notice then says so. Main thread. */
+    public static void shares(Runnable end) { screenEnd = end; }
+
+    /** The shared screen whose End is `end` is over, or never began: the type goes, unless a newer projection holds it by now, and
+     *  nothing here holds the share (and its activity) any longer. Main thread. */
+    public static void phoneAudioEnded(Context context, Runnable end) {
+        if (phoneEnd == end) phoneAudio(context, null);
+        if (screenEnd == end) screenEnd = null;
+    }
 
     /**
      * A call accepted from a ring (CallSession.accepted, from the Accept tap that has the app on screen) runs or ended (main thread):
@@ -187,6 +202,11 @@ public final class KeepAlive extends Service {
             if (!running) stopSelf();
             return START_NOT_STICKY;
         }
+        if (intent != null && SCREEN_STOP.equals(intent.getAction())) {
+            if (phoneEnd != null && phoneEnd == screenEnd) phoneEnd.run(); // the share alone: the call goes on
+            if (!running) stopSelf();
+            return START_NOT_STICKY;
+        }
         if (intent != null && HOTWORD_OFF.equals(intent.getAction())) { com.teydralab.autark.android.phoneuse.Hotword.off(this); return START_NOT_STICKY; }
         if (intent != null && intent.hasExtra(LIVE)) apply(); // what is wanted now – an 'off' that came meanwhile included
         else if (!running) foreground(); // already in the foreground: its notice is not posted again
@@ -202,6 +222,7 @@ public final class KeepAlive extends Service {
         micHeld = false;
         projection = false;
         projecting = false;
+        sharing = false;
         phoneCall = false;
         phoneCallWanted = false;
         running = false;
@@ -214,55 +235,64 @@ public final class KeepAlive extends Service {
     /** Follows the page's voice, an accepted call or a take with phone sound. */
     private void apply() {
         boolean on = pageVoice || phoneEnd != null || nativeCall;
-        String what = pageVoice ? pageKind : nativeCall ? "call" : on ? "dictation" : null;
+        boolean share = phoneEnd != null && phoneEnd == screenEnd;
+        String what = pageVoice ? pageKind : nativeCall || share ? "call" : on ? "dictation" : null;
         boolean project = phoneEnd != null;
         boolean phone = nativeCall;
         boolean listen = hotword && !on;
-        boolean voiceSame = on == live && Objects.equals(what, kind) && project == projection && phone == phoneCallWanted;
+        boolean voiceSame = on == live && Objects.equals(what, kind) && phone == phoneCallWanted;
         // a microphone type Android refused (from the background) is asked for again: without it the listener hears only silence
-        if (voiceSame && (on || hotword) == mic && listen == listening && micHeld == mic) return;
+        if (voiceSame && project == projection && share == sharing && (on || hotword) == mic && listen == listening && micHeld == mic) return;
         if (on && !live) since = System.currentTimeMillis();
         live = on;
         kind = what;
         mic = on || hotword;
         listening = listen;
         projection = project;
+        sharing = share;
         phoneCallWanted = phone;
-        if (!voiceSame) hold(on); // the switch alone changes neither the wake lock nor a call's audio
+        if (!voiceSame) hold(on); // the switch or a projection alone changes neither the wake lock nor a call's audio
         foreground();
     }
 
-    /** Into the foreground with the notice and types of now; a refused mediaProjection or microphone type keeps the plainer ones. */
+    /** Into the foreground with the notice and types of now; a refused mediaProjection or microphone type keeps the plainer ones. A voice
+     *  that has the microphone never loses it to a refusal: the service then stays as it was, with the new notice. */
     private void foreground() {
         Notification notice = live || listening ? voiceNotice() : notification(this);
-        projecting = false;
-        phoneCall = false;
-        micHeld = false;
         if (Build.VERSION.SDK_INT < 34) {
-            try { startForeground(ID, notice); running = true; micHeld = mic; projecting = projection; phoneCall = phoneCallWanted; } // below 14: the manifest's types, microphone, mediaProjection and phoneCall included
-            catch (RuntimeException refused) { if (!running) stopSelf(); }
+            try { startForeground(ID, notice); held(mic, projection, phoneCallWanted); } // below 14: the manifest's types, microphone, mediaProjection and phoneCall included
+            catch (RuntimeException refused) { Log.w(TAG, "Android refused the foreground", refused); if (!running) stopSelf(); }
             return;
         }
         // Android 14+ refuses mediaProjection without the person's yes just before, the microphone type without the microphone
         // permission or from the background, phoneCall without a Telecom call it belongs to: each refused type goes, in this order.
         boolean project = projection, call = phoneCallWanted, microphone = mic;
+        boolean hearing = running && live && micHeld;
         while (true) {
             try {
                 startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING | (microphone ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0)
                         | (project ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0) | (call ? ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL : 0));
-                running = true;
-                micHeld = microphone;
-                projecting = project;
-                phoneCall = call;
+                held(microphone, project, call);
                 return;
             } catch (RuntimeException refused) {
+                Log.w(TAG, "Android refused the foreground types: microphone " + microphone + ", mediaProjection " + project + ", phoneCall " + call, refused);
                 if (project) project = false;
                 else if (call) call = false;
-                else if (microphone) microphone = false;
+                else if (microphone && !hearing) microphone = false;
                 else break;
             }
         }
-        if (!running) stopSelf();
+        if (!running) { stopSelf(); return; }
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.notify(ID, notice); // the types Android gave before stay; what the notice says is of now
+    }
+
+    /** The foreground runs with these types now. */
+    private void held(boolean microphone, boolean project, boolean call) {
+        running = true;
+        micHeld = microphone;
+        projecting = project;
+        phoneCall = call;
     }
 
     /** While voice is live: the CPU stays awake, and a call has the audio focus (other sound pauses). */
@@ -316,7 +346,8 @@ public final class KeepAlive extends Service {
                 .setVisibility(Notification.VISIBILITY_SECRET).setCategory(Notification.CATEGORY_SERVICE).setOnlyAlertOnce(true).build();
     }
 
-    /** "Call running" / "Recording" with its running time; a tap opens the app, End asks the page to end its voice. */
+    /** "Sharing your screen" (with "Stop sharing") / "Call running" / "Recording" with its running time; a tap opens the app, End asks
+     *  the page to end its voice. */
     private Notification voiceNotice() {
         boolean call = "call".equals(kind);
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -333,9 +364,11 @@ public final class KeepAlive extends Service {
         if (!live) return AppNotices.branded(new Notification.Builder(this, VOICE_CHANNEL)).setContentTitle("Listening for \u201cHey Autark\u201d")
                 .setContentIntent(open).setOngoing(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_SERVICE)
                 .setOnlyAlertOnce(true).addAction(new Notification.Action.Builder(null, "Off", end).build()).build();
-        String title = call ? ("Call running") : ("Recording");
+        String title = sharing ? "Sharing your screen" : call ? ("Call running") : ("Recording");
         Notification.Builder builder = AppNotices.branded(new Notification.Builder(this, VOICE_CHANNEL)).setContentTitle(title);
         if (call) builder.setContentText(CallVoiceNote.TEXT); // Konrad 27.11.2026: the call's voice is machine-generated, said for as long as the call runs
+        if (sharing) builder.addAction(new Notification.Action.Builder(null, "Stop sharing", PendingIntent.getService(this, ID + 3,
+                new Intent(this, KeepAlive.class).setAction(SCREEN_STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
         return builder.setContentIntent(open).setOngoing(true).setShowWhen(true).setWhen(since).setUsesChronometer(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(call ? Notification.CATEGORY_CALL : Notification.CATEGORY_SERVICE).setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(null, "End", end).build()).build();
