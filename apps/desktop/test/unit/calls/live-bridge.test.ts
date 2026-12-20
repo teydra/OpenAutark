@@ -124,6 +124,8 @@ test('the "## Live call" section: who is in, the new lines; the same lines for t
   const first = s.bridge.section('ag_ava');
   assert.match(first, /^## Live call \(in "Release" · 0:00 · GPT Realtime · API key\)/);
   assert.match(first, /Wie weit ist der Build\?/);
+  assert.match(first, /at most two short sentences, without my name in front/, 'audit 20.12.2026: short, no "Hanna hier"');
+  assert.match(first, /I promise nothing I have not done\. A line that is only noise, a filler like "Mhm" or a broken fragment gets no answer/);
   assert.equal(s.bridge.section('ag_ava'), first, 'built again for the same turn: the same text');
   ava.request.signal; // the same run
   sink.said('Er läuft noch.', { words: 3 });

@@ -174,6 +174,15 @@ export function echoOf(take: string, said: Iterable<string>): boolean {
   return heard.filter((unit) => known.has(unit)).length / heard.length >= ECHO_SHARE;
 }
 
+/**
+ * Audit 20.12.2026 (Sara's echo test, agents answering their own voice): a take that repeats what was just read on this very
+ * device came back from its own speaker after the echo tail – echoOf from three words on, so a short "Ja" to the reading's
+ * question still goes.
+ */
+export function ownEcho(take: string, said: Iterable<string>): boolean {
+  return wordsOf(take).length >= 3 && echoOf(take, said);
+}
+
 const FENCE = /^[ \t]*((`|~)\2{2,})[^\n`]*(?:\n[\s\S]*?^[ \t]*\1\2*[ \t]*$|[\s\S]*)/gm;
 
 /**

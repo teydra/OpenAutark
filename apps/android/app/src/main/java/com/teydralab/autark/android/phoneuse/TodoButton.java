@@ -50,7 +50,7 @@
 // the person pulls it out of the round icon in the Autark app's top row (BubblePull: it comes out under the finger and
 // follows it; while it is out there is no second one, and the page's icon hears out() through BubblePull.changed).
 // Holding the dot starts recording without hiding it. Lifting the finger takes the screenshot and ends recording;
-// after transcription both go into the outbox. Cancel aborts. A failed attempt keeps any words and says why.
+// after transcription both go into the outbox – words that stop mid-sentence stay in the draft instead (HoldWords). Cancel aborts. A failed attempt keeps any words and says why.
 // Only the dot and tab live in the non-focusable overlay. BubbleTyping hosts the panel and native editor.
 // The screen stays on while the person uses the bubble (owner 29.11.2026: on the lock screen it went off 3 s after a
 // touch): ScreenAwake says when – 15 s after the last touch or key, and while the finger holds the dot, a dictation take
@@ -1429,6 +1429,11 @@ final class TodoButton {
         if ((text.isEmpty() && voice.isEmpty()) || problem != null) {
             if (picture != null) picture.cancel(true);
             recoverHold(text, voice, ended, problem != null ? problem : "Nothing heard. Try again.", false);
+            return;
+        }
+        if (HoldWords.unfinished(text)) { // audit 20.12.2026: a take cut mid-sentence stays in the draft, not a task
+            if (picture != null) picture.cancel(true);
+            recoverHold(text, voice, ended, HoldWords.KEPT, false);
             return;
         }
         busy = true;

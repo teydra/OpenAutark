@@ -500,6 +500,19 @@ test('owner 19.11.2026: a line heard on another device stops this one\'s reading
   assert.deepEqual(t.spoken, ['Eine lange Antwort.', 'Das Logo ist fertig.'], 'it heard the newest line: it reads again');
 });
 
+test('audit 20.12.2026: this device\'s own reading heard back after the echo tail goes nowhere; a short answer to it still goes', async () => {
+  const t = setup(['Wie weit reicht das Budget?', 'das Budget reicht bis März', 'Ja', 'Und was kostet das Logo?']);
+  const view = await t.voice.start('ch_a');
+  await t.voice.utterance(view.id, 'f1');
+  t.reply('ch_a', 'Das Budget reicht bis März. Soll ich es dir schicken?');
+  assert.equal(t.mic()?.status, 'speaking');
+  t.voice.spokenDone(view.id);
+  await t.voice.utterance(view.id, 'f2'); // its own speaker, caught by the microphone after the tail
+  await t.voice.utterance(view.id, 'f3');
+  await t.voice.utterance(view.id, 'f4');
+  assert.deepEqual(t.sent.map((line) => line.body), ['Wie weit reicht das Budget?', 'Ja', 'Und was kostet das Logo?']);
+});
+
 test('owner 21.11.2026: another person\'s line in the call leaves my reading – every person hears the replies', async () => {
   const t = setup(['Meine Frage']);
   const view = await t.voice.start('ch_a');

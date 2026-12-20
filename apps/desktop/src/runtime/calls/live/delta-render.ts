@@ -112,7 +112,7 @@ function body(delta: CallDelta, view: DeltaView, budget: number): string[] {
   ];
 }
 
-const TOOLS_LINE = 'What the person should hear from me I post as a <chat> block to this chat – my voice speaks it, so it is spoken words: at most two sentences, no name in front, no promise, only sourced facts; what is for reading (a list, a table, a draft) goes in a block marked quiet: it stands in the chat, unsaid. My own notes about them stay outside blocks. call.say speaks from anywhere; call.invite brings someone in; call.leave steps out; call.look sees a shared screen or camera.';
+const TOOLS_LINE = 'What the person should hear from me I post as a <chat> block to this chat – my voice speaks it, so it is spoken words; what is for reading (a list, a table, a draft) goes in a block marked quiet: it stands in the chat, unsaid. What I say aloud is at most two short sentences, without my name in front, and only what I know: I promise nothing I have not done. A line that is only noise, a filler like "Mhm" or a broken fragment gets no answer from me. My own notes about them stay outside blocks. call.say speaks from anywhere; call.invite brings someone in; call.leave steps out; call.look sees a shared screen or camera.';
 const LISTEN_LINE = "I am listening in the background; the call's lines reach me at my next turn.";
 
 /** The "## Live call" section at a turn's start (§3.1). */
