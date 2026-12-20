@@ -10,7 +10,8 @@
 // linked PC gets a full copy of the company). Every linked PC gates a forwarded call itself (identity-sync P2: one from
 // before 0.3.15, which did not, links only for its update).
 // A need's fingerprint holds what the step does – its declared effect, path, app or URL – never free text such as a
-// reason, so the same step tried again after a late "once" is the same step.
+// reason, so the same step tried again after a late "once" is the same step. A step held for the person's answer runs only
+// on the aim that answer was about (Need.about read again; the app a 'use' job acts in, looked up again).
 // Owns: reading the declaration into needs, the fingerprints and the receiving side's gate of a forwarded call
 // (gateForwarded). Never: names a tool, decides (policy.ts) or waits (service.ts).
 
@@ -125,7 +126,7 @@ export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Nee
 function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): GateRequest {
   return {
     agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args),
-    ...(need.path ? { path: need.path } : {}), ...(need.app ? { app: need.app } : {}), ...(need.site ? { site: need.site } : {}), ...(need.web ? { web: need.web } : {}),
+    ...(need.path ? { path: need.path } : {}), ...(need.app ? { app: need.app } : {}), ...(need.site ? { site: need.site } : {}), ...(need.web ? { web: need.web } : {}), ...(need.capture ? { capture: true } : {}),
     ...(need.job ? { job: need.job } : {}), ...(need.job === 'use' && need.scope ? { scope: need.scope } : {}),
     ...(action.ask ? { ask: action.ask } : {}),
     ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}), runId: ctx.runId, signal: ctx.signal,
@@ -152,7 +153,8 @@ export async function gateToolCall(security: SecurityService | undefined, tool: 
   const skill = (name: string) => ctx.services.skills?.get(name, ctx.agent.id)?.info;
   let data: string | undefined;
   try { data = ctx.services.paths.data; } catch { data = undefined; }
-  const needs = needsOf(tool, args, action, { agentId: ctx.agent.id, deviceId: ctx.deviceId, skill, data }, () => { try { return ctx.services.secrets.list(); } catch { return []; } });
+  const needContext: NeedContext = { agentId: ctx.agent.id, deviceId: ctx.deviceId, skill, data };
+  const needs = needsOf(tool, args, action, needContext, () => { try { return ctx.services.secrets.list(); } catch { return []; } });
   const notes: string[] = [];
   for (const declaredNeed of needs) {
     const need = await scoped(security, tool, declaredNeed, args, action, ctx);
@@ -160,6 +162,9 @@ export async function gateToolCall(security: SecurityService | undefined, tool: 
     if (declaredNeed.job && !need.job) request.noLateGrant = true;
     const result = await security.gate(request);
     if (!result.ok) return { refused: result.text };
+    // The answer was about the aim shown then (a chat's meeting link the arguments leave out): one that changed meanwhile
+    // is a step nobody was asked about – also after a yes that opened the switch, as the person saw the other aim.
+    if (result.held && need.about !== undefined && aimNow(tool, need, args, ctx, needContext) !== need.about) return { refused: aimChangedText(personName(ctx)) };
     // A yes for one app never becomes a step in another: the app may have changed while the call waited for the answer
     // (the person answers on the phone itself). Not looked at again when the answer opened the whole switch.
     if (result.held && need.scope && security.check(request) !== 'open') {
@@ -184,6 +189,18 @@ async function scoped(security: SecurityService, tool: ToolDef, need: Need, args
   if (found) return { ...need, scope: found };
   const { job: _job, ...step } = need; // unknown app: this step asks for itself, no yes is reused or kept
   return step;
+}
+
+/** What a need with an aim (Need.about) is aimed at now: the tool describes the call again; one that cannot is unknown. */
+function aimNow(tool: ToolDef, need: Need, args: Record<string, unknown>, ctx: ToolContext, needContext: NeedContext): string | undefined {
+  try {
+    const action = tool.describe?.(args, ctx);
+    return declared(tool, action).more?.(args, { ...needContext, resource: action?.resource }).find((one) => one.capability === need.capability)?.about;
+  } catch { return undefined; }
+}
+
+function aimChangedText(name: string): string {
+  return `${BLOCKED} What this step is aimed at changed while it waited for ${name}'s answer, and that answer was about the earlier aim, so nothing was done. ${neverReportDone(name)} If it is still wanted, I try it again, and ${name} is asked about it as it is now.`;
 }
 
 function movedText(app: string, name: string): string {

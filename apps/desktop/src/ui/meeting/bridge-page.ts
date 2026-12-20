@@ -3,7 +3,8 @@
 // every other leg and, through the windows that host a guest link, with their web guests (guest-host.ts, the other side of the
 // side line here). The meeting service's page is at the other end of one connection inside this PC.
 // Two mixes that never meet, so nobody hears themselves: everyone in the call and ONE window's agents' voice go to the
-// service's page; what that page hears goes to the call as this leg's microphone.
+// service's page; what that page hears goes to the call as this leg's microphone. A limiter holds each under full scale
+// (mix-limit.ts), so two voices at once do not clip.
 // Owns: those two mixes, the leg's connections and which guests it met. Never: a real microphone, a speaker (the window is
 // muted), the guest link itself, or the service's page – that one gets mixed sound and names, nothing else.
 
@@ -11,11 +12,12 @@ import { callSignal, type CallSignal } from '../../shared/model/call.ts';
 import type { BridgePage, BridgeTold } from '../../shared/model/outside-meeting.ts';
 import { PeopleAudio, type PeerLike, type PeopleAudioDeps } from '../chat/call/people-audio.ts';
 import { guestPeople } from './guest-link.ts';
+import { limitedMix } from './mix-limit.ts';
 
 const GATHER_MS = 2_000;
 const ctx = new AudioContext();
-const inside = ctx.createMediaStreamDestination(); // the call, for the meeting
-const outside = ctx.createMediaStreamDestination(); // the meeting, for the call
+const inside = limitedMix(ctx); // the call, for the meeting
+const outside = limitedMix(ctx); // the meeting, for the call
 const playing = new Map<string, { stream: MediaStream; stop(): void }>();
 
 /** Puts a received stream into one of the mixes (null: takes it out). */
@@ -49,11 +51,11 @@ const circle = (part: Pick<PeopleAudioDeps, 'play' | 'send' | 'media' | 'side'>)
 });
 
 const members = circle({
-  play: (id, stream) => play(id, stream, inside),
+  play: (id, stream) => play(id, stream, inside.input),
   send: async (to, data) => { sends.push({ to, data }); return true; },
   media: (id, media) => {
     if (media?.voice) voices.set(id, media.voice); else voices.delete(id);
-    play('agents', [...voices.values()][0] ?? null, inside); // every window that plays the agents sends the same voice
+    play('agents', [...voices.values()][0] ?? null, inside.input); // every window that plays the agents sends the same voice
   },
   side: {
     open: (id, send) => { if (send) lines.set(id, send); else { lines.delete(id); without(id); } },
@@ -76,7 +78,7 @@ function fromHost(host: string, text: string): void {
   const guests = guestPeople(frame.people).filter((person) => person.guest);
   let theirs = circles.get(host);
   if (!theirs) circles.set(host, theirs = { names: [], audio: circle({
-    play: (id, stream) => play(`${host} ${id}`, stream, inside), // a guest's microphone; nothing else of theirs counts
+    play: (id, stream) => play(`${host} ${id}`, stream, inside.input), // a guest's microphone; nothing else of theirs counts
     send: async (to, data) => lines.get(host)?.(JSON.stringify({ signal: data, to })) ?? false,
   }) });
   theirs.names = guests.map(({ name }) => name);
@@ -97,7 +99,7 @@ const page: BridgePage = {
     await ctx.resume();
     leg?.close();
     const pc = leg = new RTCPeerConnection();
-    pc.ontrack = ({ track }) => play('meeting', new MediaStream([track]), outside);
+    pc.ontrack = ({ track }) => play('meeting', new MediaStream([track]), outside.input);
     pc.addTrack(inside.stream.getAudioTracks()[0], inside.stream);
     await pc.setRemoteDescription({ type: 'offer', sdp });
     await pc.setLocalDescription(await pc.createAnswer());

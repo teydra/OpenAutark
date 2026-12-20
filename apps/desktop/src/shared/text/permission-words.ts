@@ -11,8 +11,8 @@ import { SECURITY_LABELS, type ApprovalAnswer, type ApprovalPlace, type JobKind,
 
 /** What a step is about besides its switch: said by the tool or the engine that asks. */
 export interface AskAbout {
-  /** 'join' and 'share': a step in a meeting outside Autark (call.outside). */
-  verb?: 'delete' | 'search' | 'join' | 'share';
+  /** 'join' and 'share': a step in a meeting outside Autark (call.outside); 'link': a chat's meeting link, which every call there joins (runtime/security/rpc-needs.ts chatNeed). */
+  verb?: 'delete' | 'search' | 'join' | 'share' | 'link';
   /** What the sentence names: the words searched for, the PC a call comes from, the meeting's service, what is shared there. */
   text?: string;
   /** Further files of the same step. */
@@ -79,6 +79,7 @@ const SAY: Readonly<Record<SecuritySwitch, Say>> = {
     : s.job === 'use' && s.app ? `${s.who ?? 'The agent'} wants to tap and swipe in ${s.app}.` : 'I want to use your phone.',
   message: (s, name, text) => s.verb === 'join' ? `I want to join a ${text ? `${text} meeting` : 'meeting outside Autark'} as a guest.`
     : s.verb === 'share' ? `I want to share ${text} in a meeting outside Autark.`
+    : s.verb === 'link' ? `I want to give a chat the link of ${text ? `a ${text} meeting` : 'a meeting outside Autark'}, so every call in that chat joins that meeting.`
     : name ? `I want to send a message to someone on ${name}.` : 'I want to send a message to someone.',
   publish: (_s, name) => name ? `I want to publish something on ${name}.` : 'I want to publish something.',
   accounts: () => 'I want to use one of your sign-ins or passwords.',

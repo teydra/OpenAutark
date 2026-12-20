@@ -2,7 +2,7 @@
 // like any refusal, an open one runs), an agent's own `wf` session in the RPC table (security/rpc-guard.ts), the Secure-mode
 // disk lock of settings.json's security section, the vault's card refusal and the computer helper's guard config.
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import os from 'node:os';
@@ -22,6 +22,7 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { Bus } from '../../../src/runtime/bus.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { outsideSeatsOf, stopOutside, wireOutside } from '../../../src/runtime/calls/outside/wiring.ts';
 import { ctxFor, setup, tool, WORKSPACE } from '../tools/helpers.ts';
 
 function secured(waitMs = 20) {
@@ -67,11 +68,71 @@ function outsideMeeting(h: ReturnType<typeof secured>) {
   const registry = new Registry({ services: () => h.services });
   registry.register({ ...realTool('call.outside'), run: async (args) => { ran.push((args as { action: string }).action); return { content: [{ type: 'text', text: 'ok' }] }; } });
   const { services: _s, ...base } = ctxFor(h);
-  const step = async (args: Record<string, unknown>) => (await registry.call('call.outside', args, base, `call_${Math.random()}`)).isError !== true;
+  const said: string[] = [];
+  const step = async (args: Record<string, unknown>) => {
+    const result = await registry.call('call.outside', args, base, `call_${Math.random()}`);
+    said.push(result.content.map((one) => (one.type === 'text' ? one.text : '')).join(' '));
+    return result.isError !== true;
+  };
   const held = () => h.services.security.requests().map((one) => one.capability);
-  return { ran, step, held };
+  return { ran, step, held, said };
 }
 const MEET = 'https://meet.google.com/abc-defg-hij';
+const OTHER_MEET = 'https://meet.google.com/zzz-zzzz-zzz';
+
+/** This runtime's seats in outside meetings, with the one I sit in as the test sets it (none: undefined). */
+function sittingIn(h: ReturnType<typeof secured>, t: TestContext) {
+  Object.assign(h.services, { host: { meeting: async () => ({}) } });
+  wireOutside(h.services, { log: { onStart: () => () => {}, onEnd: () => () => {}, running: () => [] } } as never);
+  t.after(() => stopOutside(h.services));
+  const seat = { url: undefined as string | undefined };
+  outsideSeatsOf(h.services)!.meetingOf = () => seat.url;
+  return seat;
+}
+
+test('outside meeting, Secure mode with apps chosen: a share still asks – it shows the screen, no app list covers that', async () => {
+  const h = secured();
+  h.settings.update({ security: { ...securityDefaults('secure'), message: 'yes', computer: 'chosen', computerApps: ['Excel'] } } as never);
+  const { ran, step, held } = outsideMeeting(h);
+  assert.equal(await step({ action: 'share', window: 'Excel' }), false);
+  assert.equal(await step({ action: 'share', screen: 0 }), false);
+  assert.deepEqual([ran, held()], [[], ['computer', 'computer']]);
+});
+
+test('outside meeting: a yes to share is for the meeting I sit in when it is asked', async (t) => {
+  const h = secured();
+  h.settings.update({ security: { ...securityDefaults('trust'), message: 'ask' } } as never);
+  const seat = sittingIn(h, t);
+  const { ran, step } = outsideMeeting(h);
+  seat.url = MEET;
+  assert.equal(await step({ action: 'share', window: 'Budget' }), false);
+  h.services.security.answer(h.services.security.requests()[0].id, 'once');
+  seat.url = OTHER_MEET;
+  assert.equal(await step({ action: 'share', window: 'Budget' }), false, 'I sit in another meeting now');
+  assert.deepEqual(ran, []);
+  seat.url = MEET;
+  assert.equal(await step({ action: 'share', window: 'Budget' }), true);
+  assert.deepEqual(ran, ['share']);
+});
+
+test('outside meeting: a step that waited for the yes does not go to a meeting named meanwhile', async (t) => {
+  const h = secured(2_000);
+  h.settings.update({ security: { ...securityDefaults('trust'), message: 'ask' } } as never);
+  const seat = sittingIn(h, t);
+  const { ran, step, said } = outsideMeeting(h);
+  const asked = async (doing: Promise<boolean>, meanwhile: () => void) => {
+    for (let tries = 0; tries < 200 && !h.services.security.requests().length; tries++) await new Promise((done) => setTimeout(done, 5));
+    meanwhile();
+    h.services.security.answer(h.services.security.requests()[0].id, 'once');
+    return doing;
+  };
+  h.chats.update(h.chat.id, { settings: { outsideLink: MEET } }, 'human');
+  assert.equal(await asked(step({ action: 'join' }), () => h.chats.update(h.chat.id, { settings: { outsideLink: OTHER_MEET } }, 'human')), false);
+  assert.match(said.at(-1) ?? '', /^BLOCKED – not executed\. What this step is aimed at changed while it waited for Mia's answer/);
+  seat.url = MEET;
+  assert.equal(await asked(step({ action: 'share', screen: 0 }), () => { seat.url = OTHER_MEET; }), false, 'my seat moved to another meeting');
+  assert.deepEqual(ran, [], 'nothing reached either meeting');
+});
 
 test('outside meeting, Secure mode: joining and sharing wait for the person, leaving and stopping do not', async () => {
   const h = secured();
@@ -142,6 +203,21 @@ test('rpc: an agent\'s wf never changes the security section, saves topics or an
   h.settings.update({ security: securityDefaults('trust') } as never);
   await run('settings.update', { voice: {} }, 'ag_tom');
   assert.deepEqual(calls.at(-1), 'settings.update', 'Trust mode: an agent changes settings as before');
+});
+
+test('rpc: an agent that gives a chat a meeting link is asked in words that say every call there joins that meeting', async () => {
+  const h = secured();
+  const table = new HandlerTable();
+  const calls: string[] = [];
+  for (const method of ['chats.update', 'chats.create'] as const) table.add(method, { agent: declaredNeed(method), params: { type: 'object' } }, (() => { calls.push(method); return { ok: true }; }) as never);
+  const run = (method: string, params: unknown) => Promise.resolve(table.get(method)!.handler(params as never, agentCtx(h.services, 'ag_tom')));
+  await assert.rejects(run('chats.update', { id: 'c', settings: { outsideLink: MEET } }), /so the app asked Mia/);
+  await assert.rejects(run('chats.create', { title: 'Weekly', room: true, outsideLink: 'https://zoom.us/j/123456789' }), /so the app asked Mia/);
+  assert.deepEqual(h.services.security.requests().map(({ sentence, detail }) => [sentence, detail]), [
+    ['I want to give a chat the link of a Google Meet meeting, so every call in that chat joins that meeting.', `The chat's meeting link: ${MEET}`],
+    ['I want to give a chat the link of a Zoom meeting, so every call in that chat joins that meeting.', "The chat's meeting link: https://zoom.us/j/123456789"],
+  ]);
+  assert.deepEqual(calls, []);
 });
 
 test('settings.json: a disk edit of the security section is put back and kept as settings.rejected.json (Secure and, FX1, Trust AI mode)', () => {

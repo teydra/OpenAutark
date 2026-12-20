@@ -52,7 +52,7 @@
    "minApp": "0.3.69"
   },
   "prompts/work-talking.md": {
-   "v": 2,
+   "v": 1,
    "sha256": "947644c8e7478cca307dc2382170aae1a6abbda02e00b4cc53a365f01db6c88a",
    "minApp": "0.3.69"
   },
@@ -62,7 +62,7 @@
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 3,
+   "v": 1,
    "sha256": "22f8574bb9b699932d4d032c9283b40cc93c6bd33e67c5e210070ecdaaefa909",
    "minApp": "0.3.69"
   },
@@ -112,7 +112,7 @@
    "minApp": "0.3.65"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 20,
+   "v": 19,
    "sha256": "b9215ac9d437460892b8ba30ac114874cf0bcd5590e8e5e3b65e10049e3dce93",
    "minApp": "0.3.69"
   },
@@ -122,8 +122,8 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 10,
-   "sha256": "3c5b1481a4e0d1bd508243eb2f0018be3a6bb121f3d0f96d18f03f9c84b63515",
+   "v": 11,
+   "sha256": "920409cd1f2269bc9e94382af2041bcdac6fef36fe3db80424925434412ab9c9",
    "minApp": "0.3.69"
   },
   "skills/bookkeeping-basics/SKILL.md": {
@@ -157,7 +157,7 @@
    "minApp": "0.3.27"
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 7,
+   "v": 6,
    "sha256": "cf6a2549f4d6b03c2e5d1ecf52fe28bcb3c18f74a7e3085db6f9df1552807a6f",
    "minApp": "0.3.69"
   },
@@ -202,7 +202,7 @@
    "minApp": "0.3.69"
   },
   "skills/import-agent-system/SKILL.md": {
-   "v": 4,
+   "v": 3,
    "sha256": "268d5fb6b8005e847268c6718c233559bce54fb125881c3c122a679b7294aaee",
    "minApp": "0.3.69"
   },
@@ -242,7 +242,7 @@
    "minApp": "0.3.69"
   },
   "skills/org-setup-onboarding/SKILL.md": {
-   "v": 3,
+   "v": 2,
    "sha256": "87a6261069c853b1f7ffabf28861db6516a4a6d81c9bab1f5e73c0db681383ce",
    "minApp": "0.3.69"
   },
@@ -307,7 +307,7 @@
    "minApp": "0.3.69"
   },
   "skills/system-prompt/SKILL.md": {
-   "v": 8,
+   "v": 7,
    "sha256": "437aaeb68e858cc9825b02deec3d76b5fe9f389f1c035320ee77e4e4eb2e5154",
    "minApp": "0.3.69"
   },
@@ -317,7 +317,7 @@
    "minApp": "0.3.69"
   },
   "skills/team-coordination/SKILL.md": {
-   "v": 8,
+   "v": 7,
    "sha256": "43ab3f35f6d7acb939ece82e3e7a2e61ce95b2bb3fa5c89aa310a79c14918ab2",
    "minApp": "0.3.54"
   },

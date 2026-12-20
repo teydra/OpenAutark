@@ -68,7 +68,7 @@ export function resolveDevice(services: RuntimeServices, value: unknown): Device
     return { error: `${device?.name ?? listed?.name} (${value}) was removed, so it cannot run tools any more. Pick another PC from devices.list, or connect it again (Settings › Devices).` };
   }
   if (!device) return { error: `No device has the number ${value}.${which}` };
-  if (device.kind !== 'pc') return { error: `${value} ${device.name} is a ${device.kind}, not a PC: this tool runs on PCs${device.kind === 'phone' ? ' (the phone.* tools take a phone’s number)' : ''}.` };
+  if (device.kind !== 'pc') return { error: `${value} ${device.name} is a ${device.kind}, not a PC: this tool runs on PCs${device.kind === 'phone' ? ' (the phone.* tools take a phone’s number; settings.open and settings.change take its number as screen)' : ''}.` };
   return { id: device.id, name: device.name, self: device.self || device.id === self?.id };
 }
 

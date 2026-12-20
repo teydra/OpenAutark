@@ -34,6 +34,23 @@ function linkOf(args: Args, ctx: ToolContext): string | undefined {
   return chatId ? ctx.services.chats.get(chatId)?.settings.outsideLink : undefined;
 }
 
+/** Where my steps go: my own seat, or – the whole call sitting in a meeting and I in none of my own – the call's seat. */
+function placeOf(args: Args, ctx: ToolContext) {
+  const seats = outsideSeatsOf(ctx.services);
+  const me = ctx.agent.id;
+  const bridges = bridgesOf(ctx.services);
+  const call = callOf(args, ctx);
+  const part = call && (call.conversationId === ctx.conversationId || call.agents.some((one) => one.agentId === me && one.role === 'in'));
+  const whole = seats && part && !seats.state(me) && bridges?.state(call.callId) ? { bridges, callId: call.callId } : undefined;
+  return { seats, me, call, part, whole };
+}
+
+/** The meeting a share goes to (the gate's aim: a yes for one meeting is not one for the next). */
+function sharedIn(args: Args, ctx: ToolContext): string | undefined {
+  const { seats, me, whole } = placeOf(args, ctx);
+  return whole ? whole.bridges.meetingOf(whole.callId) : seats?.meetingOf(me);
+}
+
 /** What a share carries, its sound first: the sentence the person reads cuts a long window title, never the microphone. */
 function shared(args: Args): string {
   const sound = [...(args.audio?.includes('mic') ? ['the microphone'] : []), ...(args.audio?.includes('pc') ? ["this PC's sound"] : [])];
@@ -65,29 +82,30 @@ const outside = defineTool<Args>({
   category: 'communicate',
   needs: {
     effect: ['action', 'link', 'screen', 'window', 'area', 'audio'],
+    // Both asks are for the meeting the step goes to ('' none yet: one named while the ask waits is another step), and a
+    // share shows the screen to others: no list of apps a computer step may act in lets it through.
     more: ({ action }, { resource }) => {
       if (action === 'stop_sharing' || action === 'leave' || action === 'state') return [];
-      return [{ capability: 'message', ...(resource ? { about: resource } : {}) }, ...(action === 'share' ? [{ capability: 'computer' as const }] : [])];
+      const about = resource ?? '';
+      return [{ capability: 'message', about }, ...(action === 'share' ? [{ capability: 'computer' as const, about, capture: true as const }] : [])];
     },
   },
   describe: (args, ctx) => {
     const what = args.window ? `the window "${args.window}"` : args.area ? 'an area of the screen' : `screen ${args.screen ?? 0}`;
     const sound = args.audio?.length ? ` with ${args.audio.map((one) => (one === 'pc' ? "this PC's sound" : 'the microphone')).join(' and ')}` : '';
     const does = { join: 'Join a meeting outside Autark', share: `Show ${what}${sound} in the meeting`, stop_sharing: 'Stop sharing in the meeting', leave: 'Leave the meeting outside Autark', state: 'Look where I stand in the meeting outside Autark' }[args.action];
-    if (args.action === 'share') return { ...internal(does), external: true, ask: { verb: 'share', text: shared(args) } };
+    if (args.action === 'share') {
+      const there = sharedIn(args, ctx);
+      return { ...internal(does, there), external: true, ask: { verb: 'share', text: shared(args), ...(there ? { detail: `${does}: ${there}` } : {}) } };
+    }
     if (args.action !== 'join') return internal(does);
     const link = linkOf(args, ctx);
     const meeting = link ? meetingLink(outsideLinkOf(link) ?? link) : null;
     return { ...internal(does, link), external: true, ask: { verb: 'join', ...(meeting ? { text: MEETING_NAMES[meeting.service] } : {}), ...(link ? { detail: `${does}: ${link}` } : {}) } };
   },
   async run(args, ctx) {
-    const seats = outsideSeatsOf(ctx.services);
+    const { seats, me, call, part, whole } = placeOf(args, ctx); // whole: the call sits there, I speak and show through its seat
     if (!seats) return failure('This Autark runs without a screen, so it has no browser window for a meeting.');
-    const me = ctx.agent.id;
-    const bridges = bridgesOf(ctx.services);
-    const call = callOf(args, ctx);
-    const part = call && (call.conversationId === ctx.conversationId || call.agents.some((one) => one.agentId === me && one.role === 'in'));
-    const whole = part && !seats.state(me) && bridges?.state(call.callId) ? { bridges, callId: call.callId } : undefined; // the whole call sits there: I speak and show through its seat
     if (args.action === 'state') return json({ ok: true, ...((whole ? whole.bridges.state(whole.callId) : seats.state(me)) ?? { text: 'I am in no outside meeting.' }) });
     if (whole && args.action === 'leave') return failure('The whole call is in that meeting, not only me: it leaves when the call ends or the meeting link is taken out of the settings.');
     if (whole && args.action === 'stop_sharing') { await whole.bridges.unshare(whole.callId); return json({ ok: true }); }
