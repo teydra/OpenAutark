@@ -60,7 +60,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'phone.authenticator_code': '2fa authenticator totp code google microsoft authy aegis mfa stripe login sign-in',
   'phone.screen_dark': 'screen dark off black broken display keep off no wake',
   'phone.ask_use': 'android phone use off switch on enable accessibility permission ask request notification turn on allow',
-  'phone.ui_tree':'screen notification sms code authenticator 2fa otp text read elements',
+  'phone.ui_tree': 'screen notification sms code authenticator 2fa otp text read elements',
   'secrets.': 'password secret credential token key vault login 2fa',
   'secrets.import': 'import export csv env dotenv file bitwarden browser saved passwords logins chrome edge firefox brave opera vivaldi safari', // 04.11.2026: a password export or a .env by its path
   'secrets.export': 'export download file passwords logins backup', // B-075

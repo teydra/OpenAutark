@@ -51,7 +51,7 @@ export function authCodeIn(nodes: PhoneNode[], account: string): string | 'sever
 export function authenticatorTool(adb: PhoneDriver, scopeIn: (args: Record<string, unknown>, ctx: ToolContext, open: { package: string }) => Promise<JobScope | 'look' | undefined>): ToolDef {
   return defineTool<{ account: string; package?: string; serial?: string }>({
     name: 'phone.authenticator_code',
-    description: `Reads the live code of one account in the authenticator app on the phone (Google or Microsoft Authenticator, Authy, Aegis, FreeOTP, 2FAS) and stores it as secret://${CODE_ID}. I fill that handle into the code field within about 30 seconds, so the code never reaches me. The phone must be unlocked; a dark screen stays dark. A 2FA entry kept in the catalog needs no phone (secrets.list kind "totp").`,
+    description: `Reads the live code of one account in the authenticator app on the phone (Google or Microsoft Authenticator, Authy, Aegis, FreeOTP, 2FAS) and stores it as secret://${CODE_ID}. I fill that handle into the code field within about 30 seconds, so the code never reaches me. The phone must be unlocked. A 2FA entry kept in the catalog needs no phone (secrets.list kind "totp").`,
     inputSchema: {
       type: 'object',
       properties: {

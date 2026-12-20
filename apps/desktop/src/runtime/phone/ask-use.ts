@@ -8,7 +8,7 @@ import { defineTool } from '../tools/builtin/util.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
 import { phone, phoneStep } from './step.ts';
 
-export type AskUsePhone =Pick<PhoneDriver, 'devices' | 'state'>;
+export type AskUsePhone = Pick<PhoneDriver, 'devices' | 'state'>;
 
 export const ASKED_USE = 'The phone now shows the person the notification "Let the AI use this phone"; one tap opens the disclosure and Android\'s Accessibility switch for Autark (an app from outside the Play Store first needs Settings › Apps › Autark › ⋮ › Allow restricted settings). Phone use stays the person\'s to switch on: I tell them in one line and go on once phone.status shows the phone as device.';
 

@@ -15,7 +15,7 @@ function darkStore(ctx: ToolContext): ScreenDark | undefined {
 /** 4A13 (owner: "Phone use muss ich selbst einschalten"): the way to ask for it from here, beside the phone's state. */
 export const USE_OFF_HINT = ' (phone.ask_use shows the person the notification "Let the AI use this phone"; the switch is theirs to tap)';
 
-type Lister =Pick<PhoneDriver, 'available' | 'devices'> & Pick<PhoneWireless, 'discover'>;
+type Lister = Pick<PhoneDriver, 'available' | 'devices'> & Pick<PhoneWireless, 'discover'>;
 
 /** A phone's number in the agent's device list. A linked PC that asks has a list of its own: it gets the serials only. */
 function numberOf(serial: string, ctx: ToolContext): number | undefined {
