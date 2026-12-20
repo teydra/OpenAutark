@@ -14,7 +14,8 @@
 
 import type { ToolContext, ToolDef } from '../types.ts';
 import { CHAT_ID_PROPERTY, json, text } from '../types.ts';
-import { noteTurnRead, readThrough } from '../../chat/turn-reads.ts';
+import { noteTurnRead, noteWholeRead, readThrough } from '../../chat/turn-reads.ts';
+import { personRevision } from '../../context/orders.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { directPair, type Message } from '../../../shared/model/chat.ts';
 import { authorName, clip, defineTool, internal, parseWhen, resolveChat, viewTitle } from './util.ts';
@@ -96,6 +97,8 @@ const readChat = defineTool<{ chat?: string; query?: string; beforeSeq?: number;
     if (args.seq !== undefined) {
       const one = ctx.services.chats.messages(conversationId, { afterSeq: args.seq - 1, limit: 1 }).filter((message) => message.seq === args.seq);
       const lines = readLines(ctx, one, { full: true });
+      const key = lines.length && one[0] ? personRevision(one[0]) : undefined;
+      if (key) noteWholeRead(ctx.services, ctx.runId, key); // the person's line stands whole in my session now: given
       return lines.length ? whole(text(lines.join('\n'))) : text(`No message #${args.seq} in this chat.`); // one line comes whole
     }
     let afterSeq = args.afterSeq;

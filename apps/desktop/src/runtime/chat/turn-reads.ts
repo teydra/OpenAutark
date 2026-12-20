@@ -7,15 +7,39 @@
 // A line still being written does not end the mark when a finished line follows it: it moves behind that line when it
 // is done (publish-message.ts finishAgentMessage), so it stays new for the reader; one with nothing finished after it
 // might keep its seq, so the mark ends at the last finished line.
-// Owns: that mark (memory, per services object, per run, bounded) and the coverage rule. Never: moves a cursor itself,
-// counts a read of another chat, a page back or a single message, a page that leaves lines after the cursor out, or a
-// line still being written.
+// 20.12.2026 (follow-up of PR 836, each line once): a person's line a turn read whole on its own (chat.read seq, in any chat)
+// stands in its session; the turn's end counts it as given (turn-finish.ts gotLines), so the person's open lines do not
+// bring it once more. It moves no cursor: the lines before it stay unread.
+// Owns: those marks (memory, per services object, per run, bounded) and the coverage rule. Never: moves a cursor itself,
+// counts a read of another chat, a page back or a single message toward the cursor, a page that leaves lines after the
+// cursor out, or a line still being written.
 
 import type { Message } from '../../shared/model/chat.ts';
 
 /** Marks kept at most (runs that never finished – a crash – drop out oldest first). */
 const MARKS = 200;
+/** Lines read whole kept at most per run. */
+const WHOLE = 200;
 const marks = new WeakMap<object, Map<string, { conversationId: string; seq: number }>>();
+const wholes = new WeakMap<object, Map<string, Set<string>>>();
+
+/** The run `runId` read this person's line whole on its own (`key`: its revision, context/orders.ts personRevision). */
+export function noteWholeRead(services: object, runId: string, key: string): void {
+  const known = wholes.get(services) ?? new Map<string, Set<string>>();
+  wholes.set(services, known);
+  const read = known.get(runId) ?? new Set<string>();
+  if (!known.has(runId) && known.size >= MARKS) known.delete(known.keys().next().value!);
+  known.set(runId, read);
+  if (read.size < WHOLE) read.add(key);
+}
+
+/** The person's lines the run read whole on its own (revisions); forgets them. */
+export function takeWholeReads(services: object, runId: string): string[] {
+  const known = wholes.get(services);
+  const read = known?.get(runId);
+  known?.delete(runId);
+  return read ? [...read] : [];
+}
 
 /**
  * How far `shown` – one chat.read page, oldest first: the newest `limit` lines, or the first `limit` after `afterSeq` –
