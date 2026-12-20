@@ -182,7 +182,7 @@ test('a list: each command gets its soft wait; one still running is held and no 
 test('a parallel list: what already runs ends or is held at its own soft wait; none starts once one is held', LIMIT, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const f = fixture();
-  const commands = [{ command: 'rg needle' }, { command: 'npm test' }, { command: 'echo c' }, { command: 'echo d' }, { command: 'echo e' }];
+  const commands = [{ command: 'rg needle' }, { command: 'npm test' }, { command: 'python c.py' }, { command: 'python d.py' }, { command: 'python e.py' }];
   const pending = f.run({ mode: 'parallel', timeoutSeconds: 1800, commands });
   await flush();
   assert.equal(f.children.length, 4, 'four at once');
