@@ -184,6 +184,20 @@ public final class PhoneMixTest {
         String audio = source(java + "phoneuse/PhoneAudio.java");
         check(audio.contains("getBoolean(KEY, false)") && !audio.contains("requestAudioFocus") && !audio.contains("MODE_IN_COMMUNICATION"), "off by default; no focus, no call mode");
         check(audio.contains("if (PhoneAudioAsk.newest(projection)) KeepAlive.phoneAudio(context, null);") && ask.contains("newest = projection;"), "a take that a newer take or shared screen ended leaves the type to that one");
+        // R26 (owner, request #83: no screen-share question every time): a take that recorded parks its yes for the next take.
+        check(ProjectionHold.mayPark(true, true, false, true), "a recorded take with the switch on keeps its yes");
+        check(!ProjectionHold.mayPark(false, true, false, true) && !ProjectionHold.mayPark(true, false, false, true)
+                && !ProjectionHold.mayPark(true, true, true, true) && !ProjectionHold.mayPark(true, true, false, false),
+                "switch off, nothing recorded, Stop sharing or a newer projection: nothing is kept");
+        check(ProjectionHold.HOLD_MS == 15 * 60_000L, "a kept yes ends 15 minutes after the last take");
+        check(audio.contains("if (!ProjectionKeep.park(context, projection, recorded, gone)) release(context, projection);")
+                && audio.contains("projectionGone = true;") && audio.contains("ProjectionKeep.drop(context)"), "stop() parks or ends; a lost one is never parked; the switch off drops it");
+        check(ask.indexOf("ProjectionKeep.take()") > 0 && ask.indexOf("ProjectionKeep.take()") < ask.indexOf("question(context, end, to);"), "a sound take reuses the kept yes before Android asks");
+        String askFresh = ask.substring(ask.indexOf("public static void askFresh("));
+        check(askFresh.substring(0, askFresh.indexOf("\n    }\n")).contains("ProjectionKeep.drop(context);"), "a fresh question ends any kept yes first");
+        check(source(java + "phoneuse/ScreenShare.java").contains("PhoneAudioAsk.askFresh(activity, end,"), "a shared screen always asks fresh (one virtual display per projection)");
+        String kept = source(java + "phoneuse/ProjectionKeep.java");
+        check(kept.contains("KeepAlive.phoneAudio(app, () -> drop(app));") && kept.contains("main.postDelayed(expiry, HOLD_MS);"), "the notice's End and the hold drop a kept yes");
         String mixed = source(java + "phoneuse/MixedMic.java");
         check(mixed.contains("note.alone(PhoneAudioText.FAILED)") && mixed.contains("note.alone(PhoneAudioText.STOPPED)"), "without the phone's sound the microphone goes on, with one line why");
     }

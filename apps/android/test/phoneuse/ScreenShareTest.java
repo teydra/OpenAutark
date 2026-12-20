@@ -44,7 +44,7 @@ public final class ScreenShareTest {
         check(share.indexOf("projection.registerCallback(watch, main)") > 0 && share.indexOf("projection.registerCallback(watch, main)") < share.indexOf("projection.createVirtualDisplay("), "Android 14+ wants the callback before the display");
         check(share.contains("if (mine != round) { release(projection, end); return; }"), "a share that went while Android asked lets its projection go");
         check(share.contains("registerReceiver(dark, new IntentFilter(Intent.ACTION_SCREEN_OFF))"), "the screen going off is what it listens for");
-        check(share.indexOf("KeepAlive.shares(end)") > 0 && share.indexOf("KeepAlive.shares(end)") < share.indexOf("PhoneAudioAsk.ask("), "the notice knows a share from a take before Android answers");
+        check(share.indexOf("KeepAlive.shares(end)") > 0 && share.indexOf("KeepAlive.shares(end)") < share.indexOf("PhoneAudioAsk.askFresh("), "the notice knows a share from a take before Android answers");
         String keep = source("KeepAlive.java");
         check(keep.contains("if (phoneEnd != null && phoneEnd == screenEnd) phoneEnd.run();"), "Stop sharing never ends a take");
         check(keep.contains("boolean voiceSame = on == live && Objects.equals(what, kind) && phone == phoneCallWanted;"), "a share leaves the call's audio alone");

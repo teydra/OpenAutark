@@ -88,6 +88,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/TakeSound.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/PhoneMix.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/PhoneAudioText.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ProjectionHold.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ScreenSize.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ShareWait.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/PlanHearing.java') +

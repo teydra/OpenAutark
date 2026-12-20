@@ -16,6 +16,7 @@ import { withHandles, judgeHandles, handlesIn } from '../secrets/handles.ts';
 import type { PhoneDriver, PhoneStepOptions, PhoneTree } from './driver.ts';
 import { PHONE_LINKED } from './linked.ts';
 import { phone, phoneStep } from './step.ts';
+import { darkTarget } from './dark.ts';
 
 const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the recording.' };
 /** The wake and the look after it: the lock screen needs a moment before it takes a swipe, then it is looked at every LOOK_MS up to LOCK_WAIT_MS. */
@@ -118,6 +119,8 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
           // A recording made on the lock screen: wake it if dark, swipe up to the keypad or the pattern, wait for it (≤ 5 s).
           // Some phones wake straight onto the keypad: a swipe there would press keys or draw a wrong pattern (counts toward lockout).
           if (!now.interactive) {
+            // 8-1.2: a phone set to stay dark is never woken; the person unlocks it, or lifts screenDark.
+            if (await darkTarget(adb, serial, ctx)) return 'the phone is set to keep its screen dark (screenDark), so I do not wake it. The person wakes or unlocks it, then I call again.';
             await adb.key(serial, 'wakeup', step(ctx));
             await this.pause(WAKE_MS);
             if (await shows().catch(() => false)) return undefined;
