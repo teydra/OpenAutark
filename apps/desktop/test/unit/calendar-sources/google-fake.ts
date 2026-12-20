@@ -30,6 +30,10 @@ export class FakeGoogle {
   titles = new Map<string, string>();
   /** The next calendar insert is made in Google but its answer is lost (the connection drops). */
   loseCreateAnswer = false;
+  /** The next calendar insert is refused with this answer; nothing is made. */
+  refuseCreate?: { status: number; reason: string };
+  /** calendars.get answers these for a calendar id instead (made by another OAuth client, a rate limit). */
+  getAnswer = new Map<string, { status: number; reason: string }>();
   pageSize = 2;
   private calendarSeq = 0;
   expireTokens = false;
@@ -85,9 +89,13 @@ export class FakeGoogle {
       return json(200, { items: [{ id: 'robin@example.com', summary: 'robin@example.com', accessRole: 'owner', primary: true }, ...[...this.calendars.keys()].map((id) => ({ id, summary: this.titles.get(id), accessRole: 'owner' }))] });
     }
     if (path[1] === 'calendars' && path.length === 3 && init.method === 'GET') {
+      const answer = this.getAnswer.get(path[2]);
+      if (answer) return json(answer.status, { error: { errors: [{ reason: answer.reason }] } });
       return this.calendars.has(path[2]) ? json(200, { id: path[2], summary: this.titles.get(path[2]) }) : json(404, { error: { errors: [{ reason: 'notFound' }] } });
     }
     if (path[1] === 'calendars' && path.length === 2 && init.method === 'POST') {
+      const refused = this.refuseCreate;
+      if (refused) { this.refuseCreate = undefined; return json(refused.status, { error: { errors: [{ reason: refused.reason }] } }); }
       const id = `wf-cal-${++this.calendarSeq}@group.calendar.google.com`;
       this.calendars.set(id, new Map());
       this.titles.set(id, (body as unknown as { summary: string }).summary);

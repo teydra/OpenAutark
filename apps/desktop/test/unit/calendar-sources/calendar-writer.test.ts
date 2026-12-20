@@ -2,7 +2,8 @@
 // the writer record travels between them the way the sync kind carries it (take + ack). Checks: two proposals made before
 // the PCs saw each other leave both read-only until one is chosen again; one confirmed proposal makes exactly one PC the
 // writer; an offline writer is not replaced; a lost create answer is not repeated before CREATE_SETTLE_MS; the app calendar is
-// made and found again without calendarList (20.12.2026: a scope Autark does not ask for); a removal's tombstone beats a
+// made and found again without calendarList (20.12.2026: a scope Autark does not ask for); a refused insert shows its cause
+// and leaves no claim; any 403 of calendars.get makes a calendar of its own, a rate limit none; a removal's tombstone beats a
 // stale copy, and a PC that connects again takes part again (its tombstone ends, it acks).
 // Owns: checks of runtime/calendar/writer.ts + writer-record.ts through GoogleMirror / GoogleApi. Never: the sync wire.
 
@@ -146,6 +147,44 @@ test('every scope Autark asks for is enough: the first sync makes the app calend
   assert.equal(third.source.status, 'ok');
   assert.equal(google.calendars.size, 1, 'a new one is made');
   assert.notEqual(w.sourceRows()[0].write_calendar_id, calendarId);
+});
+
+test('Google refuses the calendar insert: its real cause shows (every scope granted: a fault in Autark), no claim is left, and the next sync makes it', async () => {
+  const { google, w, connect } = await setup();
+  const inserts = () => google.apiCalls().filter((call) => call === 'POST /calendars').length;
+  google.refuseCreate = { status: 403, reason: 'insufficientPermissions' };
+  const first = await connect();
+  assert.equal(google.calendars.size, 0, 'nothing was made');
+  assert.equal(first.source.status, 'error');
+  assert.match(first.source.error ?? '', /fault in Autark/, 'the scopes of the token exchange reach the sentence');
+  assert.doesNotMatch(first.source.error ?? '', /answer was lost/);
+  w.clock.advance(60_000);
+  const [again] = await w.sources.sync(first.source.id);
+  assert.equal(again.status, 'ok', 'no claim holds it back for CREATE_SETTLE_MS');
+  assert.equal(inserts(), 2);
+  assert.equal(google.calendars.size, 1);
+});
+
+test('calendars.get refuses a remembered calendar with any 403: Autark makes its own; a rate limit makes none and says so', async () => {
+  const { google, w, connect } = await setup();
+  const inserts = () => google.apiCalls().filter((call) => call === 'POST /calendars').length;
+  const first = await connect();
+  const made = [...google.calendars.keys()][0];
+  await w.sources.remove(first.source.id, 'human');
+  google.getAnswer.set(made, { status: 403, reason: 'requiredAccessLevel' }); // e.g. made by another OAuth client
+  w.clock.advance(60_000);
+  const second = await connect();
+  assert.equal(second.source.status, 'ok', 'a refusal of the get is not a failed sync');
+  assert.equal(inserts(), 2, 'a calendar of its own');
+  const own = String(w.sourceRows()[0].write_calendar_id ?? '');
+  assert.ok(own && own !== made);
+  await w.sources.remove(second.source.id, 'human');
+  google.getAnswer.set(own, { status: 403, reason: 'rateLimitExceeded' });
+  w.clock.advance(60_000);
+  const third = await connect();
+  assert.equal(third.source.status, 'error');
+  assert.match(third.source.error ?? '', /limiting requests/);
+  assert.equal(inserts(), 2, 'a passing limit makes no new calendar');
 });
 
 test('a removal: its tombstone stands against a stale copy of the unit it ended', async () => {

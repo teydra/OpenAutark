@@ -25,6 +25,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { Feed } from '../../devices/sync/feed.ts';
 import { CalendarRepo } from '../repo.ts';
 import type { GoogleApi } from './google-api.ts';
+import { HttpFailure } from './http.ts';
 import { WriteRefused, type CalendarWriter } from '../writer.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
 import { isMirror, mirrorBody, mirrored, mirrorId, sameMirror, WORKFORCE_CALENDAR, type GoogleEvent, type GoogleEventBody } from './google-events.ts';
@@ -35,6 +36,8 @@ import type { SourceRecord, SourcesRepo } from './repo.ts';
 /** How long a create whose answer was lost blocks a new insert (the claim keeps a second sync or a restart from inserting at once). */
 export const CREATE_SETTLE_MS = 10 * 60_000;
 const UNSURE = 'Google may have made the app calendar "Autark", but its answer was lost. Autark makes it again in a few minutes.';
+/** The insert certainly made nothing: Google refused it with a 4xx (not 408, a timeout), or the sign-in has to be renewed first. */
+const madeNothing = (error: unknown) => error instanceof ReconnectNeeded || (error instanceof HttpFailure && error.status >= 400 && error.status < 500 && error.status !== 408);
 
 /** Whose rows go into the Google calendar of `ownerId`: their own and the company's – what they see in the app (CalendarService.list). */
 const ownersFor = (ownerId: string): readonly string[] => [ownerId, COMPANY_CALENDAR];
@@ -173,8 +176,9 @@ export class GoogleMirror {
     try {
       return this.take(source, key, await api.createCalendar(WORKFORCE_CALENDAR, this.d.zone()));
     } catch (error) {
-      if (error instanceof WriteRefused) { this.d.repo.clearMirrorCreate(key); throw error; } // refused before anything was sent
-      throw new WorkforceError('unavailable', UNSURE, { cause: error }); // its sentence is what the calendar shows
+      // Nothing was made: refused before it was sent, or Google answered and refused it. The claim goes and the real cause shows.
+      if (error instanceof WriteRefused || madeNothing(error)) { this.d.repo.clearMirrorCreate(key); throw error; }
+      throw new WorkforceError('unavailable', UNSURE, { cause: error }); // no answer, a 5xx or 408: it may exist – its sentence is what the calendar shows
     }
   }
 

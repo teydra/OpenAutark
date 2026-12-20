@@ -104,7 +104,9 @@ export class GoogleApi {
     } catch (error) {
       if (!(error instanceof HttpFailure)) throw error;
       if (error.status === 404 || error.status === 410) return false;
-      if (error.status === 403 && (NO_PERMISSION.has(error.code ?? '') || error.code === 'forbidden')) return false; // made by another client
+      // Made by another OAuth client, or no longer this app's: Google words that refusal in more than one way, and each means
+      // "not usable here" (a calendar of its own is made). A limit or a switched-off API is passing, and no calendar is made then.
+      if (error.status === 403 && !TOO_MANY.has(error.code ?? '') && !API_OFF.has(error.code ?? '')) return false;
       throw error;
     }
   }
