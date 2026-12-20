@@ -6,7 +6,7 @@
 // was asked from stays open beside it – no more switch that hides it (company-menus.ts lists every company in the
 // taskbar, dock and tray). The person's emergency stop reaches the other running companies too (their
 // runtime.json, owner token), and an update's relaunch of the company that pressed Update (F25: any company updates
-// itself) wakes the other ones the install ended. B-075: an
+// itself) wakes the other ones the install ended, once its own runtime is up (wakeWhenUp, 20.12.2026). B-075: an
 // agent's call into another company goes runtime to runtime (runtime/root/companies.ts callCompany), not through here.
 // B-078: a new company from the company menu's "+" starts with `--start=join` (startFlag; Eine-ID 22.11.2026: one way,
 // the ID typed decides), so its first run opens at connecting by an ID (AppInfo.start).
@@ -166,6 +166,27 @@ export function wakeCompanies(companies: { first: string; dir: string }, current
     try { start([...companyArgs(id), BACKGROUND_FLAG]); } catch { /* the next sign-in or the person starts it */ }
   }
   return woken;
+}
+
+/** How long the other companies wait after an update for the runtime of the company that pressed Update. */
+export const WAKE_AFTER_UPDATE_MS = 60_000;
+
+/**
+ * 20.12.2026 (0.3.71 on teydra-server): after the install all six companies started at the same moment, each copying and
+ * updating its data, and the window of the company that pressed Update stood empty for a minute (its own copy took 4 s
+ * alone, 26 s beside the others). The others start once this company's runtime is up – or after `limitMs`, so a runtime
+ * that does not come up keeps none of them off.
+ */
+export function wakeWhenUp(up: Promise<unknown>, wake: () => void, limitMs = WAKE_AFTER_UPDATE_MS): void {
+  let woken = false;
+  const once = (): void => {
+    if (woken) return;
+    woken = true;
+    clearTimeout(limit);
+    wake();
+  };
+  const limit = setTimeout(once, limitMs);
+  void up.then(once, once);
 }
 
 /** {port, token} of a company's runtime that still runs; null otherwise (the token never goes to whatever listens on that port now). */

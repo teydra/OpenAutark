@@ -1,7 +1,8 @@
 // Opening the database for this app version (upgrade safety, 23.10.2026). Reads the stored schema
 // before anything migrates and refuses data written by a newer app; before the first migration of
 // an older schema it takes ONE consistent copy of the data as it was – one per app version: a retry
-// of the same version after a failed migration takes none (`VACUUM INTO`
+// of the same version after a failed migration takes none (the database file copied with the WAL emptied and the write
+// lock held, else `VACUUM INTO`; 20.12.2026: VACUUM INTO alone kept starts empty for minutes)
 // <data>/backups/pre-upgrade/<version>-s<schema>.db plus a .json manifest; written to .part and
 // renamed, only with enough free disk space) and then migrates; a finished migration stamps the
 // copy's `migratedAt`. A copy made from data an incomplete update left behind is `partial`.
@@ -17,7 +18,7 @@
 // folder's own names.
 
 import { privateFile, companyOwnership } from '../../host/company-ownership.ts';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { UpgradeBackupInfo } from '../../shared/model/repair.ts';
@@ -137,8 +138,9 @@ export function openDatabase(options: OpenOptions): Db {
   }
   if (from > 0 && from < SCHEMA_VERSION) {
     try {
-      const copy = ensurePreUpgradeBackup(db, { ...options, from });
-      options.log?.info('pre-update copy ready', { id: copy.id, schema: from, to: SCHEMA_VERSION });
+      const started = Date.now();
+      const { info: copy, how } = ensurePreUpgradeBackup(db, { ...options, from });
+      options.log?.info('pre-update copy ready', { id: copy.id, schema: from, to: SCHEMA_VERSION, how, ms: Date.now() - started });
     } catch (error) {
       closeQuietly(db);
       throw new UpgradeError('backup_failed', `The safety copy before the update could not be made: ${message(error)}`, { dataSchema: from, cause: error });
@@ -258,18 +260,21 @@ function fileSize(file: string): number {
   try { return statSync(file).size; } catch { return 0; }
 }
 
+/** How the copy was made: the database file as it is, VACUUM INTO, or none (this version's copy was there already). */
+type CopyHow = 'file' | 'vacuum' | 'kept';
+
 /**
- * VACUUM INTO a copy of the data as it is now – once per app version: a retry of the same version
+ * A copy of the data as it is now – once per app version: a retry of the same version
  * (after a failed migration, or after a restore) keeps the copy it already made – then prunes.
  */
-function ensurePreUpgradeBackup(db: Db, options: OpenOptions & { from: number }): UpgradeBackupInfo {
+function ensurePreUpgradeBackup(db: Db, options: OpenOptions & { from: number }): { info: UpgradeBackupInfo; how: CopyHow } {
   const dir = backupDir(options.dataDir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const id = `${safeVersion(options.version)}-s${options.from}`;
   const target = path.join(dir, `${id}.db`);
   const before = listUpgradeBackups(options.dataDir);
   const existing = before.find((info) => info.appVersion === options.version) ?? before.find((info) => info.id === id);
-  if (existing) return existing;
+  if (existing) return { info: existing, how: 'kept' };
   for (const name of readdirSync(dir)) if (name.endsWith('.part')) rmSync(path.join(dir, name), { force: true });
   const needed = fileSize(options.file) + fileSize(`${options.file}-wal`);
   const free = (options.freeBytes ?? defaultFree)(dir);
@@ -278,7 +283,7 @@ function ensurePreUpgradeBackup(db: Db, options: OpenOptions & { from: number })
   }
   const part = `${target}.part`;
   rmSync(target, { force: true });
-  db.exec(`VACUUM INTO '${part.replace(/'/g, "''")}'`);
+  const how = copyDatabase(db, options.file, part);
   renameSync(part, target);
   // The newest earlier copy whose migration never finished: the data now is what that update left behind.
   const partial = before.length > 0 && before[0].migratedAt === undefined;
@@ -288,7 +293,45 @@ function ensurePreUpgradeBackup(db: Db, options: OpenOptions & { from: number })
   };
   writeManifest(options.dataDir, info);
   pruneBackups(options.dataDir, options.keep ?? KEEP_BACKUPS, id);
-  return info;
+  return { info, how };
+}
+
+/**
+ * Writes the copy to `part`. 20.12.2026 (0.3.71 on teydra-server): VACUUM INTO took 26 s to 165 s per company – it
+ * rebuilds every table and index, with temp_store = MEMORY on a PC with 1.6 GB free, while every company of the PC
+ * did the same at once – and the window stayed empty that long; the same 213 MB copied as a file took 1 s instead of
+ * 4. With the WAL emptied into the database file and this connection holding the write lock, that file alone is
+ * the data as it is now (in WAL mode only the WAL and the checkpoint change it, and the lock keeps both still), so
+ * it is copied as it is and flushed. When the WAL cannot be emptied (another connection still reads an old state) or
+ * the copy fails, VACUUM INTO as before.
+ */
+function copyDatabase(db: Db, file: string, part: string): 'file' | 'vacuum' {
+  if (copyFile(db, file, part)) return 'file';
+  rmSync(part, { force: true });
+  db.exec(`VACUUM INTO '${part.replace(/'/g, "''")}'`);
+  return 'vacuum';
+}
+
+function copyFile(db: Db, file: string, part: string): boolean {
+  let locked = false;
+  const wait = Number(db.get<{ timeout: number }>('PRAGMA busy_timeout')?.timeout ?? 5000);
+  try {
+    db.exec('PRAGMA busy_timeout = 0'); // someone else busy with the file: VACUUM INTO at once, no waiting on them first
+    const done = db.get<{ busy: number }>('PRAGMA wal_checkpoint(TRUNCATE)');
+    if (!done || Number(done.busy) !== 0) return false;
+    db.exec('BEGIN IMMEDIATE');
+    locked = true;
+    if (fileSize(`${file}-wal`) !== 0) return false; // a write came between the checkpoint and the lock
+    copyFileSync(file, part);
+    const handle = openSync(part, 'r+');
+    try { fsyncSync(handle); } finally { closeSync(handle); }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (locked) { try { db.exec('ROLLBACK'); } catch { /* nothing was written */ } }
+    try { db.exec(`PRAGMA busy_timeout = ${Number.isFinite(wait) ? wait : 5000}`); } catch { /* the connection's default stays */ }
+  }
 }
 
 /** Keeps the newest `keep` copies, always `current`, and always the newest clean copy (the real rollback point). */

@@ -1,4 +1,4 @@
-// Upgrade safety (db/upgrade.ts): one consistent pre-update copy (VACUUM INTO) per app version
+// Upgrade safety (db/upgrade.ts): one consistent pre-update copy (the file itself, else VACUUM INTO) per app version
 // before older data migrates – never for a new or current database, none for a retry of the same
 // version, pruned to KEEP_BACKUPS but never the newest clean copy (the untouched data an earlier
 // release wrote), stamped migratedAt when the migration finished, `partial` when made from data a
@@ -69,6 +69,60 @@ test('older data: one consistent copy of the untouched data, then the migration;
   assert.equal(listUpgradeBackups(dir).length, 1, 'current schema: nothing new');
   assert.equal(readdirSync(backupDir(dir)).some((name) => name.endsWith('.part')), false);
   assert.equal(upgradeBackupFile(dir, '../workforce'), undefined, 'only listed copies resolve');
+});
+
+function logLines(): { lines: Array<{ message: string; data?: Record<string, unknown> }>; log: { debug(): void; info(message: string, data?: Record<string, unknown>): void; warn(): void; error(): void } } {
+  const lines: Array<{ message: string; data?: Record<string, unknown> }> = [];
+  return { lines, log: { debug() {}, info: (message, data) => { lines.push({ message, data }); }, warn() {}, error() {} } };
+}
+
+function namesIn(file: string): string[] {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try { return (db.prepare(`SELECT name FROM agents ORDER BY created_at`).all() as Array<{ name: string }>).map((row) => row.name); } finally { db.close(); }
+}
+
+const WAL_ROW = `INSERT INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES ('ag_wal', 'Only in the WAL', 'm', 'human', 2, 2)`;
+
+test('20.12.2026: the copy is the database file itself (fast), with what the WAL still held; the log says how and how long', (t) => {
+  const dir = tempData(t);
+  const file = oldDb(dir);
+  const writer = new DatabaseSync(file);
+  writer.exec('PRAGMA journal_mode = WAL');
+  writer.exec(WAL_ROW);
+  assert.ok(statSync(`${file}-wal`).size > 0, 'the new row is in the WAL, not yet in the file');
+  const { lines, log } = logLines();
+  try { openDatabase({ file, dataDir: dir, version: '0.3.0', log }).close(); } finally { writer.close(); }
+  const ready = lines.find((line) => line.message === 'pre-update copy ready');
+  assert.equal(ready?.data?.how, 'file');
+  assert.equal(typeof ready?.data?.ms, 'number');
+  const copyFile = upgradeBackupFile(dir, '0.3.0-s113')!;
+  assert.equal(schemaOf(copyFile), 113, 'the data as it was before the update');
+  assert.deepEqual(namesIn(copyFile), ['Old Manager', 'Only in the WAL']);
+});
+
+test('a reader still on an older state keeps the WAL from emptying: VACUUM INTO as before, the same untouched data', (t) => {
+  const dir = tempData(t);
+  const file = oldDb(dir);
+  const writer = new DatabaseSync(file);
+  writer.exec('PRAGMA journal_mode = WAL');
+  writer.exec(WAL_ROW);
+  const reader = new DatabaseSync(file, { readOnly: true });
+  reader.exec('BEGIN');
+  reader.prepare('SELECT count(*) FROM agents').get();
+  const { lines, log } = logLines();
+  const started = Date.now();
+  try {
+    openDatabase({ file, dataDir: dir, version: '0.3.0', log }).close();
+  } finally {
+    reader.exec('COMMIT');
+    reader.close();
+    writer.close();
+  }
+  assert.ok(Date.now() - started < 4000, 'no wait on the reader before the copy');
+  assert.equal(lines.find((line) => line.message === 'pre-update copy ready')?.data?.how, 'vacuum');
+  const copyFile = upgradeBackupFile(dir, '0.3.0-s113')!;
+  assert.equal(schemaOf(copyFile), 113);
+  assert.deepEqual(namesIn(copyFile), ['Old Manager', 'Only in the WAL']);
 });
 
 test('a failed migration does not stop the start: the tables come over into this schema, the old files stay in quarantine, the next start opens normally', (t) => {
