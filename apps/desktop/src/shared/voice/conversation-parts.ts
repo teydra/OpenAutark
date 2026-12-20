@@ -45,7 +45,7 @@ export interface VoiceSessionsDeps {
   newId(): string;
   /** Runs `fn` once after `ms`; returns its cancel. */
   after(ms: number, fn: () => void): () => void;
-  /** The transcription's language hint (the profile language). */
+  /** The transcription's language hint (the device's language). */
   language?(): string | undefined;
   /** B-081: an agent's name, said in front of its line when the speaker changes (one reading voice for every agent). */
   nameOf?(agentId: string): string | undefined;

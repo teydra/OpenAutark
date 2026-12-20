@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.70
+- Language: there is no language setting any more. The app sets no language for the AI: agents answer in the language the person writes or speaks in, write English inside the team, and keep the person's language and form of address ("Deutsch, du") as a line in `profile.notes`. Dictation, the phone's Bubble and the phone answering hear in this PC's display language. The prompt no longer states a language ("whose language is set to …" is gone). Check: an older settings.json with `profile.language` – it is left out on reading (the log says "settings no longer known"); `profile.notes` without the person's language while they write in another one than English. Fix: nothing for the old key; write their language and how they want to be addressed into `profile.notes` (skill app-settings).
+
 ## 0.3.69
 - Calls: the live voice runs on GPT-Live 1.2 instead of 1.1, on a ChatGPT plan and with an OpenAI API key.
 - Android: a phone accepted on the PC really connects, also when its account is used in several companies; before, the phone kept showing the code with only Cancel. Both the PC and the phone need 0.3.69. Check: a phone listed as a device that never synced and still showed its code after Accept. Fix: update both, then link the phone once more and accept it on the PC.

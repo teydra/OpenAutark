@@ -37,7 +37,7 @@ makes later reaches me only as a review note (below). Where I am not sure, the s
 
 ## Placeholders
 Texts hold placeholders the app fills in each turn: `{{user_name}}` (the person), `{{owner}}`, `{{role}}`,
-`{{language}}`, `{{agent_name}}`, `{{company}}`; the security texts use `{{name}}`. In a copy I keep them as
+`{{agent_name}}`, `{{company}}`; the security texts use `{{name}}`. In a copy I keep them as
 placeholders, so a renamed person or company stays right. In the standard, `{{#leads}}…{{/leads}}` is a part only for
 those who lead others, `{{^leads}}…{{/leads}}` one only for those who don't; `{{#trust}}…{{/trust}}` /
 `{{#secure}}…{{/secure}}` parts follow the PC's security mode. My own copy holds just the lines that apply to me.

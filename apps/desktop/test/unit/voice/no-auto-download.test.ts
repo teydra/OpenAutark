@@ -26,7 +26,7 @@ test('a fresh company starts no speech download: the runtime only builds LocalSp
 test('a fresh data folder: LocalSpeech and Transcriber download nothing until asked; a call start fetches only the turn models', async () => {
   const data = tempData();
   const installed: string[] = [];
-  const settings = { profile: { language: 'de' }, voice: { localStt: '', vocabulary: [] }, routing: {} };
+  const settings = { profile: {}, voice: { localStt: '', vocabulary: [] }, routing: {} };
   const services = { paths: { data: data.dir }, log: quietLog, bus: new Bus(), clock: { now: () => 1 }, settings: { get: () => settings, update: () => settings } } as unknown as RuntimeServices;
   const fake = fakeAddon();
   const engine = new LocalSpeechEngine({ dataDir: () => data.dir, log: quietLog, addon: () => fake.addon });

@@ -8,7 +8,7 @@
 // The device's own voice reads every line – speechSynthesis, or in the Android app (no voices in its WebView)
 // the phone's voice over the native port. 3.1.96: a line no voice here can read sets cannotSpeak (the call screens' one line).
 // Owns: the queue, the line tokens, the speaking state, the device-voice engine with the reading
-// voice and profile language. Never: decides what is read or when (the readers do).
+// voice and the device's language. Never: decides what is read or when (the readers do).
 
 import { signal } from '@preact/signals';
 import { hasNativePort, onNative, sendNative } from '../../pwa/native-port.ts';
@@ -108,7 +108,7 @@ export const CANNOT_SPEAK = 'Can’t speak here – answers show as text';
 export const cannotSpeak = signal(false);
 
 /**
- * speechSynthesis with the reading voice and the profile language. In the Android app, whose WebView reads nothing,
+ * speechSynthesis with the reading voice and the device's language. In the Android app, whose WebView reads nothing,
  * the line goes to the phone's own voice over the native port (`speak {id, text, lang}` → PhoneSpeech.java, its end
  * comes back as `speechDone {id}`; stop sends `stopSpeech`).
  */
@@ -169,7 +169,7 @@ export function pickReadingVoice(name: string): void {
   try { deviceStore()?.setItem(READING_VOICE_KEY, name); } catch { /* storage may be blocked: this page only */ }
 }
 
-const readingFromSettings = (): SpeechReading => ({ voice: readingVoice(), language: settings.value?.profile.language });
+const readingFromSettings = (): SpeechReading => ({ voice: readingVoice(), language: navigator.language });
 
 /** This page's one speech output (the device's own voice). */
 export const deviceSpeech = new DeviceSpeech(synthesisEngine());

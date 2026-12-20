@@ -1,5 +1,5 @@
 // The voice conversation of this page – ONE loop on the desktop window and the phone (shared/voice/conversation.ts
-// VoiceSessions): the level detector cuts an utterance → it is uploaded → voice.transcribe (the profile language as
+// VoiceSessions): the level detector cuts an utterance → it is uploaded → voice.transcribe (the device's language as
 // the hint) → messages.send marked spoken live → the agent's reply is read aloud → listen again. Up to three chats
 // talk over the one microphone; the chat started or focused last listens. The microphone opens once, inside the tap
 // of the first chat; later chats just join the loop. While a reply is spoken (and its tail) nothing is taken (echo
@@ -21,7 +21,7 @@ import { platform } from '../../lib/platform.ts';
 import { hasNativePort } from '../../pwa/native-port.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
-import { agentMap, settings } from '../../lib/store.ts';
+import { agentMap } from '../../lib/store.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
 import { browserCapture, ConversationCapture } from './conversation-audio.ts';
 import type { CaptureDeps } from './conversation-audio.ts';
@@ -46,7 +46,7 @@ export interface PageConversationDeps {
   onHide(listener: () => void): () => void;
   /** Why this page cannot record (no microphone API, plain http), or undefined. */
   microphoneProblem(): string | undefined;
-  /** The transcription's language hint: the profile language ("de", "en-US"). */
+  /** The transcription's language hint: the device's language ("de", "en-US"). */
   language?(): string | undefined;
   /** An agent's name for the reading voice (B-081: said when the speaker changes). */
   nameOf?(agentId: string): string | undefined;
@@ -236,7 +236,7 @@ export function createBrowserConversation(publish: PageConversationDeps['publish
     wakeLock: screenWakeLock,
     onHide: onPageHidden,
     microphoneProblem: () => recordingProblem(), // one recording path (lib/microphone.ts PCM), no MediaRecorder needed
-    language: () => settings.value?.profile.language,
+    language: () => navigator.language,
     nameOf: (agentId) => agentMap.peek().get(agentId)?.name,
     shown: shownWith,
     voicedElsewhere: (conversationId) => peerVoiced.peek().has(conversationId),

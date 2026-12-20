@@ -111,7 +111,7 @@ function firstQuotaReset(accounts: readonly Account[], now: number): number | un
 }
 
 export interface SecureNoticeInput {
-  settings: (Pick<Settings, 'onboarding' | 'security'> & { profile?: Pick<Settings['profile'], 'language'> }) | null | undefined;
+  settings: (Pick<Settings, 'onboarding' | 'security'>) | null | undefined;
   loaded: boolean;
   /** This connection may write the settings. */
   writable: boolean;

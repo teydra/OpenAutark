@@ -133,7 +133,7 @@ test('an edit of settings.json goes on to the other company; after a start the s
 const four = (): Record<string, Plain> => ({
   'company-2': company('Ada', { preferences: { theme: 'light' }, voice: { localStt: 'fastconformer-de-int8' }, security: { mode: 'trust' } }),
   'company-3': company('Ada', { security: { mode: 'secure' } }),
-  'company-4': company('Ada', { preferences: { openAtLogin: true }, profile: { name: 'Ada', company: 'C', language: 'de' } }),
+  'company-4': company('Ada', { preferences: { openAtLogin: true }, profile: { name: 'Ada', company: 'C' } }),
   'company-6': company('Ada', { security: { mode: 'trust', pcUse: 'team' }, usage: { count: false } }),
 });
 
@@ -152,7 +152,6 @@ test('the first start takes the old values over the same way whichever company c
       assert.equal(settings.usage?.count, false, id);
       assert.equal(settings.security?.pcUse ?? 'shared', 'shared', id);
       if (id !== 'company-4') assert.equal(settings.security?.mode, id === 'company-3' ? 'secure' : 'trust', id); // never merged
-      assert.equal(settings.profile.language, id === 'company-4' ? 'de' : 'en', 'the language stays each company\'s');
     }
     assert.match(open['company-6']!.store.notice() ?? '', /other people use it too/);
     const files = here.all();

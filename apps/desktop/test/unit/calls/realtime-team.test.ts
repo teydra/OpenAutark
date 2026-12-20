@@ -15,7 +15,7 @@ function team() {
   h.org.add(agent('ag_ava', 'Ava', { role: 'Assistant. ' }));
   h.org.add(agent('ag_ben', 'Ben', { role: 'Lead' }));
   h.org.add(agent('ag_cleo', 'Cleo'));
-  Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Gerd', language: 'en' } }) } });
+  Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Gerd' } }) } });
   const group = h.chats.create({ agentIds: ['ag_ava', 'ag_ben', 'ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_ben' });
   const solo = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   const empty = h.chats.create({ agentIds: [], createdBy: HUMAN_ID });

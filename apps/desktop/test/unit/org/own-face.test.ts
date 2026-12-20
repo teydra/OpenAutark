@@ -357,7 +357,7 @@ test('a name that clearly reads as a man\'s or a woman\'s keeps its tone, even w
 
 test('in a new company there is no face task before the person\'s first answer; after it, the whole team gets theirs, staggered', () => {
   const { h, org, manager, faceTasks } = rig({ fresh: true });
-  Object.assign(h.services, { settings: { get: () => ({ onboarding: { completed: true }, profile: { language: 'en' } }) }, prompts: { text: () => 'hello' } });
+  Object.assign(h.services, { settings: { get: () => ({ onboarding: { completed: true }, profile: {} }) }, prompts: { text: () => 'hello' } });
   const off = startFirstAnswer(h.services, () => giveTeamFaceTasks(h.services)); // as main.ts wires it
   giveTeamFaceTasks(h.services);
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });

@@ -41,7 +41,7 @@ test('stable prompt: every section present, in reading order, placeholders fille
     '# My SYSTEM.md\nMy whole standing text',
     'Prefer short cuts.',
     '## My environment\nThis PC:',
-    'whose language is set to German.', // the app's language is a fact, no rule
+    '– I run inside the Autark system on it.\n', // CEO 20.12.2026: no language stated
     '## Skills',
     '## Rich answers',
     '## Mode: Video',

@@ -21,7 +21,7 @@ export interface PhoneAnswerSettings {
   agentId?: string;
   /** Allowed hours on this PC's clock, start inclusive, end exclusive, overnight wraps; absent: all day. */
   hours?: { from: string; to: string };
-  /** The announcements' language; absent: the profile's language, else English. */
+  /** The announcements' language; absent: this PC's display language when German, else English. */
   language?: PhoneLanguage;
   provider?: PhoneProvider;
   /** The number callers reach (E.164), owned by the person's own provider account. */

@@ -29,7 +29,7 @@ test('Profile menu: the pencil edits the own name, at desktop and phone width', 
   await page.waitForSelector('.shell', { timeout: 60_000 });
   const info = await runtimeInfo(home);
   rpc = await connect(info.port, info.token, 'cli');
-  await rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { language: 'en', name: 'Test Person' } });
+  await rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { name: 'Test Person' } });
   const button = (name) => page.getByRole('button', { name, exact: true });
   const shot = async (name) => {
     if (!process.env.SCREENSHOTS) return;

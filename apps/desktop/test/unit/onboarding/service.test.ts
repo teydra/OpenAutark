@@ -40,7 +40,7 @@ test('start(): step done and completed, the Manager\'s first chat and its first 
   const onboarding = h.make();
   assert.equal(h.settings.get().onboarding.step, 'tour', 'a new install starts with the feedback tour');
   const manager = h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', template: 'manager', createdAt: 1 }));
-  h.settings.update({ profile: { name: 'Lena Hess', company: '', language: 'en' } });
+  h.settings.update({ profile: { name: 'Lena Hess', company: '' } });
 
   const { conversationId } = onboarding.start();
   const chat = h.chats.list().find((entry) => entry.id === conversationId);

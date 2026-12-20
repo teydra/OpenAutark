@@ -2,8 +2,7 @@
 "# Who I am", the first section of the stable prompt (context/prompt-stable.ts): who I am and where I stand – facts only,
 no dates or times. Placeholders (identityValues): {{agent_name}} {{agent_role}} {{company}} {{team}} {{space}}
 {{manager_name}} {{reports}} {{user_name}} ("the person" without a profile name) {{user_given}} {{user_label}} (how the
-person's lines are labeled) {{ceos}} (people with the role CEO beside them, "Name (per_…)"); {{timezone}} and {{language}} stay for an own version (the zone stands in "## Now", the
-app's language in "## My environment"). {{#key}}…{{/key}} renders only when key has a value, {{^key}}…{{/key}} only
+person's lines are labeled) {{ceos}} (people with the role CEO beside them, "Name (per_…)"); {{timezone}} stays for an own version (the zone stands in "## Now"). {{#key}}…{{/key}} renders only when key has a value, {{^key}}…{{/key}} only
 when it is empty. <data>/prompts/identity.md replaces this file.
 -->
 # Who I am

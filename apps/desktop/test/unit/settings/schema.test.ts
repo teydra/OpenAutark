@@ -52,7 +52,7 @@ test('the defaults the comments name are the defaults the app starts with', () =
     assert.equal(actual === undefined, Boolean(section.optional), `${section.key}: optional sections have no defaults`);
     for (const def of section.keys) if (actual && !def.keys) assert.deepEqual(actual[def.key], defaultOf(def, pc), `${section.key}.${def.key}`);
   }
-  assert.equal(defaultOf(SECTIONS[0].keys.find((def) => def.key === 'language')!, pc), 'en', 'owner 18.11.2026: English on a German PC too');
+  assert.equal(SECTIONS[0].keys.some((def) => def.key === 'language'), false, 'CEO 20.12.2026: no language setting');
 });
 
 test('no monthly or spending limit is a setting', () => {

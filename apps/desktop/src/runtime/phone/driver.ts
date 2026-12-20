@@ -74,7 +74,7 @@ export interface PhoneDriver {
    *  ✓ among them answers 'yes'). */
   say(serial: string | undefined, text: string, buttons: string[] | undefined, step?: PhoneStepOptions): Promise<PhoneSaid>;
   /** owner 06.12.2026 (the Autark app only): the phone shows its recording state – a red bar that says what to do and that
-   *  the AI sees none of it (its words: RecordOverlay.java) with "✓ Done" and "✕ Cancel", in the profile language – and records the person's own touches in whatever app is in front, passing each one
+   *  the AI sees none of it (its words: RecordOverlay.java) with "✓ Done" and "✕ Cancel" – and records the person's own touches in whatever app is in front, passing each one
    *  on to that app, until ✓ (resolves), ✕ or RECORD_SECONDS (throws 'cancelled' / 'timeout'). */
   record?(serial: string | undefined, step?: PhoneStepOptions): Promise<RawRecording & { serial: string }>;
   /** Replays strokes (phone pixels, `t` ms after the first, `d` ms long) as one finger each, once – only while `expect`

@@ -51,7 +51,7 @@ test('stable environment: this PC, the workspace, web and screen lines from the 
   assert.ok(text.includes(`Workspace: ${path.resolve('/ws')}`));
   assert.ok(text.includes("Web: web_search (my engine's own search) finds current pages, web.fetch reads one."), text);
   assert.ok(!text.includes('web.search'), 'Codex searches with its own: web.search stands only in the tool list');
-  assert.ok(/– I run inside the Autark system on it, whose language is set to \w+\./.test(text) && text.includes('(projects and everything else I make)'), text); // B-076: the language as a fact (B-080: the instruction-file clause may follow)
+  assert.ok(/– I run inside the Autark system on it\.\n/.test(text) && !/language is set/.test(text) && text.includes('(projects and everything else I make)'), text); // B-076: the language as a fact (B-080: the instruction-file clause may follow)
   assert.ok(text.includes("Screen: browser.* browses websites (the person can watch and take over; where: 'chrome' is the person's own Chrome with their logins), computer.* operates this PC's screen, mouse and keyboard."), text);
   assert.ok(text.split('\n').includes(`Browser, where: ${whereHint(true)}`), 'B-080: with computer.* the Browser line names the person\'s own Chrome');
   assert.equal(environmentSection(f.services, input, undefined, WIN), text, 'deterministic');
@@ -269,7 +269,7 @@ test('B-078: the person\'s profile.notes in the stable part (the language stance
   const s = f.services as unknown as Record<string, unknown>;
   const opus = { id: 'claude:claude-opus-5-5', provider: 'claude', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', engine: 'claude', efforts: [], caps: {}, tier: 'frontier', relCost: 0.4, smarts: 94, price: { inputPerM: 4, outputPerM: 20, source: 'priors' }, strengths: { chat: 0.4 }, available: true, accounts: ['acc_claude'] };
   Object.assign(s, {
-    settings: { get: () => ({ profile: { name: 'S', company: '', language: 'de', timezone: 'UTC', notes: 'English for code reviews,\nGerman for everything else; "du".' }, routing: {} }) },
+    settings: { get: () => ({ profile: { name: 'S', company: '', timezone: 'UTC', notes: 'English for code reviews,\nGerman for everything else; "du".' }, routing: {} }) },
     catalog: { list: () => [opus], get: () => opus },
   });
   const accounts = f.services.accounts;

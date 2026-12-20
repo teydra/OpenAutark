@@ -1,8 +1,8 @@
 <!--
 The first chat's opening lines, posted by the app when the first run ends (runtime/onboarding/brief.ts) – no model runs.
 {{#start}} is the start line in the person's voice; {{^start}} the Manager's greeting below it; {{#cards}} the
-question offered later (offers/offers.ts). The GitHub star is no card: a feed task (resources/tasks/2026-12-17-github-star.md). Placeholders: {{name}} {{company}} {{language}} {{secure}}.
-App text is English only (CEO 13.12.2026); the Manager answers in the person's language from its first turn.
+question offered later (offers/offers.ts). The GitHub star is no card: a feed task (resources/tasks/2026-12-17-github-star.md). Placeholders: {{name}} {{company}} {{secure}}.
+App text is English only (CEO 13.12.2026); the Manager answers in the language the person writes in.
 minApp: 0.3.42
 -->
 {{#start}}

@@ -31,7 +31,7 @@ function setup(t: { after(fn: () => void): void }, options: { listen?: boolean; 
   Object.assign(s, { host: { app: { dataDir: 'first' } }, prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')) });
   const managerId = options.managerId ?? 'ag_boss';
   f.org.add(agent(managerId, 'Boss', { mode: 'manager', template: 'manager', createdAt: f.clock.now() }));
-  s.settings.update({ onboarding: { completed: true, step: 'done' }, profile: { language: 'en' } });
+  s.settings.update({ onboarding: { completed: true, step: 'done' } });
   const chat = findOrCreateDirect(s, HUMAN_ID, managerId, { createdBy: HUMAN_ID });
   if (options.listen !== false) t.after(startFirstAnswer(s, () => undefined));
   const say = (body: string) => s.chats.send({ conversationId: chat, body, authorId: HUMAN_ID, authorKind: 'human', deliver: false });

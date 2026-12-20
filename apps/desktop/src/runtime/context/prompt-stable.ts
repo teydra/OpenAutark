@@ -25,7 +25,7 @@ import { coreInstructions, mainSkillsSection, systemMdSection } from '../agent-c
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { standardHow } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
-import { environmentSection, languageName, offeredTools } from './environment.ts';
+import { environmentSection, offeredTools } from './environment.ts';
 import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
 import { offeredTools as engineTools } from '../agents/session-key.ts';
 import path from 'node:path';
@@ -72,7 +72,6 @@ export function identityValues(services: RuntimeServices, agent: Agent): Record<
     user_label: name || 'CEO',
     ceos: ceos.map((person) => `${person.name} (${person.id})`).join(', '),
     company: profile?.company?.trim() ?? '',
-    language: languageName(profile?.language),
     timezone: profile?.timezone?.trim() ?? '',
   };
 }

@@ -1,7 +1,7 @@
 // 3.4.26 (Sara's runs on 0.3.38–0.3.43 as an older first-time user): a permission ask said "Run: cd … for b in
 // google-chrome…". Now every ask leads with a plain sentence – the app's own, from the real step, then the agent's
 // first-person purpose when it gave one – and the exact command or path sits behind "Details".
-// CEO 14.12.2026: the app is English only – the asks are English whatever the profile language is.
+// CEO 14.12.2026: the app is English only – the asks are English whatever language the person speaks.
 // One source: shared/text/permission-words.ts. Person-only answering is unchanged (security/rpc-guard.ts, approvals.test.ts).
 // Owns: these assertions only.
 
@@ -217,10 +217,10 @@ test('the Secure-mode status line', () => {
 
 const root = path.resolve('plain-asks-root');
 
-function setup(language: string | undefined) {
+function setup() {
   const h = harness();
   const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
-  settings.update({ profile: { name: 'Anna', ...(language ? { language } : {}) }, security: { ...securityDefaults('secure'), commands: 'ask' } } as never);
+  settings.update({ profile: { name: 'Anna' }, security: { ...securityDefaults('secure'), commands: 'ask' } } as never);
   const services = h.services as RuntimeServices;
   services.settings = settings;
   services.paths = { data: path.join(root, 'data'), workspace: path.join(root, 'Workforce'), resources: path.join(root, 'res'), temp: path.join(root, 'data', 'tmp') } as RuntimeServices['paths'];
@@ -234,7 +234,7 @@ const ask = (extra: Partial<GateRequest>): GateRequest => ({ agentId: 'ag_paula'
 type Choice = { question: string; options: Array<{ value: string; label: string }> };
 
 test('a German profile, a shell command: the to-do and its toast are one English sentence, English buttons, the command behind Details', async () => {
-  const h = setup('de');
+  const h = setup();
   await h.sec.gate(ask({ ask: { detail: COMMAND, why: 'I want to look for your CV in Chrome.' } }));
   const [todo] = h.tasks.todos(10);
   const sentence = 'I want to run find on this PC. I want to look for your CV in Chrome.';
@@ -253,14 +253,14 @@ test('a German profile, a shell command: the to-do and its toast are one English
 });
 
 test('a delete the agent calls looking: the to-do names the delete first', async () => {
-  const h = setup('en');
+  const h = setup();
   const step = nativeStep('Bash', { command: 'rm -rf ~/x', description: 'I only want to look.' });
   await h.sec.gate(ask({ summary: step.summary, ask: step.ask }));
   assert.equal(h.tasks.todos(10)[0].title, 'Paula: I want to delete files on this PC with a command. I only want to look.');
 });
 
 test('a file write: the sentence names the file, the path behind Details', async () => {
-  const h = setup('en');
+  const h = setup();
   const file = path.join(root, 'elsewhere', 'Brief.pdf');
   await h.sec.gate(ask({ capability: 'write', summary: `Write ${file}`, path: file }));
   const [todo] = h.tasks.todos(10);
@@ -272,7 +272,7 @@ test('a file write: the sentence names the file, the path behind Details', async
 });
 
 test('a step that brings no words of its own (an older caller) still gets a sentence', async () => {
-  const h = setup(undefined);
+  const h = setup();
   await h.sec.gate(ask({ capability: 'message', summary: 'Send a mail to Anna' }));
   assert.equal(h.tasks.todos(10)[0].title, 'Paula: I want to send a message to someone.');
 });

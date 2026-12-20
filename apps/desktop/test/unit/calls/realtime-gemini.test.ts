@@ -59,7 +59,7 @@ function setup(baseUrl: string, routingVoice?: string, listed: Array<{ provider:
   Object.assign(h.services, {
     accounts: { list: () => [account], get: (id: string) => id === account.id ? account : undefined, apiKey: async () => 'g-test-key' },
     catalog: { list: () => listed },
-    settings: { get: () => ({ profile: { name: 'Gerd', language: 'de' }, voice: { vocabulary: ['Teydra'] }, routing: { allowPaidFallback: true, ...(routingVoice ? { voice: routingVoice } : {}) } }) },
+    settings: { get: () => ({ profile: { name: 'Gerd' }, voice: { vocabulary: ['Teydra'] }, routing: { allowPaidFallback: true, ...(routingVoice ? { voice: routingVoice } : {}) } }) },
   });
   const services = () => h.services as RuntimeServices;
   const log = new CallLog(services);

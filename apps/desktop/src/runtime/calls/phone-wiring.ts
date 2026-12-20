@@ -12,6 +12,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { LiveVoiceConfig } from '../../shared/model/call-live.ts';
 import { E164, HTTPS_ORIGIN, ROUTE_ID, SECRET_HANDLE, TWILIO_ACCOUNT_SID, type PhoneAnswerSettings, type PhoneLanguage } from '../../shared/model/phone-answer.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
+import { systemEnvironment } from '../settings/defaults.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { RuntimeLeg } from './audio-port/rtc-leg.ts';
 import { admit, type Admission } from './phone/admit.ts';
@@ -35,7 +36,7 @@ export const phoneSettings = (s: Pick<RuntimeServices, 'settings'>): PhoneAnswer
 
 export function phoneLanguage(s: Pick<RuntimeServices, 'settings'>, set: PhoneAnswerSettings): PhoneLanguage {
   if (set.language) return set.language;
-  try { return s.settings.get().profile?.language?.toLowerCase().startsWith('de') ? 'de' : 'en'; } catch { return 'en'; }
+  return systemEnvironment().locale.toLowerCase().startsWith('de') ? 'de' : 'en'; // CEO 20.12.2026: no language setting – this PC's language
 }
 
 /** The route's config, or why there is none yet. */

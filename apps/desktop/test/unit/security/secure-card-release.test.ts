@@ -89,9 +89,8 @@ test('Secure card: with another PC linked the PC keeps its name – it is what t
   assert.deepEqual(notesOf(closed), [`${SECURITY_LABELS.message} is closed on my-pc-1234 until you answer.`]);
 });
 
-test('Secure card with a German profile stays English (CEO 14.12.2026): "your computer" for the one computer', async () => {
+test('Secure card stays English (CEO 14.12.2026): "your computer" for the one computer', async () => {
   const h = setup('secure', { commands: 'ask' });
-  h.settings.update({ profile: { language: 'de' } } as never);
   withPcs(h, pc('my-pc-1234', true));
   await textOf(h.sec, step());
   assert.match(notesOf(h)[0], /^Secure mode is on for your computer, so Autark asks you first\./);

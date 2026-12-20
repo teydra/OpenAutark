@@ -26,7 +26,7 @@ test('defaults cover the full Settings shape with the confirmed values', () => {
   assert.equal(s.onboarding.step, 'tour'); // B-055 Q5: a new install starts with the feedback tour
   assert.equal(s.routing.work, 'auto');
   assert.equal(s.profile.timezone, 'Europe/Berlin');
-  assert.equal(s.profile.language, 'en'); // owner 18.11.2026: English on every PC
+  assert.equal(Object.hasOwn(s.profile, 'language'), false); // CEO 20.12.2026: no language setting
   assert.deepEqual(s.notifications.pushFor, ['todo', 'blocker', 'important']);
   assert.equal(s.notifications.ringtone, 'bell');
   assert.equal(s.preferences.sidebarWidth, 288);
@@ -44,9 +44,8 @@ test('the speech word list is plain words; term objects of an older file read as
   assert.throws(() => settings.update({ voice: { vocabulary: ['x'.repeat(121)] } }), /voice\.vocabulary/);
 });
 
-test('language and timezone come from the OS when not given', () => {
+test('the time zone comes from the OS when not given', () => {
   const s = defaultSettings();
-  assert.match(s.profile.language, /^[a-z]{2,3}$/);
   assert.ok(s.profile.timezone.length > 0);
 });
 

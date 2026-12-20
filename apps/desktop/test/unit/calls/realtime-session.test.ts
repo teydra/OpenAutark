@@ -76,7 +76,7 @@ function withAccount(services: RuntimeServices, baseUrl: string, keyed = true, a
   Object.assign(services, {
     accounts: { list: () => (keyed ? [account] : []), get: (id: string) => keyed && id === account.id ? account : undefined, apiKey },
     catalog: { list: () => [{ provider: 'openai', model: 'gpt-4o-realtime-preview', accounts: [] }, { provider: 'openai', model: 'gpt-realtime-mini', accounts: ['acc_oai'] }, { provider: 'openai', model: 'gpt-5', accounts: [] }] },
-    settings: { get: () => ({ profile: { name: 'Gerd', language: 'de' }, voice: { vocabulary: [{ term: 'Teydra' }, 'Kling'] }, routing: { allowPaidFallback: true } }) },
+    settings: { get: () => ({ profile: { name: 'Gerd' }, voice: { vocabulary: [{ term: 'Teydra' }, 'Kling'] }, routing: { allowPaidFallback: true } }) },
   });
 }
 

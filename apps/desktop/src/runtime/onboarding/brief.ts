@@ -1,7 +1,7 @@
 // The first chat's two opening lines when the first-run layer ends: F07 (owner 15.11.2026) the start line in the person's
 // voice, then B-090 the Manager's first message as its own line below it. resources/prompts/onboarding.md (or the
 // person's own <data>/prompts/onboarding.md, context/templates.ts) rendered twice – with {{start}} for the start line,
-// without for the greeting – with the profile's name, company, language and the security mode ({{secure}}: "yes" in
+// without for the greeting – with the profile's name, company and the security mode ({{secure}}: "yes" in
 // Secure mode – the placeholder keeps the name onboarding.md knows). App text is English only (CEO 13.12.2026); the
 // Manager answers in the person's language. A prompt without a start part renders the same text twice: then there is
 // no start line. Written by the app, so no model runs for either line; the person's answer is the Manager's first turn.
@@ -9,7 +9,6 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { languageName } from '../context/environment.ts';
 import { renderTemplate } from '../context/templates.ts';
 import { securityOf } from '../../shared/model/system.ts';
 
@@ -28,7 +27,7 @@ export function setupLines(s: RuntimeServices): { start: string; answer: string 
   const settings = s.settings.get();
   const profile = settings.profile;
   const values = {
-    name: excerpt(profile.name.trim(), 80), company: excerpt(profile.company.trim(), 120), language: languageName(profile.language),
+    name: excerpt(profile.name.trim(), 80), company: excerpt(profile.company.trim(), 120),
     secure: securityOf(settings).mode === 'secure' ? 'yes' : '', // 19.11.2026: Secure mode asks for the team's own area
   };
   const line = (start: boolean, cards = false) => {
