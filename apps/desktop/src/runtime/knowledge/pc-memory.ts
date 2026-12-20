@@ -9,7 +9,7 @@
 // Owns: that folder's place, which notes go there and the copying. Never: reads another company's folder, deletes a
 // note of a company, or copies anything outside those two memory folders.
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 
@@ -55,9 +55,11 @@ function copy(fromRoot: string, toRoot: string, rel: string, onlyMissing = false
   const from = path.join(fromRoot, ...rel.split('/'));
   const to = path.join(toRoot, ...rel.split('/'));
   const there = mtime(to);
-  if (there >= 0 && (onlyMissing || there >= mtime(from))) return false;
+  if (there >= 0 && (onlyMissing || there + 1 >= mtime(from))) return false; // within a millisecond is the same version (a copy carries its source's time)
   mkdirSync(path.dirname(to), { recursive: true });
   copyFileSync(from, to);
+  const source = statSync(from);
+  utimesSync(to, source.atimeMs / 1000, source.mtimeMs / 1000); // the copy keeps its note's time: a note just brought in is not newer than its source
   return true;
 }
 

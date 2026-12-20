@@ -57,7 +57,7 @@ public final class FileTransferTest {
             }
             test(Arrays.equals(data, Files.readAllBytes(root.resolve("target"))));
             // 6A1: only the finished push goes to the media scan – not the pull, not the push with a wrong hash.
-            test(landed.equals(List.of(root.resolve("target"))));
+            test(landed.equals(List.of(root.toRealPath().resolve("target")))); // resolve() hands out real paths (CI temp dirs are 8.3 short names)
             files.call(peer, Json.map("action", "push", "path", "expired", "id", ID, "size", 0), root, staging, allowed::get, () -> true);
             clock.set(FileTransfer.IDLE_MS);
             files.sweep();

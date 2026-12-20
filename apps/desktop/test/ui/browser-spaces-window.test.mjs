@@ -153,7 +153,7 @@ test('a browser per chat: shared tabs, global untouched, agents with the window 
   await until('the group to be quiet', async () => !(await rpc.call('agents.activity')).some((run) => run.chats?.includes(group.id)));
   await goChat(other.id);
   const opened = await agentDoes(group, manager, `[[tool:browser.open {"url":"${address}/Shared%20page","where":"chat","newTab":true}]]`);
-  assert.match(opened, /browser\.open → Tab web-/, opened.slice(0, 300));
+  assert.match(opened, /browser\.open → (?:Not on screen: [^\n]*\n)?Tab web-/, opened.slice(0, 300)); // 6A2: the other chat is in front, so the tab waits unseen
   await until('the page to load', async () => (await loaded()).includes(`${address}/Shared%20page`));
   const space = `chat:${group.id}`;
   const inFile = await until('the file to hold the chat tab', async () => (await file()).spaces[space]);

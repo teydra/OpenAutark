@@ -35,7 +35,7 @@ const STUBS: Record<string, string> = {
   'calls/ShareStrip.tsx': part('ShareStrip'),
   'calls/StopBanner.tsx': part('StopBanner'),
   'calls/FloorQueue.tsx': part('FloorQueue'),
-  'pwa/native-port.ts': `export const nativeCan = () => true; export const onNative = () => {}; export const sendNative = (msg) => { (globalThis.sent ??= []).push(msg); return true; };`,
+  'pwa/native-port.ts': `export const nativeCan = () => true; export const onNative = () => {}; export const askNative = async (type, ask, waitMs, none) => none; export const sendNative = (msg) => { (globalThis.sent ??= []).push(msg); return true; };`,
 };
 
 const bundle = await build({

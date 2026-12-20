@@ -72,11 +72,12 @@ test('website tabs come back after a restart; an agent\'s browser.show opens a t
   };
   const tabTitles = async (where = '.global-pane') => {
     await allTabs(where);
-    const titles = (await tabsMenu().locator('.browser-tab-row .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
+    const titles = (await tabsMenu().locator('.browser-tab-row:not(.browser-tabs-elsewhere *) .menu-label > span:first-child').allTextContents()).map((text) => text.trim()); // the area's own tabs (6A2 lists other areas' pages below them)
+    const elsewhere = (await tabsMenu().locator('.browser-tabs-elsewhere .browser-tab-row .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
     const current = (await tabsMenu().locator('[role="menuitem"][aria-current="true"] .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
     await page.keyboard.press('Escape');
     await tabsMenu().waitFor({ state: 'detached' });
-    return { titles, current: current[0] };
+    return { titles, current: current[0], elsewhere };
   };
   const choose = async (title) => {
     await allTabs('.global-pane');
@@ -139,6 +140,7 @@ test('website tabs come back after a restart; an agent\'s browser.show opens a t
   await shownIn('.global-pane', 'First site');
   const globalTabs = await tabTitles('.global-pane');
   assert.equal(globalTabs.titles.length, 2, `the global tabs are as they were: ${globalTabs.titles.join(', ')}`); // the second, not loaded since the restart, is named by its host
+  assert.deepEqual(globalTabs.elsewhere, ['Third site'], `6A2: the person's pane lists the chat's page below its own: ${globalTabs.elsewhere.join(', ')}`);
   const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter((view) => view.constructor.name === 'WebContentsView' && view.getVisible()).map((view) => view.webContents.getURL()));
   let both = [];
   for (let i = 0; i < 60 && both.length !== 2; i += 1) { both = await visible(); if (both.length !== 2) await page.waitForTimeout(100); }
