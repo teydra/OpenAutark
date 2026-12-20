@@ -4,31 +4,30 @@
 //     a chat with an attachment, a finished task with its step, a human to-do, a described and
 //     tagged image, a disabled CLI account and a local API account, old version 0.3.18) starts on this version: the
 //     runtime takes one pre-update copy, migrates, and serves every one of those over RPC as the app reads them;
-//     repair.state says it is not in repair mode and lists the copy; the start notice says it was updated. (Quests round
+//     repair.state says the company opened and backups/pre-upgrade holds the copy; the start notice says it was updated. (Quests round
 //     20.11.2026: the fixture's old knowledge row is no longer moved into the memory tree – knowledge/memory-migrate.ts
 //     went with the bridges, W2AI 7 – so this check no longer reads it.)
 //  2. A second start of the same version keeps the data and makes no second copy.
-//  3. Data saved by a newer app is refused: the runtime does not start, says why, and the data
-//     stays untouched (the desktop app shows the repair screen for it – unit-tested in
-//     test/unit/repair/*; the headless runtime has no window).
-//  4. Data from before 0.3.3, the first public release (below the supported floor), is refused the same way.
+//  3./4. Data saved by a newer app, and data from below the supported floor: the runtime starts with what fits this schema,
+//     the old file stays whole in quarantine/<stamp>/, the Manager gets one task, and the next start opens normally (D2).
 //  5. A profile at the 0.3.9 schema starts directly and keeps chat history and the person's old security rules.
 // Run: npm run build && node --test test/e2e/runtime-upgrade.test.mjs
 
-import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
 import { startRuntime } from './lib/runtime-client.mjs';
 import { FIXTURE, IMAGE_ID, OLD_SCHEMA, writeOldProfile } from '../unit/repair/old-profile.ts';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+/** The schema suffix of every pre-update copy (backups/pre-upgrade/<version>-s<schema>.db). */
+function preUpgrade(dataDir) {
+  const dir = path.join(dataDir, 'backups', 'pre-upgrade');
+  return existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith('.db')).map((name) => name.slice(name.lastIndexOf('-s'))) : [];
+}
 
 function schemaOf(dataDir) {
   const db = new DatabaseSync(path.join(dataDir, 'workforce.db'), { readOnly: true });
@@ -85,9 +84,8 @@ test('an old profile upgrades over the real runtime: agents, chat, tasks, to-do,
     const local = accounts.find((account) => account.baseUrl === 'http://127.0.0.1:9/v1');
     assert.equal(local?.label, 'Local model', 'the local API account survives');
     assert.equal(local?.id, FIXTURE.localId, 'under its own id');
-    const repair = await client.call('repair.state');
-    assert.equal(repair.active, false);
-    assert.deepEqual(repair.backups.map((copy) => copy.schema), [OLD_SCHEMA], 'one pre-update copy of the old data');
+    assert.equal((await client.call('repair.state')).active, false);
+    assert.deepEqual(preUpgrade(dataDir), [`-s${OLD_SCHEMA}.db`], 'one pre-update copy of the old data');
     const info = await client.call('system.info');
     assert.match(info.notice?.text ?? '', /^Updated to /);
   } finally {
@@ -96,41 +94,60 @@ test('an old profile upgrades over the real runtime: agents, chat, tasks, to-do,
 
   const second = await startRuntime({ dataDir, keepData: true });
   try {
-    const repair = await second.client.call('repair.state');
-    assert.equal(repair.backups.length, 1, 'a second start makes no second copy');
+    assert.equal(preUpgrade(dataDir).length, 1, 'a second start makes no second copy');
     assert.ok((await second.client.call('agents.list')).some((agent) => agent.id === FIXTURE.videoId));
   } finally {
     await second.stop();
   }
-  assert.ok(readdirSync(path.join(dataDir, 'backups', 'pre-upgrade')).some((name) => name.endsWith(`-s${OLD_SCHEMA}.db`)));
 });
 
-test('data saved by a newer app: the runtime refuses to start, says why, and leaves the data as it is', { timeout: 120_000 }, async (t) => {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-newer-'));
-  t.after(() => rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
-  writeOldProfile(dataDir);
-  const db = new DatabaseSync(path.join(dataDir, 'workforce.db'));
-  db.prepare(`UPDATE meta SET value = '9999' WHERE key = 'schema'`).run();
-  db.close();
-  const run = spawnSync(process.execPath, [path.join(root, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(root, 'resources'), '--ui', path.join(root, 'app', 'ui'), '--port', '0', '--fake'], { cwd: root, encoding: 'utf8', timeout: 60_000, env: testNetworkEnv(dataDir) });
-  assert.equal(run.status, 1);
-  assert.match(run.stderr, /saved by a newer version of Autark \(schema 9999/);
-  assert.equal(schemaOf(dataDir), 9999, 'nothing migrated');
-});
+/** The one quarantine report of `dataDir`, once the Manager has its task (giveQuarantineTasks runs a few seconds after the start). */
+async function quarantineReport(dataDir) {
+  const dir = path.join(dataDir, 'quarantine');
+  let report;
+  for (let i = 0; i < 100; i++) {
+    const names = existsSync(dir) ? readdirSync(dir) : [];
+    assert.ok(names.length <= 1, 'one report');
+    if (names.length === 1 && existsSync(path.join(dir, names[0], 'report.json'))) {
+      report = JSON.parse(readFileSync(path.join(dir, names[0], 'report.json'), 'utf8'));
+      if (report.taskId) return report;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.fail(`no quarantine report with a task: ${JSON.stringify(report)}`);
+}
 
-test('data from before the first public release (schema 90): the runtime refuses to start, says to keep the data, and leaves it as it is', { timeout: 120_000 }, async (t) => {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-older-'));
-  t.after(() => rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
-  writeOldProfile(dataDir);
-  const db = new DatabaseSync(path.join(dataDir, 'workforce.db'));
-  db.prepare(`UPDATE meta SET value = '90' WHERE key = 'schema'`).run();
-  db.close();
-  const run = spawnSync(process.execPath, [path.join(root, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(root, 'resources'), '--ui', path.join(root, 'app', 'ui'), '--port', '0', '--fake'], { cwd: root, encoding: 'utf8', timeout: 60_000, env: testNetworkEnv(dataDir) });
-  assert.equal(run.status, 1);
-  assert.match(run.stderr, /older Autark \(schema 90\).*Do not delete or overwrite the original data.*Back up the entire data folder/);
-  assert.equal(schemaOf(dataDir), 90, 'nothing migrated');
-  assert.equal(readdirSync(dataDir).includes('backups') && readdirSync(path.join(dataDir, 'backups')).includes('pre-upgrade') ? readdirSync(path.join(dataDir, 'backups', 'pre-upgrade')).length : 0, 0, 'no pre-update copy');
-});
+function schemaIn(file) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try { return Number(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get().value); } finally { db.close(); }
+}
+
+for (const [name, schema, reason] of [['saved by a newer app', 9999, 'schema_newer'], ['from before the first public release (schema 90)', 90, 'schema_older']]) {
+  test(`data ${name}: the runtime starts with what fits, keeps the old file whole in quarantine and gives the Manager a task (D2)`, { timeout: 120_000 }, async (t) => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-quarantine-'));
+    t.after(() => rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+    writeOldProfile(dataDir);
+    const db = new DatabaseSync(path.join(dataDir, 'workforce.db'));
+    db.prepare(`UPDATE meta SET value = ? WHERE key = 'schema'`).run(String(schema));
+    db.close();
+    const run = await startRuntime({ dataDir, keepData: true });
+    let report;
+    try {
+      const { client } = run;
+      assert.equal((await client.call('repair.state')).active, false, 'no start notice: the company opens');
+      if (reason === 'schema_newer') {
+        assert.equal((await client.call('agents.list')).find((agent) => agent.id === FIXTURE.managerId)?.name, 'Mira', 'rows that fit came over');
+      }
+      report = await quarantineReport(dataDir);
+      assert.deepEqual([report.reason, report.fromSchema], [reason, schema]);
+    } finally { await run.stop(); }
+    assert.ok(schemaOf(dataDir) < 9999 && schemaOf(dataDir) > 113, 'the live data is at this version');
+    assert.equal(schemaIn(path.join(report.folder, 'workforce.db')), schema, 'the old file kept as it was');
+    const again = await startRuntime({ dataDir, keepData: true });
+    try { assert.equal((await again.client.call('repair.state')).active, false); } finally { await again.stop(); }
+    assert.equal(readdirSync(path.join(dataDir, 'quarantine')).length, 1, 'the next start opens normally: no second report, no loop');
+  });
+}
 
 test('v0.3.9 starts directly on the real runtime with its chat and legacy settings', { timeout: 120_000 }, async (t) => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'autark-e2e-direct039-'));
@@ -153,8 +170,7 @@ test('v0.3.9 starts directly on the real runtime with its chat and legacy settin
     assert.equal(history.find((message) => message.id === 'msg_garden')?.body, 'Plant the sage.');
     assert.equal((await client.call('settings.get')).profile.name, 'Mira');
     assert.match(readFileSync(path.join(dataDir, 'security', 'trust', 'general.md'), 'utf8'), /Ask Mira before moving any plant\./);
-    const repair = await client.call('repair.state');
-    assert.equal(repair.active, false);
-    assert.deepEqual(repair.backups.map((copy) => copy.schema), [103]);
+    assert.equal((await client.call('repair.state')).active, false);
+    assert.deepEqual(preUpgrade(dataDir), ['-s103.db']);
   } finally { await run.stop(); }
 });

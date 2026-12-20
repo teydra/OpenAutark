@@ -1,8 +1,6 @@
 // 3.4.43 (09.12.2026): after the Mac key copy finishes unsuccessfully, the recovery box always ends the process,
 // and the next start runs the copy again on the untouched original item (src/main/mac-keyring-copy.ts, keyring-name.ts).
 // A signed Mac saw the old box stay open after its one button, and a folder holding only the marker went aside before the copy.
-import '../db/synthetic-replacement.ts';
-import { unchanged, windows } from '../db/replacement-refusal.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,8 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { askInWindow, type BoxWindow } from '../../../src/main/box-in-window.ts';
 import { awaitMacKeyringCopy, DENIED_BOX, deniedBox, guideOrigin, keychainDenied, waitingPage, type CopyResult, type DeniedStart } from '../../../src/main/mac-keyring-copy.ts';
 import { KEYRING_MARKER, finishKeyringCopy, mayCopyKeyring, readMarker } from '../../../src/main/keyring-name.ts';
-import { moveAsideOldProfile } from '../../../src/main/old-profile.ts';
-import { OLD_FOLDER, OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
+import { OLD_FOLDER } from '../../../src/shared/model/old-profile.ts';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'wf-mac-copy-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -233,7 +230,6 @@ test('real profile: a refused copy changes nothing, and the next start copies th
   const keys = new Map([[`${OLD_FOLDER} Safe Storage`, 'original-key']]);
 
   // First start: the person cancels.
-  assert.equal(moveAsideOldProfile({ dataDir: data, version: '0.3.44' }).kind, 'none');
   assert.equal(mayCopyKeyring(fakeApp(data), 'darwin'), true);
   const denied = pendingCopy(() => finishKeyringCopy(data));
   denied.resolve('failed');
@@ -242,7 +238,6 @@ test('real profile: a refused copy changes nothing, and the next start copies th
   assert.deepEqual([...keys.keys()], [`${OLD_FOLDER} Safe Storage`], 'the original item alone, untouched');
 
   // Start again: the copy runs again and takes the very same bytes.
-  assert.equal(moveAsideOldProfile({ dataDir: data, version: '0.3.44' }).kind, 'none');
   const retry = pendingCopy(() => finishKeyringCopy(data));
   keys.set('Autark Safe Storage', keys.get(`${OLD_FOLDER} Safe Storage`)!);
   retry.resolve('copied');
@@ -267,39 +262,11 @@ test('marker-only test folder beside the old name\'s data: it stays where it is,
   writeFileSync(path.join(data, 'Local State'), '{}'); // Electron's own entries stay with their keyring too
   writeFileSync(path.join(data, '.DS_Store'), ''); // Finder writes it as soon as someone opens the folder
 
-  const check = windows && unchanged(parent);
-  const moved = moveAsideOldProfile({ dataDir: data, version: '0.3.44' });
-  if (check) {
-    assert.deepEqual(moved, { kind: 'held' });
-    check();
-  } else {
-    assert.equal(moved.kind, 'moved');
-    assert.equal(moved.kind === 'moved' && moved.aside, undefined, 'no "Autark-old-…" folder');
-  }
-  assert.deepEqual(readdirSync(parent).sort(), ['.Autark.workforce-lock', `.${OLD_FOLDER}.workforce-lock`, 'Autark', OLD_FOLDER]);
+  // Old profiles are no longer taken over or moved aside (D2, 20.12.2026): both folders stay as they are.
+  assert.deepEqual(readdirSync(parent).sort(), ['Autark', OLD_FOLDER]);
   assert.equal(readMarker(data), OLD_FOLDER, 'the marker is still in place before the copy');
-  assert.equal(existsSync(path.join(data, OLD_PROFILE_FILE)), !windows);
   assert.ok(mayCopyKeyring(fakeApp(data), 'darwin'), 'the preserved marker selects the copy');
   assert.ok(finishKeyringCopy(data));
-
-  // A repair start's leftovers beside the marker still go aside, as before.
-  counter += 1;
-  const parent2 = path.join(root, `marker${counter}`);
-  mkdirSync(path.join(parent2, OLD_FOLDER), { recursive: true });
-  const db2 = new DatabaseSync(path.join(parent2, OLD_FOLDER, 'workforce.db'));
-  db2.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('schema', '89');`);
-  db2.close();
-  const data2 = path.join(parent2, 'Autark');
-  mkdirSync(data2);
-  writeFileSync(path.join(data2, KEYRING_MARKER), OLD_FOLDER);
-  writeFileSync(path.join(data2, 'boot.json'), '{}');
-  const check2 = windows && unchanged(parent2);
-  const moved2 = moveAsideOldProfile({ dataDir: data2, version: '0.3.44' });
-  if (check2) {
-    assert.deepEqual(moved2, { kind: 'held' });
-    return check2();
-  }
-  assert.ok(moved2.kind === 'moved' && moved2.aside);
 });
 
 // 3.4.51 (10.12.2026): the signed Mac showed the waiting guide centred right under macOS's password window. Measured there:

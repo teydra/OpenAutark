@@ -100,12 +100,12 @@ function repairSetup(t: { after(fn: () => void): void }, autoRetryMs?: number) {
   return { dir, make, restarts: () => restarts, logs, advance: (ms: number) => { clock += ms; } };
 }
 
-test('a crash loop on the repair screen retries by itself after the wait, twice an hour at most', async (t) => {
+test('a crash loop on the start notice retries by itself after the wait, twice an hour at most', async (t) => {
   const s = repairSetup(t, 20);
   s.make();
   await new Promise((r) => setTimeout(r, 120));
   assert.equal(s.restarts(), 1, 'the first automatic retry');
-  assert.ok(s.logs.includes('repair: automatic retry after a crash loop'));
+  assert.ok(s.logs.includes('start: automatic restart after a crash loop'));
   s.advance(60_000);
   s.make();
   await new Promise((r) => setTimeout(r, 120));

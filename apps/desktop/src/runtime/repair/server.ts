@@ -1,10 +1,9 @@
-// The repair runtime (23.10.2026): what the runtime utility process runs instead of the full runtime
-// when the start guard (repair/journal.ts) holds a problem for this version – no database, no
-// agents, engines or HTTP server. It serves owner connections (the app window,
-// main) with a handler table of only session.info and the repair.* methods, so the UI sees a
-// session that can do nothing else and shows the repair screen.
-// Owns: that small composition. Never: opens the database, starts any agent work, or listens on
-// the network (phones and linked PCs reach this PC again after the repair).
+// The start-notice runtime (23.10.2026; read-only since 20.12.2026, D2): what the runtime utility process runs instead
+// of the full runtime when the start guard (repair/journal.ts) holds a problem for this version – no database, no
+// agents, engines or HTTP server. It serves owner connections (the app window, main) with a handler table of only
+// session.info and repair.state, so the UI sees a session that can do nothing else and shows the start notice.
+// Owns: that small composition. Never: opens the database, starts any agent work, or listens on the network
+// (phones and linked PCs reach this PC again at the next normal start).
 
 import type { StartProblem } from '../../shared/model/repair.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
@@ -38,7 +37,7 @@ export interface RepairRuntime {
 
 const quiet: Logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
 
-/** The methods the repair runtime serves. */
+/** The methods the start-notice runtime serves. */
 export function repairTable(): HandlerTable {
   const table = new HandlerTable();
   registerRepair(table);

@@ -1,18 +1,14 @@
 // Pause real replacement calls at filesystem boundaries, without production test hooks.
 import assert from 'node:assert/strict';
 import { companyOwnership, replacementEnabled, replacementPolicy, startupOwnership } from '../../../src/host/company-ownership.ts';
-import { applyFreshStart, moveAsideOldProfile, oldProfileVerdict, stageBringBack, stageFreshStart } from '../../../src/main/old-profile.ts';
-import { disabled, requestToken } from './replacement-refusal.ts';
+import { disabled } from './replacement-refusal.ts';
 import { openDatabase, upgradePending } from '../../../src/runtime/db/upgrade.ts';
-import { readSchema } from '../../../src/host/aside-profile.ts';
-import { dataSchema } from '../../../src/runtime/repair/diagnostics.ts';
 import { droppedLoginFiles, removeLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { applyPendingRestore, stagedRestore, stageRestore } from '../../../src/runtime/portability/restore.ts';
-import { BootJournal } from '../../../src/runtime/repair/journal.ts';
 
 const [dir, entry, mode] = process.argv.slice(2);
 const refusal = mode === 'refuse' || mode === 'veto';
@@ -59,36 +55,28 @@ for (const method of ['copyFileSync', 'cpSync']) {
 syncBuiltinESMExports();
 
 const profile = { dataDir: dir, version: 'test' };
-async function repair() {
-  const { RepairService } = await import('../../../src/runtime/repair/service.ts');
-  return new RepairService({
-    dataDir: dir, journal: new BootJournal({ dataDir: dir }), version: 'test',
-    problem: { code: 'migration_failed', version: 'test', at: 1 },
-    host: { restart: async () => { if (refusal) assert.fail('unexpected restart'); } },
-  }).restore('copy');
+// Restore is the one replacing entry left (repair restore and old-profile moves were removed, D2 20.12.2026); 'none'
+// runs only the start and login checks (no restore staged).
+assert.ok(entry === 'restore' || (entry === 'none' && mode === 'restart'));
+function readSchema(file) {
+  try {
+    using db = new Db(file, { readonly: true });
+    return Number(db.get("SELECT value FROM meta WHERE key='schema'")?.value) || undefined;
+  } catch (error) {
+    if (error.code === 'conflict') return undefined;
+    throw error;
+  }
 }
 if (refusal) {
   if (mode === 'veto') assert.equal(process.platform, 'win32');
   assert.equal(replacementPolicy.verified(), mode === 'veto');
   assert.equal(replacementEnabled(), false);
   companyOwnership(dir, 'exclusive').close();
-  if (entry === 'restore') {
-    const pending = stagedRestore(dir);
-    assert.ok(pending && fs.existsSync(path.join(pending.path, 'workforce.db')));
-    assert.throws(() => stageRestore(dir, pending.path, 2), disabled);
-    assert.throws(() => startupOwnership(dir), disabled);
-    assert.throws(() => applyPendingRestore(dir, console), disabled);
-  } else if (entry === 'repair') {
-    await assert.rejects(repair(), disabled);
-  } else if (entry === 'aside') {
-    assert.deepEqual(oldProfileVerdict(dir, 'test'), { reason: 'older_schema', schema: 90 });
-    assert.deepEqual(moveAsideOldProfile(profile), { kind: 'held' });
-  } else {
-    assert.ok(entry === 'fresh' || entry === 'bring');
-    assert.throws(() => entry === 'fresh' ? stageFreshStart(dir, 'test', 113) : stageBringBack(dir, 'test', 114), disabled);
-    assert.ok(fs.existsSync(path.join(dir, `.repair-fresh-${requestToken}.json`)));
-    assert.equal(applyFreshStart(profile, requestToken).kind, 'failed');
-  }
+  const pending = stagedRestore(dir);
+  assert.ok(pending && fs.existsSync(path.join(pending.path, 'workforce.db')));
+  assert.throws(() => stageRestore(dir, pending.path, 2), disabled);
+  assert.throws(() => startupOwnership(dir), disabled);
+  assert.throws(() => applyPendingRestore(dir, console), disabled);
 } else if (mode === 'restart') {
   const conflict = { code: 'conflict' };
   const more = path.dirname(dir);
@@ -99,9 +87,7 @@ if (refusal) {
   using leases = new DisposableStack();
   await removeLoginFiles(droppedLoginFiles(app, accounts, account, [], leases));
   assert.equal(fs.readFileSync(path.join(account.home, 'auth.json'), 'utf8'), 'keep');
-  assert.equal(moveAsideOldProfile(profile).kind, 'held');
   assert.equal(readSchema(live), undefined);
-  assert.equal(dataSchema(dir), undefined);
   assert.equal(upgradePending(live), false);
   assert.throws(() => new Db(live, { readonly: true }), conflict);
   assert.throws(() => new Db(live), conflict);
@@ -111,20 +97,11 @@ if (refusal) {
   if (mode === 'exclusive' || mode === 'probe') {
     using lease = companyOwnership(dir, 'exclusive');
     if (mode === 'exclusive') pause(mode);
-  } else if (entry === 'fresh' || entry === 'bring') {
-    const token = entry === 'fresh' ? stageFreshStart(dir, 'test', 113) : stageBringBack(dir, 'test', 114);
-    applyFreshStart(profile, token);
-  } else if (entry === 'aside') {
-    moveAsideOldProfile(profile);
   } else if (mode === 'reader' || mode === 'writer') {
     const db = new Db(live, { readonly: mode === 'reader' });
     pause(mode);
     db.close();
-  } else if (entry === 'restore') {
-    if (!applyPendingRestore(dir, console)) throw new Error('Restore failed');
-  } else {
-    await repair();
-  }
+  } else if (!applyPendingRestore(dir, console)) throw new Error('Restore failed');
   if (mode === 'pause' || mode.startsWith('kill-')) fs.writeFileSync(path.join(dir, 'done'), '');
 } catch (error) {
   if (error.code !== 'conflict' || disabled.message.test(error.message)) throw error;

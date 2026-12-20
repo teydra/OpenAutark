@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { companyOwnership, replacementEnabled, replacementPolicy, REPLACING, RESTORE_MARKER } from '../../../src/host/company-ownership.ts';
 import { assertDisabled, requestToken, unchanged, windows } from './replacement-refusal.ts';
 import { spawn } from '../../../src/host/child-process.ts';
-import { readSchema } from '../../../src/host/aside-profile.ts';
 import { createNodeHost } from '../../../src/runtime/host-node.ts';
 import type { Host } from '../../../src/runtime/host.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -18,8 +17,19 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { openDatabase, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
 import { stageRestore } from '../../../src/runtime/portability/restore.ts';
-import { dataSchema } from '../../../src/runtime/repair/diagnostics.ts';
 import { syncedCopy } from '../accounts/synced-copy.ts';
+import { DatabaseSync } from 'node:sqlite';
+
+/** The schema a reader sees under a shared lease (the readers that did this – diagnostics, the old-profile check – went with D2). */
+function readSchema(file: string): number | undefined {
+  try {
+    using ownership = companyOwnership(path.dirname(file), 'shared');
+    using db = new DatabaseSync(file, { readOnly: true });
+    const row = db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value?: string } | undefined;
+    return row?.value === undefined ? undefined : Number(row.value);
+  } catch { return undefined; }
+}
+const dataSchema = (dataDir: string) => readSchema(path.join(dataDir, 'workforce.db'));
 
 const child = fileURLToPath(new URL('./ownership-child.mjs', import.meta.url));
 const conflict = { code: 'conflict' };
@@ -35,7 +45,8 @@ async function assertStartupBlocked(dir: string) {
   assert.equal(existsSync(path.join(dir, 'runtime.key')), false);
 }
 
-for (const entry of ['restore', 'repair']) {
+// The repair runtime no longer replaces files (D2, 20.12.2026); restore is the one entry left.
+for (const entry of ['restore']) {
   test(`${entry} excludes existing and arriving company handles across processes`, async (t) => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'wf-ownership-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -203,8 +214,9 @@ function snapshot(root: string, dir: string, schema: number) {
   } finally { db.close(); }
 }
 
-for (const entry of ['repair', 'restore', 'fresh', 'bring', 'aside']) {
-  const stages = entry === 'aside' ? ['moved'] : ['moved', 'promoted'];
+// Old-profile takeover and repair restore were removed (D2, 20.12.2026); restore keeps these guarantees.
+for (const entry of ['restore']) {
+  const stages = ['moved', 'promoted'];
   for (const stage of ['refuse', ...stages]) {
     const title = stage === 'refuse' ? `${entry} default refusal preserves the login, markers and original WAL`
       : windows ? `${entry} killed after ${stage} — Windows veto prevents the move, no kill`
@@ -219,39 +231,18 @@ for (const entry of ['repair', 'restore', 'fresh', 'bring', 'aside']) {
       mkdirSync(home, { recursive: true });
       writeFileSync(path.join(home, 'auth.json'), 'keep');
       mkdirSync(dir);
-      snapshot(root, dir, entry === 'aside' ? 90 : 113);
+      snapshot(root, dir, 113);
       const old = ['', '-wal', '-shm'].map(suffix => readFileSync(path.join(dir, 'workforce.db' + suffix)));
       const incoming = path.join(more, 'Old');
-      if (entry === 'repair') {
-        const backup = path.join(dir, 'backups', 'pre-upgrade');
-        mkdirSync(backup, { recursive: true });
-        copyFileSync(path.join(root, 'fixture.db'), path.join(backup, 'copy.db'));
-        writeFileSync(path.join(backup, 'copy.json'), JSON.stringify({ id: 'copy', appVersion: 'test', schema: 113, createdAt: 1 }));
-      } else if (entry === 'restore' || entry === 'bring') {
-        mkdirSync(incoming);
-        copyFileSync(path.join(root, 'fixture.db'), path.join(incoming, 'workforce.db'));
-        if (entry === 'restore') {
-          writeFileSync(path.join(incoming, 'manifest.json'), JSON.stringify({ format: 'workforce-backup', createdAt: 1 }));
-          if (stage === 'refuse' || windows) writePendingRestore(dir, incoming);
-          else stageRestore(dir, incoming, 1);
-        } else {
-          writeFileSync(path.join(dir, 'old-profile.json'), JSON.stringify({ path: incoming, at: 1, reason: 'older_schema' }));
-        }
-      }
+      mkdirSync(incoming);
+      copyFileSync(path.join(root, 'fixture.db'), path.join(incoming, 'workforce.db'));
+      writeFileSync(path.join(incoming, 'manifest.json'), JSON.stringify({ format: 'workforce-backup', createdAt: 1 }));
+      if (stage === 'refuse' || windows) writePendingRestore(dir, incoming);
+      else stageRestore(dir, incoming, 1);
       const run = (folder: string, mode: string) => once(spawn(process.execPath, [child, folder, entry, mode], { timeout: 15000, stdio: 'inherit' }), 'exit');
       if (stage === 'refuse' || windows) {
-        // The first schema peek can rebuild the copied SHM index.
-        if (entry === 'aside') assert.equal(readSchema(path.join(dir, 'workforce.db')), 90);
-        if (entry === 'repair') {
-          const repair = { code: 'migration_failed', version: 'test', at: 1 };
-          writeFileSync(path.join(dir, 'boot.json'), JSON.stringify({ phase: 'repair', attempts: 1, version: 'test', at: 1, repair }));
-        }
         // Also preserve an earlier completion record if one already exists.
         if (stage === 'promoted') writeFileSync(path.join(dir, 'restore-result.json'), JSON.stringify({ ok: true, at: 1, from: 'previous' }));
-        if (entry === 'fresh' || entry === 'bring') {
-          writeFileSync(path.join(dir, `.repair-fresh-${requestToken}.json`),
-            JSON.stringify({ version: 'test', at: Date.now(), restore: entry === 'bring', appSchema: 114 }));
-        }
         const check = unchanged(more);
         assert.deepEqual(await run(dir, stage === 'refuse' ? 'refuse' : 'veto'), [0, null]);
         assert.deepEqual(readFileSync(path.join(dir, 'workforce.db')), old[0]);
@@ -266,24 +257,20 @@ for (const entry of ['repair', 'restore', 'fresh', 'bring', 'aside']) {
       symlinkSync(more, alias, 'junction');
       await assertStartupBlocked(path.join(alias, 'second'));
       assert.deepEqual(await run(path.join(alias, 'second'), 'restart'), [0, null]);
-      const folderSwap = !['repair', 'restore'].includes(entry);
-      const saved = folderSwap ? path.join(more, readdirSync(more).find(name => name.startsWith('second-old-'))!)
-        : path.join(dir, readdirSync(dir).find(name => name.startsWith('before-'))!);
-      assert.equal(existsSync(path.join(dir, 'workforce.db')), stage === 'promoted' && entry !== 'fresh');
+      const saved = path.join(dir, readdirSync(dir).find(name => name.startsWith('before-'))!);
+      assert.equal(existsSync(path.join(dir, 'workforce.db')), stage === 'promoted');
       const recovered = path.join(root, 'reconstructed');
       mkdirSync(recovered);
       for (const [i, suffix] of ['', '-wal', '-shm'].entries()) {
-        const folder = !folderSwap && stage === 'moved' && suffix ? dir : saved;
+        const folder = stage === 'moved' && suffix ? dir : saved;
         const bytes = readFileSync(path.join(folder, 'workforce.db' + suffix));
         writeFileSync(path.join(recovered, 'workforce.db' + suffix), bytes);
-        // A read-only schema peek can update the rebuildable WAL index.
-        if (suffix === '-shm' && folderSwap) assert.equal(bytes.length, old[i].length);
-        else assert.deepEqual(bytes, old[i]);
+        assert.deepEqual(bytes, old[i]);
       }
       const check = new Db(path.join(recovered, 'workforce.db'));
       try { assert.equal(check.get('SELECT home FROM accounts')?.home, 'committed in WAL'); }
       finally { check.close(); }
-      if (!folderSwap) assert.throws(() => new Db(path.join(saved, 'workforce.db')), conflict);
+      assert.throws(() => new Db(path.join(saved, 'workforce.db')), conflict);
     });
   }
 }
@@ -307,7 +294,7 @@ test('preexisting synthetic intent blocks startup and login cleanup through a ju
   writeFileSync(path.join(more, '.second' + REPLACING), JSON.stringify({ dir, destination: path.join(more, 'second-old'), files: readdirSync(dir) }));
   const check = unchanged(more);
   await assertStartupBlocked(target);
-  assert.deepEqual(await once(spawn(process.execPath, [child, target, 'aside', 'restart'], { timeout: 15000, stdio: 'inherit' }), 'exit'), [0, null]);
+  assert.deepEqual(await once(spawn(process.execPath, [child, target, 'none', 'restart'], { timeout: 15000, stdio: 'inherit' }), 'exit'), [0, null]);
   check();
 });
 

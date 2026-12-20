@@ -9,10 +9,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
-import type { Task } from '../../../src/shared/model/tasks.ts';
-import { ORIGIN } from '../../../src/runtime/old-data/consent.ts';
 import {
-  CARDS, TOUR_STEP, asksNames, asksPaidUse, firstRunShown, libraryPatch, nextStep, noUsableModel, continueWithoutAi, oldDataChoices, previousStep, profilePatch, stepText,
+  CARDS, TOUR_STEP, asksNames, asksPaidUse, firstRunShown, libraryPatch, nextStep, noUsableModel, continueWithoutAi, previousStep, profilePatch, stepText,
 } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const account = (extra: Partial<Account> = {}): Account => ({ id: 'acc', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', ...extra }) as Account;
@@ -167,31 +165,11 @@ test('09.12.2026: a plan row is titled as its button; a name the person chose st
   assert.equal(installText('codex'), 'Installing the ChatGPT connection… (1–2 min)');
 });
 
-// 11.12.2026 (Sara, 0.3.52 Windows): the old-data questions were only under Tasks › Other, which the first run covers.
-const todo = (extra: Partial<Task>): Pick<Task, 'status' | 'assigneeKind' | 'origin' | 'widget'> & { id: string } =>
-  ({ id: 't', status: 'open', assigneeKind: 'human', origin: { ...ORIGIN }, widget: { type: 'choice', question: 'q', options: [{ label: 'Yes', value: 'yes' }] }, ...extra }) as never;
-
-test('the Welcome card shows the app\'s open old-data choices – not other to-dos, not answered ones', () => {
-  const ask = todo({ id: 'ask' });
-  const picked = oldDataChoices([
-    ask,
-    todo({ id: 'waiting', status: 'waiting' }),
-    todo({ id: 'done', status: 'done' }),
-    todo({ id: 'dropped', status: 'dropped' }),
-    todo({ id: 'agent', assigneeKind: 'agent' }),
-    todo({ id: 'other-origin', origin: { source: 'system', label: 'System' } }),
-    todo({ id: 'no-widget', widget: undefined }),
-    todo({ id: 'plain-confirm', widget: { type: 'confirm', question: 'ok?' } as never }),
-  ]).map((task) => task.id);
-  assert.deepEqual(picked, ['ask', 'waiting']);
-  assert.deepEqual(oldDataChoices([]), [], 'no such to-do: the Welcome card looks as before');
-});
-
-test('the Welcome card draws them with the Tasks page\'s own tool, one answer path', () => {
+// D2 (CEO 20.12.2026): old data is no longer offered on the Welcome card; what cannot be migrated becomes a Manager task.
+test('the Welcome card asks nothing about old data', () => {
   const src = (file: string) => readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', file), 'utf8');
-  assert.match(src('OldDataChoices.tsx'), /import \{ TodoWidget \} from '\.\.\/tasks\/TodoWidget\.tsx'/);
-  assert.doesNotMatch(src('OldDataChoices.tsx'), /rpc\.call/, 'no second answer mechanism');
-  assert.match(src('FirstRun.tsx'), /step === TOUR_STEP && !connecting\.value && <OldDataChoices \/>/);
+  assert.equal(existsSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'OldDataChoices.tsx')), false);
+  assert.doesNotMatch(src('FirstRun.tsx'), /OldData/);
 });
 
 test('a company made with "New company" asks neither its name nor the person again on the About card (CEO 20.12.2026)', () => {
