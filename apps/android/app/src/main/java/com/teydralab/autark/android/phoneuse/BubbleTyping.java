@@ -4,6 +4,7 @@
 // never the panel: its alpha belongs to BubbleCapture, which hides it for a screenshot at any moment.
 package com.teydralab.autark.android.phoneuse;
 
+import android.animation.Animator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
@@ -24,8 +25,9 @@ import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.view.animation.AccelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
+import android.view.ViewAnimationUtils;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -43,6 +45,8 @@ public final class BubbleTyping extends Activity {
         void ended();
         default void resized() { }
         default void keyboard(boolean visible, int bottom) { }
+        /** A touch beside the panel, which also reaches the app below. True: the owner closes it its own way (folding). */
+        default boolean outside() { return false; }
     }
 
     private static volatile long aiUntil;
@@ -246,23 +250,27 @@ public final class BubbleTyping extends Activity {
         content.addView(panel, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
     }
 
-    /** Short enough that nobody waits for it: the keyboard, a take and a Send never do. */
-    static final int GROW_MS = 160, FOLD_MS = 130;
-    private static final float SMALL = 0.2f;
+    /** Fluid, not slow (Stanislaus, 20.12.2026: it unfolds out of the bubble): the keyboard, a take and a Send never wait for it. */
+    static final int GROW_MS = 280, FOLD_MS = 190;
+    private static final float SMALL = 0.88f;
+    // Material's emphasized curves: it leaves the bubble fast and settles softly, and goes back in with a quick end.
+    private static final Interpolator OUT = new PathInterpolator(0.2f, 0f, 0f, 1f), IN = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
+    private Animator clip;
 
-    /** The panel opens out of `spot` (its x, where the bubble was), from the first frame on. Without frames, or with the
-     *  phone's animations off, it simply stands there. */
+    /** The panel opens out of `spot` (the bubble's mark, where the bubble was) as a circle that widens to its corners, from the
+     *  first frame on. Without frames, or with the phone's animations off, it simply stands there. */
     void grow(View spot) {
         if (!ValueAnimator.areAnimatorsEnabled()) return;
         content.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
                 content.getViewTreeObserver().removeOnPreDrawListener(this);
                 if (open != BubbleTyping.this) return true;
-                pivot(spot);
+                Rect at = pivot(spot);
                 content.setScaleX(SMALL);
                 content.setScaleY(SMALL);
-                content.setAlpha(SMALL);
-                content.animate().scaleX(1).scaleY(1).alpha(1).setDuration(GROW_MS).setInterpolator(new DecelerateInterpolator());
+                content.setAlpha(SMALL); // the whole window fades in with it – never the editor alone
+                content.animate().scaleX(1).scaleY(1).alpha(1).setDuration(GROW_MS).setInterpolator(OUT);
+                circle(at, true, GROW_MS, OUT);
                 return true;
             }
         });
@@ -271,16 +279,32 @@ public final class BubbleTyping extends Activity {
     /** The way back into `spot`. False: nothing moves (animations off), so the caller closes now. */
     boolean fold(View spot) {
         if (!ValueAnimator.areAnimatorsEnabled() || !content.isLaidOut()) return false;
-        pivot(spot);
-        content.animate().scaleX(SMALL).scaleY(SMALL).alpha(0).setDuration(FOLD_MS).setInterpolator(new AccelerateInterpolator());
+        Rect at = pivot(spot);
+        content.animate().scaleX(SMALL).scaleY(SMALL).alpha(0).setDuration(FOLD_MS).setInterpolator(IN);
+        circle(at, false, FOLD_MS, IN);
         return true;
     }
 
-    private void pivot(View spot) {
+    private Rect pivot(View spot) {
         Rect at = new Rect(0, 0, spot.getWidth(), spot.getHeight());
         content.offsetDescendantRectToMyCoords(spot, at);
         content.setPivotX(at.exactCenterX());
         content.setPivotY(at.exactCenterY());
+        return at;
+    }
+
+    /** The visible part of the panel is a circle around the mark: from the mark's own size to the farthest corner, or back. */
+    private void circle(Rect at, boolean opening, int ms, Interpolator curve) {
+        if (clip != null) clip.cancel();
+        clip = null;
+        float x = at.exactCenterX(), y = at.exactCenterY(), small = Math.max(1f, at.width() / 2f);
+        float far = (float) Math.hypot(Math.max(x, content.getWidth() - x), Math.max(y, content.getHeight() - y)) + 1;
+        try {
+            clip = ViewAnimationUtils.createCircularReveal(content, Math.round(x), Math.round(y), opening ? small : far, opening ? far : small);
+        } catch (RuntimeException detached) { return; } // not on a window (yet): the scale and the fade alone
+        clip.setDuration(ms);
+        clip.setInterpolator(curve);
+        clip.start();
     }
 
     EditText editor() {
@@ -310,8 +334,9 @@ public final class BubbleTyping extends Activity {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
+        // NOT_TOUCH_MODAL hands the same touch to the app below: one tap beside the panel closes it there and acts there.
         if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getEventTime() > aiUntil) {
-            finish();
+            if (owner == null || !owner.outside()) finish();
             return true;
         }
         return super.onTouchEvent(event);
@@ -333,6 +358,8 @@ public final class BubbleTyping extends Activity {
         focusOnOpen = null;
         Panel gone = owner;
         owner = null;
+        if (clip != null) clip.cancel();
+        clip = null;
         content.animate().cancel();
         content.removeAllViews();
         gone.ended();

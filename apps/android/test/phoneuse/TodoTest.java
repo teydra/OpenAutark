@@ -614,7 +614,7 @@ public final class TodoTest {
     private static void panelWiring(String button, String note, String pick, String manifest) throws Exception {
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private ImageView icon("));
         // one composer as in the app's chat: the text, under it screenshot, photo and attach side by side, mic and send at the right; the menu above it
-        String[] order = { "R.drawable.ic_todo_up", "R.drawable.ic_todo_settings", "R.drawable.ic_todo_call", "R.drawable.ic_todo_close", "menu = makeMenu()",
+        String[] order = { "R.drawable.ic_todo_up", "R.drawable.ic_todo_settings", "R.drawable.ic_todo_call", "R.drawable.ic_stat_autark", "menu = makeMenu()",
                 "composer.addView(editorSlot", "R.drawable.ic_todo_screen", "R.drawable.ic_todo_camera", "R.drawable.ic_todo_attach", "R.drawable.ic_todo_mic", "R.drawable.ic_todo_send",
                 "composer.addView(input", "view.addView(composer" };
         for (int at = 0, from = -1; at < order.length; at++) {
@@ -630,12 +630,13 @@ public final class TodoTest {
                 && tap.indexOf("OLD_ANDROID") < tap.indexOf("busy || shooting"), "its tap says that Android 11 is needed");
         check(panel.contains("toggleQuick(true)") && !button.contains("ic_todo_plus"));
         check(!panel.contains("Color.argb(40, 255, 255, 255)"), "no box inside the panel's box");
-        // Stanislaus, 18.12.2026: the x closes the small window only – the dot stays, also over the Autark app; hiding it is a settings row, no drag target
-        check(panel.contains("\"Collapse\", () -> { dodgeTouched = appFront; fold(); }"));
+        // Stanislaus, 20.12.2026: the turning Autark mark closes the small window only – the dot stays, also over the Autark app;
+        // hiding it is a drop on the red target at the bottom (no settings row any more – his word of 18.12 is replaced)
+        check(panel.contains("\"Collapse\", () -> fold())"));
         String collapse = button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say("));
         check(!collapse.substring(0, collapse.indexOf("\n    }\n")).contains("HIDDEN") && !collapse.substring(0, collapse.indexOf("\n    }\n")).contains("hide("));
         String rows = button.substring(button.indexOf("private void renderSettings()"), button.indexOf("private void togglePhoneAudio()"));
-        check(rows.contains("quickRow(\"Hide bubble\", this::hide, true)") && button.contains("place.edit().putBoolean(HIDDEN, true).apply();") && !button.contains("showBin") && !button.contains("overBin"));
+        check(!rows.contains("Hide bubble") && button.contains("place.edit().putBoolean(HIDDEN, true).apply();") && button.contains("TodoPlace.overBin(") && button.contains("new DropBin("));
         // a picture that did not come: its reason is said and kept for the PC's log, never only "failed"
         String shoot = button.substring(button.indexOf("private void shoot()"), button.indexOf("private Bitmap shot("));
         check(shoot.contains("shotFailed(why); say(why.say());") && shoot.contains("catch (ShotFail error)") && button.contains("report(company, \"shot.failed\", Json.map(\"reason\", fail.log()"));
@@ -782,9 +783,10 @@ public final class TodoTest {
                 && load.contains("BubbleLock.readable(locked())") && load.contains("round != quickRound") && !load.contains("messages.send") && !load.contains("work.execute"));
         String render = button.substring(button.indexOf("private void renderQuick()"), button.indexOf("private TextView quickHeading("));
         check(render.contains("if (showingSettings) renderSettings();") && render.indexOf("private void renderSettings()") < render.indexOf("this::lockSettings"));
-        check(render.contains("message(BubbleNow.top(row, now, ZoneId.systemDefault()), BubbleNow.body(row), ROW_LINES, () -> enter(row))") && render.contains("row.task ? PhoneRoutes.task(row.id) : PhoneRoutes.chat(row.id)") && render.contains("openRoute(\"#/tasks\")") && render.contains("this::lockSettings") && render.contains("!quickReadable"));
-        // S9 check 27.11.2026: Tasks and the lock-screen row keep their › – it is its own view, only the words are cut
-        check(render.contains("quickLink(\"Tasks\"") && render.contains("quickLink(BubbleLock.row(") && !render.contains("›"));
+        // Stanislaus, 20.12.2026: no way into the app from the list or an opened row – a tap opens it here to read and answer
+        check(render.contains("message(BubbleNow.top(row, now, ZoneId.systemDefault()), BubbleNow.body(row), ROW_LINES, () -> enter(row))") && !render.contains("PhoneRoutes.task(row.id)") && !render.contains("openRoute(\"#/tasks\")") && render.contains("this::lockSettings") && render.contains("!quickReadable"));
+        // S9 check 27.11.2026: the lock-screen row keeps its › – it is its own view, only the words are cut
+        check(!render.contains("quickLink(\"Tasks\"") && render.contains("quickLink(BubbleLock.row(") && !render.contains("›"));
         String link = button.substring(button.indexOf("private LinearLayout quickLink("), button.indexOf("private void openRoute("));
         check(link.contains("new LinearLayout.LayoutParams(0, -2, 1)") && link.contains("quickRow(\"›\"") && link.contains("new LinearLayout.LayoutParams(-2, -2)"));
         // S9 check 27.11.2026: the panel is opaque – the home screen showed through behind the buttons and the field
@@ -793,8 +795,8 @@ public final class TodoTest {
                 && button.contains("box.setColor(FIELD_BG)") && !panel.contains("setAlpha(") && !panel.contains("background.setColor(BG)"));
         // S9 check 27.11.2026: One UI names the App info entry "In-App notification settings" – the question names only the arrow
         String askText = button.substring(button.indexOf("private LinearLayout makeAsk()"), button.indexOf("private void chooseLock("));
-        check(askText.contains("with the arrow at the top of the bubble.\"")
-                && !askText.contains("App-Info") && !askText.contains("App info"));
+        check(!askText.contains("with the arrow at the top of the bubble.\"") && askText.contains("the question alone: no explaining line")
+                && !askText.contains("App-Info") && !askText.contains("App info")); // 20.12.2026: no explaining line at all
         check(manifest.contains("android.intent.action.APPLICATION_PREFERENCES")); // the entry itself stays
         check(button.contains("R.drawable.ic_todo_up") && button.contains("this::toggleQuick") && button.contains("putExtra(PhoneRoutes.EXTRA, route)"));
         check(button.substring(button.indexOf("private void lockSettings()"), button.indexOf("private ImageView icon(")).contains("if (locked())"));

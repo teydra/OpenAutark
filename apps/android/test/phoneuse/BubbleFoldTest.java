@@ -1,6 +1,6 @@
-// Owns: host checks of the bubble's shape and place (Stanislaus, 18.12.2026): dropped roughly over its icon it goes home, the
-// open panel's x stands where the bubble was, the panel grows out of that spot and folds back into it, and the x closes
-// this small window only. The pure part runs for real; what only a device can show is pinned in the sources.
+// Owns: host checks of the bubble's shape and place (Stanislaus, 18.12.2026 and 20.12.2026): dropped roughly over its icon it
+// goes home, dropped on the red target it hides, the open panel keeps the bubble's mark where the bubble was, the panel
+// unfolds out of that spot and folds back into it, and the mark or a tap beside closes this small window only. The pure part runs for real; what only a device can show is pinned in the sources.
 // Never: a device test.
 package com.teydralab.autark.android.phoneuse;
 
@@ -33,6 +33,13 @@ public final class BubbleFoldTest {
         check(TodoPlace.home(128, 128, 110, 110, 100, 100, 30), "the dot over its icon is home, wherever the finger holds it");
         check(!TodoPlace.home(150, 150, 132, 132, 100, 100, 30), "the dot beside its icon is not home");
         check(!TodoPlace.home(0, 0, 0, 0, -1, -1, 30) && !TodoPlace.home(5, 5, 5, 5, -1, 5, 30) && !TodoPlace.home(5, 5, 5, 5, 5, -1, 30), "an icon that is not shown takes nothing in");
+        // the red drop target that hides the bubble (Stanislaus, 20.12.2026): bottom middle, lifted, the same round reach
+        int[] bin = TodoPlace.bin(1080, 2400, 180, 200);
+        check(bin[0] == 540 && bin[1] == 2400 - 200 - 90, "the target stands in the bottom middle");
+        check(TodoPlace.bin(1080, 100, 180, 200)[1] == 90, "on a tiny screen it stays whole on it");
+        check(TodoPlace.overBin(540, 2110, 900, 900, bin, 135) && !TodoPlace.overBin(540, 1974, 900, 900, bin, 135), "the finger over it hides; above its reach not");
+        check(TodoPlace.overBin(10, 10, 540, 2150, bin, 135), "the dot itself over it hides too");
+        check(!TodoPlace.overBin(540, 2110, 540, 2110, null, 135), "no target, no drop");
     }
 
     /** The panel's outer edge on the x's side is the dot's outer edge, wherever the dot is and the panel has room. */
@@ -61,11 +68,20 @@ public final class BubbleFoldTest {
                 && show.indexOf("closeAt(") < show.indexOf("TodoPlace.panel(params.x"), "the x goes to the dot's side when the panel opens");
         String corner = part(button, "private void closeAt(boolean left) {", "private View surface()");
         check(corner.contains("head.removeView(closeIcon);\n        head.addView(closeIcon, left ? 0 : head.getChildCount());"), "first or last in the head");
-        check(corner.contains("left ? 0 : dp(ICON_DP), dp(4))"), "the line about the call ends below Call on both sides");
+        check(!button.contains("callLine"), "no line under Call (Stanislaus, 20.12.2026: no explaining texts)");
 
-        // the x closes only this window, folding first; a second tap or another button does nothing meanwhile
+        // no x: the bubble's own mark closes only this window, folding first; a second tap or another button does nothing meanwhile
         String panel = part(button, "private LinearLayout makePanel() {", "private ImageView icon(");
-        check(panel.contains("closeIcon = icon(R.id.autark_action_collapse, R.drawable.ic_todo_close, \"Collapse\", () -> { dodgeTouched = appFront; fold(); });"), "the x folds the panel");
+        check(panel.contains("closeIcon = icon(R.id.autark_action_collapse, R.drawable.ic_stat_autark, \"Collapse\", () -> fold());")
+                && !button.contains("R.drawable.ic_todo_close, \"Collapse\""), "the mark folds the panel; there is no x");
+        check(panel.contains("round.setColor(MARK_BG);") && panel.contains("round.setStroke(") && panel.contains("closeIcon.setBackground(round);"), "the bubble is a round of its own on the panel");
+        String turn = part(button, "private void turnMark(boolean open, int ms) {", "private View surface()");
+        check(turn.contains("float to = open ? MARK_TURN : 0;") && turn.contains("closeIcon.animate().rotation(to)") && button.contains("MARK_TURN = 90f;"), "the mark stands a quarter turned while open");
+        check(part(button, "@Override public void attach(BubbleTyping window) {", "@Override public void resized()").contains("window.grow(closeIcon);\n            turnMark(true, BubbleTyping.GROW_MS);")
+                && part(button, "private void fold() {", "private void collapse() {").contains("turnMark(false, BubbleTyping.FOLD_MS);"), "it turns with the grow and back with the fold");
+        // a tap beside the panel is the mark's tap, and the same touch still reaches the app below
+        check(part(button, "@Override public boolean outside() {", "@Override public void keyboard(").contains("if (look != Look.PANEL) return false;\n            fold();\n            return true;"), "a tap beside folds");
+        check(typing.contains("if (owner == null || !owner.outside()) finish();") && typing.contains("FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH"), "the outside touch goes to the owner and on to the app");
         check(panel.contains("if (folding != null) return true;"), "a folding panel takes no tap");
         String fold = part(button, "private void fold() {", "private void collapse() {");
         check(fold.contains("if (window != null && window == folding) return;"), "one fold at a time");
@@ -75,13 +91,16 @@ public final class BubbleFoldTest {
         check(part(button, "private void sent() {", "DONE_MS);").contains("if (look == Look.PANEL) fold();"), "a sent task folds the panel too");
         check(button.contains("activity = folding = null;"), "a closed window leaves no fold behind");
         // whoever needs the page under the panel at once (the camera, the files, the app itself) never waits for an animation
-        check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("collapse();") && button.split("[^.]fold\\(\\);", -1).length == 3, "only the x and a sent task fold");
+        check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("collapse();") && button.split("[^.]fold\\(\\);", -1).length == 3, "only a tap beside and a sent task fold, besides the mark");
         check(button.contains("if (look == Look.PANEL) collapse();\n        }\n    };"), "a window that went by itself closes at once");
 
         // the animation: the window's own content view only, from the x, and none when the person turned animations off
         check(part(button, "@Override public void attach(BubbleTyping window) {", "@Override public void resized()").contains("resizePanel();\n            window.grow(closeIcon);"), "the panel grows out of the x");
         String moves = part(typing, "static final int GROW_MS", "EditText editor() {");
-        check(moves.contains("GROW_MS = 160, FOLD_MS = 130;"), "short");
+        check(moves.contains("GROW_MS = 280, FOLD_MS = 190;"), "fluid, still short");
+        check(moves.contains("circle(at, true, GROW_MS, OUT);") && moves.contains("circle(at, false, FOLD_MS, IN);")
+                && moves.contains("ViewAnimationUtils.createCircularReveal(content,"), "it unfolds as a circle out of the mark and back");
+        check(part(typing, "private void release() {", "gone.ended();").contains("if (clip != null) clip.cancel();"), "a window that goes ends its circle");
         check(part(moves, "void grow(View spot) {", "boolean fold(View spot) {").contains("if (!ValueAnimator.areAnimatorsEnabled()) return;"), "animations off: it stands there");
         check(moves.contains("if (!ValueAnimator.areAnimatorsEnabled() || !content.isLaidOut()) return false;"), "animations off: it closes at once");
         check(moves.contains("removeOnPreDrawListener(this);\n                if (open != BubbleTyping.this) return true;"), "a window that closed before its first frame is left alone");
