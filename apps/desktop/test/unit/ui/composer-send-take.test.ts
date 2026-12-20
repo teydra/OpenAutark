@@ -208,7 +208,7 @@ test('a take with words, a cancelled one and a cancelled transcription do not sa
   await voice.startDictation('ch_dropped');
   const dropped = voice.dictateIntoDraft();
   voice.takeCancel('ch_dropped')?.run(); // the × while transcribing: even an empty answer says nothing
-  void hear('');
+  await hear(''); // answered before the next test's take asks
   await dropped;
   assert.equal(nothingHeard(), 0);
 });

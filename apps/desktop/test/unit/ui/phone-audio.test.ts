@@ -356,8 +356,8 @@ test('native microphone loss clears live state, ignores late blocks and leaves t
     assert.equal(take.active, false);
     assert.equal(dictationLive.peek(), false);
     assert.equal(app.listeners(), 0);
-    assert.equal((await take.keep())[0]?.ref?.size, 44 + 18 * 2048);
-    assert.deepEqual(await take.keep(), []);
+    assert.equal((await take.keep()).kept[0]?.ref?.size, 44 + 18 * 2048);
+    assert.deepEqual((await take.keep()).kept, []);
   } finally { take.cancel(); }
 });
 
