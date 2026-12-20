@@ -15,8 +15,9 @@ import android.view.WindowManager;
 import com.teydralab.autark.android.R;
 
 final class ShotFlash {
-    private static final float LIGHT = 0.38f;
-    private static final long FADE_MS = 160;
+    // 20.12.2026 "a weak, short white flash" – and the bubble no longer goes off for the picture (UseService.alone).
+    private static final float LIGHT = 0.3f;
+    private static final long FADE_MS = 140;
     /** A fade Android never drew (the screen went off) must not leave its window behind. */
     private static final long LIMIT_MS = 1_000;
 

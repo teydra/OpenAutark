@@ -80,8 +80,8 @@ public final class BubbleFoldTest {
         check(part(button, "@Override public void attach(BubbleTyping window) {", "@Override public void resized()").contains("window.grow(closeIcon);\n            turnMark(true, BubbleTyping.GROW_MS);")
                 && part(button, "private void fold() {", "private void collapse() {").contains("turnMark(false, BubbleTyping.FOLD_MS);"), "it turns with the grow and back with the fold");
         // a tap beside the panel is the mark's tap, and the same touch still reaches the app below
-        check(part(button, "@Override public boolean outside() {", "@Override public void keyboard(").contains("if (look != Look.PANEL) return false;\n            fold();\n            return true;"), "a tap beside folds");
-        check(typing.contains("if (owner == null || !owner.outside()) finish();") && typing.contains("FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH"), "the outside touch goes to the owner and on to the app");
+        check(part(button, "@Override public boolean outside(float x, float y) {", "@Override public void keyboard(").contains("if (look != Look.PANEL) return false;\n            if (camera != null && camera.covers(x, y)) return true;\n            closeCamera();\n            fold();\n            return true;"), "a tap beside folds, one on the camera's preview stays the camera's");
+        check(typing.contains("if (owner == null || !owner.outside(event.getRawX(), event.getRawY())) finish();") &&typing.contains("FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH"), "the outside touch goes to the owner and on to the app");
         check(panel.contains("if (folding != null) return true;"), "a folding panel takes no tap");
         String fold = part(button, "private void fold() {", "private void collapse() {");
         check(fold.contains("if (window != null && window == folding) return;"), "one fold at a time");

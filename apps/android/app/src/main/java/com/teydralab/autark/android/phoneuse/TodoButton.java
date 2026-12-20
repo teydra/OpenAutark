@@ -7,10 +7,14 @@
 // recipient, call and close – close folds this window back to the dot and never hides the dot; it sits at the end of the head where the dot was (closeAt), the window grows out of it and folds back into it (BubbleTyping.grow / fold). Under it a strip of what goes along
 // (shots and photos as small pictures, recordings and files as chips; a tap removes one), then one composer as in the app's chat: the
 // text (1 line up to 4) and under it [screenshot: one more shot of the screen, at most TodoPost.MAX; only where Android can, 11+]
-// [photo: the camera app through BubblePick; the panel folds to the dot meanwhile and comes back with it] [attach] … [mic: dictate]
-// [send] – and one short status line. Attach opens a small menu above the composer: Audio (AudioNote records the sound as a file – sent
-// as audio, never transcribed; the paperclip turns into a red stop, which attaches it), File (Android's picker through BubblePick,
-// several at once) and Paste. Each picture of the page flashes shortly (ShotFlash), and Send shows the page it took in the strip
+// [camera: the bubble's own preview beside the panel (BubbleCamera; Stanislaus 20.12.2026: never the camera app) – the panel stays,
+// see-through, and its mark is the shutter meanwhile: several photos and videos, flash, lens and zoom on the preview; only the first
+// time Android asks for the camera through BubblePick] [attach] … [mic: dictate]
+// [send] – and one short status line. Attach opens a small menu above the composer: a row of small pictures – the clipboard's and
+// the gallery's newest (BubbleGallery; a tap adds or takes one out, where the build may read photos) –, Audio (AudioNote records the
+// sound as a file – sent as audio, never transcribed; the paperclip turns into a red stop, which attaches it), File (Android's picker
+// through BubblePick, several at once) and Paste. Each picture of the page flashes shortly and weakly (ShotFlash) and the bubble stays
+// where it is (Android 14+: the app's window alone; else off only under the flash), and Send shows the page it took in the strip
 // until the panel folds (SentPage). A shot that does not come says why and what helps (ShotFail, also in phone.log shot.failed). Icons are the
 // app's own (Phosphor, res/drawable/ic_todo_*). Opening does not capture the screen;
 // Send captures the current screen (UseService.capture hides the overlay) before any task can go out. Paste (task_zz5dc291)
@@ -45,8 +49,8 @@
 // page owns the call. Owner 19.11.2026, without the app coming up (DotCall): tapped over another app, the app opens only
 // until the call is connected and then steps back; the dot shows the agent's initial in a ring (white while it connects,
 // orange once live) and one tap on it ends the call. A call that does not start within 20 s is said in one line and
-// reported to the PC (phone.log call.failed). Hide is the row "Hide bubble" in
-// the bubble's settings ("hidden" in SharedPreferences "todo_button") – hidden is hidden, no tab – until
+// reported to the PC (phone.log call.failed). Hide (Stanislaus, 20.12.2026: like other apps' chat heads): while the dot is dragged a
+// see-through red x shows at the bottom (DropBin); dropped on it the bubble hides ("hidden" in SharedPreferences "todo_button") – hidden is hidden, no tab – until
 // the person pulls it out of the round icon in the Autark app's top row (BubblePull: it comes out under the finger and
 // follows it; while it is out there is no second one, and the page's icon hears out() through BubblePull.changed).
 // Holding the dot starts recording without hiding it. Lifting the finger takes the screenshot and ends recording;
@@ -71,7 +75,7 @@
 // kleiner Bereich auf"): the arrow at the head's left opens a narrow part above the head – the panel grows upwards – with
 // the newest important unread lines (BubbleQuick: chats.list and messages.list: the chat's name and the words below it, without a box; a
 // tap opens that chat in the app) and Tasks (the app's Tasks page); the gear shows the settings in the same place: the lock-screen
-// choice (BubbleSettings), phone audio and Hide bubble; it loads on its own thread and
+// choice (BubbleSettings) and phone audio; it loads on its own thread and
 // remembers whether it was open. The lock screen (BubbleLock): until the person chose, and in Off, the bubble goes while
 // the keyguard shows or the screen is off (the screen and unlock broadcasts and BubbleSettings' change call sync); in On
 // it stays; in On with a note every line sent while locked carries the note for the agent, and calls need On. The first
@@ -832,6 +836,8 @@ final class TodoButton {
     }
 
     private void remove() {
+        closeCamera();
+        cameraOnAttach = false;
         endTyping();
         stopAudio(true); // a recording whose window goes stays in the draft
         dropHold(); // a hold whose window went records nothing more
@@ -856,7 +862,12 @@ final class TodoButton {
 
     private void update() {
         if (root == null) return;
-        if (activity != null) { activity.place(params, panelWidth()); return; }
+        if (activity != null) {
+            activity.place(params, panelWidth());
+            BubbleCamera open = camera;
+            if (open != null) open.move(cameraSpot(open)); // the preview follows the panel
+            return;
+        }
         try { windows.updateViewLayout(root, params); } catch (RuntimeException gone) { /* removed meanwhile */ }
     }
 
@@ -946,13 +957,17 @@ final class TodoButton {
             window.grow(closeIcon);
             turnMark(true, BubbleTyping.GROW_MS);
             if (wakeTake) wakeDictate(); // "Hey Autark" opened the panel: it listens, as after a tap on its mic
+            if (cameraOnAttach) { cameraOnAttach = false; main.post(TodoButton.this::openCamera); } // Android said yes to the camera
         }
 
         @Override public void resized() { resizePanel(); }
 
-        // A tap beside the panel is the mark's tap (Stanislaus, 20.12.2026); the app below gets the same touch.
-        @Override public boolean outside() {
+        // A tap beside the panel is the mark's tap (Stanislaus, 20.12.2026); the app below gets the same touch. A touch on
+        // the camera's preview (its buttons, its pinch) is the camera's own; anywhere else the camera closes with the panel.
+        @Override public boolean outside(float x, float y) {
             if (look != Look.PANEL) return false;
+            if (camera != null && camera.covers(x, y)) return true;
+            closeCamera();
             fold();
             return true;
         }
@@ -965,6 +980,7 @@ final class TodoButton {
         }
 
         @Override public void ended() {
+            closeCamera(); // the camera needs the app's window in front
             capture.changed();
             if (field != null) {
                 draft = field.getText().toString();
@@ -2415,34 +2431,38 @@ final class TodoButton {
 
     // ------------------------------------------------------------------ the attach menu
 
-    /** Audio, File, Paste – an icon with its word each; hidden until the paperclip opens it. */
+    /**
+     * Stanislaus, 20.12.2026 ("Büroklammer: Bilder aus Zwischenablage und Galerie als kleine Vorschau, Dateien usw., kein
+     * App-Sprung"): on top a row of small pictures – the clipboard's picture, then the phone's newest photos – that join
+     * the draft where they are, a second tap takes one out again; under it Audio, Files (Android's picker) and Paste as
+     * icons, no words. Hidden until the paperclip opens it.
+     */
     private LinearLayout makeMenu() {
+        LinearLayout box = new LinearLayout(service);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(2), dp(2), dp(2), dp(2));
+        photoRow = new HorizontalScrollView(service);
+        photoRow.setHorizontalScrollBarEnabled(false);
+        photos = new LinearLayout(service);
+        photos.setOrientation(LinearLayout.HORIZONTAL);
+        photoRow.addView(photos, new FrameLayout.LayoutParams(-2, dp(TILE_DP)));
+        photoRow.setVisibility(View.GONE);
+        box.addView(photoRow, new LinearLayout.LayoutParams(-1, dp(TILE_DP)));
         LinearLayout row = new LinearLayout(service);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(dp(2), dp(2), dp(2), dp(2));
-        row.addView(menuItem(R.id.autark_action_audio, R.drawable.ic_todo_audio, "Audio", "Record audio to send", this::recordAudio), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(menuItem(R.id.autark_action_file, R.drawable.ic_todo_file, "File", "Attach a file from the phone", this::pickFiles), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(menuItem(R.id.autark_action_paste, R.drawable.ic_todo_paste, "Paste", "Paste picture from clipboard", this::pastePicture), new LinearLayout.LayoutParams(0, -2, 1));
-        row.setVisibility(View.GONE);
-        return row;
+        row.addView(menuItem(R.id.autark_action_audio, R.drawable.ic_todo_audio, "Record audio to send", this::recordAudio), new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
+        row.addView(menuItem(R.id.autark_action_file, R.drawable.ic_todo_file, "Attach a file from the phone", this::pickFiles), new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
+        row.addView(menuItem(R.id.autark_action_paste, R.drawable.ic_todo_paste, "Paste picture from clipboard", this::pastePicture), new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
+        box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        box.setVisibility(View.GONE);
+        return box;
     }
 
-    private View menuItem(int actionId, int drawable, String word, String says, Runnable action) {
-        LinearLayout item = new LinearLayout(service);
-        item.setOrientation(LinearLayout.VERTICAL);
-        item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(2), dp(5), dp(2), dp(4));
-        ImageView picture = new ImageView(service);
-        picture.setImageResource(drawable);
-        picture.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        item.addView(picture, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        TextView text = new TextView(service);
-        text.setText(word);
-        text.setTextColor(Color.WHITE);
-        text.setTextSize(10);
-        text.setSingleLine(true);
-        text.setGravity(Gravity.CENTER);
-        item.addView(text, new LinearLayout.LayoutParams(-2, -2));
+    private View menuItem(int actionId, int drawable, String says, Runnable action) {
+        ImageView item = new ImageView(service);
+        item.setImageResource(drawable);
+        item.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        item.setPadding(dp(6), dp(6), dp(6), dp(6));
         item.setId(actionId);
         item.setContentDescription(says);
         item.setOnClickListener((v) -> {
@@ -2450,7 +2470,7 @@ final class TodoButton {
             showMenu(false);
             action.run();
         });
-        buttons.add(picture);
+        buttons.add(item);
         return item;
     }
 
@@ -2468,17 +2488,278 @@ final class TodoButton {
             attach.setId(on ? R.id.autark_action_close_menu : R.id.autark_action_attach);
             attach.setContentDescription(on ? "Close menu" : "Attach");
         }
+        if (on) fillPhotos(); else photoEpoch++;
         keepWhole();
     }
+
+    // ------------------------------------------------------------------ the menu's row of pictures (BubbleGallery)
+
+    /** A picture's tile in the menu's row. */
+    private static final int TILE_DP = 52;
+    private HorizontalScrollView photoRow;
+    private LinearLayout photos;
+    /** Counts each filling of the row: a late picture of an older one stays out. */
+    private int photoEpoch;
+    /** The gallery's pictures that joined the draft from the row, so a second tap takes them out and the row marks them. */
+    private final Map<android.net.Uri, TodoPost.Item> fromGallery = new HashMap<>();
+
+    /** The row anew: the clipboard's picture when there is one, Android's question when it must ask, then the newest photos. */
+    private void fillPhotos() {
+        if (photos == null || photoRow == null) return;
+        int epoch = ++photoEpoch;
+        photos.removeAllViews();
+        photoRow.setVisibility(View.GONE);
+        if (clipHasPicture()) addTile(R.drawable.ic_todo_paste, "Paste picture from clipboard", this::pasteHere);
+        Context app = service.getApplicationContext();
+        int px = dp(TILE_DP);
+        Thread list = new Thread(() -> {
+            String access = BubbleGallery.access(app);
+            if (BubbleMedia.ASK.equals(access)) main.post(() -> { if (epoch == photoEpoch) addTile(R.drawable.ic_todo_gallery, "Show photos here", this::allowPhotos); });
+            if (!BubbleMedia.READ.equals(access)) return;
+            for (android.net.Uri uri : BubbleGallery.recent(app, BubbleGallery.MAX)) {
+                if (epoch != photoEpoch) return;
+                Bitmap small = BubbleGallery.thumb(app, uri, px);
+                if (small != null) main.post(() -> { if (epoch == photoEpoch) addPhoto(uri, small); });
+            }
+        }, "autark-bubble-gallery");
+        list.setDaemon(true);
+        list.start();
+    }
+
+    /** Whether the clipboard holds a picture – its description only, nothing of it is read (Android allows it only to the focused window). */
+    private boolean clipHasPicture() {
+        BubbleTyping window = activity;
+        if (window == null) return false;
+        try {
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager) window.getSystemService(Context.CLIPBOARD_SERVICE);
+            android.content.ClipDescription what = clipboard == null ? null : clipboard.getPrimaryClipDescription();
+            return what != null && what.hasMimeType("image/*");
+        } catch (RuntimeException unknown) {
+            return false;
+        }
+    }
+
+    private void addTile(int drawable, String says, Runnable action) {
+        ImageView tile = tile();
+        tile.setImageResource(drawable);
+        tile.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        tile.setPadding(dp(12), dp(12), dp(12), dp(12));
+        tile.setContentDescription(says);
+        tile.setOnClickListener((v) -> { if (!busy) action.run(); });
+        photos.addView(tile, tileAt());
+        photoRow.setVisibility(View.VISIBLE);
+    }
+
+    private void addPhoto(android.net.Uri uri, Bitmap small) {
+        if (photos == null || menu == null || menu.getVisibility() != View.VISIBLE) return;
+        ImageView tile = tile();
+        tile.setImageBitmap(small);
+        tile.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        tile.setContentDescription("Attach this photo");
+        TodoPost.Item had = fromGallery.get(uri);
+        mark(tile, had != null && post.files().contains(had));
+        tile.setOnClickListener((v) -> galleryTapped(uri, tile));
+        photos.addView(tile, tileAt());
+        photoRow.setVisibility(View.VISIBLE);
+    }
+
+    private ImageView tile() {
+        ImageView tile = new ImageView(service);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(Color.argb(46, 255, 255, 255));
+        shape.setCornerRadius(dp(8));
+        tile.setBackground(shape);
+        tile.setClipToOutline(true);
+        return tile;
+    }
+
+    private LinearLayout.LayoutParams tileAt() {
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(TILE_DP), dp(TILE_DP));
+        at.rightMargin = dp(4);
+        return at;
+    }
+
+    /** A picture in the draft is lighter, with a thin white edge. */
+    private void mark(ImageView tile, boolean in) {
+        tile.setAlpha(in ? 0.55f : 1f);
+        GradientDrawable shape = (GradientDrawable) tile.getBackground();
+        shape.setStroke(in ? dp(2) : 0, Color.WHITE);
+        int pad = in ? dp(2) : 0;
+        if (tile.getScaleType() == ImageView.ScaleType.CENTER_CROP) tile.setPadding(pad, pad, pad, pad);
+    }
+
+    /** A photo of the row joins the draft where it is (copied like a picked file); tapped again it leaves it. */
+    private void galleryTapped(android.net.Uri uri, ImageView tile) {
+        if (busy) return;
+        TodoPost.Item had = fromGallery.remove(uri);
+        if (had != null && post.files().contains(had)) {
+            dropFile(had);
+            mark(tile, false);
+            renderStrip();
+            keepDraft();
+            return;
+        }
+        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
+        mark(tile, true);
+        int epoch = draftEpoch;
+        Context app = service.getApplicationContext();
+        int thumb = dp(THUMB_DP);
+        Thread copy = new Thread(() -> {
+            String[] problem = new String[1];
+            BubblePick.Got got = BubblePick.gallery(app, uri, thumb, problem);
+            main.post(() -> {
+                if (closed || epoch != draftEpoch) { if (got != null) got.file.delete(); return; }
+                if (got == null) { mark(tile, false); say(problem[0]); return; }
+                TodoPost.Item item = join(got);
+                if (item == null) { mark(tile, false); say(joinRefused); return; }
+                fromGallery.put(uri, item);
+                renderStrip();
+                keepDraft();
+            });
+        }, "autark-bubble-gallery-copy");
+        copy.setDaemon(true);
+        copy.start();
+    }
+
+    /** The clipboard's picture into the draft without leaving the panel; without its focused window, through BubblePick. */
+    private void pasteHere() {
+        BubbleTyping window = activity;
+        if (window == null || !window.hasWindowFocus()) { pastePicture(); return; }
+        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
+        int epoch = draftEpoch;
+        Context app = service.getApplicationContext();
+        com.teydralab.autark.android.ClipPicture.readBytes(window, (name, mime, bytes, problem) -> {
+            BubblePick.Got got = BubblePick.pasted(app, name, mime, bytes);
+            main.post(() -> {
+                if (closed || epoch != draftEpoch) { if (got != null) got.file.delete(); return; }
+                picked(got == null ? new ArrayList<>() : java.util.Collections.singletonList(got), got == null ? BubblePick.clipLine(problem) : null);
+            });
+        });
+    }
+
+    /** Android asks for the photos once (BubblePick's invisible window); the panel and its menu come back with the row. */
+    private void allowPhotos() {
+        if (busy) return;
+        reopenMenu = true;
+        pick(BubblePick::allowPhotos);
+        if (!busy) reopenMenu = false; // it did not go
+    }
+
+    /** After Android's question the menu opens again (pickResult). */
+    private boolean reopenMenu;
 
     /** A taller panel stays whole on the screen, and its send button where it was (keepSend). */
     private void keepWhole() { keepSend(); }
 
-    /** Photo (the camera app), File (Android's picker, several at once) or Paste (the clipboard, an explicit action): the
-     *  panel folds to the dot and comes back with them; a result from before Forget never attaches to a new company. */
+    /** Android's camera question, File (Android's picker, several at once) or Paste (the clipboard, an explicit action):
+     *  the panel folds to the dot and comes back with them; a result from before Forget never attaches to a new company. */
     private interface Picker { void pick(android.content.Context context, int thumb, BubblePick.Done done); }
 
-    private void takePhoto() { pick(BubblePick::photo); }
+    /** The bubble's own camera beside the open panel (Stanislaus, 20.12.2026: "nie die Kamera-App"); null while closed. */
+    private BubbleCamera camera;
+    /** Android is asked for the camera (BubblePick): it opens when the panel is back. */
+    private boolean cameraAgain, cameraOnAttach;
+    private static final float PANEL_UNDER_CAMERA = 0.6f;
+    private static final int SHUTTER_RED = Color.rgb(229, 57, 53);
+
+    /** The camera button: the bubble's own preview opens beside the panel; the first time Android asks for the camera. */
+    private void takePhoto() {
+        if (camera != null) return;
+        if (!BubbleCamera.allowed(service)) {
+            cameraAgain = true;
+            pick(BubblePick::photo);
+            if (!busy) cameraAgain = false; // the pick did not start (the draft is full)
+            return;
+        }
+        openCamera();
+    }
+
+    private void openCamera() {
+        if (camera != null || activity == null || look != Look.PANEL || root == null || closed) return;
+        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
+        endTyping();
+        BubbleCamera opened = new BubbleCamera(service, windows, dp(THUMB_DP), cameraListener());
+        camera = opened;
+        if (!opened.open(cameraSpot(opened))) { camera = null; restoreMark(); say("No camera opened."); return; }
+        panel.animate().cancel();
+        panel.animate().alpha(PANEL_UNDER_CAMERA).setDuration(BubbleTyping.FOLD_MS);
+    }
+
+    /** The preview's place for the panel where it stands now: above or below it, the panel's width. */
+    private int[] cameraSpot(BubbleCamera at) {
+        int[] screen = screen();
+        return at.beside(params.x, params.y, panelWidth(), panelHeight(), screen[0], screen[1]);
+    }
+
+    /** The camera goes, the mark is the bubble's again and the panel whole. */
+    private void closeCamera() {
+        BubbleCamera open = camera;
+        if (open == null) return;
+        camera = null;
+        open.close();
+        restoreMark();
+    }
+
+    private void restoreMark() {
+        if (closeIcon instanceof ImageView) {
+            ImageView mark = (ImageView) closeIcon;
+            mark.setId(R.id.autark_action_collapse);
+            mark.setImageResource(R.drawable.ic_stat_autark);
+            mark.setContentDescription("Collapse");
+            mark.setBackground(markRound(MARK_BG, MARK_RIM, 1));
+            mark.setRotation(look == Look.PANEL && activity != null && folding == null ? MARK_TURN : 0);
+        }
+        if (panel != null) { panel.animate().cancel(); panel.animate().alpha(1f).setDuration(BubbleTyping.FOLD_MS); }
+    }
+
+    private GradientDrawable markRound(int fill, int rim, int rimDp) {
+        GradientDrawable round = new GradientDrawable();
+        round.setShape(GradientDrawable.OVAL);
+        round.setColor(fill);
+        round.setStroke(Math.max(1, dp(rimDp)), rim);
+        return round;
+    }
+
+    /** While the camera is open the mark is its shutter: a white disc (photo), a red one (video), a red one with a stop (recording). */
+    private void shutter(int next) {
+        if (!(closeIcon instanceof ImageView)) return;
+        ImageView mark = (ImageView) closeIcon;
+        mark.animate().cancel();
+        mark.setRotation(0);
+        if (next == BubbleCamera.RECORDING) mark.setImageResource(R.drawable.ic_todo_stop);
+        else mark.setImageDrawable(null);
+        mark.setBackground(markRound(next == BubbleCamera.PHOTO ? Color.WHITE : SHUTTER_RED, next == BubbleCamera.PHOTO ? MARK_BG : Color.WHITE, 3));
+        mark.setId(next == BubbleCamera.PHOTO ? R.id.autark_action_shutter : R.id.autark_action_record_video);
+        mark.setContentDescription(next == BubbleCamera.PHOTO ? "Take a photo" : next == BubbleCamera.VIDEO ? "Record a video" : "Stop the video");
+    }
+
+    private BubbleCamera.Listener cameraListener() {
+        int epoch = draftEpoch;
+        return new BubbleCamera.Listener() {
+            @Override public void took(BubblePick.Got got, String problem) {
+                if (closed || root == null || epoch != draftEpoch) { if (got != null) got.file.delete(); return; }
+                if (got == null) { say(problem); return; }
+                if (join(got) == null && joinRefused != null) say(joinRefused);
+                renderStrip();
+                keepDraft();
+            }
+
+            @Override public void mode(int next) { if (camera != null) shutter(next); }
+
+            @Override public void closed(String problem) {
+                camera = null;
+                restoreMark();
+                if (problem != null) say(problem);
+            }
+
+            @Override public boolean room() {
+                if (post.files().size() < TodoPost.FILES_MAX) return true;
+                say(refusedLine(TodoPost.TOO_MANY));
+                return false;
+            }
+        };
+    }
+
     private void pickFiles() { pick(BubblePick::files); }
     private void pastePicture() { pick(BubblePick::clipboard); }
 
@@ -2493,28 +2774,50 @@ final class TodoButton {
         setBusy(true);
         int epoch = draftEpoch;
         return (got, problem) -> {
+            boolean menuAgain = reopenMenu;
+            reopenMenu = false;
+            boolean cameraNext = cameraAgain;
+            cameraAgain = false;
             if (closed || epoch != draftEpoch) { for (BubblePick.Got one : got) one.file.delete(); return; }
             setBusy(false);
+            if (cameraNext && BubbleCamera.allowed(service)) cameraOnAttach = true; // the panel opens with the preview
             picked(got, problem);
+            if (menuAgain && look == Look.PANEL) main.post(() -> showMenu(true));
         };
     }
 
     /** BubblePick came back (main thread): its files join the draft, named for the agent; the panel opens with them. */
     private void picked(List<BubblePick.Got> got, String problem) {
         String note = problem;
-        for (BubblePick.Got one : got) {
-            boolean photo = TodoPost.Item.PHOTO.equals(one.kind);
-            int next = post.count(one.kind) + 1;
-            String name = photo ? BubbleChat.photoName(next) : BubbleChat.fileName(one.name, next);
-            TodoPost.Item item = new TodoPost.Item(one.kind, one.file.getPath(), name, one.mime, one.bytes, 0);
-            String refused = post.attach(item);
-            if (refused != null) { one.file.delete(); note = refusedLine(refused); continue; }
-            if (one.thumb != null) fileThumbs.put(item, one.thumb);
-        }
+        for (BubblePick.Got one : got) if (join(one) == null && joinRefused != null) note = joinRefused;
         if (root == null || closed) return;
         if (look != Look.PANEL) show(Look.PANEL);
         renderStrip();
         say(note);
+    }
+
+    /** Why the last join refused a file (its line), or null. */
+    private String joinRefused;
+
+    /** One picked file joins the draft, named for the agent (photo, video or by its own name); null when the draft is full. */
+    private TodoPost.Item join(BubblePick.Got one) {
+        joinRefused = null;
+        boolean photo = TodoPost.Item.PHOTO.equals(one.kind);
+        boolean video = !photo && one.mime != null && one.mime.startsWith("video/") && one.name == null;
+        int next = post.count(one.kind) + 1;
+        String name = photo ? BubbleChat.photoName(next) : video ? BubbleMedia.videoName(videosIn() + 1) : BubbleChat.fileName(one.name, next);
+        TodoPost.Item item = new TodoPost.Item(one.kind, one.file.getPath(), name, one.mime, one.bytes, 0);
+        String refused = post.attach(item);
+        if (refused != null) { one.file.delete(); joinRefused = refusedLine(refused); return null; }
+        if (one.thumb != null) fileThumbs.put(item, one.thumb);
+        return item;
+    }
+
+    /** The bubble's own videos in the draft (their names count on). */
+    private int videosIn() {
+        int n = 0;
+        for (TodoPost.Item item : post.files()) if (item.name != null && item.name.startsWith(BubbleMedia.VIDEO)) n++;
+        return n;
     }
 
     private String refusedLine(String why) {
@@ -2606,6 +2909,7 @@ final class TodoButton {
     /** The x, and a task that was sent: the panel folds into the dot's spot, then it closes. The clock ends it, not the
      *  animation, so it closes without frames too. Whatever needs the page under it at once calls collapse(). */
     private void fold() {
+        if (camera != null) { camera.press(); return; } // the mark is the camera's shutter while it is open
         BubbleTyping window = activity;
         if (window != null && window == folding) return;
         if (window == null || !window.fold(closeIcon)) { collapse(); return; }
@@ -2617,6 +2921,8 @@ final class TodoButton {
     /** Back to the dot; the text, the shots and the files stay for the next opening (gone only with the service);
      *  a running recording is attached. */
     private void collapse() {
+        closeCamera(); // a running video is kept
+        cameraOnAttach = false;
         leaveCallTake(); // closed while it listened for whom: no call, the words wait in the draft
         finishDictation();
         stopAudio(true);
@@ -3512,7 +3818,7 @@ final class TodoButton {
         say("✓");
         main.postDelayed(() -> {
             if (busy) return;
-            if (dictation != null || recording != null || !draftEmpty()) { dropSentPage(); return; }
+            if (dictation != null || recording != null || camera != null || !draftEmpty()) { dropSentPage(); return; } // an open camera stays for the next shots
             say(null);
             if (look == Look.PANEL) fold();
         }, DONE_MS);

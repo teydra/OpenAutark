@@ -155,9 +155,16 @@ final class BubbleCapture {
         private final CountDownLatch settled = new CountDownLatch(1);
         private int remaining = 2; // main thread, one confirmation per overlay
         private final boolean explicit;
+        /** A window picture (takeScreenshotOfWindow) leaves every overlay out by itself: nothing goes off (20.12.2026). */
+        final boolean keep;
         private volatile boolean failed;
 
-        Shot(boolean explicit) { this.explicit = explicit; }
+        Shot(boolean explicit) { this(explicit, false); }
+
+        Shot(boolean explicit, boolean keep) {
+            this.explicit = explicit;
+            this.keep = keep;
+        }
 
         void confirmed() { if (--remaining == 0) settled.countDown(); }
 
@@ -213,7 +220,7 @@ final class BubbleCapture {
 
     private void apply() {
         for (int i = 0; i < surfaces.length; i++) {
-            boolean visible = !hidden && (shot == null || (i == 0 && showFirst));
+            boolean visible = !hidden && (shot == null || shot.keep || (i == 0 && showFirst));
             surfaces[i].alpha(visible ? 1f : 0f);
         }
     }

@@ -50,6 +50,23 @@ public final class ShotWaitTest {
             check(alpha[0] == 1 && alpha[1] == 1 && alpha[2] == 1, "restore after rejection");
         }
 
+        // 20.12.2026: a window picture leaves the overlays out by itself – nothing goes off, the proof rules stay.
+        BubbleCapture.Shot kept = new BubbleCapture.Shot(explicit, true);
+        task.begin(kept, true);
+        agent.begin(kept, true);
+        check(alpha[0] == 1 && alpha[1] == 1 && alpha[2] == 1, "a window picture keeps bubble, panel and bar on the screen");
+        kept.confirmed();
+        check(!kept.ready(), "a kept picture still needs both overlays");
+        kept.confirmed();
+        check(kept.await(0), "both confirmed: the window picture may start");
+        task.changed();
+        check(!kept.ready() && alpha[0] == 1, "a transition still invalidates it, without hiding anything");
+        task.end(kept);
+        agent.end(kept);
+        task.hide(true);
+        check(alpha[0] == 0 && alpha[1] == 0, "hideForShot (recording) still hides");
+        task.hide(false);
+
         BubbleCapture.Shot reply = new BubbleCapture.Shot(explicit);
         task.begin(reply, false);
         agent.begin(reply, true);
@@ -292,9 +309,16 @@ public final class ShotWaitTest {
                 && capture2.contains("SIGNATURE_MATCH") && capture2.contains("display.contains(bounds)"), "identify cover exceptions");
         check(service.contains("checkedImage(full, width, height)") && capture2.contains("checkedImage(full, size[0], size[1])")
                 && capture2.contains("BubbleCapture.hasContent(width, height,"), "check the final agent and attachment images");
+        String alone = capture2.substring(capture2.indexOf("private BubbleCapture.Page alone("), capture2.indexOf("private BubbleCapture.Page capturePage("));
+        check(alone.contains("if (Build.VERSION.SDK_INT < 34) return null;") && alone.contains("catch (ShotFail notAlone) { return null; }")
+                && capture2.contains("route == BubbleCapture.Route.WINDOW ? capturePage(session) : windowFirst ? alone(session) : null;\n"
+                        + "            if (page != null) route = BubbleCapture.Route.WINDOW;")
+                && capture2.contains("new ShotHide(asSeen, page != null)")
+                && agent.contains("capture(session, Long.MAX_VALUE, false, asSeen, false, observation)")
+                && service.contains("capture(session, deadline, waitForKeyboard, false, true, null)"),
+                "20.12.2026: the person's picture is the app's window alone where it can be, and then the bubble stays; agents keep the display");
         check(capture2.contains("if (route == BubbleCapture.Route.DENY) throw session.denied(")
-                && capture2.contains("route == BubbleCapture.Route.WINDOW ? capturePage(session) : null;")
-                && !capture2.contains("return null;") && agent.contains("catch (ShotFail none) { android.util.Log.w(\"autark\", \"screenshot: \" + none.log()); full = null; }")
+                && !capture2.replace(alone, "").contains("return null;") && agent.contains("catch (ShotFail none) { android.util.Log.w(\"autark\", \"screenshot: \" + none.log()); full = null; }")
                 && capture2.contains("if (route == BubbleCapture.Route.DISPLAY) {")
                 && capture2.contains("takeScreenshotOfWindow(page.id, getMainExecutor(), callback)")
                 && capture2.contains("page.fits(buffer.getWidth(), buffer.getHeight())")
@@ -315,13 +339,16 @@ public final class ShotWaitTest {
                 "a failed durable boot marker must prevent editor attachment");
         check(capture2.contains("ShotWait.keyboardWaitOver(") && capture2.contains("ShotWait.KEYBOARD_SETTLE_MS"), "UseService waits for the keyboard by ShotWait and lets the page settle");
         check(!capture2.contains("if (SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);\n                Thread.sleep(16);"), "the keyboard wait no longer ends in 'no screenshot'");
-        check(capture2.contains("new ShotHide(asSeen)") && capture2.contains("if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(")
+        check(capture2.contains("new ShotHide(asSeen, page != null)") && capture2.contains("if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(")
                 && capture2.indexOf("request.await(") < capture2.indexOf("takeScreenshot("), "both routes require confirmation before capture");
         check(capture2.contains("if (!request.ready()") && capture2.contains("if (!done.await(")
                 && capture2.contains("request.cancel();") && capture2.contains("hide.release();"), "reject late results and release observers");
         check(todo.contains("hide.confirm(surface(), main)") && todo.contains("if ((look == Look.PANEL) != (next == Look.PANEL)) capture.changed()")
                 && bubble.contains("hide.confirm(view, main)") && bubble.contains("stack.typing() || editor != null"), "watch task and reply transitions");
         String hide = source("app/src/main/java/com/teydralab/autark/android/phoneuse/ShotHide.java");
+        check(hide.contains("if (shot.keep) { shot.confirmed(); return; }")
+                && hide.indexOf("view.addOnAttachStateChangeListener(this);") < hide.indexOf("if (shot.keep)"),
+                "a kept window picture needs no frame, but a detached overlay still cancels it");
         check(hide.contains("shot::confirmed, shot::cancel") && hide.contains("onViewDetachedFromWindow(View view) { shot.cancel(); }")
                 && hide.contains("registerFrameCommitCallback") && hide.contains("COMMIT_LIMIT_MS") && hide.contains("SETTLE_MS"), "ShotHide waits for the frame commit, with a limit");
         check(todo.contains("input.setGravity(Gravity.BOTTOM)") && !todo.contains("input.setGravity(Gravity.CENTER_VERTICAL)"), "plus, mic and send sit at the bottom of the input row");

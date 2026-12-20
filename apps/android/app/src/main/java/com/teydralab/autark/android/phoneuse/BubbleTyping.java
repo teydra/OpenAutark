@@ -45,8 +45,10 @@ public final class BubbleTyping extends Activity {
         void ended();
         default void resized() { }
         default void keyboard(boolean visible, int bottom) { }
-        /** A touch beside the panel, which also reaches the app below. True: the owner closes it its own way (folding). */
-        default boolean outside() { return false; }
+        /** A touch beside the panel, which also reaches the app below (or the app's own overlay there, the camera's preview).
+         *  x, y: screen px – Android gives them only for the app's own windows, 0, 0 for another app's. True: the owner
+         *  closes it its own way (folding) or keeps it (a touch on its own overlay). */
+        default boolean outside(float x, float y) { return false; }
     }
 
     private static volatile long aiUntil;
@@ -336,7 +338,7 @@ public final class BubbleTyping extends Activity {
     @Override public boolean onTouchEvent(MotionEvent event) {
         // NOT_TOUCH_MODAL hands the same touch to the app below: one tap beside the panel closes it there and acts there.
         if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getEventTime() > aiUntil) {
-            if (owner == null || !owner.outside()) finish();
+            if (owner == null || !owner.outside(event.getRawX(), event.getRawY())) finish();
             return true;
         }
         return super.onTouchEvent(event);

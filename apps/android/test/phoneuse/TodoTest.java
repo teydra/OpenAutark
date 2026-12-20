@@ -422,9 +422,10 @@ public final class TodoTest {
         check(startup.contains("if (todo != null || !UseConsent.agreed(this)) return;")
                 && startup.indexOf("UseConsent.agreed") < startup.indexOf("todo.start()") && service.contains("service.startButton();"));
         check(service.contains("shown.prepareShot(hide)") && service.contains("button.prepareShot(hide)") && service.indexOf("button.prepareShot(hide)") < service.indexOf("takeScreenshot("));
-        check(service.contains("full = capture(session, Long.MAX_VALUE, false, asSeen, observation);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
-        // The overlays stay in a picture only when the AI asks for them: every other capture hides them (the person's Send).
-        check(service.contains("capture(session, deadline, waitForKeyboard, false, null)") && button.contains("service.capture(session, Long.MAX_VALUE, false)")
+        check(service.contains("full = capture(session, Long.MAX_VALUE, false, asSeen, false, observation);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
+        // The overlays are in a picture only when the AI asks for them: a display picture hides them, the person's own one
+        // is the app's window alone where it can be (20.12.2026), and then they stay on the screen.
+        check(service.contains("capture(session, deadline, waitForKeyboard, false, true, null)") && button.contains("service.capture(session, Long.MAX_VALUE, false)")
                 && service.contains("takeScreenshotOfWindow(page.id, getMainExecutor(), callback)"));
         // bubble_tap lets the to-do button take the AI's finger; the AI's own bubble (Pause, ✕, its answers) never does.
         check(service.contains("TodoButton button = onTodo ? null : todo;") && service.contains("bubble.passThrough(true);") && !service.contains("if (!onTodo) bubble.passThrough"));
@@ -674,8 +675,13 @@ public final class TodoTest {
         check(hold.contains("look != Look.DOT") && !hold.contains("AudioNote") && !hold.contains("BubblePick"));
         // the photo and the files come through the invisible activity, which phone use passes over like the typing window
         check(button.contains("pick(BubblePick::photo)") && button.contains("pick(BubblePick::files)") && button.contains("picker.pick(service, dp(THUMB_DP), pickResult())"));
-        check(pick.contains("at.width = SIZE;") && pick.contains("MediaStore.ACTION_IMAGE_CAPTURE") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
-                && pick.contains("requestPermissions(new String[] { Manifest.permission.CAMERA }") && pick.contains("TodoPost.FILE_MAX_BYTES"));
+        check(pick.contains("at.width = SIZE;") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
+                && pick.contains("ask.add(Manifest.permission.CAMERA)") && pick.contains("requestPermissions(ask.toArray(new String[0]), ASK)") && pick.contains("TodoPost.FILE_MAX_BYTES"));
+        // Stanislaus 20.12.2026: the camera is the bubble's own preview, never the camera app; the mark records while it is open
+        check(!pick.contains("ACTION_IMAGE_CAPTURE") && !button.contains("ACTION_IMAGE_CAPTURE") && button.contains("new BubbleCamera(service, windows, dp(THUMB_DP), cameraListener())"));
+        String fold = button.substring(button.indexOf("private void fold() {"), button.indexOf("private void collapse()"));
+        check(fold.indexOf("camera.press();") >= 0 && fold.indexOf("camera.press();") < fold.indexOf("window.fold(closeIcon)"));
+        check(button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say(")).contains("closeCamera();"));
         check(manifest.contains("android:name=\".phoneuse.BubblePick\" android:exported=\"false\"") && !manifest.contains("READ_EXTERNAL_STORAGE") && !manifest.contains("READ_MEDIA_"));
     }
 
