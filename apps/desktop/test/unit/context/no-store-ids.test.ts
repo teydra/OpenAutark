@@ -1,6 +1,7 @@
 // CEO 20.12.2026 ("doppelte Systeme, doppelten Code, bringt doch nix"): what an agent reads names a chat message only by its
 // chat and number ("1.1.2 #57", context/message-ref.ts) – the wake's chat lines, the compact list and its receipt, the fresh
-// start with its markers and the person's open lines, context.restore – and that same name works in each of these calls.
+// start with its markers and the person's open lines, context.restore, and on Beta (the chat as a tool call) chat.send's answer
+// and the "Read by" section – and that same name works in each of these calls.
 // The store's id (msg_…) never shows. Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -13,6 +14,10 @@ import { contextItems } from '../../../src/runtime/context/items.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { RunJournal } from '../../../src/runtime/contracts/safety.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
+import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
+import { noteChatRun } from '../../../src/runtime/agents/chat-tool.ts';
+import { messageRef } from '../../../src/runtime/context/message-ref.ts';
+import { readReceiptsSection } from '../../../src/runtime/context/read-receipts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
@@ -62,5 +67,34 @@ test('the wake, the compact list, the fresh start and restore name a message by 
 
   for (const [what, text] of [['wake', wake], ['compact list', list], ['fresh start', folded], ['after the handover', handed]] as const) {
     assert.doesNotMatch(text, STORE_ID, what);
+  }
+});
+
+test('Beta, the chat as a tool call: what chat.send answers and the "Read by" section name a line by chat and number, never by its id', async () => {
+  const h = harness();
+  (h.services as { settings?: unknown }).settings = { get: () => ({ profile: { name: 'Sam', timezone: 'UTC' }, preferences: { betaVersions: true } }) };
+  h.services.runs = { item: () => undefined, get: () => undefined } as never;
+  const kon = h.org.add(agent('ag_kon', 'Konrad'));
+  const services = h.services as RuntimeServices;
+  const chat = h.chats.create({ agentIds: [kon.id], createdBy: HUMAN_ID });
+  const send = async (args: Record<string, unknown>) => {
+    const ctx = { agent: kon, runId: 'run_kon', mode: 'general', services, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
+    const out = await chatTools.find((tool) => tool.name === 'chat.send')!.run(args as never, ctx);
+    return `${(out.content[0] as { text: string }).text}\n${JSON.stringify(out.structured ?? {})}`;
+  };
+  const release = noteChatRun('run_kon');
+  try {
+    const step = await send({ to: chat.id, text: 'Der Entwurf liegt in Dokumente.' });
+    const last = await send({ to: chat.id, text: 'Fertig.', done: true });
+    const lines = h.chats.messages(chat.id);
+    assert.match(lines.at(-1)!.id, STORE_ID, 'the store keeps its own ids, so the checks below can catch one');
+    h.chats.markRead(chat.id, HUMAN_ID, lines.at(-1)!.seq);
+    const read = readReceiptsSection(services, kon.id);
+    assert.ok(read.includes(`- ${messageRef(lines.at(-1)!)} read by`), read);
+    for (const [what, text] of [['a send', step], ['a send with done', last], ['Read by', read]] as const) {
+      assert.doesNotMatch(text, STORE_ID, what);
+    }
+  } finally {
+    release();
   }
 });

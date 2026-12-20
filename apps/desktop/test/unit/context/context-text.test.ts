@@ -2,7 +2,7 @@
 // nothing sorted, merged or renamed –, the app's own record of an engine's session marked as that; the file holds the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextBlocks, contextFile, contextJson, contextTokens, engineInput, oneLine, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { chatShown, contextBlocks, contextFile, contextJson, contextTokens, engineInput, oneLine, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
 
 const read = (body: unknown) => contextBlocks(JSON.stringify(body));
 const short = (blocks: ContextBlock[]) => blocks.map((block) => `${block.area}/${block.kind}: ${block.title}`);
@@ -232,6 +232,38 @@ test('the file is the same text in the same order under the same names', () => {
     at = next + part.length - 1;
   }
   assert.equal(file.length, at + 1, 'and nothing else');
+});
+
+test('Beta: the view shows a chat.send call as the agent\'s line to its chat, in every engine\'s form; the file keeps the call', () => {
+  const blocks = read({
+    system: 'I am Anton.',
+    messages: [
+      { role: 'user', content: 'Hi' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'mcp__workforce__chat__send', input: { to: '1.1.2', text: 'Done: the file is fixed.', push: true, done: true } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'sent' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't2', name: 'mcp__workforce__tools__call', input: { name: 'chat.send', args: { to: ['1.1.2', '3.4'], text: 'Both', files: ['a.png'] } } }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't3', name: 'mcp__workforce__web__fetch', input: { url: 'https://x', text: 'not a chat' } }] },
+    ],
+  });
+  const shown = blocks.map(chatShown);
+  assert.deepEqual(shown.slice(2).map((block) => [block.kind, block.title, block.text]).filter(([kind]) => kind !== 'result'), [
+    ['agent', 'assistant · chat to 1.1.2 · push', 'Done: the file is fixed.'],
+    ['agent', 'assistant · chat to 1.1.2, 3.4 · 1 file', 'Both'],
+    ['call', 'assistant · tool_use', blocks[5]!.text],
+  ], 'another tool, also with a text field, stays a call');
+  assert.equal(shown[2]!.size, blocks[2]!.size, 'counted as it was sent');
+  assert.ok(blocks[2]!.line !== undefined && shown[2]!.line === undefined, 'the call folds, the line stands open like a chat line');
+  assert.equal(contextTokens(shown), contextTokens(blocks));
+  const file = contextFile('Opus · claude', blocks);
+  assert.match(file, /--- assistant · tool_use ---\nid: t1\nname: mcp__workforce__chat__send\ninput:\n\{\n {2}"to": "1.1.2"/, 'the file has the real call');
+  assert.doesNotMatch(file, /chat to 1\.1\.2/);
+  const responses = read({ input: [{ role: 'user', content: 'Hi' }, { type: 'function_call', call_id: 'c1', name: 'chat__send', arguments: '{"text":"Hello","quiet":true}' }] }).map(chatShown);
+  assert.deepEqual([responses[1]!.kind, responses[1]!.title, responses[1]!.text], ['agent', 'assistant · chat · quiet', 'Hello'], 'no to: the turn\'s chat');
+  const completions = read({ messages: [{ role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'chat__send', arguments: '{"to":"2.1","text":"Hey"}' } }] }] }).map(chatShown);
+  assert.deepEqual([completions[0]!.kind, completions[0]!.title, completions[0]!.text], ['agent', 'assistant · chat to 2.1', 'Hey']);
+  const own = read({ ...ENGINE, earlier: [], work: [{ kind: 'call', name: 'chat.send', args: '{"to":"1.1.2","text":"Mine"}', result: 'sent' }, { kind: 'call', name: 'chat.send', args: '{"to":"1.1', cut: true }] }).map(chatShown);
+  assert.deepEqual(own.slice(-3).map((block) => [block.kind, block.title]), [['agent', 'assistant · chat to 1.1.2'], ['result', 'tool result'], ['call', 'assistant · tool call · shortened here']]);
+  assert.equal(chatShown(blocks[0]!), blocks[0], 'any other block is the same object');
 });
 
 test('the token estimate counts a tool and a call as they are sent, not as they are indented here; the notes are no context', () => {

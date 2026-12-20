@@ -39,6 +39,7 @@ import { addAppNote, closeAppNotes, openAppNotes, withAppNotes } from './app-not
 import { forgetSent, recordSent, sentTo } from './volatile-delta.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
+import { chatRunOf, endsAsked } from './chat-tool.ts';
 
 /**
  * B-054: the first line of the note of the outside event that started the run (TurnRequest.originNote – only an
@@ -369,6 +370,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       mcp: lease ? { url: lease.url, token: lease.token } : undefined,
       cwd: splitCwd(services, plan.split) ?? turnCwd(services, plan.task, plan.agent.id), // I02: the task's own worktree once it has one, else (B-044) the agent's home project, else the workspace; B-057: a split's worktree or its group's folder
       onEvent, signal: watch.signal, beforeDispatch: () => { guard.check(); mark(); },
+      ...(chatRunOf(request.runId) ? { ends: endsAsked(request.runId) } : {}), // Beta: a chat.send with done: true ends the turn (agents/chat-tool.ts)
     });
     result = await (request.control.waitForAttempt?.(pending, watch.signal) ?? pending);
   } catch (error) {
