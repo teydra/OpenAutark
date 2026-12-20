@@ -55,15 +55,18 @@ export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answe
     const row = rows.find((entry) => entry.key === key);
     lines.push('', `${name}${row ? '' : ' – not in the table'}`);
     if (!row) differ += 1;
-    let listed = 0;
+    // a source not compared is already counted once; "no source lists it" then would count the same gap again
+    let listed = 0, unread = 0;
     for (const id of SOURCE_IDS) {
       const source = SOURCES[id].name, read = now[id], link = linkOf(id);
       if (!stored[id] && read === undefined) continue;
       if (read === undefined || failed(read)) {
+        unread += 1;
         lines.push(`  ${mark(false)} ${source}: not read now (${read?.error ?? 'not asked'}) – ${link}`);
         continue;
       }
       if (!stored[id]) {
+        unread += 1;
         lines.push(`  ${mark(false)} ${source}: no stored answer to compare – ${link}`);
         continue;
       }
@@ -77,7 +80,7 @@ export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answe
         lines.push(`  ${mark(was === is)} ${source} "${figure}": ${was ?? 'none'}${was === is ? '' : ` → now ${is ?? 'none'}`} – ${link}`);
       }
     }
-    if (!listed) lines.push(`  ${mark(false)} no source lists it: a name that changed, or a model the sources dropped`);
+    if (!listed && !unread) lines.push(`  ${mark(false)} no source lists it: a name that changed, or a model the sources dropped`);
     if (failed(firsts)) lines.push(`  ${mark(false)} Arena rank 1: not read now (${firsts.error}) – ${ARENA_DATA}`);
     else {
       const was = row?.firsts ?? 'none', is = firstsText(firsts, key, keyFor) ?? 'none';

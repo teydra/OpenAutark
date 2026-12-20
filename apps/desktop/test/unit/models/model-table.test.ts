@@ -163,13 +163,16 @@ test('the check: each stored raw figure beside the source now, with its link; an
   const firsts: First[] = [{ board: 'agent', category: 'overall', name: 'Claude Fable 5.2 (Max)', date: '2026-12-18' }];
   assert.deepEqual(compare({ arena: answer(1, 2) }, { arena: answer(1, 2) }, ['Claude Fable 5.2'], rows, firsts).differ, 0);
   const changed = compare({ arena: answer(1, 2), epoch: answer(150) }, { arena: answer(1, 3), epoch: { error: 'HTTP 503' } }, ['Claude Fable 5.2', 'Claude Opus 5.5'], rows, []);
-  assert.equal(changed.differ, 6, 'a changed cost, an unread source, a first place gone, a model not in the table – and its unread source, and no source listing it');
+  assert.equal(changed.differ, 5, 'a changed cost, an unread source, a first place gone, a model not in the table – and its unread source, counted once');
   assert.ok(changed.lines.includes('  ✖ Arena "Claude Fable 5.2 (Max)": 1, $2 per task → now 1, $3 per task – https://datasets-server.huggingface.co/rows?dataset=lmarena-ai%2Fleaderboard-dataset&config=agent&split=latest'), changed.lines.join('\n'));
   assert.ok(changed.lines.includes('  ✖ Epoch: not read now (HTTP 503) – https://epoch.ai/data/eci_scores.csv'));
   assert.ok(changed.lines.includes('  ✖ Arena rank 1 on: agent → now none – https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset'));
   assert.ok(changed.lines.includes('Claude Opus 5.5 – not in the table'));
   assert.ok(changed.lines.some((line) => line.startsWith('  – Arena: none listed, then or now')), 'a source without the model marks nothing');
-  assert.ok(changed.lines.includes('  ✖ no source lists it: a name that changed, or a model the sources dropped'));
+  assert.ok(!changed.lines.includes('  ✖ no source lists it: a name that changed, or a model the sources dropped'), 'not while a source was not read');
+  const dropped = compare({ arena: answer(1, 2) }, { arena: answer(1, 2) }, ['Claude Opus 5.5'], rows, []);
+  assert.ok(dropped.lines.includes('  ✖ no source lists it: a name that changed, or a model the sources dropped'), 'every source read and none lists it');
+  assert.equal(dropped.differ, 2, 'not in the table, and no source lists it');
 
   // a name without its maker meets its row as in the table: Arena's "Hy4 (High)" is AA's "Tencent Hy4"
   const hy: Answers = { aa: { date: '2026-12-19', figures: [{ name: 'Tencent Hy4', score: 40 }] }, arena: { date: '2026-12-18', figures: [{ name: 'Hy4 (High)', org: 'tencent', effort: 'high', score: 0.5 }] } };

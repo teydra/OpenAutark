@@ -591,9 +591,12 @@ function byEffort(row: Row, value: number | undefined, at: (entry: EffortScores[
 const OVERALL = "Overall: the tests named beside it together – agent work (Arena's agent sessions), coding (SWE-rebench, DeepSWE), general tests (Artificial Analysis, Epoch) –, each skill one vote, on Artificial Analysis' 0–100 scale";
 const INTELLIGENCE = 'Intelligence: the general tests with exact answers alone (Artificial Analysis, Epoch)';
 const ARENA_VOTES = "Arena (people's votes): people vote blind for the better of two real answers, thousands of votes per model – the best signal for how an answer feels in practice; arena.ai's default text board with style control, so style and length sway it less; 100 points apart, the higher one wins about 64 of 100 votes.";
-const ARENA_FIRSTS = 'Arena rank 1 on: the Arena boards (agent sessions, text, webdev, vision) and their categories where Arena ranks the model first of all models (its field rank, so models it cannot tell apart can share the place), at any effort Arena lists it at; "none": first on none.';
-/** The credit of Arena's first places, with the releases of its boards. */
-export const firstsCredit = (date: string) => `Arena (lmarena-ai), first places (field rank) on its boards ${Object.values(ARENA_BOARDS).join(', ')} (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), ${date}, licence: CC BY 4.0`;
+const ARENA_FIRSTS = 'Arena rank 1 on: the Arena boards (agent sessions, text, webdev, vision) and their categories where Arena ranks the model first of all models (its field rank, so models it cannot tell apart can share the place), at any effort Arena lists it at; a board released over a week before the newest one is left out; "none": first on none.';
+/** The credit of Arena's first places: the boards they come from (a stale board was left out, so it is not named) and their releases. */
+export const firstsCredit = (date: string, firsts: readonly First[]) => {
+  const boards = (Object.keys(ARENA_BOARDS) as ArenaBoard[]).filter((board) => firsts.some((first) => first.board === board));
+  return `Arena (lmarena-ai), first places (field rank) on its boards ${boards.map((board) => ARENA_BOARDS[board]).join(', ')} (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), ${date}, licence: CC BY 4.0`;
+};
 /** The release of Arena's first places, "oldest to newest" where its boards differ; undefined without them. */
 function firstsDate(firsts: readonly First[]): string | undefined {
   const dates = firsts.map((first) => first.date).sort();
@@ -615,7 +618,7 @@ export function tableText(rows: readonly Row[], used: Record<SourceId, Used>, ch
     `${OVERALL}, at the effort in brackets, the model's other efforts after it; ${CODING}. ${INTELLIGENCE}; <0: below the end of the scale. ~ beside a score: outside the models its source was compared on. Cost per task in Arena's dollars, solved or not${derived.length ? `; ~ there: worked out from ${derived.map(short).join(' and ')} alone` : ''}. Cost per solved task: compare only inside one test. ${ARENA_VOTES} ${ARENA_FIRSTS} –: not measured.`, '',
     "| Model | Overall | Intelligence | Tests | Cost per task by effort | Cost per solved task | Arena (people's votes) | Arena rank 1 on | Effort note |", '|---|---|---|---|---|---|---|---|---|', ...lines, '',
     'Sources (credited as their licences ask), rescaled and averaged:', '', ...listed(used).map((id) => `- ${short(id)}: ${SOURCES[id].credit}, ${dated(id, used)} – licence: ${SOURCES[id].licence}`),
-    ...(day ? [`- Arena rank 1: ${firstsCredit(day)}`] : []), '',
+    ...(day ? [`- Arena rank 1: ${firstsCredit(day, firsts)}`] : []), '',
   ].join('\n');
 }
 
@@ -639,7 +642,7 @@ export function guideText(table: Table, used: Record<SourceId, Used>, firsts: re
     `An effort note stands only where one step up is clearly better or worse value than usual${usual.length ? ` (usual for twice the cost: ${usual.join(', ')})` : ''}; the other tests that measured the same step stand beside it with what they found, "(one test)" where none did. No note: nothing unusual measured, or nothing measured.`,
     'These are tests of demanding work. On simple jobs the models lie closer together than here, so a cheaper one often does as well.',
     'Where your own experience with a model disagrees with the table, your experience counts.',
-    `Sources: ${[...listed(used).map((id) => `${SOURCES[id].credit}, licence: ${SOURCES[id].licence}`), ...(day ? [firstsCredit(day)] : [])].join('; ')}.`, '',
+    `Sources: ${[...listed(used).map((id) => `${SOURCES[id].credit}, licence: ${SOURCES[id].licence}`), ...(day ? [firstsCredit(day, firsts)] : [])].join('; ')}.`, '',
   ].join('\n');
 }
 
@@ -773,7 +776,7 @@ export async function main(args: readonly string[], env: Record<string, string |
   if (!RATING.some((id) => id !== 'aa' && answers[id])) throw new Error('no open source has a usable answer: no table');
   const table = buildTable(answers, firsts);
   const day = firstsDate(firsts);
-  const credits = [...listed(used).map((id) => `${SOURCES[id].credit}, ${dated(id, used)}, licence: ${SOURCES[id].licence}`), ...(day ? [firstsCredit(day)] : [])];
+  const credits = [...listed(used).map((id) => `${SOURCES[id].credit}, ${dated(id, used)}, licence: ${SOURCES[id].licence}`), ...(day ? [firstsCredit(day, firsts)] : [])];
   // beside the answers: Arena's first places for the next run, and of AA's figures only their digest (check.mts --aa)
   const kept = { ...(firsts.length ? { firsts } : {}), ...(answers.aa ? { aaDigest: aaDigest(answers.aa) } : {}) };
   const files = {

@@ -281,14 +281,15 @@ function scoreValue(value: unknown): number | undefined {
 const NOTE_MAX = 300;
 
 /** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters – a longer one ends after its
- *  last whole step ("; " parts) that fits, then "…"; undefined when nothing is left. */
+ *  last whole part that fits (steps apart by " · ", the tests of a step or the boards of a firsts cell by "; "), else
+ *  at the limit, then "…"; undefined when nothing is left. */
 export function noteText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (text.length <= NOTE_MAX) return text || undefined;
   const head = text.slice(0, NOTE_MAX - 1);
-  const step = head.lastIndexOf('; ');
-  return `${step > 0 ? head.slice(0, step) : head}…`;
+  const cut = Math.max(head.lastIndexOf(' · '), head.lastIndexOf('; '));
+  return `${cut > 0 ? head.slice(0, cut) : head}…`;
 }
 
 /** One row of the model table as the feed carries it, checked field by field; undefined without an overall score above 0. */

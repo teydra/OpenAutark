@@ -136,7 +136,7 @@ const FIRST_ON_NONE = 'none';
 const VALUES = "Overall: agent work (Arena's agent sessions), coding (SWE-rebench, DeepSWE) and general tests (Artificial Analysis, Epoch) together, each skill one vote, on AA's 0–100 scale, at the effort in brackets, the model's other efforts after it. "
   + 'Intelligence: the general tests with exact answers alone. '
   + "Arena (people's votes): people vote blind for the better of two real answers, thousands of votes per model – the best signal for how an answer feels in practice; arena.ai's default text board with style control, so style and length sway it less; 100 points apart, the higher one wins about 64 of 100 votes. "
-  + "Arena rank 1 on: the Arena boards (agent sessions, text, webdev, vision) and their categories where Arena ranks the model first of all models, at any effort Arena lists it at; \"none\": first on none. "
+  + "Arena rank 1 on: the Arena boards (agent sessions, text, webdev, vision) and their categories where Arena ranks the model first of all models, at any effort Arena lists it at; a board released over a week before the newest one is left out; \"none\": first on none. "
   + 'Effort note: a step up in effort that a test finds clearly better or worse value than usual, the other tests that measured it beside it; "(one test)": no other did.';
 
 /** "64 (max), 60 (high)": a score at the rated effort, then at the other efforts the model takes; `named`: the effort stands also alone. */
@@ -213,7 +213,7 @@ const AA_CREDIT = 'Source: Artificial Analysis (https://artificialanalysis.ai).'
 
 /** One line, then the columns; the sources with their links and licences (CC BY) stand under the rows, the full legend in models.list. */
 const TABLE_HEAD = [
-  `Benchmark figures, not our price; "–" = not measured, never zero; "${FIRST_ON_NONE}" = Arena ranks it first nowhere; "~$" = worked out from DeepSWE alone; plan: included up to quota. What each column means and "AA n": models.list.`,
+  `Benchmark figures, not our price; "–" = not measured, never zero; "${FIRST_ON_NONE}" = Arena ranks it first nowhere; "~$" = from DeepSWE alone; "AA n" = Artificial Analysis alone; plan: included up to quota. Columns explained: models.list.`,
   "model | overall | intelligence | Arena (people's votes) | Arena rank 1 on | $ per 1M tokens in / out | cost per task | cost per solved task | paid by | effort note | Autark's note",
 ];
 
