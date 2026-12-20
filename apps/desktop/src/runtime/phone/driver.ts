@@ -26,6 +26,8 @@ export interface PhoneStepOptions {
   agent?: string;
   /** The person's 1:1 with that agent: an older app (and a line the run ended without reading) sends it there. */
   chat?: string;
+  /** The chat the run works in (its task's room or group, else that 1:1): its first visible step on a phone says there who uses which phone (gap b8 G1). */
+  room?: string;
   /** See and reach Autark's own overlays, to check them (the Autark app, which hides them from the AI otherwise):
    *  screenshot and uiTree include its bubble and to-do button, tap lands on the to-do button. ADB hides nothing. */
   bubble?: boolean;

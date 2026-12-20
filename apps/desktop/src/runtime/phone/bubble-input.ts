@@ -4,11 +4,12 @@
 // with dispatcher.tell – main lane or split part, at its next step, the way tasks/owners.ts tells a turn – so it is read even when
 // the run makes no more phone call. The answer is the run's own phone.say, which shows in the same bubble: no id, no chat line.
 // A line the run ended without reading is posted as the person's line into the agent's 1:1, so it is never dropped.
+// A run's first visible step on a phone also says so once in the chat it works in (announce, gap b8 G1), quiet, waking nobody.
 // Owns: which run holds which phone, the one hand-over of a line, its resend. Never: talks to a phone, keeps a line (the run or the
 // chat does), or logs the words.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
@@ -25,24 +26,42 @@ export interface BubbleInputDeps {
   tell(agentId: string, job: string, text: string, onLost: () => void): Promise<'all' | 'held' | 'refused'>;
   /** The person's line into their 1:1 with `agentId`, found or made when it runs. */
   post(agentId: string, text: string): void;
+  /** One quiet line in `room` (the chat the run works in) that this run now uses phone `deviceId` (gap b8 G1, owner in the
+   *  Leadership chat: "Wenn wirklich jemand das Handy nutzt, dann bitte hier sagen"). The bubble alone tells only who looks at the phone. */
+  announce?(room: string, deviceId: string, who: BubbleHolder): void;
 }
 
-/** What a phone step says about its run: the agent, the name its bubble shows and the person's 1:1 with it (phone/step.ts). */
-export interface BubbleHolder { agent?: string; by?: string }
+/** What a phone step says about its run: the agent, the name its bubble shows and the person's 1:1 with it (phone/step.ts), and the chat it works in. */
+export interface BubbleHolder { agent?: string; by?: string; room?: string }
 
 /** The steps the phone answers without showing the run's bubble (reads and maintenance); every other step makes its run the bubble's. */
 const NO_BUBBLE: ReadonlySet<string> = new Set(['state', 'status', 'logcat', 'notifications', 'files']);
 export const takesBubble = (op: string, passive: unknown): boolean => !NO_BUBBLE.has(op) && !passive;
 
 /** The dispatcher and the person's 1:1s of this PC as the bubble's hand-over (devices/connect.ts); both are read when a line comes. */
-export function lineDeps(services: () => RuntimeServices): Pick<BubbleInputDeps, 'tell' | 'post'> {
+export function lineDeps(services: () => RuntimeServices): Pick<BubbleInputDeps, 'tell' | 'post' | 'announce'> {
   return {
     tell: async (agentId, job, text, onLost) => (await services().dispatcher.tell?.(agentId, job, text, onLost)) ?? 'held',
     post: (agentId, text) => {
       const conversationId = findOrCreateDirect(services(), HUMAN_ID, agentId);
       services().chats.send({ conversationId, body: text, authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' } });
     },
+    announce: (room, deviceId, who) => {
+      const s = services();
+      const phone = s.devices.list().find((device) => device.id === deviceId)?.name;
+      const name = who.by ?? (who.agent ? s.org.get(who.agent)?.name : undefined);
+      const text = phoneUseLine(name, phone);
+      try {
+        s.chats.send({ conversationId: room, body: text, kind: 'status', silent: true, deliver: false, authorId: SYSTEM_ID, authorKind: 'system', mentions: [],
+          meta: { status: { type: 'note', text, details: { phoneUse: { deviceId, ...(who.agent ? { agent: who.agent } : {}) } } } } });
+      } catch { /* the chat is gone: the bubble still shows it */ }
+    },
   };
+}
+
+/** The chat line for a run's first visible step on a phone. */
+export function phoneUseLine(name: string | undefined, phone: string | undefined): string {
+  return `📱 ${name?.trim() || 'An AI'} is using the phone${phone?.trim() ? ` ${phone.trim()}` : ''} now.`;
 }
 
 export class BubbleInputs {
@@ -59,8 +78,10 @@ export class BubbleInputs {
   /** The run `job` holds this phone from now on. */
   hold(job: string, deviceId: string, who: BubbleHolder = {}): void {
     const held = this.holders.get(job) ?? { devices: new Set<string>() };
+    const first = !held.devices.has(deviceId);
     held.devices.add(deviceId);
-    for (const key of ['agent', 'by'] as const) if (who[key]) held[key] = who[key];
+    for (const key of ['agent', 'by', 'room'] as const) if (who[key]) held[key] = who[key];
+    if (first && held.room) this.deps.announce?.(held.room, deviceId, held);
     this.holders.delete(job);
     this.holders.set(job, held);
     if (this.holders.size > HOLDERS_KEPT) this.holders.delete(this.holders.keys().next().value as string);
