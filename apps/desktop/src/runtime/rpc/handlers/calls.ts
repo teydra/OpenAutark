@@ -103,10 +103,13 @@ function callLog(ctx: Pick<HandlerContext, 'services'>) {
   return log;
 }
 
-/** C38: the recordings, for this PC's own window – it has every voice of the call and stays when a phone sleeps. */
+/**
+ * C38: the recordings, for the person's own window or device in the call. Owner 20.12.2026: a phone records too – its page
+ * mixes what it hears as the PC's window does and sends it here, so the recording is made and kept on this PC (recording.ts
+ * ends it when the phone falls silent). An agent's connection or a guest's is no call leg (callDevice).
+ */
 function recordings(ctx: Pick<HandlerContext, 'scope' | 'services'>) {
   const device = callDevice(ctx);
-  if (device.key !== 'pc') throw new WorkforceError('forbidden', 'A call is recorded on a PC that is in it.');
   const found = recordingsOf(ctx.services);
   if (!found) throw new WorkforceError('unavailable', 'Calls are not available in this runtime.');
   return { device, found };
