@@ -70,9 +70,12 @@ export function usePlanRescan(onFinished: () => void, report: () => DetectionRep
   }, []);
 }
 
-/** "Start again" under a sign-in whose wait ran out: the same plan's flow once more. */
+/**
+ * "Start again" under a sign-in whose wait ran out, or one still waiting when the person came back without a page to open
+ * (the browser may be closed, Stanislaus 20.12.2026): the same plan's flow once more – it replaces a running one.
+ */
 export function PlanAgain() {
-  const { view, running } = planFlow.value;
-  if (!view?.retry || running) return null;
+  const { view } = planFlow.value;
+  if (!view?.retry) return null;
   return <Button variant="secondary" class="small model-setup-again" onClick={() => signInPlan(view.provider)}>Start again</Button>;
 }
