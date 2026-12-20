@@ -372,6 +372,78 @@ test('a summary that fails leaves the recording with a plain word instead', () =
   assert.match(h.posted()[0]!.body, /No summary could be written; the transcript holds everything that was said\.$/);
 }));
 
+// Owner 20.12.2026: "Man soll am Handy auch aufnehmen können, wird dann vielleicht auch am PC gespeichert … Tag Medien.
+// Speichere das irgendein Ordner" – a recording also lands in <workspace>/media/recordings on this PC and carries media tags.
+test('a recording is also kept in the workspace\'s media folder on this PC and its files carry the media tags, still only for the chat\'s agents', () => within(async (h) => {
+  const workspace = path.join(h.temp.dir, 'workspace');
+  Object.assign(h.s.paths, { workspace });
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  const [message] = h.posted();
+  const folder = path.join(workspace, 'media', 'recordings');
+  const kept = readdirSync(folder).sort();
+  assert.equal(kept.length, 2);
+  const [sound, transcript] = [kept.find((name) => name.endsWith('.webm'))!, kept.find((name) => name.endsWith(' transcript.md'))!];
+  assert.match(sound, /^Sales all \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.webm$/, 'named as in the chat');
+  assert.deepEqual(readFileSync(path.join(folder, sound)), h.read(message!, /\.webm$/), 'the same sound as in the chat, with its length');
+  assert.equal(readFileSync(path.join(folder, transcript), 'utf8'), h.read(message!, /transcript\.md$/).toString('utf8'));
+  const media = new MediaRepo(h.db);
+  const [soundFile, transcriptFile] = [message!.attachments.find((file) => /\.webm$/.test(file.name))!, message!.attachments.find((file) => /transcript\.md$/.test(file.name))!];
+  assert.deepEqual(media.get(soundFile.fileId)?.tags, ['media', 'recording', 'meeting']);
+  assert.deepEqual(media.get(transcriptFile.fileId)?.tags, ['media', 'recording', 'meeting', 'transcript']);
+  assert.equal(media.get(soundFile.fileId)?.description, undefined, 'no words about what it holds: those are written by whoever listens');
+  for (const file of [soundFile, transcriptFile]) {
+    assert.equal(media.visibleTo(file.fileId, 'ag_jonas'), true);
+    assert.equal(media.visibleTo(file.fileId, 'ag_lin'), false, 'the tags do not make it everyone\'s');
+  }
+}));
+
+test('a second recording of the same minute gets its own name in the media folder; a folder that cannot be written costs only the copy', () => within(async (h) => {
+  const workspace = path.join(h.temp.dir, 'workspace');
+  Object.assign(h.s.paths, { workspace });
+  for (let round = 0; round < 2; round++) {
+    const callId = h.log.start(h.chat.id, PC);
+    const { id } = await h.recordings.start(h.chat.id, callId, PC);
+    await h.recordings.audio(id, 'pc', webm());
+    if (round) await h.recordings.audio(id, 'pc', new Uint8Array(16).fill(1)); // another sound under the same name
+    await h.recordings.stop(id, 'pc');
+    await h.recordings.settled();
+    h.log.end(callId, 'pc');
+  }
+  const kept = readdirSync(path.join(workspace, 'media', 'recordings')).sort();
+  assert.equal(kept.length, 2, `two sounds, no transcript without words: ${kept.join(', ')}`);
+  assert.ok(kept.some((name) => / \d{2}\.\d{2}\.webm$/.test(name)) && kept.some((name) => / \d{2}\.\d{2} 2\.webm$/.test(name)), kept.join(', '));
+
+  Object.assign(h.s.paths, { workspace: path.join(h.temp.dir, 'blocked') });
+  appendFileSync(path.join(h.temp.dir, 'blocked'), 'a file where the folder would be');
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(id, 'pc', webm());
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 3, 'the message came all the same');
+  assert.ok(h.logger.entries.some((entry) => entry.message === 'call recording not copied into the media folder'));
+}));
+
+test('a phone of the person\'s that is in the call records it: the recording is made and kept on this PC', () => within(async (h) => {
+  const workspace = path.join(h.temp.dir, 'workspace');
+  Object.assign(h.s.paths, { workspace });
+  const phone = { key: 'dev_galaxy', name: 'Galaxy S23', signs: true as const };
+  const callId = h.log.start(h.chat.id, phone);
+  await assert.rejects(h.recordings.start(h.chat.id, callId, PC), /Join the call first/, 'only a device in the call');
+  const { id } = await h.recordings.start(h.chat.id, callId, phone);
+  assert.equal(h.sign(callId)?.id, id, 'the sign stands');
+  await h.recordings.audio(id, 'dev_galaxy', webm());
+  await assert.rejects(async () => h.recordings.audio(id, 'pc', webm()), /This recording has ended/, 'another device cannot write into it');
+  await h.recordings.speech(id, 'dev_galaxy', part(1, 'Anna', 1000));
+  await h.recordings.stop(id, 'dev_galaxy');
+  await h.recordings.settled();
+  const [message] = h.posted();
+  assert.equal(message!.attachments.length, 2);
+  assert.equal(readdirSync(path.join(workspace, 'media', 'recordings')).length, 2);
+}));
+
 test('only a streamed WebM without a length gets one; any other head stays as it is', () => {
   const head = webm();
   const patched = headWithDuration(head, 1234)!;

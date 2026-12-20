@@ -1,4 +1,5 @@
-// C38: the recording of a call. Off until a person starts it on a PC that is in the call; it runs only while the call's row
+// C38: the recording of a call. Off until a person starts it on a device of theirs that is in the call – this PC's window or,
+// since 20.12.2026, a phone of theirs whose page talks to this PC (the recording is made here either way); it runs only while the call's row
 // shows the sign (call-row.ts CallRecording) and every app in it draws that sign (unseen), so nobody is ever recorded without
 // seeing it. The window sends two things as they happen: the mixed sound (small Opus, appended to one file) and each person's
 // turns (shared/voice/turns.ts – who spoke is known from the connection). Both are on the disk the moment they arrive, in
@@ -7,7 +8,8 @@
 // the person's own choice of model).
 // At the end one quiet line of the person who recorded goes into the call's chat, with the sound and the transcript attached
 // and the summary added when it is written. Everything that reads it – people, agents, a later delete – follows that chat's
-// rights; the transcript is also what an agent gets when it opens the sound. Then the folder goes. What a stop left here is
+// rights; the transcript is also what an agent gets when it opens the sound. Both also get the media tags and a copy in the
+// workspace's media folder (recording-media.ts, owner 20.12.2026). Then the folder goes. What a stop left here is
 // finished at the next start (finishLeftOver).
 // Owns: that folder, the order of these steps and the message. Never: the microphone, the sign's rules, who may read a chat.
 
@@ -28,6 +30,7 @@ import { HEAR_TRIES, hearAgainIn, mayPass, storeHearing } from '../voice/hear-fi
 import type { CallLog } from './call-log.ts';
 import { unseen } from './call-row.ts';
 import { writeWithDuration } from './recording-duration.ts';
+import { keepCopy, recordingsFolder, SOUND_TAGS, tagMedia, TRANSCRIPT_TAGS } from './recording-media.ts';
 import { BROKE_OFF, clock, day, ended, lasted, mustShow, naming, plain, two, whose, type Why } from './recording-text.ts';
 import { flat } from './voice-text.ts';
 
@@ -369,14 +372,20 @@ export class Recordings {
     const words = said.length > lost;
     const transcript = [`# ${title}: transcript`, `${day(startedAt)}, ${lasted(long)}. Spoke: ${names.join(', ')}.`, ...said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`)].join('\n\n') + '\n'; // Markdown joins single lines: each is a paragraph, here and in the message
     const attachments: Attachment[] = [];
+    const named = path.join(rec.dir, `${name}.webm`);
+    let soundId: string | undefined, transcriptId: string | undefined;
     if (rec.bytes) {
-      const named = path.join(rec.dir, `${name}.webm`);
       if (!(await writeWithDuration(path.join(rec.dir, SOUND), named, long))) await copyFile(path.join(rec.dir, SOUND), named);
       const sound = await this.s.files.putPath(named, 'audio/webm');
+      soundId = sound.id;
       attachments.push({ ...toAttachment(sound), mime: 'audio/webm', durationMs: long }); // the store names every WebM video/webm by its bytes; the chat shows a player at once
       if (words) storeHearing(this.s, sound.id, transcript);
     }
-    if (words) attachments.push(toAttachment(await this.s.files.put(Buffer.from(transcript, 'utf8'), `${name} transcript.md`, 'text/markdown')));
+    if (words) {
+      const file = await this.s.files.put(Buffer.from(transcript, 'utf8'), `${name} transcript.md`, 'text/markdown');
+      transcriptId = file.id;
+      attachments.push(toAttachment(file));
+    }
     const body = [
       `**Recording of this meeting** · ${day(startedAt)} · ${lasted(long)}`,
       ...(names.length ? [`Spoke: ${names.join(', ')}`] : []),
@@ -390,6 +399,26 @@ export class Recordings {
     const message = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } });
     await this.jot(rec, { posted: message.id });
     this.s.log.info('call recording posted', { recording: id, message: message.id, spoke: names.length, lost });
+    await this.keep(rec, { name, named: soundId ? named : undefined, transcript: transcriptId ? transcript : undefined, soundId, transcriptId });
+  }
+
+  /**
+   * Among the person's media (recording-media.ts): the tags on its rows – once the message has linked them to the chat, so
+   * they stay the chat's – and a copy in the workspace's media folder. Neither may cost the message.
+   */
+  private async keep(rec: Recording, made: { name: string; named?: string; transcript?: string; soundId?: string; transcriptId?: string }): Promise<void> {
+    try {
+      if (made.soundId) tagMedia(this.s, made.soundId, SOUND_TAGS);
+      if (made.transcriptId) tagMedia(this.s, made.transcriptId, TRANSCRIPT_TAGS);
+    } catch (error) { this.s.log.warn('call recording not tagged', { recording: rec.start.id, error: String(error) }); }
+    const folder = recordingsFolder(this.s.paths);
+    if (!folder || (!made.named && made.transcript === undefined)) return;
+    try {
+      const kept: string[] = [];
+      if (made.named) kept.push(await keepCopy(folder, `${made.name}.webm`, made.named));
+      if (made.transcript !== undefined) kept.push(await keepCopy(folder, `${made.name} transcript.md`, Buffer.from(made.transcript, 'utf8')));
+      this.s.log.info('call recording kept in the media folder', { recording: rec.start.id, files: kept.map((file) => path.basename(file)) });
+    } catch (error) { this.s.log.warn('call recording not copied into the media folder', { recording: rec.start.id, folder, error: String(error) }); }
   }
 
   /** The summary goes into the message where it was announced; a person's own edit in between stays. */
