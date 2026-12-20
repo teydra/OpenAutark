@@ -139,7 +139,9 @@ test('the context pack stays within 3k tokens; the role within 1,500 characters;
   assert.equal((pack.match(/"Task \d/g) ?? []).length, 5, 'its top 5 open tasks');
   assert.match(pack, /Line 39/, 'the newest chat lines stay');
   // 'about' always stands: the product's words (7-1.5) are spelled for every call
-  assert.deepEqual(sections.map((one) => one.name), ['self', 'rules', 'about', 'agents', 'chat']);
+  assert.deepEqual(sections.map((one) => one.name), ['self', 'rules', 'people', 'about', 'agents', 'chat']);
+  // Owner 20.12.2026: who is in the call, a section of its own beside the voice's text – the names a speaker label uses
+  assert.match(section('people'), /^## Who is in this call\nPeople: Lena\.\nAgents: Ava\.\n/);
   assert.match(section('about'), /Autark/);
   assert.match(section('self'), /^I am Ava, speaking live in a voice call .* with Lena\./);
   for (const rule of VOICE_RULES) assert.ok(section('rules').includes(rule));

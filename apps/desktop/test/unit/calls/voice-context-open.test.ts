@@ -84,6 +84,7 @@ test('a change of the call\'s roles says the whole text again – chat and role 
   call.s.hub.setRole('call_1', 'ag_ben', 'in', 'person');
   const text = call.appended(before);
   assert.match(text, /I am Ava, speaking live[\s\S]*This call has more agents: Ben[\s\S]*My rules in this call:[\s\S]*### Ben[\s\S]*Ava: The rewrite is at 120 pages\./);
+  assert.match(text, /## Who is in this call\nPeople: Lena\.\nAgents: Ava, Ben\./, 'the names the speaker labels use, Ben now among them');
   assert.ok(!(call.socket.sent as Sent[]).some((event) => event.type === 'session.update'), 'ChatGPT Live refuses an update');
 });
 
@@ -103,7 +104,7 @@ test('the log says which sections went to the voice and how long they are – ne
   const call = await phoneCall(t);
   call.s.hub.setRole('call_1', 'ag_ben', 'in', 'person');
   const opened = call.logged.find((one) => one.startsWith('call voice engine opened '));
-  assert.match(opened ?? '', /"chars":\d+,"sections":"self \d+, rules \d+, about \d+, agents \d+, chat \d+"/); // about: the product's words (7-1.5)
+  assert.match(opened ?? '', /"chars":\d+,"sections":"self \d+, rules \d+, people \d+, about \d+, agents \d+, chat \d+"/); // about: the product's words (7-1.5); people: who is in the call (20.12.2026)
   assert.equal(call.logged.filter((one) => /^call voice (send .*"what":"instructions"|instructions )/.test(one)).length, 1, 'one line per role change');
   assert.ok(call.logged.some((one) => /^call voice send .*"what":"instructions","chars":\d+/.test(one)));
   assert.ok(!call.logged.some((one) => one.startsWith('call voice opened without call text ')));
