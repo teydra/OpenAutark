@@ -2,7 +2,8 @@
 // Each thread opens lean (helper-thread.ts), read-only and with the workspace untrusted (isolation.ts); each turn sets its own
 // sandbox and approvals. A helper turn (no tools, no hub, no session) runs on an ephemeral thread without environment,
 // unloaded after the turn; an agent turn asks for reasoning summaries, a helper turn for none. Every turn gets the live
-// context in front of its input (never in the instructions); a thread the server refuses to resume, or a loaded one whose turn
+// context in front of its input (never in the instructions), a resumed one what changed of its standing text as a developer
+// message appended to its history (withStanding); a thread the server refuses to resume, or a loaded one whose turn
 // now runs in another folder, is reported as ended (details.rebase / details.folder) so the executor renews the session.
 // fork() copies a parent thread into a split's new thread (fork.ts). An agent turn's open
 // has no timer – it waits until the turn's signal; a connection that closes meanwhile is our own process (details.local).
@@ -76,6 +77,28 @@ async function withEarlier(open: Pick<RpcClient, 'request'>, threadId: string, i
     if (!(error instanceof RpcError) || error.rpcCode === RPC_TIMEOUT) throw error;
     return { ...input, earlier: undefined, input: [{ type: 'text', text: earlierText(input.earlier!) }, ...input.input] };
   }
+}
+
+/**
+ * 20.12.2026 (owner: an update of my standing text comes as the system's instruction, never as a person's words, and the system
+ * prompt is never swapped): what changed of it (system.standing, agents/stable-delta.ts) joins a resumed thread's history as a
+ * developer message – thread/inject_items appends raw Responses API items (app-server schema ThreadInjectItemsParams, codex-cli
+ * 0.177.4), the turns before it stay as they were, so their cached prefix holds. `developer`: the item it took, for the turn's
+ * record. A server that answers with an error took none: the update comes as the system-marked block in front of this turn's
+ * input (turn.ts). Without an answer nobody knows, so the open fails (as withEarlier).
+ */
+export async function withStanding(open: Pick<RpcClient, 'request'>, threadId: string, input: EngineTurnInput): Promise<{ input: EngineTurnInput; developer?: Record<string, unknown> }> {
+  const text = input.system.standing;
+  if (!text?.trim()) return { input };
+  const developer = { type: 'message', role: 'developer', content: [{ type: 'input_text', text }] };
+  try {
+    await open.request('thread/inject_items', { threadId, items: [developer] });
+  } catch (error) {
+    if (!(error instanceof RpcError) || error.rpcCode === RPC_TIMEOUT) throw error;
+    return { input };
+  }
+  const { standing: _sent, ...system } = input.system;
+  return { input: { ...input, system }, developer };
 }
 
 export class CodexEngine implements Engine {
@@ -187,6 +210,7 @@ export class CodexEngine implements Engine {
     const helper = (!ref || input.keep === true) && !input.mcp && input.tools.length === 0;
     const open = untilStopped(rpc, input.signal, () => server.beginTurn()); // B-075: the turn's signal also ends the open; B-080: the server stays up meanwhile
     const mode = securityMode(this.deps.security);
+    let developer: Record<string, unknown> | undefined; // the standing update as it joined the thread (withStanding)
     try {
       if (ref) {
         threadId = ref;
@@ -207,6 +231,7 @@ export class CodexEngine implements Engine {
           // renew the session – `folder` makes it the executor's quiet folder renewal (agents/turn.ts).
           return { text: '', stop: 'error', error: ERR.folder('Codex') };
         }
+        ({ input, developer } = await withStanding(open, threadId, input)); // only a resumed session hears of its standing text's changes
       } else {
         const opened = { ...threadSettings, dynamicTools: dynamicTools(input.tools, names) };
         const start = input.nativeTools === 'image' ? imageThread(opened) : opened; // B-058 i1: the plan-image thread (helper-thread.ts)
@@ -238,7 +263,7 @@ export class CodexEngine implements Engine {
       const access = turnAccess(input, this.deps.cwd);
       let result: EngineTurnResult = await runCodexTurn({
         server, rpc, threadId, input,
-        effort, names, control, now: this.now, context: input.system.volatile,
+        effort, names, control, now: this.now, context: input.system.volatile, standing: input.system.standing, ...(developer ? { developer } : {}),
         access, secure: codexSecure(this.deps.security, { agentId: input.agentId, runId: input.runId }, access, input.signal), // Sicher-Runde 19.11.2026: Secure mode
         summary: helper ? 'none' : 'auto', // D5: an agent turn shows its reasoning summaries; a helper turn pays for none
         helper, // a silent helper turn is cut (turn.ts HELPER_SILENT_MS)

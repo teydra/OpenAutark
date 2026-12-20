@@ -1018,10 +1018,20 @@ rewords every scheduled message – an agent's too, still posted under its name 
   **start record** (`agents/stable-delta.ts`, kv `standing-start`, key `<agentId>|<thread>|<engine>`; the texts once each in
   `standing-text`) holds what the session began with, written where the binding is saved (`turn-finish.ts`, and
   `turn-attempt.ts` when the engine names a new session mid-turn), and the next turn brings the changed lines, was / now under
-  the part's own name, in front of the live sections – always the whole difference to the start, once per version, recorded
-  only after a done turn (a part whose lines pass `CHANGED_MAX`, 6,000 characters, comes whole). A session that starts anew,
-  after a fold too, reads the current text and hears nothing of the old one. A native fork part takes over its parent
-  session's record; a session without a record hears nothing until it starts anew.
+  the part's own name – always the whole difference to the start, once per version, recorded only after a done turn (a part
+  whose lines pass `CHANGED_MAX`, 6,000 characters, comes whole). A session that starts anew, after a fold too, reads the
+  current text and hears nothing of the old one. A native fork part takes over its parent session's record; a session without
+  a record hears nothing until it starts anew.
+  **Delivery: one path, the system's voice per engine** (owner 20.12.2026: the system prompt is never swapped mid-session, the
+  update is a new system part at the bottom, never as if a person said it). `turn-prepare.ts` hands the news apart from the
+  live block (`PromptParts.standing` → `EngineTurnInput.system.standing`); each engine sends it as far as its protocol lets it:
+  Codex as a developer message appended to the thread before the turn (`codex/engine.ts withStanding`, `thread/inject_items`,
+  app-server `ThreadInjectItemsParams`, codex-cli 0.177.4 – the cached prefix stays); Claude Code's stream-json input takes only
+  role `user` (2.1.352: "Expected message role 'user', got 'system'"; its hooks are off, `claude/lean.ts`) and ACP takes a
+  system prompt only at session/new · load · resume, prompt blocks have no role – there it is its own block
+  `<system-reminder>…</system-reminder>` (`engines/shared.ts standingText`, the tag Claude Code uses for its own notes) before
+  the live block; the ACP system prompt says whose block that is. Codex falls back to that block when the server refuses the item.
+  The HTTP engines keep no session and never get one.
 * **The AI texts come from GitHub, signed** (`runtime/texts/*`, `docs/TEXT-FEED.md`; owner 19.12.2026): the branch
   `texts-feed` holds `feed.json` – the manifest of `resources/texts.json` with an Ed25519 signature over it – and one file per
   text. An app takes it only when a key built into it (`texts/feed-keys.ts`) signed it and its serial is not lower than the one

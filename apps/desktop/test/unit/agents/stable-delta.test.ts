@@ -154,7 +154,9 @@ function setup(t: TestContext) {
       signal: new AbortController().signal, control: { lastSeq: 0, steeredSeq: 0 },
     });
     const call = calls.at(-1)!;
-    return { session: call.session?.ref, stable: call.system.stable, live: call.system.volatile };
+    // The news travels apart from the live block (owner 20.12.2026): the engine sends it as the system's own message.
+    assert.ok(!call.system.volatile.includes(STANDING_CHANGED) && !call.system.volatile.includes(STANDING_BACK), 'never inside the live block');
+    return { session: call.session?.ref, stable: call.system.stable, live: call.system.volatile, news: call.system.standing ?? '' };
   };
   return {
     ...f, dir, state, feed, publish, turn, texts,
@@ -170,26 +172,29 @@ test('a running session hears a changed standard as changed lines in its next tu
   const h = setup(t);
   const first = await h.turn();
   assert.equal(first.session, undefined);
-  assert.ok(first.stable.includes(WAS) && !first.live.includes(STANDING_CHANGED));
-  assert.ok(!(await h.turn()).live.includes(STANDING_CHANGED), 'nothing new');
+  assert.ok(first.stable.includes(WAS) && first.news === '');
+  assert.equal((await h.turn()).news, '', 'nothing new');
 
   await h.arrives(SHIPPED.replace(WAS, 'Newer hints.'));
   h.state.fail = true;
-  assert.ok((await h.turn()).live.startsWith(`${STANDING_CHANGED}\n\n${NEWS}`));
+  const failed = await h.turn();
+  assert.ok(failed.news.startsWith(`${STANDING_CHANGED}\n\n${NEWS}`));
+  assert.ok(!failed.live.includes('Newer hints.'), 'apart from the live block');
   h.state.fail = false;
   const told = await h.turn();
   assert.equal(told.session, 'codex-s1', 'the session goes on');
-  assert.ok(told.live.startsWith(`${STANDING_CHANGED}\n\n${NEWS}`), 'the failed turn may not have read it');
-  assert.ok(!(await h.turn()).live.includes('Newer hints.'), 'once');
+  assert.ok(told.news.startsWith(`${STANDING_CHANGED}\n\n${NEWS}`), 'the failed turn may not have read it');
+  const after = await h.turn();
+  assert.ok(after.news === '' && !after.live.includes('Newer hints.'), 'once');
 
   h.state.compact = true;
   await h.turn();
   h.state.compact = false;
-  assert.ok((await h.turn()).live.startsWith(STANDING_CHANGED), 'the engine compacted: the lines are gone from its history, the first prompt is not');
+  assert.ok((await h.turn()).news.startsWith(STANDING_CHANGED), 'the engine compacted: the lines are gone from its history, the first prompt is not');
 
   await h.arrives();
-  assert.ok((await h.turn()).live.startsWith(STANDING_BACK), 'GitHub took the text back');
-  assert.ok(!(await h.turn()).live.includes(STANDING_BACK));
+  assert.ok((await h.turn()).news.startsWith(STANDING_BACK), 'GitHub took the text back');
+  assert.equal((await h.turn()).news, '');
 });
 
 test('after a fold the whole new text stands and the old one is gone, with nothing said about a change', async (t) => {
@@ -201,10 +206,10 @@ test('after a fold the whole new text stands and the old one is gone, with nothi
   const fresh = await h.turn();
   assert.equal(fresh.session, undefined, 'a new session');
   assert.ok(fresh.stable.includes('Newer hints.') && !fresh.stable.includes(WAS));
-  assert.ok(!fresh.live.includes(STANDING_CHANGED) && !fresh.live.includes('was: '));
+  assert.ok(fresh.news === '' && !fresh.live.includes('was: '));
   const next = await h.turn();
   assert.equal(next.session, 'codex-s2');
-  assert.ok(!next.live.includes(STANDING_CHANGED), 'the new session began with the new text');
+  assert.equal(next.news, '', 'the new session began with the new text');
 });
 
 test('GitHub is asked before a session begins, new or after a fold, and that very session reads the new text; a running one does not wait for it', async (t) => {
@@ -215,7 +220,8 @@ test('GitHub is asked before a session begins, new or after a fold, and that ver
 
   h.publish(SHIPPED.replace(WAS, 'Newest hints.'));
   h.clock.advance(FEED_MIN_GAP_MS + 1);
-  assert.ok(!(await h.turn()).live.includes('Newest hints.'));
+  const going = await h.turn();
+  assert.ok(!going.live.includes('Newest hints.') && !going.news.includes('Newest hints.'));
   assert.equal(h.feed.looks, 1, 'a session that goes on: the timer looks for it');
   h.fold();
   const fresh = await h.turn();
@@ -247,5 +253,5 @@ test('my own text and the company\'s copy of the standard still begin a new sess
   assert.equal(company.session, undefined);
   assert.ok(company.stable.includes('As our company says.') && !company.stable.includes(WAS));
   await h.arrives(SHIPPED.replace(WAS, 'Newer hints.'));
-  assert.ok(!(await h.turn()).live.includes('Newer hints.'), 'the company\'s copy stands: no news from a text it replaces');
+  assert.equal((await h.turn()).news, '', 'the company\'s copy stands: no news from a text it replaces');
 });

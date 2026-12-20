@@ -28,7 +28,7 @@ import { APPROVAL_METHODS, approvalResponse, declineUserInput, type CodexSecure 
 import { gateNote } from './native-gate.ts'; // the note a refusal or a wait comes as
 import { addAppNote } from '../../agents/app-notes.ts';
 import { turnPermissions, type TurnAccess } from './isolation.ts';
-import { ERR, ToolNames, contextText, fileLine, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson, declinedError } from '../shared.ts';
+import { ERR, ToolNames, contextText, fileLine, isRecord, nearestEffort, num, outputImages, outputText, safeCall, standingText, str, tryJson, declinedError } from '../shared.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
@@ -158,6 +158,12 @@ export function contextBlock(volatile: string | undefined): Array<Record<string,
   return text ? [{ type: 'text', text, text_elements: [] }] : [];
 }
 
+/** A standing update the thread did not take as a developer message (engine.ts withStanding), marked as the system's, before the live context. */
+export function standingBlock(standing: string | undefined): Array<Record<string, unknown>> {
+  const text = standingText(standing);
+  return text ? [{ type: 'text', text, text_elements: [] }] : [];
+}
+
 /** The engine id of a reasoning block (Codex item id), when Codex sent one. */
 function reasoningId(value: unknown): { id?: string } {
   const id = str(value);
@@ -172,13 +178,14 @@ export function reasoningText(summary: unknown): { text?: string } {
 
 /**
  * Runs a turn on an already started/resumed thread. `control` is filled for steer(); `context`
- * (the live context) is sent in front of the input on every turn; `access` (default
+ * (the live context) is sent in front of the input on every turn; `standing`, a standing update the thread did not take as
+ * `developer` (engine.ts withStanding), before it, marked as the system's; `developer` joins the turn's record; `access` (default
  * 'full') is the turn's sandbox (isolation.ts turnAccess); `summary`
  * (D5) asks for reasoning summaries ('auto' for agent turns, 'none' for helper turns); `helper` (engine.ts) arms the cut of a structured turn the model never answers.
  */
 export async function runCodexTurn(args: {
   server: CodexServer; rpc: RpcClient; threadId: string; input: EngineTurnInput; effort?: string; names: ToolNames;
-  control: TurnControl; now: () => number; context?: string; access?: TurnAccess; summary?: 'auto' | 'none'; helper?: boolean;
+  control: TurnControl; now: () => number; context?: string; standing?: string; developer?: Record<string, unknown>; access?: TurnAccess; summary?: 'auto' | 'none'; helper?: boolean;
   secure?: CodexSecure; // Sicher-Runde 19.11.2026: Secure mode's sandbox and gate (approvals.ts)
 }): Promise<EngineTurnResult> {
   const { server, rpc, threadId, input, names, control } = args;
@@ -368,7 +375,7 @@ export async function runCodexTurn(args: {
   input.signal.addEventListener('abort', onAbort, { once: true });
   try {
     const hears = input.input.some((item) => item.type === 'audio') && await codexHearsAudioNow(rpc, input.model);
-    const params: Record<string, unknown> = { threadId, input: [...contextBlock(args.context), ...codexInput(input.input, hears)], model: input.model, ...turnPermissions(args.access, args.secure?.sandbox) };
+    const params: Record<string, unknown> = { threadId, input: [...standingBlock(args.standing), ...contextBlock(args.context), ...codexInput(input.input, hears)], model: input.model, ...turnPermissions(args.access, args.secure?.sandbox) };
     if (args.effort) params.effort = args.effort;
     if (args.summary) params.summary = args.summary; // D5: TurnStartParams.summary (ReasoningSummary)
     if (input.outputSchema) params.outputSchema = input.outputSchema;
@@ -377,7 +384,7 @@ export async function runCodexTurn(args: {
     if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session };
     // Wait for Codex without a timer; the turn signal still interrupts a late start.
     input.beforeDispatch?.();
-    input.onRequest?.('engine', { baseInstructions: input.system.stable, ...(input.earlier?.length ? { earlier: input.earlier } : {}), method: 'turn/start', params });
+    input.onRequest?.('engine', { baseInstructions: input.system.stable, ...(input.earlier?.length ? { earlier: input.earlier } : {}), ...(args.developer ? { developer: args.developer } : {}), method: 'turn/start', params });
     const starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0);
     try {
       turnId = str((await orStopped(starting, input.signal))?.turn?.id);

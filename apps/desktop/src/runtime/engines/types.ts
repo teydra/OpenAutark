@@ -107,8 +107,11 @@ export interface EngineTurnInput {
   session?: { ref: string; generation: number; contextTokens?: number };
   /** `stable`: the system prompt, the same text for every session of an agent while its key holds. `volatile`: the live context
    *  for this turn (all of it on a new session, what changed on a resumed one) – every engine sends it as the first
-   *  block of this turn's input (shared.ts contextText), never in a system prompt or instructions. */
-  system: { stable: string; volatile: string };
+   *  block of this turn's input (shared.ts contextText), never in a system prompt or instructions. `standing` (resumed sessions
+   *  only): the lines of the standing text that changed since the session began (agents/stable-delta.ts) – an instruction of
+   *  the system, never a person's: appended as a system/developer message where the engine takes one mid-session (Codex), else
+   *  as the system-marked block before the live block (shared.ts standingText). The system prompt itself is never swapped. */
+  system: { stable: string; volatile: string; standing?: string };
   /** A fresh start only (no `session`), oldest first: the conversation so far as real turns, before `system.volatile` and `input`.
    *  Only for an engine with `caps.history`, which sends every one of them or fails the turn – none is dropped silently. */
   earlier?: EarlierTurn[];

@@ -1,10 +1,13 @@
 // What a running session hears of its standing text (owner 19.12.2026: a running agent gets a text's news in its context, and
 // after its next compaction the new text stands instead of the old). Claude Code, Codex and ACP agents keep the system prompt
 // their session began with, so a standard that changed since – from GitHub (texts/service.ts) or a new app version – comes as
-// changed lines in front of the next turn's live block: always the whole difference to the session's start, so the newest
-// list is complete and an earlier one is void. A session that begins (after a fold too) starts from the new text and hears
-// nothing; the agent's own SYSTEM.md, an own "How I work", its kind and mode and the company page begin one by themselves
-// (session-key.ts).
+// changed lines with the next turn: always the whole difference to the session's start, so the newest list is complete and an
+// earlier one is void. They go apart from the live block (PromptParts.standing, owner 20.12.2026: the system prompt is never
+// swapped, the update comes as the system's own message, never as a person's words): Codex appends them as a developer message
+// (codex/engine.ts withStanding); Claude Code and ACP take no system turn mid-session, so there they are a block marked
+// <system-reminder> before the live block (engines/shared.ts standingText). A session that begins (after a fold too) starts
+// from the new text and hears nothing; the agent's own SYSTEM.md, an own "How I work", its kind and mode and the company page
+// begin one by themselves (session-key.ts).
 // State: kv 'standing-start', key `<agentId>|<thread>|<engine>`, value { ref, sections: { name: hash } } – what session `ref`
 // began with, written once when the engine bound it; the texts stand once each in kv 'standing-text' by their hash, and those
 // no start names any more go when a new one comes. What a session was told last is a hash beside its live sections

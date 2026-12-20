@@ -139,6 +139,21 @@ export function contextText(volatile: string | undefined): string {
   return volatile?.trim() ? `<live>\n${volatile}\n</live>` : '';
 }
 
+/**
+ * The tag of a standing update an engine can only send inside the user message: the one Claude Code itself marks the system's own
+ * notes there with, so the model reads it as the system's, never as a person's words.
+ */
+export const SYSTEM_TAG = 'system-reminder';
+
+/**
+ * What changed of the agent's standing text (EngineTurnInput.system.standing) as the block in front of the live block, for an
+ * engine that takes no system or developer message in a running session (Claude Code's stream-json input, ACP). An engine that
+ * does (Codex: a developer message, codex/engine.ts) sends it that way instead. '' when there is none.
+ */
+export function standingText(standing: string | undefined): string {
+  return standing?.trim() ? `<${SYSTEM_TAG}>\n${standing}\n</${SYSTEM_TAG}>` : '';
+}
+
 /** Earlier turns as one text, for a session that could not take them as turns (EngineTurnInput.earlier): mine under their label, as without roles. */
 export const earlierText = (turns: readonly EarlierTurn[]): string => turns.map(({ text, label }) => (label ? `${label} ${text}` : text)).join('\n\n');
 
