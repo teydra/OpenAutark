@@ -30,6 +30,8 @@ function rig() {
   Object.assign(h.services, { runs: journal, router: { route: async () => h.route } });
   Object.assign(h.services.accounts, { list: () => accounts, markLimited: () => {}, markUnavailable: () => false });
   Object.assign(h.services.catalog, { list: () => [] });
+  // The input reaches the newest line, as a real turn's does: its answer's block is not held for lines it saw (agents/pre-send.ts).
+  Object.assign(h.context, { delta: () => ({ text: 'Lena: see the attached PDF', images: [], lastSeq: h.chats.messages(h.chat.id, { limit: 200 }).at(-1)?.seq ?? 0 }) });
   let runs = 0;
   const turn = async (script: EngineTurnResult | Script) => {
     h.state.script = typeof script === 'function' ? script : async () => script;
@@ -70,9 +72,9 @@ for (const [name, failure, note] of [['an engine outage', LOST, LOST_NOTE], ['a 
     assert.ok(again.wait, 'it goes back again');
     assert.deepEqual([h.own().length, h.statusLines().length], [0, 0]);
 
-    const done = await h.turn({ text: 'Here is the summary.', stop: 'done' });
+    const done = await h.turn({ text: `<chat to="${h.chat.id}">Here is the summary.</chat>`, stop: 'done' });
     assert.equal(done.wait, undefined);
-    assert.deepEqual(h.own().map((message) => [message.id, message.state, message.body]), [[done.messageId, 'final', 'Here is the summary.']]);
+    assert.deepEqual(h.own().map((message) => [message.state, message.body]), [['final', 'Here is the summary.']]);
   });
 }
 

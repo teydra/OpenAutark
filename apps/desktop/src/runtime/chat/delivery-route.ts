@@ -110,7 +110,7 @@ export class DeliveryRouter {
     // Reply modes (chat/reply-modes.ts): 'all' agents hear it; 'mentions' ones are never woken here.
     const split = replyModeSplit(this.s.chats, conversationId, agents);
     const pickable = split?.pickable ?? agents;
-    // 06.12.2026: a line that names no one is nobody's own (own: false) – the closing words of those it wakes stay in their run log.
+    // 06.12.2026: a line that names no one is nobody's own (own: false) – no one it wakes counts as awaited by its writer.
     if (split?.always.length) this.wakeAll(message, split.always, { note: GROUP_NOTE, own: false, evidence });
     // The tops of the chat without the author: a manager's own line reaches the agents right under it.
     const tops = topAgents(this.s.org, memberAgents.filter(id => id !== message.authorId));
@@ -194,7 +194,7 @@ export class DeliveryRouter {
     }
   }
 
-  /** `own: false` (06.12.2026): the line reaches them without being theirs – no addressed mark, so no closing words of theirs post. */
+  /** `own: false` (06.12.2026): the line reaches them without being theirs – no addressed mark, so its writer awaits none of them. */
   private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean; own?: boolean; evidence?: WakeInitiatorEvidence } = {}): void {
     const thread = taskRoomState(this.s, message.conversationId); // task-room wakes carry the task (P4)
     // The existing router may still deliver on a task lookup failure; attribution must not.

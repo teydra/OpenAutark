@@ -241,7 +241,7 @@ export class TurnExecutor {
           if (plan.split?.firstTurn) plan = { ...plan, split: { ...plan.split, firstTurn: false } }; // B-057: a renewed split starts fresh with its brief
           turn = await buildTurn(services, plan, retry, turn.route, repairNotes);
           bindTurn(request, turn);
-          if (!folder) this.statusLine(services, plan, request.runId, 'note', 'Continued in a fresh session', { renewed: true, cause: error?.message });
+          if (!folder) this.statusLine(services, plan, request.runId, 'note', 'Continued where it stopped', { renewed: true, cause: error?.message });
           attempt = take(await runAttempt(services, plan, turn, request, out), attempt);
         } catch (failure) {
           services.log.warn('session renewal retry could not start', { agentId: plan.agent.id, error: toErrorData(failure).message });

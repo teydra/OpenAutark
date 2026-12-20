@@ -189,7 +189,7 @@ test('real turns: Stop in [[hang:…]], the next message runs only its own direc
   assert.match(renewed.includes(PROJECTION.history) ? renewed.slice(renewed.indexOf(PROJECTION.fresh)) : renewed, /And the devices\? \[\[tool:devices\.list/);
   assert.deepEqual(calls, ['agents.list', 'devices.list'], 'no old tool and no old hang');
   // The reply answers only the new message.
-  assert.match(reply() ?? '', /^Echo: \[[^\]]+ · Alex \(CEO\) · 11:00 #\d+\] And the devices\? ?\n\n→ My closing words go to Alex in ch_\w+ [^\n]*\n\ndevices\.list → devices\.list ok$/); // 09.12.2026 (task 3.4.46): the fake echoes the input, its closing cue too
+  assert.match(reply() ?? '', /^Echo: \[[^\]]+ · Alex \(CEO\) · 11:00 #\d+\] And the devices\? ?\n\ndevices\.list → devices\.list ok$/); // the fake echoes the input as a block to Alex's chat
 });
 
 test('a helper turn (with an output schema) reads [[hang:…]] in what it was given as data and does not hang', async () => {
@@ -225,5 +225,6 @@ test("today's line labels: my own line never runs, a person's reply that quotes 
   const reply = turn(new FakeEngine(), text);
   const result = await reply.result;
   assert.deepEqual(reply.started(), ['agents.list'], 'my own directive never runs; the reply does');
-  assert.match(result.text, /^Echo: \[1\.1\.4 "Launch" · Alex \(CEO\) · 11:08 #3\] \(reply to Ada \(me\): "filed"\) Again please/);
+  // CEO 19.12.2026: nothing posts a turn's text outside blocks, so the owner's line gets the echo as a block to its chat.
+  assert.match(result.text, /^<chat to="1\.1\.4">Echo: \[1\.1\.4 "Launch" · Alex \(CEO\) · 11:08 #3\] \(reply to Ada \(me\): "filed"\) Again please[\s\S]*<\/chat>$/);
 });

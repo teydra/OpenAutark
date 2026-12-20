@@ -95,11 +95,12 @@ export class WaitedSteps {
 }
 
 /**
- * The line steered into a running turn from the gate: its text (a refusal, or the note of a step the person held up), marked as
- * the app's own – a steered line reads like a user message, and this one is not the person's. One wording for Codex and Claude Code.
+ * The gate's note to a running turn: its text (a refusal, or the note of a step the person held up). It comes as an app note
+ * with the turn's next Autark tool result (agents/app-notes.ts, CEO 19.12.2026), never as a line in the person's channel.
+ * One wording for Codex and Claude Code.
  */
-export function gateSteer(text: string): string {
-  return `[Autark app – security gate, not a message from the person] The step you just asked approval for: ${text}`;
+export function gateNote(text: string): string {
+  return `Security gate – the step I just asked approval for: ${text}`;
 }
 
 /** The text a step gets when the gate itself failed: nothing ran. */

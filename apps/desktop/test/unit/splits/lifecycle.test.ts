@@ -35,7 +35,7 @@ test('a group waits for the end of the turn that split, then its parts run on la
   assert.equal(first.turn.firstTurn, true);
   assert.equal(first.turn.cwd, 'C:/work/repo', 'parts share the parent folder by default');
   assert.deepEqual([second.turn.model, second.turn.effort, second.turn.context], ['codex:gpt-6.1-sol', 'low', 'fork']);
-  assert.equal(first.notes[0].text, 'I have just split myself: this session starts fresh with my brief.\nMy part #1 of 2 – Tests\nDo tests.\nI bring back: a concise result my origin can merge');
+  assert.equal(first.notes[0].text, 'I have just split myself: I work from my brief.\nMy part #1 of 2 – Tests\nDo tests.\nI bring back: a concise result my origin can merge');
   const running = w.splits.get(w.lanes.started[0])!;
   assert.equal(running.split.status, 'running');
   assert.equal(running.split.attempts, 1);

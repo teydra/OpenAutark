@@ -4,6 +4,7 @@ import { agent } from '../chat/harness.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
 import { compareGroups, groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { TAKEN_GRACE_MS } from '../../../src/runtime/tasks/owners.ts';
+import { openAppNotes, takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { flush, openWakes, setup } from './fakes.ts';
 
 function withAgents() {
@@ -146,7 +147,7 @@ test('urgent with steer: unseen lines are steered into the running turn, no abor
   assert.equal(steered.length, 1);
   assert.equal(steered[0].runId, call.request.runId);
   assert.match(steered[0].text, /^\[ch_\w+ [^\]]*· Lena \(CEO\) · \d\d:\d\d #\d+\] \(important\) Use the blue logo!$/m, 'in the delta form');
-  assert.doesNotMatch(steered[0].text.replace(/^\[[^\]]*\] /gm, '').replace(/^→ My closing words go to .*$/m, ''), /make the intro/, 'the earlier line is not steered again (its chat title may name it, in the line labels and the closing cue)');
+  assert.doesNotMatch(steered[0].text.replace(/^\[[^\]]*\] /gm, ''), /make the intro/, 'the earlier line is not steered again (its chat title may name it, in the line labels)');
   assert.equal(call.request.control.steeredSeq, urgent.seq);
   assert.equal(call.request.signal.aborted, false);
   assert.ok(h.runItems.some((item) => item.kind === 'note' && 'steered' in item.data));
@@ -347,11 +348,18 @@ test('every abort names its kind: Stop and runs.cancel are the human, an importa
   assert.equal(lea.request.control.stopKind, 'shutdown');
 });
 
-/** The texts steered into a running fake turn (an engine that steers, like Claude Code's). */
-function steering(call: { request: { control: { engine?: unknown } } }): string[] {
+/** What a running fake turn is told (CEO 19.12.2026): the app notes for its next tool result – never a line steered in as
+ *  its input, though its engine steers like Claude Code's. */
+function steering(call: { request: { runId: string; control: { engine?: unknown } } }): () => string[] {
   const steered: string[] = [];
   call.request.control.engine = { steer: async (_runId: string, text: string) => { steered.push(text); return true; } } as unknown as Engine;
-  return steered;
+  openAppNotes(call.request.runId);
+  const notes: string[] = [];
+  return () => {
+    assert.deepEqual(steered, [], 'an app notice is never steered in as a person\'s line');
+    notes.push(...takeAppNotes(call.request.runId));
+    return notes;
+  };
 }
 
 test('the human cancelling a task interrupts the turn running on it (human stop); an agent cancelling does not cut it but tells it at once', async () => {
@@ -372,10 +380,10 @@ test('the human cancelling a task interrupts the turn running on it (human stop)
   assert.equal(leaCall.request.signal.aborted, false, 'an agent cancelling never aborts another turn');
   await flush();
   // task_52zcqqxn: Lea's running turn hears it at once – who, why, and that no outside step may follow
-  assert.equal(told.length, 1, 'one note into the running turn');
-  assert.match(told[0], new RegExp(`${other.id} "Write the post" was dropped by Tom: Proof-only to-do\\.`));
-  assert.match(told[0], /make no further outside step for it \(browser, computer, phone, account, secret, shell, message, spend\)/);
-  assert.equal(tomTold.length, 0, 'the one who dropped it hears nothing of its own drop');
+  assert.equal(told().length, 1, 'one note for the running turn');
+  assert.match(told()[0], new RegExp(`${other.id} "Write the post" was dropped by Tom: Proof-only to-do\\.`));
+  assert.match(told()[0], /make no further outside step for it \(browser, computer, phone, account, secret, shell, message, spend\)/);
+  assert.equal(tomTold().length, 0, 'the one who dropped it hears nothing of its own drop');
 
   h.tasks.finish(task.id, { status: 'dropped' as const, summary: 'Dropped' }, 'human');
   assert.equal(call.request.signal.aborted, true);
@@ -402,8 +410,8 @@ test('task_52zcqqxn: done or given away by a colleague – the running turn hear
   h.tasks.finish(done.task.id, { status: 'done' as const, summary: 'Already rendered on the other PC' }, 'ag_tom');
   await flush();
   assert.equal(done.call.request.signal.aborted, false);
-  assert.equal(done.told.length, 1);
-  assert.match(done.told[0], /"Render the cut" was finished by Tom: Already rendered on the other PC\. .*make no further outside step/);
+  assert.equal(done.told().length, 1);
+  assert.match(done.told()[0], /"Render the cut" was finished by Tom: Already rendered on the other PC\. .*make no further outside step/);
   done.call.finish();
   await flush();
 
@@ -411,8 +419,8 @@ test('task_52zcqqxn: done or given away by a colleague – the running turn hear
   await h.tasks.give(given.task.id, 'ag_max', 'ag_tom');
   await flush();
   assert.equal(given.call.request.signal.aborted, false);
-  assert.equal(given.told.length, 1);
-  assert.match(given.told[0], /"Post the trailer" was given to Max by Tom\. .*make no further outside step/);
+  assert.equal(given.told().length, 1);
+  assert.match(given.told()[0], /"Post the trailer" was given to Max by Tom\. .*make no further outside step/);
   given.call.finish();
   for (const call of h.executor.calls) call.finish(); // Max's turn on what he was given
   await flush();
@@ -420,7 +428,7 @@ test('task_52zcqqxn: done or given away by a colleague – the running turn hear
   const own = await start('Write the caption');
   h.tasks.finish(own.task.id, { status: 'done' as const, summary: 'Written' }, 'ag_lea');
   await flush();
-  assert.deepEqual(own.told, [], 'the owner ending its own task in its own turn hears nothing');
+  assert.deepEqual(own.told(), [], 'the owner ending its own task in its own turn hears nothing');
   own.call.finish();
   await flush();
 });
@@ -438,7 +446,7 @@ test('task_52zcqqxn (Konrad 02.12.2026): a turn still running 2 minutes after th
     const told = steering(call);
     h.tasks.finish(task.id, { status: 'dropped' as const, summary: 'Not needed' }, 'ag_tom');
     await flush();
-    assert.equal(told.length, 1, 'the turn hears it first');
+    assert.equal(told().length, 1, 'the turn hears it first');
     mock.timers.tick(TAKEN_GRACE_MS - 1000); // 1:59
     await flush();
     assert.equal(call.request.signal.aborted, false, 'not cut before the 2 minutes are over');
