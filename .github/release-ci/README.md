@@ -94,7 +94,8 @@ version also replaces its betas on the devices of beta users.
 2. Push the tag `vX.Y.Z-beta.N` and create its draft:
    `gh release create vX.Y.Z-beta.N --verify-tag --draft --prerelease --title "Autark X.Y.Z-beta.N" --notes "…"`.
 3. Windows, Linux, Android and `ui-publish.mjs` exactly as for an official version, with the same file names. No Mac run.
-4. Publish: `gh release edit vX.Y.Z-beta.N --draft=false --prerelease`.
+4. Publish: `node apps/desktop/scripts/require-main-ancestor.mjs --tag vX.Y.Z-beta.N --no-head-check` first – it refuses
+   while a `RELEASE_LOCK` file stands at the root of main (its text says why) –, then `gh release edit vX.Y.Z-beta.N --draft=false --prerelease`.
 5. The official version later: the same steps with `X.Y.Z`, the next `versionCode`, a draft **without** `--prerelease`, and
    the Mac run; publish with `gh release edit vX.Y.Z --draft=false --latest`.
 

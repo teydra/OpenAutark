@@ -72,6 +72,10 @@ export function requireMainAncestor({ cwd = process.cwd(), tag, remote = 'origin
   fetch.push(remote, `+refs/heads/${main}:refs/preflight/main`, `+refs/tags/${tag}:refs/preflight/tag`);
   must(cwd, env, fetch, `Cannot fetch ${main} and ${tag} from ${remote}`);
   const mainSha = commitOf(cwd, env, 'refs/preflight/main', `${remote}/${main} is not a commit`);
+  // Audit 20.12.2026 (a release stop broken twice): RELEASE_LOCK at the root of the remote's main stops every release – read
+  // from main, not the tag, so a lock set after tagging holds and no tag can remove it; its text is the reason.
+  const lock = git(cwd, env, ['show', 'refs/preflight/main:RELEASE_LOCK']);
+  if (lock.status === 0) throw new ReleaseSourceError(`Release locked by RELEASE_LOCK on ${remote}/${main}: ${lock.out || 'no reason given'}`);
   const tagSha = commitOf(cwd, env, 'refs/preflight/tag', `Tag ${tag} does not point to a commit`);
   const headSha = commitOf(cwd, env, 'HEAD', 'Cannot read the checked-out commit');
   const annotated = must(cwd, env, ['cat-file', '-t', 'refs/preflight/tag'], `Cannot read the tag ${tag}`) === 'tag';

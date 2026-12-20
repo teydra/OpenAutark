@@ -30,6 +30,7 @@ import { replyModeOf, replyModeSplit } from './reply-modes.ts';
 import type { RunItem, WakeReason } from '../../shared/model/runs.ts';
 import type { ActionCategory } from '../tools/types.ts';
 import { effectful } from '../agents/turn-types.ts';
+import { isPauseLine, pauseTeam } from './line-pause.ts';
 
 
 export type DeliveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock' | 'db'>
@@ -92,6 +93,11 @@ export class DeliveryRouter {
     if (message.authorKind === 'human') this.guard.reset(message.conversationId);
     // K3: addressed only to people (the owner, a colleague) – no agent is woken or steered.
     if (!mentioned.length && message.mentions.some(id => id !== message.authorId && isPersonMention(id))) return;
+    if (message.authorKind === 'human' && isPauseLine(message.body)) { // audit 20.12.2026: the person's stop goes before every queue
+      const names = pauseTeam(this.s, mentioned.length ? mentioned : agents);
+      this.s.chats.status(message.conversationId, { type: 'note', text: `Paused: ${nameList(names)}. Their queued work is cleared; Resume is yours.` });
+      return;
+    }
     if (message.authorKind === 'human' && !message.silent && agents.length > 1) this.hearAll(message, agents, mentioned); // B-080
 
     // Rule 2: an important line reaches every agent of the chat, whatever their reply mode.
