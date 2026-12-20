@@ -9,6 +9,26 @@ import { isVoiceScript } from '../../../src/runtime/calls/voice-text.ts';
 import { REPEAT_MS, repeatsRecent } from '../../../src/runtime/calls/voice/voice-failures.ts';
 import { voiceNowLine } from '../../../src/runtime/calls/realtime/setup.ts';
 import { VOICE_RULES } from '../../../src/runtime/calls/live/voice-context.ts';
+import { callsChat, personMayJoin } from '../../../src/runtime/calls/live/calls-chat.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { agent, harness } from '../chat/harness.ts';
+
+test('7-6.10: a Company-ID person comes into a room call and becomes a member; a group they are not in, the Calls chat and a 1:1 do not let them in', () => {
+  const h = harness();
+  h.org.add(agent('ag_cleo', 'Cleo'));
+  h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES ('per_anton0001', 'Anton', 'active', 0, 0)`);
+  const isIn = (id: string) => h.chats.members(id).some((m) => m.memberId === 'per_anton0001' && m.leftAt === undefined);
+  const room = h.chats.create({ agentIds: ['ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_cleo', settings: { room: true } });
+  assert.equal(personMayJoin(h.services, room.id, 'per_anton0001'), undefined);
+  assert.equal(isIn(room.id), true, 'the room adds him');
+  assert.equal(personMayJoin(h.services, room.id, 'per_anton0001'), undefined, 'once a member, again yes');
+  const group = h.chats.create({ agentIds: ['ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_cleo' });
+  assert.match(personMayJoin(h.services, group.id, 'per_anton0001') ?? '', /not a member of this group/);
+  assert.equal(isIn(group.id), false);
+  const calls = callsChat(h.services, 'ag_cleo');
+  assert.ok(personMayJoin(h.services, calls, 'per_anton0001'), 'the standing Calls chat stays the owner\u2019s');
+  assert.equal(personMayJoin(h.services, calls), undefined, 'the owner is in');
+});
 
 test('5A12: scripts and ignore-me lines count as a script; a real reason, also a test the person asked for, does not', () => {
   for (const line of ['Say exactly these three sentences: I made the demo account.', 'Repeat after me: hello', 'read it word for word', 'Sag genau diese drei Sätze', 'Lies wörtlich vor: …', 'Wort für Wort bitte', 'Test – please ignore', 'Bitte ignorieren.'])
@@ -19,7 +39,7 @@ test('5A12: scripts and ignore-me lines count as a script; a real reason, also a
 
 test('5A13: the same voice line stands once while recent; an older or another line does not block it', () => {
   const now = 10 * REPEAT_MS;
-  const line = 'ChatGPT Live didn\'t connect – connect an account to call.';
+  const line = 'ChatGPT Live didn\'t connect – no voice available; connect an account to call.';
   const status = (body: string, ago: number) => ({ kind: 'status', body, createdAt: now - ago });
   assert.equal(repeatsRecent([status(line, 60_000)], line, now), true);
   assert.equal(repeatsRecent([status(` ${line} `, 60_000)], line, now), true, 'trimmed');
