@@ -2,9 +2,8 @@
 // accounts.add installs a missing CLI first (the one install path) and creates a separate sign-in profile – or signs in to the one of this plan
 // that never signed in, so "Start again" leaves no second entry (runtime/accounts/cli-homes.ts). Accounts that signed in
 // stay as they are. Wait for this account's sign-in through events and a re-check on window focus (no timer of its own, no
-// polling), then report that it signed in; a re-check that finds it still signed out never lets the line claim the browser
-// finishes it (it may be closed): it offers the page again or "Start again" (notFinishedText). No model turn is sent,
-// even when another account already works.
+// polling), then report that it signed in. No model turn is sent, even when another account already works. While it waits
+// for the browser (`browser`) the plan's button works again: a click starts over and the runtime opens a fresh sign-in.
 // "Google plan" is Google Antigravity (personal Google accounts), which keeps one sign-in per PC: a second click names
 // the one that works. AF-024 (Autark-Plus #24): a refused sign-in ends the flow with the agent's reason, and the install
 // and the sign-in start share one deadline, so a runtime call that never answers never leaves "Installing…" standing.
@@ -31,12 +30,6 @@ export const GOOGLE_ALREADY = 'Already signed in – Antigravity keeps one Googl
 export const SIGN_IN_TEXT = 'Finish signing in in your browser…';
 /** Sara's first-setup test 07.12.2026: Anthropic's page asks to "Authorize" Claude Code, a name the person never chose. */
 export const signInText = (provider: PlanProvider): string => provider === 'claude' ? `${SIGN_IN_TEXT} Claude asks you to "Authorize" – click it, then come back here.` : SIGN_IN_TEXT;
-/**
- * Stanislaus 20.12.2026: he closed the browser mid sign-in and the card still said the browser would finish it. The app
- * cannot see the browser, only the person coming back to it: back here, not signed in, the line says so and offers the page
- * again (it continues the same sign-in) – or, with no page printed, "Start again".
- */
-export const notFinishedText = (page: boolean): string => `Not signed in yet. Closed the browser? ${page ? 'Click "Open sign-in page" to continue.' : 'Press Start again.'}`;
 /** AF-024 (Autark-Plus #24): the install's share of add's deadline – the runtime's 5-minute install stop (install.ts) plus a margin. */
 export const INSTALL_WAIT_MS = 6 * 60_000;
 /** … and the sign-in start's, above the runtime's own start budget (a slow CLI: 30 s `--help` + 90 s initialize). */
@@ -59,6 +52,11 @@ export interface PlanView {
   /** A sign-in error belongs to this account, not to all plans of its provider. */
   accountId?: string;
   retry?: true;
+  /**
+   * The sign-in started and waits for the browser: the plan's button works again (Stanislaus 20.12.2026: he closed the
+   * browser – a click on the button opens a new one; the runtime ends the old sign-in and starts a new one, sign-in.ts `fresh`).
+   */
+  browser?: true;
 }
 
 export type PlanResult =
@@ -123,8 +121,6 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   let abortWait: (() => void) | undefined;
   /** Set while the browser wait runs: the account whose page the person may ask for again. */
   let waitingFor: string | undefined;
-  /** The sign-in page the card holds while it waits. */
-  let shownPage: string | undefined;
   const show = (view: Omit<PlanView, 'provider'>) => { if (!cancelled) env.show({ provider, ...view }); };
   const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, extra: Pick<PlanView, 'url' | 'retry' | 'accountId'> = {}): PlanResult => {
     show({ step, text: message, tone: 'error', ...extra });
@@ -137,11 +133,8 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     work.then((value) => { stop?.(); resolve(value); }, (error: unknown) => { stop?.(); reject(error); });
   });
 
-  /**
-   * Step 3: resolves with the account once it is settled (works, or the Free plan), its refusal or the runtime's stop, 'gone' when it was removed, else 'cancelled'.
-   * `back`: the person came back to the window and the re-check found it still not signed in (the browser may be closed).
-   */
-  const waitSignedIn = (id: string, known: Failures, back: () => void) => new Promise<Waited>((resolve) => {
+  /** Step 3: resolves with the account once it is settled (works, or the Free plan), its refusal or the runtime's stop, 'gone' when it was removed, else 'cancelled'. */
+  const waitSignedIn = (id: string, known: Failures) => new Promise<Waited>((resolve) => {
     let done = false;
     let seen = false;
     const stops: Array<() => void> = [];
@@ -155,12 +148,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     };
     abortWait = () => finish('cancelled');
     waitingFor = id;
-    stops.push(env.focus(() => {
-      void env.rpc.recheck().catch(() => undefined).then(() => {
-        const account = env.accounts.peek().find((entry) => entry.id === id);
-        if (!done && !cancelled && !(account && isPlanSignedIn(account))) back();
-      });
-    }));
+    stops.push(env.focus(() => { void env.rpc.recheck().catch(() => undefined); }));
     const off = env.accounts.subscribe((list) => {
       const account = list.find((entry) => entry.id === id);
       if (!account) { if (seen) finish('gone'); return; }
@@ -201,10 +189,9 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     if (isPlanSignedIn(fresh)) return fresh;
     // started from the phone: its sheet opens (the runtime gives an away sign-in 15 minutes, its device code's life)
     openAwaySignIn(fresh.id, { signInUrl: url, ...away });
-    shownPage = url;
-    show({ step: 'sign-in', text: signInText(provider), url });
+    show({ step: 'sign-in', text: signInText(provider), url, browser: true });
     // 3. the browser
-    const waited = await waitSignedIn(fresh.id, known, () => show({ step: 'sign-in', text: notFinishedText(Boolean(shownPage)), url: shownPage, ...(shownPage ? {} : { retry: true as const }) }));
+    const waited = await waitSignedIn(fresh.id, known);
     if (waited === 'cancelled' || cancelled) return CANCELLED;
     if (waited === 'gone') return fail('sign-in', 'sign-in', 'The sign-in was removed – try again.');
     if ('refused' in waited) return fail('sign-in', 'sign-in', waited.refused, { accountId: fresh.id, retry: true });
@@ -230,10 +217,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       const id = cancelled ? undefined : waitingFor;
       if (!id) return undefined;
       const started = await env.rpc.login(id).catch(() => undefined);
-      const page = typeof started?.url === 'string' ? started.url : undefined;
-      // the page opens again: the line goes back to the browser (a "Not signed in yet" from the return goes)
-      if (waitingFor === id) { shownPage = page ?? shownPage; show({ step: 'sign-in', text: signInText(provider), url: shownPage }); }
-      return page;
+      return typeof started?.url === 'string' ? started.url : undefined;
     },
   };
 }

@@ -19,7 +19,7 @@ import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { PlanAgain, reopenPlan, signInPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
-import { planFlow } from '../onboarding/plan-status.ts';
+import { planFlow, planTileBusy } from '../onboarding/plan-status.ts';
 import { PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
 import { SignInLink } from '../onboarding/sign-in-link.tsx';
 import { signInStarted } from './account-actions.ts';
@@ -188,7 +188,7 @@ export function ModelSetup(props: { connections?: boolean }) {
         {tiles.map((tile) => {
           const isForm = tile === 'api' || tile === 'local';
           const name = tile === 'api' ? 'API key' : tile === 'local' ? 'Local server' : tileName(tile);
-          const working = flow.running === tile || (busy && pending === tile);
+          const working = planTileBusy(flow, tile) || (busy && pending === tile);
           const pressed = isForm && editor?.kind === tile && !editor.plan;
           const connected = !isForm && all.some((account) => account.provider === tile && account.auth === 'cli');
           return (

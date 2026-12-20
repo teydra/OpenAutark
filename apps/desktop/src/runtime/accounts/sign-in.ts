@@ -135,13 +135,16 @@ export class SignIns {
    * `away` (B-091, Codex and Claude Code): the person finishes it on another device – with `code` or `paste` (see the header);
    * a running sign-in of the other kind is replaced – only by the person's own call (`page`): an agent's never ends theirs.
    * The person's call for a running sign-in's page starts its stop timer over; an agent's call leaves it.
+   * `fresh` (with `page`, Stanislaus 20.12.2026 "wenn ich auf den Button klicke einfach ein neuer Browser aufgeht"): the
+   * person clicked a plan's sign-in button again – a running sign-in ends and a new one starts, whose CLI opens a new
+   * browser window (the old one may have been closed).
    */
-  async login(account: Account, page = true, away = false): Promise<SignInStart> {
+  async login(account: Account, page = true, away = false, fresh = false): Promise<SignInStart> {
     const flow = FLOWS[account.provider];
     if (!flow) return { started: false };
     const far = away && flow.away !== undefined;
     const running = this.running.get(account.id);
-    if (running?.action === 'login' && (Boolean(running.away) === far || !page)) {
+    if (running?.action === 'login' && !(fresh && page) && (Boolean(running.away) === far || !page)) {
       if (!page) return { started: true };
       running.wait?.();
       return this.started(account.id);
@@ -169,7 +172,8 @@ export class SignIns {
       void lease.exited.then(() => clearTimeout(timer));
       // The one clock (Vera 08.12.2026): a sign-in that ended without the account working says why – the card waits for it.
       void entry.ended?.then((state) => {
-        if (this.disposed || this.running.has(account.id)) return; // shut down, or a newer sign-in or sign-out took its place
+        // shut down, ended by this app (a fresh sign-in or the account's removal), or a newer sign-in or sign-out took its place
+        if (this.disposed || entry.stopped === 'cancelled' || this.running.has(account.id)) return;
         if (state !== 'needs_login') return; // never finished = still signed out; Free, off or a check error did finish (Vera)
         this.deps.failed?.(account.id, clocked ? signInStopped(stop) : SIGN_IN_ENDED);
       });
