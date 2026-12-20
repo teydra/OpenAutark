@@ -287,6 +287,9 @@ test('sideband: what is sent before the socket opens waits; inform with the same
   session.inform('word '.repeat(300));
   assert.ok(socket.sent.length >= 5 && socket.sent.slice(2).every((event) => Buffer.byteLength(event.content[0].text) <= LIVE_CHUNK_BYTES));
   assert.ok(chunks('ä'.repeat(400), 100).every((piece) => Buffer.byteLength(piece) <= 100));
+  const said = 'My rules in this call: I keep to what this call is for. '.repeat(12).trim();
+  assert.equal(chunks(said, 100).join(''), said, 'the pieces joined are the text again – no word glued to the next');
+  assert.ok(chunks(said, 100).every((piece) => Buffer.byteLength(piece) <= 100));
   // ChatGPT Live refuses a change of the session's instructions: quiet mode and new standing text are said as context
   session.setQuiet(true);
   assert.equal(socket.sent.at(-1)!.type, 'session.context.append');

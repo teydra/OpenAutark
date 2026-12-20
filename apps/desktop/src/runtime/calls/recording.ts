@@ -17,6 +17,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import { isOutsideLeg, type CallDevice } from '../../shared/model/call.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
+import { speakerAt } from '../../shared/voice/speaker.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
 import { queueReclaim } from '../chat/reclaim.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -49,6 +50,8 @@ const LOG = 'log.jsonl';
 const SOUND = 'sound.webm';
 const RATE = 16_000;
 const PENDING = '_The summary follows._';
+/** A turn and the live voice's labelled line of the same words: the line is written when the turn ends, a long turn later. */
+const LABEL_NEAR_MS = 20_000;
 
 interface Start { id: string; conversationId: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
 interface Turn { turn: number; name: string; at: number; done?: true; text?: string; lost?: true }
@@ -343,18 +346,30 @@ export class Recordings {
     }
   }
 
-  /** Everything said, in order: the people's heard turns and the agents' own lines of the call. */
+  /**
+   * Everything said, in order: the people's heard turns and the agents' own lines of the call. A turn takes the speaker the
+   * live voice named on the call's line nearest to it (Owner 20.12.2026, meta.call.speaker), else its connection's name.
+   */
   private said(rec: Recording): Said[] {
     const { conversationId, callId, startedAt } = rec.start;
-    const out: Said[] = [...rec.turns.values()].filter((turn) => turn.lost || turn.text).map((turn) => ({ at: turn.at, name: turn.name, text: turn.text || '[not understood]' }));
+    const out: Said[] = [];
+    const labelled: Array<{ at: number; speaker: string }> = [];
     for (let beforeSeq: number | undefined; ;) {
       const page = this.s.chats.messages(conversationId, { limit: 200, ...(beforeSeq === undefined ? {} : { beforeSeq }) });
       for (const line of page) {
-        if (line.meta?.call?.id !== callId || line.authorKind !== 'agent' || line.kind !== 'text' || !line.body.trim()) continue;
-        if (line.createdAt >= startedAt && line.createdAt <= rec.end!.at) out.push({ at: line.createdAt - startedAt, name: plain(this.s.org.get(line.authorId)?.name ?? '') || 'Agent', text: flat(line.body, 20_000) });
+        if (line.meta?.call?.id !== callId || line.kind !== 'text' || !line.body.trim()) continue;
+        if (line.createdAt < startedAt || line.createdAt > rec.end!.at) continue;
+        const speaker = line.authorKind === 'agent' ? undefined : plain(String((line.meta.call as { speaker?: unknown }).speaker ?? ''));
+        if (speaker) labelled.push({ at: line.createdAt - startedAt, speaker });
+        if (line.authorKind === 'agent') out.push({ at: line.createdAt - startedAt, name: plain(this.s.org.get(line.authorId)?.name ?? '') || 'Agent', text: flat(line.body, 20_000) });
       }
       if (page.length < 200 || page.some((line) => line.createdAt < startedAt)) break;
       beforeSeq = Math.min(...page.map((line) => line.seq));
+    }
+    // turns of several connections are told apart by them already; one connection (a room around one microphone) by the labels
+    const oneSource = new Set([...rec.turns.values()].map((turn) => turn.name)).size <= 1;
+    for (const turn of rec.turns.values()) {
+      if (turn.lost || turn.text) out.push({ at: turn.at, name: (oneSource ? speakerAt(labelled, turn.at, LABEL_NEAR_MS) : undefined) ?? turn.name, text: turn.text || '[not understood]' });
     }
     return out.sort((a, b) => a.at - b.at);
   }

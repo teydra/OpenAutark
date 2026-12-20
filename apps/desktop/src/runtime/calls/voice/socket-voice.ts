@@ -73,7 +73,24 @@ export const VOICE_TOOLS: readonly VoiceFunction[] = [
   },
 ];
 
-const TOOL_NAMES: ReadonlySet<string> = new Set(VOICE_TOOLS.map((tool) => tool.name));
+/**
+ * Owner 20.12.2026: the transcript names who spoke; a voice the model could not name yet stands as "Speaker 2" until it
+ * learns the name – then this replaces it on every line (live/speakers.ts). Offered with config.speakers, on the person's audio.
+ */
+export const RENAME_SPEAKER_TOOL: VoiceFunction = {
+  name: 'rename_speaker',
+  description: 'A voice the transcript labels with a placeholder such as "Speaker 2" turned out to be someone I can name (they said their name or were called by it): I replace the placeholder with the name on every line of the transcript. I do it quietly, without mentioning it.',
+  parameters: {
+    type: 'object',
+    properties: {
+      placeholder: { type: 'string', description: 'The placeholder label, exactly as given ("Speaker 2").' },
+      name: { type: 'string', description: 'The person\'s name as said in the call.' },
+    },
+    required: ['placeholder', 'name'],
+  },
+};
+
+const TOOL_NAMES: ReadonlySet<string> = new Set([...VOICE_TOOLS.map((tool) => tool.name), RENAME_SPEAKER_TOOL.name]);
 
 const words = (text: string): number => text.split(/\s+/).filter(Boolean).length;
 
@@ -132,6 +149,7 @@ function mapEvents(events: LiveVoiceEvents, onAudio: ((pcm: Uint8Array) => void)
     answerDone: () => events.answerDone(),
     heard: (text) => events.heard(text, source),
     heardPartial: (text) => events.heardPartial(text, source),
+    speaker: (label, heard, was) => events.speaker?.(label, heard, was),
     said: (text) => events.said(text, { words: words(text) }),
     handOver: (request) => events.delegated(request, 'now'),
     toolCall: async (name, args) => (TOOL_NAMES.has(name) ? events.toolCall(name as VoiceToolName, args) : 'There is no such tool.'),
@@ -141,8 +159,10 @@ function mapEvents(events: LiveVoiceEvents, onAudio: ((pcm: Uint8Array) => void)
 }
 
 /** The engine config of the call's: the context pack follows the standing instructions, the tools only where asked for. */
-function engineConfig(config: LiveVoiceConfig, voice: string): VoiceEngineConfig {
+export function engineConfig(config: LiveVoiceConfig, voice: string, source: AudioSource = MIC): VoiceEngineConfig {
   const context = config.context.trim();
+  // the rename is the person's tool: someone else on the line gets labels, its renames come with the label (`was`)
+  const tools = [...(config.tools ? VOICE_TOOLS : []), ...(config.speakers && (source === 'person-mic' || source === 'person') ? [RENAME_SPEAKER_TOOL] : [])];
   return {
     model: config.model,
     instructions: context ? `${config.instructions}\n\n${context.slice(0, CONTEXT_MAX)}` : config.instructions,
@@ -150,7 +170,9 @@ function engineConfig(config: LiveVoiceConfig, voice: string): VoiceEngineConfig
     speed: config.speed,
     history: config.history,
     ...(config.vocabulary ? { vocabulary: config.vocabulary } : {}),
-    ...(config.tools ? { tools: VOICE_TOOLS } : {}),
+    ...(tools.length ? { tools } : {}),
+    ...(config.speakers ? { speakers: true } : {}),
+    ...(config.speakers && config.participants ? { participants: config.participants } : {}),
   };
 }
 
@@ -168,7 +190,7 @@ export function createSocketVoice(opts: SocketVoiceOptions): LiveVoiceEngine {
       signal?.addEventListener('abort', stop, { once: true });
       try {
         const engine = opts.provider?.(opts.key, opts.account.baseUrl) ?? adapter.create({ key: opts.key, baseUrl: opts.account.baseUrl, connect: opts.connect });
-        const inner = await engine.open(engineConfig(config, adapter.voice(config.voice)), mapEvents(events, opts.onAudio, media.source ?? MIC), cancel.signal);
+        const inner = await engine.open(engineConfig(config, adapter.voice(config.voice), media.source ?? MIC), mapEvents(events, opts.onAudio, media.source ?? MIC), cancel.signal);
         return { session: new SocketVoiceSession(inner) };
       } finally {
         signal?.removeEventListener('abort', stop);

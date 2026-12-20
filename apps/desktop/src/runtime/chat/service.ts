@@ -289,6 +289,19 @@ export class ChatServiceImpl implements ChatService {
     return message;
   }
 
+  /** Owner 20.12.2026: who spoke a call's transcript line, as the live voice heard it (calls/live/speakers.ts) – no edit mark, no notice. */
+  setCallSpeaker(messageId: string, speaker: string): Message {
+    const message = this.requireMessage(messageId);
+    const call = message.meta?.call;
+    if (!call || message.kind !== 'text') throw new WorkforceError('bad_request', 'Only a call\u2019s transcript line has a speaker.', { details: { messageId } });
+    if (call.speaker === speaker) return message;
+    message.meta = { ...message.meta, call: { ...call, speaker } };
+    this.msgs.update(message);
+    this.s.bus.emit('message.updated', message);
+    this.core().emitConversation(message.conversationId);
+    return message;
+  }
+
   demote(messageId: string): void {
     const message = this.msgs.get(messageId);
     if (message) demoteMessage(this.core(), message);

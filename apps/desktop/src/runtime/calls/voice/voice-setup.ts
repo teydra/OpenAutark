@@ -65,7 +65,8 @@ export function standingConfig(s: RuntimeServices, hub: CallLiveHub | undefined,
     if (sections) {
       held.sections = sectionSizes(sections);
       // a socket engine's word list also hints its transcription; a Live session would only read it twice
-      return { ...config, instructions: briefText(sections), history: [], ...(TRANSPORT[candidate.offer.id] === 'webrtc' ? { vocabulary: undefined } : {}) };
+      const people = sections.find((section) => section.name === 'people')?.text;
+      return { ...config, instructions: briefText(sections), history: [], ...(TRANSPORT[candidate.offer.id] === 'webrtc' ? { vocabulary: undefined } : {}), ...(people ? { participants: people } : {}) };
     }
   } catch (error) {
     try { s.log.warn('call voice context not built', { callId: held.callId, error: String(error) }); } catch { /* no log */ }
@@ -87,7 +88,11 @@ export function logSend(s: RuntimeServices, callId: string, what: string, chars:
 export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conversationId: string, agentId: string, source: AudioSource, shared?: string): LiveVoiceConfig {
   const own = s.org.get(agentId)?.voice;
   const voice = shared === undefined ? own?.name : mouthVoice(own?.name, agentId, shared, candidate.offer.id === 'codex-live' ? 'codex' : 'public');
-  const base = { engine: candidate.offer.id, model: candidate.model, voice, speed: own?.speed, context: '', tools: false };
+  // Owner 20.12.2026: the transcript names who speaks, from the live model itself – today only OpenAI Realtime can say it
+  // (GPT-Live has no tools and no out-of-band responses; it gets the people section alone). Also for a meeting's line:
+  // its voices get labels, a name only from what is said there.
+  const speakers = candidate.offer.id === 'gpt-realtime' ? { speakers: true } : {};
+  const base = { engine: candidate.offer.id, model: candidate.model, voice, speed: own?.speed, context: '', tools: false, ...speakers };
   // someone else is on the line: nothing of the person's – no SYSTEM.md, history or word list
   if (!personSource(source)) return { ...base, instructions: outsideInstructions(s, agentId), history: [] };
   joinVoiceAgent(s, conversationId, agentId); // before the voice reads the room's lines (realtime/setup.ts)
