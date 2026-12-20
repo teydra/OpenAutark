@@ -11,6 +11,7 @@ import { functionStatus } from '../../../src/runtime/models/functions.ts';
 import { MODEL_USES, type ModelUse } from '../../../src/shared/model/models-uses.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { routesFor } from '../../../src/runtime/media/generate-route.ts';
+import { shownChoice } from '../../../src/ui/settings/use-shown.ts';
 import { account, standardSetup } from './harness.ts';
 
 async function setupUses() {
@@ -146,11 +147,24 @@ test('every use carries its choices: auto, off where it can be off, the connecte
   assert.ok(!list.find((now) => now.use === 'work')?.choices?.some((choice) => choice.value === 'off'), 'Work is never off');
 });
 
-test('CEO 18.12.2026: the first choice of a use says what runs on its own, a picked model leaves it plain', async () => {
+test('CEO 20.12.2026 (3#5): no "Automatic" – nothing picked names the model that runs, a picked model leaves only the list', async () => {
   const { h } = await setupUses();
-  const first = async (use: ModelUse) => useChoices(h.services, await modelUses(h.services))[use][0]!;
-  assert.match((await first('work')).label, /^Automatic: \S/);
-  assert.match((await first('decision')).label, /^Automatic: \S/);
+  const uses = await modelUses(h.services);
+  const first = (use: ModelUse) => useChoices(h.services, uses)[use][0]!;
+  for (const use of ['work', 'decision'] as const) {
+    const runs = uses.find((now) => now.use === use)!;
+    assert.equal(first(use).value, 'auto');
+    assert.equal(first(use).label, runs.name, use);
+  }
+  for (const list of Object.values(useChoices(h.services, uses))) for (const choice of list) assert.doesNotMatch(choice.label, /automatic/i);
   h.settings.update({ routing: { work: 'codex:gpt-6.1-sol' } });
-  assert.deepEqual(await first('work'), { value: 'auto', label: 'Automatic' });
+  const picked = useChoices(h.services, await modelUses(h.services)).work;
+  assert.ok(!picked.some((choice) => choice.value === 'auto'), 'a picked use offers no "nothing picked" entry');
+});
+
+test('3#5: the select shows the running model as its own choice, not a second entry', () => {
+  const choices = [{ value: 'auto', label: 'GPT Image' }, { value: 'off', label: 'Off' }, { value: 'codex', label: 'GPT Image on the ChatGPT plan' }];
+  assert.deepEqual(shownChoice({ stored: 'auto', modelId: 'codex', choices }), { value: 'codex', choices: choices.slice(1) });
+  assert.deepEqual(shownChoice({ stored: 'auto', modelId: 'other', choices }), { value: 'auto', choices });
+  assert.deepEqual(shownChoice({ stored: 'off', modelId: undefined, choices }), { value: 'off', choices });
 });

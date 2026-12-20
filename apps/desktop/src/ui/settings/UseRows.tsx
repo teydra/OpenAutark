@@ -4,7 +4,8 @@
 // Owns: how a use and an ability look here. Never: which models serve a use (runtime/models/uses.ts) or a route.
 
 import type { Ability, AbilityId } from '../../shared/model/abilities.ts';
-import { USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
+import { USE_ABOUT, USE_LABELS, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
+import { shownChoice } from './use-shown.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, models, settings } from '../lib/store.ts';
 import { can } from '../lib/session.ts';
@@ -19,10 +20,9 @@ export function useUses(): AsyncState<UseNow[]> {
   return useAsync(async () => (can('models.uses') ? rpc.call('models.uses') : []), changes());
 }
 
-/** The line under a use: what it is for, then what it runs on now (or why not) – unless the select says it already ("Automatic: …"). */
+/** The line under a use: what it is for, then why it does not run as picked (or a limit) – the select itself names the model that runs. */
 function useHint(now: UseNow): string {
-  const said = now.name && now.stored === USE_AUTO && now.choices?.some((choice) => choice.value === USE_AUTO && choice.label.endsWith(`: ${now.name}`));
-  const runs = now.gone ? `${now.gone} – not available now` : said ? undefined : now.name ? `Now: ${now.name}` : now.note;
+  const runs = now.gone ? `${now.gone} – not available now${now.name ? `, ${now.name} runs` : ''}` : now.note;
   return [USE_ABOUT[now.use], runs].filter(Boolean).join(' · ');
 }
 
@@ -38,15 +38,16 @@ export function UseRows(props: { uses: AsyncState<UseNow[]>; only: readonly Mode
       {props.only.map((use) => {
         const now = data.find((item) => item.use === use);
         if (!now) return null;
-        const options: Array<Option<string>> = (now.choices ?? []).map((choice) => ({
+        const shown = shownChoice(now);
+        const options: Array<Option<string>> = shown.choices.map((choice) => ({
           value: choice.value, label: choice.label, hint: choice.note, disabled: choice.fit === 'too-big',
         }));
-        if (!options.some((option) => option.value === now.stored)) options.push({ value: now.stored, label: now.gone ?? now.name ?? now.stored });
+        if (!options.some((option) => option.value === shown.value)) options.push({ value: shown.value, label: now.gone ?? now.name ?? shown.value });
         const download = now.action?.kind === 'download-model' && now.action.target;
         return (
           <Row key={use} class={`use-row use-${now.state}`} label={USE_LABELS[use]} hint={useHint(now)}>
             {download && write && <ActionButton label={now.action!.label} onClick={() => void choose(use, download)} />}
-            <Select label={USE_LABELS[use]} value={now.stored} options={options} disabled={!write} onChange={(value) => void choose(use, value)} />
+            <Select label={USE_LABELS[use]} value={shown.value} options={options} disabled={!write} onChange={(value) => void choose(use, value)} />
           </Row>
         );
       })}
