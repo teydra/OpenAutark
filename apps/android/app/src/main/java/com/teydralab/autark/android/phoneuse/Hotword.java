@@ -22,6 +22,9 @@ import java.io.InputStream;
 
 public final class Hotword {
     static final String KEY = "hotword";
+    /** Gap b1 G2: the second switch, "Without the words" – any voice starts a take and its first seconds decide whether it was
+     *  meant for me (VoiceStart, WakeCheck with Addressed). Off by default; only while KEY is on. */
+    static final String ALWAYS = "hotword_always";
     /** MainActivity's request code for the microphone the switch needs. */
     public static final int MIC_REQUEST = 49;
     /** TodoButton looks again this often while the switch is on (a take ended, the screen came on). */
@@ -49,6 +52,20 @@ public final class Hotword {
     private static boolean hasMicrophone(Context context) { return context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE); }
 
     public static String title() { return "Listen for “Hey Autark”"; }
+
+    /** "Without the words": on, and the first switch on too. */
+    public static boolean always(Context context) { return on(context) && place(context).getBoolean(ALWAYS, false); }
+
+    public static String alwaysTitle() { return "Without the words"; }
+
+    public static String alwaysText() {
+        return "Experimental: any voice starts listening, and Autark decides from the first seconds whether it was spoken to – by its "
+                + "name or a request like “Can you …” or “Erinnere mich …”. Those seconds go to your hearing each time somebody speaks; "
+                + "a line that was not meant for Autark folds away.";
+    }
+
+    /** The page's second switch (in front); the listener starts anew with its new ear (TodoButton). */
+    public static void setAlways(Context context, boolean on) { place(context).edit().putBoolean(ALWAYS, on).apply(); }
 
     /** The row's one line: what it costs, or what is missing. */
     public static String text(Context context) {
@@ -79,7 +96,8 @@ public final class Hotword {
 
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words). */
     static WakeWord listener(Context context) {
-        return new WakeEar(new Mic(context, true), new WordEar(net(context)), SpokenAudio.samples(BACK_MS));
+        WakeEar.Spotter ear = always(context) ? new VoiceStart() : new WordEar(net(context)); // b1 G2: any voice, else the words
+        return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS));
     }
 
     private static byte[] net(Context context) {

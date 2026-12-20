@@ -24,7 +24,7 @@
 // the page knows. Owner 25.11.2026 (anonymous usage count): 10.12.2026: the page's 'usage' {on, carried} hands over the PC's one value, which this phone keeps as its copy
 // (usage/UsageCount.adopt); every 'usage' {on, pending} goes to the page – to each new one, and as the answer – so the page can carry a tick or an old 'off' of this phone to the PC.
 // 16.12.2026 (task 2.1.29): 'hotword' {on?} sets the phone's "Hey Autark" switch (phoneuse/Hotword) and {t:'hotword', on,
-// available, title, text} goes to every new page, as the answer and when the app comes to the front (Settings › General).
+// available, title, text, always, alwaysTitle, alwaysText} goes to every new page ({always} the second switch, b1 G2), as the answer and when the app comes to the front (Settings › General).
 // 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is
 // answered 'beta' {on} – so the page knows that this app follows it.
 // 28.11.2026 (task_ce8270pp, "Include phone audio"): 'phoneAudio' {on?} sets the phone's switch (phoneuse/PhoneAudio) and
@@ -239,7 +239,8 @@ final class NativePort {
     void sendHotword() {
         try {
             send(new JSONObject().put("t", "hotword").put("on", Hotword.on(activity)).put("available", Hotword.available(activity))
-                .put("title", Hotword.title()).put("text", Hotword.text(activity)));
+                .put("title", Hotword.title()).put("text", Hotword.text(activity))
+                .put("always", Hotword.always(activity)).put("alwaysTitle", Hotword.alwaysTitle()).put("alwaysText", Hotword.alwaysText()));
         } catch (JSONException ignored) { /* never for these values */ }
     }
 
@@ -498,7 +499,7 @@ final class NativePort {
                 if (in.has("on")) UpdateCheck.beta(activity, in.optBoolean("on"));
                 try { send(new JSONObject().put("t", "beta").put("on", UpdateCheck.beta(activity))); } catch (JSONException ignored) { /* never for a boolean */ }
                 break;
-            case "hotword": if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break;
+            case "hotword": if (in.has("always")) Hotword.setAlways(activity, in.optBoolean("always")); if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break; // always: b1 G2
             case "mix.start": mixStart(text(in, "id")); break;
             case "mix.stop": mixStop(text(in, "id")); break;
             case "screen.start": screen.start(text(in, "id")); break;

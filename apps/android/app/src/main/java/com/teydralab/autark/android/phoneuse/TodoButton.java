@@ -402,6 +402,7 @@ final class TodoButton {
             main.post(this::lockChoiceChanged);
         }
         if (Hotword.KEY.equals(key)) main.post(this::followWake);
+        if (Hotword.ALWAYS.equals(key)) main.post(() -> { if (!wakeTake) stopWake(); followWake(); }); // b1 G2: its other ear
         if (key != null && key.startsWith("target.")) main.post(this::refreshHead); // a call chat opened in the app or picked here
     };
     /** task_244tjyzf (BubbleTarget): the recipient the head shows – its chat id, its title (null while unknown), whether the
@@ -2980,7 +2981,7 @@ final class TodoButton {
         MicSource source = said != null ? said : projection == null ? new Mic(service)
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason)); }));
         mine[0] = new Dictation(service, link, language(), takes, sound, (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
-        if (said != null) mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]));
+        if (said != null) mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]), Hotword.always(service));
         if (!mine[0].start()) { source.stop(); say("The microphone did not open."); return; }
         dictation = mine[0];
         transcribing = false;

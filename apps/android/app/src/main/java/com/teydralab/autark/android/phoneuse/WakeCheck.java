@@ -23,6 +23,11 @@ final class WakeCheck {
     private int count;
     /** The first seconds were handed over and their answer is not said yet. */
     private volatile boolean asking;
+    /** Gap b1 G2: the take began at any voice, not at the words (Hotword.always). */
+    private volatile boolean always;
+
+    /** Before the take starts: its first seconds keep it only when spoken to me, and unheard ones end it. */
+    void always() { always = true; }
 
     /** The microphone's thread, each block of the take: its first CHECK_MS once they are complete (once), else null. From
      *  then on the take does not end on quiet until answer returned or unasked. */
@@ -39,7 +44,7 @@ final class WakeCheck {
     /** A worker thread: says what the first seconds hold (words) – before a quiet end may come, so a "wrong" reaches the
      *  owner first – and lets the quiet end come however it ends (a hearing's other errors too: else quiet would be off). */
     void answer(short[] first, HeldAudio.Hearer hearer, Said said) throws InterruptedException {
-        try { said.answer(words(first, hearer)); }
+        try { said.answer(always ? spokenTo(first, hearer) : words(first, hearer)); }
         finally { asking = false; }
     }
 
@@ -56,6 +61,15 @@ final class WakeCheck {
         if (voiced == null) return false;
         try { return WakeWord.heard(hearer.hear(SpokenAudio.wav(first, voiced[0], voiced[1]), "")); }
         catch (HeldAudio.Unheard nobody) { return null; }
+    }
+
+    /** A worker thread, a take without the words (b1 G2): whether its first seconds were spoken to me (Addressed); false also
+     *  when nobody could hear them now – a voice nobody checked must not become a take. */
+    static Boolean spokenTo(short[] first, HeldAudio.Hearer hearer) throws InterruptedException {
+        int[] voiced = SpokenAudio.voicedSpan(first, 0, first.length);
+        if (voiced == null) return false;
+        try { return Addressed.to(hearer.hear(SpokenAudio.wav(first, voiced[0], voiced[1]), "")); }
+        catch (HeldAudio.Unheard nobody) { return false; }
     }
 
     /** Whether a take from the words has been quiet long enough to end: nobody spoke for QUIET_MS since it began or last. */
