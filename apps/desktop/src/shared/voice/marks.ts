@@ -1,9 +1,12 @@
 // Marks in dictated text (owner 07.11.2026: "dass die KI wirklich zeigt, was sie nicht versteht"; 08.11.2026: hidden –
 // the text the person sees, copies and sends stays plain).
-//   ⟦?Lesart|60%|Alternative 25%; Alternative 10%⟧ – an uncertain place inline: the likeliest reading (it is the text),
-//     how sure the recognizer is, other plausible words with their likelihood. Only the reading is required; empty
-//     fields may be left out at the end. An old mark's fourth field (the sounds heard) is still read and ignored.
-//   ⟦Diktat⟧…⟦/Diktat⟧ – a part spoken into a draft that already held other (typed or edited) text.
+//   ⟦?Lesart|60%|Alternative 25%; Alternative 10%|Notiz⟧ – an uncertain place inline: the likeliest reading (it is the
+//     text; one word or several), how sure the recognizer is, other plausible words with their likelihood, and (owner
+//     20.12.2026) a short note in a few keywords: what was heard there or how it sounded ("leise, Hall", "ironisch").
+//     Only the reading is required; empty fields may be left out at the end.
+//   ⟦@Name⟧ – (owner 20.12.2026) who speaks from here on, when a recording holds more than one voice.
+//   ⟦Diktat⟧…⟦/Diktat⟧ – a part spoken into a draft that already held other (typed or edited) text; each take keeps
+//     its own pair, so where one closes and the next opens the recording was stopped and started again.
 //   ⟦~pause 3 s⟧ – a stamp (C30): what the sound says at this place beside the words (shared/voice/stamps.ts measures,
 //     a model that hears adds HEARD_STAMPS). A fixed list, so nothing a client or model writes reaches an agent as free text.
 // B-082: the inline form lives only inside the hearing (listener, merge, this PC's weakest words) and in the agent's
@@ -17,23 +20,29 @@ export const MARK_CLOSE = '⟧';
 export const STAMP_OPEN = '⟦~';
 export const DICTATION_OPEN = '⟦Diktat⟧';
 export const DICTATION_CLOSE = '⟦/Diktat⟧';
+export const SPEAKER_OPEN = '⟦@';
 /** This PC's speech model: words below this confidence are marked (its scores are not calibrated: correct words often sit at 0.4–0.6). */
 export const LOCAL_MARK_BELOW = 0.35;
 /** cleanMarks' caps: spans per kind, alternatives per span, characters per alternative. */
 export const MAX_SPANS = 200;
 export const MAX_ALTS = 6;
 export const ALT_CHARS = 80;
+/** A note's and a speaker name's most characters. */
+export const NOTE_CHARS = 60;
+export const NAME_CHARS = 40;
 
 export interface Alternative { text: string; percent?: number }
-/** An inline mark as read (`heard`: an old mark's fourth field, never written any more). */
-export interface UncertainMark { reading: string; percent?: number; alternatives: Alternative[]; heard?: string }
+/** An inline mark as read: the reading, how sure, the other words, a short note (what was heard there, the tone). */
+export interface UncertainMark { reading: string; percent?: number; alternatives: Alternative[]; note?: string }
 
 export interface MarkAlt { t: string; pct: number }
-/** An unsure place in a plain text: [start, end) in UTF-16 offsets, how sure, the other likely words. */
-export interface SpanMark { start: number; end: number; pct: number; alts: MarkAlt[] }
+/** An unsure place in a plain text: [start, end) in UTF-16 offsets, how sure, the other likely words, a short note. */
+export interface SpanMark { start: number; end: number; pct: number; alts: MarkAlt[]; note?: string }
 /** A stamp before the character `at` of a plain text (its length: after the last one). */
 export interface Stamp { at: number; say: string }
-export interface TextMarks { uncertain?: SpanMark[]; dictated?: Array<{ start: number; end: number }>; stamps?: Stamp[] }
+/** Who speaks from the character `at` on. */
+export interface Speaker { at: number; name: string }
+export interface TextMarks { uncertain?: SpanMark[]; dictated?: Array<{ start: number; end: number }>; stamps?: Stamp[]; speakers?: Speaker[] }
 export interface MarkedText { text: string; marks?: TextMarks }
 
 /** What a model that hears the recording may stamp: things heard in the voice or the room, the two impressions last. */
@@ -49,14 +58,19 @@ const stampSay = (value: unknown): string => {
 };
 
 const clean = (part: string) => part.replace(/[⟦⟧|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** A note: a few words, no field separators, capped. */
+const noteOf = (value: unknown): string => (typeof value === 'string' ? clean(value).replace(/;/g, ',').slice(0, NOTE_CHARS).trim() : '');
+/** A speaker's name: letters, digits, spaces and . ' ’ - only, capped – nothing else of a model's words reaches an agent here. */
+const nameOf = (value: unknown): string => (typeof value === 'string' ? value.replace(/[^\p{L}\p{N} .'’-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, NAME_CHARS).trim() : '');
 const pct = (value: number | undefined) => (value === undefined || !Number.isFinite(value) ? '' : `${Math.max(0, Math.min(100, Math.round(value)))}%`);
 
-/** One mark as text: "⟦?Codex|70%|Kotex 15%⟧" (trailing empty fields dropped). */
+/** One mark as text: "⟦?Codex|70%|Kotex 15%⟧", "⟦?Kasse|55%||leise⟧" (trailing empty fields dropped). */
 export function formatMark(mark: UncertainMark): string {
   const fields = [
     clean(mark.reading) || '…',
     pct(mark.percent),
-    mark.alternatives.map((alt) => [clean(alt.text), pct(alt.percent)].filter(Boolean).join(' ')).filter(Boolean).join('; '),
+    mark.alternatives.map((alt) => [clean(alt.text).replace(/;/g, ','), pct(alt.percent)].filter(Boolean).join(' ')).filter(Boolean).join('; '),
+    noteOf(mark.note),
   ];
   while (fields.length > 1 && !fields[fields.length - 1]) fields.pop();
   return `${MARK_OPEN}${fields.join('|')}${MARK_CLOSE}`;
@@ -64,9 +78,9 @@ export function formatMark(mark: UncertainMark): string {
 
 const number = (value: string) => { const n = Number.parseFloat(value.replace('%', '').replace(',', '.')); return Number.isFinite(n) ? n : undefined; };
 
-/** One mark's inside ("reading|pct|alts|heard"). */
+/** One mark's inside ("reading|pct|alts|note"). */
 function parseInner(inner: string): UncertainMark {
-  const [reading = '', percent = '', alternatives = '', heard = ''] = inner.split('|');
+  const [reading = '', percent = '', alternatives = '', note = ''] = inner.split('|');
   return {
     reading: reading.trim(),
     percent: number(percent),
@@ -74,25 +88,25 @@ function parseInner(inner: string): UncertainMark {
       const m = /^(.*?)\s+(\d+(?:[.,]\d+)?)\s*%$/.exec(alt);
       return m ? { text: m[1].trim(), percent: number(m[2]) } : { text: alt };
     }),
-    ...(heard.trim() ? { heard: heard.trim() } : {}),
+    ...(noteOf(note) ? { note: noteOf(note) } : {}),
   };
 }
 
-/** Whether a text holds uncertainty marks, stamps or dictation tags. */
+/** Whether a text holds uncertainty marks, stamps, speaker labels or dictation tags. */
 export function hasMarks(text: string): boolean {
-  return text.includes(MARK_OPEN) || text.includes(DICTATION_OPEN) || text.includes(STAMP_OPEN);
+  return text.includes(MARK_OPEN) || text.includes(DICTATION_OPEN) || text.includes(STAMP_OPEN) || text.includes(SPEAKER_OPEN);
 }
 
-const INLINE = /⟦\?([^⟦⟧]*)⟧|⟦~([^⟦⟧]*)⟧|⟦Diktat⟧|⟦\/Diktat⟧/g;
+const INLINE = /⟦\?([^⟦⟧]*)⟧|⟦~([^⟦⟧]*)⟧|⟦@([^⟦⟧]*)⟧|⟦Diktat⟧|⟦\/Diktat⟧/g;
 
 const SAY = `(?:${[...SAYS].sort((a, b) => b.length - a.length).join('|')}|pause [1-9]\\d{0,3} s)`;
 /** A whole mark (kept) or what a hearing model left of one it wrote wrongly, with the spaces after it: a listed stamp without
  *  its ~ or one of its brackets, or one of our brackets alone. Ordinary brackets are the person's words. */
-const LEFTOVER = new RegExp(`⟦[?~][^⟦⟧]*⟧|⟦/?Diktat⟧|(?:(?:⟦~?|~)\\s*${SAY}\\s*⟧|⟦~\\s*${SAY}(?![\\p{L}\\p{N}])|⟦[~?]?|⟧)( *)`, 'giu');
+const LEFTOVER = new RegExp(`⟦[?~@][^⟦⟧]*⟧|⟦/?Diktat⟧|(?:(?:⟦~?|~)\\s*${SAY}\\s*⟧|⟦~\\s*${SAY}(?![\\p{L}\\p{N}])|⟦[~?@]?|⟧)( *)`, 'giu');
 const withoutLeftovers = (inline: string) => inline.replace(LEFTOVER, (whole: string, spaces: string | undefined, at: number) =>
   (spaces === undefined ? whole : !at || /\s/.test(inline[at - 1]!) ? '' : spaces));
 
-/** An inline text (⟦?…⟧ marks, ⟦~…⟧ stamps, ⟦Diktat⟧ tags) as plain text with its spans; an unreadable place ("…") leaves no span, an unknown or broken stamp nothing. */
+/** An inline text (⟦?…⟧ marks, ⟦~…⟧ stamps, ⟦@…⟧ speakers, ⟦Diktat⟧ tags) as plain text with its spans; an unreadable place ("…") leaves no span, an unknown or broken stamp nothing. */
 export function spansFromInline(heard: string): MarkedText {
   const inline = withoutLeftovers(heard);
   let text = '';
@@ -101,6 +115,7 @@ export function spansFromInline(heard: string): MarkedText {
   const uncertain: SpanMark[] = [];
   const dictated: Array<{ start: number; end: number }> = [];
   const stamps: Stamp[] = [];
+  const speakers: Speaker[] = [];
   for (const match of inline.matchAll(INLINE)) {
     text += inline.slice(at, match.index);
     at = match.index + match[0].length;
@@ -111,15 +126,21 @@ export function spansFromInline(heard: string): MarkedText {
       stamps.push({ at: text.length, say: match[2] });
       continue;
     }
+    if (match[3] !== undefined) {
+      if (!text || /\s$/.test(text)) while (inline[at] === ' ') at++;
+      else if (inline[at] && inline[at] !== ' ') text += ' '; // "Ja.⟦@Eva⟧Nein" reads "Ja. Nein"
+      speakers.push({ at: text.length, name: match[3] });
+      continue;
+    }
     const mark = parseInner(match[1]);
     const reading = mark.reading === '…' ? '' : mark.reading;
     if (!reading) continue;
-    uncertain.push({ start: text.length, end: text.length + reading.length, pct: mark.percent ?? 0, alts: mark.alternatives.map((alt) => ({ t: alt.text, pct: alt.percent ?? 0 })) });
+    uncertain.push({ start: text.length, end: text.length + reading.length, pct: mark.percent ?? 0, alts: mark.alternatives.map((alt) => ({ t: alt.text, pct: alt.percent ?? 0 })), ...(mark.note ? { note: mark.note } : {}) });
     text += reading;
   }
   text += inline.slice(at);
   if (open >= 0 && text.length > open) dictated.push({ start: open, end: text.length });
-  const marks = cleanMarks(text, { uncertain, dictated, stamps });
+  const marks = cleanMarks(text, { uncertain, dictated, stamps, speakers });
   return marks ? { text, marks } : { text };
 }
 
@@ -140,15 +161,15 @@ function inOrder<T extends { start: number; end: number }>(spans: T[], text: str
 
 /** Only the kinds that hold something; undefined when none does. */
 export function someMarks(marks: TextMarks): TextMarks | undefined {
-  const { uncertain, dictated, stamps } = marks;
-  if (!uncertain?.length && !dictated?.length && !stamps?.length) return undefined;
-  return { ...(uncertain?.length ? { uncertain } : {}), ...(dictated?.length ? { dictated } : {}), ...(stamps?.length ? { stamps } : {}) };
+  const { uncertain, dictated, stamps, speakers } = marks;
+  if (!uncertain?.length && !dictated?.length && !stamps?.length && !speakers?.length) return undefined;
+  return { ...(uncertain?.length ? { uncertain } : {}), ...(dictated?.length ? { dictated } : {}), ...(stamps?.length ? { stamps } : {}), ...(speakers?.length ? { speakers } : {}) };
 }
 
 /** Marks from anywhere (a client, a stored row) checked against `text`: valid spans only, capped; undefined = none. */
 export function cleanMarks(text: string, marks: unknown): TextMarks | undefined {
   if (!marks || typeof marks !== 'object' || Array.isArray(marks)) return undefined;
-  const given = marks as { uncertain?: unknown; dictated?: unknown; stamps?: unknown };
+  const given = marks as { uncertain?: unknown; dictated?: unknown; stamps?: unknown; speakers?: unknown };
   const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.slice(0, MAX_SPANS * 5).filter((v) => v && typeof v === 'object') : []);
   const uncertain = inOrder(list(given.uncertain).flatMap((span): SpanMark[] => {
     const sure = percent(span.pct);
@@ -159,17 +180,27 @@ export function cleanMarks(text: string, marks: unknown): TextMarks | undefined 
       const p = percent(a?.pct);
       return t && p !== undefined ? [{ t, pct: p }] : [];
     }).slice(0, MAX_ALTS);
-    return [{ start: span.start, end: span.end, pct: sure, alts }];
+    const note = noteOf(span.note);
+    return [{ start: span.start, end: span.end, pct: sure, alts, ...(note ? { note } : {}) }];
   }), text);
   const dictated = inOrder(list(given.dictated).flatMap((span) => (int(span.start) && int(span.end) ? [{ start: span.start, end: span.end }] : [])), text);
   const stamps = list(given.stamps).flatMap((stamp): Stamp[] => {
     const say = stampSay(stamp.say);
     return say && int(stamp.at) && stamp.at >= 0 && stamp.at <= text.length && !splits(text, stamp.at) ? [{ at: stamp.at, say }] : [];
   }).sort((a, b) => a.at - b.at).filter((stamp, i, all) => !all.slice(0, i).some((other) => other.at === stamp.at && other.say === stamp.say)).slice(0, MAX_SPANS);
-  return someMarks({ uncertain, dictated, stamps });
+  const speakers: Speaker[] = [];
+  for (const one of list(given.speakers).flatMap((label): Speaker[] => {
+    const name = nameOf(label.name);
+    return name && int(label.at) && label.at >= 0 && label.at <= text.length && !splits(text, label.at) ? [{ at: label.at, name }] : [];
+  }).sort((a, b) => a.at - b.at)) {
+    const last = speakers[speakers.length - 1];
+    if (last?.at === one.at) last.name = one.name; // two at one place: the later says who speaks
+    else if (last?.name !== one.name && speakers.length < MAX_SPANS) speakers.push(one); // the same voice again is no change
+  }
+  return someMarks({ uncertain, dictated, stamps, speakers });
 }
 
-/** A plain text with its spans as the agent reads it: the unsure places as inline marks, the stamps, the spoken part in the dictation tags. */
+/** A plain text with its spans as the agent reads it: the unsure places as inline marks, the stamps and speakers, each spoken part in its dictation tags. */
 export function markedForAgent(text: string, marks?: TextMarks): string {
   const checked = cleanMarks(text, marks);
   if (!checked) return text;
@@ -183,8 +214,8 @@ export function markedForAgent(text: string, marks?: TextMarks): string {
   for (const span of checked.dictated ?? []) {
     const moved = { start: around(span.start, 'start'), end: around(span.end, 'end') };
     const last = tags[tags.length - 1];
-    if (last && moved.start <= last.end) last.end = Math.max(last.end, moved.end);
-    else tags.push(moved);
+    if (last && moved.start < last.end) last.end = Math.max(last.end, moved.end); // moved out of a mark into the one before
+    else tags.push(moved); // touching takes stay two: "⟦/Diktat⟧⟦Diktat⟧" is where the recording stopped and went on
   }
   const opens = new Set(tags.map((tag) => tag.start));
   const closes = new Set(tags.map((tag) => tag.end));
@@ -193,7 +224,9 @@ export function markedForAgent(text: string, marks?: TextMarks): string {
     const at = around(stamp.at, 'start');
     says.set(at, `${says.get(at) ?? ''}${STAMP_OPEN}${stamp.say}${MARK_CLOSE} `);
   }
-  const stops = [...new Set([...opens, ...closes, ...says.keys(), ...byStart.keys()])].sort((a, b) => a - b);
+  const voices = new Map<number, string>();
+  for (const speaker of checked.speakers ?? []) voices.set(around(speaker.at, 'start'), `${SPEAKER_OPEN}${speaker.name}${MARK_CLOSE} `);
+  const stops = [...new Set([...opens, ...closes, ...voices.keys(), ...says.keys(), ...byStart.keys()])].sort((a, b) => a - b);
   let out = '';
   let at = 0;
   for (const stop of stops) {
@@ -202,10 +235,10 @@ export function markedForAgent(text: string, marks?: TextMarks): string {
     at = stop;
     if (closes.has(stop)) out += DICTATION_CLOSE;
     if (opens.has(stop)) out += DICTATION_OPEN;
-    out += says.get(stop) ?? '';
+    out += (voices.get(stop) ?? '') + (says.get(stop) ?? '');
     const span = byStart.get(stop);
     if (span) {
-      out += formatMark({ reading: text.slice(span.start, span.end), percent: span.pct, alternatives: span.alts.map((alt) => ({ text: alt.t, percent: alt.pct })) });
+      out += formatMark({ reading: text.slice(span.start, span.end), percent: span.pct, alternatives: span.alts.map((alt) => ({ text: alt.t, percent: alt.pct })), note: span.note });
       at = span.end;
     }
   }
@@ -253,4 +286,4 @@ export function markUncertainWords(text: string, words: ReadonlyArray<{ text: st
 }
 
 /** For an agent reading a person's message with marks (context/render.ts adds it once); in my own voice, one point. */
-export const MARKS_LEGEND = '(In dictated text ⟦?reading|sure %|other words %⟧ is a place the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best. ⟦Diktat⟧…⟦/Diktat⟧ holds what the person spoke: the whole message, or the spoken part of a partly typed one. ⟦~…⟧ is a stamp from the sound, hidden from the person: a pause and its length, or how it is spoken from there on, compared with the rest of the take; it stands a few words exact, and "sounds …" is an impression, not a fact. These marks are for me alone: I put none of them into anything I write, quote or send.)';
+export const MARKS_LEGEND = '(In dictated text ⟦?reading|sure %|other words %|note⟧ is a place of one or more words the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best; a note says in a few words what sounded there or how it was said. ⟦@Name⟧ says who speaks from there on when a recording holds more than one voice. ⟦Diktat⟧…⟦/Diktat⟧ holds what the person spoke: the whole message, or each recording of a partly typed one – text between two of them was typed, and "⟦/Diktat⟧⟦Diktat⟧" is where the recording stopped and started again. ⟦~…⟧ is a stamp from the sound, hidden from the person: a pause and its length, or how it is spoken from there on, compared with the rest of the take; it stands a few words exact, and "sounds …" is an impression, not a fact. These marks are for me alone: I put none of them into anything I write, quote or send.)';

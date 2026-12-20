@@ -23,6 +23,7 @@ import { levelAllows } from '../notify/levels.ts';
 import { callLine } from '../../shared/model/call.ts';
 import { existsSync } from 'node:fs';
 import type { RuntimeServices } from '../contracts.ts';
+import { retakeOf } from '../voice/retake.ts';
 
 
 export { chatWakeKey, type DeliveryDeps } from './delivery-route.ts';
@@ -173,7 +174,7 @@ const isRecording = (mime: unknown) => typeof mime === 'string' && /^(audio|vide
 export class DictationWait {
   private readonly s: DictationWaitDeps;
   private readonly waitMs: number;
-  private readonly held = new Map<string, { message: Message; release: (message: Message) => void; timer: ReturnType<typeof setTimeout> }>();
+  private readonly held = new Map<string, { message: Message; release: (message: Message) => void; timer: ReturnType<typeof setTimeout>; retake?: true }>();
   private listening = false;
 
   constructor(deps: DictationWaitDeps, waitMs = DICTATION_WAIT_MS) {
@@ -184,11 +185,30 @@ export class DictationWait {
   /** True when the message is held now (its delivery comes later, once). */
   hold(message: Message, release: (message: Message) => void): boolean {
     if (this.held.has(message.id)) return true;
+    if (this.awaitsRetake(message, release)) return true;
     if (!this.awaitsTranscript(message) || !this.listen()) return false;
-    const timer = setTimeout(() => this.done(message.id), this.waitMs);
-    (timer as { unref?: () => void }).unref?.();
-    this.held.set(message.id, { message, release, timer });
+    this.held.set(message.id, { message, release, timer: this.timer(message.id, this.waitMs) });
     return true;
+  }
+
+  private timer(id: string, ms: number): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => this.done(id), ms);
+    (timer as { unref?: () => void }).unref?.();
+    return timer;
+  }
+
+  /**
+   * A voice message with its fast transcript that is heard again for an agent without ears (voice/retake.ts) waits for
+   * the tagged text, as long as a recording waits for its transcript (DICTATION_WAIT_MS); true when it is held now.
+   */
+  private awaitsRetake(message: Message, release: (message: Message) => void): boolean {
+    const retake = retakeOf(this.s);
+    if (!retake || !this.listen()) return false;
+    const entry = { message, release, timer: this.timer(message.id, this.waitMs), retake: true as const };
+    this.held.set(message.id, entry);
+    if (retake.hold(message, (updated) => this.done(message.id, updated))) return true;
+    this.drop(message.id);
+    return false;
   }
 
   /** Messages held right now (tests). */
@@ -211,7 +231,9 @@ export class DictationWait {
     if (!this.s.bus) return false;
     this.s.bus.on('message.updated', (message) => {
       const entry = this.held.get(message.id);
-      if (entry && (message.body.trim() || message.meta?.dictation)) this.done(message.id, message);
+      if (!entry || entry.retake || !(message.body.trim() || message.meta?.dictation)) return; // a retake's own end releases it
+      this.drop(message.id);
+      if (!this.awaitsRetake(message, entry.release)) this.release(entry.release, message); // its transcript came: heard again first, or now
     });
     this.s.bus.on('message.removed', ({ id }) => this.drop(id)); // deleted while it waited: nobody is woken for it
     this.listening = true;
@@ -229,9 +251,12 @@ export class DictationWait {
 
   private done(id: string, updated?: Message): void {
     const entry = this.drop(id);
-    if (!entry) return;
-    try { entry.release(updated ?? entry.message); } catch (error) {
-      this.s.log?.warn('held dictation not delivered', { messageId: id, error: String(error) });
+    if (entry) this.release(entry.release, updated ?? entry.message);
+  }
+
+  private release(release: (message: Message) => void, message: Message): void {
+    try { release(message); } catch (error) {
+      this.s.log?.warn('held dictation not delivered', { messageId: message.id, error: String(error) });
     }
   }
 }
