@@ -91,6 +91,7 @@ export interface TaskLedger {
   ringedAt?: number; // handled up to this moment, synced with the row (tasks/due.ts): a person's ring and an agent's wake are due when the task's time is reached and lies after it
   repeat?: string; // the task repeats by this word (shared/model/repeat.ts): an agent's `at` moves on at each wake, a person's at Done
   repeatFrom?: number; // the time a repeating task's next round counts from, when not its `at`: after "Later", and a monthly one's first day
+  timeSet?: { by: string; at: number }; // who set its time (`at` or repeat) and when (tasks/create.ts, service.ts update): a time an agent set on its own task wakes it as its own note (tasks/due.ts)
   watch?: TaskWatch; // wakes the owner at each change of what it watches (runtime/watch)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
   givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends

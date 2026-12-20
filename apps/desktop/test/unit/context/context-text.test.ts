@@ -2,7 +2,7 @@
 // nothing sorted, merged or renamed –, the app's own record of an engine's session marked as that; the file holds the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextBlocks, contextFile, contextJson, contextTokens, engineInput, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { contextBlocks, contextFile, contextJson, contextTokens, engineInput, oneLine, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
 
 const read = (body: unknown) => contextBlocks(JSON.stringify(body));
 const short = (blocks: ContextBlock[]) => blocks.map((block) => `${block.area}/${block.kind}: ${block.title}`);
@@ -35,25 +35,52 @@ test('an Anthropic request: the system prompt, the tools, then every message par
   assert.equal(blocks[5]!.text, 'I look it up.\nsignature: sig');
   assert.ok(blocks[7]!.text.startsWith('id: t1\nname: mcp__workforce__web__fetch\ninput:\n{'));
   assert.deepEqual(field(blocks[7], 'input'), input);
-  assert.deepEqual(blocks[8], { area: 'chat', kind: 'result', title: 'user · tool_result', text: 'tool_use_id: t1\nis_error: true\ncontent: Not found', ok: false });
+  assert.deepEqual(blocks[8], { area: 'chat', kind: 'result', title: 'user · tool_result', text: 'tool_use_id: t1\nis_error: true\ncontent: Not found', ok: false, line: 'Not found' });
   assert.match(blocks[9]!.text, /^source:\n\{[\s\S]*image\/png/);
   assert.doesNotMatch(JSON.stringify(blocks), /user_123|8000|ephemeral/, 'request settings are no context');
 });
 
-test("Claude Code's own billing header and identity line stand as one note, not as a second prompt; the JSON copy keeps them", () => {
+test("nothing the model had is left out: Claude Code's own billing header and identity line stand as the system blocks they are", () => {
   const body = {
     system: [
       { type: 'text', text: 'x-anthropic-billing-header: cc_version=2.1.322; cc_entrypoint=sdk-cli;' },
       { type: 'text', text: "You are a Claude agent, built on Anthropic's Claude Agent SDK." },
       { type: 'text', text: '# Autark\nI work in Autark.' },
     ],
-    messages: [{ role: 'user', content: 'Hello' }],
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: '<system-reminder>\nAs you answer the user\'s questions, you can use the following context:\n# userEmail\n…</system-reminder>' }, { type: 'text', text: 'Hello' }] },
+      { role: 'system', content: '# Environment\nPlatform: win32' },
+    ],
   };
   const blocks = read(body);
-  assert.deepEqual(short(blocks), ['system/note: note', 'system/system: system', 'chat/user: user']);
-  assert.equal(blocks[1]!.text, '# Autark\nI work in Autark.');
-  assert.match(contextJson(JSON.stringify(body))!, /Claude Agent SDK/);
-  assert.deepEqual(short(read({ system: [{ type: 'text', text: 'I am Anton.' }], messages: [] })), ['system/system: system'], 'our own prompt alone: no note');
+  assert.deepEqual(short(blocks), ['system/system: system', 'system/system: text', 'system/system: text', 'chat/user: user', 'chat/user: text', 'chat/system: system']);
+  assert.deepEqual(blocks.slice(0, 3).map((block) => block.text), body.system.map((part) => part.text));
+  assert.match(blocks[3]!.text, /^<system-reminder>/, "what the CLI puts into a message stands where it is");
+  assert.equal(blocks.filter((block) => block.kind === 'note').length, 0);
+});
+
+test('a tool, a call, a result and thinking carry one line to stand folded: the name, then what it does or holds; the rest stands whole', () => {
+  const long = `start ${'x'.repeat(400)}`;
+  const blocks = read({
+    system: 'I am Anton.', tools: [{ name: 'mcp__workforce__web__fetch', description: 'Fetches a page.\nAs text.', input_schema: SCHEMA }, { type: 'web_search_20250305', name: 'web_search', max_uses: 8 }],
+    messages: [
+      { role: 'user', content: 'Go' },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: '<REDACTED>', signature: 'c2ln' }, { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'C:\\a.txt', limit: 5 } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: '1\tfirst\n2\tsecond' }] }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't2', name: 'Grep', input: { pattern: long } }] },
+      { role: 'assistant', content: 'Done.' },
+    ],
+  });
+  assert.deepEqual(blocks.map((block) => block.line), [
+    undefined, 'mcp__workforce__web__fetch Fetches a page. As text.', 'web_search max_uses: 8', undefined, '<REDACTED>',
+    'Read {"file_path":"C:\\\\a.txt","limit":5}', '1 first 2 second', blocks[7]!.line, undefined,
+  ]);
+  assert.equal(blocks[7]!.line!.length, 300, 'a long line is cut');
+  assert.ok(blocks[7]!.line!.startsWith('Grep {"pattern":"start xxx') && blocks[7]!.line!.endsWith('…'));
+  assert.match(blocks[4]!.text, /signature: c2ln/, 'the folded part keeps its whole text');
+  const chat = read({ messages: [{ role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'files__read', arguments: '{"path":"a"}' } }] }, { role: 'tool', tool_call_id: 'c1', content: 'inside' }] });
+  assert.deepEqual(chat.map((block) => block.line), ['files__read {"path":"a"}', 'inside']);
+  assert.equal(oneLine(`${'a'.repeat(298)}😀b`).length, 299, 'never cut inside a character');
 });
 
 test('Copy as JSON is the request itself: settings, cache marks and masked values as kept, nothing added; a cut end gives none', () => {
@@ -160,6 +187,10 @@ test("an engine's session: prompt and tools first, then one line that says whose
   assert.equal(blocks.at(-1)!.kind, 'call', 'a call that still runs has no result');
   const gap = read({ ...ENGINE, earlier: [], gap: 'Earlier turns are missing.', left_out: 2 });
   assert.deepEqual(gap.slice(3, 5).map((block) => block.text), ['Earlier turns are missing.', '2 older items are left out here: the context is too long to keep whole. The model had them.']);
+  const lines = read({ ...ENGINE, earlier: [] }).filter((block) => block.line !== undefined).map((block) => [block.kind, block.line]);
+  assert.deepEqual(lines, [
+    ['tool', 'mcp__workforce__chat__send Sends'], ['work', 'Hm'], ['work', '- one'], ['call', 'Write {"text":"abc…'], ['result', 'no'], ['call', 'Read {}'],
+  ], "the app's record folds the same parts");
 });
 
 test('the turns a fresh session was given read as turns: mine as my answers, the others as what was said to me', () => {

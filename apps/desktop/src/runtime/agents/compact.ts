@@ -64,7 +64,7 @@ export function withoutContextLine<T extends { name: string; text: string }>(sec
 
 /** What the tool answers when called without arguments; my context items follow. */
 export const HOW_TO_COMPACT = `First save what stays true beyond this work – a fact, a wish of the person, a way that worked – with memory.write; a handover is only for this work.
-Then call compact again with what should change, any of:
+Then call compact again with what should change, any of (an id is as the list below shows it; a chat line goes by its chat and number, "1.1.2 #57"):
 - handover: a note to myself that replaces everything before now, under these headings:
   ## Goal – what and for whom, and how its result is checked
   ## Rules – the limits and ways of working I am under, word for word: what I must and must not do

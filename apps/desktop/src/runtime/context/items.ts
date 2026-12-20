@@ -14,15 +14,19 @@ import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
 import { cutText, deviceOf } from '../tools/outputs.ts';
 import { byItem, readFold } from '../agents/compact.ts';
+import { messageRef } from './message-ref.ts';
 
 export interface ContextItem {
-  /** A tool call's own id, pending or finished; `result`: its result's, which names it too (agents/compact.ts). */
+  /** The store's id: a message's, or a tool call's own, pending or finished; `result`: its result's, which names it too (agents/compact.ts). */
   id: string;
   result?: string;
   at: number;
   message?: Message;
   call?: { name: string; args: string; status: string; output: string; data: Record<string, unknown> };
 }
+
+/** How the agent names an item: a message by its chat and number, a call by its id. */
+export const itemRef = (item: ContextItem): string => (item.message ? messageRef(item.message) : item.id);
 
 const CHATS = 20;
 const LINES_PER_CHAT = 60;

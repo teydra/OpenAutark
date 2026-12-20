@@ -189,7 +189,11 @@ export class TaskServiceImpl implements TaskService {
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, repeat: patch.repeat ?? undefined }; // the card shows the same word
       }
       if (patch.watch !== undefined) draft.ledger = { ...draft.ledger, watch: patch.watch ?? undefined };
-      if (draft.at !== current.at || draft.ledger.repeat !== current.ledger.repeat) draft.ledger = { ...draft.ledger, repeatFrom: patch.repeatFrom }; // a new time or word starts a new series; "Later" hands the old one on
+      if (draft.at !== current.at || draft.ledger.repeat !== current.ledger.repeat) {
+        // a new time or word starts a new series ("Later" hands the old one on) and is the note of whoever set it (tasks/due.ts)
+        const { timeSet: _old, ...ledger } = draft.ledger;
+        draft.ledger = { ...ledger, repeatFrom: patch.repeatFrom, ...(draft.at !== undefined || ledger.repeat ? { timeSet: { by, at: now } } : {}) };
+      }
       if (patch.status === 'waiting') {
         const wait = patch.waitingOn ?? current.waitingOn!;
         const same = current.status === 'waiting' && current.waitingOn?.on === wait.on && current.waitingOn.who === wait.who;

@@ -227,7 +227,7 @@ const send: Command = {
       ...(attachments.length ? { attachments } : {}),
     }) as Message;
     if (message.authorKind === 'agent') sender = message.authorId;
-    const sent = `Sent to ${title} (#${message.seq}, ${message.id}${attachments.length ? `, ${attachments.length} file${attachments.length === 1 ? '' : 's'}` : ''})`;
+    const sent = `Sent to ${title} (#${message.seq}${attachments.length ? `, ${attachments.length} file${attachments.length === 1 ? '' : 's'}` : ''})`;
     // 04.12.2026: an ask block that became nothing comes back as repair notes (rpc/handlers/messages.ts) – printed under the line
     const repair = (message as Message & { repair?: string[] }).repair ?? [];
     if (!waiter) {
