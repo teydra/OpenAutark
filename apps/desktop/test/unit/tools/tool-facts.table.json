@@ -15,6 +15,7 @@
   "app.install": {"gate":["setup fp=aaebece35c79c7142d2381ed12a6832d:setup"],"gateEmpty":["setup fp=49acfe9e6643acdf07c4de52bf5d1400:setup"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "app.status": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "apps.catalog": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "apps.copy_from": {"gate":["accounts fp=6b36b2049bc831b5007679ff71853795:accounts"],"gateEmpty":["accounts fp=6c6dad8fb99c1e17e6c924892cd9de05:accounts"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "apps.reconnect": {"gate":["accounts fp=27b16a8d22b9090a94225cf7c287d031:accounts"],"gateEmpty":["accounts fp=d3f0c502f04b6e2dc8dd50ed25da9a3f:accounts"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "browser.act": {"gate":["web web=tab fp=6b9d61cf683772fa656e77979f9d9b02:web","read path=/data/files fp=0e4ddd44ffb01552bdcdb6824c7b2cad:read"],"gateEmpty":["web web=tab fp=1b884486b389d4b11846e8a2cd969384:web"],"hidden":[],"vault":[],"core":["browser","browser/bare","finance","finance/bare","research","research/bare","social","social/bare","web","web/bare","saved-hands","saved-hands/bare"],"notOffered":[]},
   "browser.console": {"gate":["web web=tab fp=2820cac9610472a90e5ef4fdad5453d6:web"],"gateEmpty":["web web=tab fp=2160418d2d20826302fb28385f948da8:web"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
