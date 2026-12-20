@@ -16,6 +16,7 @@ import { settingsPatch, syncedSettings } from '../../../src/runtime/devices/sync
 import assert from 'node:assert/strict';
 import { HandlerTable, allowedScope, secureScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register as registerProviders } from '../../../src/runtime/rpc/handlers/providers.ts';
+import { inTrustMode } from '../../../src/runtime/security/rpc-guard.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -302,6 +303,8 @@ test('Trust AI mode: a session that names no agent – another company\'s agent\
   assert.equal(trust.log.filter((line) => line.startsWith('use ')).length, 2, 'both reached the service');
   const secure = handlers('secure');
   await assert.rejects(secure.call('accounts.useFound', { key: 'claude:acc_9hkjanxa' }, OWNER), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden' && /in Secure mode/.test(error.message));
+  await forbidden(secure.call('accounts.useFound', { key: 'claude:acc_9hkjanxa' }, { kind: 'owner', agentId: 'agt_felix000001', guest: true })); // a guest gets nothing in Secure mode
   await forbidden(handlers().call('accounts.useFound', { key: 'codex:default' }, OWNER)); // no settings to read a mode from: nothing is opened
+  assert.equal(inTrustMode({ services: { settings: { get: () => { throw new Error('settings.json unreadable'); } } } as unknown as RuntimeServices }), false, 'settings that cannot be read open nothing');
   assert.deepEqual(secure.log, []);
 });

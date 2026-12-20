@@ -60,10 +60,12 @@ export function isTrustAgent(ctx: Pick<HandlerContext, 'scope' | 'services'>): b
   try { requireTrustAgreementActor(ctx); return true; } catch { return false; }
 }
 
-/** True while this company runs in Trust AI mode by its settings; a rig without the settings service is not. */
+/** True while this company runs in Trust AI mode by its settings; a rig without the settings service, or settings that cannot be read, is not. */
 export function inTrustMode(ctx: Pick<HandlerContext, 'services'>): boolean {
-  const settings = (ctx.services as { settings?: Partial<Pick<HandlerContext['services']['settings'], 'get'>> } | undefined)?.settings?.get?.();
-  return settings !== undefined && securityOf(settings).mode === 'trust';
+  try {
+    const settings = (ctx.services as { settings?: Partial<Pick<HandlerContext['services']['settings'], 'get'>> } | undefined)?.settings?.get?.();
+    return settings !== undefined && securityOf(settings).mode === 'trust';
+  } catch { return false; }
 }
 
 /**
@@ -71,7 +73,7 @@ export function inTrustMode(ctx: Pick<HandlerContext, 'services'>): boolean {
  * the app must not give a reason, it must just do it"): every session with this company's owner token – a named local
  * agent's own `wf` (proven: isTrustAgent) and one that names nobody: the person's token from a command line, a script,
  * and another company's agent, whose `wf --data <this company>` writes as the person here (wf-cli/discover.ts agentOf).
- * Never a guest (shared/api/protocol.ts), a phone, a browser or a linked PC.
+ * Never a guest (shared/api/protocol.ts), a paired phone or browser (a device scope) or a linked PC.
  */
 export function trustsCaller(ctx: Pick<HandlerContext, 'scope' | 'services'>): boolean {
   const { scope } = ctx;
@@ -82,7 +84,7 @@ export function trustsCaller(ctx: Pick<HandlerContext, 'scope' | 'services'>): b
 /**
  * Whose a profile, company or device here is (profiles.*, devices.give …): the person in the app window on this PC, and –
  * CEO 19.12.2026 ("im Trust-AI-Modus geht alles"), 20.12.2026 for a session that names no agent – whoever has this
- * company's owner token in Trust AI mode (trustsCaller). Never a phone, a browser or a linked PC.
+ * company's owner token in Trust AI mode (trustsCaller). Never a paired phone or browser (a device scope) or a linked PC.
  */
 export function atThisPc(ctx: Pick<HandlerContext, 'scope' | 'services'>): boolean {
   const { scope } = ctx;

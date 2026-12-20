@@ -75,7 +75,7 @@ test('in Trust AI mode a named local agent and a session that names none (a `wf 
   assert.deepEqual(calls, []);
 });
 
-test('over the real http server the person\'s token – a command line, a browser here – is the person, but not the window', async () => {
+test('over the real http server the person\'s token – a command line, a browser here – is the person, but not the window (outside Trust AI mode)', async () => {
   const f = fixture();
   try {
     const { port } = await f.server.listen();
