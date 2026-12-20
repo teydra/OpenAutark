@@ -1,13 +1,14 @@
 // 3.1.179 (lost answer on a Claude API key, 10.12.2026): words the model writes before a tool call can come back as a thinking
 // block holding only their summary ("narration"), which looks like reasoning. The API engine read it as such: nobody saw
 // the words, and the model believed it had answered. The chain under test: Messages SSE → AnthropicEngine → turn attempt →
-// outbox → the running turn is told → its closing text reaches the chat.
+// outbox → the running turn is told (an app note with its next tool result, CEO 19.12.2026) → its <chat> block reaches the chat.
 // The two blocks below are real (claude-opus-5-5, thinking display 'summarized', captured 10.12.2026 from a made-up task):
 // they pin the undocumented signature layout engines/narration.ts reads.
 // Owns: these assertions only. Never: the real API – whether a model then writes the words again is not shown here.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { withAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { ChatOutbox, UNSEEN_NOTE } from '../../../src/runtime/agents/chat-out.ts';
 import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
@@ -96,29 +97,34 @@ test('anthropic turn: words that came back only as a summary – the running tur
     if (index === 0) return sendSse(res, response('tool_use', NARRATION, { call: 'toolu_1' }, { call: 'toolu_2' }));
     // The model writes the words again only when it was told that nobody saw them.
     const told = JSON.stringify(req.body.messages.at(-1)).includes('nobody saw it');
-    sendSse(res, response('end_turn', { text: told ? answer : 'I have greeted you.' }));
+    // A turn's answer reaches the chat only as a block (CEO 19.12.2026: no plain-text net).
+    sendSse(res, response('end_turn', { text: told ? `<chat to="${h.chat.id}">${answer}</chat>` : 'I have greeted you.' }));
   });
   const h = setup();
   Object.assign(h.services.runs, { updateItem: () => {} });
   const asked = h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Hello, are you there?' });
+  Object.assign(h.context, { delta: () => ({ text: 'CEO: Hello, are you there?', images: [], lastSeq: asked.seq }) }); // the turn read it: its block is not held
   const ran: string[] = [];
   const { tools } = turnInput().input;
   Object.assign(h.engine, { steer: engine.steer.bind(engine) });
   h.state.script = (input) => engine.run({
     ...input, account: acc, model: 'claude-opus-5-5', tools,
-    callTool: async (_name, _args, callId) => { ran.push(callId!); return { content: [{ type: 'text', text: 'ok' }] }; },
+    // As turn-attempt.ts callTool: an Autark tool's result brings the waiting app notes.
+    callTool: async (_name, _args, callId) => { ran.push(callId!); return withAppNotes(input.runId, { content: [{ type: 'text', text: 'ok' }] }); },
   });
   const request = h.request();
   const plan = (await planTurn(h.services, request))!;
   const routed = { ...h.routed(), lastSeq: asked.seq };
   const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: request.runId });
   const attempt = await runAttempt(h.services, plan, routed, request, out);
+  if (attempt.result.stop === 'done') out.segment(attempt.result.text || attempt.streamed, true); // as turn.ts does
   await out.done();
   finishTurn(h.services, plan, routed, request, attempt, out);
 
   assert.deepEqual(h.chats.messages(h.chat.id, { limit: 20 }).filter((m) => m.authorId === h.tom.id).map((m) => m.body), [answer]);
   assert.deepEqual(ran, ['toolu_1', 'toolu_2'], 'the note holds no call back: it is no new message');
   const last = server.hits('/v1/messages')[1].body.messages.at(-1).content;
-  assert.deepEqual(last.map((block: any) => block.type), ['tool_result', 'tool_result', 'text']);
-  assert.equal(last.at(-1).text, `[chat delivery] ${UNSEEN_NOTE}`);
+  assert.deepEqual(last.map((block: any) => block.type), ['tool_result', 'tool_result'], 'no line beside the results: the app writes none as a person');
+  assert.equal(JSON.stringify(last).split(UNSEEN_NOTE.slice(0, 60)).length - 1, 1, 'the note comes once, inside a tool result');
+  assert.ok(JSON.stringify(last).includes('[chat delivery] Text I wrote before a tool call'));
 });
