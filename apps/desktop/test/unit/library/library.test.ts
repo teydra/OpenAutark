@@ -86,6 +86,7 @@ test('knowledge.find {public} pages with a call to itself, and knowledge.open {l
     const first = textOf(await run('knowledge.find', { query: 'pdf csv forms tip', public: { noScripts: false }, limit: 1 }, s.ctx));
     assert.match(first, /^More: knowledge\.find \{query: "pdf csv forms tip", public: \{page: 2\}, limit: 1\}$/m);
     assert.match(textOf(await run('knowledge.open', { id: 'library:pdf', file: 'scripts/fill.py' }, s.ctx)), /print\(1\)$/);
+    assert.match(textOf(await run('knowledge.find', { query: 'Rechnung', public: true }, s.ctx)), /Nothing in the public library for "Rechnung"\. Its entries are written in English: the same in English words finds more/, '3#42');
   } finally { s.done(); }
 });
 
