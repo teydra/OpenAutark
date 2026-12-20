@@ -106,7 +106,8 @@ const RECENT_MODEL_RUNS = 512;
 
 /**
  * The model table of every agent's prompt (the volatile section 'models', context/prompt-volatile.ts): the work models that
- * can run now with list price, AA index, how a turn on each is paid and our note (routing/model-facts.ts factsTable); ''
+ * can run now with the model table's overall, intelligence, people's votes and effort note (else AA's index), list price,
+ * cost per task, how a turn on each is paid, our note and the sources' credits (routing/model-facts.ts factsTable); ''
  * when the catalog cannot be read or nothing is connected. Recent use decides which of them stand in it (RECENT_MODEL_RUNS).
  */
 export function modelsTable(services: RuntimeServices): string {
