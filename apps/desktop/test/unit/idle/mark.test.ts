@@ -103,10 +103,10 @@ async function finished(text: string, patch: { tools?: Array<{ name: string; cat
   return { h, outcome, mine, journaled };
 }
 
-test('finishTurn: the person reads the text without the mark, the journal keeps none', async () => {
+test('finishTurn: the text outside blocks stays in the run log without the mark; nothing of it is posted', async () => {
   for (const [text, said] of [['Yes – all four are filed.\n\n<idle/>', 'Yes – all four are filed.'], ['ok<idle/>', 'ok']]) {
     const { mine, journaled } = await finished(text);
-    assert.deepEqual(mine, [said]);
+    assert.deepEqual(mine, [], 'CEO 19.12.2026: only <chat> blocks reach a chat (the outbox posts them without the mark, see above)');
     assert.deepEqual(journaled, [said], 'the journaled Answer (a part\'s result reads it) has no mark');
   }
   assert.deepEqual((await finished('<idle/>')).mine, [], 'a text of only the mark sends nothing');
