@@ -9,16 +9,22 @@
 // - Text (--text-size): content – textareas (system prompts, skills, notes), rendered markdown and code take it as their
 //   --ui-text (base.css); a chat's own column grows as a whole by CSS zoom (--chat-zoom, chat.css; Theo 17.11.2026),
 //   inside it both sizes read 1. Ctrl and + / = / − / 0 on the desktop steps the text size by 1 px (shell/Shell.tsx).
-// Owns: the defaults, the bounds, the stored sizes and the root properties. Never: zooms the whole window or any native view.
+// Owns: the stored sizes and the root properties. Never: zooms the whole window or any native view.
 
 import { signal } from '@preact/signals';
+import { SCREEN_SETTINGS } from '../../shared/model/screen-settings.ts';
 
 /** One size: its default (what the stylesheets are written for), its bounds and where it is kept. */
 export interface SizeSpec { base: number; min: number; max: number; key: string }
+/** Default and bounds stand with the other settings of a screen (shared/model/screen-settings.ts). */
+function boundsOf(key: 'labelPx' | 'textPx'): Pick<SizeSpec, 'base' | 'min' | 'max'> {
+  const { default: base, min, max } = SCREEN_SETTINGS[key];
+  return { base, min, max };
+}
 /** Labels: written for 13 px (most labels); 10–17 px, what fixed cells (header, rail) still hold. */
-export const LABELS: SizeSpec = { base: 13, min: 10, max: 17, key: 'wf.labelPx' };
+export const LABELS: SizeSpec = { ...boundsOf('labelPx'), key: 'wf.labelPx' };
 /** Text: written for 14 px (a chat message); 10–24 px. */
-export const TEXT: SizeSpec = { base: 14, min: 10, max: 24, key: 'wf.textPx' };
+export const TEXT: SizeSpec = { ...boundsOf('textPx'), key: 'wf.textPx' };
 
 /** The labels size now, in px. */
 export const labelPx = signal(LABELS.base);
@@ -66,4 +72,9 @@ export function restoreTextSizes(): void {
     try { raw = localStorage.getItem(spec.key); } catch { /* none */ }
     apply(spec, raw === null ? spec.base : clampPx(raw, spec));
   }
+}
+
+/** Follows a size another window of this device set (an agent's change reaches one window; ui main, once). */
+export function followTextSizes(): void {
+  addEventListener('storage', (event) => { if (event.key === null || event.key === LABELS.key || event.key === TEXT.key) restoreTextSizes(); });
 }

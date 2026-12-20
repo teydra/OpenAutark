@@ -77,7 +77,7 @@ export class Security implements SecurityService {
     return effective(securityOf(this.services().settings.get()));
   }
 
-  check(req: Pick<GateRequest, 'agentId' | 'capability' | 'path' | 'app' | 'site' | 'web' | 'fingerprint'>): 'open' | 'ask' | 'closed' {
+  check(req: Pick<GateRequest, 'agentId' | 'capability' | 'path' | 'app' | 'site' | 'web' | 'capture' | 'fingerprint'>): 'open' | 'ask' | 'closed' {
     return decide(this.current(), this.places(), req).verdict;
   }
 
@@ -393,7 +393,7 @@ const STRICT: Readonly<Record<'open' | 'ask' | 'closed', number>> = { open: 0, a
 
 /** What `decide` needs of a gate request besides the switch (the request's own capability), kept with the held request. */
 function stepOf(req: GateRequest): NonNullable<StoredRequest['step']> {
-  return { ...(req.path ? { path: req.path } : {}), ...(req.app ? { app: req.app } : {}), ...(req.site ? { site: req.site } : {}), ...(req.web ? { web: req.web } : {}) };
+  return { ...(req.path ? { path: req.path } : {}), ...(req.app ? { app: req.app } : {}), ...(req.site ? { site: req.site } : {}), ...(req.web ? { web: req.web } : {}), ...(req.capture ? { capture: true as const } : {}) };
 }
 
 function folderExists(target: string): boolean {

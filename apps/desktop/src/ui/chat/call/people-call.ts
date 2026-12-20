@@ -22,6 +22,7 @@ import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
+import { soundArrived } from './call-sound.ts';
 import { callShare } from './call-view.ts';
 import { callMuted } from './mute.ts';
 import { PeopleAudio, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
@@ -189,12 +190,14 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
     },
     play: (peerId, stream) => {
       play(peerId, stream);
+      soundArrived(key(peerId), stream && { callId, person: person(peerId), stream });
       seen.plays(key(peerId), stream && { callId, conversationId, personId: person(peerId), name: input.name(peerId), ...(input.guests ? { guest: true as const } : {}) });
       seen.hear(key(peerId), person(peerId), stream && meterOf(stream));
     },
     media: (peerId, sent) => {
       const media = sent && input.guests ? { ...sent, voice: undefined, voiced: false } : sent;
       play(`${peerId} voice`, media?.voice ?? null); // the agents' voice, in its own element: never part of this person's level
+      soundArrived(`${key(peerId)} voice`, media?.voice ? { callId, stream: media.voice } : null);
       seen.media(key(peerId), callId, conversationId, person(peerId), media);
     },
     videoCodecs,

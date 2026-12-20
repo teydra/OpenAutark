@@ -10,7 +10,9 @@
 // and the panel is there again when it comes back).
 // TodoButton carries it out as FLAG_KEEP_SCREEN_ON on its own window (Android's own way, no permission, also over the lock
 // screen): the flag goes with the window, and once it clears the phone's own timeout counts from there.
-// Never: turns the screen on, keeps it on without a touch on the bubble first, or changes the brightness.
+// A take "Hey Autark" started counts like the panel's mic only once its first seconds held the words (WakeCheck, review of
+// PR 837): a wrong reaction must not hold the screen, and one nobody could check ends on its own quiet (WakeCheck.QUIET_MS).
+// Never: turns the screen on, keeps it on without a touch on the bubble or the checked words first, or changes the brightness.
 package com.teydralab.autark.android.phoneuse;
 
 final class ScreenAwake {

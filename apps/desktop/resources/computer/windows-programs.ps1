@@ -8,7 +8,8 @@
 #   that may not be read (it runs as administrator) is missing.
 # - {"close":[hwnd,…],"pids":[pid,…],"idleMs":n} looks once more and then asks these windows to close, as their own X does:
 #   {"result":"used"} nothing was asked – somebody used the PC, or the program is in front, plays sound or shows a dialog;
-#   {"result":"closed"} the windows are gone; {"result":"open"} one stayed, it may ask something.
+#   {"result":"closed"} the windows are gone and the processes that held them ended; {"result":"hidden"} the windows are gone,
+#   the program runs on without one, e.g. beside the clock; {"result":"open"} one stayed, it may ask something.
 # It writes one JSON line (ASCII) and exits; a failure is {"result":"error","message":"…"}.
 # Never: ends a process, sends keys or clicks, or brings a window to the front.
 
@@ -162,25 +163,39 @@ namespace AutarkPrograms
             return found;
         }
 
+        static bool Runs(int pid)
+        {
+            try { using (Process one = Process.GetProcessById(pid)) return !one.HasExited; }
+            catch (ArgumentException) { return false; } // it ended
+            catch (System.ComponentModel.Win32Exception) { return true; } // it is there, but not ours to read
+        }
+
         public static string Close(long[] windows, int[] pids, long idleMs)
         {
             List<int> own = new List<int>(pids);
+            List<int> asked = new List<int>();
             if (windows.Length == 0 || Idle() < idleMs || own.Contains(Front())) return "used";
             foreach (int pid in Sound()) if (own.Contains(pid)) return "used";
             foreach (long hwnd in windows)
             {
                 IntPtr window = new IntPtr(hwnd);
-                if (IsWindow(window) && (!own.Contains(PidOf(window)) || !IsWindowEnabled(window))) return "used";
+                if (!IsWindow(window)) continue;
+                int pid = PidOf(window);
+                if (!own.Contains(pid) || !IsWindowEnabled(window)) return "used";
+                if (!asked.Contains(pid)) asked.Add(pid);
             }
+            // Its windows went before the ask, e.g. beside the clock: whether one of its processes runs tells which.
+            if (asked.Count == 0) return own.Exists(Runs) ? "hidden" : "closed";
             foreach (long hwnd in windows) PostMessage(new IntPtr(hwnd), WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            bool left = true;
             for (int waited = 0; waited < 15000; waited += 250)
             {
-                bool left = false;
+                left = false;
                 foreach (long hwnd in windows) if (IsWindow(new IntPtr(hwnd)) && IsWindowVisible(new IntPtr(hwnd))) left = true;
-                if (!left) return "closed";
+                if (!left && !asked.Exists(Runs)) return "closed";
                 Thread.Sleep(250);
             }
-            return "open";
+            return left ? "open" : "hidden";
         }
     }
 }

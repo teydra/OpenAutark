@@ -11,7 +11,6 @@ import type { Supervisor } from '../system/supervisor.ts';
 import type { MemoryReadings } from '../system/memory-reading.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { FIRST_FOLDER } from '../../shared/model/companies.ts';
-import { aiOf } from '../../shared/model/system.ts';
 import { relieveMemory } from '../agents/memory-relief.ts';
 import { criticalMemory, RunawayGuard } from '../agents/runaway.ts';
 import { MEMORY_FOLDER, PcMemory } from '../system/pc-memory.ts';
@@ -39,7 +38,6 @@ export function createPcMemory(s: RuntimeServices, deps: { readings: MemoryReadi
     pid: process.pid,
     now: () => Date.now(),
     total: totalmem(),
-    limitGb: () => aiOf(s.settings.get()).memoryGb,
     relieve: () => relieveMemory(s),
     inUse: () => readings.inUse(),
     measure: async (runtimes) => { const list = await listProcesses(); return list && usageOf(list, runtimes); },

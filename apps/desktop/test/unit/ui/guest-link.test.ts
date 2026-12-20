@@ -42,9 +42,9 @@ async function rig(t: TestContext) {
       return { host, seen, url, fragment: url.hash.slice(1), named };
     },
     async guest(fragment: string, name: string) {
-      const seen = { waiting: 0, inside: undefined as { you: string; legacy: boolean } | undefined, people: [] as GuestPerson[], lines: [] as GuestLine[], signals: [] as Array<{ from: string; signal: CallSignal }>, gone: undefined as GuestGone | undefined };
+      const seen = { waiting: 0, inside: undefined as { you: string; legacy: boolean } | undefined, recording: [] as string[], people: [] as GuestPerson[], lines: [] as GuestLine[], signals: [] as Array<{ from: string; signal: CallSignal }>, gone: undefined as GuestGone | undefined };
       const session = await joinAsGuest({
-        waiting: () => { seen.waiting++; }, inside: (inside) => { seen.inside = inside; }, people: (people) => { seen.people = people; },
+        waiting: () => { seen.waiting++; }, inside: (inside) => { seen.inside = inside; }, people: (people) => { seen.people = people; }, recording: (name) => { seen.recording.push(name); },
         signal: (from, signal) => { seen.signals.push({ from, signal }); }, line: (line) => { seen.lines.push(line); }, ended: (why) => { seen.gone = why; },
       }, { fragment, name }, relay.url);
       closers.push(() => session.close());
@@ -343,4 +343,48 @@ test('this page with the host of 0.3.67: told it is an older app, it chats and s
   assert.ok(old.send('Welcome'));
   await until('answered', () => guest.seen.lines.length === 2);
   assert.deepEqual(guest.seen.lines.map(({ name, text }) => ({ name, text })), [{ name: 'Guest · Jo', text: 'Hello' }, { name: 'Host', text: 'Welcome' }]);
+});
+
+/** A page of 0.3.68: protocol 2, but it does not say that it shows the recording sign. */
+async function pageWithoutSign(net: Awaited<ReturnType<typeof rig>>, fragment: string, name: string) {
+  const { stringify } = JSON;
+  JSON.stringify = ((value: unknown, ...rest: []) => stringify(value && typeof value === 'object' && 'signs' in value ? { ...value, signs: undefined } : value, ...rest)) as typeof JSON.stringify;
+  try {
+    const guest = await net.guest(fragment, name);
+    await until(`${name} is in`, () => !!guest.seen.inside);
+    return guest;
+  } finally { JSON.stringify = stringify; }
+}
+
+test('no guest is recorded unseen: the page shows it, a late one too, and an older page reads it in its chat', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { host, fragment } = await net.host();
+  host.direct(true);
+  const jo = await net.guest(fragment, 'Jo');
+  await until('Jo is in', () => !!jo.seen.inside);
+  const mia = await pageWithoutSign(net, fragment, 'Mia');
+  const { page } = await oldPage(net, fragment, 'Old');
+  await until('Old is in', () => page.lines.length > 0);
+  const before = page.lines.length;
+
+  host.recording('Ada');
+  host.recording('Ada'); // the call's row is written again: no second word
+  await until('all three know', () => jo.seen.recording.length > 0 && mia.seen.lines.length > 0 && page.lines.length > before);
+  const late = await net.guest(fragment, 'Late');
+  await until('the late one knows', () => late.seen.recording.length > 0);
+  const lateOld = await pageWithoutSign(net, fragment, 'Late too');
+  await until('also on an older page', () => lateOld.seen.lines.length > 0);
+
+  host.recording('');
+  await until('all know that it ended', () => jo.seen.recording.length === 2 && late.seen.recording.length === 2 && mia.seen.lines.length === 2 && page.lines.length === before + 2);
+  assert.deepEqual([jo.seen.recording, late.seen.recording], [['Ada', ''], ['Ada', '']]);
+  assert.deepEqual(jo.seen.lines, [], 'the sign, not a line of chat as well');
+  const told = ['Ada is recording this meeting.', 'The recording has ended.'];
+  assert.deepEqual(mia.seen.lines.map(({ name, text }) => ({ name, text })), told.map((text) => ({ name: 'Autark', text })));
+  assert.deepEqual(page.lines.slice(before).map((line) => line.text), told);
+  assert.equal(lateOld.seen.lines[0].text, told[0]);
+
+  const after = await net.guest(fragment, 'After');
+  await until('After is in', () => !!after.seen.inside && after.seen.people.length > 0);
+  assert.deepEqual(after.seen.recording, [], 'nothing is recorded any more');
 });

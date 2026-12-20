@@ -19,6 +19,8 @@ export interface GateRequest {
   /** web: the site the step reaches, or what it is when it reaches none (policy.ts CheckInput). */
   site?: string;
   web?: 'search' | 'tab';
+  /** computer: the step shows the screen to others (policy.ts CheckInput). */
+  capture?: true;
   /** A step of a kind the person allows once for the whole run (needs.ts job); its fingerprint names the kind, not the step. */
   job?: JobKind;
   /** With job 'use': the app the yes is for (JobScope). */
