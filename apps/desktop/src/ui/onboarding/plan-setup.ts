@@ -27,9 +27,10 @@ const CLI: Record<PlanProvider, string> = { codex: 'Codex', claude: 'Claude Code
 const SIGNED_IN: Record<PlanProvider, string> = { codex: 'ChatGPT account signed in', claude: 'Claude account signed in', antigravity: 'Google account signed in' };
 export const GOOGLE_ALREADY = 'Already signed in – Antigravity keeps one Google account per PC.';
 
-export const SIGN_IN_TEXT = 'Finish signing in in your browser…';
+/** Stanislaus 20.12.2026: no waiting text – the button opens a new browser each time. */
+export const SIGN_IN_TEXT = '';
 /** Sara's first-setup test 07.12.2026: Anthropic's page asks to "Authorize" Claude Code, a name the person never chose. */
-export const signInText = (provider: PlanProvider): string => provider === 'claude' ? `${SIGN_IN_TEXT} Claude asks you to "Authorize" – click it, then come back here.` : SIGN_IN_TEXT;
+export const signInText = (provider: PlanProvider): string => provider === 'claude' ? 'Claude asks you to "Authorize" – click it.' : SIGN_IN_TEXT;
 /** AF-024 (Autark-Plus #24): the install's share of add's deadline – the runtime's 5-minute install stop (install.ts) plus a margin. */
 export const INSTALL_WAIT_MS = 6 * 60_000;
 /** … and the sign-in start's, above the runtime's own start budget (a slow CLI: 30 s `--help` + 90 s initialize). */
