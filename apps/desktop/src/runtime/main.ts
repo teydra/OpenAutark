@@ -143,8 +143,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
-  // 07.12.2026: after a start that set old data aside, what still means the same is taken over (once, in the background) and
-  // the person is asked whether their AI should try to bring back the rest (old-data/consent.ts).
+  // After a start that set old data aside, the person is asked once whether their AI should bring it back (old-data/consent.ts).
   const offOldData = startOldData(s);
   // After a GitHub sign-in the GitHub connected app uses it (github/connected-app.ts).
   const offFirstAnswer = startFirstAnswer(s, () => { giveFeedTasks(s); giveTeamFaceTasks(s); givePictureTask(s); }); // 09.12.2026: whatever asks the person waits for the first useful answer (cards: offers/offers.ts; the face tasks' start)

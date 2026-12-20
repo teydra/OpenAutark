@@ -11,9 +11,9 @@ const trust = (change: Partial<SecuritySettings> = {}): string => securityLine({
 const CODE = "A code sent to the CEO's phone or mail for a login I read there myself.";
 const secure = (change: Partial<SecuritySettings> = {}): string[] => securityLine({ security: { ...securityDefaults('secure'), ...change } }).split('\n');
 
-test('Trust AI, everything open: what I decide, what stays the CEO\'s, and that the app holds nothing', () => {
+test('Trust AI, everything open: what I decide, what stays the CEO\'s, and that only a browser\'s pay button or fee box still asks', () => {
   assert.equal(trust(), "Trust AI: I decide and act, also at the PC's own prompts (a Yes, a password, the lock screen). "
-    + "The CEO's alone: the security mode, its switches and the answers to the app's requests. The app holds none of my steps for an answer. " + CODE);
+    + "The CEO's alone: the security mode, its switches and the answers to the app's requests. In a browser the app still holds a pay or order button or a box that agrees to a fee or an amount until the CEO answers. " + CODE);
   assert.equal(trust(), trust(), 'deterministic');
 });
 
@@ -22,11 +22,11 @@ test('Trust AI with switches on ask: exactly those are named, with what the app 
   assert.match(held, /The app holds what it sees of these until the CEO answers: a payment, a public post, a message to someone outside the company, a report to Autark's maker\. One it cannot see \(in another app, on a phone, behind a button it does not recognise\) I bring to the CEO myself\. What was held or declined has not happened, and I say so\. A code sent /);
   assert.ok(held.endsWith(CODE), held);
   assert.match(trust({ money: 'ask' }), /until the CEO answers: a payment\. One it cannot see/);
-  assert.doesNotMatch(trust({ commands: 'ask', setup: 'ask' }), /until the CEO answers/, 'the other switches hold nothing in this mode');
+  assert.doesNotMatch(trust({ commands: 'ask', setup: 'ask' }), /of these until the CEO answers|has not happened/, 'the other switches hold nothing in this mode');
 });
 
 test('Trust AI: a report to the maker is held, open or switched off as its own switch says', () => {
-  assert.match(trust({ feedback: 'ask' }), /until the CEO answers: a report to Autark's maker\. What was held or declined has not happened, and I say so\. A code sent /, 'the app sees every one: no sentence about what it cannot see');
+  assert.match(trust({ feedback: 'ask' }), /until the CEO answers: a report to Autark's maker\. In a browser the app still holds a pay or order button or a box that agrees to a fee or an amount until the CEO answers\. What was held or declined has not happened, and I say so\. A code sent /, 'the app sees every one: no sentence about what it cannot see');
   assert.match(trust({ feedback: 'no' }), /Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either\. A code sent /);
   assert.doesNotMatch(trust({ message: 'ask', feedback: 'yes' }), /maker/);
 });

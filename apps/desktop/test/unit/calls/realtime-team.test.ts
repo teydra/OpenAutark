@@ -15,7 +15,7 @@ function team() {
   h.org.add(agent('ag_ava', 'Ava', { role: 'Assistant. ' }));
   h.org.add(agent('ag_ben', 'Ben', { role: 'Lead' }));
   h.org.add(agent('ag_cleo', 'Cleo'));
-  Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Gerd', language: 'en' } }) } });
+  Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Gerd' } }) } });
   const group = h.chats.create({ agentIds: ['ag_ava', 'ag_ben', 'ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_ben' });
   const solo = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   const empty = h.chats.create({ agentIds: [], createdBy: HUMAN_ID });
@@ -55,4 +55,12 @@ test('with one agent the instructions are what they were: no team paragraph', ()
   const h = team();
   assert.equal(realtimeInstructions(h.services, 'ag_ava', h.solo.id), realtimeInstructions(h.services, 'ag_ava', h.solo.id, otherAgents(h.services, h.solo.id, 'ag_ava')));
   assert.doesNotMatch(realtimeInstructions(h.services, 'ag_ava', h.solo.id), /more agents/);
+});
+
+test('audit 20.12.2026: the voice answers in at most two sentences, promises nothing and leaves noise and fillers unanswered', () => {
+  const h = team();
+  const text = realtimeInstructions(h.services, 'ag_ava', h.solo.id);
+  assert.match(text, /at most two short (spoken )?sentences/);
+  assert.match(text, /I promise no(thing I have not done| result or time)/);
+  assert.match(text, /a filler like "Mhm" or a broken fragment gets no answer/);
 });

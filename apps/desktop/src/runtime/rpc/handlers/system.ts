@@ -28,6 +28,7 @@ import { installBuild } from '../../system/install-record.ts'; // B-080
 import { updateOn } from '../../devices/sync/update.ts'; // 19.11.2026
 import { id, input, isIdLike, optBool, optText, text } from '../params.ts';
 import { onDevice } from './files-path.ts'; // B-081: system.root of a linked CEO PC
+import { systemEnvironment } from '../../settings/defaults.ts';
 import { fromMain } from './security.ts'; // 16.11.2026: system.prepareRestart answers main's own link only
 import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-log.ts'; // 16.11.2026: Settings › Security's change log
 import { topicsOf } from '../scopes.ts';
@@ -39,6 +40,18 @@ import { settingsNeed } from '../../security/rpc-needs.ts';
 import { endFullAutark } from '../../security/full-autark.ts';
 import { offerMoment } from '../../offers/offers.ts';
 import { SETTINGS_SCOPE, scopeOf } from '../../../shared/model/settings-scope.ts';
+
+/** A language tag for speech recognition ("de_AT" → "de-AT", extensions dropped), or null for the phone's own. */
+export function speechTag(value: unknown): string | null {
+  const raw = typeof value === 'string' && value.length <= 64 ? value.trim().replaceAll('_', '-') : '';
+  if (!raw || !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(raw)) return null;
+  try {
+    const locale = new Intl.Locale(raw); // baseName excludes extensions/private-use parameters not needed for recognition
+    return !locale.language || locale.language === 'und' ? null : locale.baseName;
+  } catch {
+    return null;
+  }
+}
 
 /** The settings sections a phone/browser changes over plain LAN http (over a secure transport: every section). */
 const PLAIN_SECTIONS: ReadonlySet<string> = new Set(['preferences', 'notifications']);
@@ -199,18 +212,8 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
 
-  table.add('todos.speechLanguage', { agent: 'open', params: { type: 'object', description: 'The Android To-do Bubble only needs the owner\'s preferred speech language.', properties: {} } }, (_params, ctx) => {
-    const value = ctx.services.settings.get().profile.language;
-    const raw = typeof value === 'string' && value.length <= 64 ? value.trim().replaceAll('_', '-') : '';
-    if (!raw || !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(raw)) return { language: null };
-    try {
-      // baseName excludes locale extensions/private-use parameters not needed for recognition.
-      const locale = new Intl.Locale(raw);
-      return { language: (!locale.language || locale.language === 'und') ? null : locale.baseName };
-    } catch {
-      return { language: null };
-    }
-  });
+  // CEO 20.12.2026: no language setting – the Bubble hears in this PC's display language (null: the phone's own).
+  table.add('todos.speechLanguage', { agent: 'open', params: { type: 'object', description: 'The Android To-do Bubble only needs the language to hear speech in: this PC\'s display language.', properties: {} } }, () => ({ language: speechTag(systemEnvironment().locale) }));
   table.add('settings.get', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
     const person = personOf(ctx);
     const settings = ctx.services.settings.get();

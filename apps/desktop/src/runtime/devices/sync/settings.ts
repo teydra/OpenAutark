@@ -25,7 +25,7 @@ import { plain } from '../basics.ts';
 
 /** The keys each section carries as one unit – what PCs since 0.3.13 send in it (frozen 22.11.2026: never changed). */
 const BASE: Readonly<Record<string, readonly string[]>> = {
-  profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
+  profile: ['name', 'company', 'avatarFileId', 'timezone'],
   preferences: ['theme', 'enterSends', 'openAtLogin'],
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
   voice: ['ttsVoice', 'vocabulary', 'realtime', 'localStt', 'localTts'],

@@ -42,6 +42,18 @@ test('a version newer than every curated one takes its predecessor\'s prior with
   assert.equal(PRIORS.forNewer('gpt-7-luna')?.tier, 'small');
 });
 
+test('a new model shows its predecessor\'s note, marked as the predecessor\'s', () => {
+  const priors = Priors.parse({
+    version: 'test', categories: {},
+    models: [
+      { match: 'gpt-6.3-astra*', name: 'GPT-6.3 Astra', tier: 'frontier', smarts: 95, strengths: {}, note: 'Good for: leading.' },
+      { match: 'gpt-6-luna*', tier: 'small', strengths: {} },
+    ],
+  });
+  assert.equal(priors.forNewer('gpt-6.4-astra')?.note, 'New – no experience of ours yet; its predecessor GPT-6.3 Astra: Good for: leading.');
+  assert.equal(priors.forNewer('gpt-7-luna')?.note, undefined, 'no note to pass on, none made up');
+});
+
 test('known, older or unrelated models take nothing from forNewer', () => {
   for (const model of ['claude-fable-5-1', 'claude-fable-5', 'claude-opus-5-5', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-6.1-sol-fast', 'gpt-7', 'some-embed-2', 'claude-fable']) {
     assert.equal(PRIORS.forNewer(model), undefined, model);

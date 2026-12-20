@@ -59,15 +59,15 @@ test('a change in one unit never resets another: the later routing and the later
   }
 });
 
-test('two CEOs of one company are two people: each keeps their own name, picture and language, the company\'s name is shared', async () => {
+test('two CEOs of one company are two people: each keeps their own name and picture, the company\'s name is shared', async () => {
   const net = new Net();
-  const a = withStore(net, 'dev_a', { profile: { name: 'Alex', company: 'Berger', avatarFileId: AVATAR, language: 'de', notes: 'short lines' } });
-  const b = withStore(net, 'dev_b', { profile: { name: 'Mia', company: '', language: 'en' } });
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex', company: 'Berger', avatarFileId: AVATAR, notes: 'short lines' } });
+  const b = withStore(net, 'dev_b', { profile: { name: 'Mia', company: '' } });
   net.member('per_mia', 'Mia').role = 'ceo';
   link(a, b, 'per_mia');
   await settled();
-  const alex = { name: 'Alex', company: 'Berger', avatarFileId: AVATAR, language: 'de', notes: 'short lines' };
-  assert.deepEqual(profileOf(b), { name: 'Mia', company: 'Berger', language: 'en' }, 'the company\'s part only');
+  const alex = { name: 'Alex', company: 'Berger', avatarFileId: AVATAR, notes: 'short lines' };
+  assert.deepEqual(profileOf(b), { name: 'Mia', company: 'Berger' }, 'the company\'s part only');
   assert.deepEqual(profileOf(a), alex, 'and nothing of Mia comes back');
   edit(a, { profile: { name: 'Alex Berger' } }, 100);
   await settled();
@@ -217,7 +217,7 @@ test('22.11.2026: a kept unit this PC knows now (a later version) moves into set
  * (shared/model/settings-scope.ts 'device' and 'here').
  */
 const SECTION_FORM: Record<string, string[]> = {
-  profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
+  profile: ['name', 'company', 'avatarFileId', 'timezone'],
   preferences: ['theme', 'enterSends'], // openAtLogin is each PC's own: only a copy as received names it
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
   voice: ['vocabulary', 'realtime'], // localStt is each PC's own, like openAtLogin. BASE in sync/settings.ts still names ttsVoice and localTts (retired 17.12.2026): kept frozen, they just never occur here (nor does its feedback section)

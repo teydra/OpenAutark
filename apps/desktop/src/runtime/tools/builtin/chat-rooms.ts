@@ -48,6 +48,9 @@ function membersOf(ctx: ToolContext, ids: string[]) {
   };
 }
 
+/** A title that names the chat a test: "Test by Sara", "Test_by_Sara_layout", "Test: echo", "Testchat …". */
+export const testTitle = (title: string | undefined): boolean => /^\s*test(?:[\s_:\-–]|chat|lauf|$)/iu.test(title ?? '');
+
 /** Asks for more than the pair's default 1:1: a title, hidden, a parent or a voice room. */
 const more = (args: { title?: unknown; hidden?: unknown; parent?: unknown; room?: unknown }): boolean =>
   (typeof args.title === 'string' && args.title.trim() !== '') || !!args.hidden || !!args.parent || !!args.room;
@@ -56,7 +59,8 @@ const more = (args: { title?: unknown; hidden?: unknown; parent?: unknown; room?
 function newChat(ctx: ToolContext, ids: string[], args: OpenArgs, nothing: string): ReturnType<typeof json> | ReturnType<typeof failure> {
   const why = scopeRefusal(ctx, [], [ctx.agent.id, ...ids]);
   if (why) return failure(`${nothing} ${why}`);
-  const settings = args.hidden || args.room ? { ...(args.hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}) } : undefined;
+  const hidden = args.hidden || testTitle(args.title); // audit 20.12.2026: an agent's test chat ("Test by Sara …") stays out of the person's list
+  const settings = hidden || args.room ? { ...(hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}) } : undefined;
   const conversation = ctx.services.chats.create({ title: args.title?.trim() || undefined, ...membersOf(ctx, ids), createdBy: ctx.agent.id, lead: ctx.agent.id, settings });
   if (args.parent) {
     try { setParent(ctx.services, conversation.id, args.parent, ctx.agent.id); } catch (error) {

@@ -1,6 +1,6 @@
 ---
 name: app-settings
-description: I read this when the person asks to change an app setting, or wants to be addressed in a special way. It shows the tools settings.open and settings.change, also for another PC or a phone, and settings.json, where the app's settings live - e.g. theme, notifications, language, profile notes, models, voice, devices, text size.
+description: I read this when the person asks to change an app setting, or wants to be addressed in a special way. It shows the tools settings.open and settings.change, also for another PC or a phone, and settings.json, where the app's settings live - e.g. theme, notifications, profile notes, models, voice, devices, text size.
 metadata:
   modes:
     - none
@@ -34,7 +34,7 @@ Whom a setting counts for stands at its section or at the key, and I tell the pe
 this company:
 - **For the whole company** (models, voice, agents, library): this company alone, on every PC of it.
 - **For the person, in all their companies** (theme, Enter sends, sound, working hours, anonymous count): changing it here
-  changes it in every company they have on this PC at once; their name, picture and language each company keeps itself.
+  changes it in every company they have on this PC at once; their name and picture each company keeps itself.
 - **For this PC, in all companies on it** (start at sign-in, keep awake, who uses this PC): the same, and it never goes to
   another PC.
 - **For this company on this PC only** (security mode and switches, window layout, ports): nowhere else.
@@ -51,17 +51,17 @@ it. In Secure mode these texts and the section are theirs: the app keeps them cl
 tell them, with why.
 
 Each page of the Settings window is a view on this file or on a file beside it, and its header opens that file. Some
-keys have no row in the window (language, time zone, notification categories and quiet hours, the day's buffer); they
+keys have no row in the window (time zone, notification categories and quiet hours, the day's buffer); they
 work the same, and I change them here when the person wants something different.
 
 ## How the person wants to be spoken to
-I answer in the language I am written or spoken to in; the app names none to me. `profile.language` (`"en"`, `"de"` …) is what
-dictation, calls and the phone's answer expect to hear, so I set it when the person speaks another language for good.
-Anything more special – English for code reviews, "du" rather than "Sie", a name they like to be called – I write as one short
-line into `profile.notes` (up to 600 characters). Every agent reads it under "What we settled here", and each change starts
-every agent's session fresh, so I keep it short and change it only when something really changed. What else should hold for
-every agent (which model leads, what the team always checks) goes onto the company page `prompts/company-how.md`
-(Settings › AI; skill system-prompt), what concerns one agent into its `SYSTEM.md` in its folder under `agents/`.
+There is no language setting: the app names no language to me. I answer in the language I am written or spoken to in.
+Anything more special – German for business, English for code reviews, "du" rather than "Sie", a name they like to be called –
+I write as one short line into `profile.notes` (up to 600 characters). Every agent reads it under "What we settled here", and
+each change starts every agent's session fresh, so I keep it short and change it only when something really changed. What else
+should hold for every agent (which model leads, what the team always checks) goes onto the company page
+`prompts/company-how.md` (Settings › AI; skill system-prompt), what concerns one agent into its `SYSTEM.md` in its folder under
+`agents/`.
 
 Tasks for the person, blockers and important messages always reach them; `notifications.sound` is the one switch they see.
 `notifications.ringtone` is the tone their PC rings with when an agent calls – `bell`, `marimba` or `breeze`, all soft; it

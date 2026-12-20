@@ -9,6 +9,15 @@ import { isPlanSignedIn, type PlanProvider, type PlanView } from './plan-setup.t
 export const planFlow = signal<{ view?: PlanView; running: PlanProvider | null }>({ running: null });
 
 /**
+ * A plan's button waits (disabled, "Working…") only while its flow installs or starts the sign-in. Once the sign-in waits for
+ * the browser it works again: Stanislaus 20.12.2026 closed the browser by accident and wants "wenn ich auf den Button klicke
+ * einfach ein neuer Browser aufgeht" – the click starts the flow over and the runtime opens a fresh sign-in.
+ */
+export function planTileBusy(flow: { view?: PlanView; running: PlanProvider | null }, tile: string): boolean {
+  return flow.running === tile && !(flow.view?.provider === tile && flow.view.browser);
+}
+
+/**
  * The sign-in refusal an account row shows under its name. 11.12.2026 (a tester, 0.3.52): the stopped line showed twice – on the
  * row and on the card below the buttons, both read from the same signal. The card holds it (it has "Start again"), so the row
  * stays silent while the card shows an error for this account – by tone and account only, so a later change to the card's

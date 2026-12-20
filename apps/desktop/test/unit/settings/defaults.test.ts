@@ -1,8 +1,8 @@
-// F07 (owner 15.11.2026: "die Standardsprache ist immer Englisch"; 18.11.2026: "Generell nichts in der App …
-// standardmäßig nirgendwo"): a new profile starts English on every PC – a German Windows too –, only an explicit choice
-// changes it, and a profile language already stored stays as it is. The PC's display language (AUTARK_SYSTEM_LANGUAGE,
-// which the desktop app sets from Electron's preferred system languages, main/runtime-link.ts runtimeEnv) still reaches
-// the runtime as a speech hint; the Windows installer speaks English only (no NSIS language picked from the OS).
+// F07, CEO 20.12.2026 ("Die App soll keine Sprache vorgeben"): there is no language setting – a profile has no
+// language on any PC, agents answer in the language the person writes in. The PC's display language
+// (AUTARK_SYSTEM_LANGUAGE, which the desktop app sets from Electron's preferred system languages, main/runtime-link.ts
+// runtimeEnv) still reaches the runtime as a speech hint; the Windows installer speaks English only (no NSIS language
+// picked from the OS).
 // Owns: these assertions. Never: a real Electron or OS setting.
 
 import { test } from 'node:test';
@@ -22,10 +22,8 @@ test('the display language from the desktop app wins over Intl; without it Intl;
   assert.equal(systemEnvironment({ AUTARK_SYSTEM_LANGUAGE: '' }).locale, intl.locale || 'en', 'an empty value is no value');
 });
 
-test('English on every PC, whatever the system language', () => {
-  assert.equal(defaultSettings({ locale: 'Deutsch' }).profile.language, 'en');
-  assert.equal(defaultSettings({ locale: 'es-MX' }).profile.language, 'en', 'owner 18.11.2026: English on every PC');
-  assert.equal(defaultSettings({ locale: 'de-AT' }).profile.language, 'en');
+test('no language in the profile, whatever the system language', () => {
+  for (const locale of ['Deutsch', 'es-MX', 'de-AT']) assert.equal(Object.hasOwn(defaultSettings({ locale }).profile, 'language'), false, locale);
 });
 
 test('the desktop app hands the display language to the runtime; none when Electron has none', () => {
@@ -34,27 +32,21 @@ test('the desktop app hands the display language to the runtime; none when Elect
   assert.equal('AUTARK_SYSTEM_LANGUAGE' in runtimeEnv({ PATH: '/bin' }, undefined, ' '), false);
 });
 
-test('a fresh profile on a German Windows starts English; an explicit choice changes it and stays', (t) => {
+test('a fresh profile on a German Windows has no language and takes none; the time zone comes from the PC', (t) => {
   const temp = tempDir('wf-settings-language-de-');
   const time = clock();
   const root = new RootWatcher({ root: temp.dir, clock: time, watch: false, debounceMs: 1, maxWaitMs: 5 });
   root.start();
   const before = process.env.AUTARK_SYSTEM_LANGUAGE;
   process.env.AUTARK_SYSTEM_LANGUAGE = 'de-DE'; // what the desktop app hands in on a German Windows
-  const store = () => new SettingsStore({ db: memoryDb(), bus: recordingBus().bus, clock: time, env: { locale: 'de-DE', timezone: 'Europe/Vienna' }, dataDir: temp.dir, root });
+  const fresh = new SettingsStore({ db: memoryDb(), bus: recordingBus().bus, clock: time, env: { locale: 'de-DE', timezone: 'Europe/Vienna' }, dataDir: temp.dir, root });
   t.after(() => {
-    root.stop(); temp.cleanup();
+    fresh.close(); root.stop(); temp.cleanup();
     if (before === undefined) delete process.env.AUTARK_SYSTEM_LANGUAGE; else process.env.AUTARK_SYSTEM_LANGUAGE = before;
   });
-  assert.equal(defaultSettings().profile.language, 'en', 'the defaults ignore the display language');
-  const fresh = store();
-  assert.equal(fresh.get().profile.language, 'en', 'a German display language: still English');
+  assert.equal(Object.hasOwn(fresh.get().profile, 'language'), false, 'a German display language sets nothing');
   assert.equal(fresh.get().profile.timezone, 'Europe/Vienna', 'the time zone still comes from the PC');
-  fresh.update({ profile: { language: 'de' } }); // the explicit choice
-  fresh.close();
-  const later = store();
-  assert.equal(later.get().profile.language, 'de');
-  later.close();
+  assert.throws(() => fresh.update({ profile: { language: 'de' } as never }), /language/, 'no key to set');
 });
 
 test('the Windows installer is English only: no NSIS language follows the OS', () => {
@@ -62,20 +54,4 @@ test('the Windows installer is English only: no NSIS language follows the OS', (
   assert.equal(pkg.build.nsis.multiLanguageInstaller, false, 'electron-builder otherwise bundles every language and NSIS picks the OS one');
   assert.deepEqual(pkg.build.nsis.installerLanguages, ['en_US']);
   assert.equal(pkg.build.nsis.displayLanguageSelector ?? false, false);
-});
-
-test('a stored profile language stays; a fresh profile starts English', (t) => {
-  const temp = tempDir('wf-settings-language-');
-  const time = clock();
-  const root = new RootWatcher({ root: temp.dir, clock: time, watch: false, debounceMs: 1, maxWaitMs: 5 });
-  root.start();
-  const store = (locale: string) => new SettingsStore({ db: memoryDb(), bus: recordingBus().bus, clock: time, env: { locale, timezone: 'UTC' }, dataDir: temp.dir, root });
-  t.after(() => { root.stop(); temp.cleanup(); });
-  const first = store('en-US');
-  assert.equal(first.get().profile.language, 'en', 'an English display language: English');
-  first.update({ profile: { language: 'de' } }); // settings.json now holds it
-  first.close(); // the next start of the app
-  const later = store('fr-FR');
-  assert.equal(later.get().profile.language, 'de', 'the stored choice is never rewritten');
-  later.close();
 });

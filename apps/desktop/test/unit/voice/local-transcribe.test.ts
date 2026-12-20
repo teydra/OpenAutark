@@ -152,7 +152,7 @@ test('readsTake and the model language', () => {
 
 test('B-058 G3: the recognition language never silently translates', () => {
   assert.equal(modelLanguage(CANARY, ['de-DE'], 'de-AT'), 'de');
-  assert.equal(modelLanguage(CANARY, ['it', 'fr-FR'], 'de-AT'), 'fr', 'the profile language when the hint is not spoken');
+  assert.equal(modelLanguage(CANARY, ['it', 'fr-FR'], 'de-AT'), 'fr', 'the next hint when the first is not spoken');
   assert.equal(modelLanguage(CANARY, ['en', 'en'], 'de-AT'), 'de', 'a German speaker with an English profile on a German Windows gets German (regression: Canary translated into English)');
   assert.equal(modelLanguage(CANARY, ['en'], 'en-US'), 'en');
   assert.equal(modelLanguage(CANARY, ['it'], 'de-AT'), 'de', 'the OS language when the person\'s is not spoken');

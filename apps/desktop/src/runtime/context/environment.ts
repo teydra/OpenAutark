@@ -62,13 +62,6 @@ export function ownFileTools(services: RuntimeServices, engine?: EngineId): bool
   try { return services.engines.get(engine).caps.ownTools === true; } catch { return false; }
 }
 
-/** A language code's English name ("de" → "German"); 'English' without one. */
-export function languageName(code: string | undefined): string {
-  const tag = code?.trim();
-  if (!tag) return 'English';
-  return safe(() => new Intl.DisplayNames(['en'], { type: 'language' }).of(tag), undefined) ?? tag;
-}
-
 /** The first `max` items, and how many more there are (with the tool that lists them). */
 function capped(items: readonly string[], max: number, joiner: string, more = ''): string {
   const rest = items.length - max;

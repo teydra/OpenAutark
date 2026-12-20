@@ -103,6 +103,16 @@ scenario('a shallow checkout gets the history it needs', () => withWorld((w) => 
   assert.equal(gate(shallow, 'v1.0.0').tagSha, w.shas.b);
 }));
 
+scenario('RELEASE_LOCK on main stops a release with its text, also one tagged before the lock', () => withWorld((w) => {
+  const checkout = w.clone('locked', w.shas.c);
+  git(w.work, 'switch', '--quiet', 'main');
+  writeFileSync(path.join(w.work, 'RELEASE_LOCK'), 'Stop: audit fixes first (Stanislaus, 20.12.)\n');
+  git(w.work, 'add', 'RELEASE_LOCK');
+  git(w.work, 'commit', '--quiet', '-m', 'lock');
+  git(w.work, 'push', '--quiet', 'origin', 'main');
+  assert.throws(() => gate(checkout, 'v1.1.0'), refused(/^Release locked by RELEASE_LOCK on origin\/main: Stop: audit fixes first \(Stanislaus, 20\.12\.\)$/));
+}));
+
 scenario('a tag on a commit that only a side branch holds is refused, annotated or not', () => withWorld((w) => {
   const checkout = w.clone('foreign', w.shas.x);
   assert.throws(() => gate(checkout, 'v9.9.9'), refused(/not an ancestor/));

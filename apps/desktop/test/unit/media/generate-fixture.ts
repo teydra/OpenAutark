@@ -40,7 +40,7 @@ export function services(accounts: Account[], uses: Record<string, string> = {},
       candidates: () => accounts,
       apiKey: async (id: string) => (accounts.find((entry) => entry.id === id)?.auth === 'api_key' ? KEY : undefined),
     },
-    settings: { get: () => ({ routing: { ...uses, allowPaidFallback: true }, voice: {}, profile: { language: 'en' } }) },
+    settings: { get: () => ({ routing: { ...uses, allowPaidFallback: true }, voice: {}, profile: {} }) },
   } as unknown as GenerateServices;
 }
 

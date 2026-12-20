@@ -28,7 +28,7 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
   await page.waitForSelector('.shell', { timeout: 60_000 });
   const info = await runtimeInfo(home);
   rpc = await connect(info.port, info.token, 'cli');
-  await rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { language: 'en' } });
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const agent = await rpc.call('agents.create', { name: 'Test Orchard', role: 'Invented team fixture' });
   await rpc.call('agents.create', { name: 'Test Meadow', role: 'Invented team fixture' });
   const go = (hash) => page.evaluate((target) => { location.hash = target; }, hash);

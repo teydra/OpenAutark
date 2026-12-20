@@ -127,6 +127,14 @@ export function profilePatch(current: Partial<Pick<Settings['profile'], 'name' |
 }
 
 /**
+ * CEO 20.12.2026: a company made with "New company" got its name and the person in that dialog (the runtime writes both
+ * into its profile) – its About card asks for neither again. Any other first run, or one still missing either, asks.
+ */
+export function asksNames(newCompany: boolean, profile: Partial<Pick<Settings['profile'], 'name' | 'company'>> | undefined): boolean {
+  return !(newCompany && profile?.name?.trim() && profile.company?.trim());
+}
+
+/**
  * 08.12.2026 (task 3.1.83): what the About card shows before the person chooses. Only a company in its first ever run
  * gets Secure preselected. "Public library" is ticked there too (CEO 14.12.2026: it should be on by default, as the
  * setting's own default is). The settings cannot tell a first run: every read is filled with the defaults (Trust AI,

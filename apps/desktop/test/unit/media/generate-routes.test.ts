@@ -126,7 +126,7 @@ test('media.speak without a speech model says what to add: there is no voice on 
   const t = toolSetup([account('acc_local', 'local', 'http://127.0.0.1:9/v1')]);
   Object.assign(t.h.services, {
     catalog: { list: () => [], get: () => undefined },
-    settings: { get: () => ({ routing: { functions: {} }, voice: {}, profile: { language: 'en' } }) },
+    settings: { get: () => ({ routing: { functions: {} }, voice: {}, profile: {} }) },
   });
   try {
     const { out } = await call('media.speak', { text: 'Hello there, this is a test of the voice.' }, t.ctx());

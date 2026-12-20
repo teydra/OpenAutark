@@ -15,7 +15,7 @@ import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { checkReason } from './check-result.ts';
-import { acpProvider, startAuthentication } from '../engines/acp/providers.ts';
+import { acpProvider, startAuthentication, type AcpSignInPort } from '../engines/acp/providers.ts';
 import type { Engine } from '../engines/types.ts';
 import type { AccountRepo } from './repo.ts';
 import type { SignIns } from './sign-in.ts';
@@ -58,16 +58,17 @@ export class AcpPlans {
    * may answer a missing sign-in with another error, and its own window shows what is wrong. A new one the gate (claim)
    * refuses leaves nothing.
    */
-  async add(provider: ProviderId, label: string): Promise<Account> {
+  async add(provider: ProviderId, label: string, fresh = false): Promise<Account> {
     const here = () => this.deps.repo.list().find((a) => a.provider === provider && a.home === undefined);
     const blank = this.deps.blank(provider, { auth: 'cli', label, state: 'unknown' });
     if (!here()) await this.claim(blank, 'added');
     this.deps.dismissed.delete(loginKey(provider)); // added by hand: detection may adopt it again
     const account = here() ?? this.deps.save(blank);
+    if (fresh) await this.restart(account); // before the check: it would wait in the process the old sign-in holds
     await this.deps.check(account.id);
     const checked = this.deps.repo.get(account.id) ?? account;
     const ownWindow = acpProvider(provider)?.signIn === 'terminal';
-    if (checked.state === 'needs_login' || (checked.state === 'error' && ownWindow)) await this.login(checked);
+    if (checked.state === 'needs_login' || (checked.state === 'error' && ownWindow)) await this.login(checked, fresh);
     return this.deps.repo.get(account.id) ?? checked;
   }
 
@@ -87,12 +88,17 @@ export class AcpPlans {
     return (await engine?.checkAccount?.(account).catch(() => undefined))?.state === 'needs_login';
   }
 
-  /** Gemini CLI, Antigravity: ACP authenticate, checked when it ends; Copilot CLI: its own sign-in in a terminal window. */
-  async login(account: Account): Promise<{ started: boolean }> {
+  /**
+   * Gemini CLI, Antigravity: ACP authenticate, checked when it ends; Copilot CLI: its own sign-in in a terminal window.
+   * `fresh` (the person's own click, Stanislaus 20.12.2026): a sign-in still waiting ends with its agent process and a new
+   * one opens the browser again; otherwise a running one is left as it is.
+   */
+  async login(account: Account, fresh = false): Promise<{ started: boolean }> {
     const spec = acpProvider(account.provider);
     if (!spec) return { started: false };
     await this.claim(account, 'signed in');
     if (spec.signIn === 'terminal') return this.deps.signIns.login(account);
+    if (fresh) await this.restart(account);
     if (this.signingIn.has(account.id)) return { started: true };
     const who = { account: account.id, provider: account.provider };
     const over = (reason?: string) => this.deps.log?.info('sign-in ended', { ...who, result: reason ? 'failed' : 'ok', ...(reason ? { reason: checkReason(reason) } : {}) });
@@ -114,6 +120,13 @@ export class AcpPlans {
       throw error;
     }
     return { started: true };
+  }
+
+  /** A sign-in still waiting ends with its agent process (no refusal is announced: it answers 'closed'), so a new one can start. */
+  private async restart(account: Account): Promise<void> {
+    if (!this.signingIn.has(account.id)) return;
+    this.signingIn.delete(account.id);
+    await (this.deps.engine() as Partial<AcpSignInPort> | undefined)?.stopSignIn?.(account);
   }
 
   /** Sign-out stays with the CLI itself: Workforce only stops using the account (Remove). */

@@ -309,6 +309,8 @@ export const ACP_SIGN_IN_MS = 5 * 60_000;
 export interface AcpSignInPort {
   authMethods(account: Account): Promise<AuthMethod[]>;
   authenticate(account: Account, methodId?: string): Promise<boolean | 'timeout'>;
+  /** Ends the account's agent process with a sign-in waiting in it, so a fresh one can start (AcpEngine.stopSignIn). */
+  stopSignIn?(account: Account): Promise<void>;
 }
 
 /** How an agent's own sign-in ended: signed in, or not – with the agent's reason when it refused (AF-024). */

@@ -8,7 +8,6 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { languageName } from '../context/environment.ts';
 import { renderTemplate } from '../context/templates.ts';
 import { securityOf } from '../../shared/model/system.ts';
 
@@ -28,7 +27,7 @@ export function setupLines(s: RuntimeServices): { start: string; answer: string 
   const profile = settings.profile;
   const values = {
     name: excerpt(profile.name.trim(), 80), company: excerpt(profile.company.trim(), 120),
-    language: languageName(profile.language), // only an own onboarding.md from before may still name it
+   
     secure: securityOf(settings).mode === 'secure' ? 'yes' : '', // 19.11.2026: Secure mode asks for the team's own area
   };
   const line = (start: boolean, cards = false) => {

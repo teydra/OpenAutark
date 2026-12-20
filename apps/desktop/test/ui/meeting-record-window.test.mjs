@@ -10,6 +10,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -18,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron, chromium } from 'playwright-core';
 import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
 import { bridge, channel, openGuest, watchPeers } from '../e2e/lib/guest-rig.mjs';
-import { connect, ownPageUrl } from '../e2e/lib/runtime-client.mjs';
+import { connect } from '../e2e/lib/runtime-client.mjs';
 import { startRelay } from '../unit/rendezvous/rig.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
@@ -26,6 +27,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const INSIDE = 1310; // Hz; neither is an overtone of the other
 const GUEST = 2130;
+/**
+ * FX1: a test profile hands main the person token (main/runtime-link.ts personTokenOf). The phone page needs it: with the
+ * launch token it is an owner session that is not the person, so calls.live answers it 'forbidden' (rpc/handlers/calls.ts
+ * callDevice) and the page would see the running meeting only if a later 'calls.live' push happened to come – a race.
+ */
+const PERSON_TOKEN = randomBytes(24).toString('hex');
 const WORDS = { [INSIDE]: 'The offer goes out on Friday', [GUEST]: 'Then I send the numbers tomorrow' };
 
 /** 48 kHz mono 16-bit: a quiet tone for two seconds, then three of silence, so it reads as turns of speech. */
@@ -97,7 +104,7 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
   await writeFile(microphone, beeps(INSIDE, 20));
   const app = await electron.launch({
     executablePath: electronPath, args: [root, '--mute-audio', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`], cwd: root, timeout: 60_000,
-    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
+    env: testNetworkEnv(profile, { WORKFORCE_PERSON_TOKEN: PERSON_TOKEN, WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
   });
   let rpc;
   t.after(async () => {
@@ -156,10 +163,10 @@ test('a recorded meeting: everyone reads it, and the sound, who said what and th
     assert.equal(await jo.locator('.meeting-notice.recording').count(), 0);
   } else t.diagnostic('no browser for web guests here: that part did not run');
 
-  // the app's own page at a phone's size, with a session of its own and not in the meeting
+  // the app's own page at a phone's size, the person's session of its own (as a paired phone is) and not in the meeting
   await rpc.call('pwa.enable', { enabled: true, bind: 'localhost' });
   const opened = app.waitForEvent('window');
-  await app.evaluate(({ BrowserWindow }, url) => { void new BrowserWindow({ width: 390, height: 844, useContentSize: true, webPreferences: { partition: 'member-phone' } }).loadURL(url); }, ownPageUrl(info));
+  await app.evaluate(({ BrowserWindow }, url) => { void new BrowserWindow({ width: 390, height: 844, useContentSize: true, webPreferences: { partition: 'member-phone' } }).loadURL(url); }, `http://localhost:${info.port}/#token=${PERSON_TOKEN}`);
   const member = await opened;
   member.on('pageerror', (error) => errors.push(`phone page: ${error.message}`));
   await member.waitForSelector('.mobile-shell', { timeout: 60_000 });

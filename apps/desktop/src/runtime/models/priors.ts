@@ -4,7 +4,7 @@
 // a model is overall, 0..100 (curated from public rankings), and relCost derived from both list prices when the entry sets
 // none (relCostOfPrices), so price and relative cost never drift apart. An agent may refresh the file from public benchmarks.
 // A model newer than every curated version of its family (claude-fable-5-3 while the file knows claude-fable-5-2) takes
-// its newest predecessor's entry without its name and prices (forNewer): a provider's new release is scored, tiered and
+// its newest predecessor's entry without its name and prices, its note marked as the predecessor's (forNewer): a provider's new release is scored, tiered and
 // routed like the model it follows from the day it appears; the daily price list prices it.
 // 14.11. (global model rating): Priors.shipped is the one priors object of the process – the catalog, routing and turn
 // pricing hold it –, and a newer global copy from openautark.com (priors-feed.ts) replaces its entries in place (adopt).
@@ -126,7 +126,8 @@ export class Priors {
 
   /**
    * The entry of the newest curated version of the model's family when the model is newer than all of them, without the
-   * predecessor's name, prices (and the relative cost derived from them) and note; undefined otherwise.
+   * predecessor's name and prices (and the relative cost derived from them), its note marked as the predecessor's;
+   * undefined otherwise.
    */
   forNewer(model: string): PriorEntry | undefined {
     if (!this.newest) {
@@ -149,7 +150,9 @@ export class Priors {
     delete inherited.priceOutputPerM;
     delete inherited.priceCachedInputPerM;
     delete inherited.priceCacheWritePerM;
-    delete inherited.note; // our practice line is about the predecessor
+    // Our practice line is about the predecessor: a new model shows it as that, so every model in the list has a description
+    // from the day it appears (20.12.2026, "Beschreibungen für die Modelle aus den ganzen Quellen").
+    if (before.entry.note) inherited.note = `New – no experience of ours yet; its predecessor ${before.entry.name ?? before.entry.match.replace(/\*$/, '')}: ${before.entry.note}`;
     if (priced) delete inherited.relCost;
     return inherited;
   }

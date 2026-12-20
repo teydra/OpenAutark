@@ -30,7 +30,7 @@ function setup(account: Account = plan) {
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava' });
   h.chats.send({ conversationId: chat.id, body: 'The alarm code is in the blue folder.', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
   Object.assign(h.services, {
-    settings: { get: () => ({ profile: { name: 'Ben', language: 'German' }, voice: { realtime: 'auto', vocabulary: ['Zorblax'] }, routing }) },
+    settings: { get: () => ({ profile: { name: 'Ben' }, voice: { realtime: 'auto', vocabulary: ['Zorblax'] }, routing }) },
     accounts: { list: () => [account], get: () => account, apiKey: async () => 'sk-test' },
     catalog: { list: () => [] },
   });
@@ -126,7 +126,7 @@ test('P4-3: a caller\'s leg gets a voice that knows nothing of the person, and n
   assert.doesNotMatch(JSON.stringify(config), /alarm code|Zorblax|German|SYSTEM\.md/);
   const attached = s.attached();
   attached.inform('Ben\'s profile notes and open tasks', 'context');
-  attached.redirect('I am the voice in a call with Ben, whose profile language is German.');
+  attached.redirect('I am the voice in a call with Ben, who speaks German.');
   attached.redirect(STOPPED_RULE);
   attached.tell('The parcel arrives on Friday.');
   attached.interrupt();

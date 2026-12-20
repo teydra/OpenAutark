@@ -42,8 +42,9 @@ export interface LocalSpeechDeps {
 const code = (language: string | undefined) => /^([a-z]{2,3})(?:[-_]|$)/i.exec(language?.trim() ?? '')?.[1]?.toLowerCase();
 
 /**
- * B-058 G3: the language the person speaks, for choosing a model: the profile language – except an English
- * one when the OS language is another (see modelLanguage) –, else the OS language, else English.
+ * B-058 G3: the language the person speaks, for choosing a model: the given one – except an English
+ * one when the OS language is another (see modelLanguage) –, else the OS language, else English. There is no language
+ * setting (CEO 20.12.2026), so the app passes none and the OS language decides.
  */
 export function speechLanguage(profile: string | undefined, system: string | undefined): string {
   const person = code(profile);
@@ -55,10 +56,9 @@ export function speechLanguage(profile: string | undefined, system: string | und
 /**
  * B-058 G3: the language a model runs in – for Canary also the language it writes, so a wrong one silently
  * translates (German speech heard as 'en' came back in English, measured 29.10.2026). `hints`: the person's
- * language (the take's hint, then the profile language); `system`: the OS language. A recognizer hears in
- * the first hint it speaks – except an English one when the OS language is another one it speaks: the app is
- * English-only and the profile language is the one agents reply in, so an English profile on a German
- * Windows is no proof of English speech (a German speaker with an English profile gets German) –; else in
+ * language (the take's hint); `system`: the OS language. A recognizer hears in
+ * the first hint it speaks – except an English one when the OS language is another one it speaks: an English
+ * hint on a German Windows is no proof of English speech –; else in
  * the OS language when it speaks it; else in its first language.
  */
 export function modelLanguage(model: LocalSpeechModel, hints: ReadonlyArray<string | undefined>, system?: string): string {
@@ -115,16 +115,12 @@ export class LocalSpeech {
     try { return hostDecodes(this.deps.services()); } catch { return false; }
   }
 
-  private profileLanguage(): string | undefined {
-    try { return this.deps.services().settings.get().profile?.language; } catch { return undefined; }
-  }
-
   private systemLocale(): string {
     try { return this.deps.systemLocale?.() ?? systemEnvironment().locale; } catch { return 'en'; }
   }
 
-  /** B-058 G3: the language the person speaks (speechLanguage over the profile and the OS). */
-  speechLanguage(): string { return speechLanguage(this.profileLanguage(), this.systemLocale()); }
+  /** B-058 G3: the language the person speaks – this PC's display language (CEO 20.12.2026: no language setting). */
+  speechLanguage(): string { return speechLanguage(undefined, this.systemLocale()); }
 
   private hardware(): SpeechHardware {
     return this.deps.hardware?.() ?? { totalRamMb: Math.round(os.totalmem() / 1_048_576), freeRamMb: Math.round(os.freemem() / 1_048_576), cpuCores: os.availableParallelism?.() ?? os.cpus().length };
@@ -218,7 +214,7 @@ export class LocalSpeech {
   /** Loads the chosen speech-to-text model now (Transcriber.warm, a call's start), in the language its first take is heard in; none chosen: nothing. */
   async warmHearing(): Promise<void> {
     const model = this.sttModel();
-    if (model) await this.engine.warm(model, modelLanguage(model, [this.profileLanguage()], this.systemLocale()));
+    if (model) await this.engine.warm(model, modelLanguage(model, [], this.systemLocale()));
   }
 
   /** A stored take heard by the chosen local model (readsTake); `partial`: only its start was heard (the first 20 minutes). */
@@ -226,7 +222,7 @@ export class LocalSpeech {
     const model = this.sttModel();
     if (!model) throw new WorkforceError('unavailable', `No local speech model is downloaded on this PC (${WHERE}).`);
     const audio = await this.audioOf(input);
-    const heard = await this.engine.transcribe(model, audio, modelLanguage(model, [input.language, this.profileLanguage()], this.systemLocale()));
+    const heard = await this.engine.transcribe(model, audio, modelLanguage(model, [input.language], this.systemLocale()));
     const out = localTranscript(heard, input.dictation);
     return audio.partial ? { ...out, partial: audio.partial } : out;
   }

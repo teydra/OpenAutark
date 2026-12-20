@@ -22,7 +22,6 @@ import { STANDARD, standardHow } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { companyPage } from './company-page.ts';
-import { languageName } from './environment.ts';
 
 const MAX_REPORTS = 15;
 
@@ -57,7 +56,6 @@ export function identityValues(services: RuntimeServices, agent: Agent): Record<
     user_label: name || 'CEO',
     ceos: ceos.map((person) => `${person.name} (${person.id})`).join(', '),
     company: profile?.company?.trim() ?? '',
-    language: languageName(profile?.language),
     timezone: profile?.timezone?.trim() ?? '',
   };
 }

@@ -1,6 +1,6 @@
 // The page's voice conversation (ui/chat/composer/pwa-conversation.ts – one loop on the desktop window and the
 // phone): the microphone opens first (inside the tap), the level detector cuts an utterance → it is uploaded →
-// voice.transcribe (profile language) → messages.send marked spoken live → the reply is read aloud → listening
+// voice.transcribe (the device language) → messages.send marked spoken live → the reply is read aloud → listening
 // again; nothing is taken while the reply is spoken and right after it (echo guard); the screen is kept on and
 // everything is released when the page is hidden; a later chat joins the open microphone; stopping or tapping
 // again while it starts leaves no hidden session. Replies are read with the reading voice and the profile
@@ -97,7 +97,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
   return { conversation, reconnect, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), now: () => clock };
 }
 
-test('one utterance: microphone first, then record → upload → voice.transcribe (profile language) → messages.send marked spoken live', async () => {
+test('one utterance: microphone first, then record → upload → voice.transcribe (the device language) → messages.send marked spoken live', async () => {
   const f = setup({ language: 'de-DE' });
   const view = await f.conversation.start('ch_1');
   await tick();
@@ -274,7 +274,7 @@ test('a second tap while the microphone opens joins the first: one microphone, o
   assert.ok(f.log.includes('release chat:ch_1'));
 });
 
-test('replies are read with the reading voice and the profile language, one line at a time on the device', () => {
+test('replies are read with the reading voice and the device language, one line at a time on the device', () => {
   const spoken: Array<{ text: string; lang: string; voice: unknown; onend?: () => void; onerror?: (event: { error: string }) => void }> = [];
   let cancels = 0;
   const anna = { name: 'Anna', lang: 'de-DE' };

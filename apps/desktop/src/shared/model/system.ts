@@ -13,7 +13,6 @@ export interface Profile {
   company: string; // legal/company name (optional master data)
   avatarFileId?: string; // the person's picture
   logoFileId?: string; // CEO 17.12.2026: the company's own logo, apart from the person's picture
-  language: string; // UI/agent default language, e.g. 'de' or 'en' (B-078: starts as the PC's, the AI sets it when the person speaks another)
   timezone: string; // IANA, default OS zone
   /** B-078 (D17): the AI's own note on how the person wants to be spoken to (≤ 600 characters; it stands on the company page). */
   notes?: string;

@@ -15,7 +15,7 @@ export const PHONE_KEY: KeyDef = {
     { key: 'answer', type: 'boolean', options: [true, false], default: false, about: 'Incoming calls: the AI answers; off: callers hear that nobody can take the call' },
     { key: 'agentId', type: 'string', maxLength: 120, about: 'The agent whose voice answers' },
     { key: 'hours', type: 'object', about: 'Answering hours on this PC\'s clock ({"from":"HH:MM","to":"HH:MM"}, overnight wraps); null: all day', allowed: '{ "from": "HH:MM", "to": "HH:MM" } or null' },
-    { key: 'language', type: 'string', options: PHONE_LANGUAGES, about: 'Language of the fixed announcements; null: the profile language' },
+    { key: 'language', type: 'string', options: PHONE_LANGUAGES, about: 'Language of the fixed announcements; null: this PC\'s display language (German or English)' },
     { key: 'provider', type: 'string', options: PHONE_PROVIDERS, about: 'Your phone provider account' },
     { key: 'receivingNumber', type: 'string', pattern: E164.source, about: 'The number callers reach, E.164 (+43…)' },
     { key: 'accountSid', type: 'string', pattern: TWILIO_ACCOUNT_SID.source, about: 'Twilio Account SID (AC…)' },

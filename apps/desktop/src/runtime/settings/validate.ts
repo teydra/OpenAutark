@@ -106,7 +106,6 @@ function validTimezone(zone: unknown): boolean {
 }
 
 const HHMM = new RegExp(PATTERNS.clock);
-const LANGUAGE = new RegExp(PATTERNS.language);
 const GOOGLE_CLIENT_ID = new RegExp(PATTERNS.googleClientId);
 const MICROSOFT_CLIENT_ID = new RegExp(PATTERNS.microsoftClientId);
 const NAV_KEY = new RegExp(PATTERNS.navKey);
@@ -120,7 +119,6 @@ export function validateSettings(s: Settings): void {
   str(p.company, 'profile.company', 200);
   optStr(p.avatarFileId, 'profile.avatarFileId', 80);
   optStr(p.logoFileId, 'profile.logoFileId', 80);
-  if (typeof p.language !== 'string' || !LANGUAGE.test(p.language)) bad('profile.language', 'a language code like "en" or "de"');
   if (!validTimezone(p.timezone)) bad('profile.timezone', 'an IANA time zone');
   // B-078: the AI's note (line breaks and tabs are fine, other control characters are not; a Windows pair counts as one break)
   if (typeof p.notes === 'string') p.notes = p.notes.replaceAll('\r\n', '\n');

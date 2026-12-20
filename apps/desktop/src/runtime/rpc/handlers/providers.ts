@@ -218,7 +218,9 @@ export function register(table: HandlerTable): void {
       ...(envVar ? { envVar } : {}),
       ...(detected ? { detected } : {}),
       ...(planAccountId ? { planAccountId } : {}),
-    }, { away: ctx.scope.kind === 'device', ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
+      // Stanislaus 20.12.2026: the person's click on a plan's sign-in button always opens a new browser – a sign-in of
+      // that entry still running ends and starts again; an agent's add never ends the person's sign-in
+    }, { away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -279,7 +281,7 @@ export function register(table: HandlerTable): void {
   // B-051 L4: the person's own UI gets the sign-in page the CLI printed (`url`; agent tools never do).
   // B-091: from a device (the phone) the sign-in is "away" – finished there (code/paste), the code back via accounts.loginCode.
   // 08.12.2026 (Vera): only the person's own call is "asking for the page" – it gets the page and starts the sign-in's wait over; an agent's never does.
-  table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: isPersonScope(ctx.scope), away: ctx.scope.kind === 'device' }).then((started) => openOnPc(ctx, started)));
+  table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: isPersonScope(ctx.scope), away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}) }).then((started) => openOnPc(ctx, started)));
   table.add('accounts.loginCode', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'the code the Claude sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now.',

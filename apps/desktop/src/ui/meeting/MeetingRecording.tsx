@@ -5,7 +5,7 @@
 
 import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
-import { recordingNotice, type CallRecording, type LiveCall } from '../../shared/model/call.ts';
+import { recordingNotice, type LiveCall } from '../../shared/model/call.ts';
 import { SheetFrame } from '../calls/CallSheet.tsx';
 import { inCallHere } from '../chat/call/CallHeader.tsx';
 import { liveCalls } from '../chat/call/call-notices.ts';
@@ -18,17 +18,21 @@ import { Icon } from '../lib/ui.tsx';
 import { NOTICE_PRIORITY, type Notice } from '../shell/notices.ts';
 import { Control } from './MeetingControls.tsx';
 import { meetingName } from './open-meeting.ts';
-import { canRecord, ownRecording, startRecording, stopRecording } from './recorder.ts';
+import { canRecord, ownRecording, startingIn, startRecording, stopRecording } from './recorder.ts';
 
 const callOf = (conversationId: string): LiveCall | undefined => liveCalls.value.find((call) => call.conversationId === conversationId && call.state === 'running');
-const line = (recording: CallRecording): string => ownRecording.value?.id === recording.id ? 'You are recording this meeting' : recordingNotice(recording.name);
+/** Own also while this window's start is on its way (recorder.ts startingIn): the sign's push comes before the answer. */
+const line = (call: LiveCall): string => {
+  const recording = call.recording!;
+  return ownRecording.value?.id === recording.id || startingIn.value === call.callId ? 'You are recording this meeting' : recordingNotice(recording.name);
+};
 
 /** Which meeting's sheet is open. */
 const asking = signal<string | undefined>(undefined);
 
 export function RecordingSign(props: { conversationId: string }) {
-  const recording = callOf(props.conversationId)?.recording;
-  return recording ? <p class="meeting-notice recording" role="status">{line(recording)}</p> : null;
+  const call = callOf(props.conversationId);
+  return call?.recording ? <p class="meeting-notice recording" role="status">{line(call)}</p> : null;
 }
 
 export function RecordControl(props: { conversationId: string }) {
@@ -89,7 +93,7 @@ export function recordingNotices(): Notice[] {
     && !(at.view === 'meeting' && at.chat === call.conversationId && !at.messages)).map((call) => {
     const chat = conversationMap.value.get(call.conversationId);
     return {
-      id: `recording:${call.callId}`, tone: 'info' as const, priority: NOTICE_PRIORITY.voice, text: `${line(call.recording!)}${chat ? ` · ${meetingName(chat)}` : ''}`,
+      id: `recording:${call.callId}`, tone: 'info' as const, priority: NOTICE_PRIORITY.voice, text: `${line(call)}${chat ? ` · ${meetingName(chat)}` : ''}`,
       actions: [{ label: 'Open', run: () => navigate({ view: 'meeting', chat: call.conversationId }) }],
     };
   });

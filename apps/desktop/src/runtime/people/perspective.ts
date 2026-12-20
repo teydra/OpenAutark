@@ -154,10 +154,10 @@ export function viewPerson(self: string, person: Person, ceo = false): Person {
 
 /** Settings a person's app reads: defaults with the person's name; nothing of the owner's setup. */
 export function personSettings(owner: Settings, person: Person): Settings {
-  const base = defaultSettings({ locale: owner.profile.language, timezone: owner.profile.timezone });
+  const base = defaultSettings({ timezone: owner.profile.timezone });
   return {
     ...base,
-    profile: { ...base.profile, name: person.name, language: owner.profile.language, timezone: owner.profile.timezone },
+    profile: { ...base.profile, name: person.name, timezone: owner.profile.timezone },
     onboarding: { completed: true, step: 'done' },
   };
 }

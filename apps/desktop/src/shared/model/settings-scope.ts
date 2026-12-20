@@ -14,7 +14,7 @@ export type Scope = 'company' | 'user' | 'device' | 'here';
 type Keys<S extends keyof Settings> = Record<keyof NonNullable<Settings[S]> & string, Scope>;
 
 export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope | Keys<S> } = {
-  profile: { name: 'user', company: 'company', avatarFileId: 'user', logoFileId: 'company', language: 'user', timezone: 'user', notes: 'user' },
+  profile: { name: 'user', company: 'company', avatarFileId: 'user', logoFileId: 'company', timezone: 'user', notes: 'user' },
   preferences: {
     theme: 'user', enterSends: 'user', navOrder: 'user', betaVersions: 'user',
     sidebarOpen: 'here', sidebarWidth: 'here', workspaceOpen: 'here', workspaceWidth: 'here',
@@ -54,7 +54,6 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
 export const KEPT_PER_COMPANY: Readonly<Record<string, string>> = {
   'profile.name': 'the local profile carries the name to the person\'s companies (runtime/root/profiles.ts)',
   'profile.avatarFileId': 'names a file stored in this company',
-  'profile.language': 'the language this company\'s dictation, calls and phone answer expect',
 };
 
 /** The scope of 'section.key' (undefined: no such section or key is declared). */

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { signal } from '@preact/signals';
 import { signInStopped, type Account, type DetectionReport } from '../../../src/shared/model/providers.ts';
 import { accounts } from '../../../src/ui/lib/store.ts';
-import { clearPlanSignInError, planFlow, rowRefusal } from '../../../src/ui/onboarding/plan-status.ts';
+import { clearPlanSignInError, planFlow, planTileBusy, rowRefusal } from '../../../src/ui/onboarding/plan-status.ts';
 import {
   GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_TEXT, START_WAIT_MS, cliMissing, installTooLong, startPlanSetup, startTooLong,
   type PlanEnv, type PlanProvider, type PlanRpc, type PlanView,
@@ -98,6 +98,25 @@ test('both plan buttons add a new account in every existing account state, then 
       assert.equal(h.focus.size, 0);
     }
   }
+});
+
+test('while the sign-in waits for the browser the plan tile is clickable again; install and start keep it busy (Stanislaus 20.12.2026)', async () => {
+  let answer: (() => void) | undefined;
+  const h = harness({ report: missing('codex'), rpc: { add: (provider) => new Promise((resolve) => { answer = () => resolve({ ...account('acc_new', provider, { state: 'needs_login' }), signInUrl: SIGN_IN_URL }); }) } });
+  const flow = startPlanSetup('codex', h.env);
+  assert.equal(h.views[0].browser, undefined, 'installing: not yet in the browser');
+  assert.equal(planTileBusy({ running: 'codex', view: h.views[0] }, 'codex'), true, 'a click during the install stays disabled');
+  answer!();
+  await until(() => h.focus.size === 1, 'waiting for the browser');
+  const waiting = h.views.at(-1)!;
+  assert.equal(waiting.browser, true);
+  assert.equal(planTileBusy({ running: 'codex', view: waiting }, 'codex'), false, 'a closed browser: the button opens a fresh sign-in');
+  assert.equal(planTileBusy({ running: 'codex', view: waiting }, 'claude'), false);
+  assert.equal(planTileBusy({ running: 'codex', view: { ...waiting, provider: 'claude' } }, 'codex'), true, 'another plan\'s wait frees only its own tile');
+  assert.equal(planTileBusy({ running: null, view: undefined }, 'codex'), false);
+  flow.cancel();
+  await flow.done;
+  assert.ok(readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'ModelSetup.tsx'), 'utf8').includes('planTileBusy(flow, tile)'), 'the tile asks planTileBusy');
 });
 
 test('a sign-in without a printed page keeps the inert link cell', async () => {

@@ -55,6 +55,7 @@ import { FailedCalls } from './failed-calls.ts';
 import { backLater, forward, normalizeOutput, nothingRan, thrownText } from './call-ends.ts';
 import { prepareWait, stepThenWait, withWaitArg } from '../waits/step.ts';
 import { WAIT_ARG } from '../waits/condition.ts';
+import { noteDriven } from '../chat/driven-input.ts';
 
 export interface ToolRegistryOptions {
   /** Late-bound: the registry is itself part of RuntimeServices. */
@@ -390,6 +391,7 @@ export class Registry implements ToolRegistry {
   private async execute(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, action: ActionDescription): Promise<ToolOutput> {
     const remote = ctx.deviceId !== undefined && tool.remote && ctx.deviceId !== safeSelfId(ctx.services);
     if (!remote) {
+      noteDriven(tool.name, input, ctx.agent?.id, Date.now()); // audit 20.12.2026: a line the person's window sends now is this agent's (chat/driven-input.ts)
       const stepWait = (args: Record<string, unknown>) => prepareWait(tool, args, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
       const run = async (args: Record<string, unknown>) => normalizeOutput(await tool.run(args, tool.waitsOn ? { ...ctx, stepWait } : ctx));
       const wait = tool.waitsFirst ? undefined : stepWait(input);

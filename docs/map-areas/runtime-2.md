@@ -15,7 +15,7 @@
 - `runtime/texts` - Editable AI texts as one list, their standard (the app's own or the signed one from GitHub), tasks made from them
 - `runtime/store` - SQL repositories for runs, run items, split groups and run-initiator snapshots
 - `runtime/library` - Public skill/note library: local catalogue, hub ends, publishing own entries
-- `runtime/old-data` - Takes over data of an earlier profile: consent, read-only old database, takeover
+- `runtime/old-data` - After a set-aside start: asks the person once; a yes gives the Manager the task to bring back what they want
 - `runtime/company` - Company key (Ed25519), device certificate, state two linked devices exchange on link-up
 - `runtime/repair` - Repair screen service, boot.json start guard, diagnostics export file
 - `runtime/portability` - Backup (VACUUM INTO snapshot), restore, data bound to this PC's OS key

@@ -24,7 +24,7 @@ import type { EngineRegistry } from '../../../src/runtime/contracts.ts';
 import type { EngineModel, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import { account, setup } from '../models/harness.ts';
 import { tempDir } from '../store/helpers.ts';
-import { fakeSpawn, fakeFinder, testSupervisor, turnInput, tick } from './fakes.ts';
+import { fakeSpawn, fakeFinder, testSupervisor, turnInput, tick, untilSeen } from './fakes.ts';
 import { openedBefore } from './managed-fixture.ts';
 
 afterEach(() => mock.timers.reset());
@@ -34,7 +34,7 @@ after(() => TEMP.cleanup());
 const OPENS = new Set(['thread/start', 'thread/resume']);
 
 async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !done(); i++) await tick();
+  await untilSeen(done); // by the wall clock, never a fixed count of ticks (fakes.ts)
 }
 
 /** An app-server that never answers thread/start or thread/resume (`refuse`: answers thread/start with an error instead). */

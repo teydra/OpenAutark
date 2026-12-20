@@ -251,6 +251,18 @@ export class AcpEngine implements Engine {
     return ended;
   }
 
+  /**
+   * A fresh sign-in (Stanislaus 20.12.2026: a second click on the plan's button opens a new browser): the account's agent
+   * process ends with the sign-in waiting in it (its authenticate answers 'closed': no refusal); the next call starts a new one.
+   */
+  async stopSignIn(account: Account): Promise<void> {
+    const pending = this.processes.get(account.id);
+    if (!pending) return;
+    this.processes.delete(account.id);
+    const proc = await pending.catch(() => undefined);
+    await proc?.dispose();
+  }
+
   async dispose(): Promise<void> {
     const started = await Promise.allSettled([...this.processes.values()]);
     this.processes.clear();

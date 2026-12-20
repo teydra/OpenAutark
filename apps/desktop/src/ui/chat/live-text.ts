@@ -12,7 +12,6 @@ import { STANCE_MARK, shownTemperature } from '../../shared/model/runs.ts';
 import { workNote } from '../lib/format.ts';
 import { partLabel } from '../splits/split-text.ts';
 import { askFor, heldIn, WAITS_FOR_YOU } from '../tasks/asks.ts';
-import { settings } from '../lib/store.ts';
 import { shortModelName } from '../lib/model-fit.ts';
 
 /** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open, or a chat turn whose held step's card stands in its chat, waits for the person, tasks/asks.ts). */
@@ -28,13 +27,13 @@ export const FOLD_TEXT = 'Folding its context';
  *  headline is in a language nobody chose, so they see this plain word instead. UI words stay English everywhere (Vera, #614). */
 export const THINKING_TEXT = 'Thinking';
 
-/** Whether the person reads English (settings.json profile.language: none, "en", "en-US"): only then a thought's headline is shown as it is. */
+/** Whether the person reads English (the device's language: none, "en", "en-US"): only then a thought's headline is shown as it is. */
 export function readsEnglish(code: string | undefined): boolean {
   const base = (code ?? '').trim().toLowerCase().split(/[-_]/)[0];
   return base === '' || base === 'en';
 }
 
-/** What a live run does now: a fold says so, else its step, else its note. A thought's headline (the model's own words, 11.12.2026) reads as "Thinking" to a person who does not read English (`language`: profile.language). */
+/** What a live run does now: a fold says so, else its step, else its note. A thought's headline (the model's own words, 11.12.2026) reads as "Thinking" to a person who does not read English (`language`: the device's). */
 export function doingOf(run: Doing, language?: string): string | undefined {
   if (run.fold) return FOLD_TEXT;
   return run.thinking && run.step && !readsEnglish(language) ? THINKING_TEXT : run.step ?? run.note;
@@ -47,7 +46,7 @@ const onward = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (letter) => let
 /** What a run does in words ('' while it says nothing yet). */
 const doingWords = (run: Doing): string => {
   if (run.taskId ? askFor(run.taskId) : run.chats?.some((room) => heldIn(room))) return WAITS_FOR_YOU; // 24.1.16: its step waits for the person's click on a card – not "Running …"
-  const doing = doingOf(run, settings.value?.profile?.language);
+  const doing = doingOf(run, navigator.language);
   return doing?.trim() ? workNote(doing) : '';
 };
 

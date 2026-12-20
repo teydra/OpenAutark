@@ -81,6 +81,17 @@ export function fakeFinder(map: Record<string, string | null>): ExecutableFinder
 
 export const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+/** Ticks until `done` holds, by the wall clock (performance.now – mock.timers never moves it), and fails when it never does.
+ *  A fixed number of ticks is a few milliseconds: on a loaded CI runner the engine's real I/O can outlast it, and a test that
+ *  then moves its mocked clock before the step it waits for was taken waits forever (RC 0.3.70: the unit job hung 42 min). */
+export async function untilSeen(done: () => boolean, what = 'the step', ms = 15_000): Promise<void> {
+  const end = performance.now() + ms;
+  while (!done()) {
+    if (performance.now() > end) throw new Error(`not reached within ${ms} ms: ${what}`);
+    await tick();
+  }
+}
+
 export function account(patch: Record<string, unknown> = {}): any {
   return { id: 'acc_test', provider: 'codex', label: 'Codex', auth: 'cli', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1, ...patch };
 }

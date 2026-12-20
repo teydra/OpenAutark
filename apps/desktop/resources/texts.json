@@ -26,8 +26,8 @@
    "minApp": "0.3.69"
   },
   "prompts/onboarding.md": {
-   "v": 14,
-   "sha256": "a820256b830217be6de3f990a6f109d22e0341c1316d71cb584702ae16fb4518",
+   "v": 15,
+   "sha256": "90254fdbdfecd7c7cffad57a36f393a88ceff2a048f7b5ef88bff5d311b28006",
    "minApp": "0.3.42",
    "uses": [
     "{{cards}}",
@@ -54,8 +54,8 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 2,
-   "sha256": "014f300fe75d54fce61104ab8ef736e5f09f20e241d554b42cfd4404528733ba",
+   "v": 3,
+   "sha256": "5af9f3bf91da4fa460fa5b3624198d955e784176679dad0cc8546d79528121ba",
    "minApp": "0.3.69"
   },
   "prompts/work-handing-over.md": {
@@ -69,9 +69,9 @@
    "minApp": "0.3.69"
   },
   "prompts/work-talking.md": {
-   "v": 5,
-   "sha256": "e90ce9abcf6625deb6df63ed7605ed01f5e6d89e56e1b99aeef181a4cc20e2aa",
-   "minApp": "0.3.69",
+   "v": 6,
+   "sha256": "381f7429888535d84e6bd67df3a9d17ecf82f31eb69252e2e63544b4f92cd7ab",
+   "minApp": "0.3.70",
    "uses": [
     "ui.help"
    ]
@@ -82,8 +82,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 3,
-   "sha256": "22f8574bb9b699932d4d032c9283b40cc93c6bd33e67c5e210070ecdaaefa909",
+   "v": 4,
+   "sha256": "0404573dcabbdfb38018a4cee4f6c587a46ad0bb8f0dc427b41626320749d072",
    "minApp": "0.3.69"
   },
   "prompts/work.md": {
@@ -218,9 +218,8 @@
    ]
   },
   "skills/app-settings/SKILL.md": {
-   "v": 11,
-   "sha256": "920409cd1f2269bc9e94382af2041bcdac6fef36fe3db80424925434412ab9c9",
-   "minApp": "0.3.69",
+   "v": 12,
+   "sha256": "b18431f8b3202325eb0119e9155130da6e609789a499dcdb763a0a2580eb4814",
    "uses": [
     "app.status",
     "calendar.connect",

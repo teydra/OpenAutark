@@ -61,10 +61,10 @@ function tools(asOnMain: boolean, screen: { front?: string } = { front: 'setting
   });
 }
 
-function setup(language = 'de') {
+function setup() {
   const h = harness();
   const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'de-AT', timezone: 'Europe/Vienna' } });
-  settings.update({ profile: { name: 'Timo', language }, security: securityDefaults('secure') } as never);
+  settings.update({ profile: { name: 'Timo' }, security: securityDefaults('secure') } as never);
   const services = h.services as RuntimeServices;
   services.settings = settings;
   services.paths = { data: path.join(root, 'data'), workspace: path.join(root, 'Workforce'), resources: path.join(root, 'res'), temp: path.join(root, 'data', 'tmp') } as RuntimeServices['paths'];
@@ -124,7 +124,7 @@ test('the read-only question as the fixed phone.status answers it: devices and s
 });
 
 test('a job grant is for that run only, and what is not a job kind still asks for itself', async () => {
-  const h = setup('en');
+  const h = setup();
   const list = tools(false);
   assert.equal((await replay(h, list, [['phone.ui_tree', {}]], 'run_a')).asks.length, 1);
   assert.equal((await replay(h, list, [['phone.ui_tree', {}]], 'run_b')).asks.length, 1, 'a new job asks again');
@@ -141,13 +141,13 @@ test('a job grant is for that run only, and what is not a job kind still asks fo
 });
 
 test('operating covers looking: a run that first operates is not asked again to look', async () => {
-  const h = setup('en');
+  const h = setup();
   const { asks } = await replay(h, tools(false), [['phone.open', { package: 'com.android.settings' }], ['phone.ui_tree', {}], ['phone.key', { key: 'back' }]]);
   assert.equal(asks.length, 1);
 });
 
 test('using is allowed per app: the same app once, another app asks, going back does not', async () => {
-  const h = setup('en');
+  const h = setup();
   const screen = { front: 'whatsapp' };
   const list = tools(false, screen);
   const tap: [string, Record<string, unknown>] = ['phone.tap', { x: 1, y: 1 }];
@@ -161,7 +161,7 @@ test('using is allowed per app: the same app once, another app asks, going back 
 });
 
 test('an open is a use in the app it opens, and covers the taps there', async () => {
-  const h = setup('de');
+  const h = setup();
   const screen = { front: 'home' };
   const list = tools(false, screen);
   const first = await replay(h, list, [['phone.open', { app: 'WhatsApp' }]], 'run_open');
@@ -171,7 +171,7 @@ test('an open is a use in the app it opens, and covers the taps there', async ()
 });
 
 test('the home screen passes as a look: a tap there, home and recents need no ask of their own', async () => {
-  const h = setup('en');
+  const h = setup();
   const screen = { front: 'home' };
   const list = tools(false, screen);
   const { asks } = await replay(h, list, [['phone.ui_tree', {}], ['phone.tap', { x: 1, y: 1 }], ['phone.swipe', { x1: 1, y1: 9, x2: 1, y2: 1 }]], 'run_home');
@@ -181,7 +181,7 @@ test('the home screen passes as a look: a tap there, home and recents need no as
 });
 
 test('an unknown app, Autark\'s own app and Autark\'s overlay are asked every time', async () => {
-  const h = setup('en');
+  const h = setup();
   const screen: { front?: string } = {};
   const list = tools(false, screen);
   const tap: [string, Record<string, unknown>] = ['phone.tap', { x: 1, y: 1 }];
@@ -193,7 +193,7 @@ test('an unknown app, Autark\'s own app and Autark\'s overlay are asked every ti
 });
 
 test('the app changed while the tap waited for the answer: nothing is tapped, the yes stays for the app it named', async () => {
-  const h = setup('en');
+  const h = setup();
   const screen = { front: 'whatsapp' };
   const registry = new Registry({ services: () => h.services });
   for (const tool of tools(false, screen)) registry.register(tool);
@@ -212,11 +212,11 @@ test('the app changed while the tap waited for the answer: nothing is tapped, th
 });
 
 test('the job\'s own button: "Allow for this job", not "Allow once"', () => {
-  const h = setup('de');
+  const h = setup();
   void h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'Read the phone screen', fingerprint: 'job:phone:look', job: 'look', runId: 'run_btn' });
   return new Promise<void>((resolve) => setTimeout(() => {
     const widget = h.tasks.todos(10)[0].widget as unknown as { options: Array<{ value: string; label: string }> };
-    assert.equal(widget.options[0].label, 'Allow for this job', 'English whatever the profile language (CEO 14.12.2026)');
+    assert.equal(widget.options[0].label, 'Allow for this job', 'English whatever the person speaks (CEO 14.12.2026)');
     assert.equal(plainSentence({ capability: 'phone', job: 'use', app: 'WhatsApp', who: 'Sara' }), 'Sara wants to tap and swipe in WhatsApp.');
     h.bus.emit('run.upserted', { id: 'run_btn', status: 'done' } as never);
     resolve();
@@ -224,7 +224,7 @@ test('the job\'s own button: "Allow for this job", not "Allow once"', () => {
 });
 
 test('a job\'s ask whose run ended leaves Needs you: its to-do ends quietly, no wake, its call hears it waits no more', async () => {
-  const h = setup('de');
+  const h = setup();
   const woken: unknown[] = [];
   h.services.wakes = { wake: (w: unknown) => { woken.push(w); } } as never;
   const held = h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'Read the phone screen', fingerprint: 'job:phone:look', job: 'look', runId: 'run_gone', chatId: h.chat.id });
@@ -246,7 +246,7 @@ test('a job\'s ask whose run ended leaves Needs you: its to-do ends quietly, no 
 });
 
 test('after a restart: a job\'s ask from before ends with its to-do; a plain one stays a day; one of a run still running stays', async () => {
-  const h = setup('en');
+  const h = setup();
   h.services.runs = { get: (id: string) => (id === 'run_live' ? { id, status: 'running' } : { id, status: 'interrupted' }) } as never;
   void h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'old', fingerprint: 'job:phone:look', job: 'look', runId: 'run_old' });
   void h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'none', fingerprint: 'fp_none' });
@@ -263,7 +263,7 @@ test('after a restart: a job\'s ask from before ends with its to-do; a plain one
 });
 
 test('16.12.2026: a plain ask outlives its run – the morning "once" grants the next identical step and wakes the agent', async () => {
-  const h = setup('en');
+  const h = setup();
   const woken: unknown[] = [];
   h.services.wakes = { wake: (w: unknown) => { woken.push(w); } } as never;
   const held = h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'Read the phone screen', fingerprint: 'fp_night', runId: 'run_night', chatId: h.chat.id });
@@ -307,7 +307,7 @@ test('phone.status storage: free space and the biggest kinds and apps from disks
 
 
 test('late job yes authorizes nothing; the resumed step asks once, then runs', async () => {
-  const h = setup('en');
+  const h = setup();
   const notes: string[] = [];
   h.services.wakes = { wake: ({ note }: { note: string }) => { notes.push(note); } } as never;
   const controller = new AbortController();
@@ -329,7 +329,7 @@ test('late job yes authorizes nothing; the resumed step asks once, then runs', a
 });
 
 test('unknown app: a late yes cannot tap; a new ask with an on-time yes taps exactly once', async () => {
-  const h = setup('en');
+  const h = setup();
   const notes: string[] = [];
   h.services.wakes = { wake: ({ note }: { note: string }) => { notes.push(note); } } as never;
   const controller = new AbortController();

@@ -41,7 +41,9 @@ function trustLine(security: SecuritySettings): string {
   return [
     "Trust AI: I decide and act, also at the PC's own prompts (a Yes, a password, the lock screen).",
     CEOS_OWN,
-    held.length ? `The app holds what it sees of these until the CEO answers: ${held.join(', ')}.` : 'The app holds none of my steps for an answer.',
+    held.length ? `The app holds what it sees of these until the CEO answers: ${held.join(', ')}.` : '',
+    // 20.12.2026 (browser/commit-gate.ts): with money open a pay or order button or a fee box in a browser still asks.
+    security.money !== 'ask' ? 'In a browser the app still holds a pay or order button or a box that agrees to a fee or an amount until the CEO answers.' : '',
     steps.length ? `One it cannot see ${UNSEEN} I bring to the CEO myself.` : '',
     held.length ? NOT_DONE : '',
     feedback === 'no' ? "Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either." : '',

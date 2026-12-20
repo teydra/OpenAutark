@@ -2,7 +2,8 @@
 // accounts.add installs a missing CLI first (the one install path) and creates a separate sign-in profile – or signs in to the one of this plan
 // that never signed in, so "Start again" leaves no second entry (runtime/accounts/cli-homes.ts). Accounts that signed in
 // stay as they are. Wait for this account's sign-in through events and a re-check on window focus (no timer of its own, no
-// polling), then report that it signed in. No model turn is sent, even when another account already works.
+// polling), then report that it signed in. No model turn is sent, even when another account already works. While it waits
+// for the browser (`browser`) the plan's button works again: a click starts over and the runtime opens a fresh sign-in.
 // "Google plan" is Google Antigravity (personal Google accounts), which keeps one sign-in per PC: a second click names
 // the one that works. AF-024 (Autark-Plus #24): a refused sign-in ends the flow with the agent's reason, and the install
 // and the sign-in start share one deadline, so a runtime call that never answers never leaves "Installing…" standing.
@@ -26,9 +27,10 @@ const CLI: Record<PlanProvider, string> = { codex: 'Codex', claude: 'Claude Code
 const SIGNED_IN: Record<PlanProvider, string> = { codex: 'ChatGPT account signed in', claude: 'Claude account signed in', antigravity: 'Google account signed in' };
 export const GOOGLE_ALREADY = 'Already signed in – Antigravity keeps one Google account per PC.';
 
-export const SIGN_IN_TEXT = 'Finish signing in in your browser…';
+/** Stanislaus 20.12.2026: no waiting text – the button opens a new browser each time. */
+export const SIGN_IN_TEXT = '';
 /** Sara's first-setup test 07.12.2026: Anthropic's page asks to "Authorize" Claude Code, a name the person never chose. */
-export const signInText = (provider: PlanProvider): string => provider === 'claude' ? `${SIGN_IN_TEXT} Claude asks you to "Authorize" – click it, then come back here.` : SIGN_IN_TEXT;
+export const signInText = (provider: PlanProvider): string => provider === 'claude' ? 'Claude asks you to "Authorize" – click it.' : SIGN_IN_TEXT;
 /** AF-024 (Autark-Plus #24): the install's share of add's deadline – the runtime's 5-minute install stop (install.ts) plus a margin. */
 export const INSTALL_WAIT_MS = 6 * 60_000;
 /** … and the sign-in start's, above the runtime's own start budget (a slow CLI: 30 s `--help` + 90 s initialize). */
@@ -51,6 +53,11 @@ export interface PlanView {
   /** A sign-in error belongs to this account, not to all plans of its provider. */
   accountId?: string;
   retry?: true;
+  /**
+   * The sign-in started and waits for the browser: the plan's button works again (Stanislaus 20.12.2026: he closed the
+   * browser – a click on the button opens a new one; the runtime ends the old sign-in and starts a new one, sign-in.ts `fresh`).
+   */
+  browser?: true;
 }
 
 export type PlanResult =
@@ -183,7 +190,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     if (isPlanSignedIn(fresh)) return fresh;
     // started from the phone: its sheet opens (the runtime gives an away sign-in 15 minutes, its device code's life)
     openAwaySignIn(fresh.id, { signInUrl: url, ...away });
-    show({ step: 'sign-in', text: signInText(provider), url });
+    show({ step: 'sign-in', text: signInText(provider), url, browser: true });
     // 3. the browser
     const waited = await waitSignedIn(fresh.id, known);
     if (waited === 'cancelled' || cancelled) return CANCELLED;

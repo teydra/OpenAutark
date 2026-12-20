@@ -48,7 +48,6 @@
 // 09.12.2026 (task 24.4.47, follow-up of #392): a `</chat>` inside inline code or a ``` fence is quoted text – the block closes
 // at the first real one (as an opener right after a backtick is prose); `</chat >` in any case closes a block too; chat.send
 // strips the idle mark from its text (stripIdle) – it never shows in a chat and does not make the turn idle.
-
 // 06.12.2026 (feedback: a chat.send tool): where one line lands and how it posts is agents/chat-line.ts, shared with the
 // chat.send tool; this outbox keeps the block syntax, the once-per-run rule, the hold and the notes. Which lines count as new
 // is agents/pre-send.ts, shared with chat.send's own look.
@@ -62,6 +61,7 @@ import { quotedTags, type InlineSeen } from './chat-quoted.ts';
 import { idleMarks, markedAt, stripIdle, tidy } from './idle-mark.ts';
 import { heldNote, heldWakeNote, linesSince, type NewLine } from './pre-send.ts';
 import { refusalText } from './declined.ts';
+import { groupNotAsked, notMineNote, notMineText } from './not-mine.ts';
 
 /** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
 export interface ChatBlock { to: string[]; level: ChatLevel; files: string[]; body: string }
@@ -409,6 +409,7 @@ export class ChatOutbox {
           continue;
         }
         chatId = where.conversationId;
+        if (notMineText(block.body) && groupNotAsked(this.services, this.agentId, where.conversationId)) { this.delivered.add(target); this.record(notMineNote(to), 'chat block not posted'); continue; } // audit 20.12.2026
         // 06.12.2026: the pre-send look – once per chat and run.
         if (!this.holds.includes(where.conversationId)) {
           const news = this.newLines(where.conversationId);
