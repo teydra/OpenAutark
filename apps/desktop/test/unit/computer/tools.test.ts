@@ -37,7 +37,7 @@ test('every device tool exists with the right category, remote flag and visibili
     'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'files.send',
     'phone.status', 'phone.install', 'phone.setting', 'phone.apps', 'phone.logcat', 'phone.notifications', 'phone.notification_action', 'phone.code', 'phone.emulator',
     'phone.record_input', 'phone.enter_input', // input secrets (owner 06.12.2026)
-    'phone.screen_dark', 'phone.authenticator_code', 'phone.push_media', // 8-1.2, 5A2, 6A1
+    'phone.screen_dark', 'phone.authenticator_code', 'phone.push_media', 'phone.ask_use', // 8-1.2, 5A2, 6A1, 4A13
     'browser.save_totp', // X05: stores a 2FA key on this PC only
     'browser.save_secret', // B-044: stores a value of this PC's page as the agent's secret (local only)
   ];

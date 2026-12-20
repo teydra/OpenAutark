@@ -42,6 +42,7 @@ import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
 import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
+import { askUseTool } from './ask-use.ts';
 
 type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
 
@@ -424,6 +425,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
   return [
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
-    ...[pair, connect, disconnect, screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, authenticatorTool(adb, inApp)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[pair, connect, disconnect, screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }
