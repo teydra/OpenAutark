@@ -4,8 +4,8 @@
 // (recordings with duration, description, tags and transcript as data; images with description and tags, and
 // "not attached here; media.view shows it" where no image input goes along). Marks: "(important)", "(quiet)", a reply's
 // `(reply to Ava (me): "…")`, a call note for a line said in a live call, the phone bubble note, "(imported)",
-// "(external contact)", edit/delete notices, `(my live voice said: "…")`, the person's hidden marks with
-// MARKS_LEGEND once, and ⟦Diktat⟧…⟦/Diktat⟧ around a wholly dictated line.
+// "(external contact)", edit/delete notices, `(my live voice said: "…")`, the person's hidden marks – and a recording's
+// tagged transcript (voice/retake.ts) – with MARKS_LEGEND once, and ⟦Diktat⟧…⟦/Diktat⟧ around a wholly dictated line.
 // Owns: the line label, author naming, per-message caps (a person's new line whole up to WHOLE_CHARS, past it head
 // and tail), mini-app elision, reply lines, and neutralizing body lines that imitate chat lines or projection headers.
 // Never: invents meta sentences or shows provider ids. Secret redaction is the context service's (service.ts).
@@ -383,7 +383,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     const files = attachmentLines(ctx, message.attachments, options.texts, options.images);
     images.push(...files.images);
     if (files.pending) pendingSeq = Math.min(pendingSeq ?? message.seq, message.seq);
-    const marked = !legend && message.authorKind === 'human' && hasMarks(agentBody(message));
+    const marked = !legend && ((message.authorKind === 'human' && hasMarks(agentBody(message))) || files.lines.some(hasMarks)); // a recording's tagged transcript too
     if (marked) legend = true;
     const cap = options.whole === true ? Infinity : options.fresh === true && message.authorKind === 'human' ? WHOLE_CHARS : BODY_CAP; // the person's new line arrives whole
     const text = [content(ctx, message, byId, cap), ...(marked ? [MARKS_LEGEND] : []), ...files.lines,
