@@ -54,6 +54,7 @@ interface LeaseState {
   inflight: Map<string, { call: AbortController; tool: string }>; // JSON-RPC request id → call (notifications/cancelled, cutWaits)
   specs?: ToolSpec[]; // offered tools, computed once per lease (mode is fixed for a run)
   tools?: readonly string[]; // the names the turn offers (S2: a resumed session's own)
+  engine?: string; // the engine's id: how it writes a tool's name (tools.find's description)
 }
 
 type Reply = { response?: RpcResponse; sessionId?: string; invalid?: boolean } | undefined;
@@ -70,9 +71,9 @@ export class Mcp implements McpHub {
     this.deps = deps;
   }
 
-  lease(ctx: LeaseContext, tools?: readonly string[]): { url: string; token: string; release(): void } {
+  lease(ctx: LeaseContext, tools?: readonly string[], engine?: string): { url: string; token: string; release(): void } {
     const token = randomBytes(32).toString('base64url');
-    const state: LeaseState = { ctx: { ...ctx }, controller: new AbortController(), inflight: new Map(), ...(tools ? { tools } : {}) };
+    const state: LeaseState = { ctx: { ...ctx }, controller: new AbortController(), inflight: new Map(), ...(tools ? { tools } : {}), ...(engine ? { engine } : {}) };
     this.leases.set(token, state);
     return {
       url: `${this.base()}/mcp/${token}`,
@@ -225,17 +226,20 @@ export class Mcp implements McpHub {
   private specs(lease: LeaseState): ToolSpec[] {
     if (lease.specs) return lease.specs;
     const services = this.deps.services();
-    if (lease.tools) {
-      const tools = lease.tools.flatMap((name) => services.tools.get(name) ?? []);
-      // Two old names of a resumed session's list may be one tool today.
-      lease.specs = [...new Map(tools.map((tool) => [tool.name, { name: tool.name, description: tool.description, inputSchema: tool.inputSchema }])).values()];
-      return lease.specs;
-    }
-    let mode: ModeInfo;
-    try { mode = services.modes.get(lease.ctx.mode); } catch { mode = services.modes.get('general'); }
+    const mode = (): ModeInfo => { try { return services.modes.get(lease.ctx.mode); } catch { return services.modes.get('general'); } };
     // The core set + the agent's learned tools + tools.find/tools.call (as the turn's key) – a part's are its agent's,
     // so a forked session gets the exact list it was forked with.
-    lease.specs = engineOffer(services, lease.ctx.agent, mode, { ownTools: true, via: 'mcp' });
+    const offer = (): ToolSpec[] => engineOffer(services, lease.ctx.agent, mode(), { ownTools: true, via: 'mcp', ...(lease.engine ? { id: lease.engine } : {}) });
+    if (lease.tools) {
+      const tools = lease.tools.flatMap((name) => services.tools.get(name) ?? []);
+      // The text of a tool that describes itself by the offer (tools.find: the families it reaches), as offered here.
+      let offered = new Map<string, ToolSpec>();
+      if (tools.some((tool) => tool.offered)) { try { offered = new Map(offer().map((spec) => [spec.name, spec])); } catch { /* its registered text */ } }
+      // Two old names of a resumed session's list may be one tool today.
+      lease.specs = [...new Map(tools.map((tool) => [tool.name, offered.get(tool.name) ?? { name: tool.name, description: tool.description, inputSchema: tool.inputSchema }])).values()];
+      return lease.specs;
+    }
+    lease.specs = offer();
     return lease.specs;
   }
 

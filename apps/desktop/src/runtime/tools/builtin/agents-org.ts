@@ -9,10 +9,10 @@
 // reads "a new <template> (…, gets a first name)" – the name is picked only when the hire runs.
 // B-047 (D9): without a name OrgService picks a free human first name; the job goes in role. Feedback 1b136d01 (owner
 // 19.11.2026: "nenn die nicht nur nach menschlichen Namen … oder einfach nur Firmenberater, Verkaufsagent"): a name given
-// is the name – a first name is the default, never a rule, so "Firmenberater" or "Mara · Firmenberaterin" stand as given. Every hire starts from the team's standard
-// SYSTEM.md of its kind (org/hire.ts, org/standard.ts) and makes it its own in its first turn (skill system-prompt).
-// B-078 (D15): the creator's `instructions` are the new agent's "who you are"; the result returns the SYSTEM.md path and
-// its own part (from "## My role" on) with one line: how I start them and help them write the file. A hire from the `head` template stands beside me – it reports to
+// is the name – a first name is the default, never a rule, so "Firmenberater" or "Mara · Firmenberaterin" stand as given. Every hire starts from
+// one short SYSTEM.md, "# Me" (resources/prompts/system.md, org/hire.ts): its name, its role, a line on whether it leads, and its job –
+// the creator's `instructions` (B-078, D15). From then on the file is its own and it grows it (skill system-prompt). The result
+// returns the SYSTEM.md path and its text with one line: how I start them and help them write the file. A hire from the `head` template stands beside me – it reports to
 // the person unless manager names someone.
 // `device` gives a hire its home PC by number (devices.list; default this PC) – like agents.update's device.
 // 17.11.2026 (measured 15.–17.11.: no hire could name a model, every new agent landed on the strongest one and its giver's
@@ -62,7 +62,7 @@ export function startLine(name: string): string {
 const HIRE_PROPS = {
   name: { type: 'string', maxLength: 60, description: 'The name the hire goes by, as the person wants it: a first name ("Mara"), a role ("Firmenberater") or both. Without it the hire gets a free first name.' },
   template: { type: 'string', description: 'A key from agents.templates.' }, role: { type: 'string', maxLength: 120, description: 'The job.' },
-  instructions: { type: 'string', maxLength: 8000, description: 'Who the colleague is and for whom they work, a few lines under "## My role"; from there they grow it themselves. Their first piece of work is a to-do of its own (tasks.save).' },
+  instructions: { type: 'string', maxLength: 8000, description: 'Who the colleague is and for whom they work, in a few lines: it becomes their job under "# Me", and they grow it from there. Their first piece of work is a to-do of its own (tasks.save).' },
   mode: { type: 'string' }, manager: { type: 'string', description: 'Default me; "" is the person.' },
   space: { type: 'string', description: "Default the template's or its manager's space; a private one only from inside it." },
   device: { type: 'integer', minimum: 1, description: "The number of its home PC, where its turns, terminal and screen work run; default this one. It stays there, also while that PC is off; agents.update moves it." },

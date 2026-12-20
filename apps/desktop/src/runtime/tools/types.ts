@@ -21,7 +21,7 @@ export type JsonSchema = Record<string, unknown>;
 
 export interface ToolSpec {
   name: string; // dotted lowercase, e.g. "tasks.add", "computer.act"
-  description: string; // first sentence verb-first, standing alone (≤ 90 chars, the More tools line); then first person
+  description: string; // first sentence verb-first, standing alone (≤ 90 chars, tools.find's hit line); then first person
   inputSchema: JsonSchema;
 }
 
@@ -220,6 +220,9 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   shape?(args: Record<string, unknown>): Record<string, unknown>;
   /** An old tool kept callable with its own code and shown in no list: the name of the tool that stands for it today. */
   hidden?: string;
+  /** Its description where an engine is offered it directly (registry offerFor): `more` is what can work here beyond that
+   *  offer, `engine` the engine's id (tools.find names their families and how the engine writes a tool's name). */
+  offered?(more: readonly ToolSpec[], engine?: string): string;
   /** This call as a linked PC of any version knows it: the name and fields it had before they changed. `since`: the first
    *  Autark that can do it at all – an older PC gets no call. */
   wire?(args: A): { name: string; args: Record<string, unknown>; since?: string };

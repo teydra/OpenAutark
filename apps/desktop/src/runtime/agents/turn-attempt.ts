@@ -291,7 +291,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     ...principal, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId,
     ...(toolCtx.origin ? { origin: toolCtx.origin } : {}), ...(toolCtx.wakeNote ? { wakeNote: toolCtx.wakeNote } : {}), // B-054: the hub's calls see what started the run too
     ...(toolCtx.split ? { split: toolCtx.split } : {}), // B-057: a split's hub calls carry it too
-  }, turn.hubTools) : undefined; // S2: the hub serves the turn's offer (a resumed session's own)
+  }, turn.hubTools, turn.route.engine) : undefined; // S2: the hub serves the turn's offer (a resumed session's own)
   // A cut (Stop, emergency stop, urgent interrupt at a boundary) ends the hub's calls and refuses late ones at once.
   const releaseLease = () => lease?.release();
   if (lease) watch.signal.addEventListener('abort', releaseLease, { once: true });

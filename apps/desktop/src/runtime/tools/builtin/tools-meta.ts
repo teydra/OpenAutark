@@ -1,5 +1,5 @@
-// tools.find / tools.call: the two meta tools beside every core set (tools/core-sets.ts), and the prompt's one line on the
-// kinds of tools they reach (moreToolsSection).
+// tools.find / tools.call: the two meta tools beside every core set (tools/core-sets.ts). tools.find's description names the
+// families they reach here (findDescription; the registry's offerFor fills it), so the prompt names no tool of its own.
 // tools.find answers which tools fit a job, best first, out of every tool that can work here (the registry's specsFor; a
 // tool that cannot work here answers why: cannotWork). Its first answer carries what a call needs: the best hit's whole
 // description and schema, the schema of every other small hit (else its compact arguments); exact names get their schemas in order.
@@ -7,17 +7,16 @@
 // tools.call runs one of those tools: the registry unwraps it (registry.ts callThrough) and runs the target under its own
 // name and this call's id, so validation, journal and result are a direct call's. Its `company` runs the target in another
 // company on this PC (placement.ts placeCompany; companies.list is registered with these two).
-// Owns: their wording and argument shapes, the keyword index, the compact argument line, the prompt's line, the name
+// Owns: their wording and argument shapes, the keyword index, the compact argument line, the family words, the name
 // normalisation (wire names, the hub's mcp__workforce__ prefix), what a tools.call may run (callRefusal, cannotWork) and
 // calledTool for counting. Never: runs a tool itself, offers a tool that cannot work here, or nests tools.call.
 
 import type { ModeInfo } from '../../../shared/model/knowledge.ts';
 import type { ToolContext, ToolDef, ToolSpec } from '../types.ts';
 import { failure, text } from '../types.ts';
-import { CALL_TOOL, FIND_TOOL, META_TOOLS, coreNames, nativeWebSearchName } from '../core-sets.ts';
+import { CALL_TOOL, FIND_TOOL, META_TOOLS, appTool, coreNames } from '../core-sets.ts';
 import { COMPANY_ARG, isRecord } from '../placement.ts';
 import { companyTools } from './companies.ts';
-import { APP_TOOL_PREFIX } from '../../apps/tools-schema.ts';
 import { PHONE_LINKED } from '../../phone/linked.ts';
 import { shownName, todaysCall } from '../old-names.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -242,7 +241,31 @@ function families(specs: readonly ToolSpec[]): string {
   return [...counts].map(([family, count]) => (count > 1 ? `${family}.* (${count})` : [...specs].find((spec) => spec.name.split('.')[0] === family)!.name)).join(', ');
 }
 
-export const MORE_TOOLS_HEADER = '## More tools';
+/** What a family holds, in a few words, where its name alone does not say it (tools.find's description). */
+const FAMILY_WORDS: Readonly<Record<string, string>> = {
+  accounts: 'model accounts', agents: 'colleagues, split parts', app: 'this app', apps: 'connected services', browser: 'web pages',
+  call: 'live voice', computer: "a PC's screen, mouse and keyboard", devices: 'linked PCs', folders: 'folders kept alike on linked PCs',
+  library: 'shared skills', media: 'pictures, sound, video', phone: 'Android phones', ui: 'rich answers',
+};
+
+/** The families of `specs`, sorted, each with its words: "accounts (model accounts), calendar, …". */
+export function familyList(specs: readonly ToolSpec[]): string {
+  const names = [...new Set(specs.map((spec) => spec.name.split('.')[0]))].sort();
+  return names.map((family) => (Object.hasOwn(FAMILY_WORDS, family) ? `${family} (${FAMILY_WORDS[family]})` : family)).join(', ');
+}
+
+const FIND_HEAD = 'Finds tools by the words of a job, or returns a family or exact names with full arguments.';
+const FIND_TAIL = "A family's name returns all its tools with their arguments. What a connected app or mailbox brings (app.<id>.…, e.g. a mailbox's search, read and send) is found here too, by the words of the job. tools.call runs any of them.";
+
+/**
+ * CEO 14.12.2026 ("a few tools that really work, not 100 functions"): the prompt names no tool beyond the direct ones;
+ * tools.find's own description names the families it reaches here (`more`: what lies beyond the direct offer, core-sets.ts
+ * beyondOffer) and, for a known engine, how it writes a tool's name. Without `more` (its registered text) it names none.
+ */
+export function findDescription(more?: readonly ToolSpec[], engine?: string): string {
+  const list = more?.length ? ` in these families: ${familyList(more)}` : '';
+  return [FIND_HEAD, `My list holds what most turns need; everything else is here${list}.`, FIND_TAIL, ...(engine ? [howToCall(engine)] : [])].join(' ');
+}
 
 /**
  * How a tool name is called on this engine (live 17.11.2026: 24 calls used the dotted name itself – `web__fetch`,
@@ -257,27 +280,24 @@ export function howToCall(engine?: string): string {
   return `A tool's name is written with dots here; my engine's own name for it is ${own}.`;
 }
 
-/** A connected app's tool (app.<id>.<tool>): it comes and goes with the app, so the volatile apps line names it. */
-const appTool = (name: string): boolean => name.startsWith(APP_TOOL_PREFIX) && name.split('.').length > 2;
-
-/**
- * CEO 14.12.2026 ("a few tools that really work, not 100 functions"): the prompt names no tool beyond the direct ones, only
- * the families tools.find reaches – one line; tools.find gives a tool's purpose and arguments when the work needs it.
- */
-export function moreToolsSection(usable: readonly ToolSpec[], direct: ReadonlySet<string>, engine?: string): string {
-  if (!direct.has(CALL_TOOL)) return '';
-  const nativeSearch = nativeWebSearchName(engine);
-  const more = usable.filter((spec) => !direct.has(spec.name) && !META_TOOLS.includes(spec.name) && !appTool(spec.name) && !(nativeSearch && spec.name === 'web.search'));
-  if (!more.length) return '';
-  const kinds = [...new Set(more.map((spec) => spec.name.split('.')[0]))].sort();
-  return [MORE_TOOLS_HEADER, `tools.find finds one by job or gives schemas by name. Know name and args? Skip to tools.call. Kinds here: ${kinds.join(', ')}.`, howToCall(engine)].join('\n');
+/** A query that is exactly a family's name ("phone", "phone.*"): its tools here, a connected app's own left to the words of the job. */
+function familyAsked(query: string, usable: readonly ToolSpec[]): ToolSpec[] {
+  const family = query.trim().toLowerCase().replace(/\.\*?$/, '');
+  if (!/^[a-z_]+$/.test(family)) return [];
+  return usable.filter((spec) => spec.name.split('.')[0] === family && !appTool(spec.name));
 }
+
+/** A tool's whole entry: its description, its arguments and how I call it. */
+const fullEntry = (spec: ToolSpec, direct: ReadonlySet<string>): string => [`${spec.name} – ${spec.description}`, `Arguments: ${JSON.stringify(spec.inputSchema)}`,
+  direct.has(spec.name) ? 'It is in my list: I call it directly.' : `I run it with tools.call {"name": "${spec.name}", "args": {…}}.`].join('\n');
+
 const find = defineTool<{ query: string; limit?: number }>({
   name: FIND_TOOL,
-  description: 'Finds tools by job or gives full arguments for exact names.',
+  description: findDescription(),
+  offered: findDescription,
   inputSchema: {
     type: 'object',
-    properties: { query: { type: 'string', minLength: 1, maxLength: 300, description: 'Job or tool names separated by spaces.' }, limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT } },
+    properties: { query: { type: 'string', minLength: 1, maxLength: 300, description: 'A job in a few words, a family, or tool names separated by spaces.' }, limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT } },
     required: ['query'], additionalProperties: false,
   },
   category: 'read',
@@ -288,14 +308,15 @@ const find = defineTool<{ query: string; limit?: number }>({
     const usable = usableSpecs(ctx, mode);
     if (!mode || !usable) return failure('My tools cannot be listed right now.');
     const direct = directNames(ctx, mode);
+    const family = familyAsked(args.query, usable);
+    if (family.length) return text(family.map((spec) => fullEntry(spec, direct)).join('\n\n'));
     // Exact names share one lookup; mixed prose or an unknown name still gets ranked suggestions.
     const names = [...new Set(args.query.trim().split(/[\s,]+/).map((name) => listedName(ctx, normalizeName(name))))];
     if (names.every((name) => registered(ctx, name) || usable.some((spec) => spec.name === name))) {
       return text(names.slice(0, args.limit ?? DEFAULT_LIMIT).map((name) => {
         const exact = META_TOOLS.includes(name) ? ctx.services.tools.get(name) : usable.find((spec) => spec.name === name);
         if (!exact) return cannotWork(name, ctx.services.tools.get(name));
-        return [`${name} – ${exact.description}`, `Arguments: ${JSON.stringify(exact.inputSchema)}`,
-          direct.has(name) ? 'It is in my list: I call it directly.' : `I run it with tools.call {"name": "${name}", "args": {…}}.`].join('\n');
+        return fullEntry({ name, description: exact.description, inputSchema: exact.inputSchema }, direct);
       }).join('\n'));
     }
     const found = rankTools(usable, args.query, args.limit ?? DEFAULT_LIMIT);
@@ -314,7 +335,7 @@ const find = defineTool<{ query: string; limit?: number }>({
 
 const call = defineTool<{ name: string; args?: Record<string, unknown>; company?: string }>({
   name: CALL_TOOL,
-  description: 'Runs a known tool without a lookup.',
+  description: 'Runs any tool by its name, with its arguments in args. It is how I run a tool that is not in my list. A name from an older version or a near guess reaches the tool that does that job now, and the answer names it.',
   inputSchema: {
     type: 'object',
     properties: {

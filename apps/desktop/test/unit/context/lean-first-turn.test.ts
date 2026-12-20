@@ -12,7 +12,6 @@ import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { CALL_TOOL, FIND_TOOL } from '../../../src/runtime/tools/core-sets.ts';
-import { moreToolsSection } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
 import { agent } from '../chat/harness.ts';
@@ -66,9 +65,9 @@ test('an engine without its own tools holds the small core set plus file and web
   assert.ok(names(offer).length <= 24, `direct: ${names(offer).join(', ')}`);
   const usable = registry.specsFor(tom, mode);
   assert.ok(chars(offer) < chars(usable) / 3, `schemas ${chars(offer)} of ${chars(usable)} characters`);
-  const more = moreToolsSection(usable, new Set(names(offer)), 'compatible');
-  assert.ok(more.startsWith('## More tools') && more.split('\n').length === 3, more);
-  assert.ok(more.includes('browser') && !more.includes('browser.open'), 'kinds, not names');
+  const find = offer.find((spec) => spec.name === FIND_TOOL)!.description;
+  assert.match(find, /everything else is here in these families: .*browser \(web pages\)/, find);
+  assert.ok(!find.includes('browser.open'), 'families, not names');
 });
 test('a part on a local model still learns how it comes back: its own "## My part" section does not depend on the model', () => {
   // Konrad 11.12.2026: a part may run on a model on this PC (agents.split model "same" takes its origin's, or a local model by

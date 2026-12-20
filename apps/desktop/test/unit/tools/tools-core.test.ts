@@ -13,7 +13,7 @@ import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { BASE_CORE, CALL_TOOL, FIND_TOOL, coreNames } from '../../../src/runtime/tools/core-sets.ts';
-import { MORE_TOOLS_HEADER, moreToolsSection, rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { findDescription, rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
 import { agent } from '../chat/harness.ts';
@@ -91,7 +91,7 @@ test('offerFor: the engine decides the execution core (every engine reaches the 
 });
 
 
-test('the prompt names no reachable tool, only their kinds, in one line; none without tools.call', () => {
+test('tools.find names no reachable tool, only their families; its registered text names none', () => {
   const { registry, modes, agentIn, services } = rig();
   Object.assign(services, { tools: registry, paths: { workspace: 'C:/ws' }, permissions: { settings: () => ({ quarantine: 'never' }) } });
   const tom = agentIn('general');
@@ -99,14 +99,14 @@ test('the prompt names no reachable tool, only their kinds, in one line; none wi
   const usable = registry.specsFor(tom, general);
   const offered = new Set(names(usable));
   assert.ok(offered.has('calendar.connect'), 'calendar.connect is reachable (not direct)');
-  const direct = new Set(names(registry.offerFor(tom, general, CODEX)));
-  const list = moreToolsSection(usable, direct, 'codex');
-  assert.ok(list.startsWith(`${MORE_TOOLS_HEADER}\n`), list.slice(0, 100));
-  assert.equal(list.split('\n').length, 3, list);
-  assert.ok(list.includes('calendar') && list.includes('browser') && !list.includes('calendar.connect'), 'kinds, not names');
-  assert.ok(list.length < 800, `${list.length} characters`);
-  assert.equal(moreToolsSection(usable, new Set(['chat.read'])), '', 'no list without tools.call');
-  assert.equal(moreToolsSection(usable, direct, 'codex'), list, 'the same tools give the same text');
+  const find = () => registry.offerFor(tom, general, { ...CODEX, id: 'codex' }).find((spec) => spec.name === FIND_TOOL)!.description;
+  const list = find();
+  assert.ok(list.includes('calendar') && list.includes('browser (web pages)') && !list.includes('calendar.connect'), list);
+  assert.match(list, /is web__fetch\b/, 'how this engine writes a name');
+  assert.ok(list.length < 1400, `${list.length} characters`);
+  assert.equal(registry.get(FIND_TOOL)!.description, findDescription(), 'its registered text names no family');
+  assert.doesNotMatch(findDescription(), /families:|two underscores/);
+  assert.equal(find(), list, 'the same tools give the same text');
 });
 test('B-050 K10: chat.read and chat.open join the base core for less than 600 tokens of spec (chars / 4)', { skip: PENDING.has('chat.open') && 'chat.open comes later in step 4' }, () => {
   const { registry } = rig();

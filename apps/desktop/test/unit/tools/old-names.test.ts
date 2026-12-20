@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { metaTools, moreToolsSection } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { findDescription, metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { todaysFields } from '../../../src/runtime/tools/old-names.ts';
 import { guestRunId } from '../../../src/runtime/tools/guest.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
@@ -111,7 +111,7 @@ test('a hidden old tool runs and names today\'s one, but stands in no list; tool
   assert.deepEqual(ran.map((one) => one.args.x), [1, 2]);
   const offered = registry.specsFor(h.org.require('ag_tom'), GENERAL);
   assert.deepEqual(offered.map((spec) => spec.name).filter((name) => /^(notes|pads)\./.test(name)).sort(), ['notes.save', 'pads.send']);
-  assert.doesNotMatch(moreToolsSection(offered, new Set()), /notes\.(tap|add|tick)|pads\.send_file/);
+  assert.doesNotMatch(findDescription(offered, 'codex'), /notes\.(tap|add|tick)|pads\.send_file/);
   for (const name of ['notes.tap', 'notes.add', 'notes.save']) {
     const found = textOf(await call('tools.find', { query: name }));
     assert.match(found, /notes\.save/);

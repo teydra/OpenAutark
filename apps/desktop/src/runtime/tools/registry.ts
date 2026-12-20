@@ -45,7 +45,8 @@ import { callCompany } from '../root/companies.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
-import { CALL_TOOL, coreNames } from './core-sets.ts';
+import type { OfferEngine } from './core-sets.ts';
+import { CALL_TOOL, beyondOffer, coreNames } from './core-sets.ts';
 import { callRefusal, callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
 import { nowLine, todaysCall, type TodaysCall } from './old-names.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
@@ -171,10 +172,16 @@ export class Registry implements ToolRegistry {
       .map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   }
 
-  /** The engine's direct offer – the mode's core names and the meta tools, out of specsFor (same order). */
-  offerFor(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[] {
+  /** The engine's direct offer – the mode's core names and the meta tools, out of specsFor (same order); a tool with
+   *  `offered` describes itself by what lies beyond the offer (tools.find: the families it reaches). */
+  offerFor(agent: Agent, mode: ModeInfo, engine: OfferEngine): ToolSpec[] {
     const direct = coreNames(mode, engine);
-    return this.specsFor(agent, mode).filter((spec) => direct.has(spec.name));
+    const usable = this.specsFor(agent, mode);
+    let more: ToolSpec[] | undefined;
+    return usable.filter((spec) => direct.has(spec.name)).map((spec) => {
+      const offered = this.tools.get(spec.name)?.offered;
+      return offered ? { ...spec, description: offered(more ??= beyondOffer(usable, direct, engine.id), engine.id) } : spec;
+    });
   }
 
   /** `company`: tools.call's own `company` (B-075), apart from the target's arguments. */

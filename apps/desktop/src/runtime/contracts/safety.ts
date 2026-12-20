@@ -85,7 +85,7 @@ export interface ToolRegistry {
    * offered directly – the mode's core set (tools/core-sets.ts), the `learned` tools and tools.find / tools.call –
    * out of specsFor (same order). Everything else in specsFor stays reachable through tools.call.
    */
-  offerFor?(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[];
+  offerFor?(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native'; id?: string }): ToolSpec[];
   /** The tool of this name, also under an old name it took over (ToolDef.replaces). */
   get(name: string): ToolDef | undefined;
   /** Validates args, executes (locally or on a device), journals the call. */
@@ -98,7 +98,7 @@ export interface ToolRegistry {
 export interface McpHub {
   /** URL + bearer token for an agent run (lease); the token encodes the run context. `tools` (S2): the names the hub serves
    *  this run – a resumed session's own offer; without them the agent's current offer. */
-  lease(ctx: Omit<ToolContext, 'services' | 'signal' | 'status'>, tools?: readonly string[]): { url: string; token: string; release(): void };
+  lease(ctx: Omit<ToolContext, 'services' | 'signal' | 'status'>, tools?: readonly string[], engine?: string): { url: string; token: string; release(): void };
   url(): string;
   // --- additions (R3-D); optional so simple fakes stay valid
   /** One HTTP POST to `/mcp/<token>` or `/mcp` (Bearer header); the HTTP server sends the reply. */

@@ -84,7 +84,7 @@ test('S2: a lease given tool names serves exactly those that are registered – 
   const reply = await hub.handle(lease.token, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, {});
   const tools = (reply.body as { result: { tools: Array<{ name: string }> } }).result.tools;
   assert.deepEqual(tools.map((tool) => tool.name), ['tasks__create'], 'a name no longer registered is left out');
-  assert.equal(specsFor.length, 0, 'the mode\'s offer is not consulted');
+  assert.equal(specsFor.length, 0, 'the mode\'s offer is not consulted (only a tool that describes itself by it, tools.find, reads it)');
 });
 
 test('tools/call maps the wire name back and calls the registry with the lease context', async () => {
