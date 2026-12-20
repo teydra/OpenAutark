@@ -157,15 +157,46 @@ for (const place of ['own', 'side'] as const) {
     assert.match(again.text, /BLOCKED – not executed\./);
   });
 
-  test(`${where}: all three switches open – no read of the element, no gate, the click as before`, async () => {
+  test(`${where}: all three switches open – a send step is read but not asked, the click as before`, async () => {
     const r = await rig(place);
     const { text } = await r.run([{ action: 'type', ref: r.box, value: 'Hello\nworld' }, { action: 'click', ref: r.ref }, { action: 'press', key: 'Enter' }]);
-    assert.ok(!r.events.includes('read'), `no describe: ${r.events.join(',')}`);
     assert.equal(r.sec.requests().length, 0);
     assert.equal(r.clicks(), 1);
     assert.match(text, /3 of 3 steps done/);
-    if (place === 'side') assert.equal(r.acts.length, 1, 'one act call, as before');
     assert.ok(r.acts.flat().every((step) => step.expect === undefined));
+  });
+
+  // 20.12.2026 audit: an agent ticked "Ich zahle die Gebühr" (500 € + 1.000 €/Jahr) in Trust AI mode with money open
+  for (const action of ['click', 'check'] as const) {
+    test(`${where}: money open – ${action} on a fee box still asks first; a decline ticks nothing`, async () => {
+      const r = await rig(place, { read: { role: 'checkbox', name: 'Ich zahle die Gebühr', url: 'https://verband.example/antrag', inForm: true, formHasText: true, formHasPayment: false, textHash: '', preview: '' } });
+      const done = r.run([{ action, ref: r.ref }]);
+      const card = await r.answer('decline');
+      const { text } = await done;
+      assert.equal(card.capability, 'money');
+      assert.match(card.summary, /would pay or order/);
+      assert.match(text, /BLOCKED – not executed\./);
+      assert.equal(r.events.filter((event) => event === action).length, 0, 'nothing was ticked');
+    });
+  }
+
+  test(`${where}: money open – a pay button asks, and "once" lets exactly that click through`, async () => {
+    const r = await rig(place, { read: PAY });
+    const done = r.run([{ action: 'click', ref: r.ref }]);
+    await r.answer('once');
+    const { out, text } = await done;
+    assert.ok(!out.isError, text);
+    assert.equal(r.clicks(), 1);
+  });
+
+  test(`${where}: a box that agrees to a free membership or the terms does not ask`, async () => {
+    for (const name of ['Ich stimme den AGB zu', 'Kostenfreie Mitgliedschaft (Nachwuchs)']) {
+      const r = await rig(place, { read: { role: 'checkbox', name, url: 'https://verband.example/antrag', inForm: true, formHasText: true, formHasPayment: false, textHash: '', preview: '' } });
+      const { out, text } = await r.run([{ action: 'click', ref: r.ref }]);
+      assert.ok(!out.isError, `${name}: ${text}`);
+      assert.equal(r.sec.requests().length, 0, name);
+      assert.equal(r.clicks(), 1, name);
+    }
   });
 
   test(`${where}: an unclear button in a form with card fields asks as a payment`, async () => {
@@ -269,16 +300,17 @@ test('mayCommit: a click, Enter with or without Control/Meta, and typing a line 
   for (const key of ['Tab', 'Escape', 'Control+A', 'Shift+Enter', 'ArrowDown']) assert.equal(mayCommit({ action: 'press', key }), false, key);
   assert.equal(mayCommit({ action: 'click' }), true);
   assert.equal(mayCommit({ action: 'double_click' }), true);
+  assert.equal(mayCommit({ action: 'check' }), true, 'ticking a box can agree to a fee');
   assert.equal(mayCommit({ action: 'type', value: 'a\nb' }), true);
   assert.equal(mayCommit({ action: 'type', value: 'abc' }), false);
-  for (const action of ['fill', 'hover', 'scroll', 'select', 'check', 'right_click', 'drag']) assert.equal(mayCommit({ action, value: 'x\ny' }), false, action);
+  for (const action of ['fill', 'hover', 'scroll', 'select', 'uncheck', 'right_click', 'drag']) assert.equal(mayCommit({ action, value: 'x\ny' }), false, action);
 });
 
-test('commitAsks: only while one of message, publish or money is not open for the agent; no security service, nothing to ask', async () => {
+test('commitAsks: always where a security service runs (a paying step asks with every switch open); no security service, nothing to ask', async () => {
   const none = toolCtx().ctx;
   assert.equal(commitAsks(none), false);
   const open = await rig('own');
-  assert.equal(commitAsks(open.ctx), false);
+  assert.equal(commitAsks(open.ctx), true);
   assert.equal(commitAsks((await rig('own', { switches: { publish: 'ask' } })).ctx), true);
   assert.equal(commitAsks((await rig('own', { mode: 'secure', switches: { message: 'yes', publish: 'yes' } })).ctx), true, 'Secure mode: money is never open');
 });

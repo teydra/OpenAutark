@@ -3,7 +3,10 @@
 // driver reads its target element (describe), classify-commit tells what it is, and the existing security gate asks with its
 // normal card. The fingerprint is narrow – site, kind, role, name and a hash of the form's text – so a "once" fits exactly this
 // content: changed text is a new question. The driver checks role and name once more right before it acts (target.ts,
-// side-driver/describe.ts). Nothing here when all three switches are open: no describe, no gate.
+// side-driver/describe.ts).
+// 20.12.2026 (audit: an agent ticked "Ich zahle die Gebühr", 500 € + 1.000 €/Jahr, in Trust AI mode with money open): a
+// step the app recognises as paying – a pay or order button, a box that agrees to a fee or an amount – asks the person even
+// when the money switch is open (`confirm`), so every browser step that could commit is described; Secure mode still refuses it.
 // Owns: which steps are affected, which switches ask, the gate call and its fingerprint and card text.
 // Never: reads a page, clicks, or decides what a step is (commit-classify.ts) or whether the person agrees (security/service.ts).
 
@@ -16,7 +19,6 @@ import type { StepOptions } from './batch.ts';
 import type { BrowserAction } from './page.ts';
 import { readTarget } from './target.ts';
 
-const SWITCHES = ['message', 'publish', 'money'] as const;
 /** The step as the gate sees it. */
 export interface CommitStep { action: BrowserAction | string; key?: string; value?: string; submit?: boolean }
 
@@ -24,16 +26,14 @@ const ENTER = /^(?:(?:control|ctrl|meta|cmd|command|alt)\+)*(?:enter|numpadenter
 
 /** A step that could send, post or pay: a click, Enter (with Control/Meta too), or typing a line break. Shift+Enter is a new line. */
 export function mayCommit(step: CommitStep): boolean {
-  if (step.action === 'click' || step.action === 'double_click') return true;
+  if (step.action === 'click' || step.action === 'double_click' || step.action === 'check') return true;
   if (step.action === 'press') return ENTER.test((step.key ?? '').replace(/\s/g, ''));
   return step.action === 'type' && /[\r\n]/.test(step.value ?? '');
 }
 
-/** Whether any of the three switches is not open for this agent – only then are steps described at all (Secure mode: money always). */
+/** Whether steps are described at all: always where a security service runs – a paying step asks even with every switch open. */
 export function commitAsks(ctx: Pick<ToolContext, 'agent' | 'services'>): boolean {
-  const security = ctx.services.security;
-  if (!security) return false;
-  try { return SWITCHES.some((capability) => security.check({ agentId: ctx.agent.id, capability, fingerprint: '' }) !== 'open'); } catch { return true; } // unreadable settings: the step is described and the gate decides (it fails closed)
+  return Boolean(ctx.services.security);
 }
 
 /** The hook for an agent's own browser (batch.ts StepOptions.before): `steps` are the call's steps, in order (they carry the agent's `submit`). */
@@ -63,13 +63,14 @@ export async function commitVerdict(ctx: ToolContext, step: CommitStep, read: ()
   };
   const found = classifyBrowserCommit(desc, step.submit === true);
   const capability = commitSwitchOf(found, desc.url);
-  if (!capability || security.check({ agentId: ctx.agent.id, capability, fingerprint: '' }) === 'open') return {};
+  const open = (): boolean => { try { return security.check({ agentId: ctx.agent.id, capability: capability!, fingerprint: '' }) === 'open'; } catch { return false; } };
+  if (!capability || (capability !== 'money' && open())) return {};
   const host = hostOf(desc.url);
   const role = target?.role ?? '', name = target?.name ?? '';
   const shown = security.redact?.(target?.preview ?? '') ?? target?.preview ?? '';
   const summary = `Browser on ${host || 'a page'}: ${step.action.replace(/_/g, ' ')}${step.key ? ` ${step.key}` : ''}${name ? ` "${name.slice(0, 60)}"` : ''} would ${WHAT[capability]} (${found.reason})${shown ? ` – text: "${shown}"` : ''}`;
   const result = await security.gate({
-    agentId: ctx.agent.id, agentName: ctx.agent.name, capability, summary, fingerprint: `${fingerprintOf('browser.commit', { host, kind: found.kind, role, name, text: target?.textHash ?? '' })}:${capability}`,
+    agentId: ctx.agent.id, agentName: ctx.agent.name, capability, summary, ...(capability === 'money' ? { confirm: true as const } : {}), fingerprint: `${fingerprintOf('browser.commit', { host, kind: found.kind, role, name, text: target?.textHash ?? '' })}:${capability}`,
     ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}), runId: ctx.runId, signal: ctx.signal,
   });
   return result.ok ? { expect: { role, name } } : { blocked: result.text };
