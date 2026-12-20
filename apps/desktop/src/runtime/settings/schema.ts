@@ -160,6 +160,7 @@ export const SECTIONS: readonly SectionDef[] = [
     choice('realtime', 'Voice conversations: auto = Realtime voice when an OpenAI or Google key offers it (billed per minute), off = this PC\'s speech', ['auto', 'off'], 'off'),
     VOICE_ENGINE_KEY, // Calls rebuilt 07.12.2026: the call's one voice (call-keys.ts)
     choice('localStt', 'This PC\'s speech-to-text model ("" = none; wf call voice.pullLocal downloads one)', ['', ...localSpeechIds('stt')], ''),
+    choice('retake', 'Voice messages to an agent whose model cannot hear: auto = heard again, with speakers and unsure words marked, by a model that hears on a free account or a plan above $20; on = also on a $20 plan; off = never (the fast transcript only)', ['auto', 'on', 'off'], 'auto'),
   ] },
   { key: 'routing', title: 'Models', keys: [
     ...MODEL_USES.map((use) => useKey(use)),

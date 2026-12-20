@@ -2536,6 +2536,24 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   TurnModels), 300 ms pre-roll WAV per line, `live: true` (no local model, no merge); an unheard line goes as its
   recording and the conversation goes on. The correction and listener prompts (`voice/correct-dictation.ts`,
   `shared/voice/marks.ts`) are English and first person since 16.11.
+* **Voice messages and recordings for every receiver** (owner 20.12.2026; one path, three rules). The composer's mic in
+  an empty field sends a voice message (`meta.dictation`, the take as attachment, its fast transcript as body) in every
+  chat, agents-only chats included (`composer/voice.ts`); press and hold records and letting go sends, a tap leaves it
+  recording (`lib/field/MicCell.tsx` HOLD_MS, a slide away keeps it). It plays in its own player with bars and seeking
+  (`chat/VoicePlayer.tsx`, levels from `chat/voice-peaks.ts`; one plays at a time); other recordings keep `<audio controls>`.
+  Rule 1: every recording is heard plainly first and the text stored with the file (`voice/hear-file.ts`), so any later
+  model has words. Rule 2: a turn model that hears (`decision/listener.ts hearsInTurn`, the one capability check) gets
+  the recordings of the new lines themselves beside that text (`context/voice-input.ts`, at most 4 per turn). Rule 3: a
+  model that cannot hear gets the recording heard again once in the background (`voice/retake.ts`) by a hearing model on a
+  free or plan account, low effort, with the chat's recent lines, the people's names, the learned words and the fast
+  transcript as context; background voices are left out, speakers tagged `⟦@Name⟧`, unsure places `⟦?reading|pct|alts|note⟧`
+  (the note: what was heard / the tone). A voice message's body is replaced (plain body, tags as `meta.marks`) and its
+  delivery waits up to 60 s (`chat/delivery.ts`); for an attachment the tagged text replaces the stored transcript
+  (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; not on a $20
+  plan, `SMALL_PLANS`), `on`, `off`; never a pay-per-use key. In a mixed message each take keeps its own
+  `⟦Diktat⟧…⟦/Diktat⟧` pair, so the typed text stands between the cuts. The same holds for to-do and answer recordings,
+  the float bar's takes, call recordings (their webm keeps the fast transcript with speakers) and guests' dictation;
+  the feedback report and live call audio stay outside.
 * **Recording into a message** (16.11.2026, F23; `ui/chat/composer/RecordBar.tsx`, `record-take.ts`): Plus › Record
   audio opens one bar of fixed cells above the field ([status] [Retake] [primary] [×], 36 px, 40 px on phones) that
   records at once; Stop uploads the take (`uploadMedia`, chunked, ≤ 300 MB) as a chip, a failed upload keeps it with
