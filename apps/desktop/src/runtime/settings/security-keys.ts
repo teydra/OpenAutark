@@ -28,11 +28,11 @@ export const SECURITY_SECTION: SectionDef = {
   title: 'Security – how far the team goes on its own on this PC (Settings › Security)',
   notes: [
     'This section is this PC\'s own: each of your PCs keeps its own mode and switches.',
-    'The texts the team reads about each topic are files: security/trust/<topic>.md and security/secure/<topic>.md beside this file.',
+    'What you write for the team about a topic is a file: security/trust/<topic>.md or security/secure/<topic>.md beside this file. Without a file there is no text.',
     'In Trust AI mode only money, publish, message and feedback count below; in Secure mode every key counts and spending money stays closed.',
   ],
   keys: [
-    pick('mode', 'trust = Trust AI mode: the team works everywhere and follows the texts in security/trust/; secure = Secure mode: the switches below hold closed what they close, and the app asks you when an agent needs it', SECURITY_MODES),
+    pick('mode', 'trust = Trust AI mode: the team works everywhere and follows what you wrote in security/trust/; secure = Secure mode: the switches below hold closed what they close, and the app asks you when an agent needs it', SECURITY_MODES),
     pick('read', 'Reading files outside the team\'s own folders: all = everywhere, chosen = in readFolders, elsewhere the app asks you (Secure mode)', ['all', 'chosen']),
     list('readFolders', 'Folders open for reading besides the team\'s own', 'absolute folder paths'),
     pick('write', 'Changing and deleting files outside the team\'s own folders: all = everywhere, chosen = in writeFolders, elsewhere the app asks you (Secure mode)', ['all', 'chosen']),
@@ -49,7 +49,7 @@ export const SECURITY_SECTION: SectionDef = {
     allow('setup', 'Autark\'s own setup: this file, other agents\' instructions, shared skills, modes, prompts, theme'),
     allow('team', 'Hiring, changing and archiving agents'),
     allow('money', 'Spending money (closed in Secure mode whatever this says)', true),
-    { key: 'pcUse', about: 'Who uses this PC: shared = you work on it too, your files and apps stay yours; team = it is the AI team\'s own machine (chooses the standard texts of computer and write, both modes)', type: 'string', options: PC_USES, allowed: 'shared | team, or null (shared)' },
+    { key: 'pcUse', about: 'Who uses this PC: shared = you work on it too, your files and apps stay yours; team = it is the AI team\'s own machine (agents read it in their prompt, both modes)', type: 'string', options: PC_USES, allowed: 'shared | team, or null (shared)' },
     { key: 'feedback', about: 'Feedback from agents to Autark\'s maker (Trust AI mode; Secure mode sends none): yes = an agent sends it on its own, ask = the app asks you before each one, no = nothing is sent and nothing waits; your own Feedback button is separate', type: 'string', options: FEEDBACK_CHOICES, allowed: 'yes | ask | no, or null (as message says)' },
   ],
 };

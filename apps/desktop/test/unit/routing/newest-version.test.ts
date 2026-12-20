@@ -12,7 +12,7 @@ import { account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { newestOnly } from '../../../src/runtime/routing/pool.ts';
-import { modelsFactsLine } from '../../../src/runtime/context/setup-facts.ts';
+import { modelsTable } from '../../../src/runtime/context/setup-facts.ts';
 import { modelList } from '../../../src/runtime/routing/model-list.ts';
 import type { Effort, EngineId, ModelInfo } from '../../../src/shared/model/providers.ts';
 
@@ -76,8 +76,8 @@ test('the prompt names the newest Fable once, on a plan first; models.list keeps
   await h.catalog.refresh({ force: true });
   assert.equal(h.catalog.get('anthropic:claude-fable-5-2')?.available, true);
   h.db.run("INSERT INTO runs (id, agent_id, trigger, model, status) VALUES ('run_fable', 'agent_test', 'manual', ?, 'done')", [F52]);
-  assert.match(modelsFactsLine(h.services), /route\): claude-fable-5-2 · AA: no data yet · low–max · plan or API key/);
-  assert.doesNotMatch(modelsFactsLine(h.services), /Fable API|Fable 5\.1/);
+  assert.match(modelsTable(h.services), /^claude-fable-5-2 \| – \| .* \| plan or API key \|/m);
+  assert.doesNotMatch(modelsTable(h.services), /Fable API|Fable 5\.1/);
   const list = modelList({ services: h.services, agent: agent('ag_1') });
   assert.match(list, /^- claude:claude-fable-5-2 · frontier · plan · low–max/m);
   assert.match(list, /^- anthropic:claude-fable-5-2 \(Fable API\) · frontier · API key · low, high/m);

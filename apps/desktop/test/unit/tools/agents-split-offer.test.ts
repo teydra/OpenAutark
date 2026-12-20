@@ -1,12 +1,12 @@
 // B-057 – agents.split over the real shipped modes and tool groups: allowed in every mode, and since KI-Runde
 // 17.11.2026 a core tool with split_tell (measured: they were the tools agents looked up by name again and again),
 // while its results tool stays reachable through tools.find / tools.call on every engine kind;
-// what parts are stands once in How I work (resources/prompts/how-i-work.md);
+// what parts are stands once in How I work (resources/prompts/work-handing-over.md);
 // tools.find ranks it first for parallel work, and a reviewer agent – which only reads and reports – is not offered it.
 // Owns: these assertions only. Never: runs a tool.
 
 import { test } from 'node:test';
-import { standardFile } from '../context/standard-file.ts'; // KI-Texte 02.12.2026: the one standard, read for a kind
+import { shippedHow } from '../context/standard-file.ts';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -44,6 +44,5 @@ test('agents.split and split_tell are direct in every shipped mode; split_result
   }
   const specs = tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   assert.equal(rankTools(specs, 'split the work into parallel workers', 3)[0]?.name, 'agents.split');
-  const how = standardFile('agent');
-  assert.match(how, /parallel part \(`agents.split`\)/, 'How I work says what parts are');
+  assert.match(shippedHow(), /a part of me for work that ends or a colleague for work that stays/, 'How I work says what parts are');
 });

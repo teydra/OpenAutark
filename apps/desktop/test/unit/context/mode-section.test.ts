@@ -1,15 +1,15 @@
-// S2 (KI-Runde 17.11.2026, after the review 18.11.) – the mode part of the stable prompt (context/prompt-stable.ts
-// modeSection): the mode's instructions without their own heading, else its description, and nothing at all for a mode
-// whose file holds only its heading – the prompt never carries an empty "## Mode:" heading.
+// The text of a mode a person made (context/company-page.ts modeSection): its instructions without their own heading, else
+// its description, and nothing at all for a mode whose file holds only its heading – the prompt never carries an empty
+// "## Mode:" heading. A mode of Autark's adds no text: its tools and its model are its effect.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture, route, VIDEO_MODE } from './fixture.ts';
-import { modeSection } from '../../../src/runtime/context/prompt-stable.ts';
+import { modeSection } from '../../../src/runtime/context/company-page.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 
-const BARE: ModeInfo = { ...VIDEO_MODE, key: 'bare', name: 'Bare', description: '  ', instructions: '# Bare mode\n\n' };
+const BARE: ModeInfo = { ...VIDEO_MODE, source: 'user', key: 'bare', name: 'Bare', description: '  ', instructions: '# Bare mode\n\n' };
 
 test('S2 fix: a mode whose file has only a heading shows nothing in the prompt; its description or body stands under the heading', () => {
   assert.equal(modeSection(BARE), '', 'only a heading: no mode part');
@@ -20,7 +20,9 @@ test('S2 fix: a mode whose file has only a heading shows nothing in the prompt; 
   const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: 'human' });
   const prompt = f.context.prompt({ agent: f.vid, conversationId: chat.id, mode: BARE, route: route() });
   assert.ok(!prompt.stable.includes('## Mode:'), 'the stable prompt has no empty mode heading');
-  assert.ok(!(prompt.stableSections ?? []).some((section) => section.name === 'mode'));
+  const made = f.context.prompt({ agent: f.vid, conversationId: chat.id, mode: { ...BARE, description: 'Plain work.' }, route: route() });
+  assert.ok(made.stable.includes('# What we settled here\n## Mode: Bare\nPlain work.'), made.stable.slice(-400));
+  assert.equal(modeSection({ ...VIDEO_MODE, source: 'builtin' } as ModeInfo), '', 'a shipped mode adds no text');
 });
 
 test('only a heading that repeats the mode title is dropped: an instruction written as the first heading reaches the prompt', () => {

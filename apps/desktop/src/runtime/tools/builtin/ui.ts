@@ -3,9 +3,8 @@
 // example), the ```app mini-tool guide (--wf-* theme variables, one column without inner
 // scrolling, the wf API with wf.state, todo=/reason=/permissions=), mermaid, or "blocks" for the
 // topic index. Offered like every builtin: through the MCP hub (Codex, Claude, ACP agents) and as a
-// function tool (HTTP engines), exposed as `ui__help`; the stable prompt names it only when the
-// agent's mode offers it (context/prompt-stable.ts blockOptions). B-049 F5: the stable prompt keeps one rich-answer
-// line (shared/blocks/prompt.ts blockLine); the quick reference it carried before is topic "blocks" here.
+// function tool (HTTP engines), exposed as `ui__help`. The quick reference is topic "blocks" here; the standing prompt names
+// neither the tool nor a block, so the tool's own description says when it helps.
 // Owns: the ui.help definition. Never: renders, posts or changes anything – it only reads the
 // block catalog.
 

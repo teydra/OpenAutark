@@ -1,6 +1,6 @@
 // Full Autark (runtime/security/full-autark.ts, rpc/handlers/full-autark.ts): only the person signs, with a real drawing and
-// in Trust AI mode; the drawing is shown to a person's session alone; who leads; and the text its managers read in place of
-// the Trust AI one (context/prompt-stable.ts securitySection).
+// in Trust AI mode; the drawing is shown to a person's session alone; who leads; and the line its managers read beside the
+// Trust AI one (context/environment.ts aroundSection).
 // Owns: these assertions only. Never: the next turn (agents/go-on.test.ts).
 
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/run
 import { register } from '../../../src/runtime/rpc/handlers/full-autark.ts';
 import { register as registerSystem } from '../../../src/runtime/rpc/handlers/system.ts';
 import { fullAutark, inFullAutark, leads, strokesOf } from '../../../src/runtime/security/full-autark.ts';
-import { securitySection } from '../../../src/runtime/context/prompt-stable.ts';
+import { aroundSection } from '../../../src/runtime/context/environment.ts';
 import { drawnEnough, FULL_AUTARK_WORDS, MAX_POINTS, MAX_STROKES, type FullAutarkState } from '../../../src/shared/model/full-autark.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -124,18 +124,17 @@ test('who it is for: an agent under a person and one that leads agents; not an e
   } finally { r.done(); }
 });
 
-test('the prompt: its managers read the Full Autark text in place of the Trust AI one; parts and executing agents do not', async () => {
+test('the prompt: its managers read the Full Autark line beside the Trust AI one; parts and executing agents do not', async () => {
   const r = rig();
   try {
-    const text = (agentId: string, split = false) => securitySection(r.services, 'Ada', agentId, split);
+    const text = (agentId: string, split = false) => aroundSection(r.services, { agent: r.services.org.get(agentId)!, split });
     const before = text('ag_head');
-    assert.ok(before.includes('I decide'), 'the Trust AI text is there');
+    assert.match(before, /^Trust AI: /m);
+    assert.ok(!before.includes('Full Autark'));
     await r.call('security.signFullAutark', { signature: DRAWN }, PERSON);
     const mine = text('ag_head');
-    assert.match(mine, /Ada switched on Full Autark for me/);
-    assert.match(mine, /newest Fable or Astra/, 'owner #117: the model stands in the text, the app checks none');
-    assert.ok(!mine.includes('{{name}}'));
-    assert.equal(mine.match(/### How I decide/g)?.length, 1, 'in place of the other text, not beside it');
+    assert.equal(mine.match(/^Full Autark is on for me, signed by the CEO: /gm)?.length, 1);
+    assert.match(mine, /^Trust AI: /m, 'what the app holds stays said');
     assert.equal(text('ag_head', true), before, 'a split part');
     assert.ok(!text('ag_doer').includes('Full Autark'), 'an executing agent');
     await r.call('security.endFullAutark', undefined, PERSON);

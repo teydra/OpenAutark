@@ -33,7 +33,10 @@ test('the root map names every entry, the app-managed ones, the workspace and ho
   assert.match(text, /\| settings\.json \| Every setting of the app with its current value: .*Above each key a comment line names what it does, the allowed values and the default, and it or its section whom it counts for .*\. settings\.schema\.json beside it/);
   assert.match(text, /null or a missing key means the default\)\. An invalid value keeps its last good value.*Skill: app-settings\./);
   assert.match(text, /\| theme\.css \| The app's look/);
-  assert.ok(text.includes('standard.md (the team') && text.includes('Autark keeps its standards current from GitHub without an app update') && text.includes('no part of the file: the prompt reads it from the shipped standard') && !text.includes('comment at its end') && !text.includes('cannot be replaced'), 'every shipped prompt can be replaced, the standards included');
+  // What is Autark's and what is the company's are told apart: one page is ours, an older copy still stands while it lies there.
+  assert.match(text, /\| prompts\/ \| company-how\.md is the company page: [^|]*Copies of Autark's texts from before \(standard\.md, language\.md, identity\.md, skills\.md\) still stand while they lie here\./);
+  assert.match(text, /What the company wants differently goes into company-how\.md; nothing else here needs a file\./);
+  assert.match(text, /Autark's "# How I work" is no part of the file, the prompt reads it fresh from the app/);
   assert.match(text, /runtime\.json \(port and owner token of the running app\)/);
   assert.match(text, /boot\.json .*run-state\.json, next-due\.json and launcher\.json/);
   for (const name of ['git-no-hooks/', 'window-state.json', 'before-restore-<time>/', 'restore-result.json', 'keyring-name']) assert.ok(text.includes(name), name);

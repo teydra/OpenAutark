@@ -48,8 +48,8 @@ the call sets `dataCopy: true` for a throwaway copy inside the temp folder or a 
   `DELETED … – the link alone`, `WOULD DELETE`, `REFUSED <why>`, `STOPPED` or `FAILED`. The call is an error when
   any path did not go.
 - Category `delete`. Secure mode asks the `write` switch for each path (security/tool-gate.ts).
-- Agents learn about it in three places: the More tools line (its description), tools.find keywords, and one fact line
-  in "My environment" (context/environment.ts deleteLine).
+- Agents learn about it in two places: the More tools line (its description) and tools.find keywords; the standing text says what cannot
+  be undone in general (`resources/prompts/work-undo.md`).
 
 ## The layer in front of shell.exec (files/shell-deletes.ts, files/shell-words.ts)
 

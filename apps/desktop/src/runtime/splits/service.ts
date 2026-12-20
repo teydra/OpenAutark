@@ -32,7 +32,7 @@ import type { SplitCreateContext, SplitProgress, SplitRunEnd, SplitService } fro
 import { BUSY_GROUPS, LIVE_SPLITS, OPEN_GROUPS, SplitCore, isTerminal, type SplitServiceDeps } from './core.ts';
 import { checkCreate, checkTune, type CheckedPart } from './validate.ts';
 import { SplitRunner } from './runner.ts';
-import { cancelSplitWakes, visible, markGathered, pendingResults, results, wakeUnread, waitedResults } from './gather.ts';
+import { cancelSplitWakes, groupEnded, visible, markGathered, pendingResults, results, wakeUnread, waitedResults } from './gather.ts';
 import { workerNotes } from './results.ts';
 import { reconcileSplits, type SplitRecovery } from './reconcile.ts';
 import { groupView, groupViews } from './views.ts';
@@ -170,14 +170,14 @@ export class SplitServiceImpl implements SplitService {
 
   afterParentTurn(runId: string, status: 'done' | 'failed' | 'stopped'): void {
     // Decision 10: a call of this turn that still waits can bring nothing back any more; what its calls brought back is
-    // gathered when it ended 'done'; the person's Stop stops the groups it waited for as the person (they wake nobody); a
+    // gathered when it ended 'done'; the person's Stop of this turn stops the groups it waited for quietly (they wake nobody); a
     // failed turn's ended parts that reached nobody wake the origin.
     const held = this.core.waits.end(runId, 'stopped');
     const read = this.read.get(runId) ?? [];
     this.read.delete(runId);
     if (status === 'stopped') {
       const groupIds = new Set(held.flatMap((id) => this.core.repo.getSplit(id)?.groupId ?? []));
-      for (const groupId of groupIds) this.runner.stop({ groupId }, HUMAN_ID, WAIT_STOPPED);
+      for (const groupId of groupIds) this.runner.stop({ groupId }, HUMAN_ID, WAIT_STOPPED, { quiet: true });
     } else if (status === 'done') {
       if (read.length) this.markGathered(runId, read);
     } else {
@@ -186,7 +186,7 @@ export class SplitServiceImpl implements SplitService {
     const groups = this.core.repo.listGroups({ parentRunId: runId, statuses: ['pending'] });
     if (!groups.length) return;
     for (const group of groups) {
-      if (status === 'stopped') this.runner.stopPending(group.id, PARENT_STOPPED);
+      if (status === 'stopped') this.runner.stopPending(group.id, PARENT_STOPPED, true);
       else this.runner.startGroup(group.id);
     }
     this.core.emit(groups.map((group) => group.id));
@@ -264,8 +264,8 @@ export class SplitServiceImpl implements SplitService {
     return text;
   }
 
-  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string, reason?: string): number {
-    return this.runner.stop(q, by, reason);
+  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string, reason?: string, quiet = false): number {
+    return this.runner.stop(q, by, reason, { quiet });
   }
 
   list(q: ListQuery): SplitGroupView[] {
@@ -353,8 +353,9 @@ export class SplitServiceImpl implements SplitService {
 
   /**
    * The stops that come as events (S13): the person's work-stop stops every running and waiting split; pausing or
-   * archiving an agent stops its splits; deleting a chat stops the groups split there. Settled groups nobody can gather
-   * any more (their chat deleted, their agent archived) end as stopped. Returns the unsubscribe.
+   * archiving an agent stops its splits; deleting a chat stops the groups split there. Settled groups whose block has no
+   * turn left to ride in (their chat deleted, their agent archived) end as stopped. Their origin is told each time (gather.ts
+   * groupEnded): that wake waits while it is paused or all work is stopped, and is dropped when it is archived. Returns the unsubscribe.
    */
   watch(): () => void {
     const { bus } = this.core.deps;
@@ -369,9 +370,9 @@ export class SplitServiceImpl implements SplitService {
         }
         else if (agent.status === 'paused') this.stopLive({ agentId: agent.id }, `Stopped: ${agent.name} was paused.`);
       }),
-      // The person deleted the chat: the work split there ends (its parts stop; settled results can reach nobody).
+      // The person deleted the chat: the work split there ends. Its origin reads so outside that chat – a task may still wait for it.
       bus.on('conversation.removed', ({ id }) => {
-        try { this.runner.stop({ conversationId: id }, HUMAN_ID, CHAT_REMOVED); } catch (error) { this.core.deps.log.warn('splits of a removed chat not stopped', { error: String(error) }); }
+        try { this.runner.stop({ conversationId: id }, HUMAN_ID, CHAT_REMOVED, { chatGone: true }); } catch (error) { this.core.deps.log.warn('splits of a removed chat not stopped', { error: String(error) }); }
         this.endSettled({ conversationId: id });
       }),
     ];
@@ -385,6 +386,7 @@ export class SplitServiceImpl implements SplitService {
       for (const group of groups) {
         this.core.repo.updateGroup(group.id, { status: 'stopped' });
         cancelSplitWakes(this.core, group);
+        if (q.conversationId) groupEnded(this.core, group, CHAT_REMOVED, true); // archived: nobody is left to wake
         this.core.release(this.core.repo.listSplits({ groupId: group.id }));
       }
       this.core.emit(groups.map((group) => group.id));
