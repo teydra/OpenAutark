@@ -22,7 +22,7 @@ test('a plain line (no reply) under an open ask: the delta names my open questio
   const line = f.chats.send({ conversationId: f.chat.id, body: 'the second one', authorId: 'human' });
   const delta = f.context.delta({ agent: f.vid, conversationId: f.chat.id, sinceSeq: f.message.seq });
   assert.match(delta.text, /the second one/);
-  assert.match(delta.text, new RegExp(`An open question of mine in this chat: "Which logo do we use\\?" \\(${f.todo.id}\\) – if the line above answers it, I close it with tasks\\.update`));
+  assert.match(delta.text, new RegExp(`An open question of mine in this chat: "Which logo do we use\\?" \\(${f.todo.id}\\) – if the line above answers it, I close it with tasks\\.save`));
   assert.equal(f.tasks.get(f.todo.id)?.status, 'open', 'no text matching in code: the agent decides');
   assert.ok(line.seq > f.message.seq);
 });

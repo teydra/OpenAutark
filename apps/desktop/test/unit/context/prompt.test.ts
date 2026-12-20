@@ -45,6 +45,18 @@ test('stable prompt: the sections in reading order, placeholders filled, secrets
   assert.doesNotMatch(stable, /German|English|GPT|Claude/, 'no language and no model is prescribed');
 });
 
+/** CEO 19.12.2026: "Die App soll keine Sprache vorgeben" – with profile.language "en" by default, agents answered German in English. */
+test('the profile language prescribes no language: the prompt is the same for "de" and "en"', () => {
+  const f = setup();
+  const render = () => f.context.prompt({ agent: f.vid, conversationId: f.chat.id, mode: VIDEO_MODE, route: route() });
+  const de = render();
+  f.profile.language = 'en';
+  const en = render();
+  assert.equal(en.stable, de.stable);
+  assert.doesNotMatch(`${en.stable}\n${en.volatile}`, /\bEnglish\b|\bGerman\b/, 'no language named for anyone');
+  assert.ok(en.stable.includes('A person hears from me in the language they write in, from their first line on'));
+});
+
 test('"# Me" says whether I lead; Autark\'s "# How I work" is the same text for everyone', () => {
   const f = setup();
   const of = (agent: typeof f.vid) => f.context.prompt({ agent, mode: VIDEO_MODE, route: route() }).stableSections!;
@@ -162,7 +174,7 @@ test('How I work keeps each thought once, in its area', () => {
     'work-done': ['I own the result, not the attempt', 'Every ask counts', 'becomes a task in the asker\'s words', '`<idle/>`'],
     'work-thinking': ['What should exist at the end', 'what do I only assume', 'One real check; once it holds, it ships', 'It becomes a skill'],
     'work-handing-over': ['an owner for the whole outcome', 'The result stays mine', 'so I split often', 'A brief passes on my understanding'],
-    'work-talking': ['<chat to="ID">text</chat>', '`push`', '`quiet`', 'A person hears from me in the language they write in'],
+    'work-talking': ['<chat to="ID">text</chat>', '`push`', '`quiet`', 'A person hears from me in the language they write in, from their first line on'],
     'work-keeping': ['open work as tasks, knowledge as notes and skills, results as files', 'may be stale'],
     'work-undo': ['I check target, amount (also what repeats), recipient', 'prepare the step to the last click', 'I look for no way around it', 'Passwords and codes stay out of chats, notes and logs', 'A test of whether I am human I leave unsolved'],
   };

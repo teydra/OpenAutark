@@ -1914,8 +1914,9 @@ About card and changed in Settings › Security. `settings.json` section `securi
 `securityOf(settings)`, defaults `securityDefaults(mode)`; schema `runtime/settings/security-keys.ts`). **Per PC since
 the Umzug round (21.11.2026):** the section is one of the local sections that never travel (`devices/sync/settings.ts`
 `LOCAL_SECTIONS`: devices, pwa, security; a PC before this version that still sends it is ignored), so each PC has its
-own mode – Settings › Security heads "This PC – <name>" (away from the PC "Your PC – <name>"). An agent works under the rules of the PC its call runs on; a
-moved agent reads the new PC's line in its prompt. The topic texts below stay company-wide (they travel as files).
+own mode – Settings › Security heads "This PC – <name>" (away from the PC "Your PC – <name>"). An agent works under the
+rules of the PC its call runs on; a moved agent reads the new PC's line in its prompt. The topic texts below stay
+company-wide (they travel as files).
 **The device switch "Agents may work on this device"** (17.12.2026; replaces `security.otherPcs`, an old key is dropped as
 unknown): one switch per device, on by default, under the mode (`ui/settings/agents-here.tsx`). Off, no agent runs
 anything on or reaches into that device – no shell, screen, files or phone steps; the person still puts things in (chats,

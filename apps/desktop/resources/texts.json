@@ -52,8 +52,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-talking.md": {
-   "v": 1,
-   "sha256": "947644c8e7478cca307dc2382170aae1a6abbda02e00b4cc53a365f01db6c88a",
+   "v": 4,
+   "sha256": "2dabec1165e0f0b4134a3f2cdcec4ff6c93d8b8bc6ba7a5ffeb1b289a0f4c57a",
    "minApp": "0.3.69"
   },
   "prompts/work-thinking.md": {
@@ -62,7 +62,7 @@
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 1,
+   "v": 3,
    "sha256": "22f8574bb9b699932d4d032c9283b40cc93c6bd33e67c5e210070ecdaaefa909",
    "minApp": "0.3.69"
   },
@@ -112,7 +112,7 @@
    "minApp": "0.3.65"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 19,
+   "v": 20,
    "sha256": "b9215ac9d437460892b8ba30ac114874cf0bcd5590e8e5e3b65e10049e3dce93",
    "minApp": "0.3.69"
   },
@@ -157,7 +157,7 @@
    "minApp": "0.3.27"
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 6,
+   "v": 7,
    "sha256": "cf6a2549f4d6b03c2e5d1ecf52fe28bcb3c18f74a7e3085db6f9df1552807a6f",
    "minApp": "0.3.69"
   },
@@ -202,7 +202,7 @@
    "minApp": "0.3.69"
   },
   "skills/import-agent-system/SKILL.md": {
-   "v": 3,
+   "v": 4,
    "sha256": "268d5fb6b8005e847268c6718c233559bce54fb125881c3c122a679b7294aaee",
    "minApp": "0.3.69"
   },
@@ -242,7 +242,7 @@
    "minApp": "0.3.69"
   },
   "skills/org-setup-onboarding/SKILL.md": {
-   "v": 2,
+   "v": 3,
    "sha256": "87a6261069c853b1f7ffabf28861db6516a4a6d81c9bab1f5e73c0db681383ce",
    "minApp": "0.3.69"
   },
@@ -307,7 +307,7 @@
    "minApp": "0.3.69"
   },
   "skills/system-prompt/SKILL.md": {
-   "v": 7,
+   "v": 8,
    "sha256": "437aaeb68e858cc9825b02deec3d76b5fe9f389f1c035320ee77e4e4eb2e5154",
    "minApp": "0.3.69"
   },
