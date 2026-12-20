@@ -97,7 +97,7 @@ test('an ended session is renewed once in the same run (dropped binding, no chat
   assert.equal(h.binding('claude')?.ref, 'claude-s2');
   assert.deepEqual(h.notes('run_2'), [{ sessionRenewed: 'overflow' }]);
   const lines = h.chats.messages(h.chat.id);
-  assert.ok(lines.some((line) => line.kind === 'status' && line.meta.status?.text === 'Continued in a fresh session'), 'a quiet status line');
+  assert.ok(lines.some((line) => line.kind === 'status' && line.meta.status?.text === 'Continued where it stopped'), 'a quiet status line; agents read it too, so it names no session (CEO 19.12.2026)');
   // The renewed attempt's words are the run's answer (text outside blocks stays in the run log, CEO 19.12.2026).
   assert.equal(h.s.runs.items('run_2').find((item) => item.kind === 'note' && item.data.answer === true)?.data.text, 'claude answer 3');
 

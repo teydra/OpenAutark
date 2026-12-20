@@ -19,11 +19,13 @@ export function openAppNotes(runId: string): void {
   if (!queues.has(runId)) queues.set(runId, []);
 }
 
-/** A note for the running turn `runId`; false when no attempt of it runs (then nothing waits and `lost` is not called). The same text waits once. */
+/** A note for the running turn `runId`; false when no attempt of it runs (then nothing waits and `lost` is not called). The same text waits once; each sender's `lost` still runs if it is never taken. */
 export function addAppNote(runId: string, text: string, lost?: () => void): boolean {
   const queue = queues.get(runId);
   if (!queue || !text.trim()) return false;
-  if (!queue.some((note) => note.text === text)) queue.push({ text, ...(lost ? { lost } : {}) });
+  const same = queue.find((note) => note.text === text);
+  if (!same) queue.push({ text, ...(lost ? { lost } : {}) });
+  else if (lost) { const first = same.lost; same.lost = first ? () => { try { first(); } finally { lost(); } } : lost; }
   return true;
 }
 
