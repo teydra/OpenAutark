@@ -37,7 +37,7 @@ import { offerMoment } from '../../offers/offers.ts';
 
 const MAX_BODY = 100_000;
 /** Chat settings a client may send. Never 'system': only the runtime marks app-owned chats (C1). */
-const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'guests', 'outsideLink', 'outsideAgents', 'outsideAt'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
+const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'guests', 'outsideLink', 'outsideAgents'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
 
 /** Chat settings a phone/browser may change: all but hiding a chat from the list (the owner's window changes all). */
 function checkDeviceSettings(ctx: HandlerContext, settings: Partial<ConversationSettings> | undefined): void {
@@ -71,7 +71,6 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
   if (out.guests !== undefined) optOneOf(out, 'guests', ['ask', 'direct', 'off']);
   if (out.outsideLink !== undefined) out.outsideLink = outsideLink(out.outsideLink);
   if (out.outsideAgents !== undefined) out.outsideAgents = ids(out, 'outsideAgents', 50); // b2 G6: who may join the link
-  if (out.outsideAt !== undefined) num(out, 'outsideAt', { min: 0 }); // b2 G6: when they join by themselves
   return out as Partial<ConversationSettings>;
 }
 

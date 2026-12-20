@@ -8,16 +8,13 @@
 import { useEffect } from 'preact/hooks';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
-import { archive, changeImage, remove, rename, setMuted, setOutsideAgents, setOutsideAt, setOutsideLink } from '../chat/chat-actions.ts';
+import { archive, changeImage, remove, rename, setMuted, setOutsideAgents, setOutsideLink } from '../chat/chat-actions.ts';
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { closeMeetingSettings, navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { agentName, conversationMap, ensureConversation } from '../lib/store.ts';
-import { dayZone } from '../lib/day-store.ts';
-import { wallOf, wallTime } from '../../shared/text/when.ts';
-import { hhmm, minuteOf } from '../tasks/calendar-model.ts';
 import { ActionButton, Group, Row, Segmented, TextField, Toggle } from '../settings/controls.tsx';
 import { chooseGuests, guestAccess } from './guest-host.ts';
 import { canInvite, inviteTo, meetingName, openMeeting, runningMeeting } from './open-meeting.ts';
@@ -101,7 +98,7 @@ function Rows(props: { chat: ConversationSummary }) {
   );
 }
 
-/** b2 G6 (owner 20.12.2026): which of the meeting's agents may join its outside link, and when they join by themselves. */
+/** b2 G6 (owner 20.12.2026): which of the meeting's agents may join its outside link. */
 function OutsideRows(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const agents = visibleMemberRows(chat).members.map((member) => member.memberId);
@@ -110,8 +107,6 @@ function OutsideRows(props: { chat: ConversationSummary }) {
     const next = (allowed ?? agents).filter((one) => one !== id).concat(on ? [id] : []);
     void setOutsideAgents(chat, agents.every((one) => next.includes(one)) ? null : next); // all of them again: no list
   };
-  const zone = dayZone.value;
-  const at = chat.settings.outsideAt !== undefined ? wallOf(chat.settings.outsideAt, zone) : undefined;
   return (
     <>
       {agents.map((id) => (
@@ -119,16 +114,6 @@ function OutsideRows(props: { chat: ConversationSummary }) {
           <Toggle label={`${agentName(id)} may join the meeting link`} checked={!allowed || allowed.includes(id)} onChange={(on) => choose(id, on)} />
         </Row>
       ))}
-      {agents.length > 0 && (
-        <Row label="Agents join by themselves" hint="At this time the agents allowed join the meeting link">
-          <input type="datetime-local" class="facts-time" aria-label="Agents join at" value={at ? `${at.date}T${hhmm(at.minutes)}` : ''}
-            onChange={(event) => {
-              const [date, time] = event.currentTarget.value.split('T');
-              const minute = time ? minuteOf(time.slice(0, 5)) : undefined;
-              void setOutsideAt(chat, date && minute !== undefined ? wallTime(date, minute, zone) : null);
-            }} />
-        </Row>
-      )}
     </>
   );
 }

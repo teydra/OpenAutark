@@ -1,6 +1,6 @@
 // Gap b2 G6 (owner 20.12.2026): per meeting link, which agents may join it. A meeting's settings hold its outside link
 // and, when the person narrowed it, the agents allowed there (settings.outsideAgents; absent = every agent of the meeting).
-// Owns: that rule and finding the meeting that closes a link to an agent. Never: the seat (seats.ts) or the timer (auto-join.ts).
+// Owns: that rule and finding the meeting that closes a link to an agent. Never: the seat (seats.ts).
 
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import { outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';

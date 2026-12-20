@@ -5,18 +5,17 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CallParts } from '../wiring.ts';
 import { voiceCallsOf } from '../voice/wiring.ts';
-import { startAutoJoin } from './auto-join.ts';
 import { Bridges } from './bridge.ts';
 import { OutsideSeats } from './seats.ts';
 
-const all = new WeakMap<object, { seats: OutsideSeats; bridges: Bridges; clock: () => void }>();
+const all = new WeakMap<object, { seats: OutsideSeats; bridges: Bridges }>();
 
 export function wireOutside(services: RuntimeServices, { log }: CallParts): void {
   const meeting = services.host?.meeting?.bind(services.host);
   if (!meeting) return; // a headless host has no window to send
   const warn = (text: string, details: Record<string, unknown>) => { try { services.log.warn(text, details); } catch { /* no log */ } };
   const seats = new OutsideSeats({ log, meeting, voice: () => voiceCallsOf(services), warn });
-  all.set(services, { seats, bridges: new Bridges(services, { log, meeting, warn, alone: (callId, url) => seats.giveWay(callId, url) }), clock: startAutoJoin(services.chats, warn, (id) => !!services.org.get(id)) }); // b2 G6: a meeting's set time
+  all.set(services, { seats, bridges: new Bridges(services, { log, meeting, warn, alone: (callId, url) => seats.giveWay(callId, url) }) });
 }
 
 /** The agents' seats and the calls' bridges of this runtime; undefined: it has no windows. */
@@ -26,6 +25,5 @@ export const bridgesOf = (services: object): Bridges | undefined => all.get(serv
 export function stopOutside(services: object): void {
   all.get(services)?.bridges.stop();
   all.get(services)?.seats.stop();
-  all.get(services)?.clock();
   all.delete(services);
 }

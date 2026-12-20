@@ -33,7 +33,6 @@ export interface ConversationSettings {
   defaultRoom?: true;
   outsideLink?: string; // this meeting's own https link on Google Meet, Teams or Zoom (shared/model/meeting-addresses.ts outsideLinkOf)
   outsideAgents?: string[]; // b2 G6: the agents who may join that link (absent = every agent of the meeting; runtime/calls/outside/rights.ts)
-  outsideAt?: number; // b2 G6: when those agents join it by themselves (epoch ms; cleared once it rang – runtime/calls/outside/auto-join.ts)
   notifications?: NotificationLevel;
   sound?: boolean;
   mode?: string; // active mode for this chat (status line on change)
