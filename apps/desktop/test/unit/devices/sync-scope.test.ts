@@ -89,7 +89,6 @@ const personal = (who: 'alex' | 'mia') => {
     preferences: { theme: alex ? 'dark' : 'light', enterSends: alex, openAtLogin: alex },
     notifications: { enabled: alex, sound: alex, quietHours: { from: alex ? '22:00' : '20:00', to: '07:00' }, pushFor: alex ? 'all' : 'asks' },
     day: { workStart: alex ? '06:00' : '10:00' },
-    usage: { count: !alex },
   };
 };
 
@@ -103,7 +102,7 @@ test('of another person\'s PC only the company\'s values arrive', async () => {
   edit(a, { preferences: { theme: 'system' }, notifications: { sound: false }, day: { workStart: '05:00' }, voice: { vocabulary: ['Berger', 'Lab'] } }, 100);
   await settled();
   const mia = personal('mia');
-  for (const section of ['preferences', 'notifications', 'day', 'usage'] as const) assert.deepEqual(part(b, section), mia[section], section);
+  for (const section of ['preferences', 'notifications', 'day'] as const) assert.deepEqual(part(b, section), mia[section], section);
   assert.deepEqual(part(b, 'profile'), { name: 'Mia', company: 'Berger', logoFileId: 'b'.repeat(64), timezone: 'Europe/Lisbon' });
   assert.deepEqual(part(b, 'voice'), { vocabulary: ['Berger', 'Lab'], localStt: '' });
   assert.deepEqual(await heldOf(b, 'voice'), { vocabulary: ['Berger', 'Lab'], localStt: '' }, 'the other person\'s speech model does not travel on from here');

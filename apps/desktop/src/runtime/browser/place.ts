@@ -87,6 +87,13 @@ export function tabLine(place: Place, page: { tab: string; url: string; title: s
   return `Tab ${page.tab} · ${PLACE_NAMES[place]} · ${page.url} · "${page.title}"`;
 }
 
+/** 6A2/8-1.13 (person: "Es ist aber nicht in der Seitenleiste"): a page in the person's browser that nobody sees now – a
+ *  background tab, a closed pane or area, or a window off screen. The agent says where it is instead of "it is open for you". */
+export function notShown(place: Place): string {
+  const where = place === 'chat' ? "this chat's area" : place === 'global' ? "the person's pane" : 'my area on my agent page';
+  return `Not on screen: the tab waits in ${where} as a tab the person has not looked at (or that area is closed). They see it only when they open it – browser.show puts it in front.`;
+}
+
 /** The page text the agent reads (see the header). */
 export function pageText(ctx: ToolContext, place: Place, page: { tab: string; url: string; title: string; humanCheck?: boolean }, body: string, head?: string): string {
   const after: string[] = [];

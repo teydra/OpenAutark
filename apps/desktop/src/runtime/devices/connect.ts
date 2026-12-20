@@ -106,7 +106,8 @@ async function postJson(address: string, body: unknown, options: { timeoutMs: nu
 /**
  * F09, 03.12.2026: the name this company gave itself (profile.company) – what a grant, a hello and a request carry as its
  * name, or '' where it has none. Never the person's name and never this folder ("company-3"): an employee's PC kept those
- * as its employer's name. Lists and the head say "Company 3" for such a company (shared/model/companies.ts companyLabel).
+ * as its employer's name. Lists and the head say "Unnamed company" for such a company, never a number (shared/model/companies.ts
+ * companyLabel, UNNAMED_COMPANY).
  */
 export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
   return explicitCompanyName(s.settings.get().profile?.company);

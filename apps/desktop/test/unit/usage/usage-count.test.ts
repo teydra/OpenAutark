@@ -1,5 +1,5 @@
 // 25.11.2026: the anonymous usage count (runtime/usage) – README › What Autark counts, stated as assertions: at most one
-// count per UTC hour, none without use, one switch (settings.usage.count, 10.12.2026: false stops the count; AUTARK_NO_COUNT wins), `dev` and `d<k>` (days used of
+// count per UTC hour, none without use, no switch (20.12.2026: an old settings.usage.count false is ignored; AUTARK_NO_COUNT only as a test override), `dev` and `d<k>` (days used of
 // the last 7, 08.12.2026) only on the first count of a UTC day, the list of days kept only on the PC, a request
 // that carries only the allowed fields and no identifier, nothing from a build that is not packaged, a lost count is not
 // retried, and two companies of one PC are one device.
@@ -25,11 +25,11 @@ interface Call { url: URL; init: RequestInit | undefined; body: { writes: Array<
 
 const { commitBody, documentId, firstOfDay, hourKey, platformOf } = signal;
 
-function rig(options: { packaged?: boolean; on?: boolean; status?: number; folder?: string } = {}) {
+function rig(options: { packaged?: boolean; status?: number; folder?: string } = {}) {
   const folder = options.folder ?? mkdtempSync(path.join(tmpdir(), 'usage-count-'));
   const bus = new Bus();
   let now = T0;
-  let usage: Settings['usage'] = options.on === false ? { count: false } : undefined;
+  let usage: { count: boolean } | undefined; // what an older version kept in settings.json: never read now
   const calls: Call[] = [];
   const fake: typeof fetch = async (url, init) => {
     calls.push({ url: new URL(String(url)), init, body: JSON.parse(String(init?.body)) });
@@ -37,7 +37,7 @@ function rig(options: { packaged?: boolean; on?: boolean; status?: number; folde
   };
   const services = {
     bus, clock: { now: () => now },
-    settings: { get: () => ({ usage }) as Settings },
+    settings: { get: () => ({ usage }) as unknown as Settings },
     paths: { data: folder, resources: RESOURCES },
     host: { app: { packaged: options.packaged ?? true, companies: { first: folder, dir: folder } } },
   } as unknown as RuntimeServices;
@@ -46,7 +46,7 @@ function rig(options: { packaged?: boolean; on?: boolean; status?: number; folde
   return {
     count, calls, folder, bus, stop,
     at: (time: number) => { now = time; },
-    setSwitch: (on: boolean) => { usage = { count: on }; bus.emit('settings.updated', { usage } as Settings); },
+    setSwitch: (on: boolean) => { usage = { count: on }; bus.emit('settings.updated', { usage } as unknown as Settings); },
     file: () => path.join(folder, USAGE_FILE),
     settle: () => new Promise((resolve) => setTimeout(resolve, 20)),
     clean: () => { stop(); rmSync(folder, { recursive: true, force: true }); },
@@ -78,29 +78,21 @@ test('no use, no count: starting the service and letting hours pass sends nothin
   r.clean();
 });
 
-test('one switch (10.12.2026): settings.usage.count false stops the count at once, true or never set counts, AUTARK_NO_COUNT wins either way', async () => {
+test('no switch (20.12.2026): every install counts, an old settings.usage.count false is ignored, AUTARK_NO_COUNT stays a test override', async () => {
   const r = rig();
   r.count.touch(); await r.settle();
-  assert.equal(r.calls.length, 1, 'never set: on');
+  assert.equal(r.calls.length, 1, 'counts');
   r.setSwitch(false);
   r.at(T0 + 2 * 3_600_000);
-  r.count.touch(); r.count.touch(); await r.settle();
-  assert.equal(r.calls.length, 1, 'off: nothing is sent');
-  assert.equal(readFileSync(r.file(), 'utf8'), '2026-11-25T15', 'off: the state file is not touched');
-  r.setSwitch(true);
   r.count.touch(); await r.settle();
-  assert.equal(r.calls.length, 2, 'on again: the next touch counts');
+  assert.equal(r.calls.length, 2, 'an old off value of the removed switch changes nothing');
   r.clean();
-  const off = rig({ on: false });
-  off.count.touch(); await off.settle();
-  assert.equal(off.calls.length, 0, 'a PC that starts with the switch off never counts');
-  off.clean();
   const forced = rig();
   try {
     process.env.AUTARK_NO_COUNT = '1';
-    forced.setSwitch(true);
     forced.count.touch(); await forced.settle();
-    assert.equal(forced.calls.length, 0, 'the test override wins over an on switch');
+    assert.equal(forced.calls.length, 0, 'the test override: nothing is sent');
+    assert.equal(existsSync(forced.file()), false, 'the test override: nothing is written');
   } finally { delete process.env.AUTARK_NO_COUNT; forced.clean(); }
 });
 

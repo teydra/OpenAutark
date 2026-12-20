@@ -19,3 +19,17 @@ function appTitle(entry: AppEntry): string {
 
 /** Read in a render, it follows the space's tabs and main's pages. */
 export const tabInfosOf = (space: string): TabInfo[] => tabInfos(tabsOf(space), browserPages.value, appTitle);
+
+/** A space's name in the global pane's tab list: the chat's title, the agent's area. */
+export function spaceTitle(space: string): string {
+  if (space.startsWith('chat:')) return conversationMap.value.get(space.slice(5))?.title || 'A chat';
+  if (space.startsWith('agent:')) return `${agentName(space.slice(6))}'s area`;
+  return 'Another place';
+}
+
+/** 6A2 (person: "In der globalen Seitentaste ist nur eins"): the websites the chats' and agents' areas hold, by space,
+ *  so the global pane's tab list shows where an agent's pages are. Read in a render. */
+export function websitesElsewhere(spaces: readonly string[]): Array<{ space: string; title: string; tabs: TabInfo[] }> {
+  return spaces.map((space) => ({ space, title: spaceTitle(space), tabs: tabInfosOf(space).filter((tab) => tab.kind === 'website' && !tab.blank) }))
+    .filter((group) => group.tabs.length > 0);
+}

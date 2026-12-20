@@ -149,7 +149,7 @@ test('the first start takes the old values over the same way whichever company c
       assert.equal(settings.preferences.theme, 'light', id);
       assert.equal(settings.preferences.openAtLogin, true, id);
       assert.equal(settings.voice.localStt, 'fastconformer-de-int8', id);
-      assert.equal(settings.usage?.count, false, id);
+      assert.equal('usage' in settings, false, `${id}: the count's old switch (removed 20.12.2026) is not taken over`);
       assert.equal(settings.security?.pcUse ?? 'shared', 'shared', id);
       if (id !== 'company-4') assert.equal(settings.security?.mode, id === 'company-3' ? 'secure' : 'trust', id); // never merged
     }

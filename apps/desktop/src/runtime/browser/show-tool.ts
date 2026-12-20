@@ -120,6 +120,8 @@ const show = defineTool<ShowArgs>({
       }
       const url = showUrl(args.url);
       const result = await sideCall(ctx, { action: 'open', url, ...(args.newTab === undefined ? {} : { newTab: args.newTab }), show: true, ...on });
+      // 8-1.13: said shown only when it is; else the truth, as an error, so the agent does not tell the person to look there
+      if (result.shown === false) return { ...text(`Opened ${url} in ${place} (tab ${result.tab ?? ''}), but nobody sees it now: ${place} is closed or its window is off screen. Tell the person where it is instead of "look in the pane".`), isError: true, structured: { url, tab: result.tab, shown: false } };
       return { ...text(`Opened ${url} in ${place} (tab ${result.tab ?? ''}).`), structured: { url, tab: result.tab } };
     }
     const person = args.person ?? myPerson(ctx);

@@ -26,6 +26,9 @@ export const FLOAT_ORIGIN = 'wf-file://float';
 export const MAX_BODY = 64 * 1024 * 1024; // the page's longest take (TAKE_MS) is about 49 MB as base64 WAV
 const SCREENS = ['display-added', 'display-removed', 'display-metrics-changed'] as const;
 const SCREENS_MS = 300; // one change of the screens comes as several events
+// Not 'floating': on Windows that level parks the window right behind the taskbar on every activation, and while
+// the taskbar is not topmost (a maximized app in front) the button lost its top place and the app took its clicks.
+export const ON_TOP = 'pop-up-menu' as const;
 
 interface ScreenEvents { on(event: typeof SCREENS[number], listener: () => void): unknown; off(event: typeof SCREENS[number], listener: () => void): unknown }
 
@@ -88,7 +91,9 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
       backgroundThrottling: false, webgl: false, navigateOnDragDrop: false, safeDialogs: true,
     },
   });
-  win.setAlwaysOnTop(true, 'floating');
+  win.setAlwaysOnTop(true, ON_TOP);
+  win.on('focus', () => { if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, ON_TOP); });
+  win.on('blur', () => { if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, ON_TOP); });
   win.setContentProtection(true); // out of every screenshot: the button's own and the agents'
   win.setVisibleOnAllWorkspaces(true);
   const contents = win.webContents;
@@ -130,7 +135,10 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
       if (win.isDestroyed()) return;
       focusNext = focus && !watch.up;
       if (watch.up) {
-        win.setFocusable(next === 'panel');
+        // Never setFocusable(false): Chromium then answers every press with MA_NOACTIVATEANDEAT, the dot got
+        // only the button-up and could not be dragged, tapped or hidden after the panel had been open once.
+        // A press may take focus; the dot and the tab still show without taking it.
+        win.setAlwaysOnTop(true, ON_TOP); // an activation can drop it behind the taskbar's band
         if (focus) { win.show(); win.focus(); } else win.showInactive();
         render();
       }
@@ -175,7 +183,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
   const wake = () => {
     if (win.isDestroyed()) return;
     takeKeys();
-    win.setAlwaysOnTop(true, 'floating');
+    win.setAlwaysOnTop(true, ON_TOP);
     bar.settle();
     if (!hidden && watch.up && !win.isVisible()) win.showInactive();
     contents.invalidate(); // painted anew, as after a sleep that lost the surface

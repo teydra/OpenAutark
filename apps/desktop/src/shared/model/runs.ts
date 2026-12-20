@@ -89,6 +89,8 @@ export interface AgentActivity {
   startedAt: number;
   /** What it does now: the agent's own sentence or its current step ("Reading invoices.pdf"); absent: none yet. */
   step?: string;
+  /** b1 G3 (20.12.2026): when `step` became its step – the live bar says how long this one step runs beside the whole run. */
+  stepSince?: number;
   /** The chats it works for – where it shows as working (runtime/chat/live.ts decides); absent or empty: none. */
   chats?: string[];
   // B-048 E4.5 (ACTIVITY-UI): what the run runs on right now – set at route time and again after a
