@@ -45,6 +45,17 @@ change the website version until the reviewed files are in the live R2 bucket.
 5. Run checks, dry-run, deploy once, and verify pages and `HEAD /get/<id>/`
    against the reviewed R2 map. Never run a live `GET /get/*` as a smoke test.
 
+## Pinned version URLs (Microsoft Store)
+
+`/get/<id>/v<version>` (e.g. `/get/windows/v0.3.69`) serves the one object that
+`worker/pinned-map.mjs` names for that version: 200 directly, no redirect,
+`Cache-Control: public, max-age=31536000, immutable`. A version not in the file
+is a `404` (`no-store`). The Microsoft Store EXE package needs exactly such a
+direct URL that never changes, so `/get/windows` (which follows the release) is
+not usable there. To give the Store a new version, add its entry (same key,
+name and bytes as in the release map), deploy, check `HEAD`, then point the
+package at it. Never change or remove an entry a Store package still uses.
+
 The Worker fails closed on a missing or wrong-size object, supports HEAD and
 ranged downloads, and does not discover newer R2 objects. To roll downloads
 back, restore the reviewed source snapshot (including map, facts and copy) to a

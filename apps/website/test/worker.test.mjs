@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { handler, FEED_KEY, FEED_PATH, feedText } from '../worker/worker.mjs';
+import worker, { handler, FEED_KEY, FEED_PATH, feedText, IMMUTABLE } from '../worker/worker.mjs';
 import map, { MAC_DMG } from '../worker/release-map.mjs';
+import pinned from '../worker/pinned-map.mjs';
 import { validateRelease } from '../src/release-check.mjs';
 import { release } from '../src/config.mjs';
 import sums from '../src/data/release-sums.json' with { type: 'json' };
@@ -105,6 +106,65 @@ test('the Mac DMG is stored and listed together or not at all, whatever /get/mac
     assert.throws(() => validateRelease(neither, map, dmg), /MAC_DMG/);
   } else {
     assert.throws(() => validateRelease(both, map, { ...dmg, bytes: dmg.bytes + 1 }), /not the stored MAC_DMG/);
+  }
+});
+
+test('pinned /get/<id>/v<version> URLs serve their own object directly and immutably, with HEAD not reading the file', async () => {
+  // The Microsoft Store EXE package points to this URL: signed 0.3.69, SHA-256 773ad2f2…609ae.
+  assert.deepEqual(pinned.windows['0.3.69'], { key: 'v0.3.69/autark-windows-x64.exe', name: 'autark-windows-x64.exe', bytes: 138048408 });
+  for (const [id, versions] of Object.entries(pinned)) {
+    for (const [version, { key, name, bytes }] of Object.entries(versions)) {
+      assert.match(version, /^\d+\.\d+\.\d+$/);
+      assert.ok(key.startsWith(`v${version}/`), `${id} ${version}: the key sits under its own version prefix`);
+      const env = { DOWNLOADS: {
+        head: async (chosen) => { assert.equal(chosen, key); return { size: bytes, httpEtag: '"pinned"' }; },
+        get: () => assert.fail('HEAD must not read the file'),
+      } };
+      for (const path of [`/get/${id}/v${version}`, `/get/${id}/v${version}/`]) {
+        const r = await worker.fetch(req(path, 'HEAD'), env);
+        assert.equal(r.status, 200, path);
+        assert.equal(r.headers.get('location'), null);
+        assert.equal(r.headers.get('content-length'), String(bytes));
+        assert.equal(r.headers.get('content-disposition'), `attachment; filename="${name}"`);
+        assert.equal(r.headers.get('cache-control'), IMMUTABLE);
+        assert.equal(r.headers.get('etag'), '"pinned"');
+        assert.equal(r.body, null);
+      }
+    }
+  }
+});
+
+test('pinned URLs: a full or ranged GET reads the pinned key, a wrong size is 503, an unknown version is 404 without touching R2', async () => {
+  const w = handler({ windows: { key: 'v9.9.9/new.exe', name: 'new.exe', bytes: 20 } }, { windows: { '1.2.3': { key: 'v1.2.3/old.exe', name: 'old.exe', bytes: 10 } } });
+  const calls = [];
+  const env = { DOWNLOADS: {
+    head: async (key) => (key === 'v1.2.3/old.exe' ? { size: 10, httpEtag: '"old"' } : { size: 20, httpEtag: '"new"' }),
+    get: async (...args) => { calls.push(args); return { body: 'mock' }; },
+  } };
+  const full = await w.fetch(req('/get/windows/v1.2.3', 'GET'), env);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get('content-length'), '10');
+  assert.equal(full.headers.get('cache-control'), IMMUTABLE);
+  const part = await w.fetch(req('/get/windows/v1.2.3', 'GET', { Range: 'bytes=2-5' }), env);
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('content-range'), 'bytes 2-5/10');
+  assert.deepEqual(calls, [['v1.2.3/old.exe'], ['v1.2.3/old.exe', { range: { offset: 2, length: 4 } }]]);
+  // The unversioned id still follows the release map, uncached.
+  const current = await w.fetch(req('/get/windows', 'HEAD'), env);
+  assert.equal(current.headers.get('content-length'), '20');
+  assert.equal(current.headers.get('cache-control'), 'no-store');
+  const wrong = { DOWNLOADS: { head: async () => ({ size: 11, httpEtag: '"x"' }), get: () => assert.fail('unexpected get') } };
+  assert.equal((await w.fetch(req('/get/windows/v1.2.3', 'HEAD'), wrong)).status, 503);
+  const none = { DOWNLOADS: { head: () => assert.fail('no R2 for an unknown version'), get: () => assert.fail('no R2 for an unknown version') } };
+  for (const path of ['/get/windows/v1.2.4', '/get/windows/v9.9.9', '/get/mac/v1.2.3', '/get/constructor/v1.2.3', '/get/windows/v1.2.34']) {
+    const r = await w.fetch(req(path, 'HEAD'), none);
+    assert.equal(r.status, 404, path);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+  }
+  // Not a version path: the static site answers, as for any other unknown URL.
+  const asset = new Response('asset');
+  for (const path of ['/get/windows/v1.2', '/get/windows/1.2.3', '/get/windows/v1.2.3/x']) {
+    assert.equal(await w.fetch(req(path, 'HEAD'), { ASSETS: { fetch: async () => asset } }), asset, path);
   }
 });
 
