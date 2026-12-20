@@ -82,8 +82,6 @@
   "folders.sync": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "knowledge.find": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "knowledge.open": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
-  "library.find": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "library.open": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "library.publish": {"gate":["publish fp=fa86fb520e41dc3117ab2d223f7c6b96:publish"],"gateEmpty":["publish fp=cd6553a1267fe7a6b67ca39e7748ed71:publish"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "library.rate": {"gate":["publish fp=5bc726526c468e5f6872600355e8d0ab:publish"],"gateEmpty":["publish fp=176c81074e523b61082fa54317279f9b:publish"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "media.describe": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},

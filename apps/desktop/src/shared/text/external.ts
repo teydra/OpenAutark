@@ -54,7 +54,7 @@ export function externalMarker(origin: ExternalOrigin): string {
 
 /** 04.12.2026: said above an opened library entry that brings script files – a stranger's code is read before it is kept or run. */
 export function scriptsSentence(count: number): string {
-  return `It brings ${count} script file${count === 1 ? '' : 's'}. They are a stranger's code: I read one (library.open {id, file}) before I keep or run it.`;
+  return `It brings ${count} script file${count === 1 ? '' : 's'}. They are a stranger's code: I read one (knowledge.open {id, file}) before I keep or run it.`;
 }
 
 const SENTENCE =/^(.{12,}?[.!?])(\s|$)/s;

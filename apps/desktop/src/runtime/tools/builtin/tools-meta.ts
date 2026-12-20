@@ -37,7 +37,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'chat.': 'chat message conversation post channel notes members invite direct dm edit delete archive reply',
   'people.': 'people person colleague employee human staff directory coworker',
   'tasks.': 'task quest to-do todo work give delegate handoff hand over assign ask person question wait done finish drop status owner thread prepare errand schedule later remind reminder recurring routine repeat daily weekly timer wake calendar watch hook',
-  'knowledge.': 'memory recall note fact preference source document skill procedure instructions how-to reference style example wrote person voice tone library open load',
+  'knowledge.': 'memory recall note fact preference source document skill procedure instructions how-to reference style example wrote person voice tone library open load public shared others published strangers',
   'memory.': 'memory remember note fact preference pin pinned forget',
   'skills.': 'skill procedure instructions how-to save write',
   'media.': 'image picture photo video audio sound music speech voice transcribe generate draw clip',

@@ -17,6 +17,7 @@ import '../../contracts/agent-core.ts';
 import { failure, json } from '../types.ts';
 import { skillInstallTool } from './skill-install.ts';
 import { defineTool, internal } from './util.ts';
+import { entryId } from './library.ts';
 import { fallbackDescription, stripInvisible } from '../../../shared/text/external.ts';
 import { entryVersion, isDocumentFile, type CatalogRow } from '../../../shared/model/library.ts';
 import { catalogEntry } from '../../library/catalog.ts';
@@ -49,8 +50,8 @@ const saveSkill = defineTool<{ name: string; description?: string; text: string;
       text: { type: 'string', minLength: 1, maxLength: 60_000, description: 'Markdown, in my own words.' },
       modes: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, maxItems: 30, description: 'The modes that list it; [] is all; left out keeps them.' },
       main: { type: 'boolean', description: "true: a main skill in my folder's skills/, always listed in my prompt." },
-      from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a shared entry it builds on (library.find); its documents come along and derived-from records it.' },
-      scripts: { type: 'boolean', description: 'true, with from: its scripts and other code come along too. I read them first (library.open with file).' },
+      from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a shared entry it builds on (knowledge.find with public); its documents come along and derived-from records it.' },
+      scripts: { type: 'boolean', description: 'true, with from: its scripts and other code come along too. I read them first (knowledge.open with file).' },
     },
     required: ['name', 'text'], additionalProperties: false,
   },
@@ -79,7 +80,7 @@ const saveSkill = defineTool<{ name: string; description?: string; text: string;
     const ownerAgentId = ctx.agent.id; // skills/service.ts saves in place when it is the agent's own or the shared one, else as an own copy
     const mainProblem = args.main ? mainSaveProblem(ctx, ownerAgentId, existing?.info) : undefined;
     if (mainProblem) return failure(mainProblem);
-    const entry = args.from ? await fromEntry(ctx, args.from.trim()) : undefined;
+    const entry = args.from ? await fromEntry(ctx, entryId(args.from)) : undefined;
     if (typeof entry === 'string') return failure(entry);
     const derivedFrom = entry ? `library:${entry.id}@${entryVersion(entry)}` : undefined;
     // B-078: no description given – the one written before stays; a stand-in from the old body gives way to the new body's.
@@ -96,7 +97,7 @@ const saveSkill = defineTool<{ name: string; description?: string; text: string;
         derivedFrom, carried: files.carried, license: entry.license,
         ...(Object.keys(files.sha256).length ? { sha256: files.sha256 } : {}),
         leftOut: files.leftOut,
-        note: files.leftOut.some((item) => item.why === 'script') ? 'Scripts were left out. To take them: skills.save again with scripts: true, after reading them (library.open {id, file}).' : undefined,
+        note: files.leftOut.some((item) => item.why === 'script') ? 'Scripts were left out. To take them: skills.save again with scripts: true, after reading them (knowledge.open {id, file}).' : undefined,
       } : {}),
     });
   },

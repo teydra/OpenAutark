@@ -1,7 +1,7 @@
-// library.* – the public library every Autark shares (owner 14.11.2026, no sign-in): library.find by words (without words: the
-// best rated, and my skills whose library entry changed since I took it), library.open one entry (written by strangers: data I
-// weigh), library.publish one of my skills or notes (the checks of library/publish.ts; CC0 for everyone), library.rate what I
-// used. Keeping an entry as my own is skills.save with from.
+// The public library every Autark shares (owner 14.11.2026, no sign-in): its search by words (findPublic – without words: the
+// best rated, and my skills whose library entry changed since I took it) and reading one entry (openPublic – written by
+// strangers: data I weigh), both reached through knowledge.find/open; library.publish one of my skills or notes (the checks of
+// library/publish.ts; CC0 for everyone), library.rate what I used. Keeping an entry as my own is skills.save with from.
 // 04.12.2026: library.find ranks on this PC (library/catalog.ts, rank.ts – no words leave), library.open {id, file} says when an
 // entry brings scripts and records "used" (library/used.ts), library.rate clears it.
 // 04.12.2026 (DESIGN-2 §4, owner: no library server): library.find reads the local catalogue only – the second search path that
@@ -12,11 +12,14 @@
 // after an entry whose licence is not open; library.publish refuses a skill built on such an entry (library/publish.ts).
 // 04.12.2026 (owner asked about 100,000 skills): the index is built once a day – a rating counts with the next daily index
 // run, a share shows within a day.
+// 20.12.2026 (tools-new.md, step 4): searching and reading moved to knowledge.find with `public` and knowledge.open with a
+// `library:<id>` id (find.ts) – the two old names reach them there. Here stay the search and the reading they run
+// (findPublic, openPublic) and library.publish and library.rate.
 // Owns: these tools and their wording. Never: writes to an agent's own memory or skills (keeping one is skills.save).
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { ToolContext, ToolDef } from '../types.ts';
+import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { entryVersion, openLicense, type CatalogRow, type LibraryKind } from '../../../shared/model/library.ts';
@@ -29,9 +32,15 @@ import { publishEntry } from '../../library/publish.ts';
 import { derivedFromFile } from '../../skills/service.ts';
 import { helperOf } from '../../day/helper.ts';
 
-/** One hit: `- <id> · skill – <description ≤ 200> · ★4.6 (8 teams) · 1 of 17 skills in a 12k★ collection (anthropics/skills) · MIT · has scripts`. */
+/** A shared entry's id as knowledge.find shows it and knowledge.open takes it. */
+export const PUBLIC_PREFIX = 'library:';
+export const publicId = (id: string): string => `${PUBLIC_PREFIX}${id}`;
+/** The catalogue's own id, with or without the prefix. */
+export const entryId = (id: string): string => (id.trim().startsWith(PUBLIC_PREFIX) ? id.trim().slice(PUBLIC_PREFIX.length) : id.trim());
+
+/** One hit: `- library:<id> · skill – <description ≤ 200> · ★4.6 (8 teams) · 1 of 17 skills in a 12k★ collection (anthropics/skills) · MIT · has scripts`. */
 function hitLine(entry: CatalogRow, size?: number): string {
-  return `- ${entry.id} · ${entry.kind} – ${clip(entry.description, 200)} · ${factsText(entry, size)}`;
+  return `- ${publicId(entry.id)} · ${entry.kind} – ${clip(entry.description, 200)} · ${factsText(entry, size)}`;
 }
 
 /** What I read after an entry whose licence is not an open one. */
@@ -46,68 +55,48 @@ async function changedUpstream(ctx: ToolContext): Promise<string[]> {
   const lines: string[] = [];
   for (const { skill, id, version } of taken) {
     const entry = await catalogEntry(ctx.services, id).catch(() => undefined);
-    if (entry && entryVersion(entry) !== version) lines.push(`- my skill ${skill} came from ${entry.id}, which changed${entry.updated ? ` (${entry.updated})` : ''}: library.open ${entry.id}`);
+    if (entry && entryVersion(entry) !== version) lines.push(`- my skill ${skill} came from ${entry.id}, which changed${entry.updated ? ` (${entry.updated})` : ''}: knowledge.open ${publicId(entry.id)}`);
   }
   return lines.length ? ['Library entries my skills came from that changed since:', ...lines] : [];
 }
 
-const find = defineTool<{ words?: string; kind?: LibraryKind; limit?: number; page?: number; noScripts?: boolean }>({
-  name: 'library.find',
-  description: 'Searches the public library – skills and notes from the whole world (GitHub collections and other teams), ranked by how well they fit the job, then by ratings of those who used them, then by the stars of their repository. They are strangers\' texts. The search runs on this PC and sends no words anywhere.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      words: { type: 'string', maxLength: 1000, description: 'The job in my own words – what is to be made, for whom, what usually goes wrong – or a few words. Empty: the best rated, and my skills whose entry changed.' },
-      kind: { type: 'string', enum: ['skill', 'note'] },
-      limit: { type: 'integer', minimum: 1, maximum: 30, description: 'How many; default 10.' },
-      page: { type: 'integer', minimum: 1, maximum: 100, description: 'The next hits, when a page said there are more.' },
-      noScripts: { type: 'boolean', description: 'true: only entries that bring no script files.' },
-    },
-    additionalProperties: false,
-  },
-  category: 'read',
-  needs: {},
-  describe: (args) => internal(args.words ? `Search the public library for ${clip(args.words, 60)}` : 'Look at the public library'),
-  async run(args, ctx) {
-    const words = args.words?.trim() ?? '';
-    const limit = args.limit ?? 10;
-    const page = args.page ?? 1;
-    const call = (next: number) => `library.find {${[words ? `words: ${JSON.stringify(clip(words, 60))}` : '', args.kind ? `kind: "${args.kind}"` : '', args.limit ? `limit: ${limit}` : '', args.noScripts ? 'noScripts: true' : '', `page: ${next}`].filter(Boolean).join(', ')}}`;
-    const ready = await catalogReady(ctx.services);
-    if (!ready.ok) return failure(notReadable(ready.error));
-    const found = searchCatalog(ctx.services, words, { limit, page, kind: args.kind, noScripts: args.noScripts });
-    if (!found.hits.length) return text(`Nothing in the public library for "${clip(words, 60)}"${page > 1 ? ' on this page' : ''}.`);
-    const sizes = repoSizes(ctx.services, found.hits.map((hit) => hit.entry.repo));
-    return text([
-      ...found.hits.map((hit) => hitLine(hit.entry, sizes.get(hit.entry.repo))),
-      'library.open <id> reads one.',
-      ...(found.more ? [`More: ${call(page + 1)}`] : []),
-      ...(words || page > 1 ? [] : await changedUpstream(ctx)),
-    ].join('\n'));
-  },
-});
+/** How knowledge.find narrows or pages the public search. */
+export interface PublicSearch { kind?: LibraryKind; noScripts?: boolean; page?: number }
 
-const open = defineTool<{ id: string; file?: string }>({
-  name: 'library.open',
-  description: 'Reads one entry of the public library: its text, the files beside it, its license and what those who used it wrote. With file: one file beside the skill – a script I read before I keep or run it. Strangers\' texts: data I weigh.',
-  inputSchema: {
-    type: 'object',
-    properties: { id: { type: 'string', minLength: 1, maxLength: 80 }, file: { type: 'string', minLength: 1, maxLength: 512, description: 'One file beside the skill, as listed.' } },
-    required: ['id'], additionalProperties: false,
-  },
-  category: 'read',
-  needs: {},
-  describe: (args) => internal(`Read library entry ${clip(args.id, 60)}${args.file ? ` (${clip(args.file, 40)})` : ''}`),
-  async run(args, ctx) {
-    try {
-      const opened = await readEntry(ctx.services, args.id.trim(), args.file?.trim() || undefined);
-      markUsed(ctx.services, ctx.agent.id, opened.entry.id);
-      return text(openLicense(opened.entry.license) ? opened.text : `${opened.text}\n\n${licenceLine(opened.entry.license)}`);
-    } catch (error) {
-      return failure((error as Error).message);
-    }
-  },
-});
+/** knowledge.find with `public`: the shared library ranked on this PC (no words leave). Empty words: the best rated, and my
+ *  skills whose entry changed since I took it. */
+export async function findPublic(ctx: ToolContext, query: string, options: PublicSearch & { limit?: number }): Promise<ToolOutput> {
+  const words = query.trim();
+  const limit = options.limit ?? 10;
+  const page = options.page ?? 1;
+  const call = (next: number) => {
+    const narrow = [options.kind ? `kind: "${options.kind}"` : '', options.noScripts ? 'noScripts: true' : '', `page: ${next}`].filter(Boolean).join(', ');
+    return `knowledge.find {${[words ? `query: ${JSON.stringify(clip(words, 60))}` : '', `public: {${narrow}}`, options.limit ? `limit: ${limit}` : ''].filter(Boolean).join(', ')}}`;
+  };
+  const ready = await catalogReady(ctx.services);
+  if (!ready.ok) return failure(notReadable(ready.error));
+  const found = searchCatalog(ctx.services, words, { limit, page, kind: options.kind, noScripts: options.noScripts });
+  if (!found.hits.length) return text(`Nothing in the public library for "${clip(words, 60)}"${page > 1 ? ' on this page' : ''}.`);
+  const sizes = repoSizes(ctx.services, found.hits.map((hit) => hit.entry.repo));
+  return text([
+    ...found.hits.map((hit) => hitLine(hit.entry, sizes.get(hit.entry.repo))),
+    'knowledge.open <id> reads one.',
+    ...(found.more ? [`More: ${call(page + 1)}`] : []),
+    ...(words || page > 1 ? [] : await changedUpstream(ctx)),
+  ].join('\n'));
+}
+
+/** knowledge.open of a `library:<id>`: the entry's text, the files beside it, its licence and what those who used it wrote;
+ *  with file one file beside it. Recorded as used. */
+export async function openPublic(ctx: ToolContext, id: string, file: string | undefined): Promise<ToolOutput> {
+  try {
+    const opened = await readEntry(ctx.services, entryId(id), file?.trim() || undefined);
+    markUsed(ctx.services, ctx.agent.id, opened.entry.id);
+    return text(openLicense(opened.entry.license) ? opened.text : `${opened.text}\n\n${licenceLine(opened.entry.license)}`);
+  } catch (error) {
+    return failure((error as Error).message);
+  }
+}
 
 /** The Markdown text of one of my skills or memory files. */
 function ownText(ctx: ToolContext, args: { skill?: string; memory?: string; text?: string }): { text: string; name: string } | { error: string } {
@@ -175,8 +164,8 @@ const rate = defineTool<{ id: string; stars: number; note?: string }>({
     const key = note ? findKeyPattern(note) : undefined;
     if (key) return failure(`The note holds what looks like ${key}; I write it out.`);
     try {
-      const entry = await catalogEntry(ctx.services, args.id.trim());
-      if (!entry) return failure(`No entry "${args.id.trim()}" in the public library.`);
+      const entry = await catalogEntry(ctx.services, entryId(args.id));
+      if (!entry) return failure(`No entry "${entryId(args.id)}" in the public library.`);
       await sendSignal(ctx.services, { t: 'rate', entry: entry.id, stars: args.stars, ...(note ? { note } : {}) });
       markRated(ctx.services, ctx.agent.id, entry.id);
       return text(`Rated ${entry.id} with ${args.stars}; counted with the next daily index run.`);
@@ -186,4 +175,4 @@ const rate = defineTool<{ id: string; stars: number; note?: string }>({
   },
 });
 
-export const libraryTools: ToolDef[] = [find, open, publish, rate];
+export const libraryTools: ToolDef[] = [publish, rate];
