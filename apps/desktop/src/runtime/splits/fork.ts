@@ -21,7 +21,7 @@ import { LEGACY_SESSION, resumable } from '../engines/managed-session.ts';
 import { SessionStore } from '../agents/sessions.ts';
 import { turnsOn } from '../agents/native-turns.ts';
 import { tooBig } from '../agents/compact.ts';
-import { freshStart } from '../context/fresh-start.ts';
+import { freshStart, freshText } from '../context/fresh-start.ts';
 import { turnCwd } from '../git/records.ts';
 import { quoteHeaders } from '../context/projection.ts';
 
@@ -156,7 +156,7 @@ function textSeed(s: RuntimeServices, args: SeedArgs): SeedResult {
     catch (error) { s.log.warn('no checkpoint for the split', { splitId: args.split.splitId, error: reason(error) }); }
   }
   // What a fresh turn of the parent would read: its handover and context items.
-  const back = freshStart(s, { agentId, thread: args.split.parentThread });
+  const back = freshText(freshStart(s, { agentId, thread: args.split.parentThread, asText: true, forPart: true }));
   if (!checkpoint.trim() && !back) return { how: 'fresh' };
   return { how: 'text', inputPrefix: [TEXT_HEAD, checkpoint && `My state:\n${checkpoint}`, back && quoteHeaders(back)].filter(Boolean).join('\n\n') };
 }

@@ -164,12 +164,11 @@ for (const lines of ['queued', 'unconfirmed'] as const) {
   });
 }
 
-test('lines the compacting turn took stay with the fresh session – the person\'s words, the record – and are not new again', async () => {
+test('lines the compacting turn took stand once in the fresh session, before what is new', async () => {
   const turn = await run('steered');
   assert.deepEqual([count(turn.offered, FIRST), count(turn.offered, SECOND)], [1, 1], 'each offered to the running turn once');
   for (const line of [FIRST, SECOND]) {
-    assert.ok(turn.volatile.includes(line), `kept word for word: ${line}`);
-    assert.ok(!turn.since.includes(line), `not asked a second time: ${line}`);
+    assert.equal(count(turn.before, line), 1, `kept word for word: ${line}`);
+    assert.ok(!turn.since.includes(line) && !turn.volatile.includes(line), `and nowhere else: ${line}`);
   }
-  assert.ok(turn.before.includes(SECOND), 'the line after the fold is in the record too');
 });

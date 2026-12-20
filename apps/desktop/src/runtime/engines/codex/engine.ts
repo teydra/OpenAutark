@@ -29,7 +29,7 @@ import { codexSecure } from './approvals.ts';
 import { securityMode, type SecurityLookup } from './native-gate.ts';
 import { secureShellEnv } from '../temp-env.ts';
 import { imageThread, openAgentThread, startHelperThread, untilStopped } from './helper-thread.ts';
-import { ERR, ToolNames, nearestEffort, sameFolder, str, isRecord } from '../shared.ts';
+import { ERR, ToolNames, earlierText, nearestEffort, sameFolder, str, isRecord } from '../shared.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { checkCodexAccount, listCodexModels } from './reads.ts';
@@ -63,9 +63,24 @@ export interface CodexEngineDeps {
   managed?: ManagedPathStore; // 0.3.19: the persistent managed-shell marks (managed-path.ts); none: process memory only
 }
 
+/**
+ * 19.12.2026: a fresh thread's earlier chat turns go into its history with their roles (thread/inject_items). A server that answers with an
+ * error took none of them: they come as text in front of this turn's input. Without an answer nobody knows, so the open fails.
+ */
+async function withEarlier(open: Pick<RpcClient, 'request'>, threadId: string, input: EngineTurnInput): Promise<EngineTurnInput> {
+  const items = input.earlier!.map(({ role, text }) => ({ type: 'message', role, content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }] }));
+  try {
+    await open.request('thread/inject_items', { threadId, items });
+    return input;
+  } catch (error) {
+    if (!(error instanceof RpcError) || error.rpcCode === RPC_TIMEOUT) throw error;
+    return { ...input, earlier: undefined, input: [{ type: 'text', text: earlierText(input.earlier!) }, ...input.input] };
+  }
+}
+
 export class CodexEngine implements Engine {
   readonly id: EngineId = 'codex';
-  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true };
+  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, history: true };
   private readonly deps: CodexEngineDeps;
   private readonly now: () => number;
   private readonly servers = new Map<string, CodexServer>();
@@ -202,6 +217,7 @@ export class CodexEngine implements Engine {
         if (!id) return { text: '', stop: 'error', error: ERR.failed('Codex did not start a session.') };
         threadId = id;
         if (!helper || input.keep) loaded.set(threadId, input.cwd); // a kept helper thread is live in this server: the next line needs no resume
+        if (!helper && input.earlier?.length) input = await withEarlier(open, threadId, input); // before the session is bound: a bound one holds them
         if (!helper) { try { input.onEvent({ type: 'session', ref: threadId, generation }); } catch { /* isolate */ } } // bound at once
       }
     } catch (error) {

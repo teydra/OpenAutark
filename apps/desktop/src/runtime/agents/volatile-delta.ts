@@ -3,13 +3,14 @@
 // since the last turn it finished (each keeps its own "## " header), plus one line naming the sections no longer current.
 // A new, renewed or rebuilt session – and a stateless engine – gets every section.
 // State: kv 'volatile-sent', key `<agentId>|<conversationId or ''>|<engine>`, value { ref, sections: { name: { hash,
-// title } } } – what session `ref` held after its last finished ('done') turn; another ref counts
-// as nothing sent.
-// Forgotten (forgetSent) when the engine compacted the session by itself (EngineTurnResult.compacted).
+// title } }, orders?: [revision] } – what session `ref` held after its last finished ('done') turn, and the person's open
+// lines (context/orders.ts) it was given, marked from its first answer on (agents/turn-attempt.ts) and, at a done finish,
+// with those that reached it while the turn ran (agents/turn-finish.ts); another ref counts
+// as nothing sent, a row without `orders` as none of those lines given.
+// Forgotten (forgetSent) when the engine compacted the session by itself (the 'compacted' event, EngineTurnResult.compacted).
 // Whether a turn's live block carries a section (carries) lets a reminder's note bring its quest only when the live block
 // leaves the "## Current quest" out (agents/turn-prepare.ts – one copy).
-// Owns: the deltas, their "No longer current" lines and that state. Never: leaves out a changed section (a ONCE one aside),
-// or records a turn that did not finish (its sections count as unsent, so the next turn sends them again – more, never less).
+// Owns: the deltas, their "No longer current" lines and that state. Never: leaves out a changed section, or records a turn that did not finish (its sections count as unsent, so the next turn sends them again – more, never less).
 
 import { createHash } from 'node:crypto';
 import type { Db } from '../db/database.ts';
@@ -22,13 +23,10 @@ export const VOLATILE_SENT_NS = 'volatile-sent';
 interface SentSection { hash: string; title: string }
 export type SentSections = Record<string, SentSection>;
 export interface SentKey { agentId: string; conversationId: string; engine: EngineId }
-/** What a session holds: the volatile sections it was sent. */
-export interface Held { sections: SentSections }
+/** What a session holds: the volatile sections it was sent and the person's lines it was given (id or id@editedAt). */
+export interface Held { sections: SentSections; orders?: string[] }
 
 interface Stored extends Held { ref: string }
-
-/** Sections a session gets once: what they gain later reaches it as the turn's new lines (context/orders.ts). */
-const ONCE: ReadonlySet<string> = new Set(['orders']);
 
 const keyOf = (key: SentKey) => `${key.agentId}|${key.conversationId}|${key.engine}`;
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 24);
@@ -44,7 +42,10 @@ export function sentTo(db: Db, key: SentKey, ref: string): Held | undefined {
   try {
     const stored = new KvRepo(db).get<Stored>(VOLATILE_SENT_NS, keyOf(key));
     if (!stored || stored.ref !== ref || !stored.sections || typeof stored.sections !== 'object') return undefined;
-    return { sections: stored.sections };
+    const sections = { ...stored.sections };
+    delete sections.orders; // a row from before the ids: its mark is no section
+    const orders = Array.isArray(stored.orders) ? stored.orders.filter((key) => typeof key === 'string') : undefined;
+    return { sections, ...(orders ? { orders } : {}) };
   } catch { return undefined; }
 }
 
@@ -74,10 +75,8 @@ export function volatileDelta(all: readonly VolatileSection[], sent: SentSection
   }
   const sections = all.filter((section) => !section.failed);
   for (const section of sections) held[section.name] = { hash: hashOf(section.text), title: sectionTitle(section) };
-  // A ONCE section stays what the session got first – nothing too: later lines reach it as a turn's input.
-  for (const name of ONCE) held[name] = sent?.[name] ?? held[name] ?? { hash: '', title: name };
   if (!sent) return { text: sections.map((section) => section.text).join('\n\n'), sections: held };
-  const changed = sections.filter((section) => (ONCE.has(section.name) ? !sent[section.name] : sent[section.name]?.hash !== held[section.name]?.hash));
+  const changed = sections.filter((section) => sent[section.name]?.hash !== held[section.name]?.hash);
   const gone = Object.entries(sent).filter(([name]) => !Object.hasOwn(held, name)).map(([, entry]) => entry.title);
   const line = gone.length ? `No longer current: ${gone.join(', ')}.` : '';
   return { text: [...changed.map((section) => section.text), line].filter(Boolean).join('\n\n'), sections: held };

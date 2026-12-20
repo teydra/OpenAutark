@@ -18,6 +18,7 @@ test('old leftovers of Autark go; new ones, everything else and what a link lead
   const put = (...parts: string[]) => { const file = path.join(...parts); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, '12345'); };
   put(roots.temp, 'claude-run_1.prompt.md');
   put(roots.temp, 'claude-run_1.mcp.json');
+  put(roots.temp, 'claude-run_1-0a1b2c3d.history.jsonl');
   put(roots.temp, WAV);
   put(roots.temp, 'old-data-x1', 'deep', 'workforce.db');
   put(roots.os, 'autark-copied', 'copy-1', 'plan.md');
@@ -33,7 +34,7 @@ test('old leftovers of Autark go; new ones, everything else and what a link lead
   assert.deepEqual(await clearLeftovers(roots, Date.now()), { files: 0, bytes: 0 }, 'made just now: a turn may still use them');
   assert.deepEqual({ temp: readdirSync(roots.temp).sort(), os: readdirSync(roots.os).sort() }, kept);
 
-  assert.deepEqual(await clearLeftovers(roots, Date.now() + OLD_MS + 60_000), { files: 5, bytes: 25 });
+  assert.deepEqual(await clearLeftovers(roots, Date.now() + OLD_MS + 60_000), { files: 6, bytes: 30 });
   assert.deepEqual(readdirSync(roots.temp).sort(), ['listen-to-this.wav', 'my-notes.md', ...(linked ? ['old-data-link'] : [])].sort());
   assert.deepEqual(readdirSync(roots.os).sort(), ['autark-copied', 'claude-x.prompt.md', 'old-data-of-another-app']);
   assert.ok(existsSync(path.join(dir, 'elsewhere', 'photo.jpg')));

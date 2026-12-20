@@ -1,6 +1,6 @@
-// The section headers of a turn input that starts with my record as text (agents/history-text.ts: a turn without a session
-// that holds my context) and where that record ends: it comes before the fresh header; wake notes, recaps and the new lines
-// are what the turn is for. 13.11.2026: never a chat's history – there is none in an agent.
+// The section headers of a fresh start (fresh-start.ts: a turn without a session that holds my context) and where what was
+// before ends: it comes before the fresh header; wake notes, recaps and the new lines are what the turn is for. What was before
+// goes as real turns ahead of the input (EngineTurnInput.earlier), to an engine without them as text at the input's start. 13.11.2026: never a chat's history – there is none in an agent.
 // 11.12.2026 (3.4.46): the record ends with my own last message, so the header after it names the record's end. A bare
 // "What is new:" read as the last line of that message: Haiku twice "corrected" it in the person's chat, a line they never saw.
 // Which header it is says why the session is fresh: after a compaction the shipped text resources/prompts/after-compaction.md,
@@ -52,13 +52,15 @@ function paragraphAt(text: string, header: string, from = 0, open = false): numb
 
 /**
  * The turn input without my record as text: from its header up to and including the fresh header (to the end when
- * nothing new follows). An input without it (a resumed session's input, notes only) comes back unchanged.
+ * nothing new follows). With the record as turns ahead of the input only the fresh header goes. An input without either (a
+ * resumed session's input, notes only) comes back unchanged.
  */
 export function withoutHistory(text: string): string {
   const starts = [paragraphAt(text, PROJECTION.history), paragraphAt(text, PROJECTION.compacted, 0, true)].filter((at) => at >= 0);
-  if (!starts.length) return text;
-  const start = Math.min(...starts);
-  const fresh = paragraphAt(text, PROJECTION.fresh, start);
+  const record = starts.length ? Math.min(...starts) : -1;
+  const fresh = paragraphAt(text, PROJECTION.fresh, Math.max(record, 0));
+  const start = record < 0 ? fresh : record;
+  if (start < 0) return text;
   const end = fresh < 0 ? text.length : fresh + PROJECTION.fresh.length + 1;
   return `${text.slice(0, start)}${text.slice(end)}`.trim();
 }
