@@ -2,7 +2,9 @@
 // mobile data problem, so that we can make a direct connection? … must be automatically, not that the user must install
 // it"). A phone on mobile data mostly has IPv6 only (its IPv4 sits behind the carrier's NAT), and this PC's global IPv6
 // address (pwa/urls.ts globalIpv6) is advertised already – but home routers drop inbound IPv6 by default, so until now
-// that address reached only the LAN. While the peer listener is open in 'lan' mode, a PortKeeper (http/portmap.ts)
+// that address reached only the LAN. The port mapping (http/portmap.ts) covers most homes over IPv4; this is its gap only:
+// when it gives no public IPv4 address (DS-Lite, carrier NAT, a router without NAT-PMP/UPnP) and the peer listener is
+// open in 'lan' mode with a global IPv6 address, a PortKeeper (the mapping's own)
 // keeps one pinhole per advertised global address (at most two): PCP MAP (RFC 6887) from that address to the default
 // IPv6 gateway (UDP 5351) first, then UPnP IGDv2 WANIPv6FirewallControl AddPinhole (found by SSDP on the IPv4 router).
 // Renewed at half the lease (PCP with the same nonce, UPnP with UpdatePinhole), removed when the listener closes.

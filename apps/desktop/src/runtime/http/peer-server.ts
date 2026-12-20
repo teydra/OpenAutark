@@ -12,8 +12,9 @@
 // B-078: such an address needs no NAT, only the router's firewall open), 'tailscale' only this PC's
 // tailnet addresses (re-read on every trigger), 'off' never opens. A PC behind a router is reached
 // from outside when this port is forwarded: B-078 maps it itself while open in 'lan' mode (NAT-PMP or
-// UPnP, http/portmap.ts) and advertises the outside address first; b7 G1 (20.12.2026) asks the router for an IPv6
-// pinhole the same way (PCP or UPnP IGDv2, http/pinhole.ts), so a phone on mobile data dials this PC directly.
+// UPnP, http/portmap.ts) and advertises the outside address first; b7 G1 (20.12.2026) closes its one gap: when that
+// gives no public IPv4 address (DS-Lite, carrier NAT), it asks the router for an IPv6 pinhole the same way (PCP or UPnP
+// IGDv2, http/pinhole.ts), so a phone on mobile data still dials this PC directly.
 // Nothing here adds rules to this PC's own firewall.
 // Owns: when and where it listens (remembered fallback → configured port → any free port) and
 // its state. Never: client routes (/rpc, /ws, /mcp, /files, the UI), or cutting established peer
@@ -272,7 +273,8 @@ export class PeerServer {
       if (configured > 0 && port !== configured) log.warn('peer port busy; using another port', { configured, port });
       log.info('peer listener open', { hosts, port });
       this.set({ status: 'open', mode, port });
-      if (mode === 'lan') { void this.keeper?.start(port); if (hosts.includes('::')) void this.holes?.start(port); }
+      // Only the gap of the mapping: no public IPv4 (DS-Lite, carrier NAT, no NAT-PMP/UPnP) leaves the IPv6 way.
+      if (mode === 'lan') void (this.keeper?.start(port) ?? Promise.resolve()).then(() => { if (!this.keeper?.url() && this.open?.port === port) void this.holes?.start(port); });
       for (const listener of this.openListeners) {
         try { listener(); } catch (error) { log.warn('peer listener open hook failed', { error: errorText(error) }); }
       }
