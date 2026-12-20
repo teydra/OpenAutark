@@ -23,6 +23,10 @@
 //                              (unparsable JSON: { ok: true }, the answer of every other schema
 //                              turn), e.g. a scripted helper answer,
 //   otherwise                → echoes "Echo: <new input>" (as written: no history escapes).
+// Its answer (CEO 19.12.2026: nothing posts a turn's text outside blocks): when the new input holds a line of the owner
+// (render.ts lineLabel "Name (CEO)", or "CEO" without a profile name), the whole answer is one <chat> block to the chat of the newest such line, as a model
+// answers the person who wrote; else it stays plain text, the run log. Only the owner's lines, so two fake agents never
+// echo each other without end.
 // Steering (17:09): steer() takes text only while that run is in progress (not for script turns);
 // before the answer it is new input like the rest – its [[tool:…]] directives run, the rest is echoed
 // ("Echo: <steered text>"); a turn that ends otherwise (stopped) leaves it to the next turn.
@@ -40,7 +44,7 @@
 
 import type { Account, EngineId } from '../../shared/model/providers.ts';
 import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult, EngineForkInput, EngineForkResult } from './types.ts';
-import { outputText } from './shared.ts';
+import { earlierText, outputText } from './shared.ts';
 import { HELD, OWN_LABEL, withoutHistory } from '../context/projection.ts';
 import { ASKED } from '../../shared/model/splits.ts';
 
@@ -54,6 +58,15 @@ const APP = /\[\[app:([^|\]\n]*)\|([\s\S]*?)\]\]/g;
 const NOTHING_NEW = '(no new input)';
 /** The echo says what was written: context/render.ts neutralize()'s "\" before quoted chat lines comes off again. */
 const echoText = (text: string): string => text.replace(/^(\s*)\\(?=\[[^\]\n]{1,200}\]\s|·\s)/gm, '$1');
+/** A line of the owner: `[<chat> "Title" · Name (CEO) · 14:02 #3]`, "CEO" alone without a profile name (a quoted one starts with "\" and is no line). */
+const OWNER_LINE = /^\[(\S+)[^\]\n]*· (?:CEO\b|[^·\]\n]*\(CEO\))[^·\]\n]* · [^\]\n]*#\d+\]/gm;
+
+/** The answer as one <chat> block to the chat of the owner's newest line in `seen`; plain when there is none (or it holds a block tag). */
+function addressed(answer: string, seen: string): string {
+  let chat: string | undefined;
+  for (const match of seen.matchAll(OWNER_LINE)) chat = match[1];
+  return chat && answer && !/<\/?chat\b/i.test(answer) ? `<chat to="${chat}">${answer}</chat>` : answer;
+}
 
 /** Tool names the input says to verify before repeating ("- 14:02 bash: … verify before repeating"). */
 function toVerify(text: string): Set<string> {
@@ -67,7 +80,7 @@ function toVerify(text: string): Set<string> {
 
 export class FakeEngine implements Engine {
   readonly id: EngineId = 'fake';
-  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: false, images: false, rebase: true, structured: true, ownTools: false, fork: true };
+  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: false, images: false, rebase: true, structured: true, ownTools: false, fork: true, history: true };
   readonly fork = fakeFork();
   private readonly script?: FakeScript;
   private sessions = 0;
@@ -106,6 +119,7 @@ export class FakeEngine implements Engine {
     const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* isolate */ } };
     const session = input.session ?? { ref: `fake-session-${++this.sessions}`, generation: 1 };
     const text = input.input.filter((i) => i.type === 'text').map((i) => (i as { text: string }).text).join('\n');
+    const given = [earlierText(input.earlier ?? []), text].filter(Boolean).join('\n\n'); // directives run from this turn's own input only
     const key = `${input.agentId}\n${session.ref}`;
     const { fresh, held } = this.received.read(key, text);
     const stopped = (): EngineTurnResult => {
@@ -113,12 +127,12 @@ export class FakeEngine implements Engine {
       return { text: '', stop: 'interrupted', session };
     };
     if (input.signal.aborted) return stopped();
-    input.onRequest?.('engine', { system: input.system, input: input.input, tools: input.tools });
+    input.onRequest?.('engine', { system: input.system, ...(input.earlier?.length ? { earlier: input.earlier } : {}), input: input.input, tools: input.tools });
     if (fresh.includes('[[limit]]')) return { text: '', stop: 'limit', session, error: { code: 'rate_limited', message: 'The usage limit of this account was reached.', retryAfterMs: 60_000 } };
     if (fresh.includes('[[fail]]')) return { text: '', stop: 'error', session, error: { code: 'internal', message: 'The model could not complete this turn.' } };
     const parts: string[] = [];
     const hang = input.outputSchema ? null : HANG.exec(fresh); // a helper turn reads the person's words as data: they are no script for it
-    if (hang && toVerify(text).has(hang[1])) parts.push(`${hang[1]} not started again: its effect is unknown, so I verify first.`);
+    if (hang && toVerify(given).has(hang[1])) parts.push(`${hang[1]} not started again: its effect is unknown, so I verify first.`);
     else if (hang) {
       let args: unknown = {};
       try { args = hang[2] ? JSON.parse(hang[2]) : {}; } catch { args = {}; }
@@ -142,17 +156,19 @@ export class FakeEngine implements Engine {
     if (held) this.received.add(key, fresh);
     else this.received.end(key);
     // Steered text is new input too (17:09): its tool directives run, the rest is echoed – also what arrives meanwhile.
+    let seen = fresh;
     for (let steered = this.steering.get(input.runId)?.shift(); steered !== undefined; steered = this.steering.get(input.runId)?.shift()) {
+      seen += `\n${steered}`;
       await tools(steered);
       const rest = steered.replace(TOOL, '').trim();
       if (rest) parts.push(`Echo: ${echoText(rest)}`);
     }
-    const answer = parts.join('\n\n');
+    const answer = input.outputSchema ? parts.join('\n\n') : addressed(parts.join('\n\n'), seen);
     for (const chunk of answer.match(/.{1,40}/gs) ?? []) emit({ type: 'text', delta: chunk });
-    emit({ type: 'usage', inputTokens: text.length, outputTokens: answer.length });
+    emit({ type: 'usage', inputTokens: given.length, outputTokens: answer.length });
     let structured: unknown;
     if (input.outputSchema) structured = scripted(fresh) ?? { ok: true };
-    return { text: answer, stop: 'done', session, usage: { inputTokens: text.length, outputTokens: answer.length }, structured };
+    return { text: answer, stop: 'done', session, usage: { inputTokens: given.length, outputTokens: answer.length }, structured };
   }
 
   async dispose(): Promise<void> {}

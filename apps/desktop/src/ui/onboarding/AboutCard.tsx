@@ -20,7 +20,7 @@
 // one that ran before sees what it has (first-run-model.ts aboutDefaults). Only the form: the settings' defaults stay,
 // so an update changes nothing.
 // 14.12.2026 (CEO: "es soll nur auf Englisch sein"): no language choice – the app is English only; agents still answer a
-// person in the language they write in (prompts/language.md).
+// person in the language they write in, by themselves.
 // 08.12.2026 (benchmark: a first reply came from a model nobody expected): the status line names the model the Manager
 // answers with – routing.preview, no turn and nothing spent. No answer, no line; Start never waits; a Start error takes it.
 // 15.12.2026 (Stanislaus: "Das muss man nicht anklicken. Die Agenten können das selber"): Start ends the layer again – the

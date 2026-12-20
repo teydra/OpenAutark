@@ -15,7 +15,7 @@ export interface Profile {
   avatarFileId?: string; // the person's picture
   logoFileId?: string; // CEO 17.12.2026: the company's own logo, apart from the person's picture
   timezone: string; // IANA, default OS zone
-  /** B-078 (D17): the AI's own note on how the person wants to be spoken to (≤ 600 characters; the stable prompt's "My environment"). */
+  /** B-078 (D17): the AI's own note on how the person wants to be spoken to (≤ 600 characters; it stands on the company page). */
   notes?: string;
 }
 
@@ -154,7 +154,7 @@ export interface Settings {
   calls?: CallSettings;
 }
 
-// CEO 14.12.2026: English only – the team-language choice (ai.language) is gone; prompts/language.md is the one text.
+// CEO 14.12.2026: English only – the team-language choice (ai.language) is gone. 19.12.2026: no text tells an agent which language to use.
 export interface AiSettings {
   /** Owner 07.12.2026: how many of its parts an agent runs at once (shared/model/splits.ts PARTS_AT_ONCE). */
   partsAtOnce?: number;

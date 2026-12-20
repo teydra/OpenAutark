@@ -147,8 +147,9 @@ async function run(lines: Lines) {
   const text = next.input.map((item) => (item.type === 'text' ? item.text : '')).join('\n');
   const [before, since, ...more] = text.split(PROJECTION.fresh);
   assert.equal(more.length, 0);
-  assert.ok(before.startsWith(PROJECTION.history), text);
-  assert.ok(before.includes(`My handover:\n${HANDOVER.trim()}`), 'the handover comes first');
+  assert.ok(before.startsWith(PROJECTION.compacted), `the shipped after-compaction text opens it: ${text}`);
+  assert.doesNotMatch(before.split('\n\n')[0], /compact/i, 'CEO 19.12.2026: it says what follows, not that I compacted');
+  assert.ok(before.includes(`Where I stand:\n${HANDOVER.trim()}`), 'the handover comes first');
   assert.equal(count(since, RESULT), 1, `the part's result waits after it, once: ${text}`);
   return { text, before, since, volatile: next.system.volatile, offered: offered.join('\n'), waiting };
 }
@@ -163,12 +164,11 @@ for (const lines of ['queued', 'unconfirmed'] as const) {
   });
 }
 
-test('lines the compacting turn took stay with the fresh session – the person\'s words, the record – and are not new again', async () => {
+test('lines the compacting turn took stand once in the fresh session, before what is new', async () => {
   const turn = await run('steered');
   assert.deepEqual([count(turn.offered, FIRST), count(turn.offered, SECOND)], [1, 1], 'each offered to the running turn once');
   for (const line of [FIRST, SECOND]) {
-    assert.ok(turn.volatile.includes(line), `kept word for word: ${line}`);
-    assert.ok(!turn.since.includes(line), `not asked a second time: ${line}`);
+    assert.equal(count(turn.before, line), 1, `kept word for word: ${line}`);
+    assert.ok(!turn.since.includes(line) && !turn.volatile.includes(line), `and nowhere else: ${line}`);
   }
-  assert.ok(turn.before.includes(SECOND), 'the line after the fold is in the record too');
 });

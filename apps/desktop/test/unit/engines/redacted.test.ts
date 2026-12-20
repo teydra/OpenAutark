@@ -46,6 +46,7 @@ test('a model call gets only redacted text: prompt, input and every tool output'
   await engine.run({
     runId: 'run_1', agentId: 'ag_1', account: { id: 'acc_1' } as never, model: 'm', effort: 'medium', cwd: 'C:/w', tools: [],
     system: { stable: `rules ${VALUE}`, volatile: `now ${VALUE}` },
+    earlier: [{ role: 'user', text: `it was ${VALUE}` }, { role: 'assistant', text: 'noted' }],
     input: [{ type: 'text', text: `the key is ${VALUE}, my pw ${SHORT}` }, { type: 'image', path: `C:/img/${VALUE}.png`, mime: 'image/png' }, { type: 'file', path: 'C:/f.txt', name: 'f.txt', mime: 'text/plain', text: VALUE }],
     callTool: async () => ({ content: [{ type: 'text', text: `file says ${VALUE}` }, { type: 'image', mime: 'image/png', dataBase64: 'AAAA' }], structured: { value: VALUE } }),
     onEvent: () => undefined, signal: new AbortController().signal,
@@ -53,6 +54,7 @@ test('a model call gets only redacted text: prompt, input and every tool output'
   const run = seen.run!;
   assert.equal(run.system.stable, 'rules secret://sec_1');
   assert.equal(run.system.volatile, 'now secret://sec_1');
+  assert.deepEqual(run.earlier, [{ role: 'user', text: 'it was secret://sec_1' }, { role: 'assistant', text: 'noted' }], 'the turns from before a fresh start');
   assert.deepEqual(run.input[0], { type: 'text', text: `the key is secret://sec_1, my pw ${SHORT}` }, 'a value under 8 characters stays in running text');
   assert.equal((run.input[1] as { path: string }).path, `C:/img/${VALUE}.png`, 'an image item is not text');
   assert.equal((run.input[2] as { text: string }).text, 'secret://sec_1');

@@ -102,7 +102,7 @@ class TurnUsage {
 
 export abstract class HttpEngine implements Engine {
   abstract readonly id: EngineId;
-  readonly caps: EngineCaps = { sessions: false, dynamicTools: true, mcp: false, images: true, rebase: false, structured: true, ownTools: false };
+  readonly caps: EngineCaps = { sessions: false, dynamicTools: true, mcp: false, images: true, rebase: false, structured: true, ownTools: false, history: true };
   protected readonly fetchFn: FetchFn;
   protected readonly deps: HttpEngineDeps;
   /** runId → steered text waiting for the next request (only while that turn runs). */

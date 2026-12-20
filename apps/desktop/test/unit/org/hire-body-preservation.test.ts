@@ -1,7 +1,6 @@
-// Round 85 I+J: a hire keeps its template body and the standard's "What I have here" tail.
-// I: whitespace-only agent-supplied instructions count as absent – the template's body is used.
-// J: a "## What I have here" line inside a fenced code block is an example, not a section; a real one still wins.
-// Owns: these assertions only.
+// Round 85 I+J: a hire loses no text. I: whitespace-only agent-supplied instructions count as absent – the template's body is
+// used. J: a heading inside a fenced code block is an example, not a section; a real "## What I have here" the one who hires
+// wrote stands in the new SYSTEM.md. Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +18,7 @@ const facts: HireFacts = {
   uniqueName: (name) => name,
   space: () => undefined,
   spaceForKind: () => undefined,
-  systemMd: () => '# How I work\nStandard.\n## My role\nWriter.\n## What I have here\nUse our style guide.',
+  systemMd: ({ name, role, job }) => `# Me\nI am ${name}, ${role}.${job ? `\nMy job: ${job}` : ''}`, // as resources/prompts/system.md
 };
 
 const hire = (instructions: string): string => hiredAgent({ name: 'Kim', createdBy: 'lead', template: 'writer', instructions }, facts).instructions;
@@ -27,24 +26,22 @@ const hire = (instructions: string): string => hiredAgent({ name: 'Kim', created
 test('I: whitespace-only instructions keep the template body', () => {
   for (const blank of ['   ', '\n\t \n']) {
     const text = hire(blank);
+    assert.ok(text.startsWith('# Me\nI am Kim, Writer.'), text);
     assert.ok(text.includes('Check sources.'), JSON.stringify(blank));
-    assert.ok(text.includes('Use our style guide.'), JSON.stringify(blank));
   }
 });
 
-test('J: a heading inside a code fence does not stand for the own "What I have here"', () => {
+test('J: a heading inside a code fence is an example: the template body stays beside it', () => {
   for (const fence of ['```', '~~~']) {
-    const text = hire(`Explain this sample:\n${fence}md\n## What I have here\n${fence}`);
-    assert.ok(text.includes('Check sources.'), fence);
-    assert.ok(text.includes('Use our style guide.'), fence);
+    const sample = `${fence}md\n## What I have here\n${fence}`;
+    const text = hire(`Explain this sample:\n${sample}`);
+    assert.ok(text.includes('Check sources.') && text.includes(sample), text);
   }
 });
 
-test('J: a real own "What I have here" still replaces the standard one', () => {
-  const text = hire('## What I have here\nOwn notes.');
-  assert.ok(text.includes('Own notes.'));
-  assert.ok(!text.includes('Use our style guide.'));
-  const after = hire('Sample:\n```md\n## What I have here\n```\n\n## What I have here\nOwn notes.');
-  assert.ok(after.includes('Own notes.'));
-  assert.ok(!after.includes('Use our style guide.'));
+test('J: a real own "What I have here" stands in the new file, also after a fenced one', () => {
+  for (const own of ['## What I have here\nOwn notes.', 'Sample:\n```md\n## What I have here\n```\n\n## What I have here\nOwn notes.']) {
+    const text = hire(own);
+    assert.ok(text.includes('## What I have here\nOwn notes.'), text);
+  }
 });

@@ -49,7 +49,7 @@ action · facts that belong in it (sourced) · deadline. I fill it from context 
 - [ ] Read aloud test for scripts
 
 ## Language notes
-- **German**: du/Sie comes from the profile and stays consistent; natural word order; no
+- **German**: du or Sie follows how they write to me, or what we settled, and stays consistent; natural word order; no
   anglicisms where a common German word exists unless the brand uses them; „…" quotes and
   German number format (1.200,50 €) in German texts.
 - **English**: plain international English unless the audience is specific (US/UK spelling

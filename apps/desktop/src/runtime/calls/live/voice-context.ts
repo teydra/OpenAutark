@@ -7,6 +7,7 @@
 import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
+import { jobOf } from '../../org/system-parts.ts';
 import { realtimeInstructions, realtimeVocabulary } from '../realtime/setup.ts';
 import { quiet } from '../call-row.ts';
 import { isCallsChat } from './calls-chat.ts';
@@ -32,11 +33,9 @@ const CHAT_LINES = 16;
 const LINE_CHARS = 1_000;
 const TASKS = 5;
 
-/** "## My role" of an agent's SYSTEM.md (up to the next "## "), else its job title. */
+/** What an agent's SYSTEM.md says it is there for, else its job title. */
 export function roleOf(services: RuntimeServices, agentId: string): string {
-  const text = quiet(() => coreInstructions(services, { id: agentId }), '');
-  const at = text.search(/^## My role\s*$/m);
-  const role = at >= 0 ? text.slice(at).split(/\n(?=## )/)[0].replace(/^## My role\s*/, '').trim() : '';
+  const role = jobOf(quiet(() => coreInstructions(services, { id: agentId }), ''));
   const plain = role || quiet(() => services.org.get(agentId)?.role ?? '', '');
   return plain.length > ROLE_CHARS ? `${plain.slice(0, ROLE_CHARS - 1)}…` : plain;
 }

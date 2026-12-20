@@ -5,7 +5,7 @@
 //   Its own section, so a changed number sends these few tokens again and nothing else; numbers move in coarse steps.
 //   The operating system stands once, in the stable "This PC:" line.
 // - the alert: read every CHECK_MS, only while turns run. A value that falls below its limit is told once to every turn at
-//   work (Dispatcher.tell: read at its next step; nobody is woken). It is told again only after it was back above the upper
+//   work (an app note with its next tool result, agents/app-notes.ts – never as a person's line; nobody is woken). It is told again only after it was back above the upper
 //   limit for RECOVER_MS. What was low before the first turn started stands in that turn's line and is not told on top.
 // Every PC runs its own: an agent reads the device its turn runs on, its home PC.
 // Owns: the limits, the two texts, what was told. Never: wakes an agent, shows the person anything, frees or closes something.
@@ -81,25 +81,27 @@ function memoryLow({ ram, commit }: DeviceReading): string {
   return 'reports memory pressure';
 }
 
-/** The live line. */
-export function deviceLine(device: DeviceReading): string {
-  const { ram, disk, commit } = device;
+/** The device's state inside "# Where I am": "4 of 12 GB memory and 3 of 237 GB disk free". */
+export function deviceState({ ram, disk }: DeviceReading): string {
   const total = (bytes: number) => Math.round(bytes / GB);
-  const parts = [`RAM ${gb(ram.free)} of ${total(ram.total)} GB free${isLow.memory(device) ? ' (low)' : ''}`];
-  if (commit !== undefined && commit < MEMORY_LIMITS.low) parts.push(`RAM plus page file ${gb(commit)} GB left`);
-  if (device.battery) parts.push('on battery');
-  if (disk) parts.push(`${disk.name} ${gb(disk.free)} of ${total(disk.total)} GB free${isLow.disk(device) ? " (low) – I make room from temp files, caches and build output, never from anyone's work or data" : ''}`);
-  return `Device: ${parts.join(' · ')}`;
+  return `${gb(ram.free)} of ${total(ram.total)} GB memory${disk ? ` and ${gb(disk.free)} of ${total(disk.total)} GB disk` : ''} free`;
+}
+
+/** What is low now and what I do about it, one sentence each ('' when nothing is). */
+export function deviceHint(device: DeviceReading): string {
+  return KINDS.filter((kind) => isLow[kind](device)).map((kind) => sentence(kind, device)).join(' ');
+}
+
+/** One low thing in a sentence. */
+function sentence(kind: Kind, device: DeviceReading): string {
+  if (kind === 'memory') return `This PC ${memoryLow(device)}. I run heavy steps one after another until it is back.`;
+  if (kind === 'disk') return `This PC has only ${gb(device.disk!.free)} GB free on ${device.disk!.name === 'disk' ? 'its disk' : device.disk!.name}. I make room from temp files, caches and build output, never from anyone's work or data.`;
+  return 'This PC runs on battery now.';
 }
 
 /** One line for everything that turned low at this check. */
 function alertText(kinds: readonly Kind[], device: DeviceReading): string {
-  const say: Record<Kind, () => string> = {
-    memory: () => `This PC ${memoryLow(device)}. I run heavy steps one after another until it is back.`,
-    disk: () => `This PC has only ${gb(device.disk!.free)} GB free on ${device.disk!.name === 'disk' ? 'its disk' : device.disk!.name}. I make room from temp files, caches and build output, never from anyone's work or data.`,
-    battery: () => 'This PC runs on battery now.',
-  };
-  return `(Autark) ${kinds.map((kind) => say[kind]()).join(' ')}`;
+  return `(Autark) ${kinds.map((kind) => sentence(kind, device)).join(' ')}`;
 }
 
 export interface DeviceInfoDeps {
@@ -154,8 +156,6 @@ export class DeviceInfo {
   }
 
   /** The live line now. */
-  line(): string { return deviceLine(this.read()); }
-
   /** Turns at work: the readings are followed. The first look only notes what is low – the starting turn's line shows it. */
   private follow(working: boolean): void {
     if (!working) { clearInterval(this.timer); this.timer = undefined; return; }
@@ -174,7 +174,7 @@ export class DeviceInfo {
       if (!fresh.length) return;
       const text = alertText(fresh, device);
       // The log's warn also has STATUS.md written again, like the gate's long wait.
-      if (fresh.some((kind) => kind !== 'battery')) this.deps.log.warn('device low', { device: deviceLine(device) });
+      if (fresh.some((kind) => kind !== 'battery')) this.deps.log.warn('device low', { device: deviceState(device) });
       if (!tell) return;
       // A turn still held at the memory gate has no prompt yet: its own line will show it.
       for (const run of this.deps.runs()) if (!run.queued) void this.deps.tell(run.agentId, run.runId, text).catch(() => undefined);

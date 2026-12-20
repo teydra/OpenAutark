@@ -2,7 +2,7 @@
 // speak in the reading AI's own voice. Each description says when I read it ("I read this …"), and no description
 // addresses the reader as "you" or hands out a rule ("Use when", "must", "may"). Covers every shipped skill.
 // B-080 (owner 07.11.2026 22:17: "Ihr sollt jetzt autonom versenden"; live 07.11.: bot checks put on his day): no mode,
-// agent template, the standard SYSTEM.md or skill holds a show-first send gate, and no passage about a captcha hands it
+// agent template, standing text or skill holds a show-first send gate, and no passage about a captcha hands it
 // to the person's day.
 // Owns: these assertions only. Never: writes resources.
 
@@ -44,7 +44,7 @@ test('lines the app and other tests rely on stay in the skills', () => {
   assert.match(body('browser-accounts'), /`•••• \(2FA setup key – save it with browser\.save_totp\)`/);
   assert.match(body('browser-accounts'), /"The person has taken over my browser"/);
   assert.match(body('computer-use-windows'), /"Stopped by the person"/);
-  assert.match(body('import-agent-system'), /part from "## My role" on \(older files: "## Your role"\) is its own/);
+  assert.match(body('import-agent-system'), /from "# Me" on \(older files: "## My role" or "## Your role"\) is its own/);
   assert.match(body('money'), /`spend\.note` books what was bought/);
   // identity-sync P5: every phone joins with a code (Company ID or My ID) and Accept; the browser way over a tailnet went
   assert.match(body('phone-access'), /\*\*Enter a\s+code\*\*/);
@@ -58,7 +58,7 @@ test('lines the app and other tests rely on stay in the skills', () => {
 
 test('B-080: no shipped text holds a send gate, and no passage about a captcha puts it on the person\'s day', () => {
   const md = (dir: string) => readdirSync(path.join(RESOURCES, dir)).filter((name) => name.endsWith('.md')).map((name) => path.join(RESOURCES, dir, name));
-  const files = [...md('modes'), ...md('agents'), path.join(RESOURCES, 'prompts', 'standard.md'), ...SKILLS.map((name) => path.join(RESOURCES, 'skills', name, 'SKILL.md'))];
+  const files = [...md('modes'), ...md('agents'), ...md('prompts'), ...SKILLS.map((name) => path.join(RESOURCES, 'skills', name, 'SKILL.md'))];
   assert.ok(files.length > 40, String(files.length));
   for (const file of files) {
     const text = readFileSync(file, 'utf8');

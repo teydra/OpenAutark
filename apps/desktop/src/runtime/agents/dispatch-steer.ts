@@ -67,7 +67,6 @@ import { agentBody, attachmentLines, bodyText, changeNotice, elideApps, lineInde
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
 import { WHOLE_CHARS } from '../tools/outputs.ts';
-import { steeredClosingLine } from './closing-line.ts'; // 09.12.2026, task 3.4.46
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
 import type { EngineId } from '../../shared/model/providers.ts';
 import type { OfferedLines, TurnControl } from './turn-types.ts';
@@ -250,8 +249,7 @@ export async function steerTurn(services: RuntimeServices, run: SteeredRun, conv
     return 'refused';
   }
   if (!input) return 'all'; // the running turn already has every line
-  const closing = steeredClosingLine(services, run.agentId, run.control, { chatId: conversationId, from, upTo: input.lastSeq, own: true });
-  if (input.text && await push(services, run, closing ? `${input.text}\n\n${closing}` : input.text, { steered: { lines: input.lines, upToSeq: input.lastSeq, fromSeq: from } }, stillRunning,
+  if (input.text && await push(services, run, input.text, { steered: { lines: input.lines, upToSeq: input.lastSeq, fromSeq: from } }, stillRunning,
     { conversationId, after: from, upTo: input.lastSeq }) === 'refused') return 'refused';
   run.control.steeredSeq = Math.max(run.control.steeredSeq, input.lastSeq);
   return input.held ? 'held' : 'all';
@@ -290,9 +288,7 @@ export async function steerOther(services: RuntimeServices, run: RunningWork, co
     return 'refused';
   }
   if (!input) return 'all'; // nothing new there: the turn has every line
-  const folded = { ...run.control, others: new Map(others).set(conversationId, { ...others.get(conversationId), seq: input.lastSeq }) };
-  const closing = steeredClosingLine(services, run.agentId, folded, { chatId: conversationId, from, upTo: input.lastSeq, own: false });
-  if (input.text && await push(services, run, closing ? `${input.text}\n\n${closing}` : input.text, { steered: { lines: input.lines, upToSeq: input.lastSeq, fromSeq: from, conversationId } }, stillRunning,
+  if (input.text && await push(services, run, input.text, { steered: { lines: input.lines, upToSeq: input.lastSeq, fromSeq: from, conversationId } }, stillRunning,
     { conversationId, after: from, upTo: input.lastSeq }) === 'refused') return 'refused';
   const seen = others.get(conversationId);
   others.set(conversationId, { ...seen, seq: Math.max(seen?.seq ?? 0, input.lastSeq) });

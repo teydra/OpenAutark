@@ -126,6 +126,14 @@ export class CompatibleEngine extends HttpEngine {
 
   protected async startConversation(input: EngineTurnInput, names: ToolNames, base: string) {
     const parts: Array<Record<string, unknown>> = [];
+    // Some local chat templates take only user and assistant in turn: neighbours of one role become one message, the last of the user this turn's own.
+    const earlier: Array<{ role: string; content: string }> = [];
+    for (const { role, text } of input.earlier ?? []) {
+      const last = earlier.at(-1);
+      if (last?.role === role) last.content += `\n\n${text}`;
+      else earlier.push({ role, content: text });
+    }
+    if (earlier.at(-1)?.role === 'user') parts.push({ type: 'text', text: earlier.pop()!.content });
     const context = contextText(input.system.volatile);
     if (context) parts.push({ type: 'text', text: context });
     let media = 0; // images and recordings need a list of parts
@@ -143,7 +151,7 @@ export class CompatibleEngine extends HttpEngine {
     const system = input.system.stable;
     const messages: Array<Record<string, unknown>> = [];
     if (system) messages.push({ role: 'system', content: system });
-    messages.push({ role: 'user', content: userContent });
+    messages.push(...earlier, { role: 'user', content: userContent });
     const provider = input.account.provider;
     const local = localServer(provider, base); // #388: whose too small context a refusal may name
     const body: Record<string, unknown> = { model: input.model, stream: true, stream_options: { include_usage: true } };

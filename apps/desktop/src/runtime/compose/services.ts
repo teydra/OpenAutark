@@ -62,10 +62,8 @@ import '../contracts/github.ts';
 import { GitHubSignInService } from '../github/signin.ts';
 import { RootMaps } from '../root/readme.ts';
 import { StatusMap } from '../root/status.ts';
-import { systemMdValues } from '../org/hire.ts';
+import { meText, renamedMe } from '../org/me.ts';
 import { giveOwnFaceTask } from '../org/own-face.ts';
-import { STANDARD, standardValues, type StandardKind } from '../org/standard.ts';
-import { securityOf } from '../../shared/model/system.ts';
 import { ModeLibrary } from '../modes/service.ts';
 import { Notifications } from '../notify/service.ts';
 import { AccountServiceImpl } from '../accounts/service.ts';
@@ -94,6 +92,7 @@ import { Registry } from '../tools/registry.ts';
 import { registerBuiltinTools } from '../tools/builtin/index.ts';
 import { TurnExecutor } from '../agents/turn.ts';
 import { DispatcherImpl } from '../agents/dispatcher.ts';
+import { addAppNote } from '../agents/app-notes.ts'; // CEO 19.12.2026: app notices beside the person's channel
 import { TurnMemoryGate, systemTurnMemory } from '../agents/dispatch-memory.ts';
 import { relieveMemory } from '../agents/memory-relief.ts'; // 08.12.2026
 import { HeavyApps, MemoryReadings } from '../system/memory-reading.ts'; // 08.12.2026
@@ -237,10 +236,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   });
   // A task from Autark waiting for its conditions (Trust AI mode, feedback allowed) is looked at again when settings change.
   s.bus.on('settings.updated', () => giveFeedTasks(s));
-  // Every hire starts from the team's standard SYSTEM.md (prompts/standard.md – org/hire.ts, org/standard.ts), its parts
-  // chosen by the hire's kind and this PC's mode, rendered with the person's name and its role.
-  const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind) => prompts.renderText(STANDARD, { ...systemMdValues(settings.get()), ...values, ...standardValues(kind, securityOf(settings.get()).mode) });
-  const org = new Org({ db, bus, clock, templatesDir: path.join(paths.resources, 'agents'), systemMd, companyName: () => settings.get().profile.company, hired: (agent) => giveOwnFaceTask(s, agent) }); // 3.4.24: a hire gets its own face task (late-bound: tasks are built after)
+  // Every hire starts with the small SYSTEM.md (prompts/system.md – org/me.ts): its name, its role, whether it leads, its job.
+  const org = new Org({ db, bus, clock, templatesDir: path.join(paths.resources, 'agents'), systemMd: (facts, kind) => meText(prompts, { ...facts, leads: kind === 'manager' }), renamed: (text, before, after) => renamedMe(prompts, text, before, after), companyName: () => settings.get().profile.company, hired: (agent) => giveOwnFaceTask(s, agent) }); // 3.4.24: a hire gets its own face task (late-bound: tasks are built after)
   s.org = org;
   s.wakes = new WakeQueueImpl({ db, clock });
   s.runs = new Journal({
@@ -385,7 +382,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.dispatcher = dispatcher;
   s.deviceInfo = new DeviceInfo({
     dir: paths.data, readings, bus, log, onPower: (listener) => host.onPower(listener),
-    runs: () => dispatcher.activity(), tell: (agentId, runId, text) => dispatcher.tell(agentId, runId, text),
+    runs: () => dispatcher.activity(), tell: async (_agentId, runId, text) => addAppNote(runId, text), // an app note, never a person's line
   });
   s.deviceInfo.start();
   createSplits(s); // B-057: services.splits on the dispatcher's lanes (compose/splits.ts)

@@ -40,7 +40,7 @@ test('createAgentCore: on the services, hooked into the org (SYSTEM.md is the in
     try {
       assert.equal(s.agentCore, core);
       assert.ok(existsSync(path.join(data, 'agents', manager.id, 'SYSTEM.md')), 'a hire gets its SYSTEM.md');
-      assert.ok(org.instructions(manager.id).includes('personal manager'), 'and the org reads it there');
+      assert.ok(org.instructions(manager.id).includes('right hand and head of staff'), 'and the org reads it there');
       assert.deepEqual(library.list().filter((info) => info.main).map((info) => info.ownerAgentId), [manager.id]);
       org.update(manager.id, { instructions: 'Hooked.' });
       assert.equal(readFileSync(path.join(data, 'agents', manager.id, 'SYSTEM.md'), 'utf8'), 'Hooked.\n');

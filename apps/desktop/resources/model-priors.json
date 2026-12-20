@@ -1,7 +1,7 @@
 {
-  "$comment": "Curated routing priors of the Autark project: OUR OWN judgement (public evidence + user experience, state 2026-11-06). NOT Artificial Analysis data. strengths: category -> prior in [-1, 1]. smarts: how capable the model is overall, 0..100, curated from public rankings (LMArena, Artificial Analysis) and our own use – a newer, cheaper model that is as smart ranks above an older, pricier one (Fable 5.1 and GPT-6 Astra sit below Opus 5.5 and GPT-6.1 Sol). relCost: relative marginal price 0..1 – derived from the list prices when both are given ((3 x input + output) / 4 per 1M, $20 = 1.0), else set by hand; subscriptions are discounted by the router while quota remains. note: our own practice line per model – \"Good for: … Not for: …\" – shown to every agent in models.list as \"ours\" (08.12.2026). The note explains, the strengths decide: a note never says the opposite of a strength. First matching entry wins; 'match' is a provider model id or a glob with '*'.",
-  "$prices": "Optional per model: priceInputPerM / priceOutputPerM = API list price in USD per 1M input/output tokens; priceCachedInputPerM = the list price per 1M cached input tokens (cache reads), for the cached part of the input the engine reports (without it a cached token counts a tenth of the input price); priceCacheWritePerM = the list price per 1M input tokens written into the cache (Claude Code: the 1-hour write, from the CLI's own price table, KI-Runde 17.11.2026) – without it a written token counts at the input price. Used to book pay-per-use turns whose provider reported no cost (runtime/models/pricing.ts) and shown to the agents (models.list, the models line of 'My environment'). Only verified list prices; leave them out when unsure (a keyless daily OpenRouter price list fills missing ones, runtime/models/price-feed.ts; an unpriced turn is booked with amount 0 and flagged, never guessed).",
-  "version": "2026-12-20",
+  "$comment": "Curated routing priors of the Autark project: OUR OWN judgement (public evidence + user experience, state 2026-11-06). NOT Artificial Analysis data. strengths: category -> prior in [-1, 1]. smarts: how capable the model is overall, 0..100, curated from public rankings (LMArena, Artificial Analysis) and our own use – a newer, cheaper model that is as smart ranks above an older, pricier one (Fable 5.1 and GPT-6 Astra sit below Opus 5.5 and GPT-6.1 Sol). relCost: relative marginal price 0..1 – derived from the list prices when both are given ((3 x input + output) / 4 per 1M, $20 = 1.0), else set by hand; subscriptions are discounted by the router while quota remains. note: our own practice line per model – what it suits; what it does not – shown to every agent in the model table and in models.list as \"ours\" (19.12.2026). The note explains, the strengths decide: a note never says the opposite of a strength. First matching entry wins; 'match' is a provider model id or a glob with '*'.",
+  "$prices": "Optional per model: priceInputPerM / priceOutputPerM = API list price in USD per 1M input/output tokens; priceCachedInputPerM = the list price per 1M cached input tokens (cache reads), for the cached part of the input the engine reports (without it a cached token counts a tenth of the input price); priceCacheWritePerM = the list price per 1M input tokens written into the cache (Claude Code: the 1-hour write, from the CLI's own price table, KI-Runde 17.11.2026) – without it a written token counts at the input price. Used to book pay-per-use turns whose provider reported no cost (runtime/models/pricing.ts) and shown to the agents (models.list, the model table of the prompt). Only verified list prices; leave them out when unsure (a keyless daily OpenRouter price list fills missing ones, runtime/models/price-feed.ts; an unpriced turn is booked with amount 0 and flagged, never guessed).",
+  "version": "2026-12-08",
   "categories": {
     "chat": "Everyday conversation and quick answers",
     "manager-planner": "Planning, delegation, review and final judgement",
@@ -28,7 +28,7 @@
         "coding": 0.7, "research": 0.6, "chat": 0.4, "personal-assistant": 0.6,
         "social-media": 0.6, "business-workflows": 0.5, "cheap-chat": -0.6, "decision": -0.5
       },
-      "note": "Good for: leading, planning, structure, clean code, writing, UI, video and animation, computer use – heads and main agents run here. Not for: small helper calls (too costly)."
+      "note": "leading, planning, clean code, writing, UI; too costly for small helper calls"
     },
     {
       "match": "claude-fable-5-2*", "name": "Claude Fable 5.2", "tier": "frontier", "smarts": 92, "priceInputPerM": 8, "priceOutputPerM": 40, "priceCachedInputPerM": 0.2, "priceCacheWritePerM": 16,
@@ -38,7 +38,7 @@
         "writing": 0.8, "manager-planner": 0.6, "research": 0.5, "coding": 0.4, "video-animation": 0.5,
         "frontend-ui": 0.5, "chat": 0.2, "cheap-chat": -0.8, "decision": -0.7
       },
-      "note": "Good for: one hard text where its own writing voice clearly wins. Not for: everyday work – twice the price of Opus 5.5 and not smarter."
+      "note": "the hardest thinking, advice, review, one hard text; not everyday work: twice Opus's price"
     },
     {
       "match": "claude-fable-5-1*", "name": "Claude Fable 5.1", "tier": "frontier", "smarts": 92, "priceInputPerM": 10, "priceOutputPerM": 50, "priceCachedInputPerM": 0.25, "priceCacheWritePerM": 20,
@@ -48,7 +48,7 @@
         "writing": 0.8, "manager-planner": 0.6, "research": 0.5, "coding": 0.4, "video-animation": 0.5,
         "frontend-ui": 0.5, "chat": 0.2, "cheap-chat": -0.8, "decision": -0.7
       },
-      "note": "Older Fable at 2.5x the price of Opus 5.5, not smarter. Not for: anything Opus 5.5 or Fable 5.2 can do."
+      "note": "Older Fable at 2.5x the price of Opus 5.5, not smarter; not for anything Opus 5.5 or Fable 5.2 can do."
     },
     {
       "match": "claude-sonnet-5-5*", "name": "Claude Sonnet 5.5", "tier": "strong", "smarts": 88, "priceInputPerM": 2, "priceOutputPerM": 10, "priceCachedInputPerM": 0.1, "priceCacheWritePerM": 4,
@@ -59,7 +59,7 @@
         "research": 0.5, "manager-planner": 0.5, "social-media": 0.5,
         "personal-assistant": 0.5, "business-workflows": 0.4, "chat": 0.5, "cheap-chat": -0.2
       },
-      "note": "Good for: split parts that need more than medium smarts, coding at xhigh, planning. Not for: final judgement of a team."
+      "note": "parts above medium difficulty, coding at xhigh, planning; not a team's final judgement"
     },
     {
       "match": "claude-haiku-5-5*", "name": "Claude Haiku 5.5", "tier": "small", "smarts": 74, "priceInputPerM": 0.1, "priceOutputPerM": 0.5, "priceCachedInputPerM": 0.01, "priceCacheWritePerM": 0.2,
@@ -69,7 +69,7 @@
         "cheap-chat": 0.8, "chat": 0.4, "decision": 0.5, "personal-assistant": 0.3, "social-media": 0.2,
         "coding": -0.2, "video-animation": -0.5, "frontend-ui": -0.3, "manager-planner": -0.3
       },
-      "note": "Good for: small fast pieces – summaries, extraction, checks, helper calls. Not for: building, final judgement, video. Prices x5 above 100K-token prompts."
+      "note": "small fast pieces: summaries, extraction, checks; not building or final judgement"
     },
     {
       "match": "gpt-6.3-astra*", "name": "GPT-6.3 Astra", "tier": "frontier", "smarts": 95,
@@ -80,7 +80,7 @@
         "computer-use": 0.5, "chat": 0.4, "personal-assistant": 0.5, "frontend-ui": 0.3, "social-media": 0.4,
         "video-animation": -0.4, "cheap-chat": -0.8, "decision": -0.6
       },
-      "note": "Good for: leading on a plan – plans, hard decisions, reviews, the final judgement of a team; often needs fewer tokens than Opus 5.5 for the same task. Not for: bulk and small parts (twice Opus' list price), video and animation."
+      "note": "leading on a plan – plans, hard decisions, reviews, the final judgement of a team; often needs fewer tokens than Opus 5.5 for the same task; not for bulk and small parts (twice Opus' list price), video and animation."
     },
     {
       "match": "gpt-6.2-sol*", "name": "GPT-6.2 Sol", "tier": "frontier", "relCost": 0.3, "smarts": 93,
@@ -91,7 +91,7 @@
         "computer-use": 0.5, "writing": 0.3, "frontend-ui": 0.2, "social-media": 0.3, "personal-assistant": 0.4,
         "video-animation": -0.7, "cheap-chat": -0.3
       },
-      "note": "Good for: implementation and split parts with medium to high smarts – coding with a leader advising, research, crawling; cheap on a Codex plan. Not for: video editing and animation (our experience), final judgement of a team."
+      "note": "implementation and split parts with medium to high smarts – coding with a leader advising, research, crawling; cheap on a Codex plan; not for video editing and animation (our experience), final judgement of a team."
     },
     {
       "match": "gpt-6.2-astra*", "name": "GPT-6.2 Astra", "tier": "frontier", "smarts": 92,
@@ -126,7 +126,7 @@
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "efforts": ["low", "medium", "high", "xhigh"], "defaultEffort": "medium",
       "strengths": { "coding": 0.6, "research": 0.5, "business-workflows": 0.5, "chat": 0.4, "writing": 0.3, "cheap-chat": 0.2, "video-animation": -0.6 },
-      "note": "Good for: cheap split parts – outreach, web crawling, simple coding, on a Codex plan with quota left. Not for: leading or judgement."
+      "note": "cheap parts: outreach, crawling, simple coding; not leading or judgement"
     },
     {
       "match": "gpt-6-sol*", "name": "GPT-6 Sol", "tier": "strong", "relCost": 0.25, "smarts": 88,
@@ -143,37 +143,37 @@
         "cheap-chat": 0.8, "decision": 0.6, "chat": 0.4, "personal-assistant": 0.3, "coding": -0.1,
         "video-animation": -0.6, "manager-planner": -0.3
       },
-      "note": "Good for: research crawls and small cheap pieces on a Codex plan. Not for: building or final judgement."
+      "note": "research crawls and small cheap pieces; not building or final judgement"
     },
     {
       "match": "gemini-4-neon*", "name": "Gemini 4 Neon", "tier": "frontier", "relCost": 0.3, "smarts": 93,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "research": 0.7, "coding": 0.6, "manager-planner": 0.6, "writing": 0.5, "video-animation": 0.3, "frontend-ui": 0.4, "cheap-chat": -0.5 },
-      "note": "Good for: leading, research with long documents, video footage (native video input) – Google's strongest model, close to GPT-6.3 Astra in public rankings. Not for: small helper calls. Little practice of ours yet (20.12.2026)."
+      "note": "leading, research with long documents, video footage (native video input) – Google's strongest model, close to GPT-6.3 Astra in public rankings; not for small helper calls. Little practice of ours yet (20.12.2026)."
     },
     {
       "match": "gemini-4-carbon*", "name": "Gemini 4 Carbon", "tier": "strong", "relCost": 0.15, "smarts": 89,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "research": 0.6, "coding": 0.5, "writing": 0.4, "chat": 0.4, "cheap-chat": -0.2 },
-      "note": "Good for: routine coding, research and writing parts on a Gemini plan, at Opus-like public scores. Not for: final judgement. Little practice of ours yet (20.12.2026)."
+      "note": "routine coding, research and writing parts on a Gemini plan, at Opus-like public scores; not for final judgement. Little practice of ours yet (20.12.2026)."
     },
     {
       "match": "gemini-4-argon*", "name": "Gemini 4 Argon", "tier": "frontier", "relCost": 0.3, "smarts": 90,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "research": 0.6, "coding": 0.5, "video-animation": 0.2, "writing": 0.4, "cheap-chat": -0.4 },
-      "note": "Good for: understanding video footage (native video input)."
+      "note": "understanding video footage (native video input)."
     },
     {
       "match": "gemini-3.8-flash*", "name": "Gemini 3.8 Flash", "tier": "strong", "relCost": 0.08, "smarts": 82,
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "strengths": { "cheap-chat": 0.5, "coding": 0.4, "research": 0.4, "chat": 0.4 },
-      "note": "Good for: cheap routine work and summaries on a Gemini plan. Not for: leading or building."
+      "note": "cheap routine work and summaries on a Gemini plan; not for leading or building."
     },
     {
       "match": "gemini-3.5-flash-lite*", "name": "Gemini 3.5 Flash-Lite", "tier": "small", "relCost": 0.02, "smarts": 68,
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "strengths": { "cheap-chat": 0.6, "decision": 0.3, "chat": 0.2, "video-animation": -0.6 },
-      "note": "Good for: tiny helper calls – tagging, extraction, short summaries. Not for: building or judgement."
+      "note": "tiny helper calls – tagging, extraction, short summaries; not for building or judgement."
     },
     {
       "match": "gemini-4-hydrogen*", "name": "Gemini 4 Hydrogen", "tier": "strong", "relCost": 0.08, "smarts": 83,
@@ -246,13 +246,13 @@
       "match": "grok-4.3*", "name": "Grok 4.3", "tier": "strong", "smarts": 76, "priceInputPerM": 1.25, "priceOutputPerM": 2.5, "priceCachedInputPerM": 0.2,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "research": 0.2, "social-media": 0.3, "chat": 0.3, "cheap-chat": 0.1 },
-      "note": "Older, cheaper Grok with a 1M context: long reads and social posts at low cost. Not for: building."
+      "note": "Older, cheaper Grok with a 1M context: long reads and social posts at low cost; not for building."
     },
     {
       "match": "deepseek-v4*", "name": "DeepSeek V4", "tier": "small", "relCost": 0.02, "smarts": 80,
       "caps": { "tools": true, "structuredOutput": true },
       "strengths": { "cheap-chat": 0.6, "coding": 0.3, "video-animation": -0.6 },
-      "note": "Good for: very cheap pay-per-use helper calls and summaries. Not for: building, computer use or judgement."
+      "note": "very cheap pay-per-use helper calls and summaries; not for building, computer use or judgement."
     },
     {
       "match": "nimble*", "name": "nimble (decision)", "tier": "local", "relCost": 0,
@@ -293,25 +293,25 @@
       "match": "gemma4*", "tier": "local", "relCost": 0,
       "caps": { "vision": true, "tools": true },
       "strengths": { "cheap-chat": 0.3, "decision": 0.2, "chat": 0.1, "video-animation": -0.8, "manager-planner": -0.6 },
-      "note": "Local on this PC, free: small helper calls and quick checks offline. Not for: building, planning or long tasks."
+      "note": "Local on this PC, free: small helper calls and quick checks offline; not for building, planning or long tasks."
     },
     {
       "match": "qwen3.8*", "tier": "local", "relCost": 0,
       "caps": { "vision": true, "tools": true },
       "strengths": { "cheap-chat": 0.4, "coding": -0.2, "chat": 0.2, "video-animation": -0.8, "manager-planner": -0.5 },
-      "note": "Local on this PC, free: small helper calls and short summaries offline. Not for: building, planning or long tasks."
+      "note": "Local on this PC, free: small helper calls and short summaries offline; not for building, planning or long tasks."
     },
     {
       "match": "granite4*", "tier": "local", "relCost": 0,
       "caps": { "tools": true },
       "strengths": { "cheap-chat": 0.3, "decision": 0.2, "video-animation": -0.8 },
-      "note": "Local on this PC, free: tiny checks and extraction offline. Not for: building or planning."
+      "note": "Local on this PC, free: tiny checks and extraction offline; not for building or planning."
     },
     {
       "match": "gpt-oss*", "tier": "local", "relCost": 0,
       "caps": { "tools": true },
       "strengths": { "cheap-chat": 0.3, "coding": -0.3, "video-animation": -0.8 },
-      "note": "Local on this PC, free: helper calls when no plan has quota left. Not for: building or judgement."
+      "note": "Local on this PC, free: helper calls when no plan has quota left; not for building or judgement."
     },
     {
       "match": "gemini-cli:default", "tier": "strong", "relCost": 0.3,

@@ -35,7 +35,7 @@ test('a hire gets its folder with its first text; start looks at every folder an
     f.db.run(`INSERT INTO runs (id, agent_id, trigger, status) VALUES ('run_1', ?, 'message', 'done')`, [old.id]); // F14: it worked once
     f.org.archive(old.id);
     assert.equal(read(f.file(writer.id)), 'Write short.\nNo jargon.\n');
-    assert.ok(read(f.file(manager.id)).includes('personal manager'));
+    assert.ok(read(f.file(manager.id)).includes('right hand and head of staff'));
     const label = JSON.parse(read(path.join(f.data, 'agents', writer.id, 'agent.json')));
     assert.deepEqual(label, { format: 'workforce-agent-core', version: 1, id: writer.id, name: 'Writer', role: 'Copywriter' });
     const mtime = statSync(f.file(writer.id)).mtimeMs;

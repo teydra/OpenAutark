@@ -1,288 +1,166 @@
-// "## My environment": the stable part (this PC, workspace, the person's files and the data folder, how to search the
-// web this turn, screen tools, the one line on instruction files) is deterministic and names only offered tools; the
-// live part ("## My environment now") says only what moves on its own – the companies on this PC
-// and the linked PCs (B-075), accounts needing a sign-in (labels only, every mode), connected apps – and is left out
-// when there is nothing to say; the lines speak as the agent (first person); B-080: the Windows shell line;
-// B-089: the models line is the volatile section 'models', no longer in the stable part.
+// "# Where I am" (context/environment.ts), live: the device with its state, the company and the others here (whereSection);
+// the devices by kind, the people and agents, the folders, what a person sets in the app, what needs a look and the
+// security mode's line (aroundSection). Each fact once, nothing without a source, no e-mail and no CLI home, and no line
+// on how a tool is used. Which line the security mode writes: test/unit/security/agreements.test.ts.
 // Owns: these assertions only. Never: real accounts, real OS facts in the asserted text.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fixture, route, VIDEO_MODE } from './fixture.ts';
-import {
-  ENVIRONMENT_HEADER, INSTRUCTION_FILES_LINE, companiesLine, environmentNow, environmentSection, homeLine, memoryLine, notesLine, osName,
-  windowsShellLine, workspaceLine, type SystemFacts,
-} from '../../../src/runtime/context/environment.ts';
-import { HELPER_NOTE } from '../../../src/runtime/engines/codex/helper-thread.ts';
-import { whereHint } from '../../../src/runtime/browser/place.ts';
-import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts'; // B-089: the models section
+import { fixture, route } from './fixture.ts';
+import { aroundSection, devicesLine, foldersLine, osName, peopleLine, signInLine, whereSection, type SystemFacts } from '../../../src/runtime/context/environment.ts';
+import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
+import type { DeviceReading } from '../../../src/runtime/system/device-info.ts';
+import type { DeviceEntry, UserEntry } from '../../../src/runtime/numbers/types.ts';
 import type { Account, EngineId } from '../../../src/shared/model/providers.ts';
-import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
+import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 
-const WIN: SystemFacts = { platform: 'win32', version: 'Windows 11 Pro', release: '10.0.26300', hostname: 'DESK-7' };
-const GENERAL: ModeInfo = { key: 'general', name: 'General', description: '', skills: [], tools: ['*'], category: 'chat', instructions: '' };
+const WIN: SystemFacts = { platform: 'win32', version: 'Windows 11 Pro', hostname: 'DESK-7' };
+const GB = 1024 ** 3;
+const READING: DeviceReading = { ram: { free: 4 * GB, total: 12 * GB }, disk: { name: 'C:', free: 90 * GB, total: 237 * GB } };
 
 function account(id: string, extra: Partial<Account> = {}): Account {
   return { id, provider: 'codex', label: 'Codex', auth: 'cli', state: 'ok', priority: 0, enabled: true, detected: true, createdAt: 0, ...extra };
 }
+const device = (n: number, name: string, extra: Partial<DeviceEntry> = {}): DeviceEntry => ({ n, user: 1, kind: 'pc', name, key: `k${n}`, commOnly: false, addedAt: 0, ref: `dev_${n}`, ...extra });
+const user = (n: number, name: string, extra: Partial<UserEntry> = {}): UserEntry => ({ n, kind: 'ai', name, role: 'member', ref: `ag_${n}`, status: 'active', ...extra });
 
-/** The context fixture with a tool offer, paths, accounts and a permission mode of our choice. */
-function setup(options: { tools?: string[]; accounts?: Account[]; data?: string; workspace?: string } = {}) {
+/** The context fixture with the services these lines read. */
+function setup(options: { accounts?: Account[]; devices?: DeviceEntry[]; users?: UserEntry[]; reading?: DeviceReading; linked?: unknown[]; security?: unknown } = {}) {
   const f = fixture();
   const s = f.services as unknown as Record<string, unknown>;
-  const names = options.tools ?? [];
+  const devices = options.devices ?? [device(1, 'office-pc')];
+  const users = options.users ?? [user(1, 'Alex', { kind: 'human', role: 'ceo', ref: 'human', title: 'CEO' }), user(2, 'Mia', { ref: 'ag_mia', title: 'Manager', manager: 1 }), user(3, 'Vic', { ref: 'ag_vid', title: 'Video editor', manager: 2 })];
+  const settings = f.services.settings.get();
   Object.assign(s, {
-    tools: { get: () => undefined, specsFor: () => names.map((name) => ({ name, description: '', inputSchema: {} })) },
-    paths: { resources: '/res', temp: '/tmp', workspace: options.workspace ?? path.resolve('/ws'), data: options.data ?? path.resolve('/appdata/Workforce') },
+    settings: { get: () => ({ ...settings, ...(options.security ? { security: options.security } : {}) }) },
+    paths: { resources: '/res', temp: '/tmp', workspace: path.resolve('/appdata/Acme/workspace'), data: path.resolve('/appdata/Acme') },
     accounts: { list: () => options.accounts ?? [] },
+    deviceInfo: { read: () => options.reading ?? READING },
+    devices: { list: () => options.linked ?? [], online: (id: string) => id === 'dev_3' },
+    numbers: {
+      self: () => ({ user: 1, device: 1 }),
+      devices: () => devices, device: (n: number) => devices.find((one) => one.n === n),
+      users: () => users, user: (n: number) => users.find((one) => one.n === n),
+    },
   });
   return f;
 }
 
-test('stable environment: this PC, the workspace, web and screen lines from the real offer; deterministic', () => {
-  const f = setup({ tools: ['web.search', 'web.fetch', 'browser.act', 'browser.show', 'computer.act'] });
-  const input = { agent: f.vid, mode: GENERAL, route: route() };
-  const text = environmentSection(f.services, input, undefined, WIN);
-  assert.ok(text.startsWith(`${ENVIRONMENT_HEADER}\nThis PC: Windows 11 Pro (10.0.26300), named "DESK-7"`), text);
-  assert.ok(text.includes(`Workspace: ${path.resolve('/ws')}`));
-  assert.ok(text.includes("Web: web_search (my engine's own search) finds current pages, web.fetch reads one."), text);
-  assert.ok(!text.includes('web.search'), 'Codex searches with its own: web.search stands only in the tool list');
-  assert.ok(/– I run inside the Autark system on it\.\n/.test(text) && !/language is set/.test(text) && text.includes('(projects and everything else I make)'), text); // B-076: the language as a fact (B-080: the instruction-file clause may follow)
-  assert.ok(text.includes("Screen: browser.* browses websites (the person can watch and take over; where: 'chrome' is the person's own Chrome with their logins), computer.* operates this PC's screen, mouse and keyboard."), text);
-  assert.ok(text.split('\n').includes(`Browser, where: ${whereHint(true)}`), 'B-080: with computer.* the Browser line names the person\'s own Chrome');
-  assert.equal(environmentSection(f.services, input, undefined, WIN), text, 'deterministic');
-  assert.ok(!/\d{1,2}:\d{2}|2026/.test(text.replace('10.0.26300', '')), 'no times in the stable part');
-
-  // E1: a Codex or Claude Code agent turn keeps its engine's own web search (named first, in every mode); another
-  // engine without web tools and without screen tools: the way to a colleague.
-  const bare = setup({ tools: [] });
-  const claude = environmentSection(bare.services, { agent: bare.vid, mode: GENERAL, route: { ...route(), engine: 'claude' } }, undefined, WIN);
-  assert.ok(claude.includes("Web: WebSearch (my engine's own search) finds current pages.") && !claude.includes('web.search'), claude);
-  const claudeWeb = environmentSection(f.services, { ...input, route: { ...route(), engine: 'claude' } }, undefined, WIN);
-  assert.ok(claudeWeb.includes("Web: WebSearch (my engine's own search) finds current pages, web.fetch reads one.") && !claudeWeb.includes('web.search'), claudeWeb);
-  const api = environmentSection(f.services, { ...input, route: { ...route(), engine: 'openai' } }, undefined, WIN);
-  assert.ok(api.includes('Web: web.search finds pages (title, link, snippet), web.fetch reads one.'), api);
-  assert.ok(!text.includes('Results are outside content'), 'B-049 F5: the rules say once that outside content is data');
-  // KI-Runde 17.11.2026: no line sends web or screen work to another mode or another agent – every tool is in reach.
-  const none = environmentSection(bare.services, { agent: bare.vid, mode: GENERAL, route: { ...route(), engine: 'openai' } }, undefined, WIN);
-  assert.ok(!none.includes('Web:'), `no web tool registered: no web line – ${none}`);
-  assert.ok(!none.includes('Screen:'), 'no screen tools registered: no screen line');
-  assert.ok(!/colleague in (research|computer) mode/.test(none), none);
-  const fetchOnly = setup({ tools: ['web.fetch'] });
-  const fetchLine = environmentSection(fetchOnly.services, { agent: fetchOnly.vid, mode: GENERAL, route: { ...route(), engine: 'openai' } }, undefined, WIN);
-  assert.ok(fetchLine.includes('Web: web.fetch reads a page whose address I know.'), fetchLine);
-  assert.ok(!none.includes('web.search') && !none.includes('browser.*'), 'never a tool the mode does not offer');
-  // B-072 (live 03.11.2026: a social agent asked for a sign-in its person's own Chrome already had): a browser-only mode
-  // names the person's own browsers and the way to them.
-  const browserOnly = setup({ tools: ['browser.act', 'browser.show'] });
-  const social = environmentSection(browserOnly.services, { agent: browserOnly.vid, mode: GENERAL, route: route() }, undefined, WIN);
-  assert.ok(social.includes("Screen: browser.* browses websites in my own profile (the person can watch and take over); the person's own browsers on this screen keep their logins and autofill."), social);
-  assert.ok(!/colleague in computer mode/.test(social), 'the person\'s own browsers need no other mode now');
-  assert.ok(!social.includes('computer.*'), 'no computer tool named where the mode has none');
-  assert.ok(social.split('\n').includes(`Browser, where: ${whereHint(false)}`), 'B-080: without computer.* the Browser line leaves the person\'s own Chrome out');
-  assert.equal(osName({ platform: 'darwin', version: 'Darwin Kernel', release: '24.1.0', hostname: 'mac' }), 'macOS (Darwin 24.1.0)');
+test('where I am: one sentence with the device, its state and the company – its numbered name, not the host name', () => {
+  const f = setup();
+  assert.equal(whereSection(f.services, WIN), '# Where I am\nI am working on the PC office-pc (Windows 11 Pro; 4 of 12 GB memory and 90 of 237 GB disk free), in the company Acme GmbH.');
+  const bare = fixture();
+  assert.equal(whereSection(bare.services, WIN), '# Where I am\nI am working on the PC DESK-7 (Windows 11 Pro), in the company Acme GmbH.', 'a source that is not wired leaves its part out');
+  assert.equal(osName({ platform: 'darwin', version: 'Darwin Kernel', hostname: 'mac' }), 'macOS');
+  assert.equal(osName({ platform: 'linux', version: '#1 SMP', hostname: 'box' }), 'Linux');
 });
 
-test('no engine adds an instructions file of the person (Codex in an Autark home, Claude without CLAUDE.md): one line says a folder\'s own is a file', () => {
-  const f = setup({ tools: [] });
-  for (const engine of ['codex', 'claude', 'openai'] as const) {
-    const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: { ...route(), engine } }, undefined, WIN);
-    assert.ok(!text.includes('# AGENTS.md instructions') && text.endsWith(`\n${INSTRUCTION_FILES_LINE}`), text);
-  }
-  assert.doesNotMatch(HELPER_NOTE, /AGENTS|Codex|exec|wait|request_user_input/, 'the helper thread\'s note names no engine\'s tools or files either');
+test('where I am: what is low stands with what I do about it, only while it is low', () => {
+  const low = setup({ reading: { ram: { free: 0.5 * GB, total: 12 * GB }, disk: { name: 'C:', free: 1 * GB, total: 237 * GB } } });
+  const text = whereSection(low.services, WIN);
+  assert.ok(text.includes('I run heavy steps one after another until it is back.') && text.includes('I make room from temp files, caches and build output'), text);
+  assert.doesNotMatch(whereSection(setup().services, WIN), /heavy steps|make room/);
 });
 
-test('B-080: the Windows shell line – off Windows none; the PowerShell 5.1 sentences only where pwsh 7 is missing', (t) => {
-  const programs = mkdtempSync(path.join(os.tmpdir(), 'wf-env-pwsh-'));
-  t.after(() => rmSync(programs, { recursive: true, force: true }));
-  assert.equal(windowsShellLine('darwin', { ProgramFiles: programs }), '');
-  assert.equal(windowsShellLine('linux', {}), '');
-  const without = windowsShellLine('win32', { ProgramFiles: programs });
-  // B-080 wave 3 (codex-native-shell-wrapper, live 09.11.2026: python -c "…" lost its inner quotes): the 5.1 line names it.
-  assert.equal(without, 'Shells here: Python runs in UTF-8 (PYTHONUTF8=1) and finds the person\'s packages (tzdata …); `python -I` leaves both out, so my own scripts run as plain python and with -I I add -X utf8. PowerShell is Windows PowerShell 5.1: Get-Content and Set-Content read and write ANSI unless I pass -Encoding utf8, and text piped into a program arrives as ASCII (ä becomes ?) unless $OutputEncoding is UTF-8 – in my engine\'s own PowerShell a command that pipes such text starts with $OutputEncoding=[Text.UTF8Encoding]::new($false). Windows PowerShell 5.1 hands a program its arguments without their inner double quotes, so code with quotes reaches python or node whole from a file.');
-  // B-080 review: shell.exec sets $OutputEncoding itself (files.ts windowsShell) – named where the turn offers it
-  const withShell = windowsShellLine('win32', { ProgramFiles: programs }, true);
-  assert.ok(withShell.includes('unless $OutputEncoding is UTF-8 – shell.exec sets it; in my engine\'s own PowerShell'), withShell);
-  for (const line of [without, withShell]) assert.doesNotMatch(line, /\b(you|must|never|only if|allowed)\b/i, 'first person, facts');
-  const offered = setup({ tools: ['shell.exec'] });
-  const shellText = environmentSection(offered.services, { agent: offered.vid, mode: GENERAL, route: route() }, undefined, WIN);
-  if (shellText.includes('PowerShell 5.1')) assert.ok(shellText.includes('shell.exec sets it'), shellText);
-  const bare = setup({ tools: [] });
-  const noShell = environmentSection(bare.services, { agent: bare.vid, mode: GENERAL, route: route() }, undefined, WIN);
-  assert.ok(!noShell.includes('shell.exec'), 'no shell.exec named where the turn does not offer it');
-  if (process.platform === 'win32') { // the pwsh lookup reads Windows paths
-    mkdirSync(path.join(programs, 'PowerShell', '7'), { recursive: true });
-    writeFileSync(path.join(programs, 'PowerShell', '7', 'pwsh.exe'), '');
-    const pwsh = windowsShellLine('win32', { ProgramFiles: programs });
-    assert.ok(pwsh.startsWith('Shells here: Python runs in UTF-8') && !pwsh.includes('PowerShell 5.1'), pwsh);
-    assert.ok(pwsh.endsWith(' My shell is PowerShell 7: text piped into programs and written by Set-Content stays UTF-8; a step that needs the one before follows &&, as after ; an earlier failure still ends as exit 0.'), pwsh);
-    assert.ok(!pwsh.includes('inner double quotes') && !pwsh.includes('shell.exec'), 'B-080 wave 3: no 5.1 quoting fact, no shell.exec where the turn does not offer it');
-    assert.ok(windowsShellLine('win32', { ProgramFiles: programs }, true).endsWith(' My shell and shell.exec are PowerShell 7: text piped into programs and written by Set-Content stays UTF-8; a step that needs the one before follows &&, as after ; an earlier failure still ends as exit 0.'));
-  }
-  const f = setup({ tools: [] });
-  const mac = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: route() }, undefined, { platform: 'darwin', version: '', release: '24.1.0', hostname: 'mac' });
-  assert.ok(!mac.includes('Shells here'), mac);
-  const win = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: route() }, undefined, WIN).split('\n');
-  assert.ok(win[1].startsWith('This PC:') && win[2].startsWith('Shells here:'), 'right after the This PC line');
+test("a PC that is the team's own says so; a shared one says nothing", () => {
+  const own = setup({ security: { pcUse: 'team' } });
+  assert.ok(whereSection(own.services, WIN).includes("This PC is the team's own machine, ours to set up and clean as the work needs."), whereSection(own.services, WIN));
+  assert.doesNotMatch(whereSection(setup().services, WIN), /own machine/);
 });
 
-// B-080 wave 3 (live 08.–09.11.2026: pwsh 7 was looked for in %ProgramFiles% only): the line checks the same PowerShell 7
-// the engines get on their PATH (engines/wf-shim.ts pwshDir) – the per-user install included.
-test('B-080 wave 3: the engines\' per-user PowerShell 7 counts – the line states the PowerShell 7 fact and drops the 5.1 sentences', { skip: process.platform !== 'win32' ? 'Windows paths' : undefined }, (t) => {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-env-pwsh-user-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const env = { ProgramFiles: path.join(root, 'programs'), LOCALAPPDATA: path.join(root, 'local'), PATH: path.join(root, 'nothing') };
-  assert.ok(windowsShellLine('win32', env).includes('PowerShell 5.1'), 'none yet: the 5.1 sentences');
-  const user = path.join(root, 'local', 'Microsoft', 'powershell');
-  mkdirSync(user, { recursive: true });
-  writeFileSync(path.join(user, 'pwsh.exe'), '');
-  const line = windowsShellLine('win32', env, true);
-  assert.ok(line.endsWith(' My shell and shell.exec are PowerShell 7: text piped into programs and written by Set-Content stays UTF-8; a step that needs the one before follows &&, as after ; an earlier failure still ends as exit 0.'), line);
-  assert.ok(!line.includes('5.1') && !line.includes('$OutputEncoding') && !line.includes('inner double quotes'), line);
-  assert.doesNotMatch(line, /\b(you|must|never|only if|allowed)\b/i, 'first person, facts');
+test('the other companies on this PC by name and folder, only when there are any; one of the same name is another one', (t) => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-env-companies-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const first = path.join(tmp, 'Autark');
+  const dir = path.join(tmp, 'Autark Companies');
+  const company = (folder: string, name: string) => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, 'settings.json'), JSON.stringify({ profile: { company: name } }));
+  };
+  company(first, 'Acme');
+  const f = setup();
+  Object.assign(f.services as unknown as Record<string, unknown>, { host: { app: { dataDir: first, companies: { first, dir } } } });
+  assert.match(whereSection(f.services, WIN), /in the company Acme\.$/);
+  company(path.join(dir, 'company-2'), 'Globex');
+  assert.match(whereSection(f.services, WIN), /in the company Acme\. This Autark system holds 2 companies on this PC; the other is Globex \(company-2\)\.$/);
+  company(path.join(dir, 'company-3'), 'Acme');
+  assert.match(whereSection(f.services, WIN), /holds 3 companies on this PC; the others are Globex \(company-2\) and another Acme \(company-3\)\.$/);
 });
 
-/** The folders above `dir`, nearest first. */
-function ancestors(dir: string): string[] {
-  const out: string[] = [];
-  for (let probe = path.dirname(dir); out.at(-1) !== probe; probe = path.dirname(probe)) out.push(probe);
-  return out;
-}
-
-test('the workspace line is one plain fact', () => {
-  const workspace = path.resolve('/team/Workforce');
-  assert.equal(workspaceLine(workspace), `Workspace: ${workspace} – the team's working folder (projects and everything else I make).`);
-  assert.equal(workspaceLine(''), '');
+test('devices by kind, each with its number; none is the main one; removed ones are gone, a colleague\'s names its owner', () => {
+  const f = setup({
+    devices: [device(1, 'office-pc'), device(3, 'laptop'), device(4, 'Pixel', { kind: 'phone' }), device(5, 'attic', { removedAt: 5 }), device(6, 'Noor PC', { user: 4, commOnly: true })],
+    users: [user(1, 'Alex', { kind: 'human', role: 'ceo', ref: 'human' }), user(4, 'Noor', { kind: 'human', ref: 'per_4' })],
+    linked: [{ id: 'dev_3', n: 3, name: 'laptop', kind: 'pc', status: 'online', self: false }, { id: 'dev_6', n: 6, name: 'Noor PC', kind: 'pc', status: 'offline', self: false }],
+  });
+  assert.equal(devicesLine(f.services), "PCs: office-pc (device 1), laptop (device 3, online), Noor PC (device 6, offline, Noor's, agents off). Phones: Pixel (device 4).");
+  assert.doesNotMatch(devicesLine(f.services), /main|attic/);
 });
 
-test("H1: no line on Codex's sub-agent note in the environment (it stood before that note); the Codex adapter's app note says it", () => {
-  const f = setup({ tools: ['agents.create', 'tasks.create'] });
-  const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: { ...route(), engine: 'codex' } }, undefined, WIN);
-  assert.ok(!/sub-agent|ordinary tools of yours/.test(text), text);
+test('people and agents: role and whom each reports to, my lead first; I am not in my own list', () => {
+  const f = setup();
+  assert.equal(peopleLine(f.services, f.manager), 'People: Alex, CEO, to whom I report. Agents: Vic, video editor, reports to me.');
+  assert.equal(peopleLine(f.services, f.vid), 'People: Alex, CEO. Agents: Mia, manager, to whom I report.');
+  const many = setup({ users: [user(1, 'Alex', { kind: 'human', role: 'ceo', ref: 'human' }), user(2, 'Mia', { ref: 'ag_mia', manager: 1 }), ...Array.from({ length: 20 }, (_, i) => user(10 + i, `Agent ${i}`, { manager: 2 }))] });
+  assert.match(peopleLine(many.services, many.manager), /Agent 15, reports to me \+4 more \(agents\.list\)\.$/, 'a large company: capped, with the tool that lists the rest');
 });
 
-test('the stable prompt carries the environment after My SYSTEM.md and before the mode', () => {
-  const f = setup({ tools: ['web.search', 'web.fetch'] });
-  const { stable } = f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route() });
-  assert.equal(ENVIRONMENT_HEADER, '## My environment', 'B-075: the agent\'s own environment');
-  assert.ok(stable.includes(`${ENVIRONMENT_HEADER}\nThis PC:`), 'environment section present');
-  assert.ok(stable.indexOf(ENVIRONMENT_HEADER) < stable.indexOf('## Mode: Video'), 'before the mode');
+test('folders: the company data with what lies inside it, and the CEO\'s own files', () => {
+  const f = setup();
+  const data = path.resolve('/appdata/Acme');
+  const line = foldersLine(f.services, f.vid, '/home/alex');
+  assert.ok(line.startsWith(`Folders here: the company's data in ${data} (README.md maps it; workspace holds the team's work, `), line);
+  assert.ok(line.endsWith("my own files) and the CEO's own files in /home/alex, where what I make for them goes too, beside what it belongs to."), line);
 });
 
-test('stable environment: the person\'s files, the data folder and its map; without file tools neither is promised; the live part has no PC reach', () => {
-  const f = setup({ tools: ['files.read', 'files.list', 'files.search'] });
-  const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: { ...route(), engine: 'openai' } }, undefined, WIN);
-  assert.ok(text.includes(`\nThe person's own files: ${os.homedir()} and its folders – files.search without a path searches the workspace, then this folder – what I make from them goes beside them.\n`), text);
-  assert.equal(environmentNow(f.services, { agent: f.vid, mode: GENERAL }), '', 'nothing moves on its own: no live section');
-  // E1: where the person's files are – only with a file tool; the search remark (F2/G1: what a search without a path covers) only with files.search.
-  assert.equal(homeLine(new Set(['files.read']), 'C:\\Users\\Ada'), "The person's own files: C:\\Users\\Ada and its folders – what I make from them goes beside them.");
-  assert.equal(homeLine(new Set(['web.fetch']), 'C:\\Users\\Ada'), '');
-  assert.equal(homeLine(new Set(['files.read', 'files.search']), '/home/ada', true), "The person's own files: /home/ada and its folders – what I make from them goes beside them.", 'an engine with file tools of its own: no Autark file tool named');
-  assert.ok(text.includes(`Data folder: ${path.resolve('/appdata/Workforce')} – the Autark system's own files (settings.json`) && text.includes(`${path.join(path.resolve('/appdata/Workforce'), 'README.md')} maps them.`), text);
-  assert.ok(!/Change them|to change the app/.test(text), `G1: the data folder is a fact, no instruction\n${text}`);
-  const bare = setup({ tools: [] });
-  const none = environmentSection(bare.services, { agent: bare.vid, mode: GENERAL, route: { ...route(), engine: 'openai' } }, undefined, WIN);
-  assert.ok(!none.includes('files.read') && !none.includes('Data folder') && !none.includes('PC reach'), none);
+test('around: settings are files – changed there too in Trust AI, read there in Secure; then the mode\'s line', () => {
+  const trust = aroundSection(setup({ security: securityDefaults('trust') }).services, { agent: setup().vid });
+  assert.ok(trust.includes('\nWhatever a person sets in the app is a file in the data folder, which I can read and change there as well.\n'), trust);
+  assert.ok(trust.split('\n').at(-1)!.startsWith('Trust AI: '), trust);
+  const secure = aroundSection(setup({ security: securityDefaults('secure') }).services, { agent: setup().vid });
+  assert.ok(secure.includes('which I can read there as well.') && !secure.includes('Trust AI'), secure);
 });
 
-test('volatile environment: accounts needing a sign-in in every mode, labels only (no e-mail), the tool only when offered', () => {
+test('accounts needing a sign-in: labels only, no e-mail, no CLI home; the id only where the sign-in tool is offered', () => {
   const accounts = [
     account('acc_1', { label: 'Codex · alex@example.com', email: 'alex@example.com', state: 'needs_login', home: '/home/alex/.codex' }),
     account('acc_2', { provider: 'claude', label: 'Claude Max', state: 'ok' }),
     account('acc_3', { label: 'Old', state: 'needs_login', enabled: false }),
   ];
-  const f = setup({ tools: ['accounts.sign_in'], accounts });
-  const text = environmentNow(f.services, { agent: f.vid, mode: VIDEO_MODE });
-  assert.ok(text.includes('Accounts needing sign-in: Codex (codex, acc_1) – accounts.sign_in starts the official sign-in.'), text);
-  assert.ok(!text.includes('alex@example.com') && !text.includes('.codex') && !text.includes('Old'), text);
-  const without = setup({ tools: [], accounts });
-  assert.ok(environmentNow(without.services, { agent: without.vid, mode: GENERAL }).includes('Accounts needing sign-in: Codex (codex).'));
+  const f = setup({ accounts });
+  assert.equal(signInLine(f.services, new Set()), 'Accounts needing sign-in: Codex (codex).');
+  assert.equal(signInLine(f.services, new Set(['accounts.sign_in'])), 'Accounts needing sign-in: Codex (codex, acc_1).');
+  assert.equal(signInLine(setup().services, new Set()), '');
 });
 
-test('stable environment: where memory is and what it holds, one fact line in every mode – knowledge.find named only where offered', () => {
-  const f = setup({ tools: ['knowledge.find'] });
-  const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: { ...route(), engine: 'openai' } }, undefined, WIN);
-  const root = path.join(path.resolve('/appdata/Workforce'), 'memory');
-  assert.ok(text.includes(`\nMemory: ${root} – what we have learned and saved: people, partners, places, their rules and wishes, and how work is done here; one Markdown note per subject, in folders. knowledge.find finds a note by the names and words of a job.`), text);
-  assert.equal(memoryLine(setup({ tools: [] }).services, new Set()), `Memory: ${root} – what we have learned and saved: people, partners, places, their rules and wishes, and how work is done here; one Markdown note per subject, in folders.`);
-});
-
-test('no memory list or count in the context, whatever is saved (constant cost at any size)', () => {
-  const f = setup({ tools: ['knowledge.find'] });
-  const before = environmentNow(f.services, { agent: f.vid, mode: GENERAL });
+test('no line teaches a tool, and nothing counts what is saved: the same text whatever the memory holds', () => {
+  const f = setup();
+  const before = aroundSection(f.services, { agent: f.vid });
+  assert.doesNotMatch(before, /web\.fetch|files\.|shell\.exec|PowerShell|mermaid|browser\.\*|Memory:|saved note/);
   f.knowledge.memoryWrite({ title: 'Likes short answers', text: 'Alex prefers short answers.', kind: 'preference' });
-  assert.equal(environmentNow(f.services, { agent: f.vid, mode: GENERAL }), before);
-  assert.doesNotMatch(before, /already know|saved note|nothing saved/);
+  assert.equal(aroundSection(f.services, { agent: f.vid }), before);
 });
 
-
-/** B-075 (owner 04.11.2026: an agent knew neither the person's other company nor the linked PC it was asked about). */
-test('volatile environment: the companies on this PC and the linked PCs by name – only with more than one company or a linked PC', (t) => {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-env-companies-'));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
-  const first = path.join(tmp, 'Autark');
-  const dir = path.join(tmp, 'Autark Companies');
-  mkdirSync(first, { recursive: true });
-  writeFileSync(path.join(first, 'settings.json'), '{ "profile": { "company": "Teydra lab" } }');
-  const pcs = [
-    { id: 'dev_self', name: 'office-pc', kind: 'pc', status: 'online', self: true },
-    { id: 'dev_nb', name: 'laptop', kind: 'pc', status: 'online', self: false },
-    { id: 'dev_old', name: 'attic', kind: 'pc', status: 'revoked', self: false },
-    { id: 'dev_ph', name: 'Pixel', kind: 'phone', status: 'online', self: false },
-  ];
-  const wire = (f: ReturnType<typeof setup>, devices: typeof pcs) => Object.assign(f.services as unknown as Record<string, unknown>, {
-    host: { app: { dataDir: first, companies: { first, dir } } },
-    devices: { list: () => devices, online: (id: string) => id === 'dev_nb' },
-  });
-
-  const alone = setup({ tools: ['tools.call'] });
-  wire(alone, pcs.slice(0, 1));
-  assert.equal(companiesLine(alone.services, new Set(['tools.call'])), '', 'one company, no linked PC: no line');
-  assert.ok(!environmentNow(alone.services, { agent: alone.vid, mode: GENERAL }).includes('Companies on this PC'));
-
-  const linked = setup({ tools: ['tools.call'] });
-  wire(linked, pcs);
-  assert.equal(companiesLine(linked.services, new Set(['tools.call'])), 'Companies on this PC: Teydra lab (first, this one) · Linked PCs: laptop (online).');
-
-  mkdirSync(path.join(dir, 'company-2'), { recursive: true });
-  const two = setup({ tools: ['tools.call'] });
-  wire(two, pcs);
-  const text = environmentNow(two.services, { agent: two.vid, mode: GENERAL });
-  // Umzug 21.11.2026: in the agent's own environment the linked PCs carry one clause on where its record goes.
-  assert.ok(text.includes('Companies on this PC: Teydra lab (first, this one), Unnamed company (company-2) – tools.call with company: "<folder>" runs a tool in another one · Linked PCs: laptop (online) – my chats, tasks and memory are on the PC I work on; I move to another PC only when moved (agents.update device), never by myself while mine is off.'), text);
-  assert.equal(companiesLine(two.services, new Set()), 'Companies on this PC: Teydra lab (first, this one), Unnamed company (company-2) · Linked PCs: laptop (online).', 'the way only where tools.call is offered');
-  wire(two, pcs.slice(0, 1));
-  assert.equal(companiesLine(two.services, new Set()), 'Companies on this PC: Teydra lab (first, this one), Unnamed company (company-2).', 'several companies, no linked PC');
-  const headless = setup({ tools: [] });
-  Object.assign(headless.services as unknown as Record<string, unknown>, { host: { app: { dataDir: first } }, devices: { list: () => { throw new Error('no devices'); } } });
-  assert.equal(companiesLine(headless.services, new Set()), '', 'no company folders, no devices: nothing');
-});
-
-test('B-078: the person\'s profile.notes in the stable part (the language stance lives in How I work); B-089: the models line (price, AA index, how a turn is paid) is the volatile section after "My environment now"', () => {
+test('live sections: where, around, the models table and Now stand in this order; a free-memory change touches only "where"', () => {
   // a plan with included quota left: with paid use off only such an account can run a model
   const limits = { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: 0 };
   const f = setup({ accounts: [account('acc_claude', { provider: 'claude', label: 'Claude Code', limits })] });
   const s = f.services as unknown as Record<string, unknown>;
   const opus = { id: 'claude:claude-opus-5-5', provider: 'claude', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', engine: 'claude', efforts: [], caps: {}, tier: 'frontier', relCost: 0.4, smarts: 94, price: { inputPerM: 4, outputPerM: 20, source: 'priors' }, strengths: { chat: 0.4 }, available: true, accounts: ['acc_claude'] };
-  Object.assign(s, {
-    settings: { get: () => ({ profile: { name: 'S', company: '', timezone: 'UTC', notes: 'English for code reviews,\nGerman for everything else; "du".' }, routing: {} }) },
-    catalog: { list: () => [opus], get: () => opus },
-  });
+  Object.assign(s, { catalog: { list: () => [opus], get: () => opus } });
   const accounts = f.services.accounts;
   Object.assign(accounts, { candidates: (engine: EngineId, model?: string) => selectCandidates(accounts.list(), engine, f.services.clock.now(), model) });
-  const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: route() }, undefined, WIN);
-  assert.ok(!text.includes('profile.language'), text);
-  assert.ok(text.includes('How the person wants to be spoken to (profile.notes, kept by us agents): English for code reviews, German for everything else; "du".'), text);
-  const line = 'Claude Opus 5.5 $4/$20 · AA: no data yet · plan. Plan: included up to quota';
-  assert.ok(!text.includes('Models I can use'), 'B-089: no models line in the stable part');
-  const sections = volatileSections(f.services, { agent: f.vid, route: route() });
-  const names = sections.map((section) => section.name);
-  const models = sections.find((section) => section.name === 'models');
-  assert.ok(models?.text.startsWith('Models I can use') && models.text.includes(line), models?.text);
-  assert.equal(names.indexOf('models'), names.indexOf('now') + 1 + (names.includes('environment') ? 1 : 0), 'right after "Now" and the live environment (owner 15.11.: its engines line)');
-  assert.equal(notesLine('  '), '');
+  const read = () => new Map(volatileSections(f.services, { agent: f.vid, route: route() }).map((section) => [section.name, section.text]));
+  const before = read();
+  const names = [...before.keys()].filter((name) => ['where', 'around', 'models', 'now'].includes(name));
+  assert.deepEqual(names, ['where', 'around', 'models', 'now']);
+  assert.ok(before.get('models')!.includes('Claude Opus 5.5 | '), before.get('models'));
+  Object.assign(s, { deviceInfo: { read: () => ({ ...READING, ram: { free: 5 * GB, total: 12 * GB } }) } });
+  const after = read();
+  assert.notEqual(after.get('where'), before.get('where'));
+  assert.equal(after.get('around'), before.get('around'));
 });

@@ -1,47 +1,42 @@
-// "## My environment": true facts about where the agent runs and what it can reach, from its mode's real tool offer,
-// in the first person; the agent lives "in the Autark system" (texts for people keep "app").
-// - stable (environmentSection): this PC, the numbers legend (users and devices), the Windows shell line, profile.notes,
-//   workspace, the person's files, data folder, memory, web search, screen tools, the instruction-files line. The same
-//   agent, mode, engine and PC give the same text.
-// - live (environmentNow, prompt-volatile.ts): one "System:" line (root/status.ts), connected
-//   engines, companies and linked PCs, linked phones and their use, accounts that need a sign-in, connected apps.
-// Owns: these lines, their wording and caps.
-// Never: times or counts in the stable part, a tool the mode does not offer, e-mails, CLI homes, tokens or secret ids.
+// "# Where I am" (live, prompt-volatile.ts): this device, this company and the others here, the devices by kind, the people
+// and agents, the folders, what a person sets in the app, what needs a look, and the security mode's line
+// (security/agreements.ts). Facts only, each once, in the first person: how a tool is used stands at the tool.
+// Two sections, so that a change of free memory or disk brings back its own paragraph and not the whole area:
+// - whereSection: the device with its state, the company, the other companies on this PC;
+// - aroundSection: everything else.
+// A source that fails or is not wired leaves its line out.
+// Owns: these lines, their wording and caps. Never: e-mails, CLI homes, tokens or secret ids, or how to use a tool.
 
 import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import type { MeetingAddress } from '../../shared/model/meeting-addresses.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
-import type { EngineId, ProviderId, RouteDecision } from '../../shared/model/providers.ts';
+import type { EngineId } from '../../shared/model/providers.ts';
+import type { DeviceEntry, UserEntry } from '../numbers/types.ts';
+import { companyLabel } from '../../shared/model/companies.ts';
+import { securityOf } from '../../shared/model/system.ts';
+import { pcUseOf } from '../../shared/model/security-settings.ts';
+import { agentFolder } from '../agent-core/layout.ts';
+import { listCompanies } from '../root/companies.ts';
 import { ROOT_README } from '../root/layout.ts';
-import { MEMORY_ENTRY } from '../knowledge/memory-tree.ts';
-import { whereHint } from '../browser/place.ts'; // B-080: the person's own Chrome only beside computer.*
-import { cleanLabel, linkedPcs } from './setup-facts.ts';
-import { CALL_TOOL, FIND_TOOL, nativeWebSearchName } from '../tools/core-sets.ts';
-import { listCompanies } from '../root/companies.ts'; // B-075
 import { linkedPhones, type LinkedPhone } from '../phone/linked.ts';
-import '../contracts/apps.ts'; // B-052: RuntimeServices.apps (the connected-apps line)
-import { pwshDir } from '../engines/wf-shim.ts'; // B-080 wave 3: the engines' PowerShell 7
-import { bashSentence, posixShell, type PosixShell } from '../engines/posix-shell.ts'; // task_ss5jx8n6
-import { engineFor } from '../accounts/candidates.ts';
-import { isUsableState } from '../../shared/model/plan-roles.ts';
-import { MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES } from '../../shared/model/providers.ts';
+import { securityLine } from '../security/agreements.ts';
+import { inFullAutark } from '../security/full-autark.ts';
+import { deviceHint, deviceState } from '../system/device-info.ts';
+import { cleanLabel, linkedPcs } from './setup-facts.ts';
+import '../contracts/apps.ts'; // RuntimeServices.apps (the connected-apps line)
 
-export const ENVIRONMENT_HEADER = '## My environment';
-/** Accounts named in the sign-in line (beyond: "+N more"). */
-const MAX_SIGN_IN = 3;
-/** Apps named in the connected-apps line (beyond: "+N more"). */
-const MAX_APPS = 6;
+/** The most of a kind one line names (beyond: "+N more"). */
+const MAX = { companies: 6, devices: 10, people: 8, agents: 16, signIn: 3, apps: 6 } as const;
 
 /** The OS facts the section names (tests pass their own). */
-export interface SystemFacts { platform: NodeJS.Platform; version: string; release: string; hostname: string }
+export interface SystemFacts { platform: NodeJS.Platform; version: string; hostname: string }
 
 export function systemFacts(): SystemFacts {
   let version = '';
   try { version = os.version(); } catch { /* older runtimes */ }
-  return { platform: process.platform, version, release: os.release(), hostname: os.hostname() };
+  return { platform: process.platform, version, hostname: os.hostname() };
 }
 
 function safe<T>(read: () => T, fallback: T): T {
@@ -53,16 +48,12 @@ export function offeredTools(services: RuntimeServices, agent: Agent, mode: Mode
   return safe(() => new Set(services.tools.specsFor(agent, mode).map((spec) => spec.name)), new Set<string>());
 }
 
-const any = (offered: ReadonlySet<string>, prefix: string): boolean => [...offered].some((name) => name.startsWith(prefix));
-/** Whether it can browse (browser.show alone only shows a page). */
-const browses = (offered: ReadonlySet<string>): boolean => [...offered].some((name) => name.startsWith('browser.') && name !== 'browser.show');
-
-/** "Windows 11 Pro (10.0.26300)", "macOS (Darwin 24.1.0)", "Linux 6.8.0". */
+/** "Windows 11 Pro", "macOS", "Linux". */
 export function osName(system: SystemFacts): string {
-  if (system.platform === 'win32') return `${system.version.trim() || 'Windows'} (${system.release})`;
-  if (system.platform === 'darwin') return `macOS (Darwin ${system.release})`;
-  if (system.platform === 'linux') return `Linux ${system.release}`;
-  return `${system.version.trim() || system.platform} ${system.release}`.trim();
+  if (system.platform === 'win32') return system.version.trim() || 'Windows';
+  if (system.platform === 'darwin') return 'macOS';
+  if (system.platform === 'linux') return 'Linux';
+  return system.version.trim() || system.platform;
 }
 
 /** Whether the turn's engine reads, searches and browses with tools of its own (caps.ownTools: Claude Code, Codex, ACP agents). */
@@ -71,260 +62,190 @@ export function ownFileTools(services: RuntimeServices, engine?: EngineId): bool
   try { return services.engines.get(engine).caps.ownTools === true; } catch { return false; }
 }
 
-/**
- * How the agent searches the web: native search on Codex and Claude Code, otherwise web.search
- * (`own`: an engine with its own file and shell tools reaches web.search through tools.call).
- */
-function webLine(offered: ReadonlySet<string>, engine?: string, own = false): string {
-  const fetch = offered.has('web.fetch');
-  const search = nativeWebSearchName(engine);
-  if (search) return `Web: ${search} (my engine's own search) finds current pages${fetch ? ', web.fetch reads one' : ''}.`;
-  if (own && offered.has('web.search')) return `Web: web.search through tools.call finds pages${fetch ? ', web.fetch reads one' : ''}.`;
-  if (offered.has('web.search')) return `Web: web.search finds pages (title, link, snippet)${fetch ? ', web.fetch reads one' : ''}.`;
-  if (fetch) return 'Web: web.fetch reads a page whose address I know.';
-  return '';
+/** The first `max` items, and how many more there are (with the tool that lists them). */
+function capped(items: readonly string[], max: number, joiner: string, more = ''): string {
+  const rest = items.length - max;
+  return `${items.slice(0, max).join(joiner)}${rest > 0 ? ` +${rest} more${more ? ` (${more})` : ''}` : ''}`;
 }
 
-function screenLine(offered: ReadonlySet<string>): string {
-  const browser = browses(offered);
-  const computer = any(offered, 'computer.');
-  // B-080: where: 'chrome' is the person's own Chrome (browser/tools.ts browser.open), computer.* works in its window.
-  if (browser && computer) return 'Screen: browser.* browses websites (the person can watch and take over; where: \'chrome\' is the person\'s own Chrome with their logins), computer.* operates this PC\'s screen, mouse and keyboard.';
-  // B-072 (live 03.11.2026: a browser-only agent asked the person to sign in while their own Chrome had the session).
-  if (browser) return 'Screen: browser.* browses websites in my own profile (the person can watch and take over); the person\'s own browsers on this screen keep their logins and autofill.';
-  if (computer) return 'Screen: computer.* operates this PC\'s screen, mouse and keyboard.';
-  return '';
-}
+/** "Owns app fixes" → "owns app fixes"; "UI designer" and "CEO" stay. */
+const inSentence = (text: string): string => (/^\p{Lu}\p{Ll}/u.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 
-/** The workspace line ('' without a workspace). */
-export function workspaceLine(workspace: string): string {
-  return workspace ? `Workspace: ${workspace} – the team's working folder (projects and everything else I make).` : '';
-}
+// ---- where ----
 
-/** Codex and Claude Code run in an Autark-owned home without the person's instruction files; a folder's own ones are files. */
-export const INSTRUCTION_FILES_LINE = 'My instructions are all in this prompt; an AGENTS.md or CLAUDE.md in a folder is a file I read when its content helps.';
-
-/**
- * B-080 (live 05.–08.11.2026: 32 cp1252 failures, tzdata missing under `python -I`, Get-Content | Set-Content turning
- * "…" into "â€¦", "Öffnungszeiten" piped into python arriving as "?ffnungszeiten"): what the shells on Windows do with
- * text – '' elsewhere. B-080 wave 3: where the engines' PowerShell 7 is found (engines/wf-shim.ts pwshDir: PATH,
- * %ProgramFiles%, the per-user install) the line says so – Codex, Claude Code and shell.exec (named where `shell` says
- * the turn offers it) run in it, UTF-8 throughout. Where none is found the Windows PowerShell 5.1 sentences stay: piped
- * text keeps its letters where $OutputEncoding is UTF-8 – shell.exec sets it (files.ts windowsShell), an engine's own
- * PowerShell 5.1 leaves it at ASCII – and (live 09.11.: python -c "…" lost its inner quotes) 5.1 drops a program's inner
- * double quotes.
- * task_ss5jx8n6: where Git Bash is blocked by Smart App Control or fails (engines/posix-shell.ts, probed once per start),
- * a last sentence names WSL's bash or says no bash runs here; a PC whose Git Bash works, or that has none, keeps the line.
- */
-export function windowsShellLine(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env, shell = false, posix: PosixShell | undefined = posixShell()): string {
-  if (platform !== 'win32') return '';
-  const python = 'Shells here: Python runs in UTF-8 (PYTHONUTF8=1) and finds the person\'s packages (tzdata …); `python -I` leaves both out, so my own scripts run as plain python and with -I I add -X utf8.';
-  const bash = bashSentence(posix);
-  const tail = bash ? ` ${bash}` : '';
-  if (pwshDir(env)) return `${python} My shell${shell ? ' and shell.exec are' : ' is'} PowerShell 7: text piped into programs and written by Set-Content stays UTF-8; a step that needs the one before follows &&, as after ; an earlier failure still ends as exit 0.${tail}`;
-  return `${python} PowerShell is Windows PowerShell 5.1: Get-Content and Set-Content read and write ANSI unless I pass -Encoding utf8, and text piped into a program arrives as ASCII (ä becomes ?) unless $OutputEncoding is UTF-8 – ${shell ? 'shell.exec sets it; ' : ''}in my engine's own PowerShell a command that pipes such text starts with $OutputEncoding=[Text.UTF8Encoding]::new($false). Windows PowerShell 5.1 hands a program its arguments without their inner double quotes, so code with quotes reaches python or node whole from a file.${tail}`;
-}
-
-/** Notes in the stable prompt (settings allow 600). */
-const NOTES_CAP = 600;
-
-/** "How the person wants to be spoken to (profile.notes): …" – '' without notes. */
-export function notesLine(notes: string | undefined): string {
-  const text = notes?.replace(/\s+/g, ' ').trim();
-  return text ? `How the person wants to be spoken to (profile.notes, kept by us agents): ${text.slice(0, NOTES_CAP)}` : '';
-}
-
-/** The platforms the person saved an own meeting address for – names only, the addresses come with calendar.list ('' without any). */
-export function meetingsLine(offered: ReadonlySet<string>, addresses: readonly MeetingAddress[] | undefined): string {
-  if (!addresses?.length || !offered.has('calendar.list')) return '';
-  return `The person's own meeting addresses are saved (${addresses.map((entry) => entry.name).join(', ')}): calendar.list gives them, for invitations; call.outside joins a Google Meet, Teams or Zoom link, where I speak and listen as a guest.`;
-}
-
-/** The stable "## My environment" (deterministic for the same agent, mode, engine and PC). `offered`: the mode's tool names. */
-export function environmentSection(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision }, offered?: ReadonlySet<string>, system: SystemFacts = systemFacts()): string {
-  const tools = offered ?? offeredTools(services, input.agent, input.mode);
-  const workspace = safe(() => services.paths.workspace, '');
-  const profile = safe(() => services.settings.get().profile, undefined);
-  const own = ownFileTools(services, input.route?.engine);
-  const lines = [
-    ENVIRONMENT_HEADER,
-    `This PC: ${osName(system)}, named "${system.hostname}" – I run inside the Autark system on it.`,
-    safe(() => services.numbers?.legend() ?? '', ''), // identity-sync P4: who user n and device n are – ids like 1.3.58 and device: 3 read as-is
-    windowsShellLine(system.platform, process.env, tools.has('shell.exec')), // B-080: what the shells on Windows do with text
-    notesLine(profile?.notes),
-    meetingsLine(tools, safe(() => services.settings.get().meetings?.addresses, undefined)),
-    workspaceLine(workspace),
-    homeLine(tools, os.homedir(), own),
-    dataLine(services, tools, own),
-    deleteLine(tools),
-    memoryLine(services, tools),
-    webLine(tools, input.route?.engine, own), // E1: the engine's own search first
-    screenLine(tools),
-    browses(tools) ? `Browser, where: ${whereHint(any(tools, 'computer.'))}` : '',
-    INSTRUCTION_FILES_LINE,
-  ];
-  return lines.filter(Boolean).join('\n');
-}
-
-function fileTools(offered: ReadonlySet<string>): string {
-  const names = ['files.read', 'files.list', 'files.search'].filter((name) => offered.has(name));
-  if (!names.length) return '';
-  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
-
-/**
- * E1 live (01.11.2026): the workspace is empty at the start; Codex agents searched only it and hired, briefed or asked on
- * that basis while the person's material lay in their home folder. The line names where the person's own files are and
- * (F2/G1) that files.search without a path covers the workspace and then that folder – a fact, only where a file tool is
- * offered.
- */
-export function homeLine(offered: ReadonlySet<string>, home: string = os.homedir(), own = false): string {
-  if (!home || !(own || fileTools(offered))) return '';
-  const search = !own && offered.has('files.search') ? ' – files.search without a path searches the workspace, then this folder' : '';
-  return `The person's own files: ${home} and its folders${search} – what I make from them goes beside them.`;
-}
-
-/** G1 (01.11.2026): the data folder as a fact, no instruction – where a file tool is offered or the engine has its own. */
-function dataLine(services: RuntimeServices, offered: ReadonlySet<string>, own: boolean): string {
-  const data = safe(() => services.paths.data, '');
-  if (!data || !(own || fileTools(offered))) return '';
-  return `Data folder: ${data} – the Autark system's own files (settings.json, theme.css, agents' SYSTEM.md, skills, prompts); ${path.join(data, ROOT_README)} maps them.`;
-}
-
-/**
- * task_7ja3mcr6 (24.11. and 27.11.2026: an unquoted `cmd /c rd /s /q` split at a space and deleted a company's data
- * folder): the way to delete, as a fact – where files.delete is offered.
- */
-export function deleteLine(offered: ReadonlySet<string>): string {
-  if (!offered.has('files.delete')) return '';
-  return 'Deleting: files.delete takes each exact path as it is, into the Recycle Bin or Trash or for good as I pick (to), shows with dryRun what would go and refuses company data, browser profiles and the app; a shell\'s rd /s, del /s, Remove-Item -Recurse or rm -rf deletes for good and splits an unquoted path at its spaces.';
-}
-
-/**
- * Lane find 14.11.2026 (E4b live A/B: every Autark arm, Sol too, missed the rules stored in memory – "prices only in NOK",
- * "no calls before 10:00" – while plain Codex found them through one AGENTS.md line saying what its notes hold and where):
- * where memory is and what it holds, as a fact – never a list of it.
- */
-export function memoryLine(services: RuntimeServices, offered: ReadonlySet<string>): string {
-  const data = safe(() => services.paths.data, '');
-  if (!data) return '';
-  const find = offered.has('knowledge.find') ? ' knowledge.find finds a note by the names and words of a job.' : '';
-  return `Memory: ${path.join(data, MEMORY_ENTRY)} – what we have learned and saved: people, partners, places, their rules and wishes, and how work is done here; one Markdown note per subject, in folders.${find}`;
-}
-
-/** Names in the companies line (beyond: "+N more"). */
-const MAX_PLACES = 6;
-
-const named = (names: string[]): string => `${names.slice(0, MAX_PLACES).join(', ')}${names.length > MAX_PLACES ? ` +${names.length - MAX_PLACES} more` : ''}`;
-
-/**
- * B-075 (owner 04.11.2026: an agent knew neither the person's other company nor the linked PC it was asked about):
- * "Companies on this PC: Teydra lab (first, this one), Unnamed company (company-2) · Linked PCs: laptop (online)" – only where there is
- * more than one company or a linked PC; with several companies, where tools.call is offered, how to act in another one.
- */
-export function companiesLine(services: RuntimeServices, offered: ReadonlySet<string>, agent?: Pick<Agent, 'id' | 'homes' | 'deviceId'>): string {
+/** "# Where I am" and its first paragraph. */
+export function whereSection(services: RuntimeServices, system: SystemFacts = systemFacts()): string {
+  const reading = safe(() => services.deviceInfo?.read(), undefined);
+  const self = safe(() => services.numbers?.self(), undefined);
+  const name = (self && safe(() => services.numbers?.device(self.device)?.name, undefined)) || system.hostname;
+  const state = [osName(system), reading && deviceState(reading)].filter(Boolean).join('; ');
   const companies = safe(() => listCompanies(services.host.app), []);
-  const pcs = safe(() => linkedPcs(services), []);
-  if (companies.length < 2 && !pcs.length) return '';
-  const parts: string[] = [];
-  if (companies.length) {
-    // CEO 17.12.2026: a company is named by its folder (its id here) – two may share a name.
-    const how = companies.length > 1 && offered.has(CALL_TOOL) ? ' – tools.call with company: "<folder>" runs a tool in another one' : '';
-    parts.push(`Companies on this PC: ${named(companies.map((company) => `${cleanLabel(company.label)} (${company.folder}${company.current ? ', this one' : ''})`))}${how}`);
-  }
-  // Umzug 21.11.2026: one clause on where I run; 17.12.2026 (owner): nothing moves me by myself while my PC is off.
-  const moves = !agent ? '' : ' – my chats, tasks and memory are on the PC I work on; I move to another PC only when moved (agents.update device), never by myself while mine is off';
-  if (pcs.length) parts.push(`Linked PCs: ${named(pcs.map((pc) => `${pc.n !== undefined ? `${pc.n} ` : ''}${cleanLabel(pc.name)} (${pc.online ? 'online' : 'offline'})`))}${moves}`);
-  return `${parts.join(' · ')}.`;
-}
-
-/** An app phone's phone use in a few words. */
-const PHONE_USE: Readonly<Record<NonNullable<LinkedPhone['use']>, string>> = {
-  on: 'phone use on', off: 'phone use off – the app shows the person how to turn it on', away: 'not connected right now',
-};
-
-/** Phones named in the phones line (beyond: "+N more"). */
-const MAX_PHONES = 3;
-
-/**
- * "Linked phones: samsung SM-S918B (the person's, Autark app, phone use on) – phone.* works on a phone whose phone use is
- * on (an ADB phone always); phone.say with ask: true asks the person for a moment of theirs." – '' without a linked phone
- * or where phone.* is not offered. A phone attached to another PC of mine names that PC: phone.* reaches it with `device`.
- */
-export function phonesLine(services: RuntimeServices, offered: ReadonlySet<string>): string {
-  const phones = offered.has('phone.ui_tree') ? safe(() => linkedPhones(services), []) : [];
-  if (!phones.length) return '';
-  const names = phones.slice(0, MAX_PHONES).map((phone) => {
-    const where = phone.pc ? `, on ${cleanLabel(phone.pc)}` : '';
-    if (phone.via === 'adb') return `${cleanLabel(phone.name)} (over ADB${where || ' on this PC'})`;
-    return `${cleanLabel(phone.name)} (the person's, Autark app${where || `, ${PHONE_USE[phone.use ?? 'away']}`})`;
+  const label = cleanLabel(companies.find((company) => company.current)?.label ?? safe(() => companyLabel(services.settings.get().profile), companyLabel(undefined)));
+  const others = companies.filter((company) => !company.current).map((company) => {
+    const theirs = cleanLabel(company.label);
+    return `${theirs === label ? `another ${theirs}` : theirs} (${company.id === null ? 'first' : company.folder})`;
   });
-  const more = phones.length > MAX_PHONES ? ` +${phones.length - MAX_PHONES} more` : '';
-  const ask = phones.some((phone) => phone.via === 'app') ? '; phone.say with ask: true asks the person for a moment of theirs' : '';
-  const elsewhere = phones.some((phone) => phone.pc) ? '; one on another PC with device: that PC' : '';
-  return `Linked phones: ${names.join(', ')}${more} – phone.* works on a phone whose phone use is on (an ADB phone always)${elsewhere}${ask}.`;
+  return [
+    '# Where I am',
+    [
+      `I am working on the PC ${cleanLabel(name)} (${state}), in the company ${label}.`,
+      safe(() => pcUseOf(securityOf(services.settings.get())), 'shared') === 'team' ? "This PC is the team's own machine, ours to set up and clean as the work needs." : '',
+      others.length ? `This Autark system holds ${others.length + 1} companies on this PC; the ${others.length > 1 ? 'others are' : 'other is'} ${listed(others, MAX.companies)}.` : '',
+      reading ? deviceHint(reading) : '',
+    ].filter(Boolean).join(' '),
+  ].join('\n');
 }
 
-/** The name an engine goes by for the person: its account's provider ("Claude Code", "Codex", "OpenAI API"), else the engine's. */
-export function engineName(services: RuntimeServices, route: Pick<RouteDecision, 'engine' | 'accountId'>): string {
-  const account = safe(() => services.accounts.list(), []).find((entry) => entry.id === route.accountId);
-  return (account && PROVIDER_NAMES[account.provider]) || PROVIDER_NAMES[route.engine as ProviderId] || route.engine; // codex, claude … name a provider too
+/** "A", "A and B", "A, B and C", "A, B +3 more". */
+function listed(items: readonly string[], max: number): string {
+  if (items.length > max || items.length < 2) return capped(items, max, ', ');
+  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
-/**
- * "Engines connected in this Autark system: Claude Code (2 accounts), Codex." – the signed-in accounts that run turns,
- * by provider in the order they were added ('' when none). A sign-in that lapses moves the account to signInLine.
- */
-export function enginesLine(services: RuntimeServices): string {
-  const counts = new Map<string, number>();
-  for (const account of safe(() => services.accounts.list(), [])) {
-    if (!isUsableState(account) || !engineFor(account.provider) || MEDIA_ONLY_PROVIDERS.includes(account.provider)) continue;
-    const name = PROVIDER_NAMES[account.provider] ?? account.provider;
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  if (!counts.size) return '';
-  return `Engines connected in this Autark system: ${[...counts].map(([name, count]) => (count > 1 ? `${name} (${count} accounts)` : name)).join(', ')}.`;
+// ---- around ----
+
+export interface AroundInput {
+  agent: Agent;
+  /** The agent's own mode (its tool offer: which connected apps it reaches). */
+  mode?: ModeInfo;
+  /** A split's turn: never in Full Autark. */
+  split?: boolean;
+}
+
+/** The rest of "# Where I am", one line per subject. */
+export function aroundSection(services: RuntimeServices, input: AroundInput): string {
+  const { agent, mode } = input;
+  const offered = mode ? offeredTools(services, agent, mode) : new Set<string>();
+  const security = safe(() => securityOf(services.settings.get()), securityOf(undefined));
+  const full = !input.split && safe(() => inFullAutark(services, agent.id), false);
+  return [
+    safe(() => devicesLine(services), ''),
+    safe(() => peopleLine(services, agent), ''),
+    safe(() => foldersLine(services, agent), ''),
+    `Whatever a person sets in the app is a file in the data folder, which I can read ${security.mode === 'trust' ? 'and change there as well' : 'there as well'}.`,
+    safe(() => problemLine(services), ''),
+    signInLine(services, offered),
+    appsLine(services, agent, offered),
+    securityLine({ security, full }),
+  ].filter(Boolean).join('\n');
+}
+
+const PHONE_USE: Readonly<Record<NonNullable<LinkedPhone['use']>, string>> = { on: 'phone use on', off: 'phone use off', away: 'not connected' };
+
+/** "PCs: teydra-server (device 1), laptop (device 3, online). Phones: Pixel (device 4, phone use on), one more over ADB on this PC (<serial>)." */
+export function devicesLine(services: RuntimeServices): string {
+  const devices = (services.numbers?.devices() ?? []).filter((device) => device.removedAt === undefined);
+  const self = services.numbers?.self();
+  const pcs = safe(() => linkedPcs(services), []);
+  const phones = safe(() => linkedPhones(services), []);
+  const one = (device: DeviceEntry): string => {
+    const states = [`device ${device.n}`, ...stateOf(device)];
+    const owner = device.user !== self?.user ? services.numbers?.user(device.user) : undefined;
+    if (owner && owner.role !== 'ceo') states.push(`${cleanLabel(owner.name)}'s`);
+    if (device.commOnly) states.push('agents off');
+    return `${cleanLabel(device.name)} (${states.join(', ')})`;
+  };
+  const stateOf = (device: DeviceEntry): string[] => {
+    if (device.n === self?.device) return [];
+    if (device.kind === 'pc') {
+      const linked = pcs.find((pc) => pc.n === device.n);
+      return linked ? [linked.online ? 'online' : 'offline'] : [];
+    }
+    const phone = device.kind === 'phone' ? phones.find((entry) => entry.via === 'app' && entry.id === device.ref) : undefined;
+    return phone ? [phone.pc ? `on ${cleanLabel(phone.pc)}` : PHONE_USE[phone.use ?? 'away']] : [];
+  };
+  const kinds = (['pc', 'phone', 'web'] as const).map((kind) => devices.filter((device) => device.kind === kind).map(one));
+  const adb = adbPhones(phones.filter((phone) => phone.via === 'adb'), kinds[1].length > 0);
+  if (adb) kinds[1].push(adb);
+  const titles = ['PCs', 'Phones', 'Browsers'];
+  return kinds.flatMap((names, i) => (names.length ? [`${titles[i]}: ${capped(names, MAX.devices, ', ', 'devices.list')}.`] : [])).join(' ');
+}
+
+/** "one more over ADB on this PC (<serial>)", "2 more over ADB (<serial> on this PC, <serial> on laptop)". */
+function adbPhones(phones: readonly LinkedPhone[], beside: boolean): string {
+  if (!phones.length) return '';
+  const count = `${phones.length === 1 ? 'one' : phones.length}${beside ? ' more' : ''} over ADB`;
+  const where = (phone: LinkedPhone) => `on ${phone.pc ? cleanLabel(phone.pc) : 'this PC'}`;
+  const places = new Set(phones.map(where));
+  if (places.size === 1) return `${count} ${where(phones[0])} (${phones.map((phone) => cleanLabel(phone.name)).join(', ')})`;
+  return `${count} (${phones.map((phone) => `${cleanLabel(phone.name)} ${where(phone)}`).join(', ')})`;
+}
+
+type Member = Pick<UserEntry, 'n' | 'kind' | 'name' | 'role' | 'manager' | 'ref' | 'title'>;
+
+/** The active users; without the numbers service (a test profile) the person and the agents as the org has them. */
+function members(services: RuntimeServices): Member[] {
+  const users = services.numbers?.users().filter((user) => user.status === 'active');
+  if (users?.length) return users;
+  const agents = safe(() => services.org.list(), []);
+  const numberOf = (id: string | undefined): number | undefined => (id ? agents.findIndex((agent) => agent.id === id) + 2 || undefined : undefined);
+  return [
+    { n: 1, kind: 'human', role: 'ceo', ref: 'human', name: safe(() => services.settings.get().profile.name?.trim(), undefined) || 'the person' },
+    ...agents.map((agent, i): Member => ({ n: i + 2, kind: 'ai', role: 'member', ref: agent.id, name: agent.name, title: agent.role, manager: numberOf(agent.managerId) })),
+  ];
+}
+
+/** "People: Noah, CEO, to whom I report. Agents: Builder, owns app fixes, reports to me; Ida, researcher, reports to Noah." */
+export function peopleLine(services: RuntimeServices, agent: Pick<Agent, 'id' | 'managerId'>): string {
+  const users = members(services);
+  const ceo = users.find((user) => user.kind === 'human' && user.role === 'ceo');
+  const me = users.find((user) => user.ref === agent.id);
+  const byNumber = (n: number | undefined): Member | undefined => users.find((user) => user.n === n);
+  const leadOf = (user: Member): Member | undefined => (user === ceo ? undefined : byNumber(user.manager) ?? (user.kind === 'ai' ? ceo : undefined));
+  const myLead = me ? leadOf(me) : ceo;
+  const tie = (user: Member): string => {
+    if (user === myLead) return 'to whom I report';
+    const lead = leadOf(user);
+    if (!lead) return '';
+    return `reports to ${lead === me ? 'me' : lead.name}`;
+  };
+  const titleOf = (user: Member): string => {
+    const title = user.title?.trim() ?? '';
+    if (user !== ceo) return inSentence(title);
+    return /ceo/i.test(title) || !title ? title || 'CEO' : `CEO, ${inSentence(title)}`;
+  };
+  const one = (user: Member): string => [cleanLabel(user.name), titleOf(user), tie(user)].filter(Boolean).join(', ');
+  const near = (user: Member): number => (user === myLead ? 0 : leadOf(user) === me && me ? 1 : 2);
+  const of = (kind: UserEntry['kind']): string[] => users.filter((user) => user.kind === kind && user !== me).sort((a, b) => near(a) - near(b) || a.n - b.n).map(one);
+  const people = of('human');
+  const agents = of('ai');
+  return [
+    people.length ? `People: ${capped(people, MAX.people, '; ', 'people.list')}.` : '',
+    agents.length ? `Agents: ${capped(agents, MAX.agents, '; ', 'agents.list')}.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+/** "Folders here: the company's data in <data> (README.md maps it; workspace holds the team's work, agents\1.1.1 my own files) and the CEO's own files in <home>." */
+export function foldersLine(services: RuntimeServices, agent: Pick<Agent, 'id'>, home: string = os.homedir()): string {
+  const { data, workspace } = services.paths;
+  const inside = (folder: string): string => {
+    const rel = path.relative(data, folder);
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : folder;
+  };
+  const self = safe(() => services.numbers?.self(), undefined);
+  const owner = self && services.numbers?.user(self.user);
+  const whose = owner && owner.role !== 'ceo' ? `${cleanLabel(owner.name)}'s` : "the CEO's";
+  return `Folders here: the company's data in ${data} (${ROOT_README} maps it; ${inside(workspace)} holds the team's work, ${inside(agentFolder(data, agent.id))} my own files) and ${whose} own files in ${home}, where what I make for them goes too, beside what it belongs to.`;
+}
+
+/** The system's state, only while a part of it is not all right (root/status.ts; the details are in its file). */
+function problemLine(services: RuntimeServices): string {
+  const line = services.status?.line() ?? '';
+  return /^System: all parts ok\b/.test(line) ? '' : line;
 }
 
 /** "Accounts needing sign-in: …" (labels only; '' when none). */
 export function signInLine(services: RuntimeServices, offered: ReadonlySet<string>): string {
   const waiting = safe(() => services.accounts.list(), []).filter((account) => account.enabled !== false && account.state === 'needs_login');
-  if (!waiting.length) return '';
-  const tool = offered.has('accounts.sign_in'); // then each account's id too: the tool's accountId
-  const names = waiting.slice(0, MAX_SIGN_IN).map((account) => `${cleanLabel(account.label, account.email)} (${account.provider}${tool ? `, ${account.id}` : ''})`);
-  const more = waiting.length > MAX_SIGN_IN ? ` +${waiting.length - MAX_SIGN_IN} more` : '';
-  const how = tool ? ' – accounts.sign_in starts the official sign-in' : '';
-  return `Accounts needing sign-in: ${names.join(', ')}${more}${how}.`;
+  const withId = offered.has('accounts.sign_in'); // the tool's accountId
+  const names = waiting.map((account) => `${cleanLabel(account.label, account.email)} (${account.provider}${withId ? `, ${account.id}` : ''})`);
+  return names.length ? `Accounts needing sign-in: ${capped(names, MAX.signIn, ', ')}.` : '';
 }
 
-/** B-052 M6: "Connected apps: Notion (app.notion.*), … – tools.find finds their tools; another service: skill connect-apps."
- *  – apps the agent may use now (AppsService.usableBy: ids) whose tools this turn offers; with none, where the apps
- *  service runs, the plain fact (G1: the hint to connect a service read as a setup step at the first request). Connector
- *  tools are app.<id>.<tool> (three parts; app.status is the app's own tool). */
+/** "Connected apps: Notion (app.notion.*), …" – the apps this agent may use now (AppsService.usableBy) whose tools this turn offers. */
 export function appsLine(services: RuntimeServices, agent: Agent, offered: ReadonlySet<string>): string {
-  const ids = new Set([...offered].map((name) => name.split('.')).filter((parts) => parts[0] === 'app' && parts.length >= 3).map((parts) => parts[1]));
+  const ids = new Set([...offered].map((name) => name.split('.')).filter((parts) => parts[0] === 'app' && parts.length >= 3).map((parts) => parts[1])); // app.status is the app's own tool
   const usable = new Set(ids.size ? safe(() => services.apps?.usableBy(agent.id) ?? [], [] as string[]) : []);
   const apps = usable.size ? safe(() => services.apps?.list() ?? [], []).filter((app) => ids.has(app.id) && usable.has(app.id)) : [];
-  if (!apps.length) return '';
-  const names = apps.slice(0, MAX_APPS).map((app) => `${cleanLabel(app.name)} (app.${app.id}.*)`);
-  const more = apps.length > MAX_APPS ? ` +${apps.length - MAX_APPS} more` : '';
-  const find = offered.has(FIND_TOOL) ? ' – tools.find finds their tools' : '';
-  return `Connected apps: ${names.join(', ')}${more}${find}${find ? ';' : ' –'} another service: skill connect-apps.`;
-}
-
-/**
- * The live part (prompt-volatile.ts): the companies and linked PCs, the linked phones, accounts needing sign-in and connected
- * apps. `mode`: the agent's own mode (its tool offer). RAM and disk: the 'device' section (system/device-info.ts).
- */
-export function environmentNow(services: RuntimeServices, input: { agent: Agent; mode?: ModeInfo }): string {
-  const offered = input.mode ? offeredTools(services, input.agent, input.mode) : new Set<string>();
-  const lines = [
-    safe(() => services.status?.line() ?? '', ''), // Einfach-Runde 29.11.2026: all parts ok, or the first that is not – the same facts as STATUS.md
-    enginesLine(services), // owner 15.11.2026: which engines the system has (the turn's own: "## Now")
-    companiesLine(services, offered, input.agent), // B-075
-    phonesLine(services, offered), // KI-Runde 17.11.2026
-    signInLine(services, offered),
-    appsLine(services, input.agent, offered), // B-052 M6
-  ].filter(Boolean);
-  return lines.length ? [`${ENVIRONMENT_HEADER} now`, ...lines].join('\n') : '';
+  return apps.length ? `Connected apps: ${capped(apps.map((app) => `${cleanLabel(app.name)} (app.${app.id}.*)`), MAX.apps, ', ')}.` : '';
 }

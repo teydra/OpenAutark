@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyFold } from '../../../src/runtime/agents/compact.ts';
 import { buildTurn, planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
-import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
+import { freshStart, freshText } from '../../../src/runtime/context/fresh-start.ts';
 import { contextItems } from '../../../src/runtime/context/items.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
@@ -25,7 +25,7 @@ function world() {
   const later = () => h.clock.advance(60_000);
   const items = (thread = MAIN_THREAD) => contextItems(services, agentId, thread);
   const fold = (change: Parameters<typeof applyFold>[3]) => applyFold(h.db, agentId, MAIN_THREAD, change, items(), h.clock.now());
-  const fresh = (thread = MAIN_THREAD) => freshStart(services, { agentId, thread }) ?? '';
+  const fresh = (thread = MAIN_THREAD) => freshText(freshStart(services, { agentId, thread }));
   const start = (id: string, extra: { conversationId?: string; splitId?: string } = {}) => runs.start({ id, agentId, trigger: 'manual', ...extra });
   /** A call with its result (none: still running) in this run; the item's id. */
   const call = (runId: string, callId: string, output?: string, args = '{}') => {
@@ -45,7 +45,8 @@ test('C: a fresh turn reads the handover and the internal answers written after 
   };
   const input = async () => {
     const plan = (await planTurn(h.services, h.request()))!;
-    return ((await buildTurn(h.services, plan, h.request(), h.route, [])).input[0] as { text: string }).text;
+    const turn = await buildTurn(h.services, plan, h.request(), h.route, []);
+    return [freshText(turn.earlier ?? []), (turn.input[0] as { text: string }).text].join('\n\n');
   };
   answer('run_old', 'Old build plan');
   h.later();
@@ -58,7 +59,7 @@ test('C: a fresh turn reads the handover and the internal answers written after 
   h.call('run_call', 'c1', 'checked');
   h.fold({ hideBefore: h.items().at(-1)!.id });
   const text = await input();
-  assert.match(text, /My handover:\nNext: check the latest build\.[\s\S]*My latest answers[\s\S]*Build cancelled/);
+  assert.match(text, /Where I stand:\nNext: check the latest build\.[\s\S]*My latest answers[\s\S]*Build cancelled/);
   assert.doesNotMatch(text, /Old build plan/);
 });
 

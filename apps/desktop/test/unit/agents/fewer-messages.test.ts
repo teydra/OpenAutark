@@ -166,14 +166,16 @@ test('replay 17:27: one line that names no one, five agents woken – exactly on
   assert.equal(h.wakeRows().some((row) => row.reason === 'review' && row.agent_id === 'ag_lukas'), false, "Konrad's line withdrew the lead's nudge");
 });
 
-test('replay 17:27, before: had the line been every woken agent\'s own, their closing words would have posted', async () => {
+// Before 06.12.2026 the line was every woken agent's own and the safety net posted their "not me"; since CEO 19.12.2026 no
+// final text is posted at all, so even then it stays in the run log.
+test('replay 17:27: even had the line been every woken agent\'s own, their "not me" stays in the run log', async () => {
   const h = leadership();
   const line = h.chats.send({ conversationId: h.room.id, authorId: HUMAN_ID, authorKind: 'human', body: LINE });
   markAddressed(h.services, line, ['ag_paula']); // what delivery did before 06.12.2026 for every top agent
   const request = h.request({ runId: 'run_before', agentId: 'ag_paula', conversationId: h.room.id });
   const plan = (await planTurn(h.services, request))!;
   finishTurn(h.services, plan, { ...h.routed(), lastSeq: line.seq }, request, h.attempt({ text: 'Not me – I did not touch your phone.', stop: 'done' }));
-  assert.deepEqual(h.agentLines().map((message) => message.body), ['Not me – I did not touch your phone.'], 'the old safety net posted "not me"');
+  assert.deepEqual(h.agentLines().map((message) => message.body), [], 'only a block posts');
 });
 
 // --- Audit 20.12.2026 (owner 1.20656): only the @-named or responsible agent answers a group line; the others post nothing ---

@@ -30,7 +30,7 @@ const PINNED = s('pinned', '## Pinned memory (notes that always apply; I check t
 test('volatileDelta: a new session gets every section', () => {
   const all = volatileDelta([NOW_1, PERMS, CHAT], undefined);
   assert.equal(all.text, [NOW_1, PERMS, CHAT].map((part) => part.text).join('\n\n'));
-  assert.deepEqual(Object.keys(all.sections), ['now', 'permissions', 'chat', 'orders'], 'the person\'s words count as held from the start (ONCE)');
+  assert.deepEqual(Object.keys(all.sections), ['now', 'permissions', 'chat']);
   assert.equal(sectionTitle(PINNED), 'Pinned memory');
   assert.equal(sectionTitle(s('x', 'no header')), 'no header');
 });
@@ -43,7 +43,7 @@ test('volatileDelta: resumed – only changed sections in full, one line for the
   const changed = volatileDelta([NOW_2, changedPerms, CHAT, PINNED], unchanged.sections);
   assert.equal(changed.text, [changedPerms.text, PINNED.text, 'No longer current: Current task.'].join('\n\n'));
   assert.ok(!changed.text.includes('Standard: internal'), 'the old permissions are not repeated');
-  assert.deepEqual(Object.keys(changed.sections), ['now', 'permissions', 'chat', 'pinned', 'orders']);
+  assert.deepEqual(Object.keys(changed.sections), ['now', 'permissions', 'chat', 'pinned']);
   const again = volatileDelta([NOW_2, changedPerms, CHAT, PINNED], changed.sections);
   assert.equal(again.text, '', 'nothing changed: nothing to send');
 });
@@ -57,7 +57,7 @@ test('volatileDelta: a section whose builder threw keeps its last record – not
   assert.equal(back.text, '', 'back as it was: nothing to send');
   const fresh = volatileDelta([NOW_1, { name: 'pinned', text: '', failed: true }], undefined);
   assert.equal(fresh.text, NOW_1.text, 'a new session gets no empty failed section');
-  assert.deepEqual(Object.keys(fresh.sections), ['now', 'orders']);
+  assert.deepEqual(Object.keys(fresh.sections), ['now']);
 });
 
 test('sentTo / recordSent: per agent, chat and engine, bound to the session ref', () => {
@@ -123,14 +123,14 @@ test('turn path: new session full; resumed only what changed; a failed turn reco
   assert.equal((await h.turn()).status, 'done');
   const first = volatileOf(h.calls[0]);
   assert.equal(h.calls[0].session, undefined);
-  for (const header of ['## Now', '## My chats']) assert.ok(first.includes(header), `new session: ${header}`);
+  for (const header of ['Now: ', '## My chats']) assert.ok(first.includes(header), `new session: ${header}`);
 
   h.clock.advance(5 * 60_000);
   h.send('Next');
   await h.turn();
   const resumed = volatileOf(h.calls[1]);
   assert.equal(h.calls[1].session?.ref, 'codex-s1');
-  assert.ok(resumed.includes('## Now'), 'the time changed');
+  assert.ok(resumed.includes('Now: '), 'the time changed');
   assert.ok(!resumed.includes('## My chats'), 'stable chat lines: a new line in the waking chat is no news mark');
   assert.ok(resumed.length < first.length);
 
@@ -153,7 +153,7 @@ test('turn path: new session full; resumed only what changed; a failed turn reco
   await h.turn();
   const renewed = h.calls[5];
   assert.equal(renewed.session, undefined, 'a renewed (new) session');
-  for (const header of ['## Now', '## My chats', '## My quests']) assert.ok(volatileOf(renewed).includes(header), `renewed: ${header}`);
+  for (const header of ['Now: ', '## My chats', '## My quests']) assert.ok(volatileOf(renewed).includes(header), `renewed: ${header}`);
 });
 
 test('turn path: after the engine compacted the session (result.compacted) the next turn gets every section again', async () => {
@@ -173,7 +173,7 @@ test('turn path: after the engine compacted the session (result.compacted) the n
   await h.turn();
   const after = h.calls[3];
   assert.equal(after.session?.ref, 'codex-s1', 'the same session resumes');
-  for (const header of ['## Now', '## My chats']) assert.ok(volatileOf(after).includes(header), `after compaction: ${header}`);
+  for (const header of ['Now: ', '## My chats']) assert.ok(volatileOf(after).includes(header), `after compaction: ${header}`);
   h.send('Then');
   await h.turn();
   assert.ok(!volatileOf(h.calls[4]).includes('## My chats'), 'recorded again after a finished turn: deltas resume');

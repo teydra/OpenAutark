@@ -28,7 +28,7 @@ one clear piece and keep file-changing parts apart (worktree: true) or on differ
 ## How a part starts
 
 A part starts like a second session of mine. What decides how is what the piece needs to know. Most pieces need their
-brief and what they can find themselves – files, memory, tasks and chats are theirs too. Such a part starts fresh: it
+brief and what they can find themselves – files, memory, tasks and chats are theirs too. Such a part starts from its brief: it
 reads only what its piece needs, sees it with clear eyes, costs a fraction of my context, and runs on the model its
 `needs` asks for (skill briefing, "The model that runs it"). That is the default. Some pieces stand on ground I have just built in this session – a reading
 of the code, a decision with its reasons, what the person said a minute ago – that a brief could only carry by growing
@@ -45,7 +45,7 @@ model, and a fresh part with its brief is what goes to a smaller one.
    which model it ran on. A model, effort or temperature I name wins; `after` is for a part that builds on another's
    result, `chat` for the chat its work is for.
 2. **My turn ends right after the call** – or, with `wait: true`, the parts start at once and the call comes back with
-   their closing words. A question or a part marked `notify` ends the wait early. A part starts fresh with its brief; one with `context: "fork"` starts from
+   their last words. A question or a part marked `notify` ends the wait early. A part starts from its brief; one with `context: "fork"` starts from
    the session I ended with and knows my thinking up to the split. A quiet line to whoever waits fits before I end –
    the parts do the rest.
 3. **Each part works as me.** It reads "I have just split myself" with its piece, writes into chats with `<chat>`

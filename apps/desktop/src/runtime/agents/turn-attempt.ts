@@ -33,7 +33,9 @@ import { recordRequest } from '../context/context-file.ts';
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
 import { boundKey } from './session-key.ts';
-import { compactNudge } from './compact.ts';
+import { compactDue, contextText } from './compact.ts';
+import { addAppNote, closeAppNotes, openAppNotes, withAppNotes } from './app-notes.ts';
+import { forgetSent, recordSent, sentTo } from './volatile-delta.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
 
@@ -72,9 +74,11 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   recordTurnInput(services, plan, request, turn.lastSeq);
   const status = (note: string) => { try { request.onStatus?.(note); } catch { /* cosmetic */ } };
   // 17.11.2026 (BEFUND-RUNTIME-JAN §1): a fresh stream buffer per attempt; a mid-turn block that did not arrive is told to
-  // this running turn at once (its next model request reads the line), not only to the next turn.
-  const steer = turn.engine.steer?.bind(turn.engine);
-  out?.attach(steer ? (line, aside) => steer(request.runId, line, undefined, aside).catch(() => false) : undefined);
+  // this running turn (with its next Autark tool result – app-notes.ts, CEO 19.12.2026: never as a person's line), not only
+  // to the next turn; a note it never gets runs `lost`. The queue opens with the engine's run below and closes with it.
+  const appNote = (line: string, lost?: () => void) => addAppNote(request.runId, line, lost);
+  const appNoteTaken = (line: string) => { try { services.runs.item(request.runId, { kind: 'note', data: { appNote: line }, effectStatus: 'none' }); } catch { /* the run log only */ } };
+  out?.attach((line, _aside, lost) => appNote(line, lost));
   const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, local: localRuntime(turn.account), onWait: (note) => status(note ?? WORKING) }); // 23.1.108 D: a local model's long wait is the run's note; undefined = it answered
   // Our calls also end with the attempt itself (a failover starts the next one): a call still holding – a waiting
   // agents.split – ends 'stopped' then, so its parts wake the origin instead of counting as read.
@@ -127,6 +131,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const kept = keptTotal(services, plan, turn); // package C: the session's running total before this attempt
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
   let session = turn.session?.ref; // the engine's session this attempt runs in, for the recorded context (context/model-request.ts)
+  let marked = !turn.volatileSent?.orders; // whether the session's mark names the person's lines this turn gives (volatile-delta.ts)
+  const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id };
 
   const onEvent = (event: EngineEvent) => {
     if (ended.signal.aborted) return;
@@ -202,7 +208,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             if (native) native.ok = event.ok; // B-059: a failed or declined engine-native call is no activity (turn-types.ts effectful)
             const repeated = native && streak.note(native.name, nativeArgs.get(event.callId), event.ok); // round 10: the same failing call twice in a row
             nativeArgs.delete(event.callId);
-            if (repeated && steer) void steer(request.runId, repeated).catch(() => false);
+            if (repeated) appNote(repeated);
             // This is only Autark's projection; the engine has already handled the native result.
             // Never persist the original text when either masking step fails.
             const checked = (value: string, limit = Infinity) => {
@@ -224,6 +230,12 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           }
           break;
         case 'usage':
+          // The first answer: the session holds the person's lines this turn gives, also when the turn is cut before it ends
+          // (turn-finish adds those it got on the way) – only the session the turn was built for.
+          if (!marked && session && session === (turn.session?.ref ?? session)) {
+            marked = true;
+            recordSent(services.db, sentKey, session, { sections: sentTo(services.db, sentKey, session)?.sections ?? {}, orders: turn.volatileSent!.orders }, services.clock.now());
+          }
           if (perRequest) modelCalls = (modelCalls ?? 0) + 1; // B-089
           else if (event.modelCalls !== undefined) modelCalls = event.modelCalls; // package C: the engine's own count so far
           // Engines report running totals per turn; keep the latest (and the largest context).
@@ -231,10 +243,10 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           usage.outputTokens = Math.max(usage.outputTokens, event.outputTokens);
           if (event.costUsd !== undefined) usage.costUsd = event.costUsd;
           if (event.contextTokens === undefined) break;
-          // Research 16.12.2026: a turn that grows past the size the turn start asks to compact at is told so once, while it runs.
-          if (steer && !compactNudge(usage.contextTokens ?? turn.session?.contextTokens, turn.contextWindow)) {
-            const nudge = compactNudge(event.contextTokens, turn.contextWindow);
-            if (nudge) void steer(request.runId, nudge).catch(() => false);
+          // Research 16.12.2026: a turn that grows past the size its live prompt says I compact at hears it once, while it runs –
+          // as the Now line says it (compact.ts contextText), with its next Autark tool result (app-notes.ts).
+          if (!compactDue(usage.contextTokens ?? turn.session?.contextTokens, turn.contextWindow) && compactDue(event.contextTokens, turn.contextWindow)) {
+            appNote(contextText(event.contextTokens, true));
           }
           usage.contextTokens = event.contextTokens;
           break;
@@ -279,6 +291,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           watch.call(`bg:${event.id}`, event.running);
           break;
         case 'compacted': // KI-Runde 17.11.2026 (package S1): the engine compacted the session by itself – journaled with its own figures
+          forgetSent(services.db, sentKey); // B-049 F6: from now on nothing it was given is certain, also if this turn is cut
+          marked = true;
           services.runs.item(request.runId, { kind: 'note', data: { compacted: 'engine', ...(event.before !== undefined ? { before: event.before } : {}), ...(event.after !== undefined ? { after: event.after } : {}), ...(event.ms !== undefined ? { ms: event.ms } : {}) }, effectStatus: 'none' });
           break;
       }
@@ -301,6 +315,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const offered = () => [...new Map([...tools, ...(lease ? turn.hubTools ?? [] : []).flatMap((name) => services.tools.get(name) ?? [])].map((tool) => [tool.name, tool])).values()];
   let result: EngineTurnResult;
   const offCuts = guard.cuts();
+  openAppNotes(request.runId);
   try {
     if (accountSwitchedOff(services, turn.account.id)) watch.cutSwitchedOff();
     status(WORKING); // D5: the reasoning headline or the running step replaces it as soon as there is one
@@ -310,7 +325,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     guard.check(); // right before the engine request (30.11.2026: the cost lock)
     if (!plan.split) recordRequest(services.paths?.data, plan.agent.id, { // as it goes out: context.md; main lane only
       at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: [turn.route.modelId, request.reason, plan.conversationId],
-      system: turn.prompt, input: turn.input }, (text) => services.secrets.redact(text), (message, data) => services.log.debug(message, data));
+      system: turn.prompt, ...(turn.earlier ? { earlier: turn.earlier } : {}), input: turn.input }, (text) => services.secrets.redact(text), (message, data) => services.log.debug(message, data));
     // Where the journal stood when the engine was sent the turn: what comes after is the turn's work in the recorded context, also
     // when the record itself comes late (Claude Code's at its first answer). Engines without a session send their own request each time.
     let seq = 0;
@@ -324,6 +339,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
       session: turn.session ? { ref: turn.session.ref, generation: turn.session.generation, ...(turn.session.contextTokens !== undefined ? { contextTokens: turn.session.contextTokens } : {}) } : undefined,
       system: turn.prompt, tools,
+      ...(turn.earlier ? { earlier: turn.earlier } : {}),
       input: turn.input,
       onRequest: plan.split ? undefined : (boundary, body) => {
         try {
@@ -344,7 +360,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           const output = await services.tools.call(name, args, toolCtx, callId);
           // Failed or refused: no progress by itself. An unknown external effect may have happened.
           if (use) use.ok = !output.isError || output.effect?.status === 'unknown';
-          return output;
+          return withAppNotes(request.runId, output, appNoteTaken);
         } finally { boundary(callId, false); watch.call(callId, false); }
       },
       mcp: lease ? { url: lease.url, token: lease.token } : undefined,
@@ -360,6 +376,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       result = { text: streamed, stop: data.code === 'rate_limited' ? 'limit' : 'error', error: data };
     }
   } finally {
+    closeAppNotes(request.runId); // what this attempt never got falls back (a held block: a wake or its post)
     offCuts();
     thoughts.close(); // a block still open ends with the attempt (live: false)
     ended.abort();

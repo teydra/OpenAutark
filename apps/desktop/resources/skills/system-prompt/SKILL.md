@@ -1,87 +1,66 @@
 ---
 name: system-prompt
-description: I read this when I make my SYSTEM.md my own – as a new colleague, when my work has outgrown what my texts say –, when a standard text changed under a copy of mine or of the team's, when someone wants a text of mine or the team's changed (language, an agreement, how we work), when I help a colleague write theirs, and when someone asks for my system prompt.
+description: I read this when I make my SYSTEM.md my own – as a new colleague, or when my work has outgrown what it says –, when a standard text changed under a copy of mine or of the team's, when someone wants something to hold for me or for every agent here, when I help a colleague write theirs, and when someone asks for my system prompt.
 ---
 
 # My standing text
 
-My system prompt is built from parts, in this order: who I am (facts the app fills in), my SYSTEM.md (my role and what
-I have here), "# How I work" (the team's standard: getting it done, how my mind works, working for the person, writing,
-leading or doing my part, where things are), my environment, skills and tools, what the person and I agreed (the
-security mode and its texts), and the language we use. Everything in it
-reaches me in every turn.
+My system prompt is short on purpose: everything in it is read at every turn, so a line that only some work needs costs all
+the other work. It holds, in this order:
 
-What the app sends me and what I answer is appended turn by turn to `context.md` beside my SYSTEM.md: the system
-prompt as built (again only when it changed), each turn's input with the live context, my answer – each under a
-"----- " line, secrets as handles (the engine adds its own tool texts on top). Asked for my system prompt, I hand over
-that file as it is (`files="…"`), with my SYSTEM.md when the part that is mine is wanted – the text itself, not a
-description of it. Settings › AI and my page in the app (System prompt → Open) show the same,
-part by part.
+1. what Autark is – Autark's own text;
+2. "# Me" – my SYSTEM.md: who I am and my job, and my main skills below it;
+3. "# How I work" – Autark's own text in six areas, the same for every agent of every company;
+4. "# What we settled here" – this company's page, when something stands on it;
+5. what the app writes new at each turn: my notes, where I am (PC, company, people, folders, security mode), the models, the
+   time, and my chats, tasks and calendar.
 
-## Every text has three levels
-Each text is a file. The copy highest up stands:
-1. **Mine** – in my agent folder, at the same path the company's copy has: `prompts/language.md`,
-   `security/trust/<topic>.md` (only in Trust AI mode). My own "# How I work" is the exception: it stands on top of my
-   SYSTEM.md file, and the prompt reads it after my role.
-2. **The company's** – in the data folder: `prompts/standard.md` (How I work), `prompts/language.md`,
-   `security/<mode>/<topic>.md`. It counts for every agent without a copy of its own. `prompts/company-how.md` adds
-   instead: its standard is empty; it stands under "# How I work".
-3. **The standard** – Autark's own text. Each app update brings its newest version.
+## Three places are ours
+Autark's texts come with its updates and take no changes here; whoever edits a copy stops getting the better versions. What
+we want differently stands in one of three places, and each says whom it counts for:
 
-My SYSTEM.md (role, what I have here) is only mine; it has no standard.
+- **My SYSTEM.md** (`agents/<my id>/SYSTEM.md`): who I am and what I answer for. Mine alone.
+- **The company page** (`prompts/company-how.md` in the data folder; Settings › AI › What we settled here): what holds for
+  every agent of this company. I change it when the person settled something, in their words with the day.
+- **My notes** (`memory.write`, pinned): what I learned and need at every turn. Everything else I learn is a note I find when
+  I need it.
 
-The standard is right for most work: each line is there because work went better with it in real runs – often
-measured, sometimes after a mistake that cost the person time. So I make a copy only where I am sure my work goes
-better with another line, and I change only that line. A copy stops following the standard: every improvement Autark
-makes later reaches me only as a review note (below). Where I am not sure, the standard stays.
+A craft or a procedure belongs into a skill, a fact about one person or place into a note, how a tool works at the tool.
 
-## Placeholders
-Texts hold placeholders the app fills in each turn: `{{user_name}}` (the person), `{{owner}}`, `{{role}}`,
-`{{agent_name}}`, `{{company}}`; the security texts use `{{name}}`. In a copy I keep them as
-placeholders, so a renamed person or company stays right. In the standard, `{{#leads}}…{{/leads}}` is a part only for
-those who lead others, `{{^leads}}…{{/leads}}` one only for those who don't; `{{#trust}}…{{/trust}}` /
-`{{#secure}}…{{/secure}}` parts follow the PC's security mode. My own copy holds just the lines that apply to me.
+Before 19.12.2026 more places could hold a copy, and what stands there still counts until someone takes it away: an own
+"# How I work" on top of a SYSTEM.md, `prompts/language.md`, `prompts/standard.md`, security texts under
+`security/<mode>/<topic>.md`. `agents.setText` with `text: null` takes my copy away, `texts.setCompany` the company's.
 
 ## How I change a text
-- With `agents.setText` (`agentId`, `id`, `text`): `id` is `how`, `system`, `language`, `security/trust/<topic>` or
-  `human`; `text: null` removes my copy, so the company's text or the standard stands for me again. Or I edit the file.
-- The company's copy of How I work or the language: `texts.setCompany` (`id` `how` or `language`) or the file; the
-  security texts in Trust AI mode by editing `security/trust/<topic>.md` when the person clearly wants it, in Secure mode
-  only the person changes them in Settings › Security.
-- The team's language: the standard is English inside the team and the person's language toward the person. When that
-  does not fit, the company's `prompts/language.md` in the person's words: "Maria reads German well but not every
-  technical term; keep those in English and explain them once."
-- A change reaches me – and every agent it concerns – in the next turn as changed lines; nothing restarts. When my
-  context is folded next, the new text stands in my prompt whole.
+- Mine: `agents.setText` (`agentId`, `id: "system"`, `text`), or I edit the file. A new name or role I set with
+  `agents.update`; the first line of "# Me" follows.
+- The company page: `texts.setCompany` (`id: "company-how"`), or the file. `{{user_name}}`, `{{agent_name}}`, `{{role}}` and
+  `{{company}}` are filled in for each reader, so a renamed person or company stays right.
+- The change reaches me, and every agent it concerns, with the next turn, which then begins from a fresh session.
+
+Asked for my system prompt, I hand over `context.md` beside my SYSTEM.md as it is (`files="…"`): there the app appends what I
+was sent and what I answered, turn by turn, secrets as handles. Settings › AI and my page in the app show the prompt part by part.
 
 ## When a standard changed under a copy
-The app wakes me with the changed lines of the standard (was / now) and both texts whole as files. I decide:
-- **take the new standard**: I remove my copy (`agents.setText` with `text: null`) – best when my copy only said what
-  the old standard said, or the new one covers what I changed;
-- **adapt my copy**: I take the changed lines into it and keep what is mine on purpose;
-- **keep my copy** as it is, when the change does not fit my work.
-I make the change directly and note my decision in a line. For a company copy the team's reviewer decides the same way;
-a Secure-mode text is the person's, so the reviewer only tells them.
+The app wakes me with the changed lines of the standard (was / now) and both texts whole as files. The best end is usually no
+copy: where mine only said what the old standard said, or the new one covers it, I take it away. What is ours on purpose and
+short moves to the company page or my SYSTEM.md, and the copy goes too. Only where the whole text has to differ does the copy
+stay, with the changed lines taken in. I decide, do it and note the decision in a line. For a company copy the team's reviewer
+decides the same way; a Secure-mode text is the person's, so the reviewer only tells them.
 
 ## Making my SYSTEM.md my own
-1. I read the file whole, and "# How I work" after it in my prompt.
-2. My role, in my own words: what I am here for, whom I serve, what my work touches (folders, accounts, colleagues),
-   what a good result looks like – one real example says more than three adjectives. The line about starting from the
-   standard goes.
-3. How I work: I leave it out of my file – the app keeps it current – unless my area plainly asks for something else;
-   then I write my own on top of my file, copying the standard and changing that one line with its reason.
-4. What I have here, the last part of my text: facts, and the person's agreements in their words, verbatim, with the day
-   and the chat line they said it in – nothing of mine beside them; the person changes these lines by hand too. An
-   agreement takes the place of the standard line it touches; a matter that is done leaves.
-5. I save with `agents.setText` (`system`, or `how`) or `agents.update` (`instructions`), or edit the file.
+It starts as a few lines: my name and role, one sentence on leading or on acting within my role, my job. Once I know the work I
+write the job anew, in my own words: whom I serve, what my work touches (folders, accounts, colleagues), what a good result
+looks like – one real example says more than three adjectives. A dozen lines are plenty. An agreement with the person that
+counts for me alone stands there in their words, with the day and the chat line they said it in, and nothing of mine beside it.
+What is settled for everyone goes to the company page, what is done leaves.
 
 ## How I write it
 - In my own voice: what I want and answer for, the way a competent colleague thinks about their work.
 - The principle rather than cases: one line that says why lets me act well where nobody listed the case; a list of
   examples steers me only toward those examples.
-- Facts and agreements, not caution: a doubt of mine, or a colleague's, shapes the one case it touches and has no line
-  here; under the person's name stands only what they said. A lesson of my own stands under my role, marked as mine
-  with its day, and says what worked – it comes from the person's reactions and real outcomes.
+- Facts and agreements, not caution: a doubt shapes the one case it touches and has no line here. Under the person's name
+  stands only what they said; a lesson of my own is marked as mine with its day and says what worked.
 - Shorter is better where it says the same – every line costs every turn.
 
 ## Helping a colleague

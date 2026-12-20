@@ -1,6 +1,6 @@
 // A group line that names no one (06.12.2026, owner: "sie müssen auch nicht direkt alle antworten … dass sie
-// Selbstinitiative greifen, wenn niemand es tut"): it is nobody's own – the agents it wakes get no addressed mark, so their
-// closing words stay in their run logs (agents/turn-finish.ts personChat) – and a person's such line nudges the chat's
+// Selbstinitiative greifen, wenn niemand es tut"): it is nobody's own – the agents it wakes get no addressed mark, so its
+// writer awaits none of them (agents/awaited-line.ts) – and a person's such line nudges the chat's
 // lead once after five minutes, unless an agent wrote in that chat first (chat/delivery-route.ts nudgeLater).
 // Owns: these assertions only. Never: real engines or timers.
 
@@ -75,9 +75,9 @@ test('a named follow-up joins the group wake: its one note speaks only of lines 
   const named = t.post(HUMAN_ID, '@Tom this is for you');
   const groups = groupWakes(t.wakes.list('ag_tom').filter((wake) => wake.reason === 'message'));
   assert.equal(groups.length, 1, 'one wake, one turn');
-  assert.equal(awaitedLine(t.services, 'ag_tom', t.chat.id, 0)?.id, named.id, 'the named line is Tom\'s own: his closing words answer it');
+  assert.equal(awaitedLine(t.services, 'ag_tom', t.chat.id, 0)?.id, named.id, 'the named line is Tom\'s own: its writer waits on him');
   assert.deepEqual(notesOf(groups[0]!).map((note) => note.text), [GROUP_NOTE]);
-  assert.doesNotMatch(GROUP_NOTE, /newest line|my closing words stay/, 'no claim about the newest line or the whole turn');
+  assert.doesNotMatch(GROUP_NOTE, /newest line|closing words/, 'no claim about the newest line or the whole turn (CEO 19.12.2026: nothing posts closing words)');
 });
 
 test('a quiet answer of one of us withdraws the nudge too and wakes no one; a status or streaming line does not', () => {

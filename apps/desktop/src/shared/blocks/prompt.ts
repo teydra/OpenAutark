@@ -11,8 +11,8 @@
 // "important":true (or "todo":true, a timer) puts one on the person's list; the legacy approve card is not taught.
 // Also generates the on-demand detail text of the `ui.help` tool (runtime/tools/builtin/ui.ts, F08):
 // one block type, the mini-app guide, mermaid or the topic index.
-// B-049 F5 (lean prompt): the stable prompt carries only blockLine – that blocks exist, their type names by tier and
-// where the props are; the quick reference (blockPrompt) is loaded on use as ui.help "blocks".
+// The standing prompt names no block (19.12.2026: a tool is explained at the tool); the quick reference (blockPrompt) is
+// loaded on use as ui.help "blocks".
 // Owns: the wording agents see about blocks. Never: lists anything that is not in the
 // catalog.
 
@@ -83,30 +83,6 @@ export function blockPrompt(opts: PromptOptions = {}): string {
   return lines.join('\n');
 }
 
-/** Display types the short line names as examples (each only when the tier's catalog has it). */
-const EXAMPLE_TYPES = ['table', 'chart', 'steps'];
-
-/**
- * B-049 F5: the stable prompt's one rich-answer fact. With the help tool: Markdown first, that ```mermaid and ```ui
- * blocks exist (a few catalog types as examples) and that the help tool's "blocks" topic lists them all – the rest is
- * loaded on use. Without it (nothing to look up): every type name of the tier instead. Deterministic.
- */
-export function blockLine(opts: PromptOptions = {}): string {
-  const tier = opts.tier ?? 'full';
-  const app = opts.app ?? tier === 'full';
-  const diagrams = tier === 'full' ? '```mermaid' : '```mermaid flowchart';
-  const rare = app ? '; rarely an ```app mini-tool' : '';
-  if (opts.helpTool) {
-    const examples = EXAMPLE_TYPES.filter(type => specsFor('display', tier).some(spec => spec.type === type));
-    return ['## Rich answers', `Markdown is my default; a ${diagrams} or \`\`\`ui block (${examples.join(', ')}, quick replies to the person …) where it is faster to grasp than text – ${opts.helpTool} "blocks" lists every type with its fields${app ? ' and the ```app mini-tool' : ''}.`].join('\n');
-  }
-  const names = (kind: BlockSpec['kind']) => specsFor(kind, tier).map(spec => spec.type).join(', ');
-  return [
-    '## Rich answers',
-    `Markdown is my default; a block where it is faster to grasp than text: ${diagrams} or \`\`\`ui JSON {"type":…} – display: ${names('display')}; quick replies to the person (important:true puts one on their list): ${names('ask')}${rare}.`,
-  ].join('\n');
-}
-
 /** Every topic blockHelp knows: the index, the mini-app guide, mermaid and each block type. */
 export function helpTopics(): string[] {
   return ['blocks', 'app', 'mermaid', ...CATALOG.map(spec => spec.type)];
@@ -115,7 +91,7 @@ export function helpTopics(): string[] {
 /** Detail text for the ui.help tool: one block type, "app", "mermaid", or "blocks" for the index. */
 export function blockHelp(topic: string): string {
   const key = topic.trim().toLowerCase();
-  if (key === 'blocks') return `${blockPrompt({ tier: 'full', app: true })}\n\n${topicIndex()}`; // B-049 F5: the quick reference the stable prompt no longer carries
+  if (key === 'blocks') return `${blockPrompt({ tier: 'full', app: true })}\n\n${topicIndex()}`;
   if (key === 'app') return APP_GUIDE;
   if (key === 'mermaid') return MERMAID_GUIDE;
   const spec = specFor(key);
