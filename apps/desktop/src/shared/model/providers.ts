@@ -248,7 +248,7 @@ export interface ModelInfo {
 /** Agent/chat level preference. Router stays inside these bounds. */
 export interface ModelPolicy {
   pin?: string; // the agent's model, set by the person or itself (model.set); undefined = the company default, else the best connected
-  /** B-083: who set the start model last and when (the agent reads it in "## Now"; a person's choice on the agent page names that person). */
+  /** B-083: who set the start model last and when (a person's choice on the agent page names that person). */
   pinBy?: { name: string; at: number; self?: boolean };
   effort?: Effort; // fixed effort
   account?: string; // the account the agent chose to run on (model.set); used while it can run the model

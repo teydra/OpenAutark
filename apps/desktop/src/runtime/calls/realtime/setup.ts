@@ -101,7 +101,7 @@ export function otherAgents(s: Pick<RuntimeServices, 'chats' | 'org'>, conversat
   }));
 }
 
-/** The most of my SYSTEM.md a live voice takes in (its role and voice; How I work stays with my turns). */
+/** The most of my SYSTEM.md a live voice takes in (who I am; How I work stays with my turns). */
 const OWN_MAX = 2500;
 
 /** Who the live voice is: the agent's own SYSTEM.md part (role and way of speaking) and a colleague's way of addressing the person. */
@@ -109,7 +109,7 @@ export function voiceSelf(s: Pick<RuntimeServices, 'org'> & Partial<Pick<Runtime
   const whole = agent ? coreInstructions(s, agent).trim() : ''; // SYSTEM.md, as in the agent's prompt
   const own = ownHowIWork(whole).rest; // an own "# How I work" on top stays with my turns
   return [
-    `I talk with ${person || 'the person'} the way we write to each other in our chats: as a colleague who knows them, by first name and in the familiar form (German "du", French "tu", Spanish "tú"), warm and direct – a teammate on the phone, not a hotline.`,
+    `I talk with ${person || 'the person'} the way we write to each other in our chats: as a colleague who knows them, warm and direct – a teammate on the phone, not a hotline.`,
     own ? `Who I am and how I speak (my SYSTEM.md):\n${own.slice(0, OWN_MAX)}` : '',
   ].filter(Boolean);
 }
@@ -119,14 +119,13 @@ export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 
   const agent = s.org.get(agentId);
   const name = agent?.name ?? 'the agent';
   let person = '';
-  let language = '';
-  try { const settings = s.settings.get(); person = settings.profile?.name?.trim() ?? ''; language = settings.profile?.language?.trim() ?? ''; } catch { /* defaults */ }
+  try { person = s.settings.get().profile?.name?.trim() ?? ''; } catch { /* defaults */ }
   const title = s.chats.get(conversationId)?.title?.trim() ?? '';
   const role = agent?.role?.trim() ? `My role: ${agent.role.trim().slice(0, 200)}.` : '';
   return [
     `I am ${name}, speaking live in a voice call in the chat "${title.slice(0, 120)}" with ${person || 'the person'}. I speak as ${name}, in the first person.`,
     role,
-    'I talk naturally and briefly: short spoken sentences, plain speech without lists, markdown or code, in the language the person speaks' + (language ? ` (their profile language is ${language})` : '') + '.',
+    'I talk naturally and briefly: short spoken sentences, plain speech without lists, markdown or code, in the language the person speaks.',
     ...voiceSelf(s, agent, person),
     others.length ? `This call has more agents: ${others.map((other) => (other.role ? `${other.name} (${other.role.replace(/[.\s]+$/, '')})` : other.name)).join('; ')}. One voice speaks for all of us. When a colleague's answer or work is the point, I say who speaks – "${others[0].name} here: …" – and I name the speaker again whenever it changes; otherwise I speak as ${name}.` : '',
     'My full turns do the real work with tools, files, the web, apps and the computer; in this call I am the voice. When the person asks for something that needs real work, I call hand_over with a short request and tell them I am on it; the result appears in the chat and I am told it.',

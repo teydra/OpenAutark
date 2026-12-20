@@ -5,14 +5,13 @@
 // lines saying what the mode means; a change needs Edit and then
 // "Yes, change it" every time (security-fields.tsx ModeRow), and the Manager hears of it (onboarding/security-mode.ts).
 // (6, last so an answer moves nothing above it) Waiting requests – what agents need that is closed now (security-requests.tsx). (3) Trust AI: Agreements – one
-// text per topic (each a file), the three switches for the gravest steps (Yes / Ask) with their texts under them.
+// text per topic (each a file, empty until someone writes it), the three switches for the gravest steps (Yes / Ask) with their texts under them.
 // Secure: What the team does on its own – one row per switch with its choices, the folder or app list where it has one
 // and an optional note under each (security-switches.tsx), money fixed closed; then the two remaining agreements. The
 // texts security-model.ts needsDoubleConfirm names are read-only until Edit and "Yes, change it", every time.
 // 18.12.2026, device and company apart (shared/model/settings-scope.ts): the first group names this PC and holds what counts
 // for every company on it – the device switch "Agents may work on this device" (agents-here.tsx) and, right under it, who uses
-// this PC (pcUse: "You too" | "Only the team" – it chooses the standard texts of two topics, the texts reload after a change, a
-// text the person wrote stays; 02.12.2026); the second is this company's own on this PC – its mode and the report switch.
+// this PC (pcUse: "You too" | "Only the team" – agents read it in their prompt; 02.12.2026); the second is this company's own on this PC – its mode and the report switch.
 // (4) Changes, collapsed until "Show history" (security-changes.tsx). The public library switch is the company's: Skills &
 // memory (17.12.2026); the anonymous usage count is Profile's. A session that may not change the company's settings sees
 // everything read-only (canEditOwnerSettings, as on General).
@@ -61,14 +60,14 @@ function Topic(props: Shown & { topic: SecurityTopic; under?: boolean }) {
   const label = !props.under ? SECURITY_LABELS[topic] : mode === 'trust' ? 'Agreement' : 'Note for the team';
   return (
     <TopicField mode={mode} topic={topic} text={props.topics?.[topic]} label={plain ? undefined : label} sub={props.under} plain={plain}
-      rows={props.under ? (plain ? 2 : 3) : topic === 'general' ? 8 : 4} placeholder={props.under ? 'Note for the team (optional)' : topic === 'general' ? 'Describe when agents should ask you first' : undefined}
+      rows={props.under ? (plain ? 2 : 3) : topic === 'general' ? 8 : 4} placeholder={props.under ? 'Note for the team (optional)' : topic === 'general' ? 'Describe when agents should ask you first (optional)' : 'What holds here, in your words (optional)'}
       editable={props.editable} onSaved={props.saved} />
   );
 }
 
 function TrustGroups(props: Shown) {
   return (
-    <Group title="Agreements" hint="These are written agreements, not access controls. The app enforces the switches separately; written agreements cannot override them. Your team changes a text only when you clearly want it.">
+    <Group title="Agreements" hint="Agents work carefully on their own; write here only what you want differently or more exactly. These are written agreements, not access controls. The app enforces the switches separately; written agreements cannot override them. Your team changes a text only when you clearly want it.">
       {TRUST_TOPICS.map((topic) => (TRUST_SWITCHES as readonly string[]).includes(topic)
         ? (
           <div key={topic} class="sec-block">

@@ -1,8 +1,7 @@
-// Hire seed (org/hire.ts): every new agent starts from the team's standard SYSTEM.md of its kind (org/standard.ts:
-// standard.md with its parts for one who leads or not), rendered with the person's name and the hire's role –
-// "## My role" with its template's or creator's instructions right below the role lines, then "## What I have here"; the
-// standard's "# How I work" is not copied (the prompt reads it). A text that begins with "# How I work" is a whole SYSTEM.md;
-// one that begins with "## My role" is the whole own part. Without the standard (no prompt, a fake) a hire is unchanged.
+// Hire seed (org/hire.ts): every new agent starts from Autark's SYSTEM.md (resources/prompts/system.md) filled in – its name,
+// its role, one of two sentences for one who leads or does not, and its template's or creator's text as its job. "# How I work"
+// is never copied into the file (the prompt reads it). A text that begins with "# Me" or "# How I work" is a whole SYSTEM.md.
+// Without the template (a fake, a test profile) a hire is unchanged.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -10,66 +9,65 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
-import { systemMdValues, withSystemMd } from '../../../src/runtime/org/hire.ts';
-import { STANDARD, standardValues, type StandardKind } from '../../../src/runtime/org/standard.ts';
-import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
+import { withSystemMd } from '../../../src/runtime/org/hire.ts';
+import { meText } from '../../../src/runtime/org/me.ts';
+import type { StandardKind } from '../../../src/runtime/org/standard.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 
-const settings = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
-settings.profile.name = 'Ada';
 const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
-const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind = 'worker') => prompts.renderText(STANDARD, { ...systemMdValues(settings), ...values, ...standardValues(kind) });
-const HAVE = /\n\n## What I have here\n- This PC is my workplace: its files and apps, [^\n]*Ada's logins[^\n]*\n- Agreements with Ada: none yet\.$/;
-const START = 'In my first turn I write who I serve, what I do and what good work looks like here (agents.update)';
+type Facts = { name: string; role: string; job: string };
+const systemMd = (facts: Facts, kind: StandardKind) => meText(prompts, { ...facts, leads: kind === 'manager' });
+const LEADS = /\nI lead: I turn a goal into work that has an owner and an agreed end/;
+const ACTS = /\nI act on my own initiative within my role\./;
 
-function setup(template: (values: Readonly<Record<string, string>>, kind: StandardKind) => string | undefined = systemMd) {
+function setup(template: (facts: Facts, kind: StandardKind) => string | undefined = systemMd) {
   return new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents'), systemMd: template });
 }
 
-test('a hire starts from the standard of its kind – its role with the template text, what it has here; How I work stays out of the file', () => {
+test('a hire starts with the small SYSTEM.md of its kind: name and role, one sentence for who leads or not, the job', () => {
   const org = setup();
   const manager = org.ensureSeed()!;
-  assert.doesNotMatch(org.instructions(manager.id), /# How I work|## Leading|<!--/, 'the standard\'s How I work is read at prompt time, never copied');
-  assert.ok(org.instructions(manager.id).startsWith(`## My role\nPersonal manager.\n${START}`), 'its role line, then the line about making it its own');
-  assert.match(org.instructions(manager.id), /\n\nI am the person's personal manager – their right hand/, 'the template text follows its role lines');
-  assert.match(org.instructions(manager.id), HAVE, 'what it has here closes the text');
-  assert.doesNotMatch(org.instructions(manager.id), /This is my SYSTEM\.md|\{\{|\}\}/, 'no preface, no placeholder');
+  const lead = org.instructions(manager.id);
+  assert.ok(lead.startsWith('# Me\nI am Manager, Personal manager.\n'), lead.slice(0, 80));
+  assert.match(lead, LEADS);
+  assert.doesNotMatch(lead, ACTS);
+  assert.ok(lead.endsWith(`\nMy job: ${org.template('manager')!.instructions.trim()}`), 'the template text is its job');
   const writer = org.create({ template: 'writer', name: 'Wes', createdBy: manager.id });
-  assert.ok(org.instructions(writer.id).startsWith('## My role\n'));
-  assert.ok(org.instructions(writer.id).includes(`\n\n${org.template('writer')!.instructions.trim()}\n\n## What I have here`));
-  assert.doesNotMatch(org.instructions(writer.id), /report to (Ada|Manager)/, 'the name of its manager is not frozen into the text');
-  const own = org.create({ name: 'Quill', role: 'Editor', instructions: 'Edit tight.', createdBy: HUMAN_ID });
-  assert.ok(org.instructions(own.id).includes(`## My role\nEditor.\n${START}`) && org.instructions(own.id).includes('\n\nEdit tight.\n\n## What I have here\n'));
-  assert.match(org.instructions(own.id), HAVE);
+  const text = org.instructions(writer.id);
+  assert.ok(text.startsWith('# Me\nI am Wes, Writer.\nI act on my own initiative within my role.'), text.slice(0, 120));
+  assert.ok(text.endsWith(`\nMy job: ${org.template('writer')!.instructions.trim()}`));
+  for (const own of [lead, text]) assert.doesNotMatch(own, /# How I work|<!--|\{\{|\}\}/, 'nothing of how everyone works, no placeholder');
+  const quill = org.create({ name: 'Quill', role: 'Editor', instructions: 'Edit tight.', createdBy: HUMAN_ID });
+  assert.match(org.instructions(quill.id), /^# Me\nI am Quill, Editor\.\n[^\n]+\nMy job: Edit tight\.$/);
+  const bare = org.create({ name: 'Bo', role: 'Helper', instructions: '', createdBy: HUMAN_ID });
+  assert.doesNotMatch(org.instructions(bare.id), /My job/, 'no job given: no empty line for one');
 });
 
-test('an own what-I-have part, a whole own part and a whole SYSTEM.md are taken as they are', () => {
+test('a role heading, further headings and a whole SYSTEM.md: what the creator wrote is kept, nothing is said twice', () => {
   const org = setup();
-  const ownWhat = org.create({ name: 'Rio', role: 'Researcher', instructions: 'Find sources.\n\n## What I have here\n- Only the shared drive.', createdBy: HUMAN_ID });
-  assert.equal((org.instructions(ownWhat.id).match(/## What I have here/g) ?? []).length, 1, 'an own what-I-have part replaces the standard\'s');
-  assert.match(org.instructions(ownWhat.id), /- Only the shared drive\.$/);
-  const whole = org.create({ name: 'Clara', role: 'Writer', instructions: '## My role\nI am Clara.', createdBy: HUMAN_ID });
-  assert.match(org.instructions(whole.id), /^## My role\nI am Clara\.\n\n## What I have here\n/, 'one role heading, what I have here below');
-  assert.equal((org.instructions(whole.id).match(/## My role/g) ?? []).length, 1);
-  const mine = org.create({ name: 'Mo', role: 'Writer', instructions: '# How I work\nMy own way.\n\n## My role\nWriter.', createdBy: HUMAN_ID });
-  assert.equal(org.instructions(mine.id), '# How I work\nMy own way.\n\n## My role\nWriter.', 'an own How I work keeps the whole text');
-  const refined = org.update(ownWhat.id, { instructions: `${org.instructions(ownWhat.id)}\n- Hosting renewals are settled (Ada, 05.11.).` }, { by: HUMAN_ID });
+  const clara = org.create({ name: 'Clara', role: 'Writer', instructions: '## My role\nI write the letters.', createdBy: HUMAN_ID });
+  assert.match(org.instructions(clara.id), /\nMy job: I write the letters\.$/, 'the heading from before is not needed below "# Me"');
+  const rio = org.create({ name: 'Rio', role: 'Researcher', instructions: 'Find sources.\n\n## What I have here\n- Only the shared drive.', createdBy: HUMAN_ID });
+  assert.match(org.instructions(rio.id), /\nMy job: Find sources\.\n\n## What I have here\n- Only the shared drive\.$/);
+  const headed = org.create({ name: 'Hal', role: 'Planner', instructions: '## Ground rules\n- Ask first.', createdBy: HUMAN_ID });
+  assert.match(org.instructions(headed.id), /^# Me\nI am Hal, Planner\.\n[^\n]+\n\n## Ground rules\n- Ask first\.$/, 'a text with its own heading stands below the head');
+  for (const whole of ['# How I work\nMy own way.\n\n## My role\nWriter.', '# Me\nI am Mo and nobody else.']) {
+    const mo = org.create({ role: 'Writer', instructions: whole, createdBy: HUMAN_ID });
+    assert.equal(org.instructions(mo.id), whole, 'a whole SYSTEM.md is taken as it is');
+  }
+  const refined = org.update(rio.id, { instructions: `${org.instructions(rio.id)}\n- Hosting renewals are settled.` }, { by: HUMAN_ID });
   assert.match(org.instructions(refined.id), /Hosting renewals are settled/);
 });
 
-test('without the standard a hire is unchanged; a text that would not fit beside it stays the person\'s', () => {
+test('without the template a hire is unchanged; a text that would not fit beside it stays the creator\'s', () => {
   const plain = setup(() => undefined);
   const bare = plain.create({ name: 'Bo', role: 'Helper', instructions: 'Help.', createdBy: HUMAN_ID });
   assert.equal(plain.instructions(bare.id), 'Help.');
-  assert.equal(withSystemMd('Help.', ''), 'Help.');
-  assert.equal(withSystemMd('Mine.', '## My role\nR.\n\n## What I have here\n- this PC'), '## My role\nR.\n\nMine.\n\n## What I have here\n- this PC', 'the own text sits between the role line and what I have here');
-  assert.equal(withSystemMd('## My role\nMine.', '# How I work\nH.\n\n## My role\nR.\n\n## What I have here\n- this PC'), '## My role\nMine.\n\n## What I have here\n- this PC', 'the standard\'s How I work is never copied');
-  assert.equal(withSystemMd('Mine.', '# How I work\nH.\n\n## My role\nR.\n\n## What I have here\n- this PC'), '## My role\nR.\n\nMine.\n\n## What I have here\n- this PC');
-  assert.equal(withSystemMd('x'.repeat(59_990), '## My role\nR.\n\n## What I have here\n- this PC'), 'x'.repeat(59_990));
-  assert.deepEqual(systemMdValues(settings), { owner: 'Ada', user_name: 'Ada' });
-  // 19.11.2026: one PC line for every mode – the mode itself is the stable prompt's "What Ada and I agreed"
-  assert.match(systemMd({ role: 'Helper' }), /\n\n## My role\nHelper\.\n[^\n]+\n\n## What I have here\n- This PC is my workplace: its files and apps, [^\n]*stands under "What Ada and I agreed"\./);
+  const head = (job: string) => `# Me\nI am Bo.${job ? `\nMy job: ${job}` : ''}`;
+  assert.equal(withSystemMd('Help.', () => undefined), 'Help.');
+  assert.equal(withSystemMd('Help.', head), '# Me\nI am Bo.\nMy job: Help.');
+  assert.equal(withSystemMd('x'.repeat(59_990), head), 'x'.repeat(59_990));
 });
 
 test('B-047: a hire without a name gets a free human first name and keeps the template role', () => {

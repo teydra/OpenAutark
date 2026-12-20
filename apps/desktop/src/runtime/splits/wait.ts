@@ -1,7 +1,7 @@
 // Parts that answer inside the turn that split them (KI-Runde 17.11.2026, decision 10; measured: leads did their
 // finding-out by hand because a part only started when their turn ended, while 15 % of runs held 76 % of all tool calls
 // at 340k–430k tokens per call): the parts of an `agents.split {wait: true}` start at once and the call that split them
-// holds – until a notify part ends, a part asks, all end, the bound, until a line for that turn arrives (a person's line, an
+// holds – until a part that comes back at once ends (ended.ts comesAtOnce), a part asks, all end, the bound, until a line for that turn arrives (a person's line, an
 // important line, a call voice's 'now' – the dispatcher ends the run's wait, so the turn reaches its next step and reads
 // it) or until the call is cut. While a wait is open no part's end wakes the origin and a part's note to it goes into
 // that call's result (gather.ts, service.ts).
@@ -11,6 +11,7 @@
 import { SPLIT_TERMINAL, type Split } from '../../shared/model/splits.ts';
 import { HUB_CALL_MS } from '../engines/claude/lean.ts';
 import { STALL_TOOL_MS } from '../agents/stall-watch.ts';
+import { comesAtOnce } from './ended.ts';
 
 /** How a wait ended: every part came back; 'early' – its bound or a line for the turn ended it, the call answers with
  *  what is there; 'stopped' – the call was cut or its turn is over, so its answer reaches nobody. */
@@ -67,7 +68,7 @@ export class SplitWaits {
     return ids;
   }
 
-  /** A notify part ends the wait early (runner.ts calls this after a part ended or was stopped). */
+  /** A notify part, or one that did not finish, ends the wait early (runner.ts calls this after a part ended or was stopped). */
   look(): void {
     for (const entry of [...this.open]) this.check(entry);
   }
@@ -99,14 +100,14 @@ export class SplitWaits {
 
   private check(entry: Open): void {
     let working = false;
-    let notify = false;
+    let early = false;
     for (const id of entry.ids) {
       const split = this.read(id);
       if (!split) continue;
       if (!SPLIT_TERMINAL.includes(split.status)) working = true;
-      else if (split.notify) notify = true;
+      else if (comesAtOnce(split)) early = true;
     }
     if (!working) entry.end('parts');
-    else if (notify) entry.end('early');
+    else if (early) entry.end('early');
   }
 }

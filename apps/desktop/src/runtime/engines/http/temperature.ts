@@ -7,7 +7,7 @@
 // keep their own. Claude takes a temperature only without thinking, on the plan and the API alike (live 09.11.2026,
 // .local/b083/experiments/deep/claude-matrix.md). With the step's effort the answer matches what the engine sends; without
 // one a reasoning model counts as reasoning.
-// Owns: that yes/no and TEMPERATURE_FACT, the sentence of where a temperature reaches (model.set's answer, "## Now").
+// Owns: that yes/no and TEMPERATURE_FACT, the sentence of where a temperature reaches (model.set's answer, the live line "Now: …").
 // Never: sends anything or decides the value an adapter puts on the wire (the adapters do).
 
 import type { Effort } from '../../../shared/model/providers.ts';
@@ -15,7 +15,7 @@ import { anthropicTemperature } from './anthropic.ts';
 import { compatibleTemperature } from './compatible.ts';
 import { openAiTemperature } from './openai.ts';
 
-/** Where a temperature reaches, in my voice (first person, a fact): model.set's answer and the "## Now" stance line. */
+/** Where a temperature reaches, in my voice (first person, a fact): model.set's answer and the live line "Now: …". */
 export const TEMPERATURE_FACT = 'my thinking comes first, so a temperature goes only where it costs none: to the API and local models that take one (models.list marks them); Claude and Codex keep their own setting (older Claude models take one only without thinking, the newer ones none, Codex not at all) – there my drafts carry the variety';
 
 /** True when a turn of this engine on this provider model (at this effort) sends the temperature. */
