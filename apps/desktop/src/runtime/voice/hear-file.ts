@@ -6,7 +6,7 @@
 // of the ways the person's choice (routing.stt) makes, the plan login among them, the stored text and the retry pace.
 // Where the text lives: the file's own row (files.text_preview, store/files.ts cachedText/setText) – the place extracted
 // document text lives too; no second table. Stored is the secret-redacted text with its unsure places still inline
-// (⟦?…⟧, marks.ts), so a dictation's marks survive; an agent reads it plain.
+// (⟦?…⟧, marks.ts), so a dictation's marks survive; an agent reads it with them in its context (storedMarked), plain elsewhere.
 // Owns: the order of the ways, reading and writing the stored text, shaping it for a purpose, the retry pace. Never:
 // hears anything itself, decides what a miss means for the person (the callers do) or keeps a cache of its own.
 
@@ -17,7 +17,7 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { functionStatus, loginsFor, STT_LOGINS, type SttLogin } from '../models/functions.ts';
 import { listenerBills } from './listen-transcribe.ts';
-import { spansFromInline, type SpanMark, type Stamp } from '../../shared/voice/marks.ts';
+import { markedForAgent, spansFromInline, type SpanMark, type Stamp } from '../../shared/voice/marks.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { FileRepo } from '../store/files.ts';
@@ -122,6 +122,13 @@ export function storedForAgent(db: RuntimeServices['db'], fileId: string): strin
   const stored = storedHearing(db, fileId);
   const plain = stored ? spansFromInline(stored).text : '';
   return plain.trim() ? plain : undefined;
+}
+
+/** The stored text as an agent reads it in its context: its marks inline (markedForAgent; MARKS_LEGEND explains them), else plain. */
+export function storedMarked(db: RuntimeServices['db'], fileId: string): string | undefined {
+  const stored = storedHearing(db, fileId);
+  const { text, marks } = stored ? spansFromInline(stored) : { text: '', marks: undefined };
+  return text.trim() ? markedForAgent(text, marks) : undefined;
 }
 
 /** Stores a heard text with the file – only when it holds readable words (a text of unreadable places is no text). */

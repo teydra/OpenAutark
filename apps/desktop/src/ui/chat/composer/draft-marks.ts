@@ -135,7 +135,8 @@ export function replaceMark(text: string, marks: TextMarks, index: number, value
 
 /**
  * The marks for a sent `body` (the draft's text trimmed, or a level command's text): the spans inside it, moved to
- * its start. A dictated span that holds every word of it goes – the message is marked as spoken anyway.
+ * its start. One dictated span that holds every word of it goes – the message is marked as spoken anyway; two takes
+ * with nothing typed between keep theirs, so the agent sees where the recording stopped and went on.
  */
 export function marksFor(text: string, marks: TextMarks | undefined, body: string): TextMarks | undefined {
   if (!marks || !body) return undefined;
@@ -148,7 +149,7 @@ export function marksFor(text: string, marks: TextMarks | undefined, body: strin
   const stamps = (marks.stamps ?? []).filter((stamp) => stamp.at >= at && stamp.at <= stop).map((stamp) => ({ ...stamp, at: stamp.at - at }));
   const tidied = tidy(uncertain, dictated, stamps);
   const spoken = tidied?.dictated;
-  if (spoken && body.split('').every((char, i) => /\s/u.test(char) || spoken.some((span) => i >= span.start && i < span.end))) {
+  if (spoken?.length === 1 && body.split('').every((char, i) => /\s/u.test(char) || spoken.some((span) => i >= span.start && i < span.end))) {
     return someMarks({ uncertain, stamps });
   }
   return tidied;

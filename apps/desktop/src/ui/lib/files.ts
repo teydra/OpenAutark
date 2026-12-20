@@ -197,7 +197,7 @@ async function readBlob(fileId: string, max: number, progress: (ratio: number) =
 
 const loads = new Map<string, Promise<string>>();
 /** Loaded previews in the order they were last drawn (oldest first): their object URL and size. */
-const kept = new Map<string, { url: string; bytes: number }>();
+const kept = new Map<string, { url: string; bytes: number; blob: Blob }>();
 let keptBytes = 0;
 /** The maps this module keeps per file, for the unit tests: each stays bounded by the loads running or refused. */
 export function loadBookkeeping(): { loads: number; arrived: number; refused: number } {
@@ -243,7 +243,7 @@ function load(fileId: string, max = PREVIEW_MAX): Promise<string> {
     share.value = 0;
     pending = readBlob(fileId, max, (ratio) => { share.value = ratio; }).then((blob) => {
       const url = URL.createObjectURL(blob);
-      kept.set(fileId, { url, bytes: blob.size }); keptBytes += blob.size;
+      kept.set(fileId, { url, bytes: blob.size, blob }); keptBytes += blob.size;
       trim(fileId);
       return url;
     });
@@ -268,6 +268,11 @@ export function fileUrl(fileId: string): Signal<string | null> {
   const target = entry;
   load(fileId).then((url) => { target.value = url; }).catch(() => undefined);
   return target;
+}
+
+/** The bytes behind a loaded preview URL (the desktop page may not fetch its own blob: URLs – CSP connect-src): undefined until loaded or once freed. */
+export function fileBlob(fileId: string): Blob | undefined {
+  return kept.get(fileId)?.blob;
 }
 
 /** Keeps `fileId`'s preview from being freed until the returned release runs (a mounted component: useFileUrl). */

@@ -314,7 +314,8 @@ export function Composer(props: { chat: ConversationSummary }) {
             ...sendActions,
           }} />
           <div class="composer-spacer"><Wave state={waveState(chat.id)} look={WAVE_FIELD} class="dictation-wave" /></div>
-          <MicCell draftKey={chat.id} onToggle={() => void (dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current)))} inSendPlace={micOnly} />
+          <MicCell draftKey={chat.id} onToggle={() => dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current))} inSendPlace={micOnly}
+            onHoldEnd={micOnly ? () => void send() : undefined} />
           {primary}
         </div>
       </div>

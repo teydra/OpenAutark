@@ -74,6 +74,11 @@ export interface VoiceSettings {
   engine?: VoiceEngineId;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */
   localStt?: string;
+  /**
+   * A voice message for an agent whose model cannot hear (owner 20.12.2026, runtime/voice/retake.ts): 'auto' (default) –
+   * heard once more, tagged, by a model that hears on a free account or a plan above $20; 'on' – on any plan; 'off' – never.
+   */
+  retake?: 'auto' | 'on' | 'off';
 }
 
 /**
