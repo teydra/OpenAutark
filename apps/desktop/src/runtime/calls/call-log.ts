@@ -400,7 +400,12 @@ export class CallLog {
   private heard(message: Message): void {
     for (const call of [...this.calls.values()]) {
       const line = lineOf(this.s, call, message);
-      if (line) this.write(call.rowId, (record) => (record.lines.some((entry) => entry.messageId === line.messageId) ? record : { ...record, lines: [...record.lines, line].slice(-CALL_LINES) }));
+      // A line that grew in place (calls/live/utterance.ts, 7-1.4) keeps its place in the row with its new words.
+      if (line) this.write(call.rowId, (record) => {
+        const had = record.lines.find((entry) => entry.messageId === line.messageId);
+        if (!had) return { ...record, lines: [...record.lines, line].slice(-CALL_LINES) };
+        return had.text === line.text ? record : { ...record, lines: record.lines.map((entry) => (entry === had ? { ...entry, text: line.text } : entry)) };
+      });
     }
   }
 

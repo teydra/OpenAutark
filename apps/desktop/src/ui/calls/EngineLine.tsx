@@ -28,7 +28,7 @@ export function EngineLine(props: { engines: readonly VoiceEngineOffer[]; chosen
   return (
     <>
       <button ref={anchor} type="button" class="call-engine-line" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span class="muted">Voice:</span> <span class="call-engine-name" data-paid={chosen?.paid}>{chosen ? engineLabel(chosen) : 'No voice can run now'}</span>
+        <span class="muted">Voice:</span> <span class="call-engine-name" data-paid={chosen?.paid}>{chosen ? engineLabel(chosen) : 'No voice available'}</span>
         <Icon name="caret-down" size={12} />
       </button>
       <Menu anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="top-start" label="Voice for this call" width={320}

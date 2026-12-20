@@ -127,6 +127,8 @@ export interface CallRing {
 
 /** B-081: an agent's call rings this long on every device of the person. */
 export const RING_MS = 45_000;
+/** The ring's reason when the caller's own text was a voice script: shown to the person, left out of the voice context. */
+export const SHORT_CALL_WHY = 'a short call';
 /** B-081: why a device's part of a call ended when another device took it over (no fallback, no error). */
 export const TAKEN_OVER = 'The call goes on on another device.';
 /**

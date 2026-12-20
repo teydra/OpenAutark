@@ -20,15 +20,20 @@ import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
 import { personSource } from './stop-detector.ts';
+import { writeHeard } from './utterance.ts';
 
 type Row = Parameters<RuntimeServices['chats']['send']>[0];
 
 /** Writes one line of a WebRTC voice into the call's chat. */
-function store(hub: CallLive, entry: LiveEntry, row: (callId: string, model: string) => Omit<Row, 'conversationId'>): void {
+function store(hub: CallLive, entry: LiveEntry, row: (callId: string, model: string) => Omit<Row, 'conversationId'>, heard = false): void {
   const voice = entry.state.voice;
   if (voice?.transport !== 'webrtc') return;
   const s = hub.services();
-  try { entry.seen.add(s.chats.send({ conversationId: entry.state.conversationId, ...row(entry.state.callId, voice.model) }).id); } catch (error) {
+  try {
+    const line = { conversationId: entry.state.conversationId, ...row(entry.state.callId, voice.model) };
+    const send = () => s.chats.send(line);
+    entry.seen.add((heard ? writeHeard(s, line.conversationId, line, send) : send()).id); // 7-1.4: one utterance, one line
+  } catch (error) {
     s.log.warn('call voice line not stored', { callId: entry.state.callId, error: String(error) });
   }
 }
@@ -42,7 +47,7 @@ function storeHeard(hub: CallLive, entry: LiveEntry, text: string, source: Audio
     const holder = entry.state.media.holder;
     const call: CallLineMeta = { id, participant: holder.slice(holder.indexOf('/') + 1) || 'device:call', name: source === 'person' ? 'Audio Port' : 'Call', voice: 'realtime' };
     return { body: text, authorId: HUMAN_ID, authorKind: 'human', silent: true, mentions: [], speech: spokenMeta(true), meta: { call } };
-  });
+  }, true);
 }
 
 /** The voice's words: what the person heard of a line cut by barge-in ('all', or the last words before the cut). */

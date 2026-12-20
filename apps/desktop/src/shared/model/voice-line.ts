@@ -16,5 +16,6 @@ export const PERSON_CAN_ACT = { act: true } as const;
 /** `from` did not connect – or the running live voice 'ended'; `to`: the voice that runs now, if one does (else: connect an account); `why`: only a reason the person can act on. */
 export function fallbackLine(from: VoiceEngineId | 'ended', to?: VoiceEngineId, why?: string): string {
   const what = from === 'ended' ? 'The live voice ended' : `${VOICE_NAME[from]} didn't connect`;
-  return `${what}${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}${to ? ` – using ${VOICE_NAME[to]}.` : (from === 'ended' ? '.' : ' – connect an account to call.')}`;
+  // 7-1.2 (company-6 1.1.2 #2/#94: "say clearly it cannot"): with no voice left the line says so in those words – no free voice takes over (Dropped)
+  return `${what}${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}${to ? ` – using ${VOICE_NAME[to]}.` : (from === 'ended' ? '.' : ' – no voice available; connect an account to call.')}`;
 }
