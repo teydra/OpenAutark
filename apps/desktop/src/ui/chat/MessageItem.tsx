@@ -53,7 +53,7 @@ import { statusText } from './status-text.ts';
 import { burstView, isWaitLine, quoteOf, spokenFile } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
 import { VoiceWords } from './VoiceWords.tsx';
-import { temperatureTitle } from './live-text.ts';
+import { madeBy, temperatureTitle } from './live-text.ts';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
 import { ReceiptMark } from './Receipt.tsx';
 import type { Receipt } from './receipts.ts';
@@ -111,6 +111,7 @@ function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen)
   const warmth = temperatureTitle(message.meta.temperature); // B-083
   const via = message.meta.model ? ` · ${message.meta.model}${message.meta.effort ? ` ${message.meta.effort}` : ''}${warmth ? ` · ${warmth}` : ''}` : '';
   const level = messageLevel(message);
+  const made = props.own ? undefined : madeBy(message.meta); // b4 G1: the model that really wrote it, visible – also on a phone, where nothing hovers
   return (
     <div class="message-actions">
       {props.own && <MessageTools message={message} menu={props.menu} />}
@@ -120,6 +121,7 @@ function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen)
       {message.meta.via === 'schedule' && <Icon name="clock" size={12} title="Scheduled" />}
       {message.meta.via === 'voice' && <Icon name={message.meta.call ? 'phone' : 'microphone'} size={12} title={message.meta.call ? `Said in the call · ${message.meta.call.name}` : 'Voice'} />}
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
+      {made && <span class="message-model" title={made.title}>{made.text}</span>}
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
       {props.own && props.receipt && <ReceiptMark state={props.receipt} />}
