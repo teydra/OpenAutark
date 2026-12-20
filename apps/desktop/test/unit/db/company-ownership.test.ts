@@ -17,7 +17,6 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { openDatabase, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
-import { OldDb } from '../../../src/runtime/old-data/read-db.ts';
 import { stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { dataSchema } from '../../../src/runtime/repair/diagnostics.ts';
 import { syncedCopy } from '../accounts/synced-copy.ts';
@@ -123,7 +122,6 @@ for (const entry of ['restore', 'repair']) {
       assert.equal(upgradePending(file), false);
       assert.deepEqual(cleanup(), []);
       await assertStartupBlocked(dir);
-      assert.throws(() => OldDb.open(dir, root), conflict);
     }
 
     // No replacement call or intent file participates in this exclusion.

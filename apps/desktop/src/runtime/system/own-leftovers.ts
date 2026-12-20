@@ -14,7 +14,7 @@ export const OLD_MS = 2 * 24 * 60 * 60_000;
 const LEFTOVERS: readonly { root: 'temp' | 'os'; folder?: string; name: RegExp }[] = [
   { root: 'temp', name: /^claude-.+\.(prompt\.md|mcp\.json)$/ }, // a Claude Code turn's prompt and tool list (engines/claude/engine.ts)
   { root: 'temp', name: /^listen-[0-9a-f-]{36}\.wav$/ }, // what media.listen recorded (tools/builtin/media-listen.ts)
-  { root: 'temp', name: /^old-data-/ }, // the copy an old company is read from (old-data/)
+  { root: 'temp', name: /^old-data-/ }, // the copy the takeover before 0.3.70 read an old company from
   { root: 'os', folder: 'autark-copied', name: /^copy-/ }, // a file put on the clipboard (main/clipboard-file.ts)
 ];
 
