@@ -147,8 +147,12 @@ test('the old local inbox becomes tasks: open reports with their images, marked 
   const { h, s } = company(t);
   const dir = path.join(s.paths.data, 'feedback-inbox');
   mkdirSync(path.join(dir, 'unreadable'), { recursive: true });
-  writeFileSync(path.join(dir, 'r-open.json'), JSON.stringify({ id: 'r-open', receivedAt: 2, createdAt: 1700000000000, text: 'Old bug\nwith details', appVersion: '0.3.47', os: 'win32', kind: 'bug', fromAgent: true, images: [{ mime: 'image/jpeg', size: 3 }], diagnostics: 'log line' }));
+  writeFileSync(path.join(dir, 'r-open.json'), JSON.stringify({ id: 'r-open', receivedAt: 2, createdAt: 1700000000000, text: 'Old bug\nwith details', appVersion: '0.3.47', os: 'win32', kind: 'bug', fromAgent: true, images: [{ mime: 'image/jpeg', size: 3 }, { mime: 'image/png', size: 3 }], files: [{ name: 'log.txt', mime: 'text/plain' }], diagnostics: 'log line' }));
   writeFileSync(path.join(dir, 'r-open.jpg'), 'jpg');
+  writeFileSync(path.join(dir, 'r-open.2.png'), 'png');
+  writeFileSync(path.join(dir, 'r-open.f1.bin'), 'file');
+  writeFileSync(path.join(dir, 'r-done.jpg'), 'leftover image of a marked report');
+  writeFileSync(path.join(dir, 'r-done.gone'), '');
   writeFileSync(path.join(dir, 'r-done.json'), JSON.stringify({ id: 'r-done', receivedAt: 2, createdAt: 1, text: 'Built already', appVersion: '0.3.40', os: 'win32', handled: { as: 'done', at: 3 } }));
   writeFileSync(path.join(dir, 'r-gone.gone'), '');
   const run = (async () => { throw new Error('no network without a service account'); }) as unknown as typeof fetch;
@@ -157,8 +161,8 @@ test('the old local inbox becomes tasks: open reports with their images, marked 
   const tasks = h.tasks.list();
   assert.deepEqual(tasks.map((task) => task.title), ['Feedback: Old bug']);
   assert.match(tasks[0]!.notes ?? '', /with details[\s\S]*0\.3\.47[\s\S]*filed by an agent[\s\S]*report r-open[\s\S]*log line/);
-  assert.equal(tasks[0]!.files?.length, 1);
-  assert.equal(existsSync(dir), false, 'nothing is left of the old inbox');
+  assert.deepEqual(tasks[0]!.files?.map((file) => file.name).sort(), ['feedback-r-open-2.png', 'feedback-r-open.jpg', 'log.txt'], 'both images and the file');
+  assert.equal(existsSync(dir), false, 'nothing is left of the old inbox: the marked report, its leftovers and the .gone tombstones go too');
   assert.equal(await receiveFeedback(s, run), 0, 'a second fetch finds nothing');
 });
 

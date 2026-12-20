@@ -3,7 +3,7 @@
 // to-do "Connect … again" with one button. The button opens the provider's consent in the browser; once it is done the
 // source syncs again and the mirror and the AI's writes go on by themselves. The to-do ends by itself as soon as the
 // calendar works again – whichever way it was connected (this button, Settings › Calendar) – or is removed; a consent
-// that ended without a connection brings one new to-do, never a stream of them.
+// that ended without a connection brings one new to-do, never a stream of them (and a to-do closed by hand comes back after a day at the earliest).
 // Owns: that to-do and its mark (kv 'calendar-reconnect': source id → to-do id). Never: the consent itself
 // (oauth-account.ts), a token, a sync.
 
@@ -16,6 +16,9 @@ import type { SourceRecord } from './repo.ts';
 
 export const RECONNECT_ORIGIN = { source: 'system', label: 'Calendar sign-in' } as const;
 const NS = 'calendar-reconnect';
+/** When a to-do was last made for a source (source id → time): a to-do the person closed by hand is not made again within ASK_AGAIN_MS. */
+const ASKED_NS = 'calendar-reconnect-asked';
+const ASK_AGAIN_MS = 24 * 3_600_000;
 const NAMES: Partial<Record<CalendarSourceKind, string>> = { google: 'Google Calendar', microsoft: 'Outlook calendar' };
 
 export interface ReconnectDeps {
@@ -60,11 +63,14 @@ export class ReconnectNotice {
       if (record?.status === 'reconnect' && open) continue;
       if (open) tasks.finish(value, { status: record ? 'done' : 'dropped', summary: record ? 'Connected again.' : 'The calendar was removed.' }, SYSTEM_ID);
       this.kv.delete(NS, key);
+      if (!record || record.status !== 'reconnect') this.kv.delete(ASKED_NS, key); // connected again or removed: a later expiry asks at once
     }
     for (const record of sources) {
       if (record.status !== 'reconnect' || this.kv.has(NS, record.id) || this.d.waiting(record.kind)) continue;
+      const asked = this.kv.get<number>(ASKED_NS, record.id);
+      if (asked !== undefined && now - asked < ASK_AGAIN_MS) continue; // closed by hand: not again on every change
       const id = this.ask(record);
-      if (id) this.kv.set(NS, record.id, id, now);
+      if (id) { this.kv.set(NS, record.id, id, now); this.kv.set(ASKED_NS, record.id, now, now); }
     }
   }
 

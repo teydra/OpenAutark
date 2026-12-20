@@ -87,3 +87,18 @@ test('a token server that fails for a moment is no expiry: no to-do', async () =
   assert.notEqual(after!.status, 'reconnect');
   assert.equal(reconnectTodos(w).length, 0);
 });
+
+test('a to-do the person closed by hand is not made again on every change, but after a day', async () => {
+  const { google, w, connect } = await setup();
+  const { source } = await connect();
+  google.refreshError = 'invalid_grant';
+  w.clock.advance(2 * 3_600_000);
+  await w.sources.sync(source.id);
+  const [todo] = reconnectTodos(w);
+  w.tasks.finish(todo!.id, { status: 'dropped', summary: 'Not now.' }, HUMAN_ID);
+  for (let i = 0; i < 3; i += 1) { w.clock.advance(60_000); await w.sources.sync(source.id); }
+  assert.equal(reconnectTodos(w).length, 1, 'no new to-do within the day');
+  w.clock.advance(24 * 3_600_000);
+  w.sources.reconnect.reconcile(); // the next change of the sources (start, a sync result …)
+  assert.equal(reconnectTodos(w).filter((task) => task.status === 'open').length, 1, 'asks once more after a day');
+});
