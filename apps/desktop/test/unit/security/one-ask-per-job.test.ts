@@ -207,7 +207,7 @@ test('the app changed while the tap waited for the answer: nothing is tapped, th
   assert.match(refused, /^BLOCKED/);
   assert.match(refused, /WhatsApp/);
   screen.front = 'whatsapp';
-  assert.equal(text(await registry.call('phone.tap', { x: 1, y: 1 }, ctx, 'call_2')), 'ran');
+  assert.equal(text(await registry.call('phone.tap', { x: 1, y: 1 }, ctx, 'call_2')), 'phone.tap is now phone.act.\nran'); // old name, same gate (step 5b)
   assert.equal(h.sec.requests().length, 0);
 });
 

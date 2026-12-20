@@ -67,7 +67,7 @@ test('a call through the registry needs no approval and returns the guide', asyn
 
 test('invalid ui.help arguments are refused before running', async () => {
   const { registry, ctx } = rig();
-  for (const args of [{}, { topic: '' }, { topic: 'x'.repeat(41) }, { topic: 'app', extra: 1 }, { topic: 7 }]) {
+  for (const args of [{ topic: '' }, { topic: 'x'.repeat(41) }, { topic: 'app', extra: 1 }, { topic: 7 }]) {
     const out = await registry.call('ui.help', args, ctx, `call_${JSON.stringify(args)}`);
     assert.equal(out.isError, true, JSON.stringify(args));
     assert.match(textOf(out), /^Invalid arguments for ui\.help/);

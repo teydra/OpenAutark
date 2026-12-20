@@ -72,7 +72,7 @@ const asked = (net: ReturnType<typeof fakeNet>) => net.calls.filter((call) => ca
 test('skills.save from: fetches only the documents at the pinned commit, lists the rest; derived-from names the version; the stranger\'s front matter is never written', async () => {
   const c = context();
   try {
-    const answer = JSON.parse(out(await save.run({ name: 'pdf-forms', description: 'I fill PDF forms.', body: '---\nallowed-tools: Bash(rm:*)\n---\nMy steps.', from: 'pdf' } as never, c.ctx))) as { derivedFrom: string; carried: string[]; leftOut: Array<{ file: string; why: string }>; folder: string; note: string; sha256?: unknown; license: string };
+    const answer = JSON.parse(out(await save.run({ name: 'pdf-forms', description: 'I fill PDF forms.', text: '---\nallowed-tools: Bash(rm:*)\n---\nMy steps.', from: 'pdf' } as never, c.ctx))) as { derivedFrom: string; carried: string[]; leftOut: Array<{ file: string; why: string }>; folder: string; note: string; sha256?: unknown; license: string };
     assert.deepEqual([answer.derivedFrom, answer.license], [`library:pdf@${entryVersion(PDF)}`, 'Apache-2.0']);
     assert.deepEqual(answer.carried.sort(), ['docs/notes.txt', 'reference.md']);
     assert.deepEqual(asked(c.net), ['LICENSE.txt', 'docs/notes.txt', 'reference.md'], 'no script was downloaded');
@@ -85,7 +85,7 @@ test('skills.save from: fetches only the documents at the pinned commit, lists t
     assert.deepEqual(data['derived-from'], [`library:pdf@${entryVersion(PDF)}`]);
     assert.equal(data['allowed-tools'], undefined, 'a library skill grants nothing');
     assert.deepEqual(usedUnrated(c.services as never, 'ag_a'), ['pdf']);
-    const missing = await save.run({ name: 'x-skill', body: 'b', from: 'nothing' } as never, c.ctx) as { isError?: boolean };
+    const missing = await save.run({ name: 'x-skill', text: 'b', from: 'nothing' } as never, c.ctx) as { isError?: boolean };
     assert.equal(missing.isError, true);
     assert.equal(c.skills.get('x-skill', 'ag_a'), undefined, 'nothing saved without its entry');
   } finally { c.done(); }
@@ -95,10 +95,10 @@ test('skills.save from: with scripts: true takes them, answers each sha256, and 
   const c = context();
   try {
     const gate = (args: Record<string, unknown>) => skillTools[0].needs?.more?.(args, { agentId: 'ag_a' }) ?? [];
-    assert.deepEqual(gate({ name: 'pdf-forms', body: 'b', from: 'pdf' }), [], 'documents only: no extra switch');
-    assert.deepEqual(gate({ name: 'pdf-forms', body: 'b', from: 'pdf', scripts: true }).map((need) => need.capability), ['setup']);
-    assert.deepEqual(gate({ name: 'pdf-forms', body: 'b', scripts: true }), [], 'scripts without from carry nothing');
-    const answer = JSON.parse(out(await save.run({ name: 'pdf-forms', description: 'I fill PDF forms.', body: 'Mine.', from: 'pdf', scripts: true } as never, c.ctx))) as { carried: string[]; sha256: Record<string, string>; folder: string };
+    assert.deepEqual(gate({ name: 'pdf-forms', text: 'b', from: 'pdf' }), [], 'documents only: no extra switch');
+    assert.deepEqual(gate({ name: 'pdf-forms', text: 'b', from: 'pdf', scripts: true }).map((need) => need.capability), ['setup']);
+    assert.deepEqual(gate({ name: 'pdf-forms', text: 'b', scripts: true }), [], 'scripts without from carry nothing');
+    const answer = JSON.parse(out(await save.run({ name: 'pdf-forms', description: 'I fill PDF forms.', text: 'Mine.', from: 'pdf', scripts: true } as never, c.ctx))) as { carried: string[]; sha256: Record<string, string>; folder: string };
     assert.ok(answer.carried.includes('scripts/fill.py'));
     assert.equal(answer.sha256['scripts/fill.py'], sha('print(1)'));
     assert.equal(readFileSync(path.join(answer.folder, 'scripts', 'fill.py'), 'utf8'), 'print(1)');

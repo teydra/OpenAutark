@@ -16,34 +16,36 @@ import { authorName, defineTool, internal, iso, resolveChat } from './util.ts';
 /** Who wrote last: the person, a person of the organisation or an agent. */
 const writer = (ctx: ToolContext, id: string | undefined): string => (!id ? 'someone' : isPersonId(id) ? ctx.services.people?.nameOf(id) ?? 'a colleague' : authorName(ctx, id));
 
-const readNotes = defineTool<{ chatId?: string }>({
+const readNotes = defineTool<{ chat?: string }>({
   name: 'chat.notes.read',
+  oldFields: { chatId: 'chat' },
   description: "Reads a chat's shared notes, a Markdown document every member edits.",
-  inputSchema: { type: 'object', properties: { chatId: CHAT_ID_PROPERTY }, additionalProperties: false },
+  inputSchema: { type: 'object', properties: { chat: CHAT_ID_PROPERTY }, additionalProperties: false },
   category: 'read',
   needs: {},
-  describe: (args, ctx) => internal('Read chat notes', args.chatId ?? ctx.conversationId),
+  describe: (args, ctx) => internal('Read chat notes', args.chat ?? ctx.conversationId),
   async run(args, ctx) {
-    const chatId = resolveChat(ctx, args.chatId);
+    const chatId = resolveChat(ctx, args.chat);
     const notes = getNotes(ctx.services, chatId);
     if (notes.version === 0) return text(`Notes of chat ${chatId}: empty. Add to them with chat.notes.write (append).`);
     return text(`Notes of chat ${chatId} · last changed by ${writer(ctx, notes.updatedBy)} at ${iso(notes.updatedAt) ?? '?'}.\n\n${notes.text}`);
   },
 });
 
-const writeTool = defineTool<{ chatId?: string; text: string; append?: boolean }>({
+const writeTool = defineTool<{ chat?: string; text: string; append?: boolean }>({
   name: 'chat.notes.write',
-  description: "Writes a chat's shared notes, whole or appended at the end. A whole write replaces the whole text, also what others added since you read it, and no older text is kept – to add, append.",
+  oldFields: { chatId: 'chat' },
+  description: "Writes a chat's shared notes, whole or added at the end. A whole write replaces everything, also what others added since I read it, and no older text is kept; so to add, I append.",
   inputSchema: {
     type: 'object',
-    properties: { chatId: CHAT_ID_PROPERTY, text: { type: 'string', maxLength: NOTES_MAX_CHARS }, append: { type: 'boolean', description: 'true: adds the text at the end.' } },
+    properties: { chat: CHAT_ID_PROPERTY, text: { type: 'string', maxLength: NOTES_MAX_CHARS }, append: { type: 'boolean', description: 'true: the text is added at the end.' } },
     required: ['text'], additionalProperties: false,
   },
   category: 'think',
   needs: {},
-  describe: (args, ctx) => internal(`${args.append ? 'Add to' : 'Rewrite'} the notes of chat ${args.chatId ?? ctx.conversationId ?? '?'}`, args.chatId ?? ctx.conversationId),
+  describe: (args, ctx) => internal(`${args.append ? 'Add to' : 'Rewrite'} the notes of chat ${args.chat ?? ctx.conversationId ?? '?'}`, args.chat ?? ctx.conversationId),
   async run(args, ctx) {
-    const chatId = resolveChat(ctx, args.chatId);
+    const chatId = resolveChat(ctx, args.chat);
     if (args.append && !args.text.trim()) return failure('Nothing to add: the text is empty.');
     const notes = args.append ? appendNotes(ctx.services, chatId, args.text, ctx.agent.id) : saveNotes(ctx.services, chatId, args.text, ctx.agent.id);
     return json({ ok: true, chatId, version: notes.version });

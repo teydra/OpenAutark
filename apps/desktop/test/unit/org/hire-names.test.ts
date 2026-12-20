@@ -58,11 +58,11 @@ test('agents.update (B-078): another agent\'s SYSTEM.md is theirs – instructio
     agentTools.find((tool) => tool.name === 'agents.update')!.run(args, { agent: as, runId: 'run_1', mode: 'manager', services, signal: new AbortController().signal, status: () => undefined } as ToolContext);
   const mara = org.require(data(await create({ name: 'Mara', role: 'Researcher', instructions: 'Find sources.' })).agentId);
   const before = org.instructions(mara.id);
-  const only = await update({ agentId: mara.id, instructions: 'Something else.' });
+  const only = await update({ agent: mara.id, instructions: 'Something else.' });
   assert.equal(only.isError, true);
   assert.match(String(only.content.map((part) => ('text' in part ? part.text : '')).join('')), /Nothing written\. SYSTEM\.md is Mara's own – they write it themselves\. I tell Mara in a chat what I would change/);
   assert.equal(org.instructions(mara.id), before, 'her text stays');
-  const mixed = data(await update({ agentId: mara.id, instructions: 'Something else.', role: 'Research lead' }));
+  const mixed = data(await update({ agent: mara.id, instructions: 'Something else.', role: 'Research lead' }));
   assert.match(mixed.instructions, /^Left as it is\. SYSTEM\.md is Mara's own/);
   assert.equal(org.require(mara.id).role, 'Research lead', 'the other fields apply');
   assert.equal(org.instructions(mara.id), before);
@@ -89,8 +89,8 @@ test('agents.create: a name given stands as given, a missing name becomes a firs
   assert.ok(mara.system.text.startsWith('# Me\nI am Mara, Researcher.\n'), mara.system.text.slice(0, 80));
   assert.equal(mara.system.text, org.instructions(mara.agentId), 'the result carries the hire\'s SYSTEM.md');
   assert.doesNotMatch(mara.system.text, /# How I work|<!--|\{\{/, 'how everyone works is not in it');
-  assert.match(mara.system.next, /^Above is Mara's SYSTEM\.md: who they are and the job I gave them\. [\s\S]*a first line in our 1:1 \(chat\.direct\)/);
-  assert.match(mara.system.next, /\(tasks\.add for Mara\)\. Then I read what they wrote/, 'the field tasks.add takes');
+  assert.match(mara.system.next, /^Above is Mara's SYSTEM\.md: who they are and the job I gave them\. [\s\S]*a first line in our 1:1 \(chat\.open\)/);
+  assert.match(mara.system.next, /\(tasks\.save for Mara\)\. Then I read what they wrote/, 'the field tasks.save takes');
   const designer = org.get(team.results[2].agentId)!;
   assert.ok(FIRST_NAMES.includes(designer.name), `a free first name: ${designer.name}`);
   assert.equal(designer.role, 'Designer');
@@ -117,7 +117,7 @@ test('agents.create (B-078): a head stands beside me and reports to the person; 
   assert.match(text, /^# Me\nI am Paula, Head of programming\.\nI lead: [^\n]+\nMy job: I lead one area of the person's work[\s\S]*\n\nI lead the software work\.$/, 'head.md stays, the creator\'s "who you are" below it');
   const own = data(await create({ template: 'head', name: 'Rosa', role: 'Head of design', instructions: '## My role\nI lead the look.\n\n## What I have here\n- The Figma account.' }));
   assert.match(org.instructions(own.agentId), /\nMy job: I lead the look\.\n\nI lead one area of the person's work[\s\S]*\n\n## What I have here\n- The Figma account\.$/, 'a role part as it was written before: its text is the job, head.md goes into it, its further part stays');
-  const under = data(await create({ template: 'head', name: 'Quinn', role: 'Head of video', managerId: manager.id }));
+  const under = data(await create({ template: 'head', name: 'Quinn', role: 'Head of video', manager: manager.id }));
   assert.equal(org.get(under.agentId)!.managerId, manager.id);
 });
 

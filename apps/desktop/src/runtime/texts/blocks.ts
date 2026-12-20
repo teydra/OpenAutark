@@ -5,8 +5,9 @@
 // copy written before – "How I work", the language agreement, a Trust AI agreement of one agent – still stands and shows
 // here while it exists, to change it or take it back. Each with its level (standard, company, agent), the text as stored
 // (placeholders unfilled) and the standard a "back to the standard" brings. Writes go to the same files
-// the agents edit (context/templates.ts, security/topics.ts, SYSTEM.md); a changed text of the agent's own or the
-// company's starts its sessions fresh (agents/session-key.ts).
+// the agents edit (context/templates.ts, security/topics.ts, SYSTEM.md); a changed Autark text reaches a running agent as
+// changed lines (agents/stable-delta.ts), a changed text of the agent's own or the company's starts its sessions fresh
+// (agents/session-key.ts).
 // Owns: these lists and the writes behind them. Never: decides who may call (rpc/handlers/texts.ts) or renders the prompt.
 
 import { mkdirSync, rmSync } from 'node:fs';

@@ -12,7 +12,7 @@ const SPACE_KINDS = ['company', 'brand', 'private', 'custom'] as const;
 
 const listSpaces = defineTool<Record<string, never>>({
   name: 'spaces.list',
-  description: "Lists the spaces – the separate areas of the person's work and life – with their agents.",
+  description: "Lists the spaces, the separate areas of the person's work and life, with their agents.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
   needs: {},
@@ -29,7 +29,7 @@ const listSpaces = defineTool<Record<string, never>>({
 
 const saveSpace = defineTool<{ id?: string; name: string; kind?: typeof SPACE_KINDS[number] }>({
   name: 'spaces.save',
-  description: 'Creates a space or renames an active one. Hiring from a template creates its space by itself.',
+  description: 'Creates a space or renames one. Hiring from a template creates its space by itself.',
   inputSchema: {
     type: 'object',
     properties: { id: { type: 'string', description: 'A space to rename.' }, name: { type: 'string', minLength: 1, maxLength: 80 }, kind: { type: 'string', enum: [...SPACE_KINDS], description: 'For a new one.' } },

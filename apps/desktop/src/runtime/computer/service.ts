@@ -254,13 +254,13 @@ export class ComputerService {
 
   act(input: ActInput): Promise<ActResult> {
     this.requireWindows('Element actions');
-    return elementAct({
-      helper: () => this.helper(), input: this.input, lease: this.lease, windows: this.windowMemory,
-      refs: (caller) => this.refsOf(caller),
-    }, input);
+    return elementAct({ helper: () => this.helper(), input: this.input, lease: this.lease, windows: this.windowMemory, refs: (caller) => this.refsOf(caller) }, input);
   }
 
   // ------------------------------------------------------------------ act (raw input, pointer-input.ts)
+
+  /** Where a point of the caller's coordinates lies on the screen. */
+  screenPoint(point: Point, coords: Coords | undefined, agentId: string): Point { return this.point(point.x, point.y, coords, agentId); }
 
   async click(input: { x: number; y: number; button?: 'left' | 'right' | 'middle'; count?: number; coords?: Coords; agentId?: string; targetSize?: number } & Step): Promise<PointerResult> {
     const point = this.point(input.x, input.y, input.coords, input.agentId);

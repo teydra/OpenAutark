@@ -16,7 +16,7 @@ this skill is the whole feature, so the copy is as good as I make it.
    `agents/<id>/` in the data folder (my prompt names it): `SYSTEM.md`, `skills/`, `agent.json`. Effort and model pin
    (`modelPolicy`) have no tool: `wf call agents.get '{"id":"<id>"}'`.
 2. **I hire the copy** with `agents.create`: the original's `role`, `mode`,
-   `managerId`, `spaceId` and `device` (its PC's number from `devices.list`), and as `instructions` the original's `SYSTEM.md`
+   `manager`, `space` and `device` (its PC's number from `devices.list`), and as `instructions` the original's `SYSTEM.md`
    (without the role heading and line) with the original's name replaced by the copy's and what a
    second agent needs of its own - its own account, inbox or channel, any standing agreement the person wants
    different. `name`: the first name the person gave; without one I leave

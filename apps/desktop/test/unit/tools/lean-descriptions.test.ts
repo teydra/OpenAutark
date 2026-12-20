@@ -20,7 +20,7 @@ test('files.read / files.list / files.write / shell.exec say they work anywhere 
   assert.match(spec('files.read').description, /^Reads a text file anywhere on the PC/);
   assert.match(spec('files.list').description, /^Lists a folder anywhere on the PC/);
   assert.match(spec('files.write').description, /a file anywhere on this PC, as text or bytes/);
-  assert.match(spec('shell.exec').description, /^Runs a shell command on this PC or a linked PC/);
+  assert.match(spec('shell.exec').description, /^Runs a shell command on this PC or a linked one/);
   for (const name of ['files.read', 'files.list', 'shell.exec']) {
     assert.equal(spec(name).tool.remote, true, `${name} runs on the PC device names`);
     assert.ok(spec(name).schema.includes(JSON.stringify(DEVICE_PROPERTY.description)), `${name}: the shared device argument`);

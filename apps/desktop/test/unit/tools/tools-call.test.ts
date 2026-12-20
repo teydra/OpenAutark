@@ -135,7 +135,7 @@ test('Codex in browser mode finds shell.exec by name and by "secret env", and ru
   for (const entry of secretTools) registry.register(entry);
   const browser = { ...base, mode: 'browser' };
 
-  assert.match(textOf(await registry.call('tools.find', { query: 'shell.exec' }, browser, 's1')), /^shell\.exec – Runs a shell command on this PC or a linked PC, with stored secrets/);
+  assert.match(textOf(await registry.call('tools.find', { query: 'shell.exec' }, browser, 's1')), /^shell\.exec – Runs a shell command on this PC or a linked one and returns its output/);
   const asked = textOf(await registry.call('tools.find', { query: 'run command with secret env', limit: 1 }, browser, 's2')).split('\n');
   assert.match(asked[1], /^- shell\.exec \(in my list\): /, asked.join('\n'));
   assert.match(asked[2], /^ {2}Arguments: \{"type":"object"/, 'the best hit carries its whole schema');

@@ -280,8 +280,10 @@ export interface PromptParts {
   volatile: string; // pinned memory, open tasks/promises, time
   /** B-049 F6: `volatile` by section name ('now' …; joined it is `volatile`) – agents/volatile-delta.ts. */
   sections?: Array<{ name: string; text: string; failed?: true }>;
-  /** S2: `stable` by section name ('identity' …; joined by a blank line it is `stable`) – agents/session-key.ts. */
-  stableSections?: Array<{ name: string; text: string }>;
+  /** `stable` by section name ('identity' …; joined by a blank line it is `stable`). Where a section holds both, `own` is what is
+   *  the agent's or its company's (a change begins a new session, agents/session-key.ts) and `standard` Autark's text (a
+   *  running session hears its changed lines, agents/stable-delta.ts). */
+  stableSections?: Array<{ name: string; text: string; own?: string; standard?: string }>;
 }
 
 export interface ContextService {

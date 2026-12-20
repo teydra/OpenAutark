@@ -105,7 +105,7 @@ test('tasks.add {ask} from a part\'s turn: its answer wakes the asker on its own
     agent: h.org.get('ag_ida')!, runId: 'run_ida', mode: 'general', taskId: h.sign.id, conversationId: h.job.id,
     services: h.s, signal: new AbortController().signal, status: () => {},
   };
-  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Which build server?', for: 'person', notes: 'I deploy the signed build there tonight; the old server is gone.', ask: { type: 'form', fields: [{ name: 'host', label: 'Server' }] } } as never, ctx);
+  const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run({ title: 'Which build server?', for: 'person', notes: 'I deploy the signed build there tonight; the old server is gone.', ask: { type: 'form', fields: [{ name: 'host', label: 'Server' }] } } as never, ctx);
   const added = JSON.parse(String((out.content[0] as { text?: string }).text)) as { taskId: string };
   assert.equal(h.tasks.get(added.taskId)!.parentId, h.job.id);
   h.clear();

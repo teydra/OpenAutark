@@ -106,5 +106,5 @@ test('devices.list: each PC\'s security mode – this PC from its settings, a li
   assert.equal('otherPcs' in by.get('Notebook')!, false);
   assert.deepEqual(by.get('Notebook')!.load, { freeMemoryMb: 9000, runs: 0 }, 'the load stays the load');
   assert.equal('security' in by.get('Old PC')!, false, 'an older PC: no mode named');
-  assert.match(devicesList().description, /security \(each PC's own mode/);
+  assert.match(devicesList().description, /Each line also says [^.]*\bsecurity mode\b/);
 });

@@ -144,7 +144,7 @@ test('a handover keeps what the next turn must do: the guidance asks for it; the
     assert.ok(HOW_TO_COMPACT.includes(words), `how to compact: ${words}`);
   }
   const handover = (compactTool.inputSchema as { properties: { handover: { description: string } } }).properties.handover.description;
-  assert.match(handover, /next step and how I check it, real blockers and the rules I am under/);
+  assert.match(handover, /next step and how I check it, real blockers, the rules I am under/);
   // CEO 19.12.2026: no question about the handover, no word of a fresh start – agents answered both to the person.
   assert.equal(await toolText(h.services, { handover: HANDOVER }), 'Done. The changes apply from my next turn.');
   assert.equal(await toolText(h.services, { hide: [h.items()[0].id] }), 'Done. The changes apply from my next turn.');

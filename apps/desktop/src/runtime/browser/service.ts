@@ -30,7 +30,7 @@ export type { BatchOutcome, Reviewed } from './states.ts';
 export type { LaunchOptions } from './launch.ts';
 export type { BrowserChange, ViewSession } from './sessions.ts';
 
-/** The most steps one browser.act / browser.batch call runs. */
+/** The most steps one browser.act call runs. */
 export const BATCH_MAX = 20;
 
 export interface BrowserDeps {

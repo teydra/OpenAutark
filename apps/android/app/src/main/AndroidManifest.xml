@@ -131,7 +131,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-        <!-- phone.key wakeup (phoneuse/WakeActivity): showWhenLocked/turnScreenOn as attributes so Android 8.1–10 turns the
+        <!-- phone.act press wakeup (phoneuse/WakeActivity): showWhenLocked/turnScreenOn as attributes so Android 8.1–10 turns the
              screen on while starting the activity, not only after onCreate; the lock stays. -->
         <activity android:name=".phoneuse.WakeActivity" android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" android:launchMode="singleInstance"

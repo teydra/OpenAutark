@@ -4,7 +4,7 @@
 // its calls with ids, the answers and live frames it hears, and the PC's calls it answers with its own handlers.
 // Owns: these fixtures. Never: assertions.
 
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -29,14 +29,14 @@ import { fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts
 
 export const PHONE_ID = 'dev_phone0000000001';
 
-/** A stored file on disk of `size` bytes (byte i = i & 255) and its row. */
-function storedFile(size: number): { ref: FileRef; file: string } {
+/** A stored file on disk of `size` bytes (byte i = i & 255), its row, and the end of its folder. */
+function storedFile(size: number): { ref: FileRef; file: string; remove(): void } {
   const dir = mkdtempSync(path.join(tmpdir(), 'phone-link-'));
   const bytes = Buffer.from(Array.from({ length: size }, (_, i) => i & 255));
   const id = createHash('sha256').update(bytes).digest('hex');
   const file = path.join(dir, id);
   writeFileSync(file, bytes);
-  return { ref: { id, name: 'clip.mp4', mime: 'video/mp4', size, createdAt: 1 } as FileRef, file };
+  return { ref: { id, name: 'clip.mp4', mime: 'video/mp4', size, createdAt: 1 } as FileRef, file, remove: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) };
 }
 
 export async function pc(options: { beatMs?: number; fileSize?: number; timers?: Timers } = {}) {
@@ -56,7 +56,7 @@ export async function pc(options: { beatMs?: number; fileSize?: number; timers?:
   const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope({ db, numbers: () => undefined }, deviceId), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
   const repo = new DevicesRepo(db);
   const bridge = new PhoneBridge({ identity, log: silentLog, links, phone: (fp) => repo.byFingerprint(fp) });
-  return { db, bus, events, identity, rpc, links, repo, bridge, stored, stop: () => { bridge.closeAll(); links.closeAll(); rpc.close(); } };
+  return { db, bus, events, identity, rpc, links, repo, bridge, stored, stop: () => { bridge.closeAll(); links.closeAll(); rpc.close(); stored.remove(); } };
 }
 
 export type Pc = Awaited<ReturnType<typeof pc>>;

@@ -219,7 +219,7 @@ test('tool calls map to switches', () => {
   assert.deepEqual(needsOf(realTool('browser.snapshot'), {}, action(), ctx), [{ capability: 'web', web: 'tab' }]);
   assert.deepEqual(needsOf(realTool('browser.eval'), { expression: 'fetch("https://x.io")' }, action(), ctx), [{ capability: 'web' }], 'eval can reach anywhere: asks');
   assert.deepEqual(needsOf(realTool('agents.update'), { name: 'Me' }, action(), ctx), [], 'its own SYSTEM.md is its own');
-  assert.deepEqual(needsOf(realTool('agents.update'), { agentId: 'ag_b' }, action(), ctx), [{ capability: 'team' }]);
+  assert.deepEqual(needsOf(realTool('agents.update'), { agent: 'ag_b' }, action(), ctx), [{ capability: 'team' }]);
   assert.deepEqual(needsOf(realTool('agents.create'), {}, action(), ctx), [{ capability: 'team' }]);
   assert.deepEqual(needsOf(realTool('modes.save'), {}, action(), ctx), [{ capability: 'setup' }]);
   assert.deepEqual(needsOf(realTool('secrets.save'), {}, action(), ctx), [{ capability: 'accounts' }]);

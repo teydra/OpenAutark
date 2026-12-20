@@ -1,5 +1,5 @@
-// The task system end to end on the chat harness: the three commands (tools/builtin/tasks.ts:
-// tasks.add, tasks.update, tasks.list), the one give path (tasks/give.ts – the receiver told at once, the
+// The task system end to end on the chat harness: the two commands (tools/builtin/tasks.ts: tasks.save, which the
+// calls under tasks.add and tasks.update reach, and tasks.list), the one give path (tasks/give.ts – the receiver told at once, the
 // giver hearing the end, "team" picked now), waits and the person's line, pause and resume, to-dos waking their quest's
 // owner, and the owners (tasks/ownership.ts – no look on a timer of its own, an archived owner's work handed on,
 // outage retries) and the person's ring at a to-do's `at` (tasks/due.ts).
@@ -17,6 +17,7 @@ import { TaskTimes } from '../../../src/runtime/tasks/due.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { agent, harness } from '../chat/harness.ts';
+import { runToday } from '../tools/today.ts';
 
 const DAY = 24 * 3600_000;
 
@@ -30,7 +31,7 @@ function setup() {
     services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {},
   });
   const run = async (name: string, args: Record<string, unknown>, context: ToolContext) => {
-    const out = await taskTools.find((tool) => tool.name === name)!.run(args as never, context);
+    const out = await runToday(taskTools, name, args as Record<string, unknown>, context);
     const text = String((out.content[0] as { text?: string }).text);
     try { return JSON.parse(text); } catch { return text; }
   };
@@ -38,14 +39,14 @@ function setup() {
   return { ...h, chat, ctx, run, wakesOf };
 }
 
-test('three commands are offered directly; the descriptions start verb-first, in my own voice, and stand alone', () => {
+test('two commands are offered directly (tasks.save took tasks.add and tasks.update in); the descriptions start verb-first, in my own voice, and stand alone', () => {
   for (const tool of taskTools) {
     const first = tool.description.split(/(?<=\.) /)[0];
     assert.ok(first.length <= 90, `${tool.name}: "${first}" is ${first.length} characters`);
     assert.match(first, /^[A-Z][a-z]+s /, `${tool.name} starts verb-first`);
     assert.doesNotMatch(tool.description, /\byou\b|\bmay\b|\ballowed\b|only if/i, `${tool.name} speaks as me`);
   }
-  assert.deepEqual(taskTools.map((tool) => tool.name), ['tasks.add', 'tasks.update', 'tasks.list']);
+  assert.deepEqual(taskTools.map((tool) => tool.name), ['tasks.save', 'tasks.list']);
 });
 
 test('tasks.add for a colleague: they hear it at once, it goes into the quest of my turn\'s work, it stands in my quests', async () => {
@@ -141,7 +142,7 @@ test('"team" with the decision model: it sees who fits and who is free right now
   h.org.add(agent('ag_paul', 'Paul', { role: 'Dev', status: 'paused' }));
   const chat = h.chats.create({ agentIds: ['ag_ida'], createdBy: HUMAN_ID });
   const ctx: ToolContext = { agent: h.org.get('ag_ida')!, runId: 'run_1', conversationId: chat.id, mode: 'general', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} };
-  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Login-Bug beheben', for: 'team', doneWhen: 'Der Login geht wieder' } as never, ctx);
+  const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run({ title: 'Login-Bug beheben', for: 'team', doneWhen: 'Der Login geht wieder' } as never, ctx);
   const result = JSON.parse(String((out.content[0] as { text?: string }).text));
   assert.equal(result.owner, 'Mara (ag_mara)');
   assert.equal(asked.length, 1);

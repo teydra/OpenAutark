@@ -101,7 +101,7 @@ async function select(driver: Driver, serial: string | undefined, waitS: number,
     const devices = await driver.devices(waitS ? 5000 : undefined);
     signal.throwIfAborted();
     device = wanted ? devices.find((candidate) => candidate.serial === wanted) : devices.length === 1 ? devices[0] : undefined;
-    if (!wanted && devices.length > 1) throw new WorkforceError('conflict', 'Several ADB devices are attached. Pass serial from phone.devices.');
+    if (!wanted && devices.length > 1) throw new WorkforceError('conflict', 'Several ADB devices are attached. Pass one as device (phone.status lists them).');
     wanted ??= device?.serial; // never change targets mid-wait
     return device?.state === 'device' ? '' : undefined;
   };
@@ -145,7 +145,7 @@ export async function maintain(driver: Driver, check: CheckPhone, serial: string
   const device = await select(driver, serial, waitS, signal, check);
   if (!device || device.state !== 'device') {
     if (op.kind === 'status') return { serial: device?.serial ?? serial, online: false, state: device?.state ?? 'disconnected' };
-    return unavailable('No ready ADB device matches. See phone.devices; accept USB debugging on that device if needed.');
+    return unavailable('No ready ADB device matches. See phone.status; accept USB debugging on that device if needed.');
   }
   // An ID pins the connection instead of following a serial to a new transport after a reconnect.
   const target = device.transport && /^\d+$/.test(device.transport) ? ['-t', device.transport] : ['-s', device.serial];

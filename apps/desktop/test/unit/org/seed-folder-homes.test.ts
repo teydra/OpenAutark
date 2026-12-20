@@ -64,14 +64,14 @@ test('R61: an agent with a person as manager and no homes takes homes; a save th
   const self = await tool('agents.update').run({ homes: [2] } as never, ctx(lena.id));
   assert.equal(self.isError, undefined, (self.content[0] as { text: string }).text);
   assert.deepEqual(org.get(lena.id)?.homes, ['dev_t', 'dev_n']);
-  const other = await tool('agents.update').run({ agentId: lena.id, homes: [] } as never, ctx(manager.id));
+  const other = await tool('agents.update').run({ agent: lena.id, homes: [] } as never, ctx(manager.id));
   assert.equal(other.isError, undefined, 'another agent may change it too');
   assert.equal(org.get(lena.id)?.homes, undefined);
 
   const update = org.update.bind(org);
   org.update = () => { throw new Error('FOREIGN KEY constraint failed'); };
   try {
-    const refused = await tool('agents.update').run({ agentId: lena.id, homes: [2] } as never, ctx(manager.id));
+    const refused = await tool('agents.update').run({ agent: lena.id, homes: [2] } as never, ctx(manager.id));
     assert.equal(refused.isError, true);
     assert.equal((refused.content[0] as { text: string }).text, 'Nothing was saved: the record of Lena could not be written (FOREIGN KEY constraint failed). It was logged.');
   } finally {

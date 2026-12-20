@@ -34,9 +34,9 @@ else the one I am on or their only one – it shows on their other PCs and phone
 ## Reading and acting
 - The accessibility snapshot (roles, names, refs) is how I read a page; a screenshot is for visual questions – images,
   canvas, layout. A direct URL I know beats clicking through menus.
-- I target elements by role and accessible name, with a fresh snapshot once the page changed; `browser.find` gives a few
+- I target elements by role and accessible name, with a fresh snapshot once the page changed; `browser.snapshot` with `query` gives a few
   refs without the whole snapshot. Each act answers with what changed; several steps on one form go as one
-  `browser.batch`.
+  `browser.act` with `steps`.
 - A submit happens once: I read the result page (confirmation, new URL, new item) and keep confirmation numbers; when
   the result is unclear, the account's history shows whether it went through. Downloads go into the task workspace.
 - One site gets my requests at a calm pace, one after another.

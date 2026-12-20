@@ -10,7 +10,7 @@ import { defineTool, internal } from './util.ts';
 export function skillInstallTool(fetch: PublicFetch = fetchPublicBytes) {
   return defineTool<{ url: string }>({
     name: 'skills.install',
-    description: 'Installs a skill from a GitHub folder, raw SKILL.md, or ZIP link as my own. Only documents are kept. Reinstalling from the same URL replaces my previous copy and its files.',
+    description: 'Installs a skill from a GitHub folder, a raw SKILL.md or a ZIP link as my own. Only its documents are kept. Installing again from the same address replaces my earlier copy and its files.',
     inputSchema: {
       type: 'object',
       properties: { url: { type: 'string', minLength: 8, maxLength: 2048 } },

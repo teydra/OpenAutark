@@ -28,5 +28,5 @@ test('direct chats, setup and meeting creation remain separate from manual comma
   const form = source('ui/meeting/NewMeeting.tsx');
   assert.match(form, /room: true/);
   assert.match(form, /rpc\.call\('chats\.create'/);
-  assert.match(source('runtime/tools/builtin/chat-rooms.ts'), /name: 'chat\.create'/);
+  assert.match(source('runtime/tools/builtin/chat-rooms.ts'), /name: 'chat\.open'[\s\S]*room: \{ type: 'boolean'/, 'an agent opens a voice room too');
 });

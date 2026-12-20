@@ -49,26 +49,27 @@ export function nextText(parts: number, fromPart = false): string {
 const PART_SCHEMA = {
   type: 'object',
   properties: {
-    title: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.titleChars },
+    title: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.titleChars, description: `A few words, up to ${SPLIT_LIMITS.titleChars} characters.` },
     brief: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.briefChars, description: 'All the part knows, in plain sentences: for whom and why, what good looks like, what is known and decided, how it checks its result itself.' },
     returns: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.returnsChars, description: 'What I want back.' },
-    context: { type: 'string', enum: ['brief', 'fork'], description: 'brief (default): starts fresh from its brief; fork: starts as me up to now, for a piece needing what I just learned.' },
-    model: { type: 'string', minLength: 1, maxLength: 200, description: 'A model by name or family (grok, gemini); unset: mine.' },
+    context: { type: 'string', enum: ['brief', 'fork'], description: 'fork: it starts as me up to now, for a piece that needs what I just learned. Default brief.' },
+    model: { type: 'string', minLength: 1, maxLength: 200, description: "A model by name or family; default mine. As little as does this part's hardest step well." },
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
     temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
-    after: { type: 'array', items: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall - 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'Parts it waits for.' },
-    notify: { type: 'boolean', description: 'true: wake me or end my wait with this result before the rest finish.' },
-    worktree: { type: 'boolean', description: 'true: its own git worktree for file changes (agents.split_merge).' },
+    after: { type: 'array', items: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall - 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'The parts it waits for, by their place in this list, counted from 1.' },
+    notify: { type: 'boolean', description: 'true: its result wakes me, or ends my wait, before the others finish.' },
+    worktree: { type: 'boolean', description: 'true: its own git worktree for file changes; agents.split_merge brings them in.' },
     chat: { type: 'string', minLength: 1, maxLength: 80, description: 'The chat its work is for.' },
   },
   required: ['title', 'brief'], additionalProperties: false,
 };
 
-const DESCRIPTION = 'Splits my work into parts of me that run in parallel and come back into me. '
-  + 'They start when my turn ends, so I end it; I get their last words together unless I mark a part notify; a note from one wakes me for a whole turn. '
+const DESCRIPTION = 'Splits my work into parts of me that run side by side and come back into me. '
+  + 'A part starts fresh and knows only its brief, so the brief carries my understanding: the goal and its reason, what is settled, an example, how the part checks its own result. '
+  + 'The parts start when my turn ends, so I end it, and their last words reach me together; notify brings one back early, a note from one wakes me for a whole turn, and wait: true starts them now and answers in this call. '
   + 'A part runs on my model unless I name one. '
-  + 'With wait they start now and answer here; a new line or part question ends the wait. '
-  + `Up to ${SPLIT_LIMITS.partsPerCall} parts; all of them start at once.`;
+  + `Up to ${SPLIT_LIMITS.partsPerCall} parts per call, and all of them start at once. `
+  + `Up to ${SPLIT_LIMITS.activeGroupsPerAgent} groups of mine can be at work at a time; another can start once one has ended or I stopped one (agents.split_tell).`;
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
 function cwdOf(ctx: ToolContext): string | undefined {
@@ -114,9 +115,9 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
   inputSchema: {
     type: 'object',
     properties: {
-      goal: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.goalChars, description: 'The whole job.' },
+      goal: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.goalChars, description: 'The whole job, in a sentence or two.' },
       parts: { type: 'array', items: PART_SCHEMA, minItems: 1, maxItems: SPLIT_LIMITS.partsPerCall },
-      wait: { type: 'boolean', description: 'true: start now and return results in this call.' },
+      wait: { type: 'boolean', description: "true: the parts start now and their results return in this call; a new message or a part's question ends the wait." },
     },
     required: ['goal', 'parts'], additionalProperties: false,
   },
@@ -154,31 +155,32 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
   },
 });
 
-const results = defineTool<{ groupId?: string; idx?: number; steps?: number }>({
+const results = defineTool<{ group?: string; part?: number; lastSteps?: number }>({
   name: 'agents.split_results',
-  description: 'Returns the full results of my split parts, also while they run.',
+  oldFields: { groupId: 'group', idx: 'part', steps: 'lastSteps' },
+  description: 'Returns the full results of my split parts, also while they still run.',
   inputSchema: {
     type: 'object',
     properties: {
-      groupId: { type: 'string', minLength: 1, maxLength: 80, description: "Default my newest group, this thread's first; any chat's." },
-      idx: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall, description: 'One part.' },
-      steps: { type: 'integer', minimum: 1, maximum: STEPS_MAX, description: `A number from 1 to ${STEPS_MAX}, e.g. 5 (not true): instead, the last n commands of each working part.` },
+      group: { type: 'string', minLength: 1, maxLength: 80, description: 'Default my newest group; a group of any thread by its id.' },
+      part: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall, description: 'One part, by its number.' },
+      lastSteps: { type: 'integer', minimum: 1, maximum: STEPS_MAX, description: 'A number up to 30, e.g. 5: instead of results, the last n commands of each part still at work.' },
     },
     additionalProperties: false,
   },
   category: 'read',
   needs: {},
-  describe: (args) => internal(`Read ${args.steps ? 'the steps of my parts' : 'split results'}${args.groupId ? ` of ${args.groupId}` : ''}${args.idx ? ` #${args.idx}` : ''}`),
+  describe: (args) => internal(`Read ${args.lastSteps ? 'the steps of my parts' : 'split results'}${args.group ? ` of ${args.group}` : ''}${args.part ? ` #${args.part}` : ''}`),
   async run(args, ctx) {
     const splits = ctx.services.splits;
     if (!splits) return failure(UNAVAILABLE);
-    if (args.steps) {
-      const group = myGroup(ctx, args.groupId);
-      if (!group) return failure(args.groupId ? `I have no split group ${clip(args.groupId, 80)}.` : 'I have no split group yet.');
-      return text(stepsText(ctx.services.runs, group, args.steps, args.idx));
+    if (args.lastSteps) {
+      const group = myGroup(ctx, args.group);
+      if (!group) return failure(args.group ? `I have no split group ${clip(args.group, 80)}.` : 'I have no split group yet.');
+      return text(stepsText(ctx.services.runs, group, args.lastSteps, args.part));
     }
     // FIXES-3 A3: what my own turn reads here is gathered when it ends 'done' (a part's run gathers nothing).
-    return text(splits.results(ctx.agent.id, { ...(args.groupId ? { groupId: args.groupId } : {}), ...(args.idx ? { idx: args.idx } : {}), thread: ownThread(ctx), ...(ctx.split ? {} : { runId: ctx.runId }) }));
+    return text(splits.results(ctx.agent.id, { ...(args.group ? { groupId: args.group } : {}), ...(args.part ? { idx: args.part } : {}), thread: ownThread(ctx), ...(ctx.split ? {} : { runId: ctx.runId }) }));
   },
 });
 

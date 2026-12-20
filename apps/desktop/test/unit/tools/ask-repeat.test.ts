@@ -20,10 +20,9 @@ test('the same question to the same person within 7 days is refused with the ear
   const chat = h.chats.create({ agentIds: ['ag_ida', 'ag_jonas'], createdBy: HUMAN_ID });
   const run = async (agentId: string, args: Record<string, unknown>) => {
     const ctx: ToolContext = { agent: h.org.get(agentId)!, runId: 'run_1', conversationId: chat.id, mode: 'general', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} };
-    const out = await taskTools.find((tool) => tool.name === name(args))!.run(args as never, ctx);
+    const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run(args as never, ctx);
     return { error: out.isError === true, text: String((out.content[0] as { text?: string }).text) };
   };
-  const name = (args: Record<string, unknown>) => ('ask' in args ? 'tasks.add' : 'tasks.update');
   const ask = (title: string) => ({ title, for: 'person', notes: 'The release needs a stop until the audit fixes are in; with yes I set it.', ask: { type: 'confirm' } });
 
   const first = await run('ag_ida', ask('Soll ich den Release-Lock setzen?'));

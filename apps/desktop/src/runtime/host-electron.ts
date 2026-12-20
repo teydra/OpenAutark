@@ -36,7 +36,7 @@ const TIMEOUTS: Partial<Record<HostOp, number>> = {
   'pdf.print': (PDF_LIMITS.waiting + 1) * PDF_LIMITS.jobMs + 15_000, // 08.12.2026: its own queue (main/print-pdf.ts)
   meeting: 40_000, // 19.12.2026: the longest is a share – the page takes the screen, then the service its button
   trash: 10 * 60_000, // 10.12.2026: a big folder, or a Windows elevation question
-  sideBrowser: SIDE_CALL_MAX_MS, // B-055: a browser.wait or a 20-step batch in the side browser (01.12.2026: an act stops itself after SIDE_ACT_BUDGET_MS)
+  sideBrowser: SIDE_CALL_MAX_MS, // B-055: a wait for the page or 20 steps in the side browser (01.12.2026: an act stops itself after SIDE_ACT_BUDGET_MS)
 };
 
 export class HostBridgeClient {

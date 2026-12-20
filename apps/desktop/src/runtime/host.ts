@@ -56,7 +56,7 @@ export interface Host {
   openExternal(url: string): Promise<void>;
   openPath(path: string, reveal?: boolean): Promise<void>;
   capture?: HostCapture; // missing on headless hosts without a display
-  /** MM4: missing on hosts without app windows (headless) – media.look fails clearly there. */
+  /** MM4: missing on hosts without app windows (headless) – media.view fails clearly there for a video. */
   media?: HostMedia;
   /** B-055: an agent works in the person's side browser (shared/model/side-browser.ts; main/side-driver answers); missing on headless hosts. */
   sideBrowser?(call: SideBrowserCall): Promise<SideBrowserResult>;

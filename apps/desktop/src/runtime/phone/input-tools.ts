@@ -15,9 +15,9 @@ import { replayInput, saveRecording, inputSecretOf, type InputTarget } from '../
 import { withHandles, judgeHandles, handlesIn } from '../secrets/handles.ts';
 import type { PhoneDriver, PhoneStepOptions, PhoneTree } from './driver.ts';
 import { PHONE_LINKED } from './linked.ts';
-import { phone, phoneStep, SERIAL } from './step.ts';
+import { phone, phoneStep } from './step.ts';
 
-const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the input recording.' };
+const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the recording.' };
 /** The wake and the look after it: the lock screen needs a moment before it takes a swipe, then it is looked at every LOOK_MS up to LOCK_WAIT_MS. */
 const WAKE_MS = 600, LOOK_MS = 500, LOCK_WAIT_MS = 5_000;
 
@@ -49,18 +49,17 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
 
   const record = defineTool<{ name: string; description: string; serial?: string }>({
     name: 'phone.record_input',
-    description: `Records the person's private taps or swipes on the phone (lock pattern, PIN keypad, drawing) as a secret I never see. A small red bar shows; the person gets the screen in front of them (unlock code: phone locked first), taps Start (${RECORD_SECONDS} s), enters it, taps Stop (fresh ${RECORD_SECONDS} s; ✕ discards; "Try again" restarts, not on the lock screen). Only Start to Stop is recorded. I get the secret:// handle and a description; phone.enter_input replays it, waking and swiping up itself. Text secrets: secrets.save.`,
+    description: `Records the person's private taps or swipes on the phone as a secret I never see. It is for a lock pattern, a PIN keypad, a drawing. A small red bar shows; the person gets the screen in front of them (for an unlock code the phone is locked first), taps Start (${RECORD_SECONDS} s), enters it and taps Stop; ✕ discards, "Try again" restarts. Only Start to Stop is recorded. I get the secret:// handle and a description, and phone.enter_input replays it. A secret that is text goes into secrets.save.`,
     inputSchema: {
       type: 'object',
       properties: {
-        name: { type: 'string', minLength: 2, maxLength: 120, description: 'Catalog name, e.g. "S9 unlock pattern".' },
-        description: { type: 'string', minLength: 10, maxLength: 1500, description: 'The app or screen and its layout in words, so a later replay finds the same screen ("Lock screen of the S9, 3×3 pattern dots in the lower half"). Never the input itself.' },
-        serial: SERIAL,
+        name: { type: 'string', minLength: 2, maxLength: 120, description: 'Its name in the catalog, e.g. "S9 unlock pattern".' },
+        description: { type: 'string', minLength: 10, maxLength: 1500, description: 'The app or screen and its layout in words, so that a later replay finds the same screen ("Lock screen of the S9, 3×3 pattern dots in the lower half"); the input itself stays out.' },
       },
       required: ['name', 'description'],
       additionalProperties: false,
     },
-    category: 'device', remote: true,
+    category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone' },
     // The person's own touches go on to the app in front, as they make them.
     describe: (args, ctx) => phone(`Record a private input on the phone as "${String(args.name).slice(0, 60)}"`, ctx, false),
@@ -95,9 +94,9 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
 
   const enter = defineTool<{ secret: string; serial?: string }>({
     name: 'phone.enter_input',
-    description: "Enters a stored input recording (phone.record_input) on the phone by its secret:// handle, once. It first checks that the phone shows the recorded screen – size, app, the buttons' places and labels – and touches nothing if they differ (moved layout, shuffled keypad). After a try that seemed to fail the next one needs the person's ✓ in the bubble.",
-    inputSchema: { type: 'object', properties: { secret: SECRET, serial: SERIAL }, required: ['secret'], additionalProperties: false },
-    category: 'device', remote: true,
+    description: "Enters a stored input recording on the phone by its secret:// handle, once. phone.record_input makes such a recording; for an unlock this tool wakes the phone and swipes up itself. It checks first that the phone shows the recorded screen (size, app, the buttons' places and labels) and touches nothing when they differ, as with a moved layout or a shuffled keypad. After a try that seemed to fail, the next one needs the person's ✓ in the bubble.",
+    inputSchema: { type: 'object', properties: { secret: SECRET }, required: ['secret'], additionalProperties: false },
+    category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone' }, waitsOn: 'phone',
     describe: (args, ctx) => withHandles(phone('Enter a stored input recording on the phone', ctx, false), judgeHandles(ctx, handlesIn([String(args.secret ?? '')])), 'entered on the phone, never shown'),
     async run(args, ctx) {
@@ -111,7 +110,7 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
         async prepare(value) {
           const now = await adb.state(serial, step(ctx));
           // Another recording on a dark screen: the person turns it on, as before. Nothing is touched.
-          if (!value.locked) return now.interactive ? undefined : 'the phone screen is off. The person turns it on, or phone.key wakeup lights it (the lock stays), then I call again.';
+          if (!value.locked) return now.interactive ? undefined : 'the phone screen is off. The person turns it on, or phone.act (press wakeup) lights it (the lock stays), then I call again.';
           if (now.interactive && !now.locked) return undefined; // unlocked: the check below says so plainly
           const look = async () => planReplay(value, await this.screen(value));
           const shows = async () => (await look()).ok;

@@ -16,12 +16,12 @@ test('an asked end is the upper bound: a quarter second sends a quarter second, 
     const take = await t.put(voicedWav(4000), 'take.wav');
     t.attach(t.chat.id, take);
     await t.media.idle();
-    const { out } = await call({ fileId: take.id, start: 1, end: 1.25, ...QUESTION }, t.ctx());
+    const { out } = await call({ file: take.id, start: 1, end: 1.25, ...QUESTION }, t.ctx());
     assert.equal(out.isError, undefined, textOf(out));
     const sent = Buffer.from(t.chats()[0].body.messages[1].content[1].input_audio.data, 'base64');
     assert.equal((sent.length - 44) / 2, 4_000, '250 ms of 16 kHz mono');
 
-    const short = (await call({ fileId: take.id, start: 1, end: 1.05, ...QUESTION }, t.ctx())).out;
+    const short = (await call({ file: take.id, start: 1, end: 1.05, ...QUESTION }, t.ctx())).out;
     assert.match(textOf(short), /pass end at least 0\.1 s after start/);
     assert.equal(t.chats().length, 1, 'nothing sent for it');
   } finally { await t.close(); }
@@ -34,7 +34,7 @@ test('a selection that cannot be decoded here: the saved text is labelled as the
     t.attach(t.chat.id, clip);
     await t.media.idle();
     storeHearing(t.h.services, clip.id, 'Opening. Middle. Closing.');
-    const report = (await call({ fileId: clip.id, start: 15, end: 20, ...QUESTION }, t.ctx())).out.structured as Record<string, string>;
+    const report = (await call({ file: clip.id, start: 15, end: 20, ...QUESTION }, t.ctx())).out.structured as Record<string, string>;
     assert.match(report.soundsNote, /^No sounds:/);
     assert.equal(report.transcript, 'Opening. Middle. Closing.');
     assert.equal(report.transcriptNote, "It is the whole recording's, without times.");

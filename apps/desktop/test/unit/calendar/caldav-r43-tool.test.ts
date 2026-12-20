@@ -1,4 +1,4 @@
-// Round 43 (16.12.2026): calendar.meeting on a CalDAV calendar is honest – a change reads the calendar again first (and
+// Round 43 (16.12.2026): calendar.save on a CalDAV calendar is honest – a change reads the calendar again first (and
 // stops when that fails), a guest is invited or the write is refused, a calendar address with a query gets the entry as a
 // file of its own, and a message with an answer is never dropped silently. The real tool and the real CalDAV provider
 // against a fake DAV session.
@@ -55,7 +55,8 @@ function setup(options: { entry?: string; writeHref?: string; refresh?: boolean;
     // The stored row of the entry, as a sync leaves it: connected rows are read only in the database.
     row = asRow((await provider.read(SOURCE, { from: NOW, to: NOW + 7 * 86_400_000 }, 'UTC') as { full: object[] }).full[0]);
     calls.length = 0;
-    const out = await calendarTools.find((tool) => tool.name === 'calendar.meeting')!.run({ id: 'r', ...args } as never, ctx);
+    const tool = calendarTools.find((one) => one.name === 'calendar.save')!;
+    const out = await tool.run((tool.shape?.({ id: 'r', ...args }) ?? args) as never, ctx); // the old `action` values go through shape, as in the registry
     const text = (out.content[0] as { text: string }).text;
     return { error: out.isError === true, text, data: out.isError ? undefined : JSON.parse(text) as Record<string, unknown> };
   };

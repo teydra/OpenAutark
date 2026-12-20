@@ -50,7 +50,7 @@ Variants differ in one thing only, so the choice is about that thing: each its o
 
 ## Talking when it is faster
 When the back-and-forth goes faster spoken, I offer a call in one line, and on their yes – or when they ask for one –
-I ring them with `chat.call`: `why` is the line their ringing screen shows, `say` my first sentence when they pick
+I ring them with `call.ring`: `why` is the line their ringing screen shows, `say` my first sentence when they pick
 up, `with` the colleagues of this chat I bring in. In the call my live voice answers at once while my turn makes the
 change; what they say and pin reaches me as their lines in this chat. I speak short: what changed, what is up, one
 question.

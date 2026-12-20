@@ -71,7 +71,7 @@ test('RPC messages.send: a line typed by an agent into the window or the phone a
   assert.equal(own.authorId, HUMAN_ID);
 });
 
-test('chat.create / chat.direct: an agent\'s test chat is hidden from the person\'s list, another is not', async () => {
+test('chat.open: an agent\'s test chat is hidden from the person\'s list, another is not', async () => {
   for (const title of ['Test by Sara layout', 'Test_by_Sara_clean_echo', 'Test: echo', 'test', 'Testchat Mikro']) assert.equal(testTitle(title), true, title);
   for (const title of ['Testament', 'Tests of the new app', 'Research', undefined, 'Latest test']) assert.equal(testTitle(title), false, String(title));
   const h = harness();
@@ -83,10 +83,10 @@ test('chat.create / chat.direct: an agent\'s test chat is hidden from the person
     const out = await tool.run(args as never, ctx);
     return JSON.parse((out.content[0] as { text: string }).text).chatId as string;
   };
-  const hidden = await run('chat.create', { title: 'Test_by_Sara_layout', members: ['human'] });
+  const hidden = await run('chat.open', { title: 'Test_by_Sara_layout', with: ['human'] });
   assert.equal(h.chats.get(hidden)?.settings.hiddenFromList, true);
-  const direct = await run('chat.direct', { with: 'human', topic: 'Test by Sara clean echo' });
+  const direct = await run('chat.open', { with: 'human', title: 'Test by Sara clean echo' });
   assert.equal(h.chats.get(direct)?.settings.hiddenFromList, true);
-  const shown = await run('chat.create', { title: 'Research', members: ['human', 'ag_ava'] });
+  const shown = await run('chat.open', { title: 'Research', with: ['human', 'ag_ava'] });
   assert.equal(h.chats.get(shown)?.settings.hiddenFromList, undefined);
 });

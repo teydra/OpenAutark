@@ -19,6 +19,7 @@ import { addLine } from '../../../src/runtime/tasks/line.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { agent } from '../chat/harness.ts';
 import { setup } from '../agents/fixture.ts';
+import { runToday } from '../tools/today.ts';
 
 function world() {
   const h = setup();
@@ -47,7 +48,7 @@ function world() {
     return { plan, wake, ctx };
   };
   const run = async (ctx: ToolContext, name: string, args: Record<string, unknown>) => {
-    const out = await taskTools.find((tool) => tool.name === name)!.run(args as never, ctx);
+    const out = await runToday(taskTools, name, args as Record<string, unknown>, ctx);
     const text = String((out.content[0] as { text?: string }).text);
     assert.equal(out.isError, undefined, text);
     return JSON.parse(text) as { taskId: string; status: string };

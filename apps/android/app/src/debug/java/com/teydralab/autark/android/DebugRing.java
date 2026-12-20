@@ -3,7 +3,7 @@
 // feeds a fake 'notify' event of kind 'call' into the same code path the PC's event takes (AppNotices.event → CallNotice.show).
 // Extras (all optional): id (default dbg1), ms (the ring lasts this long from now, default 45000; 0 = the time-up event, the notice goes),
 // alert ('sound' | 'display'; absent = absent in the event, like an older PC), title (Konrad · Autark), why, with (comma list), conv (chat id,
-// default ch_demo), devices (a JSON array text as the PC's `devices`), volume (0–100) and vibrate (true|false) as the agent chose them in chat.call.
+// default ch_demo), devices (a JSON array text as the PC's `devices`), volume (0–100) and vibrate (true|false) as the agent chose them in call.ring.
 // The same from a link (phones without adb for agents): DebugRingLink, http://ring-test.invalid/ring?alert=sound&volume=30&vibrate=false&ms=20000&id=x. Never: exists in a release build, or reaches a PC.
 package com.teydralab.autark.android;
 

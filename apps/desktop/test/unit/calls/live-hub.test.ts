@@ -125,7 +125,7 @@ test('call.say into a named call follows who may join it: not a member of its ch
   const session = fakeSession();
   s.startCall();
   s.hub.attachVoice('call_1', session, VOICE);
-  const group = await say(s, { text: 'Let me in.', callId: 'call_1' }, 'ag_cid');
+  const group = await say(s, { text: 'Let me in.', call: 'call_1' }, 'ag_cid');
   assert.equal(group.out.isError, true);
   assert.match(group.text, /I cannot speak into this call: not in this chat/);
   const direct = findOrCreateDirect(s.services, 'human', 'ag_ava');
@@ -133,11 +133,11 @@ test('call.say into a named call follows who may join it: not a member of its ch
   s.log.start(direct, 'call_d');
   const own = fakeSession();
   s.hub.attachVoice('call_d', own, VOICE);
-  const private1 = await say(s, { text: 'Psst.', callId: 'call_d' }, 'ag_ben');
+  const private1 = await say(s, { text: 'Psst.', call: 'call_d' }, 'ag_ben');
   assert.match(private1.text, /private 1:1/);
   assert.deepEqual([...session.said, ...own.said].filter((line) => line.startsWith('tell')), []);
-  assert.ok(!(await say(s, { text: 'Hi.', callId: 'call_d' }, 'ag_ava')).out.isError, 'its own agent may');
-  assert.ok(!(await say(s, { text: 'Hi all.', callId: 'call_1' }, 'ag_ben')).out.isError, 'a colleague of the chat may');
+  assert.ok(!(await say(s, { text: 'Hi.', call: 'call_d' }, 'ag_ava')).out.isError, 'its own agent may');
+  assert.ok(!(await say(s, { text: 'Hi all.', call: 'call_1' }, 'ag_ben')).out.isError, 'a colleague of the chat may');
 });
 
 test('the call\'s lines show what is said, without Markdown; a quiet post is read in the chat and is no line of the call (08.12.2026)', async () => {

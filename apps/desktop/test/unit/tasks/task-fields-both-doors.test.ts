@@ -17,6 +17,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { Task } from '../../../src/shared/model/tasks.ts';
 import { peopleRig } from '../people/rig.ts';
+import { todayIn } from '../tools/today.ts';
 
 const HOUR = 3_600_000;
 const PRIORITY_WORDS = ['normal', 'high', 'urgent'];
@@ -36,8 +37,9 @@ type Setup = Awaited<ReturnType<typeof setup>>;
 type Outcome = { refused: string; code?: string } | { id: string };
 
 async function tool(s: Setup, name: string, args: Record<string, unknown>): Promise<Outcome> {
-  const command = taskTools.find((entry) => entry.name === name)!;
-  const given = coerce(args, command.inputSchema); // as the registry calls it (tools/registry.ts)
+  const today = todayIn(taskTools, name, args); // an old name (tasks.add, tasks.update) as the registry reads it
+  const command = today.tool;
+  const given = coerce(today.args, command.inputSchema); // as the registry calls it (tools/registry.ts)
   const errors = validate(given, command.inputSchema);
   if (errors.length) return { refused: errors.join('\n') };
   try {

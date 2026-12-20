@@ -94,12 +94,12 @@ test('a part with many steps shows its newest and says how many came before', ()
   for (let n = 1; n <= 80; n++) call(w, runId, `c${n}`, 'files.read', `Read file number ${n} of the long list`);
   w.lanes.end(w.lanes.started[0], 'done', { answer: 'All read.' });
   const did = w.splits.pendingResults('ag_ava', CHAT)!.text.split(`${DID_LEAD}\n`)[1];
-  assert.match(did, /^- … \d+ earlier steps \(agents\.split_results \{steps\}\)\n/);
+  assert.match(did, /^- … \d+ earlier steps \(agents\.split_results \{lastSteps\}\)\n/);
   assert.ok(did.endsWith('- files.read: Read file number 80 of the long list'), did);
   assert.ok(did.length < DIGEST_CHARS + 80, String(did.length));
 });
 
-test('an engine\'s own shell call shows its name only, the same in the block and in agents.split_results {steps}', () => {
+test('an engine\'s own shell call shows its name only, the same in the block and in agents.split_results {lastSteps}', () => {
   const w = world();
   const groupId = splitAndEnd(w, [part('Shell')]);
   const runId = w.lanes.lanes.get(w.lanes.started[0])!.runId;

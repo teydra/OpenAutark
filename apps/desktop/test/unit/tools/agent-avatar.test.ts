@@ -87,7 +87,7 @@ test('an agent sets its own portrait from its Codex image; one quiet line', asyn
 test('a manager sets a report\'s portrait from its own media.image result; never from someone else\'s run', async () => {
   const { org, manager, dev, run, portrait } = rig();
   const mine = portrait(manager.id, 'media');
-  assert.equal((await run(manager, 'agents.update', { agentId: dev.id, avatar: { fileId: mine }, reason: 'Team portrait' })).failed, false);
+  assert.equal((await run(manager, 'agents.update', { agent: dev.id, avatar: { fileId: mine }, reason: 'Team portrait' })).failed, false);
   assert.equal(org.get(dev.id)!.avatar.value, mine);
 
   const theirs = portrait(dev.id, 'codex');
@@ -137,8 +137,8 @@ test('never over a photo the person chose; an image an agent set may be replaced
   org.update(dev.id, { avatar: { kind: 'image', value: photo } }); // the person's choice (Team › agent)
   assert.equal(personPhoto(h.db, org.get(dev.id)!), true);
   const mine = portrait(manager.id, 'codex');
-  assert.match((await run(manager, 'agents.update', { agentId: dev.id, avatar: { fileId: mine }, reason: 'Portrait' })).text, /photo the person chose/);
-  assert.match((await run(manager, 'agents.update', { agentId: dev.id, avatar: { emoji: '🎬' }, reason: 'Emoji' })).text, /photo the person chose/);
+  assert.match((await run(manager, 'agents.update', { agent: dev.id, avatar: { fileId: mine }, reason: 'Portrait' })).text, /photo the person chose/);
+  assert.match((await run(manager, 'agents.update', { agent: dev.id, avatar: { emoji: '🎬' }, reason: 'Emoji' })).text, /photo the person chose/);
   assert.equal(org.get(dev.id)!.avatar.value, photo);
 
   assert.equal((await run(manager, 'agents.update', { avatar: { fileId: mine } })).failed, false);

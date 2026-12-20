@@ -73,7 +73,7 @@ test('a move by command while her PC is out of reach: agents.update device on C 
   c.h.services.devices.list = () => list().map((device) => ({ ...device, n: net.devices.get(device.id)?.n }));
   const update = agentTools.find((tool) => tool.name === 'agents.update')!;
   const ctx = { agent: lead, services: c.h.services, runId: 'run_c', mode: 'manager', signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
-  const out = await update.run({ agentId: MARA, device: c.device.n } as never, ctx);
+  const out = await update.run({ agent: MARA, device: c.device.n } as never, ctx);
   assert.match(JSON.stringify(out.content), /\\"ok\\":true/, JSON.stringify(out.content));
   await settle();
   assert.equal(homeElsewhere(c.h.services, MARA), undefined, 'she runs on C now');

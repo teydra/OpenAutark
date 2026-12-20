@@ -1,8 +1,8 @@
-// browser.batch and browser.find, and the change lists of browser.act: a batch runs its steps in order and
-// stops at the first failure (done count + one change list), a step with submit makes the call an outside effect,
-// stored secrets fill in a batch too; find returns only matching snapshot lines with refs; act answers with the lines
-// that changed (the whole snapshot on a new page, with full, or when most of the page changed). B-081: a batch glides
-// to a pointed step by default like act; instant jumps when the agent passes it.
+// browser.act with steps, browser.snapshot with query, and browser.act's change lists: steps run in order and stop at
+// the first failure (done count + one change list), a step with submit makes the call an outside effect, stored secrets
+// fill in steps too; query returns only matching snapshot lines with refs; act answers with the lines that changed (the
+// whole snapshot on a new page, with full, or when most of the page changed). B-081: steps move like a hand to a pointed
+// step by default, like one action; instant jumps when the agent passes it.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,7 +42,7 @@ test('batch: steps run in order with one change list; it stops at the first fail
     if (name === 'check') page.snapshot = FORM.replace('checkbox "Terms" [ref=e4]', 'checkbox "Terms" [checked] [ref=e4]');
   };
   page.boxes.set('aria-ref=e4', { x: 100, y: 200, width: 20, height: 20 }); // a pointed step with a box: instant still jumps
-  const output = await tool(tools, 'browser.batch').run({ steps: [
+  const output = await tool(tools, 'browser.act').run({ steps: [
     { action: 'fill', ref: 'e2', value: 'Ada' }, { action: 'fill', ref: 'e3', value: 'ada@example.com' }, { action: 'check', ref: 'e4' },
     { action: 'click', ref: 'e9' }, { action: 'click', ref: 'e5', submit: true },
   ], motion: 'instant' }, ctx);
@@ -60,19 +60,19 @@ test('batch: steps run in order with one change list; it stops at the first fail
 test('batch: my mouse moves like a hand to a pointed step by default (21.11.2026), and the text says so', async () => {
   const { tools, page, ctx, browser } = await formPage();
   page.boxes.set('aria-ref=e4', { x: 100, y: 200, width: 20, height: 20 });
-  await tool(tools, 'browser.batch').run({ steps: [{ action: 'click', ref: 'e4' }] }, ctx);
+  await tool(tools, 'browser.act').run({ steps: [{ action: 'click', ref: 'e4' }] }, ctx);
   assert.ok(page.moves.length > 3, 'human: real mouse moves on the way');
   assert.deepEqual(page.moves.at(-1), { x: 110, y: 210 }, "it ends on the element's centre");
-  const batch = tool(tools, 'browser.batch');
+  const batch = tool(tools, 'browser.act');
   const motion = (batch.inputSchema.properties as Record<string, { description: string }>).motion!.description;
-  assert.match(motion, /^human \(default/); // owner 21.11.2026: the person's hand is the default
+  assert.match(motion, /human \(the default/); // owner 21.11.2026: the person's hand is the default
   assert.doesNotMatch(`${batch.description} ${motion}`, /default for batch|jumps unless/);
   await browser.close();
 });
 
 test('batch: a step with submit makes the call an outside effect; stored secrets fill in a batch', async () => {
   const { tools, ctx, browser, page } = await formPage();
-  const batch = tool(tools, 'browser.batch');
+  const batch = tool(tools, 'browser.act');
   const judged = batch.describe!({ steps: [{ action: 'fill', ref: 'e2', value: 'Ada' }, { action: 'click', ref: 'e5', submit: true }] }, ctx);
   assert.deepEqual([judged.external, judged.reversible], [true, false]);
   assert.match(judged.summary, /^Batch of 2: fill element e2; click element e5/);
@@ -86,12 +86,12 @@ test('batch: a step with submit makes the call an outside effect; stored secrets
 
 test('find: only the matching snapshot lines with refs; the refs count for the next act', async () => {
   const { tools, ctx, browser } = await formPage();
-  const text = textOf(await tool(tools, 'browser.find').run({ query: 'textbox' }, ctx));
+  const text = textOf(await tool(tools, 'browser.snapshot').run({ query: 'textbox' }, ctx));
   assert.match(text, /textbox "Name" \[ref=e2\]\ntextbox "Email" \[ref=e3\]/);
   assert.ok(!text.includes('button'), 'small output');
   assert.deepEqual(findLines(FORM, 'button create').lines, ['button "Create account" [ref=e5]']);
   assert.deepEqual(findLines(FORM, 'e6').lines, ['link "Help" [ref=e6]'], 'a ref finds its line');
-  assert.match(textOf(await tool(tools, 'browser.find').run({ query: 'nothing here' }, ctx)), /Nothing on the page matches "nothing here"/);
+  assert.match(textOf(await tool(tools, 'browser.snapshot').run({ query: 'nothing here' }, ctx)), /Nothing on the page matches "nothing here"/);
   await browser.close();
 });
 

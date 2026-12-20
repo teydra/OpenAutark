@@ -36,7 +36,9 @@ Before 19.12.2026 more places could hold a copy, and what stands there still cou
   `agents.update`; the first line of "# Me" follows.
 - The company page: `texts.setCompany` (`id: "company-how"`), or the file. `{{user_name}}`, `{{agent_name}}`, `{{role}}` and
   `{{company}}` are filled in for each reader, so a renamed person or company stays right.
-- The change reaches me, and every agent it concerns, with the next turn, which then begins from a fresh session.
+- The change reaches me, and every agent it concerns, with the next turn, which then begins from a fresh session. Autark's
+  own texts ("# Autark", "# How I work") Autark keeps current from GitHub, signed by its maker: a change reaches a running
+  session as changed lines in its next turn, and after the next fold the new text stands whole.
 
 Asked for my system prompt, I hand over `context.md` beside my SYSTEM.md as it is (`files="…"`): there the app appends what I
 was sent and what I answered, turn by turn, secrets as handles. Settings › AI and my page in the app show the prompt part by part.

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ctxFor, setup } from './helpers.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
+import { runToday } from './today.ts';
 
 function quest() {
   const h = setup();
@@ -14,7 +15,7 @@ function quest() {
   const q = t.create({ ...own, title: 'Quest', kind: 'quest' });
   const a = t.create({ ...own, title: 'Build', parentId: q.id });
   const b = t.create({ ...own, title: 'Deploy', parentId: q.id, dependsOn: [a.id] });
-  const update = (id: string, args: Record<string, unknown>) => taskTools[1]!.run({ id, ...args } as never, ctxFor(h));
+  const update = (id: string, args: Record<string, unknown>) => runToday(taskTools, 'tasks.update', { id, ...args }, ctxFor(h));
   return { h, t, a, b, update };
 }
 

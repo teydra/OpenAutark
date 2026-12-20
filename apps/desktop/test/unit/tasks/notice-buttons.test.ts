@@ -25,7 +25,7 @@ function setup() {
     services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {},
   };
   const ask = async (block: Record<string, unknown>, title = 'Which build goes out today?'): Promise<string> => {
-    const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({
+    const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run({
       title, for: 'person', notes: 'I ship the build you pick and tell the testers.', ask: block,
     } as never, ctx);
     const text = String((out.content[0] as { text?: string }).text);

@@ -125,7 +125,7 @@ test('tasks.update with a new owner and a wait in one call keeps the new wait, a
   const s = setup();
   const build = s.create('Build');
   s.wait(build.id, 'ag_ava', 'review');
-  const update = taskTools.find((tool) => tool.name === 'tasks.update')!;
+  const update = taskTools.find((tool) => tool.name === 'tasks.save')!;
   const ctx = { agent: s.h.org.get('ag_tom')!, runId: 'run_1', mode: 'general', services: s.h.services, signal: new AbortController().signal, status: () => {} };
   await update.run({ id: build.id, for: 'ag_bob', doneWhen: 'Built', waiting: 'Ava: sign it off' } as never, ctx as never);
   const after = s.h.tasks.get(build.id)!;

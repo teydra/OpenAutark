@@ -1,4 +1,4 @@
-// browser.batch in an agent's own browser: the steps of one batch on one tab, one after another with Playwright's own
+// The steps of browser.act in an agent's own browser: one batch on one tab, one after another with Playwright's own
 // waiting, no fixed pause between them; stops at the first failing step or when `stop` says why (the person took the
 // browser over). A step with `secretId` gets the stored value at fill time. service.ts takes the one snapshot afterwards.
 // Owns: the step loop. Never: takes snapshots or opens pages.
@@ -10,7 +10,7 @@ import { hostOf, locate, perform, translateError, type BrowserAction, type Brows
 import { expectTarget } from './target.ts';
 import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
 
-/** One step of browser.batch (`secretId`: fill or type a stored secret). */
+/** One step of browser.act (`secretId`: fill or type a stored secret). */
 export interface BatchStep { action: BrowserAction; target?: BrowserTarget; value?: string; secretId?: string; values?: string[]; key?: string; files?: string[]; amount?: number; offset?: { x: number; y: number } }
 
 /** fb_1m7mtty0aszywt5y0 (17.11.2026): a click or hover at a point inside the element (CSS px from its top-left) – an image

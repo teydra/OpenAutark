@@ -12,8 +12,8 @@ import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.t
 import type { Agent } from '../../../src/shared/model/org.ts';
 
 const AGENT = { id: 'ag_tom', name: 'Tom', mode: 'general' } as Agent;
-const WAITS = new Set(['browser.wait', 'computer.wait']);
-const OFFER = ['browser.wait', 'computer.wait', 'shell.exec', 'files.write', 'tools.call'];
+const WAITS = new Set(['browser.snapshot', 'browser.wait', 'computer.wait']);
+const OFFER = ['browser.snapshot', 'browser.wait', 'computer.wait', 'shell.exec', 'files.write', 'tools.call'];
 
 function setup() {
   const running: Array<{ name: string; runId: string; signal: AbortSignal }> = [];

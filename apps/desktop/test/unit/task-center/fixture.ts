@@ -6,7 +6,8 @@
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { Agent, Space } from '../../../src/shared/model/org.ts';
 import type { DecisionRequest, DecisionResult, DecisionService, RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { runToday } from '../tools/today.ts';
 import { quickCreate } from '../../../src/runtime/tasks/quick.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { agent, harness, tick } from '../chat/harness.ts';
@@ -44,12 +45,11 @@ export function center(options: CenterOptions = {}) {
   const s = h.services as RuntimeServices;
   /** The microtasks of the last writes ran. */
   const settle = async () => { await tick(); await tick(); };
-  const tool = (name: string): ToolDef => taskTools.find((item) => item.name === name)!;
   const ctxFor = (agentId: string, extra: Partial<ToolContext> = {}): ToolContext => ({
     agent: h.org.get(agentId)!, runId: `run_${agentId}`, mode: 'general', services: s, signal: new AbortController().signal, status: () => {}, ...extra,
   }) as ToolContext;
   const call = async (agentId: string, name: string, args: Record<string, unknown>, extra: Partial<ToolContext> = {}) => {
-    const out = await tool(name).run(args as never, ctxFor(agentId, extra));
+    const out = await runToday(taskTools, name, args, ctxFor(agentId, extra)); // an old name (tasks.add, tasks.update) as the registry reads it
     const text = (out.content[0] as { text: string }).text;
     return { error: out.isError === true, text, data: out.isError ? undefined : (() => { try { return JSON.parse(text) as Record<string, unknown>; } catch { return undefined; } })() };
   };

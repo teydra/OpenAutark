@@ -137,15 +137,15 @@ test('skills.save with main: true writes a versioned Main Skill into the agent f
   try {
     const save = skillTools.find((entry) => entry.name === 'skills.save')!;
     const ctx = { services, agent: f.org.get(writer.id)!, runId: 'run_1', mode: 'general', status: () => undefined } as never;
-    assert.match(save.describe!({ name: 'house-style', description: 'x', body: 'y', main: true } as never, ctx).summary, /main skill/);
-    await save.run({ name: 'house-style', description: 'Our house style for every text.', body: 'Short sentences.', main: true } as never, ctx);
+    assert.match(save.describe!({ name: 'house-style', description: 'x', text: 'y', main: true } as never, ctx).summary, /main skill/);
+    await save.run({ name: 'house-style', description: 'Our house style for every text.', text: 'Short sentences.', main: true } as never, ctx);
     const info = f.skills.list().find((skill) => skill.name === 'house-style')!;
     assert.deepEqual([info.main, info.ownerAgentId, info.path], [true, writer.id, path.join(f.data, 'agents', writer.id, 'skills', 'house-style')]);
-    await save.run({ name: 'house-style', description: 'Our house style, shorter.', body: 'Shorter.' } as never, ctx);
+    await save.run({ name: 'house-style', description: 'Our house style, shorter.', text: 'Shorter.' } as never, ctx);
     assert.equal(f.skills.get('house-style')!.info.main, true, 'saved again it stays a main skill');
     f.skills.save({ name: 'plain-notes', description: 'One of the writer\'s plain skills', body: 'x', ownerAgentId: writer.id });
     f.time.advance(5000);
-    const taken = await save.run({ name: 'plain-notes', description: 'A main one now, please.', body: 'y', main: true } as never, ctx) as { isError?: boolean };
+    const taken = await save.run({ name: 'plain-notes', description: 'A main one now, please.', text: 'y', main: true } as never, ctx) as { isError?: boolean };
     assert.equal(taken.isError, true);
     assert.match(JSON.stringify(taken), /taken by another skill of mine/);
   } finally { f.cleanup(); }

@@ -1,5 +1,5 @@
 // B-080 – one head per part (splits/results.ts partHead), the same in the origin's "Split results" block, the full
-// results, a dependant's notes and agents.split_results {steps}: every model the part's run ran on in order (its
+// results, a dependant's notes and agents.split_results {lastSteps}: every model the part's run ran on in order (its
 // {failover} note – the steps before the switch and why; live 08.11.: Opus ran 103 steps, the CLI went silent, Luna
 // finished and the head named Luna only) and its switches inside the turn ({modelSet:'in-turn'}), the model the part asked
 // for when its run ran on another one no switch names (with the route's reason while no switch inside the turn followed),
@@ -46,7 +46,7 @@ test('a failover names both models in order, the steps before it and why – in 
   assert.match(w.splits.results('ag_ava', { groupId, idx: 1 }), new RegExp(`${esc(CHAIN)}\\nAsked: Do android\\.\\nPublished 0\\.3\\.6\\.$`), 'agents.split_results');
   const notes = workerNotes(w.runs, group, group.splits[1], group.splits);
   assert.match(notes[1].text, new RegExp(`${esc(CHAIN)}\\nPublished 0\\.3\\.6\\.`), "the dependant's notes");
-  assert.match(stepsText(w.runs, group, 5, 1), new RegExp(`^${esc(CHAIN)}\\n`), 'agents.split_results {steps}');
+  assert.match(stepsText(w.runs, group, 5, 1), new RegExp(`^${esc(CHAIN)}\\n`), 'agents.split_results {lastSteps}');
   assert.doesNotMatch(w.splits.pendingResults('ag_ava', CHAT)!.text, /asked/, 'the chain already names the asked model');
 });
 
@@ -125,7 +125,7 @@ test("the window reason stays after a retry on the seeded run's session; a depen
   const head = `### #1 Luna – done · ${SOL} · low · it started from my brief and a short text of my state, not as me: ${WINDOW_WHY}.`;
   assert.ok(w.splits.results('ag_ava', { groupId, idx: 1 }).endsWith(`${head}\nAsked: Do luna.\nl`), 'agents.split_results');
   const group = w.splits.list({ groupId })[0];
-  assert.ok(stepsText(w.runs, group, 5, 1).startsWith(`${head}\n`), 'agents.split_results {steps}');
+  assert.ok(stepsText(w.runs, group, 5, 1).startsWith(`${head}\n`), 'agents.split_results {lastSteps}');
   const notes = workerNotes(w.runs, group, group.splits[1], group.splits);
   assert.ok(notes[1].text.includes(`### #1 Luna – done · ${SOL} · low\nl`), notes[1].text);
 });

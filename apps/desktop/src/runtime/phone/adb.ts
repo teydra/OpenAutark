@@ -347,7 +347,7 @@ export function pickAdbDevice(devices: PhoneDevice[], serial?: string): PhoneDev
   }
   const usable = devices.filter((device) => device.state === 'device');
   if (usable.length === 1) return usable[0];
-  if (usable.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${usable.map((d) => `${d.serial}${d.model ? ` ${d.model}` : ''}`).join(', ')}); pass serial.`);
+  if (usable.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${usable.map((d) => `${d.serial}${d.model ? ` ${d.model}` : ''}`).join(', ')}); pass one as device.`);
   if (devices.length) return ready(devices[0]);
   throw new WorkforceError('unavailable', 'No Android phone is connected over ADB. Pair one with wireless debugging (phone.pair, skill phone-adb), or connect it by USB with USB debugging on.');
 }

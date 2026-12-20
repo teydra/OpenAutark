@@ -1,4 +1,4 @@
-// `when` of tasks.add / tasks.update: the task wakes its agent at each change of one thing (runtime/watch) – {page, part?}
+// `when` of tasks.save: the task wakes its agent at each change of one thing (runtime/watch) – {page, part?}
 // (a page, or the value right after `part` on it – a price), {folder}, {mail: {from?, subject?}}, {notification: {app?, from?,
 // text?, phone?}} (a phone's new notifications) or {hook: true} (the answer names the URL to call) – until the task ends or
 // `when: {}` takes it off. A page watch needs the site open for me (the web gate, web.ts webSiteOpen – asked again at every
@@ -17,12 +17,9 @@ import { noPhoneHere, phoneVerdict } from '../../watch/notification.ts';
 
 export interface WhenWatch { page?: string; part?: string; folder?: string; mail?: { from?: string; subject?: string }; notification?: { phone?: string; app?: string; from?: string; text?: string }; hook?: boolean }
 
-export const WATCH_SCHEMA = {
+/** What `when` takes, checked in tasks.save's run (its schema shows it open; the tool's field text names each kind). */
+export const WATCH_FIELDS = {
   type: 'object', additionalProperties: false,
-  description: 'Wake its agent at each change of this, until the task ends ({} takes it off) – one of: {"page": url} or with "part": the words right before the value '
-    + '(a price: "Preis"); {"folder": path}; {"mail": {"from"?, "subject"?}} – words, any connected mailbox, no-reply mail too; '
-    + '{"notification": {"app"?, "from"?, "text"?, "phone"?}} – words of the app, the title (the sender) and the text of a new notification on the person\'s Autark-app phone, e.g. a WhatsApp message (phone: its serial); '
-    + '{"hook": true} – the answer gives a URL other programs call.',
   properties: {
     page: { type: 'string', minLength: 8, maxLength: 2000 },
     part: { type: 'string', minLength: 1, maxLength: 200 },

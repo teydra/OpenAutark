@@ -1767,7 +1767,7 @@ namespace WorkforceHelper
         }
 
         /// B-080: the element that holds the keyboard focus now (one node, the same cached properties as a tree; a
-        /// password value stays "********") and the top-level window it is in - computer.type reads where its text landed.
+        /// password value stays "********") and the top-level window it is in - computer.act type reads where its text landed.
         public static Dictionary<string, object> Focused()
         {
             CacheRequest request = Request();

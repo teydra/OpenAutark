@@ -1,6 +1,6 @@
 // 16.12.2026 (research: nobody sees what a piece of work costs while it runs): a task's used so far is its own turns plus
 // its split parts' turns, from the runs' cost columns (store/run-cost.ts taskSpent); the task view, the agent's task text,
-// the split results and spend.used say the same number; past settings ai.taskSpendUsd the task brake pauses it once per
+// the split results and tasks.list with an id (spend.used before 19.12.2026, still its old name) say the same number; past settings ai.taskSpendUsd the task brake pauses it once per
 // multiple (tasks/ownership.ts spentCheck).
 // Owns: these assertions only. Never: real engines, accounts or timers.
 
@@ -12,6 +12,8 @@ import { SplitRepo } from '../../../src/runtime/store/splits.ts';
 import { fullResults } from '../../../src/runtime/splits/results.ts';
 import { renderTask } from '../../../src/runtime/context/task-text.ts';
 import { spendTools } from '../../../src/runtime/tools/builtin/spend.ts';
+import { listTool } from '../../../src/runtime/tools/builtin/tasks-list.ts';
+import { runToday } from '../tools/today.ts';
 import { isPaused } from '../../../src/shared/model/tasks.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -59,11 +61,17 @@ test('a task with two split parts: its own turns plus every run of its parts, th
   assert.match(text, /\nUsed so far: \$0\.650 used · \$0\.150 charged \(its turns and its parts'\)\n/);
 
   const ctx = { agent: h.tom, runId: 'run_x', mode: 'general', services: h.services, taskId: h.task.id, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
-  const used = spendTools.find((tool) => tool.name === 'spend.used')!;
-  const out = await used.run({}, ctx);
-  assert.equal(out.content[0].type === 'text' ? out.content[0].text : '', `${h.task.id}: $0.650 used · $0.150 charged · limit $1 per task, then Autark pauses it and asks`);
-  const fromPart = await used.run({}, { ...ctx, taskId: undefined, split: { parentTaskId: h.task.id } } as unknown as ToolContext);
-  assert.match(fromPart.content[0].type === 'text' ? fromPart.content[0].text : '', /\$0\.650 used/, 'a split part reads its group\'s task');
+  // 19.12.2026: spend.used is an old name of tasks.list – the task read whole says the same number and the limit.
+  const used = async (args: Record<string, unknown>, c: ToolContext) => { const out = await runToday([listTool], 'spend.used', args, c); return out.content[0].type === 'text' ? out.content[0].text : ''; };
+  const read = await used({}, ctx);
+  assert.match(read, /\nUsed so far: \$0\.650 used · \$0\.150 charged \(its turns and its parts'\)\n/);
+  assert.match(read, /\nLimit per task: \$1, then Autark pauses it and asks\.\n/);
+  assert.equal(await used({ taskId: h.task.id }, { ...ctx, taskId: undefined } as unknown as ToolContext), read, 'its taskId is the id');
+  const fromPart = await used({}, { ...ctx, taskId: undefined, split: { parentTaskId: h.task.id } } as unknown as ToolContext);
+  assert.match(fromPart, /\$0\.650 used/, 'a split part reads its group\'s task');
+  const none = await runToday([listTool], 'spend.used', {}, { ...ctx, taskId: undefined } as unknown as ToolContext);
+  assert.ok(none.isError && /No task: name one with id\./.test(JSON.stringify(none.content)), 'no task, no guess');
+  assert.ok(!spendTools.some((tool) => tool.name === 'spend.used'), 'no second tool for it');
 
   const repo = new SplitRepo(h.db);
   const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
@@ -109,4 +117,12 @@ test('no limit set: the view still goes out with what it used, nothing pauses', 
   const sent = h.of('task.upserted').slice(before);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].spent?.usd, 50, 'the UI gets the new number while the work runs');
+});
+
+test('a task read whole names what it used and the limit, also before anything was priced', async () => {
+  const h = world(0);
+  const ctx = { agent: h.tom, runId: 'run_x', mode: 'general', services: h.services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
+  const out = await listTool.run({ id: h.task.id }, ctx);
+  const read = out.content[0].type === 'text' ? out.content[0].text : '';
+  assert.match(read, /\nUsed so far: nothing priced yet\nNo limit per task\.\n/);
 });

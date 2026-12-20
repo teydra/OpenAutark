@@ -57,7 +57,7 @@ const NOTE = 'A tool runs in another of these companies through tools.call with 
 
 const list = defineTool<Record<string, never>>({
   name: 'companies.list',
-  description: "Lists the companies on this PC: this one and the person's others. Each with the person's role there and its linked PCs; I act in one with tools.call and company.",
+  description: "Lists the companies on this PC, this one and the person's others. Each comes with the person's role there and its linked PCs; I act in another one with tools.call and company.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
   needs: {},

@@ -11,6 +11,8 @@ import type { Point } from './geometry.ts';
 
 /** A point inside an element: its ref and the fraction across (x) and down (y), default the centre. */
 export interface Anchor { ref: string; x?: number; y?: number }
+/** Where the pointer goes: a point inside an element, or a point in the coordinates the call counts in. */
+export type Spot = Anchor | Point;
 /** An exact move from the start point, in physical screen pixels. */
 export interface Offset { dx: number; dy: number }
 
@@ -55,10 +57,11 @@ export function resolveAnchor(anchor: Anchor, rectOf: (ref: string) => ElementRe
   return anchorPoint(rect, anchor);
 }
 
-/** A drag's two screen points: from an anchor to another anchor or by an exact offset. */
-export function dragPoints(from: Anchor, to: Anchor | Offset, rectOf: (ref: string) => ElementRect | undefined): { from: Point; to: Point } {
-  const start = resolveAnchor(from, rectOf);
-  if ('ref' in to) return { from: start, to: resolveAnchor(to, rectOf) };
+/** A drag's two screen points: from one spot to another or by an exact offset. `onScreen`: where a plain point lies on the screen. */
+export function dragPoints(from: Spot, to: Spot | Offset, rectOf: (ref: string) => ElementRect | undefined, onScreen: (point: Point) => Point = (point) => point): { from: Point; to: Point } {
+  const at = (spot: Spot) => ('ref' in spot ? resolveAnchor(spot, rectOf) : onScreen(spot));
+  const start = at(from);
+  if (!('dx' in to)) return { from: start, to: at(to) };
   if (!Number.isFinite(to.dx) || !Number.isFinite(to.dy) || (!to.dx && !to.dy)) throw new WorkforceError('bad_request', 'Move by at least one pixel (dx, dy).');
   return { from: start, to: { x: start.x + Math.round(to.dx), y: start.y + Math.round(to.dy) } };
 }

@@ -51,7 +51,7 @@ export async function sideStep(ctx: ToolContext, on: SideOn, args: StepArgs): Pr
   if (!args.ref && args.css && !words) throw new WorkforceError('bad_request', SIDE_CSS);
   const point = args.x !== undefined && args.y !== undefined;
   if (!args.ref && !words && !PAGE_ACTIONS.has(args.action) && !(point && POINT_ACTIONS.has(args.action))) {
-    throw new WorkforceError('bad_request', "This step needs an element: in the person's browser I name it by ref (browser.snapshot or browser.find there) or by its words.");
+    throw new WorkforceError('bad_request', "This step needs an element: in the person's browser I name it by ref (browser.snapshot there) or by its words.");
   }
   const ref = args.ref ?? (words ? await refByWords(ctx, on, args) : undefined);
   const secret = args.value !== undefined ? SECRET.exec(args.value)?.[1] : undefined;
@@ -84,7 +84,7 @@ async function refByWords(ctx: ToolContext, on: SideOn, args: StepArgs): Promise
 
 /**
  * Sends `call` as this agent (for this chat); a refusal there becomes the agent's error – except a batch that ran
- * partly (`partial`: a result with `done`) or any answer (`partial` 'any': browser.wait's "did not come").
+ * partly (`partial`: a result with `done`) or any answer (`partial` 'any': a wait's "did not come").
  */
 export async function sideCall(ctx: ToolContext, call: Omit<SideBrowserCall, 'agent'>, partial: boolean | 'any' = false): Promise<SideBrowserResult> {
   const host = ctx.services.host;

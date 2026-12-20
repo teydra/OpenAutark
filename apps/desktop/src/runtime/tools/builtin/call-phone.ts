@@ -16,9 +16,9 @@ import { admitNow, freePhonePort, phoneLanguage, phonePortState, phoneReach, pho
 import { failure, json } from '../types.ts';
 import { defineTool, internal } from './util.ts';
 
-type Args = Partial<Omit<PhoneAnswerSettings, 'routeId' | 'port' | 'hours'>> & { action?: 'status' | 'set'; hours?: { from: string; to: string } | null; ringSeconds?: number };
+type Args = Partial<Omit<PhoneAnswerSettings, 'routeId' | 'port' | 'hours' | 'agentId'>> & { action?: 'status' | 'set'; agent?: string; hours?: { from: string; to: string } | null; ringSeconds?: number };
 
-const FIELDS = ['answer', 'agentId', 'language', 'provider', 'receivingNumber', 'accountSid', 'authTokenRef', 'publicUrl'] as const;
+const FIELDS = ['answer', 'language', 'provider', 'receivingNumber', 'accountSid', 'authTokenRef', 'publicUrl'] as const;
 
 async function status(s: RuntimeServices, ringSeconds?: number): Promise<Record<string, unknown>> {
   const set = phoneSettings(s);
@@ -52,22 +52,24 @@ async function status(s: RuntimeServices, ringSeconds?: number): Promise<Record<
 
 export const callPhone = defineTool<Args>({
   name: 'call.phone',
-  description: 'This PC\'s phone line – the person\'s own provider number (Twilio) – status and set. Incoming calls: who answers and when – take the person\'s calls when they are busy or don\'t pick up ("answer my calls", "can you take my calls?", "Anrufe annehmen"): an AI agent answers, takes a note and posts it to them. status: what is set or missing, whether the public address still reaches this PC, whether a call is answered now, the webhook to set and the carrier codes that forward missed calls (tel: links for phone.open). set: answer on/off, the answering agent, hours, language, the provider fields. Skill answer-my-phone guides the setup. Never buys a number or changes forwarding itself.',
+  oldFields: { agentId: 'agent' },
+  description: "Shows or sets this PC's phone line: who answers the person's incoming calls, and when. The line is the person's own provider number (Twilio). When they ask me to take their calls, an agent answers while they are busy or do not pick up, takes a note and posts it to them. status tells what is set or missing, whether the public address still reaches this PC, whether a call is answered now, and the carrier codes that forward missed calls (tel: links for phone.open). The skill answer-my-phone guides the setup. Buying a number and changing the forwarding stay with the person, because both change what they pay or how they are reached.",
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['status', 'set'], description: 'status (default) or set.' },
-      answer: { type: 'boolean', description: 'Incoming calls: the AI answers (true) or callers hear that nobody can take the call (false).' },
-      agentId: { type: 'string', description: 'The agent whose voice answers.' },
-      hours: { type: ['object', 'null'], properties: { from: { type: 'string' }, to: { type: 'string' } }, description: 'Answering hours {from:"HH:MM", to:"HH:MM"} on this PC\'s clock (overnight wraps); null: all day.' },
-      language: { type: 'string', enum: [...PHONE_LANGUAGES], description: 'Language of the fixed announcements.' },
+      action: { type: 'string', enum: ['status', 'set'], description: 'Default status.' },
+      answer: { type: 'boolean', description: 'true: an agent answers incoming calls; false: callers hear that nobody can take the call.' },
+      agent: { type: 'string', description: 'The agent whose voice answers.' },
+      hours: { type: ['object', 'null'], properties: { from: { type: 'string' }, to: { type: 'string' } }, description: '{from: "HH:MM", to: "HH:MM"} on this PC\'s clock, also overnight; null: all day.' },
+      language: { type: 'string', enum: [...PHONE_LANGUAGES], description: 'The language of the fixed announcements.' },
       provider: { type: 'string', enum: [...PHONE_PROVIDERS] },
       receivingNumber: { type: 'string', description: 'The provider number callers reach, E.164.' },
       accountSid: { type: 'string', description: 'Twilio Account SID (AC…).' },
-      authTokenRef: { type: 'string', description: 'Twilio Auth Token as a secret:// handle (the Auth Token, not an API key secret).' },
+      authTokenRef: { type: 'string', description: 'The Twilio Auth Token as a secret:// handle (the Auth Token itself, not an API key secret).' },
       publicUrl: { type: 'string', description: 'The public https:// origin that forwards to this PC\'s phone port.' },
-      ringSeconds: { type: 'integer', description: 'For the codes: seconds the phone rings before a missed call is forwarded (5–30).' },
+      ringSeconds: { type: 'integer', description: 'For the codes: how many seconds (5 to 30) the phone rings before a missed call is forwarded.' },
     },
+    additionalProperties: false,
   },
   category: 'write_system',
   needs: { more: (args) => (args.action === 'set' ? [{ capability: 'setup' }] : []) },
@@ -77,6 +79,7 @@ export const callPhone = defineTool<Args>({
     if (args.action !== 'set') return json(await status(s, args.ringSeconds));
     const patch: Record<string, unknown> = {};
     for (const key of FIELDS) if (args[key] !== undefined) patch[key] = args[key];
+    if (args.agent !== undefined) patch.agentId = args.agent;
     if (args.hours !== undefined) patch.hours = args.hours;
     if (typeof patch.agentId === 'string') {
       const agent = s.org.get(patch.agentId);

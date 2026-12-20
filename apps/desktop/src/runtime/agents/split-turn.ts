@@ -37,6 +37,7 @@ import { FROM_HANDOVER, partEnd } from '../splits/ended.ts';
 import { resultOf } from '../splits/results.ts';
 import { isPaidLock } from '../accounts/paid-lock.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
+import { recordStart, startOf } from './stable-delta.ts';
 import type { AttemptResult, RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 
 const FOCUS_CHARS = 4000;
@@ -105,6 +106,8 @@ export async function seedSplit(services: RuntimeServices, plan: TurnPlan, reque
     generation: seed.generation ?? 1, cursorSeq: 0, model: route.modelId, promptKey: parent?.promptKey ?? promptKey, mode: plan.mode.key, updatedAt: services.clock.now(),
   };
   store.save(session);
+  const began = parent && startOf(services.db, parent, parent.ref); // the fork's standing text is the one its parent began with
+  if (began) recordStart(services.db, session, seed.ref, began, services.clock.now());
   // FIXES-3 B1 (measured 18.11.2026): Claude Code's fork carries its parent's running cost total – the part's own count starts there
   if (parent?.costTotal && parent.costTotal.ref === parent.ref) store.setCostTotal(plan.agent.id, plan.thread, engine.id, { ref: seed.ref, usd: parent.costTotal.usd });
   return { session, ...(prefix ? { prefix } : {}) };

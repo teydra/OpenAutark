@@ -19,15 +19,20 @@ const ctx = { status: () => undefined } as unknown as ToolContext;
 test('reversible claims: only looking, listing, disconnecting and moving keys', () => {
   const tools = new Map(phoneTools({} as never).map((tool) => [tool.name, tool]));
   const claim = (name: string, args: Record<string, unknown> = {}) => tools.get(name)!.describe!(args as never, ctx).reversible;
-  for (const name of ['phone.devices', 'phone.screenshot', 'phone.ui_tree']) assert.equal(claim(name), true, name);
+  for (const name of ['phone.screenshot', 'phone.ui_tree']) assert.equal(claim(name), true, name);
   assert.equal(claim('phone.say', { text: 'Sending Anna the photo' }), true, 'a bubble line changes nothing on the phone');
   assert.equal(tools.get('phone.say')!.describe!({ text: 'May I?', ask: true } as never, ctx).summary, 'Ask on the phone: "May I?"');
   assert.equal(claim('phone.disconnect', { serial: '192.168.1.20:37099' }), true);
+  assert.equal(claim('phone.connect', { off: '192.168.1.20:37099' }), true);
   assert.equal(claim('phone.pair', { address: '192.168.1.30:37005', code: '123456' }), false, 'a pairing stays on the phone');
   assert.equal(claim('phone.connect', { address: 'evil.example.com:5555' }), false);
   assert.equal(claim('phone.tap', { x: 1, y: 2 }), false);
   assert.equal(claim('phone.swipe', { x1: 1, y1: 2, x2: 3, y2: 4 }), false, 'swipe-to-delete');
   assert.equal(claim('phone.type', { text: 'hello there' }), false, 'types into whatever has focus');
+  for (const [step, reversible] of [[{ action: 'tap', x: 1, y: 2 }, false], [{ action: 'swipe', x: 1, y: 2, toX: 3, toY: 4 }, false], [{ action: 'type', value: 'hello there' }, false], [{ action: 'press', key: 'enter' }, false], [{ action: 'press', key: 'back' }, true]] as const) {
+    assert.equal(claim('phone.act', step), reversible, JSON.stringify(step));
+    assert.equal(claim('phone.act', { steps: [{ action: 'press', key: 'home' }, step] }), reversible, `one step among others: ${JSON.stringify(step)}`);
+  }
   assert.equal(claim('phone.open', { url: 'https://wa.me/1?text=hi' }), false);
   for (const key of ['back', 'HOME', 'recents', 'tab', 'up', 'left', 'page_down', 'escape', 'KEYCODE_BACK', 'move_end', 'wakeup']) assert.equal(claim('phone.key', { key }), true, key);
   for (const key of ['enter', 'KEYCODE_ENTER', ' enter', 'center', 'KEYCODE_DPAD_CENTER', 'space', 'delete', 'del', 'backspace', 'forward_delete', 'menu', 'search', 'power', '']) {

@@ -22,7 +22,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 /**
  * The phone app itself: a device scope on a secure transport (its own link: identity-sync P8, devices/phones)
  * whose row is a paired phone with its own key (rendezvous pairing). A QR-paired browser, or anything on plain LAN
- * http, never becomes a phone here – phone.type sends resolved secrets to the attached phone.
+ * http, never becomes a phone here – phone.act sends resolved secrets to the attached phone.
  */
 function deviceOf(ctx: HandlerContext): string {
   const refuse = () => { throw new WorkforceError('forbidden', 'Only the phone app itself attaches for phone use.'); };

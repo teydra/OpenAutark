@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { MORE_TOOLS_HEADER, cannotWork, howToCall, metaTools, moreToolsSection } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { cannotWork, findDescription, howToCall, metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { BASE_CORE, NO_OWN_TOOLS_CORE, coreNames } from '../../../src/runtime/tools/core-sets.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import { devicesList } from '../../../src/runtime/devices/list-tool.ts';
@@ -197,17 +197,16 @@ test('"# Where I am" names the linked phone, its phone use and the PC it hangs o
   assert.deepEqual(listed.phones?.map((phone) => [phone.name, phone.via, phone.pc]), [['samsung SM-S918B', 'Autark app', 'Laptop'], ['R5CT1234', 'ADB', 'Desk']]);
 });
 
-test('the core set holds the tools every agent looked up by name; the More-tools list opens with how a name is called', () => {
+test('the core set holds the tools every agent looked up by name; tools.find names the families and how a name is called', () => {
   for (const name of ['tasks.list', 'shell.exec', 'compact', 'memory.write', 'agents.split', 'agents.split_tell']) {
     assert.ok(BASE_CORE.includes(name), name);
     assert.ok(coreNames({ key: 'writing', tools: ['files.*'] }).has(name), `${name} in writing mode`);
   }
   assert.ok(!NO_OWN_TOOLS_CORE.includes('shell.exec'), 'once, in the base core');
   const one = [{ name: 'web.fetch', description: 'Reads a page.', inputSchema: {} }];
-  const hub = moreToolsSection(one, new Set(['tools.call']), 'claude');
-  const [header, kinds, how] = hub.split('\n');
-  assert.deepEqual([header, how], [MORE_TOOLS_HEADER, howToCall('claude')]);
-  assert.match(kinds, /tools\.find finds one .* Kinds here: web\.$/, 'kinds of tools, no list of names');
+  const hub = findDescription(one, 'claude');
+  assert.ok(hub.endsWith(howToCall('claude')), hub);
+  assert.match(hub, /everything else is here in these families: web\. /, 'families of tools, no list of names');
   // The engine's own name for a tool, so a name from the list is never called as it is written here: Claude Code
   // knows ours under mcp__workforce__, every other engine by the wire name alone.
   assert.match(howToCall('claude'), /is mcp__workforce__web__fetch\b/);
@@ -215,5 +214,4 @@ test('the core set holds the tools every agent looked up by name; the More-tools
     assert.match(howToCall(engine), /is web__fetch\b/, String(engine));
     assert.doesNotMatch(howToCall(engine), /mcp__workforce__/, String(engine));
   }
-  assert.doesNotMatch(MORE_TOOLS_HEADER, /tools\.call/, 'the call line says it once');
 });

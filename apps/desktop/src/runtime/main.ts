@@ -139,6 +139,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   if (seeded) firstDirect(s, seeded.id);
   const offDirects = keepArchivedDirects(s);
   const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer)); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
+  s.texts?.start(); // the text feed: what it brought is settled now, then a look 30 s after the start, every 6 h and before each session
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
@@ -150,7 +151,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // 07.12.2026: every few hours a cheap model writes who is on what into <data>/company-picture.md, for the task router and
   // the team (router/digest.ts); not in the offline demo.
   const offPicture = options.fakeEngine ? undefined : startCompanyPicture(s, core.scheduler, pictureModel(s));
-  s.texts?.start(); // the text feed: 30 s after the start, then every 6 h, and before each fold
   // Demo/test mode: one account served by the deterministic fake engine, so the app works offline.
   if (options.fakeEngine && !s.accounts.list().some((account) => account.provider === 'compatible')) {
     await s.accounts.add({ provider: 'compatible', label: 'Demo engine', baseUrl: 'http://127.0.0.1:9/v1', demoEngine: true });

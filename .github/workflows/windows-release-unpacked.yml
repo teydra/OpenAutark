@@ -24,6 +24,15 @@ jobs:
         run: |
           node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:GITHUB_REF_NAME
           if ($LASTEXITCODE) { throw 'The tagged commit is not on main' }
+      # 19.12.2026 (owner): a new app holds the AI texts main has when its tag is made. Asked once, here, where the tag starts
+      # its first build; the other packages are built from the same tag.
+      - name: Require the AI texts of main
+        if: github.run_attempt == '1'
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          node scripts/texts-feed.mjs current
+          if ($LASTEXITCODE) { throw 'main has newer AI texts than this tag' }
       - name: Verify source and prepare the unsigned build
         working-directory: apps/desktop
         shell: pwsh

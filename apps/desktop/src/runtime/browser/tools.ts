@@ -6,14 +6,16 @@
 // show-tool.ts). 'own' here is always the agent's own browser; its area on its agent page takes pages through
 // browser.show (show-tool.ts). Stored secrets fill by handle in both (value
 // "secret://<id>"). Page results carry the untrusted-content line, the others pointing at that tab (named cursors,
-// runtime/pointers), a human check as a fact and `structured.url` (the registry's site hints). browser.find/console/network/eval/wait are inspect-tools.ts,
-// browser.save_secret and browser.save_totp secret-tools.ts.
+// runtime/pointers), a human check as a fact and `structured.url` (the registry's site hints). Reading a page is
+// snapshot-tool.ts, browser.console/network/eval inspect-tools.ts, browser.save_secret and browser.save_totp secret-tools.ts.
+// Since 0.3.70 browser.act takes one action or several as `steps` (until then browser.batch): each step is read, gated and
+// asked about like a single action, and may carry its own `waitFor` (waits/steps.ts).
 // B-080: browser.open where: 'chrome' opens the page in the person's own Chrome (own-chrome.ts: their profile and logins,
 // a window I then work in with computer.*) – decided before Places, so every other browser tool keeps own, chat and
 // global; in the person's browser a step named by its words is looked up there first (side.ts); every tab line names
 // its browser (place.ts tabLine).
-// 21.11.2026 (owner): browser.batch moves like a hand by default, like browser.act (motion.ts, DEFAULT_MOTION); the agent
-// passes `glide` (≤ 300 ms per pointed step) or `instant` (a jump) for a step or batch that should be quick, in either browser.
+// 21.11.2026 (owner): several steps move like a hand by default, like one (motion.ts, DEFAULT_MOTION); the agent passes
+// `glide` (≤ 300 ms per pointed step) or `instant` (a jump) for a call that should be quick, in either browser.
 // 18.11.2026 (owner: "the AI can always see each human's tabs"): browser.tabs in chat or global also lists what that
 // space holds on the person's other PCs (other-pc-tabs.ts) – a chat's area is what everyone in that chat sees.
 // Owns: schemas, where a call goes, summaries and outputs. Never: puts secret values into outputs.
@@ -33,10 +35,15 @@ import { POINTER_ACTIONS } from './motion.ts';
 import { commitAsks, ownBefore } from './commit-gate.ts';
 import { sideActAsking } from './side-commit.ts';
 import { SECRET, sideCall, sidePage, sideStep, type StepArgs } from './side.ts';
-import { maskSetupKeys, pageText, Places, sideOn, surfaceOf, tabLine, TAB_ID, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Place } from './place.ts';
+import { pageText, Places, sideOn, surfaceOf, tabLine, TAB_ID, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Place } from './place.ts';
 import { openInOwnChrome, type OwnChromeOptions } from './own-chrome.ts';
 import { typedText } from '../secrets/handles.ts'; // a stored link (secret://<id>) in browser.open's url
+import { pathsIn } from '../security/tool-gate.ts';
+import type { Need } from '../security/needs.ts';
+import { waitNeeds } from '../waits/condition.ts';
+import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import { inspectTools } from './inspect-tools.ts';
+import { snapshotTool } from './snapshot-tool.ts';
 import { secretTools } from './secret-tools.ts';
 import { otherPcTabs } from './other-pc-tabs.ts';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
@@ -47,7 +54,7 @@ const ACTIONS: BrowserAction[] = [
 
 const STEP_PROPS = {
   action: { type: 'string', enum: ACTIONS },
-  ref: { type: 'string', maxLength: 24, description: 'From the last snapshot; the surest way to name an element.' },
+  ref: { type: 'string', maxLength: 24, description: 'From the last snapshot.' },
   role: { type: 'string', maxLength: 40, description: 'ARIA role, with name.' },
   name: { type: 'string', maxLength: 300 },
   label: { type: 'string', maxLength: 300 },
@@ -56,24 +63,53 @@ const STEP_PROPS = {
   css: { type: 'string', maxLength: 500, description: 'My own browser only.' },
   exact: { type: 'boolean' },
   nth: { type: 'integer', minimum: 0, maximum: 500, description: 'Which match, from 0.' },
-  value: { type: 'string', maxLength: 20_000, description: 'Text to fill or type; a secret or 2FA code as "secret://<id>".' },
+  value: { type: 'string', maxLength: 20_000, description: 'The text to fill or type.' },
   values: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 50, description: 'Options to select.' },
   key: { type: 'string', maxLength: 40, description: 'For press, e.g. Enter, Control+A.' },
   files: { type: 'array', items: { type: 'string', maxLength: 1000 }, minItems: 1, maxItems: 20, description: 'For upload: workspace paths.' },
   amount: { type: 'integer', minimum: -20_000, maximum: 20_000, description: 'Scroll pixels, positive is down.' },
   // fb_1m7mtty0aszywt5y0 (17.11.2026): a point inside an element – an image CAPTCHA's tile in its iframe, a canvas, a map
-  x: { type: 'number', minimum: 0, maximum: 20_000, description: 'With y: click or hover at this point, CSS px from the top-left of the element (an image tile, a canvas); without an element, in the visible page (the person’s browser).' },
+  x: { type: 'number', minimum: 0, maximum: 20_000, description: "With y: click or hover at this point, in CSS px from the top-left of the element (an image tile, a canvas); without an element, in the visible page (the person's browser)." },
   y: { type: 'number', minimum: 0, maximum: 20_000 },
-  toRef: { type: 'string', maxLength: 24, description: "For drag (the person's browser): the ref of the element where the mouse lets go; the start is ref (with x and y: that point in it), or x and y." },
+  toRef: { type: 'string', maxLength: 24, description: "For drag (the person's browser): the element where the mouse lets go. The start is ref (with x and y: that point in it), or x and y." },
   toX: { type: 'number', minimum: 0, maximum: 20_000, description: 'For drag: with toY, the point in the visible page where the mouse lets go.' },
   toY: { type: 'number', minimum: 0, maximum: 20_000 },
-  submit: { type: 'boolean', description: 'true when it sends, posts, pays, books or signs in; journaled as an outside effect.' },
+  submit: { type: 'boolean', description: 'true when it sends, posts, pays, books or signs in.' },
 };
 
-const MOTION_PROP = { type: 'string', enum: [...MOTION_STYLES], description: 'human (default: a hand-like curve in the style of the person recorded, its speed set by pointer.pace), glide (short and straight-ish) or instant.' };
+const STEPS_PROP = {
+  type: 'array', minItems: 1, maxItems: BATCH_MAX, items: { type: 'object' },
+  description: `In place of one action: several on one tab, in order, each with the fields of one action, e.g. [{action: "fill", ref: "e12", value: "Hees"}, {action: "click", ref: "e15", submit: true}]. A step can carry its own waitFor. In the person's browser a run also ends after about ${Math.round(SIDE_ACT_BUDGET_MS / 1000)} s and names the steps still to send.`,
+};
+const MOTION_PROP = { type: 'string', enum: [...MOTION_STYLES], description: 'How the pointer moves: human (the default, a hand-like curve in the style of the person recorded), glide (short and straight) or instant.' };
 const FULL_PROP = { type: 'boolean', description: 'true: the whole snapshot instead of what changed.' };
 
 type ActArgs = StepArgs & BrowserTarget & { action: BrowserAction; submit?: boolean };
+type ActCall = On & Partial<ActArgs> & { steps?: unknown[]; motion?: MotionStyle; full?: boolean };
+type Act = WithWait<ActArgs>;
+
+/** The steps of a call, each read like a single action. */
+const stepsOf = (steps: readonly unknown[]): Act[] => readSteps<ActArgs>(steps, { tool: 'browser.act', properties: STEP_PROPS, required: ['action'], on: 'page' });
+
+/** What a call does: its one action, or its steps. */
+function actsOf(args: ActCall): Act[] {
+  const one = Object.keys(STEP_PROPS).filter((key) => args[key as keyof ActCall] !== undefined);
+  if (!args.steps) {
+    if (!args.action) throw new WorkforceError('bad_request', 'browser.act: "action" is missing – or steps, each with its action.');
+    return [args as Act];
+  }
+  if (one.length) throw new WorkforceError('bad_request', `browser.act takes one action or steps: with steps, ${one.join(', ')} goes into a step.`);
+  return stepsOf(args.steps);
+}
+
+/** What the steps need from the gate beyond the web, as for one action: the files they upload and what their waits read.
+ *  A step that cannot be read needs nothing: with one, the call runs none of them (actsOf). */
+function stepNeeds(args: ActCall): Need[] {
+  if (!args.steps) return []; // the files of one action are declared (needs.files), its wait's needs come with waitsOn
+  const acts = args.steps.flatMap((step) => { try { return stepsOf([step]); } catch { return []; } });
+  const paths = new Set(acts.flatMap((act) => pathsIn(act.files)));
+  return [...[...paths].map((path): Need => ({ capability: 'read', path })), ...acts.flatMap((act) => waitNeeds({ ...act }, 'web', 'page'))];
+}
 
 const hostOf = (url: string) => { try { return new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`).hostname || undefined; } catch { return undefined; } };
 const hasTarget = (args: BrowserTarget) => Boolean(args.ref || args.role || args.label || args.placeholder || args.text || args.css);
@@ -96,24 +132,25 @@ function ownStep(args: ActArgs): BatchStep {
 /** The person's `pointer.pace` setting (undefined: each way's default). */
 const pointerPace = (ctx: ToolContext): number | undefined => { try { return ctx.services.settings.get().pointer?.pace; } catch { return undefined; } };
 
-/** Runs steps in either browser and answers like one call (browser.act is one step). */
-async function runSteps(browser: BrowserService, places: Places, ctx: ToolContext, args: On & { steps: ActArgs[]; motion?: MotionStyle; full?: boolean }, motion: MotionStyle): Promise<ToolOutput> {
+/** Runs steps in either browser and answers like one call. `before` and `total`: where they stand in a call that waits
+ *  between its steps. */
+async function runSteps(browser: BrowserService, places: Places, ctx: ToolContext, args: On & { steps: ActArgs[]; motion?: MotionStyle; full?: boolean }, before = 0, total = args.steps.length): Promise<ToolOutput> {
   const place = places.use(ctx, args);
   const summaries = args.steps.map(stepSummary);
   const outside = args.steps.some((step) => step.submit === true);
   /** Whether a sending step is among the first `done` (it ran, so a stop after it leaves the effect open, not failed). */
   const sent = (done: number) => args.steps.slice(0, done).some((step) => step.submit === true);
-  const one = args.steps.length === 1;
-  ctx.status(one ? summaries[0]! : `${args.steps.length} browser steps`);
+  const one = total === 1;
+  ctx.status(one ? summaries[0]! : `${total} browser steps`);
   const why = (failure: string) => failure.replace(/\.$/, '');
   const headOf = (done: number, failure: string | undefined, after = '') => `${one
     ? `${summaries[0]}: ${failure ? `failed – ${why(failure)}` : 'done'}`
-    : `Batch: ${done} of ${args.steps.length} steps done${failure ? ` – step ${done + 1} (${summaries[done] ?? 'next'}) failed: ${why(failure)}` : ''}`}${after}.`;
+    : `Batch: ${before + done} of ${total} steps done${failure ? ` – step ${before + done + 1} (${summaries[done] ?? 'next'}) failed: ${why(failure)}` : ''}`}${after}.`;
   if (place !== 'own') {
     const on = sideOn(ctx, place, args);
     const steps: SideActStep[] = [];
     for (const step of args.steps) steps.push(await sideStep(ctx, on, step)); // a step named by its words: one find there
-    const how = { motion: args.motion ?? motion, pace: pointerPace(ctx) };
+    const how = { motion: args.motion ?? DEFAULT_MOTION, pace: pointerPace(ctx) };
     // Browser-Ask: while a switch for sending, posting or paying is not open, a step that could commit is described and asked first
     const result = commitAsks(ctx)
       ? await sideActAsking(ctx, steps, args.steps.map((step) => step.submit === true), on, how)
@@ -122,8 +159,9 @@ async function runSteps(browser: BrowserService, places: Places, ctx: ToolContex
     const page = sidePage(result);
     // 01.12.2026 (B1): the person's browser stopped this batch itself before its time ran out – the rest never started
     const range = (from: number, to: number) => (from === to ? `step ${from}` : `steps ${from}–${to}`);
+    const ran = before + done;
     const head = result.timeUp && done > 0 && done < steps.length
-      ? `Batch: ${done} of ${steps.length} steps done – stopped before step ${done + 1} (${summaries[done]}) because one call's time was up: ${range(done + 1, steps.length)} did not run. ${done === 1 ? 'Step 1' : `Steps 1–${done}`} ran and must not be sent again; send only ${range(done + 1, steps.length)} as a new batch.`
+      ? `Batch: ${ran} of ${total} steps done – stopped before step ${ran + 1} (${summaries[done]}) because one call's time was up: ${range(ran + 1, total)} did not run. ${ran === 1 ? 'Step 1' : `Steps 1–${ran}`} ran and must not be sent again; send only ${range(ran + 1, total)} in a new call.`
       : headOf(done, result.ok ? undefined : result.error ?? 'unknown');
     return {
       ...text(pageText(ctx, place, page, [result.changes, result.text].filter(Boolean).join('\n'), head)),
@@ -132,7 +170,7 @@ async function runSteps(browser: BrowserService, places: Places, ctx: ToolContex
     };
   }
   const outcome: BatchOutcome = await browser.batch(ctx.agent.id, {
-    tab: args.tab, steps: args.steps.map(ownStep), motion: args.motion ?? motion, pace: pointerPace(ctx), full: args.full, use: useOf(ctx),
+    tab: args.tab, steps: args.steps.map(ownStep), motion: args.motion ?? DEFAULT_MOTION, pace: pointerPace(ctx), full: args.full, use: useOf(ctx),
     secret: (id, host) => ctx.services.secrets.use(id, ctx.agent.id, host),
     ...(commitAsks(ctx) ? { before: ownBefore(ctx, args.steps) } : {}),
   });
@@ -185,15 +223,15 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
   const places = new Places();
 
   const open = defineTool<{ url: string; newTab?: boolean; tab?: string; where?: Place | 'chrome' }>({
-    name: 'browser.open',
-    description: "Opens a web page and returns its snapshot with element refs. In my own browser I keep my logins; in chat or global the person sees it with theirs; chrome is the person's own Chrome, as a UI tree for computer.act.",
+    name: 'browser.open', replaces: { 'browser.navigate': true },
+    description: "Opens a web page and returns its snapshot: the page's elements with refs for browser.act. where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area above its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
     inputSchema: {
       type: 'object',
       properties: {
         url: { type: 'string', minLength: 1, maxLength: 4000, description: 'A stored link with a token works as secret://<id>.' },
         newTab: { type: 'boolean', description: 'Else the current tab (in chat or global: my preview tab).' },
         tab: TAB_PROP,
-        where: { ...WHERE_PROP, enum: [...WHERE_PROP.enum, 'chrome'], description: 'own, chat, global or chrome; default where I worked last here.' },
+        where: { ...WHERE_PROP, enum: [...WHERE_PROP.enum, 'chrome'], description: 'Default where I last worked here.' },
       },
       required: ['url'], additionalProperties: false,
     },
@@ -220,58 +258,39 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     },
   });
 
-  const snapshot = defineTool<On>({
-    name: 'browser.snapshot',
-    description: "Returns a tab's accessibility snapshot with element refs. Its refs are what browser.act works on; browser.find returns only matching lines.",
-    inputSchema: { type: 'object', properties: { tab: TAB_PROP, where: WHERE_PROP }, additionalProperties: false },
-    category: 'read', remote: true,
-    needs: { gate: 'web', web: 'tab' },
-    describe: () => ({ summary: 'Read the browser page', reversible: true, external: false }),
-    async run(args, ctx) {
-      const place = places.use(ctx, args);
-      if (place !== 'own') {
-        const result = await sideCall(ctx, { action: 'snapshot', full: true, ...sideOn(ctx, place, args) });
-        const page = sidePage(result);
-        return { ...text(pageText(ctx, place, page, result.text ?? '')), structured: { url: page.url, tab: page.tab } };
-      }
-      const state = await browser.snapshot(ctx.agent.id, { tab: args.tab, use: useOf(ctx) });
-      return { ...text(pageText(ctx, place, state, state.snapshot)), structured: { url: state.url, tab: state.tab } };
-    },
-  });
-
-  const act = defineTool<ActArgs & On & { motion?: MotionStyle; full?: boolean }>({
+  const act = defineTool<ActCall>({
     name: 'browser.act',
-    description: 'Does one action on the page, such as click, fill or select, and returns what changed. type presses real keys for autocomplete; many steps at once go in browser.batch.',
-    inputSchema: { type: 'object', properties: { ...STEP_PROPS, tab: TAB_PROP, where: WHERE_PROP, motion: MOTION_PROP, full: FULL_PROP }, required: ['action'], additionalProperties: false },
+    replaces: { 'browser.batch': true, 'browser.click': (args) => ({ action: 'click', ...args }) },
+    description: 'Acts on the page (click, fill, select, press, upload, drag) and returns what changed. I name the element by its ref from the last snapshot, the surest way, or by role and name, label, placeholder or text. fill sets a field\'s value at once; type presses real keys, which autocomplete fields need. A secret or a 2FA code goes in as its handle (secret://<id>), so the value never reaches me. Several actions on one tab go in one call as steps: it stops at the first that fails and says how many ran. submit: true marks the action that sends, posts, pays, books or signs in; it is journaled as an outside effect.',
+    inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP, motion: MOTION_PROP, full: FULL_PROP, tab: TAB_PROP, where: WHERE_PROP }, additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'page',
-    needs: { gate: 'web', web: 'tab', files: ['files'] },
-    describe: (args) => ({ summary: stepSummary(args), reversible: args.submit !== true, external: args.submit === true }),
-    run: (args, ctx) => runSteps(browser, places, ctx, { tab: args.tab, where: args.where, full: args.full, motion: args.motion, steps: [args] }, DEFAULT_MOTION),
-  });
-
-  const batch = defineTool<On & { steps: ActArgs[]; motion?: MotionStyle; full?: boolean }>({
-    name: 'browser.batch',
-    description: `Runs up to ${BATCH_MAX} browser.act steps on one tab in one call, stopping at the first that fails. I get how many ran and one change list; in the person's browser a batch also stops after about ${Math.round(SIDE_ACT_BUDGET_MS / 1000)} s and names the steps still to send.`,
-    inputSchema: {
-      type: 'object',
-      properties: {
-        steps: { type: 'array', minItems: 1, maxItems: BATCH_MAX, items: { type: 'object', properties: STEP_PROPS, required: ['action'], additionalProperties: false } },
-        tab: TAB_PROP, where: WHERE_PROP, motion: MOTION_PROP, full: FULL_PROP,
-      },
-      required: ['steps'], additionalProperties: false,
-    },
-    category: 'device', remote: true, waitsOn: 'page',
-    needs: { gate: 'web', web: 'tab' },
+    needs: { gate: 'web', web: 'tab', files: ['files'], more: stepNeeds },
     describe: (args) => {
-      const outside = args.steps.some((step) => step.submit === true);
-      return { summary: `Batch of ${args.steps.length}: ${args.steps.map(stepSummary).join('; ')}`.slice(0, 900), reversible: !outside, external: outside };
+      const acts = actsOf(args);
+      const outside = acts.some((step) => step.submit === true);
+      return { summary: args.steps ? `Batch of ${acts.length}: ${acts.map(stepSummary).join('; ')}`.slice(0, 900) : stepSummary(acts[0]!), reversible: !outside, external: outside };
     },
-    run: (args, ctx) => runSteps(browser, places, ctx, args, DEFAULT_MOTION),
+    // an older linked PC knows several steps as browser.batch, and no wait between them
+    wire: (args) => ({
+      name: args.steps ? 'browser.batch' : 'browser.act', args: { ...args },
+      ...(args.steps && actsOf(args).some((step) => step.waitFor) ? { since: '0.3.70' } : {}),
+    }),
+    run(args, ctx) {
+      const { tab, where, full, motion } = args;
+      const acts = actsOf(args);
+      if (!args.steps) return runSteps(browser, places, ctx, { tab, where, full, motion, steps: acts });
+      let on = tab; // after a wait the run goes on in the tab it waited on: the one its last steps answered for
+      return runWithWaits<ActArgs>(acts, ctx, { place: { tab, where }, sends: (step) => step.submit === true }, async (steps, before) => {
+        const output = await runSteps(browser, places, ctx, { tab: on, where, full, motion, steps }, before, acts.length);
+        on = (output.structured as { tab?: string } | undefined)?.tab ?? on;
+        return output;
+      });
+    },
   });
 
   const screenshot = defineTool<On & { fullPage?: boolean }>({
     name: 'browser.screenshot',
-    description: 'Takes a screenshot of a tab. It is for visual checks; elements to act on come from browser.snapshot.',
+    description: 'Takes a picture of a tab, for what only the look tells: layout, an image, a chart. Elements to act on come from browser.snapshot.',
     inputSchema: { type: 'object', properties: { tab: TAB_PROP, fullPage: { type: 'boolean', description: 'The whole page (my own browser).' }, where: WHERE_PROP }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
@@ -289,32 +308,10 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     },
   });
 
-  const extract = defineTool<On & { css?: string; maxChars?: number }>({
-    name: 'browser.extract',
-    description: 'Returns the visible text of a page, or of a CSS selector in my own browser.',
-    inputSchema: { type: 'object', properties: { tab: TAB_PROP, css: { type: 'string', maxLength: 500 }, maxChars: { type: 'integer', minimum: 500, maximum: 100_000 }, where: WHERE_PROP }, additionalProperties: false },
-    category: 'read', remote: true,
-    needs: { gate: 'web', web: 'tab' },
-    describe: () => ({ summary: 'Read text from the browser page', reversible: true, external: false }),
-    async run(args, ctx) {
-      let result: { text: string; truncated: boolean; tab: string; url: string; title: string };
-      const place = places.use(ctx, args);
-      if (place !== 'own') {
-        const side = await sideCall(ctx, { action: 'text', ...sideOn(ctx, place, args) });
-        const max = Math.max(500, Math.min(args.maxChars ?? 30_000, 100_000));
-        const raw = side.text ?? '';
-        result = { ...sidePage(side), text: raw.slice(0, max), truncated: raw.length > max };
-      } else {
-        result = await browser.extract(ctx.agent.id, { tab: args.tab, css: args.css, maxChars: args.maxChars, use: useOf(ctx) });
-      }
-      return { ...text(`${tabLine(place, result)}\n${UNTRUSTED}\n---\n${maskSetupKeys(result.text)}${result.truncated ? '\n… (truncated)' : ''}`), structured: { url: result.url, tab: result.tab } };
-    },
-  });
-
   const tabs = defineTool<{ close?: string; activate?: string; where?: On['where'] }>({
     name: 'browser.tabs',
-    description: "Lists the open tabs and recent downloads, closes one or switches to one of mine. In chat and global I also see that space's tabs on the person's other PCs – what the people there have open.",
-    inputSchema: { type: 'object', properties: { close: TAB_ID, activate: TAB_ID, where: WHERE_PROP }, additionalProperties: false },
+    description: "Lists the open tabs and recent downloads, closes a tab or switches to one of mine. In chat and global I also see that area's tabs on the person's other PCs, which is what the people there have open.",
+    inputSchema: { type: 'object', properties: { close: { ...TAB_ID, description: 'A tab to close.' }, activate: { ...TAB_ID, description: 'One of my tabs to switch to.' }, where: WHERE_PROP }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => ({ summary: args.close ? `Close tab ${args.close}` : 'List browser tabs', reversible: true, external: false }),
@@ -336,5 +333,5 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     },
   });
 
-  return [open, snapshot, act, batch, screenshot, extract, tabs, ...inspectTools(browser, places), ...secretTools(browser)];
+  return [open, snapshotTool(browser, places), act, screenshot, tabs, ...inspectTools(browser, places), ...secretTools(browser)];
 }

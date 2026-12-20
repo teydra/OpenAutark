@@ -53,5 +53,5 @@ test('devices.list: the load of this PC and of each PC whose ping sent one; an o
   assert.deepEqual(by.get('Notebook')!.load, { freeMemoryMb: 9000, runs: 0 }, 'the idle notebook shows');
   assert.equal(by.get('Old PC')!.online, true);
   assert.equal('load' in by.get('Old PC')!, false, 'an older version: listed, no load');
-  assert.match(devicesList().description, /load \(free memory, agent turns at work\)/);
+  assert.match(devicesList().description, /Each line also says [^.]*\bits load\b/);
 });

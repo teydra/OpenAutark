@@ -47,7 +47,7 @@ export interface HostOps {
   screenshot: {
     /** `display`: a screen number or 'all' (one picture of every screen, longest edge at most `maxEdge`). */
     args: { target: { display?: number | 'all'; window?: 'app' }; format?: 'png' | 'jpeg'; maxEdge?: number };
-    /** `area`: the screen rectangle the picture shows, in the pixels computer.click takes; `screens`: every screen in them, by number. Neither for the app window. */
+    /** `area`: the screen rectangle the picture shows, in the pixels computer.act takes; `screens`: every screen in them, by number. Neither for the app window. */
     result: { data: Uint8Array; width: number; height: number; mime: string; area?: ScreenRect; screens?: ScreenArea[] };
   };
   displays: { args: Record<string, never>; result: { displays: Array<{ index: number; width: number; height: number; scale: number; primary: boolean }> } };

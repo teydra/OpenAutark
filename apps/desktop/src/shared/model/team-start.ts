@@ -1,4 +1,4 @@
-// F-51: the shapes of the local team pattern library (runtime/patterns) – what patterns.find lists. B-059: no start
+// F-51: the shapes of the local team pattern library (runtime/patterns) – what agents.templates lists. B-059: no start
 // flag – the first run picks no team (B-047 D7).
 // Owns: plain-data shapes and limits. Never: parsing or reading (runtime).
 

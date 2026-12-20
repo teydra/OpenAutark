@@ -95,21 +95,21 @@ function optionsOf(ctx: ToolContext): ListenOptions | undefined {
 }
 
 /** The plan of a listen, or why it cannot be made (not a recording, a span outside it). */
-function planOf(ctx: ToolContext, info: MediaInfo, args: { fileId: string; start?: number; end?: number }): ListenPlan | { refused: string } {
+function planOf(ctx: ToolContext, info: MediaInfo, args: { file: string; start?: number; end?: number }): ListenPlan | { refused: string } {
   if (info.kind !== 'audio' && info.kind !== 'video') return { refused: NOT_HEARD };
   return listenPlan(ctx, info, args);
 }
 
 /** The summary: free and plan listening is internal, a possible pay-per-use listen names its estimated price. */
-function listenAction(ctx: ToolContext, args: { fileId: string; start?: number; end?: number }): ActionDescription {
-  const found = readableMedia(ctx, args.fileId, 'listen to');
+function listenAction(ctx: ToolContext, args: { file: string; start?: number; end?: number }): ActionDescription {
+  const found = readableMedia(ctx, args.file, 'listen to');
   const info = 'refused' in found ? undefined : found.info;
-  const summary = info ? `Listen to "${clip(info.name, 60)}"` : `Listen to media ${clip(mediaFileId(args.fileId) ?? args.fileId, 70)}`;
+  const summary = info ? `Listen to "${clip(info.name, 60)}"` : `Listen to media ${clip(mediaFileId(args.file) ?? args.file, 70)}`;
   const planned = info ? planOf(ctx, info, args) : undefined;
   const plan = planned && !('refused' in planned) ? planned : undefined;
   const choice = info && plan && (plan.original || hearsHere(ctx, info).ok) ? optionsOf(ctx) : undefined;
   const usd = plan && choice?.mayPay ? listenUsd(plan.seconds) : undefined;
-  if (!choice || usd === undefined) return internal(summary, info?.fileId ?? mediaFileId(args.fileId));
+  if (!choice || usd === undefined) return internal(summary, info?.fileId ?? mediaFileId(args.file));
   // One paid provider is the target, as media.image names its own; with several the router picks, so none is named as the target.
   const providers = [...new Set(choice.paid.map((account) => account.provider))].sort();
   return {
@@ -153,24 +153,25 @@ function stoppedListen(ctx: ToolContext, job: Promise<Heard>, fileId: string, us
   return { ...failure(`${STOPPED} ${CHARGED_NOTE}`), effect: { status: 'unknown' } };
 }
 
-export const listen = defineTool<{ fileId: string; question: string; start?: number; end?: number }>({
+export const listen = defineTool<{ file: string; question: string; start?: number; end?: number }>({
   name: 'media.listen',
-  description: 'Listens to a stored recording or video and answers my question about its sound. Without a listening model this PC returns sound tags with times and the transcript; for the words alone I use media.transcribe.',
+  oldFields: { fileId: 'file' },
+  description: 'Listens to a stored recording or video and answers my question about its sound. That can be who speaks, the tone, what happens. Without a listening model this PC returns sound tags with times and the transcript. For the words alone, media.transcribe is the tool.',
   inputSchema: {
     type: 'object',
     properties: {
-      fileId: { ...FILE_ID_PROPERTY, description: 'A stored file, or a media: reference with a time span.' },
+      file: { ...FILE_ID_PROPERTY, description: 'The 64-character name at the end of the file\'s "stored at" path., or a media: reference with a time span.' },
       question: { type: 'string', minLength: 1, maxLength: QUESTION_CHARS },
       start: { type: 'number', minimum: 0, maximum: 86_400, description: 'Seconds; default 0.' },
-      end: { type: 'number', minimum: 0, maximum: 86_400, description: `Seconds; at most ${LISTEN_SPAN_MS / 60_000} minutes after start, within the first ${DECODE_END_MS / 60_000} minutes unless the file is a WAV.` },
+      end: { type: 'number', minimum: 0, maximum: 86_400, description: `Seconds; at most ${LISTEN_SPAN_MS / 60_000} minutes after start, and within the first ${DECODE_END_MS / 60_000} minutes unless the file is a WAV.` },
     },
-    required: ['fileId', 'question'], additionalProperties: false,
+    required: ['file', 'question'], additionalProperties: false,
   },
   category: 'read',
   needs: {},
   describe: (args, ctx) => listenAction(ctx, args),
   async run(args, ctx) {
-    const found = readableMedia(ctx, args.fileId, 'listen to');
+    const found = readableMedia(ctx, args.file, 'listen to');
     if ('refused' in found) return found.refused;
     const { info } = found;
     const planned = planOf(ctx, info, args);

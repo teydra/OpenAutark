@@ -10,6 +10,7 @@ import { agent } from '../chat/harness.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { validate } from '../../../src/runtime/tools/validate.ts';
+import { todayIn } from '../tools/today.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { NoticeReader, noticeMatches } from '../../../src/runtime/watch/notification.ts';
 import { noticesOf, type PhoneNotice } from '../../../src/runtime/phone/notifications.ts';
@@ -23,12 +24,11 @@ function setup(t: { after(fn: () => void): void }) {
   f.org.add(agent('ag_ava', 'Ava'));
   f.services.settings.update({ profile: { timezone: 'Europe/Berlin' } });
   const call = async (args: { text?: string; when?: unknown; cancel?: string }) => {
-    const tool = taskTools.find((entry) => entry.name === (args.cancel ? 'tasks.update' : 'tasks.add'))!;
-    const input = args.cancel ? { id: args.cancel, when: args.when ?? {} } : { title: args.text, when: args.when };
+    const { tool, args: input } = todayIn(taskTools, args.cancel ? 'tasks.update' : 'tasks.add', args.cancel ? { id: args.cancel, when: args.when ?? {} } : { title: args.text, when: args.when });
     const errors = validate(input, tool.inputSchema);
     if (errors.length) return { isError: true, content: [{ type: 'text', text: JSON.stringify(errors) }] } as unknown as ToolOutput;
     const ctx = { agent: f.org.get('ag_ava'), runId: 'run_1', mode: 'general', services: f.services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
-    return tool.run(input, ctx);
+    return tool.run(input as never, ctx);
   };
   const wakes = () => f.services.wakes.list('ag_ava').filter((wake) => wake.note?.startsWith('What I watch'));
   // The phone: a buffer the test fills, asked through RuntimeServices.phones like connect.ts wires it.

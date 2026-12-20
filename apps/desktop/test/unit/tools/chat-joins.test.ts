@@ -13,6 +13,7 @@ import { findDirect, findOrCreateDirect } from '../../../src/runtime/chat/direct
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { validate } from '../../../src/runtime/tools/validate.ts';
+import { runToday } from './today.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const ANNA = 'per_anna000000'; // may work with every agent
@@ -35,7 +36,7 @@ function setup() {
       agent: h.org.get(agentId)!, runId: `run_${agentId}`, mode: 'general',
       services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {},
     } as ToolContext;
-    const out = await chatTools.find((item) => item.name === name)!.run(args as never, ctx);
+    const out = await runToday(chatTools, name, args, ctx); // an old name (chat.direct, chat.create) as the registry reads it
     const text = (out.content[0] as { text: string }).text;
     let data: Record<string, unknown> = {};
     try { data = JSON.parse(text); } catch { /* a plain line */ }
@@ -48,102 +49,102 @@ function setup() {
 test('probe B: the person\'s default 1:1 is never opened to a colleague; colleagues join only by the chat\'s starter', async () => {
   const h = setup();
   const direct = findOrCreateDirect(h.services, HUMAN_ID, 'ag_ava', { createdBy: HUMAN_ID });
-  const refused = await h.run('chat.update', { chatId: direct, add: [ANNA] });
+  const refused = await h.run('chat.update', { chat: direct, add: [ANNA] });
   assert.equal(refused.failed, true);
-  assert.match(refused.text, /^Nothing was changed\. This 1:1 stays between the two of us\. For more people I start a group with chat\.create/, 'B-078 D7');
+  assert.match(refused.text, /^Nothing was changed\. This 1:1 stays between the two of us\. For more people I start a group with chat\.open/, 'B-078 D7');
   assert.deepEqual(h.active(direct), ['ag_ava', HUMAN_ID].sort());
   assert.equal(h.chats.get(direct)!.settings.direct, true, 'still the person\'s default 1:1');
-  const opened = (await h.run('chat.direct', { with: HUMAN_ID }, 'ag_ben')).chatId; // one the agent opened itself
-  assert.match((await h.run('chat.update', { chatId: opened, add: [ANNA] }, 'ag_ben')).text, /This 1:1 stays between the two of us/);
-  assert.match((await h.run('chat.update', { chatId: direct, add: ['ag_ben'] })).text, /This 1:1 stays between the two of us/, 'D7: agents too');
+  const opened = (await h.run('chat.open', { with: HUMAN_ID }, 'ag_ben')).chatId; // one the agent opened itself
+  assert.match((await h.run('chat.update', { chat: opened, add: [ANNA] }, 'ag_ben')).text, /This 1:1 stays between the two of us/);
+  assert.match((await h.run('chat.update', { chat: direct, add: ['ag_ben'] })).text, /This 1:1 stays between the two of us/, 'D7: agents too');
 
   const group = h.chats.create({ title: 'Q4', agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava' });
-  assert.match((await h.run('chat.update', { chatId: group.id, add: [ANNA] })).text, /Sam started this chat and brings colleagues into it; I ask them/, 'not even its lead');
+  assert.match((await h.run('chat.update', { chat: group.id, add: [ANNA] })).text, /Sam started this chat and brings colleagues into it; I ask them/, 'not even its lead');
   assert.equal(h.active(group.id).includes(ANNA), false);
-  assert.equal((await h.run('chat.update', { chatId: group.id, add: ['ag_fin'] })).failed, false, 'agents join as before');
+  assert.equal((await h.run('chat.update', { chat: group.id, add: ['ag_fin'] })).failed, false, 'agents join as before');
 
   const room = h.chats.create({ title: 'Launch', agentIds: ['ag_ava', 'ag_ben'], humans: true, createdBy: 'ag_ava', lead: 'ag_ava' });
-  assert.match((await h.run('chat.update', { chatId: room.id, add: [ANNA] }, 'ag_ben')).text, /Ava started this chat/);
-  assert.equal((await h.run('chat.update', { chatId: room.id, add: [ANNA] })).failed, false, 'its starter brings colleagues in');
+  assert.match((await h.run('chat.update', { chat: room.id, add: [ANNA] }, 'ag_ben')).text, /Ava started this chat/);
+  assert.equal((await h.run('chat.update', { chat: room.id, add: [ANNA] })).failed, false, 'its starter brings colleagues in');
   assert.ok(h.active(room.id).includes(ANNA));
 });
 
 test('a colleague sits only with agents they may work with; a pair the room already had stays', async () => {
   const h = setup();
-  const fin = await h.run('chat.direct', { with: CARL }, 'ag_fin');
+  const fin = await h.run('chat.open', { with: CARL }, 'ag_fin');
   assert.equal(fin.failed, true);
   assert.equal(fin.text, 'Nothing was opened. Carl Diaz does not work with Finn (not in the spaces the person gave them).');
   assert.equal(findDirect(h.services, CARL, 'ag_fin'), undefined, 'nothing was made');
-  assert.equal((await h.run('chat.direct', { with: CARL, topic: 'Budget' }, 'ag_fin')).failed, true, 'nor a topic chat');
-  assert.equal((await h.run('chat.direct', { with: CARL })).failed, false, 'Ava is in his space');
-  assert.match((await h.run('chat.create', { members: [CARL, 'ag_fin'] })).text, /^Nothing was created\. Carl Diaz does not work with Finn/);
+  assert.equal((await h.run('chat.open', { with: CARL, title: 'Budget' }, 'ag_fin')).failed, true, 'nor a topic chat');
+  assert.equal((await h.run('chat.open', { with: CARL })).failed, false, 'Ava is in his space');
+  assert.match((await h.run('chat.open', { with: [CARL, 'ag_fin'] })).text, /^Nothing was created\. Carl Diaz does not work with Finn/);
 
-  const room = (await h.run('chat.create', { title: 'Brand', members: [CARL, 'ag_ben'] })).chatId;
-  assert.match((await h.run('chat.update', { chatId: room, add: ['ag_fin'] })).text, /^Nothing was changed\. Carl Diaz does not work with Finn/, 'nor an agent added to his room');
+  const room = (await h.run('chat.open', { title: 'Brand', with: [CARL, 'ag_ben'] })).chatId;
+  assert.match((await h.run('chat.update', { chat: room, add: ['ag_fin'] })).text, /^Nothing was changed\. Carl Diaz does not work with Finn/, 'nor an agent added to his room');
   assert.equal(h.active(room).includes('ag_fin'), false);
   h.chats.setMembers(room, { add: ['ag_fin'] }, HUMAN_ID); // the person may seat them together
-  assert.equal((await h.run('chat.update', { chatId: room, add: [ANNA] })).failed, false, 'an older pair does not block others');
+  assert.equal((await h.run('chat.update', { chat: room, add: [ANNA] })).failed, false, 'an older pair does not block others');
 
   const old = findOrCreateDirect(h.services, CARL, 'ag_fin'); // e.g. opened by an escalation
-  assert.equal((await h.run('chat.direct', { with: CARL }, 'ag_fin')).chatId, old, 'found again: nothing new is opened');
+  assert.equal((await h.run('chat.open', { with: CARL }, 'ag_fin')).chatId, old, 'found again: nothing new is opened');
 });
 
 test('members by name: the full name or a first name only one has, case ignored; never a guess between two', async () => {
   const h = setup();
-  const anna = await h.run('chat.direct', { with: 'Anna' });
+  const anna = await h.run('chat.open', { with: 'Anna' });
   assert.equal(anna.failed, false, anna.text);
   assert.deepEqual(h.active(anna.chatId), ['ag_ava', ANNA].sort());
-  assert.equal((await h.run('chat.direct', { with: 'anna berg' })).chatId, anna.chatId);
-  assert.deepEqual(h.active((await h.run('chat.direct', { with: 'Ben' })).chatId), ['ag_ava', 'ag_ben']);
-  assert.deepEqual(h.active((await h.run('chat.direct', { with: 'Sam' })).chatId), ['ag_ava', HUMAN_ID].sort(), 'the person by the profile name');
-  const room = (await h.run('chat.create', { title: 'Brand', members: ['Ben', 'Carl Diaz'] })).chatId;
+  assert.equal((await h.run('chat.open', { with: 'anna berg' })).chatId, anna.chatId);
+  assert.deepEqual(h.active((await h.run('chat.open', { with: 'Ben' })).chatId), ['ag_ava', 'ag_ben']);
+  assert.deepEqual(h.active((await h.run('chat.open', { with: 'Sam' })).chatId), ['ag_ava', HUMAN_ID].sort(), 'the person by the profile name');
+  const room = (await h.run('chat.open', { title: 'Brand', with: ['Ben', 'Carl Diaz'] })).chatId;
   assert.deepEqual(h.active(room), ['ag_ava', 'ag_ben', CARL].sort());
 
   h.org.add(agent('ag_anna', 'Anna Lee', { spaceId: 'spc_design' }));
-  const two = await h.run('chat.direct', { with: 'Anna' });
+  const two = await h.run('chat.open', { with: 'Anna' });
   assert.equal(two.failed, true);
   assert.equal(two.text, '"Anna" fits Anna Berg (per_anna000000), Anna Lee (ag_anna): name one by id.');
-  assert.match((await h.run('chat.update', { chatId: room, add: ['Zed'] })).text, /^Nobody is called "Zed"\. Who I can name: Ava \(ag_ava\), Ben \(ag_ben\), Finn \(ag_fin\), Anna Lee \(ag_anna\), Anna Berg \(per_anna000000\), Carl Diaz \(per_carl000000\), Sam \(human\)\./);
-  assert.match((await h.run('chat.direct', { with: 'ag_nobody' })).text, /Nobody is called "ag_nobody"\. Who I can name: Ava \(ag_ava\)/, 'B-080: an unknown id-like value names the ones who exist');
+  assert.match((await h.run('chat.update', { chat: room, add: ['Zed'] })).text, /^Nobody is called "Zed"\. Who I can name: Ava \(ag_ava\), Ben \(ag_ben\), Finn \(ag_fin\), Anna Lee \(ag_anna\), Anna Berg \(per_anna000000\), Carl Diaz \(per_carl000000\), Sam \(human\)\./);
+  assert.match((await h.run('chat.open', { with: 'ag_nobody' })).text, /Nobody is called "ag_nobody"\. Who I can name: Ava \(ag_ava\)/, 'B-080: an unknown id-like value names the ones who exist');
 });
 
 test('the person under the label my context shows for them – "CEO", also where the profile has no name (19.11.2026, real runs: chat.direct {with: "CEO"} was refused and the result stayed in the run log)', async () => {
   const h = setup();
-  assert.deepEqual(h.active((await h.run('chat.direct', { with: 'CEO' })).chatId), ['ag_ava', HUMAN_ID].sort(), 'with a profile name the person is still "Sam (CEO)" in my context');
+  assert.deepEqual(h.active((await h.run('chat.open', { with: 'CEO' })).chatId), ['ag_ava', HUMAN_ID].sort(), 'with a profile name the person is still "Sam (CEO)" in my context');
   Object.assign(h.services, { settings: { get: () => ({ profile: { name: '', timezone: 'UTC' } }) } });
-  const ceo = await h.run('chat.direct', { with: 'ceo' });
+  const ceo = await h.run('chat.open', { with: 'ceo' });
   assert.equal(ceo.failed, false, ceo.text);
   assert.deepEqual(h.active(ceo.chatId), ['ag_ava', HUMAN_ID].sort(), 'no profile name: the label names the person');
-  assert.match((await h.run('chat.direct', { with: 'Zed' })).text, /CEO \(human\)\.$/, 'the refusal names the person as I see them');
+  assert.match((await h.run('chat.open', { with: 'Zed' })).text, /CEO \(human\)\.$/, 'the refusal names the person as I see them');
 });
 
 test('B-080: an id-like value that is no id is an agent\'s name after its prefix – agents only', async () => {
   const h = setup();
   h.org.add(agent('ag_1x', 'Nora', { spaceId: 'spc_design' }));
-  const sent = await h.run('chat.direct', { with: 'ag_nora' });
+  const sent = await h.run('chat.open', { with: 'ag_nora' });
   assert.equal(sent.failed, false, sent.text);
   assert.equal(sent.chatId, findDirect(h.services, 'ag_ava', 'ag_1x'), 'Nora\'s 1:1');
-  assert.equal((await h.run('chat.direct', { with: 'ag_Nora' })).chatId, sent.chatId, 'the name after the prefix, case ignored');
-  const zed = await h.run('chat.direct', { with: 'ag_zed' });
+  assert.equal((await h.run('chat.open', { with: 'ag_Nora' })).chatId, sent.chatId, 'the name after the prefix, case ignored');
+  const zed = await h.run('chat.open', { with: 'ag_zed' });
   assert.equal(zed.failed, true);
   assert.match(zed.text, /Nobody is called "ag_zed"\. Who I can name: Ava \(ag_ava\), Ben \(ag_ben\), Finn \(ag_fin\), Nora \(ag_1x\), Anna Berg \(per_anna000000\), Carl Diaz \(per_carl000000\), Sam \(human\)\.$/);
-  assert.equal((await h.run('chat.direct', { with: 'per_anna' })).failed, true, 'a person is named by the id or the name, never by a prefix');
-  assert.match((await h.run('chat.direct', { with: 'ag_anna' })).text, /Nobody is called "ag_anna"/, 'among agents only: ag_anna does not pick Anna Berg');
+  assert.equal((await h.run('chat.open', { with: 'per_anna' })).failed, true, 'a person is named by the id or the name, never by a prefix');
+  assert.match((await h.run('chat.open', { with: 'ag_anna' })).text, /Nobody is called "ag_anna"/, 'among agents only: ag_anna does not pick Anna Berg');
 });
 
 test('chat.update remove takes members like add; a colleague who started a chat stays', async () => {
   const h = setup();
   const tool = chatTools.find((item) => item.name === 'chat.update')!;
-  assert.deepEqual(validate({ chatId: 'chat_x', remove: [ANNA] }, tool.inputSchema), [], 'the reviewer\'s K10-6 call');
+  assert.deepEqual(validate({ chat: 'chat_x', remove: [ANNA] }, tool.inputSchema), [], 'the reviewer\'s K10-6 call');
   const room = h.chats.create({ title: 'Launch', agentIds: ['ag_ava', 'ag_ben'], people: [ANNA, CARL], humans: false, createdBy: 'ag_ava', lead: 'ag_ava' });
-  assert.equal((await h.run('chat.update', { chatId: room.id, remove: [ANNA] })).failed, false);
-  assert.equal((await h.run('chat.update', { chatId: room.id, remove: [CARL] })).failed, false);
-  assert.match(validate({ chatId: room.id, members: [ANNA] }, tool.inputSchema).join(' '), /members: unknown property/, 'the old name is gone; validation names the right one');
+  assert.equal((await h.run('chat.update', { chat: room.id, remove: [ANNA] })).failed, false);
+  assert.equal((await h.run('chat.update', { chat: room.id, remove: [CARL] })).failed, false);
+  assert.match(validate({ chat: room.id, members: [ANNA] }, tool.inputSchema).join(' '), /members: unknown property/, 'the old name is gone; validation names the right one');
   assert.deepEqual(h.active(room.id), ['ag_ava', 'ag_ben']);
-  assert.match((await h.run('chat.update', { chatId: room.id, remove: [] })).text, /Name the members to remove/);
+  assert.match((await h.run('chat.update', { chat: room.id, remove: [] })).text, /Name the members to remove/);
 
   const hers = h.chats.create({ agentIds: ['ag_ava'], people: [ANNA], humans: false, createdBy: ANNA });
-  assert.match((await h.run('chat.update', { chatId: hers.id, remove: [ANNA] })).text, /Anna Berg stays in this chat: only a chat an agent started can lose them/);
+  assert.match((await h.run('chat.update', { chat: hers.id, remove: [ANNA] })).text, /Anna Berg stays in this chat: only a chat an agent started can lose them/);
 });
 
 test('chat.create with one member and no title opens the pair\'s default 1:1 (K1, as chat.direct); chat.list marks only the agent\'s own default as direct', async () => {
@@ -152,7 +153,12 @@ test('chat.create with one member and no title opens the pair\'s default 1:1 (K1
   assert.equal(first.failed, false);
   assert.equal(first.chatId, findDirect(h.services, 'ag_ava', 'ag_ben'));
   assert.equal((await h.run('chat.create', { members: ['Ben'] })).chatId, first.chatId, 'no second chat of the pair');
-  assert.equal((await h.run('chat.direct', { with: 'ag_ben' })).chatId, first.chatId);
+  assert.equal((await h.run('chat.open', { with: 'ag_ben' })).chatId, first.chatId, 'one name is the 1:1');
+  assert.equal((await h.run('chat.direct', { with: 'ag_ben', topic: '' })).chatId, first.chatId, 'the old name too');
+  const pair = await h.run('chat.open', { with: ['ag_ben'] });
+  assert.notEqual(pair.chatId, first.chatId, 'a list is a group, even of two');
+  assert.deepEqual([h.active(pair.chatId), h.chats.lead(pair.chatId)], [['ag_ava', 'ag_ben'], 'ag_ava']);
+  assert.notEqual((await h.run('chat.open', { with: 'ag_ben', hidden: true })).chatId, first.chatId, 'one name with hidden: a new chat of the two');
   const voiceRoom = await h.run('chat.create', { members: ['ag_ben'], room: true });
   assert.notEqual(voiceRoom.chatId, first.chatId, 'a voice room is not the default direct chat');
   assert.equal(h.chats.get(voiceRoom.chatId)?.settings?.room, true);
@@ -163,6 +169,8 @@ test('chat.create with one member and no title opens the pair\'s default 1:1 (K1
   assert.equal(own.failed, false, 'a titled work room of the agent alone, as before B-050');
   assert.deepEqual(h.active(own.chatId), ['ag_ava']);
   assert.equal((await h.run('chat.create', { members: ['ag_ava'] })).failed, true, 'without a title nothing names it');
+  assert.match((await h.run('chat.open', { with: [] })).text, /^Nothing was created: name at least one other in with, or a title for a room of my own\.$/);
+  assert.deepEqual(h.active((await h.run('chat.create', { title: 'Notes' })).chatId), ['ag_ava'], 'chat.create without members: with: [] and a title, my own room');
 
   // The owner's default 1:1 with Ava, which Ben joined before B-078 (older data – a 1:1 takes nobody now): Ava's own, not Ben's.
   const owners = findOrCreateDirect(h.services, HUMAN_ID, 'ag_ava', { createdBy: HUMAN_ID });

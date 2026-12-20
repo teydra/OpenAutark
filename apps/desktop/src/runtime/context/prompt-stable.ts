@@ -1,9 +1,10 @@
 // The STABLE system prompt, in reading order (19.12.2026): what Autark is (prompts/identity.md); "# Me", the agent's own
 // SYSTEM.md (org/me.ts); "# How I work", Autark's six areas (org/standard.ts); "# What we settled here", the company page
-// (company-page.ts); "## More tools", the kinds of tools beyond the turn's own offer. Everything about this place, the models
-// and the moment is live (prompt-volatile.ts). It changes only with an own act (SYSTEM.md, the company page, a name or role),
-// another tool offer or a new Autark. Each section has a fixed name (stableSections); a change to me, how or the company
-// page starts a session fresh (agents/session-key.ts).
+// (company-page.ts). The tools beyond the turn's own offer are named by tools.find's description (tools/builtin/tools-meta.ts).
+// Everything about this place, the models and the moment is live (prompt-volatile.ts). It changes only with an own act
+// (SYSTEM.md, the company page, a name or role), a new Autark or a signed text from GitHub (texts/service.ts). Each section
+// has a fixed name (stableSections); a change to me, an own "How I work" or the company page starts a session fresh
+// (agents/session-key.ts), a changed Autark text reaches a running session as changed lines (agents/stable-delta.ts).
 // Deterministic: the same inputs give byte-identical text.
 // Owns: the section names, their order, the placeholder values of own texts from before.
 // Never: timestamps, task state, memory or anything else per turn.
@@ -12,18 +13,15 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
-import type { EngineCaps } from '../engines/types.ts';
 import '../contracts/people.ts';
 import type { PromptTemplates } from './templates.ts';
 import { coreInstructions, mainSkillsLine } from '../agent-core/prompt.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { withMe } from '../org/me.ts';
-import { standardHow } from '../org/standard.ts';
+import { STANDARD, standardHow } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { companyPage } from './company-page.ts';
-import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
-import { offeredTools as engineTools } from '../agents/session-key.ts';
 
 const MAX_REPORTS = 15;
 
@@ -71,22 +69,22 @@ function meSection(services: RuntimeServices, templates: PromptTemplates, agent:
   return [text, MAIN_SKILLS.test(text) ? '' : mainSkillsLine(services, agent)].filter(Boolean).join('\n');
 }
 
-/** "# How I work": the agent's own version when its SYSTEM.md begins with one, else the company's from before, else Autark's. */
-function howSection(services: RuntimeServices, templates: PromptTemplates, agent: Agent, own: string, values: Readonly<Record<string, string>>): string {
+/**
+ * "# How I work": the agent's own version when its SYSTEM.md begins with one, else the company's from before, else Autark's.
+ * Beside the text: `standard`, the text when it is Autark's own ('' when it is the agent's or the company's), and `own`, what
+ * starts a session fresh – an own text itself, for Autark's only the kind and the mode it was picked for (another kind or
+ * mode is no new version of a text).
+ */
+function howSection(services: RuntimeServices, templates: PromptTemplates, agent: Agent, own: string, values: Readonly<Record<string, string>>): { text: string; own: string; standard: string } {
   const mode = safe(() => securityOf(services.settings.get()).mode, 'trust' as const);
-  return own || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode), '');
+  const kind = kindOf(agent, safe(() => services.org.list(), [] as Agent[]));
+  const text = own || safe(() => standardHow(templates, kind, values, mode), '');
+  const standard = !own && safe(() => templates.resolve(STANDARD).level === 'standard', false) ? text : '';
+  return { text, own: standard ? `${kind} ${mode}` : text, standard };
 }
 
-/** "## More tools": the kinds of tools the agent may use beyond the turn's own offer (agents/session-key.ts), and how this engine writes a tool's name. */
-export function moreToolsFor(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision }): string {
-  const usable = safe(() => services.tools.specsFor(input.agent, input.mode), []);
-  const caps = safe<Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>>(() => services.engines.get(input.route.engine).caps, { dynamicTools: false, mcp: true, ownTools: true });
-  const direct = safe(() => new Set(engineTools(services, input, caps).names), new Set<string>());
-  return moreToolsSection(usable, direct, input.route.engine);
-}
-
-/** One section of the stable prompt under its fixed name: identity, me, how, company-page, more-tools. */
-export interface StableSection { name: string; text: string }
+/** One section of the stable prompt under its fixed name: identity, me, how, company-page; `own` and `standard`: howSection. */
+export interface StableSection { name: string; text: string; own?: string; standard?: string }
 
 /** The stable prompt's non-empty sections in reading order; joined by a blank line they are the system prompt (context/service.ts). */
 export function stableSections(services: RuntimeServices, templates: PromptTemplates, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; split?: boolean }): StableSection[] {
@@ -94,12 +92,12 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
   const values = identityValues(services, agent);
   const own = ownHowIWork(safe(() => coreInstructions(services, agent), ''));
   const clean = (text: string): string => safe(() => services.secrets.redact(text), text);
+  const how = howSection(services, templates, agent, own.how, values);
   const sections: StableSection[] = [
     { name: 'identity', text: templates.render('identity', values, { agentId: agent.id }) },
     { name: 'me', text: clean(meSection(services, templates, agent, own.rest)) },
-    { name: 'how', text: clean(howSection(services, templates, agent, own.how, values)) },
+    { name: 'how', text: clean(how.text), own: how.own, standard: clean(how.standard) },
     { name: 'company-page', text: clean(companyPage(services, templates, input, values)) },
-    { name: 'more-tools', text: moreToolsFor(services, input) },
   ];
   return sections.filter((section) => section.text.trim());
 }

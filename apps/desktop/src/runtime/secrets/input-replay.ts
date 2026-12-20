@@ -49,7 +49,7 @@ export function inputSecretOf(ctx: ToolContext, handle: string): SecretInfo {
   const judged = judgeHandles(ctx, ids);
   if ('problem' in judged) throw new WorkforceError('not_found', judged.problem);
   const info = judged.infos[0];
-  if (info.kind !== INPUT_KIND) throw new WorkforceError('bad_request', `secret://${info.id} is not an input recording. phone.type or computer.type types a text secret.`);
+  if (info.kind !== INPUT_KIND) throw new WorkforceError('bad_request', `secret://${info.id} is not an input recording. phone.act or computer.act (type) types a text secret.`);
   return info;
 }
 

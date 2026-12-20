@@ -18,7 +18,10 @@
 // only the core set an engine holds directly (core-sets.ts) and its text. A tool that cannot work here is not listed: what
 // it needs here is its own worksWhen (phone.*: a linked phone or adb, phone/linked.ts; feedback.report: Trust AI mode),
 // read once per offer; a mode that names such a tool keeps it where it says so (setting adb up). Every fact the registry
-// reads – needs, hidden and vault arguments, worksWhen – stands on the tool (Einfach-Runde 2, point 12), never in a name list.
+// reads – needs, hidden and vault arguments, worksWhen, old names – stands on the tool (Einfach-Runde 2, point 12), never in a name list.
+// 19.12.2026: a call under an old name or with an old field name is read in today's form first (old-names.ts), so every check,
+// the journal and the result are the current tool's; a hidden tool runs but is offered nowhere; a call for a linked PC goes out
+// as that PC knows it on any version (ToolDef.wire).
 // 02.12.2026 (task_52zcqqxn): a turn whose task someone else ended or gave away runs only wrap-up calls – reading, thinking,
 // task and chat tools, closing what it opened (tools/task-taken.ts); every other call is refused and journaled as refused.
 // Sicher-Runde 19.11.2026: before a call runs here or goes to another company of this PC, the security gate
@@ -37,19 +40,20 @@ import { compareAppVersions } from '../../shared/model/devices.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure, localAgentId } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
-import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, withDeviceArg, type CompanyTarget } from './placement.ts';
-import { callCompany } from '../root/companies.ts';
+import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
-import { CALL_TOOL, coreNames } from './core-sets.ts';
+import type { OfferEngine } from './core-sets.ts';
+import { CALL_TOOL, beyondOffer, coreNames } from './core-sets.ts';
 import { callRefusal, callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
+import { nowLine, todaysCall, type TodaysCall } from './old-names.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
-import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { FailedCalls } from './failed-calls.ts';
-import { prepareWait, withWaitArg } from '../waits/step.ts';
+import { backLater, forward, normalizeOutput, nothingRan, thrownText } from './call-ends.ts';
+import { prepareWait, stepThenWait, withWaitArg } from '../waits/step.ts';
 import { WAIT_ARG } from '../waits/condition.ts';
 import { noteDriven } from '../chat/driven-input.ts';
 
@@ -99,6 +103,8 @@ const CUT_OFF = 'This call already started earlier, but no result was recorded (
 
 export class Registry implements ToolRegistry {
   private tools = new Map<string, ToolDef>();
+  /** Old name → the tool that took it over (ToolDef.replaces). */
+  private readonly old = new Map<string, string>();
   private options: ToolRegistryOptions;
   /** Calls running in this process by idempotency key (a resend gets the same result). */
   private readonly running = new Map<string, { tool: ToolDef; call: Promise<ToolOutput> }>();
@@ -113,6 +119,10 @@ export class Registry implements ToolRegistry {
     if (!/^[a-z][a-z0-9_.-]{0,63}$/.test(tool.name)) throw new Error(`Invalid tool name: ${tool.name}`);
     const surface = tool.watches?.surface;
     if (surface && this.all().some((other) => other.name !== tool.name && other.watches?.surface === surface)) throw new Error(`Tool ${tool.name}: another tool already watches the ${surface}.`);
+    const olds = Object.keys(tool.replaces ?? {});
+    const taken = this.old.has(tool.name) ? tool.name : olds.find((old) => this.tools.has(old) || (this.old.get(old) ?? tool.name) !== tool.name);
+    if (taken) throw new Error(`Tool ${tool.name}: ${taken} is already another tool's name.`);
+    for (const old of olds) this.old.set(old, tool.name);
     this.tools.set(tool.name, withWaitArg(withDeviceArg(tool)));
   }
 
@@ -121,7 +131,12 @@ export class Registry implements ToolRegistry {
   }
 
   get(name: string): ToolDef | undefined {
-    return this.tools.get(name);
+    return this.tools.get(name) ?? this.tools.get(this.old.get(name) ?? '');
+  }
+
+  /** The call in today's form (old-names.ts). */
+  private today(name: string, args: unknown): TodaysCall {
+    return todaysCall((asked) => this.get(asked), name, args);
   }
 
   /** The watch of a surface, from the one tool that declares it (waits/step.ts). */
@@ -139,7 +154,8 @@ export class Registry implements ToolRegistry {
     if (tool.modes && !tool.modes.includes(mode.key)) return false;
     const when = tool.worksWhen;
     if (!when || works(when)) return true;
-    return when.named === true && (mode.tools ?? []).some((pattern) => pattern !== '*' && matchesPatterns(tool.name, [pattern]));
+    const names = [tool.name, ...Object.keys(tool.replaces ?? {})]; // a saved mode may name it by an old name
+    return when.named === true && (mode.tools ?? []).some((pattern) => pattern !== '*' && names.some((name) => matchesPatterns(name, [pattern])));
   }
 
   /** What a tool needs here holds now (one it cannot read does not). */
@@ -152,14 +168,20 @@ export class Registry implements ToolRegistry {
     const read = new Map<WorksWhen, boolean>(); // one read per condition for the whole offer, however many tools share it
     const works = (when: WorksWhen) => { let holds = read.get(when); if (holds === undefined) read.set(when, holds = this.works(when)); return holds; };
     return this.all()
-      .filter((tool) => this.allowed(tool, agent, mode, works))
+      .filter((tool) => !tool.hidden && this.allowed(tool, agent, mode, works))
       .map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   }
 
-  /** The engine's direct offer – the mode's core names and the meta tools, out of specsFor (same order). */
-  offerFor(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[] {
+  /** The engine's direct offer – the mode's core names and the meta tools, out of specsFor (same order); a tool with
+   *  `offered` describes itself by what lies beyond the offer (tools.find: the families it reaches). */
+  offerFor(agent: Agent, mode: ModeInfo, engine: OfferEngine): ToolSpec[] {
     const direct = coreNames(mode, engine);
-    return this.specsFor(agent, mode).filter((spec) => direct.has(spec.name));
+    const usable = this.specsFor(agent, mode);
+    let more: ToolSpec[] | undefined;
+    return usable.filter((spec) => direct.has(spec.name)).map((spec) => {
+      const offered = this.tools.get(spec.name)?.offered;
+      return offered ? { ...spec, description: offered(more ??= beyondOffer(usable, direct, engine.id), engine.id) } : spec;
+    });
   }
 
   /** `company`: tools.call's own `company` (B-075), apart from the target's arguments. */
@@ -178,12 +200,13 @@ export class Registry implements ToolRegistry {
     const base = guestContext(services, call, guest, signal);
     const callId = call.callId?.trim() || `g${randomUUID()}`; // an older caller sends none: journaled all the same, never a resend match
     services.log.info('guest tool call', { kind: guest.kind, from: guest.id, tool: call.name, agentId: call.agentId, runId: call.runId, guestRun: base.runId });
-    const admitted = admit(services, this.tools.get(call.name), call, guest);
+    const today = this.today(call.name, call.args); // a caller of an older version says the old name
+    const admitted = admit(services, today.tool, { ...call, name: today.name, args: today.args as GuestCall['args'] }, guest);
     if ('error' in admitted) {
-      this.refuse(services, base, call.name, call.args, callId, admitted.error);
+      this.refuse(services, base, today.name, today.args, callId, admitted.error);
       throw new WorkforceError('bad_request', safeRedact(services.secrets, admitted.error));
     }
-    return forGuest(await this.pipeline(call.name, admitted.args, base, callId, { guest }), guest);
+    return forGuest(await this.pipeline(today.name, admitted.args, base, callId, { guest }), guest);
   }
 
   /** Only a resend of the original tool can share its result. Both journal writes are best effort. */
@@ -199,7 +222,7 @@ export class Registry implements ToolRegistry {
     if (!entries.length) return undefined;
     const result = entries.find(row => row.idem_key === `${idemKey}:result`);
     if (!result) return failure(CUT_OFF);
-    const original = result.name && this.tools.get(result.name);
+    const original = result.name && this.get(result.name);
     if (!original || original !== tool || original.suppressResultReplay?.()) return failure(WITHHELD_RESULT);
     const call = entries.find(row => row.idem_key === idemKey);
     if (result.kind !== 'tool_result' || result.run_id !== runId
@@ -208,20 +231,21 @@ export class Registry implements ToolRegistry {
   }
 
   /** The one call path (see the file header): a call of this runtime's agent, or a guest's (`guest`: never placed elsewhere). */
-  private async pipeline(name: string, args: unknown, base: Omit<ToolContext, 'services'>, callId: string, through: { company?: unknown; guest?: Guest }): Promise<ToolOutput> {
+  private async pipeline(asked: string, askedArgs: unknown, base: Omit<ToolContext, 'services'>, callId: string, through: { company?: unknown; guest?: Guest }): Promise<ToolOutput> {
     const { company, guest } = through;
+    const { name, args, tool, was } = this.today(asked, askedArgs);
     const services = this.options.services();
     const ctx: ToolContext = { ...base, services, callId: callId || undefined }; // a nested call never inherits its caller's id
-    const tool = this.tools.get(name);
     let refusal: 'bad_request' | 'forbidden' = 'bad_request'; // a guest hears a refusal as one: nothing ran (a gate's is 'forbidden')
     const refuse = (reason: string, argsRefused = false): ToolOutput => {
       const output = this.refuse(services, base, name, args, callId, reason, argsRefused);
       if (guest) throw new WorkforceError(refusal, safeRedact(services.secrets, reason));
       return output;
     };
-    if (!tool) return refuse(unknownTool(name, this.all()));
+    if (!tool) return refuse(unknownTool(name, this.all().filter((one) => !one.hidden)));
     // Verify the caller before placement, joining an in-flight call or replaying a result.
-    if (tool.localAgentOnly && (guest || !localAgentId(ctx))) {
+    const localOnly = typeof tool.localAgentOnly === 'function' ? tool.localAgentOnly(isRecord(args) ? args : {}) : tool.localAgentOnly === true;
+    if (localOnly && (guest || !localAgentId(ctx))) {
       refusal = 'forbidden';
       return refuse(`${name} requires a verified agent of this company.`);
     }
@@ -232,9 +256,10 @@ export class Registry implements ToolRegistry {
 
     const placedIn = guest ? { input: args } : placeCompany(services, tool, args, company); // B-075: `company` – another company of this PC runs it; a guest's never travels on
     if ('error' in placedIn) return refuse(placedIn.error);
-    if (tool.localAgentOnly && placedIn.target) return refuse(`${name} runs only in this company.`);
-    const given = coerce(placedIn.input, tool.inputSchema); // B-080: "2" where a number fits, an enum value in another case
-    const errors = validate(given, tool.inputSchema);
+    if (localOnly && placedIn.target) return refuse(`${name} runs only in this company.`);
+    const takes = takenSchema(tool);
+    const given = coerce(placedIn.input, takes); // B-080: "2" where a number fits, an enum value in another case
+    const errors = validate(given, takes);
     if (errors.length) {
       const stray = !tool.remote && isRecord(given) && Object.hasOwn(given, DEVICE_ARG) && errors.some((line) => line.startsWith(`${DEVICE_ARG}:`));
       return refuse(stray ? `${name} always runs on this PC, so it takes no "${DEVICE_ARG}".` : `Invalid arguments for ${name}:\n${errors.join('\n')}`, true);
@@ -259,7 +284,7 @@ export class Registry implements ToolRegistry {
     }
     const taken = takenRefusal(tool, input, ctx); // task_52zcqqxn: the turn's task was ended or given away by someone else
     if (taken) return refuse(taken);
-    const asked = action; // what the gate sees: the step itself (its app, its file), before it is named for another PC or company
+    const step = action; // what the gate sees: the step itself (its app, its file), before it is named for another PC or company
     if (target) action = onPc(action, target);
     if (placedIn.target) action = inCompany(action, placedIn.target); // judged external there: its effect is that company's
 
@@ -275,14 +300,14 @@ export class Registry implements ToolRegistry {
     let waited: string | undefined; // 09.12.2026: the step was held for the person's permission and allowed – its result says so first
     if (!target) {
       const early = placedIn.target ? undefined : tool.refusedNow?.(ctx, input); // before the gate: nobody approves what cannot run
-      const gated = early ? { refused: early } : await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
+      const gated = early ? { refused: early } : await gateToolCall(services.security, tool, input, { ...step, summary: action.summary }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
       if (gated.refused) { report(false); return refuse(gated.refused); }
       waited = gated.note;
     }
     // Another invocation may have claimed either key while this call waited at a gate.
     const claimed = this.replay(services, ctx.runId, idemKey, tool);
     if (claimed) { report(false); return claimed; }
-    const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest, ...(waited ? { waited } : {}) }, callId, idemKey, target?.name);
+    const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest, notes: [guest ? undefined : nowLine(tool, was), waited].filter((line) => line !== undefined) }, callId, idemKey, target?.name);
     this.running.set(idemKey, { tool, call });
     try { return await call; } finally { this.running.delete(idemKey); report(false); }
   }
@@ -296,8 +321,9 @@ export class Registry implements ToolRegistry {
     const services = this.options.services();
     const target = callTarget(args);
     if ('error' in target) return this.failed.note(base.runId, CALL_TOOL, args, callId, this.refuse(services, base, CALL_TOOL, args, callId, target.error));
-    const refused = callRefusal({ ...base, services, callId: callId || undefined }, target.name);
-    if (refused) return this.failed.note(base.runId, CALL_TOOL, args, callId, this.refuse(services, base, target.name, target.args, callId, refused)); // refused here, so call() never counts it too
+    const today = this.today(target.name, target.args);
+    const refused = callRefusal({ ...base, services, callId: callId || undefined }, today.name);
+    if (refused) return this.failed.note(base.runId, CALL_TOOL, args, callId, this.refuse(services, base, today.name, today.args, callId, refused)); // refused here, so call() never counts it too
     return this.call(target.name, target.args, base, callId, target.company);
   }
 
@@ -325,18 +351,18 @@ export class Registry implements ToolRegistry {
   private journalable(name: string, args: unknown, argsRefused: boolean): Record<string, unknown> {
     const target = name === CALL_TOOL ? callTarget(args) : { name, args };
     if ('error' in target) return {};
-    const tool = this.tools.get(target.name);
-    if (!tool || !isRecord(target.args)) return {};
+    const { tool, args: today } = this.today(target.name, target.args); // an old name and its old fields as today's
+    if (!tool || !isRecord(today)) return {};
     const hidden = hiddenArgs(tool);
     if (hidden && argsRefused) return {};
     const declared = isRecord(tool.inputSchema.properties) ? tool.inputSchema.properties : {};
-    return journalArgs(Object.fromEntries(Object.entries(target.args).filter(([key]) => Object.hasOwn(declared, key))), hidden);
+    return journalArgs(Object.fromEntries(Object.entries(today).filter(([key]) => Object.hasOwn(declared, key))), hidden);
   }
 
   /** run → journal, for a call id that has not started before. A guest's output is redacted, never cut (its caller cuts
    *  and keeps a long one on its own PC), and a throw goes back to it as it is once journaled here (its caller reads it). */
-  private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget; guest?: Guest; waited?: string }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
-    const { tool, args: input, action, ctx, company, guest, waited } = call;
+  private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget; guest?: Guest; notes: string[] }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
+    const { tool, args: input, action, ctx, company, guest, notes } = call;
     const name = tool.name;
     // Summaries are redacted too: a tool may echo a filled value.
     const callData = { callId, args: preview(services.secrets, journalArgs(input, hiddenArgs(tool))), summary: preview(services.secrets, action.summary), category: tool.category, ...(device ? { device } : {}) };
@@ -352,7 +378,7 @@ export class Registry implements ToolRegistry {
       output = { ...failure(thrownText(services, name, error) + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
     }
     const { output: shown, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name);
-    const finalOutput: ToolOutput = waited ? { ...shown, content: [{ type: 'text', text: waited }, ...shown.content] } : shown; // the fact at its source: first line of what the model reads and the journal keeps
+    const finalOutput: ToolOutput = notes.length ? { ...shown, content: [...notes.map((line) => ({ type: 'text' as const, text: line })), ...shown.content] } : shown; // the facts at their source: first lines of what the model reads and the journal keeps
     if (callItem && action.external) {
       const status = finalOutput.effect?.status ?? (finalOutput.isError ? 'failed' : 'confirmed');
       safeUpdate(services, callItem, { effectStatus: status, data: { ...callData, ms: Date.now() - started, externalId: finalOutput.effect?.externalId } });
@@ -366,84 +392,38 @@ export class Registry implements ToolRegistry {
     const remote = ctx.deviceId !== undefined && tool.remote && ctx.deviceId !== safeSelfId(ctx.services);
     if (!remote) {
       noteDriven(tool.name, input, ctx.agent?.id, Date.now()); // audit 20.12.2026: a line the person's window sends now is this agent's (chat/driven-input.ts)
-      const wait = prepareWait(tool, input, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
-      if (!wait) return normalizeOutput(await tool.run(input, ctx));
+      const stepWait = (args: Record<string, unknown>) => prepareWait(tool, args, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
+      const run = async (args: Record<string, unknown>) => normalizeOutput(await tool.run(args, tool.waitsOn ? { ...ctx, stepWait } : ctx));
+      const wait = tool.waitsFirst ? undefined : stepWait(input);
+      if (!wait) return run(input);
       if ('refused' in wait) return failure(wait.refused);
-      try { return await wait.after(normalizeOutput(await tool.run(wait.args, ctx))); } finally { wait.close(); }
+      return (await stepThenWait(wait, ctx, () => run(wait.args))).output;
     }
     // Nothing ran there when the dial failed or was stopped (reachable: false) or that PC refused the call before
     // its tool ran (PEER_REFUSALS): a plain failure, never unknown.
     let result: unknown;
     // shell.exec's `why` only words that PC's permission ask, and an older Autark refuses the property. Decided before sending:
     // that PC journals its refusal under this callId, so a resend without `why` would only get the refusal back.
-    const older = input.why !== undefined && compareAppVersions(ctx.services.devices.list().find((device) => device.id === ctx.deviceId)?.caps?.version ?? '', WHY_SINCE) < 0;
+    const pc = ctx.services.devices.list().find((device) => device.id === ctx.deviceId);
+    const pcName = pc?.name ?? ctx.deviceId;
+    const before = (version: string) => compareAppVersions(pc?.caps?.version ?? '', version) < 0;
     const { why: _why, ...withoutWhy } = input;
-    const call = (args: Record<string, unknown>) => ctx.services.devices.call(ctx.deviceId!, 'tools.call', {
-      name: tool.name, args, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, // point 24: a resend gets its result there
-      conversationId: ctx.conversationId, taskId: ctx.taskId, mode: ctx.mode,
-    }, ctx.signal);
+    const args = input.why !== undefined && before(WHY_SINCE) ? withoutWhy : input;
+    const { since, ...known } = tool.wire?.(args) ?? { name: tool.name, args };
+    if (since && before(since)) return failure(`PC ${pcName} runs Autark ${pc?.caps?.version ?? 'in an unknown version'}, and this needs ${since} there – nothing ran. The same in single calls works, or update that PC.`);
     try {
-      result = await call(older ? withoutWhy : input);
+      result = await ctx.services.devices.call(ctx.deviceId!, 'tools.call', {
+        ...known, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, // point 24: a resend gets its result there
+        conversationId: ctx.conversationId, taskId: ctx.taskId, mode: ctx.mode,
+      }, ctx.signal);
     } catch (error) {
       if (!nothingRan(error)) throw error;
       // An Autark from before `waitFor` refuses the argument itself, as a property it does not know.
       if (input[WAIT_ARG] !== undefined && error.code === 'bad_request' && error.message.includes(`${WAIT_ARG}: unknown property`)) {
-        const pc = ctx.services.devices.list().find((device) => device.id === ctx.deviceId)?.name ?? ctx.deviceId;
-        return failure(`PC ${pc} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.wait.`);
+        return failure(`PC ${pcName} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it and look afterwards (phone.ui_tree, computer.ui_tree, browser.snapshot), or update that PC.`);
       }
       return failure(error.message + backLater(ctx, error, ctx.deviceId));
     }
     return normalizeOutput(result);
   }
-}
-
-/** A known error as it is; a plain throw by its own words, masked and logged ("Something went wrong" leaves nothing to fix). */
-function thrownText(services: RuntimeServices, name: string, error: unknown): string {
-  const data = toErrorData(error), said = error instanceof Error ? safeRedact(services.secrets, error.message).slice(0, 300) : '';
-  if (data.code !== 'internal' || !said) return data.message;
-  services.log?.warn('tool threw', { tool: name, error: said });
-  return `The tool failed: ${said}`;
-}
-
-/**
- * B-080: for a call that could not reach a linked PC (unavailable, reachable false; not a refusal, never this PC): the
- * agent is noted for a wake when that PC is back (devices/back-wake.ts), and the sentence that says so; else ''.
- * `forwardedTo`: the PC a forwarded call went to. An error naming another PC came from that PC's own dial of a third
- * one (a devices.send_file there): this PC may well reach the third PC, so no online change and no wake would come –
- * the plain failure then.
- */
-function backLater(ctx: ToolContext, error: unknown, forwardedTo?: string): string {
-  if (!(error instanceof WorkforceError) || error.code !== 'unavailable' || error.details?.reachable !== false || error.details.refused) return '';
-  const named = typeof error.details.deviceId === 'string' ? error.details.deviceId : undefined;
-  if (forwardedTo !== undefined && named !== undefined && named !== forwardedTo) return '';
-  const id = named ?? forwardedTo;
-  if (!id || id === safeSelfId(ctx.services)) return '';
-  return missed(ctx.services, id, { agentId: ctx.agent.id, conversationId: ctx.conversationId, taskId: ctx.taskId }) ? ' I hear it here when it is back.' : '';
-}
-
-const PEER_REFUSALS: ReadonlySet<string> = new Set(['forbidden', 'bad_request']); // that PC's or company's checks and arguments (devices/tools.ts, builtin/companies.ts)
-
-/** Nothing ran there: the call never reached it (reachable: false) or it refused before its tool ran (PEER_REFUSALS). */
-const nothingRan = (error: unknown): error is WorkforceError => error instanceof WorkforceError && (error.details?.reachable === false || PEER_REFUSALS.has(error.code));
-
-/** B-075: runs a call in another company's runtime on this PC (its companies.tool); the result names that company. */
-async function forward(company: CompanyTarget, tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> {
-  let result: unknown;
-  try {
-    result = await callCompany(company.dir, 'companies.tool', {
-      name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, mode: ctx.mode, from: company.from,
-    }, { signal: ctx.signal });
-  } catch (error) {
-    if (!nothingRan(error)) throw error;
-    return failure(`${company.name}: ${error.message}`);
-  }
-  const output = normalizeOutput(result);
-  return { ...output, content: [{ type: 'text', text: `In ${company.name}:` }, ...output.content] };
-}
-
-/** Accepts plain strings or partial outputs from tools/devices and returns a valid ToolOutput. */
-function normalizeOutput(value: unknown): ToolOutput {
-  if (typeof value === 'string') return { content: [{ type: 'text', text: value }] };
-  if (value && typeof value === 'object' && Array.isArray((value as ToolOutput).content)) return value as ToolOutput;
-  return { content: [{ type: 'text', text: JSON.stringify(value ?? null) }], structured: value };
 }

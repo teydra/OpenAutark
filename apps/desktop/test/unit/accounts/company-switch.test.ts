@@ -33,7 +33,7 @@ test('a plan switched off in one company is never picked there, also once its ot
 
   const steer = accountSteerTools[0]!;
   const ctx = { services: { accounts: own.service, clock: own.clock, dispatcher: {} } } as never;
-  const answer = await steer.run({ accountId: 'acc_customer', enabled: false }, ctx);
+  const answer = await steer.run({ account: 'acc_customer', enabled: false }, ctx);
   assert.match(JSON.stringify(answer), /Paused in this company only; other companies on this PC keep their own switch/);
   assert.match(steer.description, /in this company only/);
 

@@ -723,7 +723,7 @@ public final class UseService extends AccessibilityService {
     }
 
     /**
-     * phone.key wakeup: the screen goes on (WakeActivity) and stays on between the AI's steps; the lock stays. Below
+     * phone.act press wakeup: the screen goes on (WakeActivity) and stays on between the AI's steps; the lock stays. Below
      * Android 14 a screen that stayed dark (27.11.2026, Samsung S9 on Android 10 with Always-on Display: the activity
      * started but the screen stayed dozing) gets a short wake lock that turns it on (wakeByLock); from Android 14 on that
      * flag needs a permission apps do not get, so there the activity is the only way.

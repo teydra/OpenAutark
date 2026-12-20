@@ -29,7 +29,7 @@ const design = skill('design-together');
 const tagged = (design.data.metadata as { modes?: string[] } | undefined)?.modes ?? [];
 const named = (spaces: Set<string>) => [...design.body.matchAll(/`([a-z]+\.[a-z_]+)`/g)].map((match) => match[1]!).filter((name) => spaces.has(name.split('.')[0]!));
 /** Tools defined in the runtime's source but registered later (tools/builtin/index.ts, B-081 wave 3). */
-const WAVE_3 = new Set<string>(); // chat.call is registered since wave 3
+const WAVE_3 = new Set<string>(); // call.ring is registered since wave 3
 
 /** Every tool name the runtime defines: `name: 'x.y'` in a tool definition or a `…_TOOL = 'x.y'` constant. */
 function toolNames(): Set<string> {
@@ -51,13 +51,13 @@ test('design-together: says when I read it (an offer when a look is taste), shor
   assert.deepEqual(tagged.filter((key) => !modes.includes(key)), []);
 });
 
-test('design-together names only tools the runtime has (chat.call: T6, registered in wave 3)', () => {
+test('design-together names only tools the runtime has (call.ring: T6, registered in wave 3)', () => {
   const names = toolNames();
   assert.ok(names.has('browser.show') && names.has('browser.eval') && names.has('files.search'), 'the scan finds tools');
   const used = named(new Set([...names].map((name) => name.split('.')[0]!)));
   assert.ok(used.length >= 5, used.join(', '));
   assert.deepEqual(used.filter((name) => !names.has(name) && !WAVE_3.has(name)), []);
-  for (const name of ['browser.show', 'browser.eval', 'browser.screenshot', 'browser.tabs', 'chat.call']) assert.ok(used.includes(name), name);
+  for (const name of ['browser.show', 'browser.eval', 'browser.screenshot', 'browser.tabs', 'call.ring']) assert.ok(used.includes(name), name);
   // the skills it points to exist
   for (const match of design.body.matchAll(/skill ([a-z][a-z-]+[a-z])/g)) assert.ok(existsSync(path.join(RESOURCES, 'skills', match[1]!, 'SKILL.md')), match[1]);
 });
@@ -94,18 +94,18 @@ test('design-together: the loop as one principle, the offer, pins, the pointer l
   assert.match(body, phrase("I open the page in this chat's area with `browser.show` (`where: 'chat'`)"));
   assert.match(body, phrase('One change per step, so the person can tie what they see to what I did'));
   assert.match(body, phrase("each its own tab in this chat's area (`browser.show` with `where: 'chat'` and `newTab: true`"));
-  assert.match(body, phrase('I ring them with `chat.call`: `why` is the line their ringing screen shows, `say` my first sentence'));
+  assert.match(body, phrase('I ring them with `call.ring`: `why` is the line their ringing screen shows, `say` my first sentence'));
   // Owner 08.11.: the principle, not example cases (no invented names, values or addresses to anchor on)
   assert.doesNotMatch(body, /Lukas|Buy now|localhost:\d|2 px|\?v=|## Pitfalls/);
 });
 
-test('web-dev-workflow offers design-together when a look is taste; team-coordination rings the person with chat.call', () => {
+test('web-dev-workflow offers design-together when a look is taste; team-coordination rings the person with call.ring', () => {
   const web = skill('web-dev-workflow').body;
   assert.match(web, /When a look comes down to taste, I offer to shape it with the person while they watch/);
   assert.match(web, phrase('when they ask for it themselves, I load design-together.'));
   assert.doesNotMatch(web, /2 px smaller/);
   const reaching = /## Reaching the person\n([\s\S]*?)\n## /.exec(skill('team-coordination').body)?.[1] ?? '';
-  assert.match(reaching, phrase('When talking settles it faster than writing and they likely have time, I ring them with `chat.call`'));
+  assert.match(reaching, phrase('When talking settles it faster than writing and they likely have time, I ring them with `call.ring`'));
 });
 
 test("decision 5: a chat's work goes in its area, global is the person's own across chats, logins made there hold in every area", () => {
@@ -117,8 +117,8 @@ test("decision 5: a chat's work goes in its area, global is the person's own acr
   assert.match(model, /with the logins the person made in them \(one sign-in for every area\)/);
   const showWhere = (browserShowTools[0]!.inputSchema.properties as Record<string, { description: string }>).where!.description;
   // 21.11.2026 (owner: "Ein Agent ist nicht ein Chat"): browser.show gives a person's pane by default; a chat's area is where: 'chat'
-  assert.match(showWhere, /^chat: a chat's area instead of a person's pane; agent: my area on my agent page \(pages only\)\.$/);
-  assert.match(browserShowTools[0]!.description, /where: 'chat' puts it in a chat's area instead \(this chat or chatId: everyone in that chat\)/);
+  assert.match(showWhere, /^In place of a person's pane: a chat's area, or my area on my agent page \(pages only\)\.$/);
+  assert.match(browserShowTools[0]!.description, /where: "chat" puts the page into a chat's area for everyone there/);
   const readme = readFileSync(path.join(APP, 'src', 'runtime', 'root', 'readme.ts'), 'utf8');
   assert.match(readme, /\(global, the person\\'s own across chats\)/);
   assert.match(readme, /\(chat:<chat id>, shared by everyone in that chat – where that chat\\'s pages, files and media go\)/);

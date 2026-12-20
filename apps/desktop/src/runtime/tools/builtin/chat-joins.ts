@@ -109,7 +109,7 @@ export function scopeRefusal(ctx: ToolContext, present: readonly string[], added
 export function colleagueRefusal(ctx: ToolContext, chat: Conversation, added: readonly string[]): string | undefined {
   if (!added.some((id) => isPersonId(id))) return undefined;
   if (chat.createdBy !== ctx.agent.id) {
-    return `${authorName(ctx, chat.createdBy)} started this chat and brings colleagues into it; I ask them, or I start a group with chat.create (members …).`;
+    return `${authorName(ctx, chat.createdBy)} started this chat and brings colleagues into it; I ask them, or I start a group with chat.open (with: […]).`;
   }
   return undefined;
 }

@@ -1,13 +1,13 @@
 // Owns: following each text's standard and one review per edited copy (context/prompt-updates.ts, KI-Texte 02.12.2026) –
 // untouched copies go, so the new standard stands, an edited company copy goes to the reviewer once with the changed lines, an agent's own copy
-// and its own "# How I work" reach that agent once, a reviewer on another PC keeps the change waiting, the first
-// look only records, and a text no longer shipped takes its untouched copies (in either mode) and names the edited ones
-// to the reviewer in one note.
+// and its own "# How I work" reach that agent once, a security copy is the person's and kept before anything happens to it, a reviewer on
+// another PC keeps the change waiting, the first look only records, and a text no longer shipped takes its untouched copies (in
+// either mode) and names the edited ones to the reviewer in one note.
 // Never: calls live models or changes real user data.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -178,6 +178,52 @@ test('an agent\'s own copy of a text (agents/<id>/prompts/identity.md) hears a c
   assert.equal(f.queue.list('manager').length, 0, 'no company copy, no reviewer');
 });
 
+/** The Trust AI money text: shipped, and as the company's or an agent's copy. */
+function money(f: ReturnType<typeof setup>) {
+  const write = (file: string, text: string) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); return file; };
+  const rel = ['security', 'trust', 'money.md'];
+  return {
+    ship: (text: string) => write(path.join(f.s.paths.resources, ...rel), text),
+    own: (text: string, ...owner: string[]) => write(path.join(f.data, ...owner, ...rel), text),
+  };
+}
+
+test('an edited Trust AI security text is the person\'s: the note asks for their word, the copy stays and is kept whole', (t) => {
+  const f = setup(); t.after(f.done);
+  const m = money(f);
+  f.agents([{ id: 'manager', template: 'manager' }, { id: 'lena' }] as Agent[]);
+  m.ship('Ask before each payment.'); reviewTexts(f.s);
+  const texts = { manager: '<!-- agreed on 3 December -->\nAsk above 50 euros.\n', lena: 'Never pay.\n' };
+  const files = { manager: m.own(texts.manager), lena: m.own(texts.lena, 'agents', 'lena') };
+  m.ship('Ask before each payment, small ones too.'); reviewTexts(f.s);
+  for (const id of ['manager', 'lena'] as const) {
+    const [wake, more] = f.queue.list(id);
+    assert.equal(more, undefined);
+    assert.match(wake.note!, /the person's to change.*they decide in Settings › Security/);
+    assert.doesNotMatch(wake.note!, /I decide|I remove/);
+    assert.equal(readFileSync(/also kept at (.+)$/m.exec(wake.note!)![1]!, 'utf8'), texts[id], 'comments too');
+    assert.equal(readFileSync(files[id], 'utf8'), texts[id]);
+  }
+});
+
+test('an untouched security copy is kept before it makes way for the new standard; one that cannot be kept stays', (t) => {
+  for (const blocked of [false, true]) {
+    const f = setup(); t.after(f.done);
+    const m = money(f);
+    m.ship('Ask before each payment.');
+    const copy = '<!-- as delivered, read by me -->\nAsk before each payment.\n';
+    const file = m.own(copy);
+    reviewTexts(f.s);
+    const updates = path.join(f.data, 'prompts', 'updates');
+    if (blocked) writeFileSync(updates, 'a file where the folder would be');
+    m.ship('Ask before each payment, small ones too.'); reviewTexts(f.s);
+    assert.equal(existsSync(file), blocked);
+    assert.equal(f.warnings.length, blocked ? 1 : 0);
+    if (!blocked) assert.deepEqual(readdirSync(updates).map((name) => readFileSync(path.join(updates, name), 'utf8')), [copy]);
+    assert.equal(f.queue.pending(), 0);
+  }
+});
+
 test('a text Autark no longer ships: an untouched copy goes with it, an edited one stays and the reviewer hears it once, naming it', (t) => {
   const f = setup(); t.after(f.done);
   const old = 'I speak with them in their language.';
@@ -196,7 +242,7 @@ test('a text Autark no longer ships: an untouched copy goes with it, an edited o
   assert.equal(wakes.length, 1, 'once, across two starts');
   assert.equal(wakes[0].origin?.source, 'system-prompt:gone');
   assert.ok(wakes[0].note!.includes(`- prompts/language.md: ${agentFile('lena')} (Lena's own)`), 'names the kept copy and whose it is');
-  assert.ok(!wakes[0].note!.includes(agentFile('ole')) && !wakes[0].note!.includes('Secure mode'));
+  assert.ok(!wakes[0].note!.includes(agentFile('ole')) && !wakes[0].note!.includes('the person\'s agreement'), 'no security text, no line for the person');
   assert.equal(f.queue.list('lena').length + f.queue.list('ole').length, 0, 'the reviewer tells an agent, the app does not');
   assert.equal(f.warnings.length, 0);
 });
@@ -223,7 +269,7 @@ test('Secure mode: an untouched agent copy of a security text Autark no longer s
   reviewTexts(f.s); reviewTexts(f.s);
   const wakes = f.queue.list('manager');
   assert.equal(wakes.length, 1, 'told at the next start, then settled');
-  assert.ok(wakes[0].note!.includes(copy('lena')) && wakes[0].note!.includes('Secure mode is the person\'s'));
+  assert.ok(wakes[0].note!.includes(copy('lena')) && wakes[0].note!.includes('the person\'s agreement, in every mode'));
   assert.equal(new KvRepo(f.db).get<{ text: string }>('prompt-defaults', 'security/trust/money.md')?.text, '');
   assert.equal(f.warnings.length, 1);
 });

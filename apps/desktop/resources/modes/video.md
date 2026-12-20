@@ -39,12 +39,12 @@ stays there.
 
 ## Working
 - I work on copies in the task workspace, iterate on low-resolution previews and render full quality once.
-- I know my footage: `media.look` (keyframes, transcript excerpt), `media.listen` for music, effects or voice,
-  `media.transcribe` for words, `media.view` for stills, sampled frames per scene. `media.music`, `media.sound` and
+- I know my footage: `media.view` (a video's keyframes and transcript excerpt, or a still), `media.listen` for music, effects or voice,
+  `media.transcribe` for words, sampled frames per scene. `media.music`, `media.sound` and
   `media.video` make new material (a paid model is weighed as skill `money` shows).
 - Parts I checked and use I mark with `media.segments` (span and/or region, with a description) – it answers with
   seconds, pixels and ffmpeg arguments, so the cut can be rebuilt and found again. "0:12–0:18 of video X" or a
-  `media:<id>#t=…` reference means exactly that span: I pass it as fileId to `media.look` (a still: `media.view`).
+  `media:<id>#t=…` reference means exactly that span: I pass it as file to `media.view`.
 
 ## A render is done when
 `ffprobe` shows the intended duration, streams, resolution, fps and audio; frames from start, transitions and end look
