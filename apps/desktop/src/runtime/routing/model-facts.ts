@@ -128,8 +128,6 @@ export const CREDITS = 'Sources (credited as their licences ask): Artificial Ana
   + 'SWE-rebench (https://swe-rebench.com), dataset CC BY 4.0; '
   + 'DeepSWE (https://deepswe.datacurve.ai, as collected by Epoch AI, https://epoch.ai/benchmarks); '
   + 'LLMBenchmark.ai (https://llmbenchmark.ai), CC BY 4.0.';
-/** The one source of a table that has no model table rows. */
-const AA_CREDIT = 'Source: Artificial Analysis (https://artificialanalysis.ai).';
 
 /** What the model table's three values are, in the prompt table's legend and above models.list. */
 const VALUES = "Overall: agent work (Arena's agent sessions), coding (SWE-rebench, DeepSWE) and general tests (Artificial Analysis, Epoch) together, each skill one vote, on AA's 0–100 scale, at the effort in brackets, the model's other efforts after it. "
@@ -207,9 +205,9 @@ function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries:
 
 const NOT_MEASURED = '–';
 
-/** The figures' source and how to read them, then the columns. */
+/** One line, then the columns: the legend and the sources with their credits (CC BY) stand in models.list, not in every prompt. */
 const TABLE_HEAD = [
-  `${VALUES} "AA n" in overall: AA's index alone. Cost per task: one Arena agent task, solved or not ("AA": one of AA's test); per solved task: in the coding test named. Benchmarks compare models, not our price. "–" means not measured, never zero. Plan: included up to quota. Autark's notes are its own; every source's figure: models.list.`,
+  `Benchmark figures, not our price; "–" = not measured, never zero; plan: included up to quota. What each column means, "AA n", every source and its credit: models.list.`,
   "model | overall | intelligence | Arena (people's votes) | Arena rank 1 on | $ per 1M tokens in / out | cost per task | cost per solved task | paid by | effort note | Autark's note",
 ];
 
@@ -271,6 +269,5 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
     ].join(' | ');
   });
   const more = ranked.length - rows.length;
-  const credits = shown.some(({ scores }) => scores) ? CREDITS : shown.some(({ aaIndex, aaTaskCost, aaCostByEffort }) => aaIndex !== undefined || aaTaskCost !== undefined || aaCostByEffort) ? AA_CREDIT : undefined;
-  return [...TABLE_HEAD, ...rows, ...(more > 0 ? [`(+${more} more in models.list)`] : []), ...(credits ? [credits] : [])].join('\n');
+  return [...TABLE_HEAD, ...rows, ...(more > 0 ? [`(+${more} more in models.list)`] : [])].join('\n');
 }

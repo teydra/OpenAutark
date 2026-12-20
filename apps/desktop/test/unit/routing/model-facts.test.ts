@@ -24,7 +24,6 @@ test('price text: "$4/$20", "$0.1/$0.5"; none without a price', () => {
 
 /** The table's rows without its two head lines, the count and the credits at the end. */
 const rows = (table: string) => table.split('\n').slice(2).filter((line) => line.includes(' | '));
-const AA_SOURCE = 'Source: Artificial Analysis (https://artificialanalysis.ai).';
 const names = (table: string) => rows(table).map((line) => line.split(' | ')[0]);
 
 const options = (models: ModelInfo[], accounts = ACCOUNTS) => availableEntries(
@@ -51,10 +50,11 @@ test('the table uses real AA ratings, not internal smarts, and shows the latest 
     'qwen3.8 | – | – | – | – | – | – | – | local | – | –',
   ]);
   const [source, columns] = table.split('\n');
-  assert.match(source, /^Overall: agent work .*Intelligence: the general tests with exact answers alone\. Arena \(people's votes\): people vote blind .*with style control.*Arena rank 1 on: .*"–" means not measured, never zero\./);
+  assert.match(source, /^Benchmark figures, not our price; "–" = not measured, never zero.*models\.list\.$/, 'one short line points to models.list for the legend and sources');
+  assert.ok(source.length < 250, 'the legend and the credits are not repeated in every prompt');
   assert.equal(columns.split(' | ').length, 11, 'one column per cell of a row');
   assert.equal(columns.split(' | ').slice(1, 5).join(' | '), "overall | intelligence | Arena (people's votes) | Arena rank 1 on", 'the three values side by side, overall first, then where Arena ranks it first');
-  assert.equal(table.split('\n').at(-1), AA_SOURCE, 'only AA rates them, so only AA is named');
+  assert.doesNotMatch(table, /Artificial Analysis|Sources \(credited/, 'the credits stand in models.list, not the prompt');
   assert.equal(factsTable(options([...models].reverse()), recent), table, 'catalog order does not affect output');
   assert.equal(factsTable([]), '');
 });
@@ -73,7 +73,7 @@ test(`at most ${FACTS_MODELS} models, duplicates counted once; a used one is nev
   const table = factsTable(options(withDuplicate), [{ model: 'Model 0b', count: 2 }]);
   assert.deepEqual(names(table), [...Array.from({ length: FACTS_MODELS - 1 }, (_, i) => `Model ${11 - i}b`), 'Model 0b'], 'the used one is in, the rest are the best-rated');
   assert.match(rows(table)[0], / \| plan or API key \| /);
-  assert.ok(table.endsWith(`\n(+4 more in models.list)\n${AA_SOURCE}`));
+  assert.ok(table.endsWith(`\n(+4 more in models.list)`));
   assert.ok(rows(table).every((line) => line.length < 80), 'a row is short');
 });
 
@@ -83,7 +83,7 @@ test('the last place goes to the best-rated model with no recent use, so a new r
   const unused = [model('Newer', { aaIndex: 70 }), model('Other', { aaIndex: 60 }), model('Unrated', { smarts: 99 })];
   const table = factsTable(options([...used, ...unused]), recent);
   assert.deepEqual(names(table), ['Newer', ...used.slice(0, -1).map((entry) => entry.name).reverse()], 'one place only: the least used model makes way');
-  assert.ok(table.endsWith(`(+3 more in models.list)\n${AA_SOURCE}`));
+  assert.ok(table.endsWith(`(+3 more in models.list)`));
   assert.ok(names(factsTable(options([...used, unused[2]]), recent)).includes('Used 7b'), 'without a rating no place is kept');
   const twoRoutes = [...used, model('Newer', { aaIndex: 70 }), model('Newer', { id: 'api:Newer', accounts: ['acc_key'], aaIndex: 70 })];
   assert.equal(rows(factsTable(options(twoRoutes), [...recent.slice(0, -1), { model: 'api:Newer', count: 50 }, recent.at(-1)!]))[0], 'Newer | AA 70 | – | – | – | – | – | – | plan or API key | – | –', 'a use of either route counts for the model');
@@ -148,7 +148,8 @@ test('the model table leads the prompt table: its overall ranks and shows before
     `Opus | 57 (max), 53 (high) | 54 (max), 50 (high) | 1511 | agent; webdev: image to webdev | – | $2.41 (high), $7.6 (max) | $1.92 (SWE-rebench high) | plan | ${OPUS_MAX_NOTE} | –`,
   ], 'the overall is on AA\'s scale, so both rank together; ~: worked out from DeepSWE alone; low is an effort Opus does not take here');
   assert.doesNotMatch(table, /AA 59|AA 50/, 'AA\'s index stands only where the model table has no row');
-  assert.equal(table.split('\n').at(-1), CREDITS, 'a row of the model table names all its sources');
+  assert.doesNotMatch(table, /CC BY|Sources \(credited/, 'the sources are credited in models.list (scoresLegend), not in the prompt');
+  assert.equal(scoresLegend([{ scores: OPUS_SCORES }]).endsWith(CREDITS), true, 'models.list keeps the CC BY credits');
   assert.equal(rows(factsTable(options([{ ...opus, efforts: ['high'] }])))[0], 'Opus | 57 (max), 53 (high) | 54 (max), 50 (high) | 1511 | agent; webdev: image to webdev | – | $2.41 (high) | $1.92 (SWE-rebench high) | plan | – | –', 'an effort the model does not take is left out, also from the effort note');
 });
 
