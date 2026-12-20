@@ -277,6 +277,16 @@ function scoreValue(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= -100 && value <= 100 ? Math.round(value * 10) / 10 : undefined;
 }
 
+/** Longest effort note taken from the feed: it stands in one cell of the table the AI reads. */
+const NOTE_MAX = 300;
+
+/** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters; undefined when nothing is left. */
+export function noteText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? (text.length > NOTE_MAX ? `${text.slice(0, NOTE_MAX - 1)}…` : text) : undefined;
+}
+
 /** One row of the model table as the feed carries it, checked field by field; undefined without an overall score above 0. */
 function scoresRow(value: unknown): ModelScores | undefined {
   if (!value || typeof value !== 'object') return undefined;
@@ -299,7 +309,15 @@ function scoresRow(value: unknown): ModelScores | undefined {
     return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
   });
   const votes = typeof row.votes === 'number' && Number.isFinite(row.votes) && row.votes > 0 && row.votes < 10_000 ? Math.round(row.votes) : undefined;
-  return { overall, ...(intelligence !== undefined ? { intelligence } : {}), ...(effort ? { effort } : {}), by, costs, solved, ...(votes !== undefined ? { votes } : {}) };
+  const efforts = list(row.efforts).flatMap((item): NonNullable<ModelScores['efforts']> => {
+    const at = normalizeEffort(item.effort), score = scoreValue(item.overall), smart = scoreValue(item.intelligence);
+    return at && at !== effort && score !== undefined && score > 0 ? [{ effort: at, overall: score, ...(smart !== undefined ? { intelligence: smart } : {}) }] : [];
+  });
+  const note = noteText(row.note);
+  return {
+    overall, ...(intelligence !== undefined ? { intelligence } : {}), ...(effort ? { effort } : {}), ...(efforts.length ? { efforts } : {}), ...(note ? { note } : {}),
+    by, costs, solved, ...(votes !== undefined ? { votes } : {}),
+  };
 }
 
 function pricesOf(value: Record<string, unknown>): Pick<PriorEntry, 'priceInputPerM' | 'priceOutputPerM' | 'priceCachedInputPerM' | 'priceCacheWritePerM'> {

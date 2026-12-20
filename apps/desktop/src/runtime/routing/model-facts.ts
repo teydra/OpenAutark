@@ -4,7 +4,8 @@
 // its prompt (factsTable – context/setup-facts.ts modelsTable; B-089: the volatile section 'models'): at most
 // FACTS_MODELS work models that can run now, newest version per family, plan and API key as one model, the most used first,
 // each with price, AA index and how a turn on it is paid (08.12.2026); since 20.12.2026 the model table's overall score of all sources,
-// cost per task and per solved task beside it (scoresText for models.list) – the same
+// cost per task and per solved task beside it (scoresText for models.list), and its intelligence, Arena's people's votes, the
+// effort note and every source named with link and licence under the table (owner 20.12.2026) – the same
 // text while the connections and the order of use stay the same, so the prompt cache holds. B-083: a key holding a plan's monthly API credits
 // (Account.credits) is paid like a plan, as routing and booking treat it. B-083 (live 09.11.): a model whose engine sends a
 // temperature carries one tag (temperatureTag, engines/http/temperature.ts) in this line and in models.list, so the agent
@@ -117,12 +118,49 @@ const costsText = (costs: ModelScores['costs'], efforts: readonly Effort[]) => c
 /** "$1.92 (SWE-rebench high)": cost per solved task, in that test's own dollars. */
 const solvedText = (solved: ModelScores['solved']) => solved.map((entry) => `${taskPrice(entry.dollars)} (${SCORE_NAMES[entry.test]}${entry.effort ? ` ${entry.effort}` : ''})`).join(', ');
 
+/**
+ * The sources of the model table, each named with its link and licence as their licences ask (CC BY: attribution). The
+ * credits of scripts/model-priors/sources.mts are the source of truth; a test holds every link of theirs here.
+ */
+export const CREDITS = 'Sources (credited as their licences ask): Artificial Analysis (https://artificialanalysis.ai); '
+  + "Epoch AI, 'Epoch Capabilities Index' (https://epoch.ai/eci), CC BY; "
+  + 'Arena (lmarena-ai), agent and text leaderboards (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), CC BY 4.0; '
+  + 'SWE-rebench (https://swe-rebench.com), dataset CC BY 4.0; '
+  + 'DeepSWE (https://deepswe.datacurve.ai, as collected by Epoch AI, https://epoch.ai/benchmarks); '
+  + 'LLMBenchmark.ai (https://llmbenchmark.ai), CC BY 4.0.';
+/** The one source of a table that has no model table rows. */
+const AA_CREDIT = 'Source: Artificial Analysis (https://artificialanalysis.ai).';
+
+/** What the model table's three values are, in the prompt table's legend and above models.list. */
+const VALUES = "Overall: agent work (Arena's agent sessions), coding (SWE-rebench, DeepSWE) and general tests (Artificial Analysis, Epoch) together, each skill one vote, on AA's 0–100 scale, at the effort in brackets, the model's other efforts after it. "
+  + 'Intelligence: the general tests with exact answers alone. '
+  + "Arena (people's votes): people vote blind for the better of two real answers, thousands of votes per model – the best signal for how an answer feels in practice; style and length can sway it; 100 points apart, the higher one wins about 64 of 100 votes. "
+  + 'Effort note: a step up in effort that a test finds clearly better or worse value than usual, the other tests that measured it beside it; "(one test)": no other did.';
+
+/** "64 (max), 60 (high)": a score at the rated effort, then at the other efforts the model takes; `named`: the effort stands also alone. */
+function byEffort(scores: ModelScores, value: number | undefined, at: (entry: NonNullable<ModelScores['efforts']>[number]) => number | undefined, efforts: readonly Effort[], named: boolean): string {
+  const others = value === undefined ? [] : (scores.efforts ?? []).flatMap((entry) => {
+    const other = at(entry);
+    return other === undefined || (efforts.length && !efforts.includes(entry.effort)) ? [] : [`${scoreCell(other)} (${entry.effort})`];
+  });
+  return [`${scoreCell(value)}${scores.effort && (named || others.length) ? ` (${scores.effort})` : ''}`, ...others].join(', ');
+}
+
+/** The effort note's steps between efforts the model takes ("low → max: …", steps apart by " · "). */
+function effortNote(note: string | undefined, efforts: readonly Effort[]): string | undefined {
+  const steps = (note ?? '').split(' · ').filter((step) => {
+    const [, from, to] = /^(\w+) → (\w+):/.exec(step) ?? [];
+    return step && (!efforts.length || !from || ([from, to] as Effort[]).every((level) => efforts.includes(level)));
+  });
+  return steps.join(' · ') || undefined;
+}
+
 /** The model table's sources, how to read it and its credits, once above models.list; empty when no model has a row. */
 export function scoresLegend(models: readonly Pick<ModelInfo, 'scores'>[]): string {
   if (!models.some(({ scores }) => scores)) return '';
-  return "overall = AA, Epoch, Arena agent sessions and the coding tests SWE-rebench and DeepSWE together on AA's 0–100 scale, at the effort in brackets · "
+  return `${VALUES} · `
     + '$/task: one Arena agent task, solved or not (~: from DeepSWE) · $/solved: per solved task, compare only inside one test · '
-    + "votes: people's rating in Arena's text leaderboard · no overall: not in the model table · benchmarks compare models, not our price (Data: Epoch AI, Arena, SWE-rebench, DeepSWE, LLMBenchmark.ai)";
+    + `no overall: not in the model table · benchmarks compare models, not our price. ${CREDITS}`;
 }
 
 /** models.list: the model table's figures for one model, every source named and a gap as "–"; none when the table has no row for it. */
@@ -130,10 +168,11 @@ export function scoresText({ scores, efforts }: Pick<ModelInfo, 'scores' | 'effo
   if (!scores) return undefined; // the legend says so: no overall = not in the model table
   const { by } = scores;
   const coding = (['swerebench', 'deepswe'] as const).flatMap((id) => (by[id] === undefined ? [] : [`${SCORE_NAMES[id]} ${scoreCell(by[id])}`]));
+  const note = effortNote(scores.note, efforts);
   return [
-    `overall ${scoreCell(scores.overall)}${scores.effort ? ` (${scores.effort})` : ''}`, `intelligence ${scoreCell(scores.intelligence)}`,
-    `Epoch ${scoreCell(by.epoch)}`, `Arena ${scoreCell(by.arena)}`, `coding ${coding.join(', ') || '–'}`,
-    `$/task ${costsText(scores.costs, efforts) || '–'}`, `$/solved ${solvedText(scores.solved) || '–'}`, `votes ${scores.votes ?? '–'}`,
+    `overall ${byEffort(scores, scores.overall, (entry) => entry.overall, efforts, true)}`, `intelligence ${byEffort(scores, scores.intelligence, (entry) => entry.intelligence, efforts, false)}`,
+    `Arena (people's votes) ${scores.votes ?? '–'}`, `Epoch ${scoreCell(by.epoch)}`, `Arena agent ${scoreCell(by.arena)}`, `coding ${coding.join(', ') || '–'}`,
+    `$/task ${costsText(scores.costs, efforts) || '–'}`, `$/solved ${solvedText(scores.solved) || '–'}`, ...(note ? [`effort note ${note}`] : []),
   ].join(' · ');
 }
 
@@ -169,8 +208,8 @@ const NOT_MEASURED = '–';
 
 /** The figures' source and how to read them, then the columns. */
 const TABLE_HEAD = [
-  'Overall: Artificial Analysis, Epoch, Arena agent sessions, SWE-rebench and DeepSWE together on AA\'s 0–100 scale, at the effort in brackets ("AA n": AA\'s index alone). Cost per task: one Arena agent task, solved or not ("AA": one of AA\'s test); per solved task: in the coding test named. Benchmarks compare models, not our price. "–" means not measured, never zero. Plan: included up to quota. The notes are Autark\'s; every source\'s figure: models.list.',
-  "model | overall | $ per 1M tokens in / out | cost per task | cost per solved task | paid by | Autark's note",
+  `${VALUES} "AA n" in overall: AA's index alone. Cost per task: one Arena agent task, solved or not ("AA": one of AA's test); per solved task: in the coding test named. Benchmarks compare models, not our price. "–" means not measured, never zero. Plan: included up to quota. Autark's notes are its own; every source's figure: models.list.`,
+  "model | overall | intelligence | Arena (people's votes) | $ per 1M tokens in / out | cost per task | cost per solved task | paid by | effort note | Autark's note",
 ];
 
 /** "4 / 20" */
@@ -218,10 +257,19 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
   // ranked puts the unused ones by rating, so the first rated one of them is the best
   const unused = ranked.find((entry) => !entry.uses && rating(entry) !== undefined);
   if (unused && !shown.includes(unused)) shown.splice(-1, 1, unused);
-  const rows = shown.sort(ablest).map(({ model, price, note, sources, ...ratings }) => [
-    model.name, ratings.scores ? `${scoreCell(ratings.scores.overall)}${ratings.scores.effort ? ` (${ratings.scores.effort})` : ''}` : ratings.aaIndex === undefined ? NOT_MEASURED : `AA ${ratings.aaIndex}`,
-    rates(price), taskCost(ratings, model.efforts), (ratings.scores && solvedText(ratings.scores.solved)) || NOT_MEASURED, SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED, note ?? NOT_MEASURED,
-  ].join(' | '));
+  const rows = shown.sort(ablest).map(({ model, price, note, sources, ...ratings }) => {
+    const { scores } = ratings;
+    return [
+      model.name,
+      // the overall score first: AA's index stands only where the model table has no row
+      scores ? byEffort(scores, scores.overall, (entry) => entry.overall, model.efforts, true) : ratings.aaIndex === undefined ? NOT_MEASURED : `AA ${ratings.aaIndex}`,
+      scores ? byEffort(scores, scores.intelligence, (entry) => entry.intelligence, model.efforts, false) : NOT_MEASURED,
+      scores?.votes ?? NOT_MEASURED,
+      rates(price), taskCost(ratings, model.efforts), (scores && solvedText(scores.solved)) || NOT_MEASURED, SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED,
+      effortNote(scores?.note, model.efforts) ?? NOT_MEASURED, note ?? NOT_MEASURED,
+    ].join(' | ');
+  });
   const more = ranked.length - rows.length;
-  return [...TABLE_HEAD, ...rows, ...(more > 0 ? [`(+${more} more in models.list)`] : [])].join('\n');
+  const credits = shown.some(({ scores }) => scores) ? CREDITS : shown.some(({ aaIndex, aaTaskCost, aaCostByEffort }) => aaIndex !== undefined || aaTaskCost !== undefined || aaCostByEffort) ? AA_CREDIT : undefined;
+  return [...TABLE_HEAD, ...rows, ...(more > 0 ? [`(+${more} more in models.list)`] : []), ...(credits ? [credits] : [])].join('\n');
 }

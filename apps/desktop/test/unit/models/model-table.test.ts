@@ -10,9 +10,10 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { buildTable, chooseAnswers, costScales, currentRows, effortSteps, fitLine, guideText, main, notedSteps, rowsWithoutAa, shortText, tableText } from '../../../../../scripts/model-priors/table.mts';
+import { buildTable, chooseAnswers, costScales, currentRows, effortNotes, effortSteps, fitLine, guideText, main, notedSteps, rowsWithoutAa, shortText, tableText } from '../../../../../scripts/model-priors/table.mts';
 import type { Got, Row, Table, Used } from '../../../../../scripts/model-priors/table.mts';
-import { FETCH, matchModels, readAa, readArena, readDeepswe, readEpoch, readLlmbenchmark, readSwerebench, readVotes, SOURCE_IDS, statedEffort, unzipped, versionOf } from '../../../../../scripts/model-priors/sources.mts';
+import { FETCH, matchModels, readAa, readArena, readDeepswe, readEpoch, readLlmbenchmark, readSwerebench, readVotes, SOURCE_IDS, SOURCES, statedEffort, unzipped, versionOf } from '../../../../../scripts/model-priors/sources.mts';
+import { CREDITS } from '../../../src/runtime/routing/model-facts.ts';
 import type { Answer, Answers, Figure, Matched, SourceId } from '../../../../../scripts/model-priors/sources.mts';
 import { tempDir } from '../store/helpers.ts';
 
@@ -55,7 +56,7 @@ test('one command builds the table from recorded answers without network', () =>
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(readdirSync(dir).sort(), ['lines.md', 'report.md', 'table-all.md', 'table-without-aa.md', 'table.json', 'table.md']);
     const text = readFileSync(path.join(dir, 'table.md'), 'utf8');
-    assert.match(text, /^\| Claude Opus 5\.5 \| \d+ \(max\) \| \d+ \| 4 \(AA, Epoch, Arena, DeepSWE\) \| low ~\$\S+ · medium ~\$\S+ · high \$\S+ · max \$\S+ \| SWE-rebench high \$2\.27 · DeepSWE max \$23\.08 \| 1511 \(high\) \| high → max: \+6 points for 3\.2× the cost in Arena, better value than usual \|$/m);
+    assert.match(text, /^\| Claude Opus 5\.5 \| \d+ \(max\), \d+ \(high\), \d+ \(medium\), \d+ \(low\) \| \d+ \(max\), \d+ \(high\) \| 4 \(AA, Epoch, Arena, DeepSWE\) \| low ~\$\S+ · medium ~\$\S+ · high \$\S+ · max \$\S+ \| SWE-rebench high \$2\.27 · DeepSWE max \$23\.08 \| 1511 \(high\) \| high → max: \+6 points for 3\.2× the cost in Arena, better value than usual; \+10 points for 2\.8× the cost in AA, better value than usual \(DeepSWE: usual\) \|$/m, 'each effort its own scores; Arena and AA both clear, each by name');
     assert.doesNotMatch(text, /^\| Claude Opus 4\.8 \|/m, 'one test and no cost: not in the short table');
     const all = readFileSync(path.join(dir, 'table-all.md'), 'utf8');
     const built = JSON.parse(readFileSync(path.join(dir, 'table.json'), 'utf8')) as { rows: Row[]; sources: Record<string, unknown> };
@@ -382,7 +383,7 @@ test("people's votes stand beside the scores and in none of them", () => {
   assert.ok(table.report.some((line) => line.startsWith('Arena votes: 1 models no test of the overall score knows, left out: Talker')), table.report.join('\n'));
 });
 
-test('an effort step earns a note only when clearly better or worse than usual, never one that flips or that another test denies', () => {
+test('an effort step earns a note only when clearly better or worse than usual, never one that flips; tests that disagree both show by name', () => {
   const step = (name: string, gain: number, half = 0.005, id: SourceId = 'arena'): Matched => ({
     key: name, name, figures: { [id]: [
       { name, effort: 'max', score: 0.1 + gain, low: 0.1 + gain - half, high: 0.1 + gain + half, cost: 2 },
@@ -398,7 +399,11 @@ test('an effort step earns a note only when clearly better or worse than usual, 
   near(stepsOf([...usual(), step('much', 0.08)]).at(-1)?.value, 8, 1e-9, 'points for twice the cost, from medium up to max');
   assert.deepEqual(notedSteps(stepsOf(all)).map((entry) => entry.name), ['much', 'little']);
   const other = stepsOf([...usual('deepswe'), step('much', 0.001, 0.005, 'deepswe'), step('little', 0.002, 0.005, 'deepswe')], 'deepswe');
-  assert.deepEqual(notedSteps([...stepsOf(all), ...other]).map((entry) => [entry.name, entry.test]), [['little', 'arena'], ['little', 'deepswe']], 'two tests that disagree give no note');
+  const both = [...stepsOf(all), ...other];
+  assert.deepEqual(effortNotes(stepsOf(all), 'much'), ['medium → max: +8 points for 2.0× the cost in Arena (one test), better value than usual']);
+  assert.deepEqual(effortNotes(both, 'much'), ['medium → max: +8 points for 2.0× the cost in Arena, better value than usual; +0 points for 2.0× the cost in DeepSWE, worse value than usual'], 'two tests that disagree both show, each by name');
+  assert.deepEqual(effortNotes([...stepsOf(all), ...stepsOf([...usual('deepswe'), step('much', 0.03, 0.005, 'deepswe')], 'deepswe')], 'much'), ['medium → max: +8 points for 2.0× the cost in Arena, better value than usual (DeepSWE: usual)']);
+  assert.deepEqual(effortNotes(both, 'unsure'), [], 'no test clear, no note');
 
   const wide = [1, 2, 4, 5, 6].map((points) => step(`wide${points}`, points / 100, 0.001));
   const edge = [...wide, step('edge', 0.035, 0.001)];
@@ -408,7 +413,39 @@ test('an effort step earns a note only when clearly better or worse than usual, 
 
   const input = answers();
   const noted = buildTable(input).rows.filter((entry) => entry.note).map((entry) => entry.name);
-  assert.deepEqual(noted, ['Claude Opus 5.5'], 'GPT-6 Luna medium → max flips: in the report, not in the table');
+  assert.deepEqual(noted, ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'GPT-6 Luna'], "AA's steps per effort add Sonnet and Luna");
+  assert.equal(row(buildTable(input).rows, 'GPT-6 Luna').note, 'medium → max: +1 point for 3.2× the cost in AA, worse value than usual (Arena: not clear, DeepSWE: usual)', "Luna's medium → max flips in Arena: not clear there, AA's clear verdict stands");
   input.arena.figures.find((figure) => figure.name === 'GPT-6.1 Sol (Max)')!.cost = 60;
-  assert.match(row(buildTable(input).rows, 'GPT-6.1 Sol').note ?? '', /^medium → max: \+2 points for 140\.5× the cost in Arena, worse value than usual$/);
+  assert.match(row(buildTable(input).rows, 'GPT-6.1 Sol').note ?? '', /^medium → max: \+2 points for 140\.5× the cost in Arena, worse value than usual; \+1 point for 16\.6× the cost in AA, worse value than usual$/, 'AA prices the step at the table\'s cost, Arena at its own');
+});
+
+test("AA's figures per effort give steps of their own at the table's cost, beside Arena's; the other efforts' scores stand by the rated one", () => {
+  // Nova 1 … 6 and Luna, measured at low and max by AA and Arena; Arena prices both efforts, max at twice low
+  const input: Answers = even();
+  const measured = ['Nova 1', 'Nova 2', 'Nova 3', 'Nova 4', 'Nova 5', 'Nova 6', 'Luna'];
+  for (const [index, name] of measured.entries()) {
+    const at = name === 'Luna' ? 10 : index + 1;
+    input.arena!.figures = input.arena!.figures.filter((figure) => figure.name !== name);
+    input.aa!.figures = input.aa!.figures.filter((figure) => figure.name !== name);
+    input.arena!.figures.push(
+      { name: `${name} (low)`, effort: 'low', score: (at - 2) / 100, low: (at - 2.5) / 100, high: (at - 1.5) / 100, cost: 1 },
+      { name: `${name} (max)`, effort: 'max', score: at / 100, low: (at - 0.5) / 100, high: (at + 0.5) / 100, cost: 2 },
+    );
+    input.aa!.figures.push({ name: `${name} (low)`, effort: 'low', score: 30 + at - (name === 'Luna' ? 10 : 2) }, { name: `${name} (max)`, effort: 'max', score: 30 + at });
+  }
+  const table = buildTable(input);
+  const luna = row(table.rows, 'Luna');
+  assert.equal(luna.note, 'low → max: +10 points for 2.0× the cost in AA, better value than usual (Arena: usual)', 'AA finds the step up to max far better value than usual, Arena does not');
+  assert.equal(luna.effort, 'max');
+  assert.deepEqual(luna.efforts?.map((entry) => entry.effort), ['low']);
+  assert.ok(luna.efforts![0].overall < luna.overall, `low ${luna.efforts![0].overall} under max ${luna.overall}`);
+  assert.equal(row(table.rows, 'Nova 3').note, undefined, 'a usual step has no note');
+  assert.equal(luna.open?.note, undefined, "without AA only Arena's usual step is left");
+  assert.match(tableText(table.rows, usedOf(input)), /^\| Luna \| 40 \(max\), \d+ \(low\) \| 40 \(max\), \d+ \(low\) \|/m);
+});
+
+test('the prompt names every source of the table with its link', () => {
+  for (const id of SOURCE_IDS) {
+    for (const link of SOURCES[id].credit.match(/https:\/\/[^\s,)]+/g) ?? []) assert.ok(CREDITS.includes(link), `${id}: ${link}`);
+  }
 });

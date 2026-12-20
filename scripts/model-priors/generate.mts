@@ -27,7 +27,7 @@ import { parseArgs } from 'node:util';
 import { SCORE_SOURCES, type Effort, type ModelScores } from '../../apps/desktop/src/shared/model/providers.ts';
 import { effortRank, normalizeEffort } from '../../apps/desktop/src/runtime/models/efforts.ts';
 import { feedCopy } from '../../apps/desktop/src/runtime/models/priors-feed.ts';
-import { baseOf, effortOf } from '../../apps/desktop/src/runtime/models/priors.ts';
+import { baseOf, effortOf, noteText } from '../../apps/desktop/src/runtime/models/priors.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SHIPPED = path.resolve(here, '../../apps/desktop/resources/model-priors.json');
@@ -45,7 +45,8 @@ export interface Judgment { version: string; categories: Record<string, string>;
 /** The file the site serves; aaIndex: AA's intelligence index per model base (priors.ts baseOf), its best effort variant. */
 export interface Feed { $source: string; version: string; categories: Record<string, string>; models: Array<Record<string, unknown>>; aaIndex?: Record<string, number>; scores?: Record<string, ModelScores> }
 /** One AA row (one effort variant of one model). */
-export interface AaRow { name: string; bases: string[]; effort?: Effort; intelligence?: number; input?: number; output?: number; cached?: number }
+/** `taskCost`: US dollars per task of AA's intelligence index at this effort (its cost to run the index, per task). */
+export interface AaRow { name: string; bases: string[]; effort?: Effort; intelligence?: number; input?: number; output?: number; cached?: number; taskCost?: number }
 export type AaFetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 function record(value: unknown): Record<string, unknown> {
@@ -70,6 +71,7 @@ export function parseAaPage(json: unknown): AaRow[] {
     const slug = typeof raw.slug === 'string' ? raw.slug.trim() : '';
     if (!name && !slug) return [];
     const pricing = record(raw.pricing);
+    const taskCost = price(record(record(raw.artificial_analysis_intelligence_index_cost).cost_per_task).total_cost);
     return [{
       name: name || slug,
       bases: [...new Set([name, slug].filter(Boolean).map(baseOf))],
@@ -78,6 +80,7 @@ export function parseAaPage(json: unknown): AaRow[] {
       input: price(pricing.price_1m_input_tokens),
       output: price(pricing.price_1m_output_tokens),
       cached: price(pricing.price_1m_cache_hit_tokens),
+      ...(taskCost !== undefined ? { taskCost } : {}),
     }];
   });
 }
@@ -146,11 +149,18 @@ export function scoresTable(json: unknown): Record<string, ModelScores> {
     if (typeof row.key !== 'string' || !/^[a-z0-9]{1,80}$/.test(row.key) || overall === undefined || overall <= 0) continue;
     const scaled = record(row.scaled), effort = normalizeEffort(row.effort), intelligence = num(row.intelligence) === undefined ? undefined : tenth(num(row.intelligence)!), votes = num(record(row.votes).rating);
     const list = (items: unknown) => (Array.isArray(items) ? items : []).map(record);
+    const efforts = list(row.efforts).flatMap((entry) => {
+      const at = normalizeEffort(entry.effort), score = num(entry.overall), smart = num(entry.intelligence);
+      return at && at !== effort && score !== undefined ? [{ effort: at, overall: tenth(score), ...(smart !== undefined ? { intelligence: tenth(smart) } : {}) }] : [];
+    });
+    const note = noteText(row.note);
     table[row.key] = {
       overall,
       ...(intelligence !== undefined ? { intelligence } : {}),
       ...(effort ? { effort } : {}),
-      by: Object.fromEntries(SCORE_SOURCES.flatMap((id) => (num(scaled[id]) !== undefined ? [[id, tenth(num(scaled[id])!)]] : []))),
+      ...(efforts.length ? { efforts } : {}),
+      ...(note ? { note } : {}),
+      by:Object.fromEntries(SCORE_SOURCES.flatMap((id) => (num(scaled[id]) !== undefined ? [[id, tenth(num(scaled[id])!)]] : []))),
       costs: list(row.costs).flatMap((cost) => {
         const dollars = price(cost.dollars), at = normalizeEffort(cost.effort);
         const from = Array.isArray(cost.from) ? cost.from : [];

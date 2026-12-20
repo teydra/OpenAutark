@@ -159,14 +159,18 @@ test('20.12.2026: the model table goes into the feed as `scores` – open source
   const table = {
     $source: 'test', built: '2026-12-20',
     rows: [
-      { key: 'claudeopus55', overall: 56.7, intelligence: 53.94, effort: 'max', scaled: { epoch: 51.6, arena: 61.4, aa: 59 }, costs: [{ effort: 'high', dollars: 2.41234, from: ['arena'] }, { effort: 'max', dollars: 7.6, from: ['deepswe'] }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.9234 }, { test: 'aa', dollars: 3 }], votes: { rating: 1510.6, effort: 'high' } },
+      { key: 'claudeopus55', overall: 56.7, intelligence: 53.94, effort: 'max', scaled: { epoch: 51.6, arena: 61.4, aa: 59 }, costs: [{ effort: 'high', dollars: 2.41234, from: ['arena'] }, { effort: 'max', dollars: 7.6, from: ['deepswe'] }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.9234 }, { test: 'aa', dollars: 3 }], votes: { rating: 1510.6, effort: 'high' },
+        efforts: [{ effort: 'high', overall: 52.84, intelligence: 50.06 }, { effort: 'max', overall: 1 }, { effort: 'nope', overall: 3 }], note: 'high → max: +4 points for 3.2× the cost in Arena (one test), | better value than usual\n' },
       { key: 'deepseekv41flash 1017', overall: 40, costs: [], solved: [] },
       { key: 'nothing', overall: 0, costs: [], solved: [] },
     ],
   };
   assert.deepEqual(scoresTable(table), {
-    claudeopus55: { overall: 56.7, intelligence: 53.9, effort: 'max', by: { epoch: 51.6, arena: 61.4 }, costs: [{ effort: 'high', dollars: 2.41 }, { effort: 'max', dollars: 7.6, derived: true }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.92 }], votes: 1511 },
-  }, 'a versioned key and a row without an overall are left out');
+    claudeopus55: {
+      overall: 56.7, intelligence: 53.9, effort: 'max', by: { epoch: 51.6, arena: 61.4 }, costs: [{ effort: 'high', dollars: 2.41 }, { effort: 'max', dollars: 7.6, derived: true }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.92 }], votes: 1511,
+      efforts: [{ effort: 'high', overall: 52.8, intelligence: 50.1 }], note: 'high → max: +4 points for 3.2× the cost in Arena (one test), better value than usual',
+    },
+  }, 'a versioned key and a row without an overall are left out; the rated effort and an unknown one are no other effort; the note stays one cell');
   const { feed, report } = buildFeed({ judgment, today: '2026-12-20', table });
   assert.equal(feedCopy(feed)!.scoresOf('claude-opus-5-5')?.overall, 56.7, 'the app finds it by the engine id');
   assert.ok(feed.$source.includes('Model table') && report.includes('Model table: 1 model bases'), report.join('\n'));

@@ -17,7 +17,8 @@ import { parseAaPage } from './generate.mts';
 const HUGGING = 'https://datasets-server.huggingface.co';
 export const URLS = {
   arena: `${HUGGING}/rows?dataset=lmarena-ai%2Fleaderboard-dataset&config=agent&split=latest`,
-  votes: `${HUGGING}/filter?dataset=lmarena-ai%2Fleaderboard-dataset&config=text&split=latest&where=${encodeURIComponent('"category"=\'overall\'')}`,
+  // style control, as arena.ai shows its text board first (20.12.2026: the board without it put Opus 5.5 ahead of Fable 5.2)
+  votes: `${HUGGING}/filter?dataset=lmarena-ai%2Fleaderboard-dataset&config=text_style_control&split=latest&where=${encodeURIComponent('"category"=\'overall\'')}`,
   epoch: 'https://epoch.ai/data/eci_scores.csv',
   deepswe: 'https://epoch.ai/data/benchmark_data.zip',
   swerebench: 'https://swe-rebench.com/',
@@ -27,11 +28,11 @@ export const URLS = {
 export const SOURCES = {
   aa: { name: 'Artificial Analysis', skill: 'general', credit: 'Artificial Analysis (https://artificialanalysis.ai)', licence: 'its free access allows no redistribution' },
   epoch: { name: 'Epoch', skill: 'general', credit: "Epoch AI, 'Epoch Capabilities Index' (https://epoch.ai/eci)", licence: 'CC BY' },
-  arena: { name: 'Arena', skill: 'agentic', credit: 'Arena agent leaderboard (Hugging Face dataset lmarena-ai/leaderboard-dataset)', licence: 'CC BY 4.0' },
+  arena: { name: 'Arena', skill: 'agentic', credit: 'Arena (lmarena-ai), agent leaderboard, category overall, field score (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset)', licence: 'CC BY 4.0' },
   swerebench: { name: 'SWE-rebench', skill: 'coding', credit: 'SWE-rebench (https://swe-rebench.com)', licence: 'its dataset CC BY 4.0, its page states none' },
   deepswe: { name: 'DeepSWE', skill: 'coding', credit: 'DeepSWE (https://deepswe.datacurve.ai, as collected by Epoch AI, https://epoch.ai/benchmarks)', licence: 'its code Apache-2.0, its figures state none' },
   llmbenchmark: { name: 'LLMBenchmark', skill: undefined, credit: 'LLMBenchmark.ai (https://llmbenchmark.ai)', licence: 'CC BY 4.0' },
-  votes: { name: 'Arena votes', skill: undefined, credit: 'Arena text leaderboard (same dataset as the agent one)', licence: 'CC BY 4.0' },
+  votes: { name: 'Arena votes', skill: undefined, credit: "Arena (lmarena-ai), text leaderboard of people's votes with style control, category overall, field rating (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset)", licence: 'CC BY 4.0' },
 } as const;
 export type SourceId = keyof typeof SOURCES;
 export const SOURCE_IDS = Object.keys(SOURCES) as SourceId[];
@@ -126,7 +127,7 @@ function readBoard(source: string, pages: readonly unknown[], value: string, low
 
 /** Arena's agent board: the score of real agent sessions with 95% bounds and the median price per task, per model and effort. */
 export const readArena = (pages: readonly unknown[]) => readBoard('Arena', pages, 'score', 'score_ci_lower', 'score_ci_upper', 'cost_per_task_p50');
-/** Arena's text board: the rating people's votes between two answers give. */
+/** Arena's text board with style control: the rating people's votes between two answers give, the length and layout of an answer factored out. */
 export const readVotes = (pages: readonly unknown[]) => readBoard('Arena votes', pages, 'rating', 'rating_lower', 'rating_upper');
 
 /** One CSV text → its rows by column name (quoted fields may hold commas, quotes and line breaks). */
@@ -225,7 +226,7 @@ export function readAa(json: unknown, date: string): Answer {
   const rated = (Array.isArray(json) ? json : [json]).flatMap(parseAaPage).filter((row) => row.intelligence !== undefined); // none = AA has not measured it
   const figures = rated.flatMap((row): Figure[] => {
     const name = plainName(row.name);
-    return name && onScale(row.intelligence) ? [{ name, effort: statedEffort(name), score: row.intelligence }] : [];
+    return name && onScale(row.intelligence) ? [{ name, effort: statedEffort(name), score: row.intelligence, ...(row.taskCost !== undefined ? { cost: row.taskCost } : {}) }] : [];
   });
   return whole('Artificial Analysis', figures, rated.length, date);
 }
@@ -276,14 +277,18 @@ async function boardPages(url: string, get: Get): Promise<unknown[]> {
 
 /** The sources that need no account; AA's list comes from generate.mts fetchAa. */
 export type OpenId = Exclude<SourceId, 'aa'>;
-export const FETCH: Record<OpenId, (get?: Get) => Promise<Answer>> = {
-  epoch: async (get = getFile) => readEpoch(String(await get(URLS.epoch))),
-  arena: async (get = getFile) => readArena(await boardPages(URLS.arena, get)),
-  swerebench: async (get = getFile) => readSwerebench(String(await get(URLS.swerebench, MAX_BYTES_SWEREBENCH))),
-  deepswe: async (get = getFile) => readDeepswe(String(unzipped(await get(URLS.deepswe), 'deepswe_external.csv'))),
-  llmbenchmark: async (get = getFile) => readLlmbenchmark(String(await get(URLS.llmbenchmark))),
-  votes: async (get = getFile) => readVotes(await boardPages(URLS.votes, get)),
+/** Each open source as one text: its file in a recorded folder (table.mts --recorded, --save), how it is fetched, how it is read. */
+export const RECORDS: Record<OpenId, { file: string; text: (get: Get) => Promise<string>; read: (text: string) => Answer }> = {
+  epoch: { file: 'epoch.csv', text: async (get) => String(await get(URLS.epoch)), read: readEpoch },
+  arena: { file: 'arena.json', text: async (get) => JSON.stringify(await boardPages(URLS.arena, get)), read: (text) => readArena([JSON.parse(text)].flat()) },
+  swerebench: { file: 'swerebench.html', text: async (get) => String(await get(URLS.swerebench, MAX_BYTES_SWEREBENCH)), read: readSwerebench },
+  deepswe: { file: 'deepswe.csv', text: async (get) => String(unzipped(await get(URLS.deepswe), 'deepswe_external.csv')), read: readDeepswe },
+  llmbenchmark: { file: 'llmbenchmark.html', text: async (get) => String(await get(URLS.llmbenchmark)), read: readLlmbenchmark },
+  votes: { file: 'votes.json', text: async (get) => JSON.stringify(await boardPages(URLS.votes, get)), read: (text) => readVotes([JSON.parse(text)].flat()) },
 };
+/** A source's text, fetched now, as its recorded file holds it. */
+export const fetchText = (id: OpenId, get: Get = getFile) => RECORDS[id].text(get);
+export const FETCH = Object.fromEntries(Object.entries(RECORDS).map(([id, { text, read }]) => [id, async (get: Get = getFile) => read(await text(get))])) as Record<OpenId, (get?: Get) => Promise<Answer>>;
 
 /** What baseOf drops from a name's end: effort and noise words, numbers of four digits and more. */
 const dropped = (word: string) => baseOf(`x ${word}`) === 'x';

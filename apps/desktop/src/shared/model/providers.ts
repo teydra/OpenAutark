@@ -65,13 +65,17 @@ export interface ModelScores {
   intelligence?: number;
   /** The effort the scores belong to, where a source states it. */
   effort?: Effort;
+  /** The same scores at the model's other measured efforts, highest effort first. */
+  efforts?: Array<{ effort: Effort; overall: number; intelligence?: number }>;
+  /** What one step up in effort is worth against the usual one, per test ("low → max: +12 points for 2.0× the cost in AA …"). */
+  note?: string;
   /** Each open source's own score on AA's scale (AA's own is aaIndex). */
   by: Partial<Record<ScoreSource, number>>;
   /** USD per agent task in Arena's dollars, solved or not; derived: worked out from DeepSWE alone. */
   costs: Array<{ effort?: Effort; dollars: number; derived?: true }>;
   /** USD per solved task, in the named test's own dollars: compare only inside one test. */
   solved: Array<{ test: ScoreSource; effort?: Effort; dollars: number }>;
-  /** The rating people's votes give its answers (Arena text leaderboard). */
+  /** Arena (people's votes): the rating people's blind votes between two answers give it (Arena text leaderboard). */
   votes?: number;
 }
 
