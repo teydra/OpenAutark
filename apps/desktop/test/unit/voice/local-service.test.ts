@@ -25,7 +25,7 @@ function setup(options: { voice?: Record<string, unknown>; install?: (model: Loc
   const data = tempData();
   const events: LocalSpeechPull[] = [];
   const updates: unknown[] = [];
-  const settings = { profile: { language: 'de-DE' }, voice: { vocabulary: [], localStt: '', ...options.voice } };
+  const settings = { voice: { vocabulary: [], localStt: '', ...options.voice } };
   const services = {
     paths: { data: data.dir }, log: quietLog,
     settings: { get: () => settings, update: (patch: { voice: Record<string, unknown> }) => { updates.push(patch); Object.assign(settings.voice, patch.voice); return settings; } },
@@ -43,7 +43,7 @@ function setup(options: { voice?: Record<string, unknown>; install?: (model: Loc
     installFake(data.dir, model);
   };
   const engine = new LocalSpeechEngine({ dataDir: () => data.dir, log: quietLog, addon, freeMemoryMb: () => 4_000 });
-  const local = new LocalSpeech({ services: () => services, engine, install, hardware: () => ({ totalRamMb: 8_192, freeRamMb: 2_000, cpuCores: 8 }) });
+  const local = new LocalSpeech({ services: () => services, engine, install, hardware: () => ({ totalRamMb: 8_192, freeRamMb: 2_000, cpuCores: 8 }), systemLocale: () => 'de-DE' });
   return { local, data, events, updates, installed, settings, fake };
 }
 
@@ -143,7 +143,7 @@ test('localModels: fitted rows with installed marks; a blocked engine is said be
     const listed = t.local.models();
     assert.deepEqual(listed.engine, { ready: true });
     assert.deepEqual(listed.models.filter((row) => row.installed).map((row) => row.id), [CANARY.id]);
-    assert.deepEqual(listed.models.filter((row) => row.recommended).map((row) => row.id), ['fastconformer-de-int8'], 'B-058 G2: the German model for a German profile');
+    assert.deepEqual(listed.models.filter((row) => row.recommended).map((row) => row.id), ['fastconformer-de-int8'], 'B-058 G2: the German model on a German PC');
   } finally { t.data.done(); }
   const blocked = setup({ engineError: new WorkforceError('unavailable', 'Windows blocked the local speech engine (Smart App Control or an app control policy does not trust its files on this PC yet).') });
   try {
