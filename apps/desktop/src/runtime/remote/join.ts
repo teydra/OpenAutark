@@ -19,7 +19,7 @@ import type { JoinKind, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { GRANT_MAX, certOk, companyIdOf, openGrant, personalIdOf, readCode } from '../../shared/company/index.ts';
+import { GRANT_MAX, certOk, companyIdOf, openGrant, personalIdOf, readAddress, readCode } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { parseJoiner, workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
 import { notFoundText, type Proven } from './find.ts';
@@ -40,7 +40,7 @@ export interface JoinDeps {
   self(): JoinerInfo;
   signer: { sign(data: Uint8Array): Uint8Array };
   /** Devices of the company `code` names (remote/find.ts findCode); none: rejects not_found. */
-  find(code: string): Promise<Proven[]>;
+  find(code: string, at?: string): Promise<Proven[]>;
   /** Why this device may not join (it is in another company with linked devices), else undefined. */
   refusal?(): string | undefined;
   /** Keeps the peer listener open while the request runs (the other device dials the addresses sent). */
@@ -108,7 +108,8 @@ export class RemoteJoiner {
     try { code = readCode(input.code); } catch (error) { throw new WorkforceError('bad_request', errorText(error)); }
     const refusal = this.deps.refusal?.();
     if (refusal) throw new WorkforceError('conflict', refusal);
-    const found = await this.deps.find(code);
+    const at = readAddress(input.code);
+    const found = await this.deps.find(code, at);
     if (!found.length) throw new WorkforceError('not_found', notFoundText());
     await this.withdraw(); // one request at a time: the other device hears of the old one's end first
     this.last = undefined;

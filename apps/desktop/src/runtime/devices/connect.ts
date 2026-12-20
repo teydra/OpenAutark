@@ -213,7 +213,7 @@ export function createDevices(input: DevicesInput): Devices {
       welcomeEmployee(s, id); // B-078 (D15): the personal manager's one wake about that person
       return id;
     },
-    lan: () => discover({ self: identity.deviceId }),
+    lan: (also) => discover({ self: identity.deviceId, ...(also?.length ? { also } : {}) }),
     meeting: (code, signal) => meeting?.find(code, signal) ?? Promise.resolve([]),
     holdListener: () => peer?.hold().catch(() => undefined) ?? Promise.resolve(undefined),
     peerPort: () => peer?.port(),
