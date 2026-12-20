@@ -31,7 +31,7 @@ import { messageLevel, type Message } from '../../shared/model/chat.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import { agentMap, agentName, models } from '../lib/store.ts';
-import { taskTitle } from '../lib/chat-naming.ts';
+import { personLabel, taskTitle } from '../lib/chat-naming.ts';
 import { go } from '../lib/router.ts';
 import { fullDate, plainPreview, time } from '../lib/format.ts';
 import { modelShortName } from '../lib/model-name.ts';
@@ -195,7 +195,9 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
   const spoken = !!spokenFile(message);
   const files = message.attachments.length > 0 && <AttachmentList attachments={message.attachments} conversationId={message.conversationId} message={human ? message : undefined} />;
   const words = message.body ? <MessageBody message={visible} /> : null;
-  const open = message.authorKind === 'agent' ? () => go.agent(message.authorId) : side === 'person' ? () => go.person(message.authorId) : undefined;
+  // A person's or an outside contact's name opens their page, also when this device does not know them (task 1.1.9).
+  const outside = message.authorKind === 'external';
+  const open = message.authorKind === 'agent' ? () => go.agent(message.authorId) : side === 'person' || outside ? () => go.person(message.authorId) : undefined;
   return (
     <article class={`message ${human ? 'human' : side === 'person' ? 'person' : 'agent'}${messageLevel(message) === 'important' ? ' important' : ''}`} data-message-id={message.id}
       {...(editing ? {} : menu)}>
@@ -203,8 +205,8 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
         <div class="message-author">
           {open && <AgentAvatar agentId={message.authorId} size={26} onClick={open} />}
           {open
-            ? <button type="button" class="author-name" onClick={open}>{agentName(message.authorId)}</button>
-            : <span class="author-name">{message.authorKind === 'external' ? message.authorId.split(':').pop() : agentName(message.authorId)}</span>}
+            ? <button type="button" class="author-name" onClick={open}>{message.authorKind === 'agent' ? agentName(message.authorId) : personLabel(message.authorId)}</button>
+            : <span class="author-name">{agentName(message.authorId)}</span>}
           {part && <span class="author-tag" title="The part of this task the line is about">{part}</span>}
         </div>
       )}

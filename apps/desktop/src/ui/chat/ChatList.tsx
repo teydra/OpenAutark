@@ -18,6 +18,7 @@ import type { HeaderProps } from '../lib/header.tsx';
 import { Marked } from '../lib/mark.tsx';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations, forYouCount } from '../lib/store.ts';
+import { personLabel } from '../lib/chat-naming.ts';
 import { draftText } from './composer/draft.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { go, navigate } from '../lib/router.ts';
@@ -40,7 +41,7 @@ const order = (list: ConversationSummary[]): ConversationSummary[] => orderChats
 function hitAuthor(message: Message): string {
   if (message.authorKind === 'human') return 'You';
   if (message.authorKind === 'system') return '';
-  return message.authorId.startsWith('ext:') ? message.authorId.split(':').pop() || message.authorId : agentName(message.authorId);
+  return message.authorId.startsWith('ext:') ? personLabel(message.authorId) : agentName(message.authorId);
 }
 
 /** The search of the list, shared by its header (field in the title's place) and the rows. */

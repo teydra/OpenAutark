@@ -2,12 +2,14 @@
 // organisation, and on a person's device the CEO), each with title and – where membership may be
 // changed here – Remove from chat; and the people the Add picker offers. No history setting (12.12.2026): a person who is added
 // reads by the one rule of runtime/people/history-seam.ts, and a group never promises privacy.
-// B-041: a known person's avatar and name open their page (#/team/person/<id>).
+// B-041: a person's avatar and name open their page (#/team/person/<id>) – also one this device does not know, who left
+// the company or is outside it: their page shows the name and IDs it has (task 1.1.9, 20.12.2026).
 // Owns: those rows and the candidate list. Never: shows a person's other chats, or sets what a later joiner reads.
 
 import { useRef, useState } from 'preact/hooks';
 import type { ConversationSummary, Member } from '../../../shared/model/chat.ts';
 import type { Person } from '../../../shared/model/people.ts';
+import { personLabel } from '../../lib/chat-naming.ts';
 import { openMemberProfile } from '../../lib/shell-state.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { colleagues, peopleMap } from '../../lib/people.ts';
@@ -26,8 +28,8 @@ export function peopleCandidates(chat: ConversationSummary, query: string): Pers
 export function PersonMemberRow(props: { chat: ConversationSummary; member: Member; canEdit: boolean }) {
   const { chat, member } = props;
   const person = peopleMap.value.get(member.memberId);
-  const name = person?.name ?? 'Former colleague';
-  const openPage = person ? () => openMemberProfile(chat, member) : undefined;
+  const name = personLabel(member.memberId);
+  const openPage = () => openMemberProfile(chat, member);
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const items: MenuItem[] = [{
@@ -41,9 +43,7 @@ export function PersonMemberRow(props: { chat: ConversationSummary; member: Memb
     <li class="details-member">
       <AgentAvatar agentId={member.memberId} size={32} onClick={openPage} />
       <div class="details-member-text">
-        {openPage
-          ? <button type="button" class="details-member-name" onClick={openPage}><span>{name}</span></button>
-          : <span class="details-member-name"><span>{name}</span></span>}
+        <button type="button" class="details-member-name" onClick={openPage}><span>{name}</span></button>
         <span class="details-member-role">{person?.title || (person?.owner ? 'Owner' : 'Person')}</span>
       </div>
       {props.canEdit && (

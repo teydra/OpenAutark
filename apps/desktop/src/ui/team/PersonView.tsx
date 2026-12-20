@@ -1,11 +1,13 @@
 // A person's page: the shared profile and, for whoever may manage people, what they may do – each change saved where it
-// stands. Removing a device or a person asks once.
+// stands. Removing a device or a person asks once. Someone this device does not know gets the page too, with the name
+// and IDs it has (task 1.1.9).
 // Your own entry also has "Add a device" (opens the small window of settings/AddPanel.tsx).
 // Owns: the person route and these settings. Never: invites a new person, creates a chat.
 import { useEffect, useState } from 'preact/hooks';
 import type { Person, PersonRole, PersonScopes } from '../../shared/model/people.ts';
 import { hasJoined, CEO_SCOPES } from '../../shared/model/people.ts';
-import { Button, EmptyState, Icon, Select, Spinner } from '../lib/ui.tsx';
+import { Button, Icon, Select, Spinner } from '../lib/ui.tsx';
+import { personLabel } from '../lib/chat-naming.ts';
 import { AddPanel } from '../settings/AddPanel.tsx';
 import { ADD_DEVICE_ROW } from '../settings/connect-text.ts';
 import { Header, backCell } from '../lib/header.tsx';
@@ -27,14 +29,16 @@ import { Profile } from './Profile.tsx';
 export function PersonView({ personId }: { personId: string }) {
   useEffect(() => { ensureSpaces(); }, []);
   const person = peopleMap.value.get(personId);
-  const waiting = !person && (!loaded.value || (can('people.list') && !peopleMap.value.size));
+  // Task 1.1.9 (20.12.2026): someone this device does not know – who left the company, or is outside it – still gets a
+  // page with the name and IDs it has; only an unloaded window waits.
+  const waiting = !person && !loaded.value;
   const manage = person && can('people.save') && !person.fromEmployer && !person.owner;
   return (
     <div class="team-view person-view">
-      <Header zone="main" class="person-header" lead={isMobile.value ? backCell(back) : undefined} title={agentName(personId)} cells={phoneFeedbackCells()} />
+      <Header zone="main" class="person-header" lead={isMobile.value ? backCell(back) : undefined} title={personLabel(personId)} cells={phoneFeedbackCells()} />
       <div class="agent-scroll">
         <div class="agent-column">
-          {!person && (waiting || can('people.list')) ? (waiting ? <Spinner /> : <EmptyState>This person is not in the organisation.</EmptyState>)
+          {waiting ? <Spinner />
             : <Profile key={personId} member={{ kind: 'person', id: personId }}>
               {manage && <PersonSettings person={person} />}
               {person?.owner && can('remote.state') && <AddDevice />}
