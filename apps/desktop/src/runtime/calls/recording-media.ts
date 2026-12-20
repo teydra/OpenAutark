@@ -60,6 +60,28 @@ export async function keepCopy(folder: string, file: string, from: string | Uint
   throw new Error(`no free name for ${file} in ${folder}`);
 }
 
+/** What a posted recording brought into its chat: its name, the named sound file and the transcript where there are, and their stored ids. */
+export interface Made { name: string; named?: string; transcript?: string; soundId?: string; transcriptId?: string }
+
+/**
+ * A posted recording among the person's media: the tags on its rows – once the message has linked them to the chat, so
+ * they stay the chat's – and a copy in the workspace's media folder. Neither may cost the message.
+ */
+export async function keepRecording(s: RuntimeServices, recording: string, made: Made): Promise<void> {
+  try {
+    if (made.soundId) tagMedia(s, made.soundId, SOUND_TAGS);
+    if (made.transcriptId) tagMedia(s, made.transcriptId, TRANSCRIPT_TAGS);
+  } catch (error) { s.log.warn('call recording not tagged', { recording, error: String(error) }); }
+  const folder = recordingsFolder(s.paths);
+  if (!folder || (!made.named && made.transcript === undefined)) return;
+  try {
+    const kept: string[] = [];
+    if (made.named) kept.push(await keepCopy(folder, `${made.name}.webm`, made.named));
+    if (made.transcript !== undefined) kept.push(await keepCopy(folder, `${made.name} transcript.md`, Buffer.from(made.transcript, 'utf8')));
+    s.log.info('call recording kept in the media folder', { recording, files: kept.map((file) => path.basename(file)) });
+  } catch (error) { s.log.warn('call recording not copied into the media folder', { recording, folder, error: String(error) }); }
+}
+
 /** The tags on a stored file's row in the media library, the person's own as the recording is; a row that is not there is no error. */
 export function tagMedia(s: LibraryServices, fileId: string, tags: readonly string[]): boolean {
   const library = new MediaLibrary(s);
