@@ -9,13 +9,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { headlessAction, hideConsoleTasks, type TaskAction } from '../../../src/runtime/system/hidden-tasks.ts';
 
-const task = (extra: Partial<TaskAction>): TaskAction => ({ path: '\\', name: 'job', execute: 'powershell.exe', arguments: '-NoProfile -WindowStyle Hidden -File C:\\x.ps1', logonType: 'Interactive', userId: 'Heess', ...extra });
+const task = (extra: Partial<TaskAction>): TaskAction => ({ path: '\\', name: 'job', execute: 'powershell.exe', arguments: '-NoProfile -WindowStyle Hidden -File C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\a.ps1', logonType: 'Interactive', userId: 'Heess', ...extra });
 
 test('a hidden-wanting console task is wrapped, keeping its program and arguments', () => {
-  assert.deepEqual(headlessAction(task({}), 'Heess'), { execute: 'C:\\Windows\\System32\\conhost.exe', arguments: '--headless "powershell.exe" -NoProfile -WindowStyle Hidden -File C:\\x.ps1' });
+  assert.deepEqual(headlessAction(task({}), 'Heess'), { execute: 'C:\\Windows\\System32\\conhost.exe', arguments: '--headless "powershell.exe" -NoProfile -WindowStyle Hidden -File C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\a.ps1' });
   const py = headlessAction(task({ execute: 'C:\\Python312\\python.exe', arguments: '"C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\workspace\\w.py"' }), 'Heess');
   assert.equal(py?.arguments, '--headless "C:\\Python312\\python.exe" "C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\workspace\\w.py"');
-  assert.ok(headlessAction(task({ execute: '"C:\\Program Files\\PowerShell\\7\\pwsh.exe"', arguments: '-NonInteractive -File a.ps1', userId: 'PC\\Heess' }), 'Heess'));
+  assert.ok(headlessAction(task({ execute: '"C:\\Program Files\\PowerShell\\7\\pwsh.exe"', arguments: '-NonInteractive -File C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-6\\a.ps1', userId: 'PC\\Heess' }), 'Heess'));
 });
 
 test('what stays as it is', () => {
@@ -26,6 +26,8 @@ test('what stays as it is', () => {
   stays({ execute: 'Autark.exe', arguments: '--background --launcher' });
   stays({ logonType: 'S4U' });
   stays({ userId: 'SYSTEM' });
+  stays({ arguments: '-NoProfile -WindowStyle Hidden -File C:\\\\mine\\\\x.ps1' }); // hidden / non-interactive alone is not enough: not an agent's file
+  stays({ arguments: '-NonInteractive -File C:\\\\mine\\\\x.ps1' });
   stays({ execute: 'node.exe', arguments: 'src\\cli.ts morgen' }); // the person's own console: it may want its window
 });
 
