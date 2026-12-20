@@ -1,7 +1,7 @@
 // The text feed (KI-Texte 02.12.2026, owner: "diese Dateien auf GitHub … dann werden diese Texte geladen von dort
 // automatisch durch die App … ein leichter Fallback, wenn Git nicht connected ist oder das gelöscht wird"): one GET of
 // feed.json on the branch `texts-feed` – the manifest of the texts on GitHub main with a signature over it (texts/signature.ts;
-// .github/workflows/texts-feed.yml publishes it after a person approved it) – then one GET per text that is newer there than
+// scripts/texts-feed.mjs release publishes it from the maker's signing PC) – then one GET per text that is newer there than
 // here and fits this app, and per task. Nothing of feed.json counts before its signature holds, and one with a lower serial
 // than the one here – or than the one this app was built with, for an app that holds none yet – is refused, so an old signed
 // manifest put back brings nothing back. A security text in it is passed over (manifest.ts feedCarries). A text's file is named by its sha256

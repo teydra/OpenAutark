@@ -1083,10 +1083,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **The AI texts come from GitHub, signed** (`runtime/texts/*`, `docs/TEXT-FEED.md`; owner 19.12.2026): the branch
   `texts-feed` holds `feed.json` – the manifest of `resources/texts.json` with an Ed25519 signature over it – and one file per
   text. An app takes it only when a key built into it (`texts/feed-keys.ts`) signed it and its serial is not lower than the one
-  it holds; `FEED_KEYS` is empty until the owner sets the key up, and then nothing is asked or applied. It looks 30 s after the
-  start, every 6 hours, and before a session begins or after a fold (`texts/service.ts`; a turn waits at most 5 s). Without
-  GitHub the last texts it took stay in use, not the app's older own. `.github/workflows/texts-feed.yml` signs with
-  `scripts/texts-feed.mjs` after a person approved the job; a release build refuses a tag whose texts are older than main's.
+  it holds; an app built with an empty `FEED_KEYS` asks and applies nothing. It looks 30 s after the start, every 6 hours,
+  and before a session begins or after a fold (`texts/service.ts`; a turn waits at most 5 s). Without GitHub the last texts
+  it took stay in use, not the app's older own. `scripts/texts-feed.mjs release` signs on the maker's signing PC, the only
+  place the private key lives, with the code of its own checkout – a push to main changes what is signed, not what signs it;
+  no workflow holds the key. A release build refuses a tag whose texts are older than main's.
 * **Compaction** (`context/compact.ts`, `agents/compaction-policy.ts`, `context/ledger/window.ts`): B-080 (owner 08.11.:
   "keine Verdichtung bei 150k oder 128k … das muss komplett dynamisch sein") – no working set. A native session lives on like
   a plain Codex or Claude Code session; what stays in it is decided item by item (the subconscious condenses and hides what

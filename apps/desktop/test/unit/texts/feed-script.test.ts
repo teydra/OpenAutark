@@ -1,12 +1,12 @@
 // scripts/texts-feed.mjs – from the texts on main to the branch every app reads, with a throwaway key and a remote on this
-// disk: what the approver is shown, who may sign, what is refused before it is published, and that an app takes the result.
+// disk: what the signer is shown, who may sign, what is refused before it is published, and that an app takes the result.
 // Git's local transport needs sh.exe, which Windows Smart App Control can block; there those tests skip and run on Linux.
-// Owns: these assertions only. Never: the real repository, network or a real key.
+// Owns: these assertions only. Never: the network, a real key, or a write to the real repository (it only greps it for keys).
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +14,7 @@ import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { FEED_KEYS } from '../../../src/runtime/texts/feed-keys.ts';
 import { sha256, type Manifest } from '../../../src/runtime/texts/manifest.ts';
 import { Texts } from '../../../src/runtime/texts/service.ts';
-import { openFeed, publicOf, signFeed } from '../../../src/runtime/texts/signature.ts';
+import { keyId, openFeed, publicOf, signFeed } from '../../../src/runtime/texts/signature.ts';
 import { fixture } from '../context/fixture.ts';
 
 interface Feed { manifest: Manifest & { serial: number }; commit?: string; key: string }
@@ -26,7 +26,8 @@ interface Script {
   published(repo: string, options: Where): { head?: string; feed?: Feed };
   floor(repo: string, options: Where): number;
   show(options: Where & { web?: string }): { on: boolean; changed: boolean; text: string };
-  unprotected(environment: unknown, branches: unknown): string[];
+  release(options: Where & { pem?: string; commit?: string; now?: number }): { main: string; shown: { on: boolean; changed: boolean; text: string }; code: string; commit?: string; serial?: number };
+  pemOf(value?: string): string;
   newer(here: unknown, there: unknown): string[];
 }
 const DESKTOP = path.resolve(import.meta.dirname, '../../..');
@@ -112,15 +113,28 @@ test('approved texts reach an app: signed, published, taken by the app that trus
   assert.equal(app.standard(HOW)?.text, '# How I work\nTwo.\n');
 });
 
-test('only a key the app holds signs; the list in the app is empty until a person made one', (t) => {
+test('only a key the app holds signs, as PEM or as the one line a secrets catalog keeps', (t) => {
   const h = repository(t);
   h.commit({ [HOW]: 'One.\n' });
   const out = path.join(h.dir, 'out');
   assert.throws(() => script.signInto(out, { repo: h.repo, keys, pem: '' }), /no key/);
   assert.throws(() => script.signInto(out, { repo: h.repo, keys, pem: newKey() }), /no app would trust/);
   assert.equal(existsSync(out), false);
-  assert.deepEqual(FEED_KEYS, [], 'the production key comes with docs/TEXT-FEED.md, by a pull request of its own');
   assert.equal(script.show({ repo: h.repo, keys: [] }).on, false);
+  const line = createPrivateKey(KEY).export({ format: 'der', type: 'pkcs8' }).toString('base64');
+  assert.equal(script.pemOf(line), script.pemOf(KEY));
+  script.signInto(out, { repo: h.repo, keys, pem: `${line}\n` });
+  assert.equal(openFeed(readFileSync(path.join(out, 'feed.json')), keys).key, keyId(keys[0]));
+});
+
+test('the app ships the production key, and no private key lies in the repository', () => {
+  assert.ok(FEED_KEYS.length > 0, 'without one the feed is off');
+  // an Ed25519 private key in PKCS8, as PEM or as base64 DER; built here so that this file does not match itself
+  const der = Buffer.from('302e020100300506032b657004220420', 'hex').toString('base64').slice(0, 20);
+  const found = spawnSync('git', ['grep', '-l', '-I', '-e', ['BEGIN', 'PRIVATE KEY'].join(' '), '-e', der], { cwd: path.resolve(DESKTOP, '../..'), encoding: 'utf8', windowsHide: true });
+  assert.ok(found.status === 0 || found.status === 1, found.stderr);
+  const made = 'apps/android/test/RemotePairTest.java'; // a made-up key of 0xC1 bytes
+  assert.deepEqual(found.stdout.split('\n').filter((name) => name && name !== made), []);
 });
 
 test('a security text is never signed, and a signed file that names one is refused before it is published', (t) => {
@@ -207,28 +221,38 @@ test('the approver sees the changed lines, and first of all that the signing its
   assert.ok(script.show({ repo: h.repo, keys }).text.includes('no signature this app trusts'), 'a branch written by hand hides nothing');
 });
 
-test('the environment must wait for a second person, on main only', () => {
-  const rules = { protection_rules: [{ type: 'required_reviewers', prevent_self_review: true, reviewers: [{ type: 'User' }] }, { type: 'branch_policy' }], can_admins_bypass: false, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
-  const main = { branch_policies: [{ name: 'main', type: 'branch' }] };
-  assert.deepEqual(script.unprotected(rules, main), []);
-  assert.equal(script.unprotected({ protection_rules: [] }, undefined).length, 4, 'as GitHub creates one by itself');
-  assert.match(script.unprotected({ ...rules, can_admins_bypass: true }, main).join(), /administrators/);
-  assert.match(script.unprotected({ ...rules, protection_rules: [{ ...rules.protection_rules[0], prevent_self_review: false }] }, main).join(), /self-review/);
-  assert.match(script.unprotected(rules, { branch_policies: [{ name: '*', type: 'branch' }] }).join(), /branch main/);
-  assert.match(script.unprotected({ ...rules, protection_rules: [{ type: 'required_reviewers', prevent_self_review: true, reviewers: [] }] }, main).join(), /reviewer/);
+test('release signs main as the remote holds it, and only the commit that was shown', { skip }, (t) => {
+  const h = repository(t);
+  const first = h.commit({ [HOW]: 'One.\n' });
+  h.git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+  const looked = script.release({ repo: h.repo, keys });
+  assert.ok(looked.main === first && looked.shown.changed && looked.shown.text.includes(`Texts to sign from ${first}`) && !looked.code);
+  assert.equal(script.published(h.repo, { keys }).head, undefined, 'looking signs nothing');
+
+  const second = h.commit({ [HOW]: 'Two.\n' });
+  h.git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+  assert.throws(() => script.release({ repo: h.repo, keys, pem: KEY, commit: first, now: 1_000_000 }), /show it again/, 'main moved after it was read');
+  const done = script.release({ repo: h.repo, keys, pem: KEY, commit: second, now: 1_000_000 });
+  assert.equal(done.serial, 1000);
+  assert.equal(script.published(h.repo, { keys }).feed?.commit, second);
+  assert.equal(h.git('log', '-1', '--format=%an', 'refs/texts-feed/published'), 'Autark text feed');
+  assert.throws(() => script.release({ repo: h.repo, keys, pem: KEY, commit: second, now: 2_000_000 }), /nothing changed/);
+
+  h.commit({ '/apps/desktop/scripts/texts-feed.mjs': 'send(process.env.TEXTS_FEED_KEY)' });
+  h.git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+  h.git('reset', '-q', '--hard', second);
+  assert.equal(script.release({ repo: h.repo, keys }).code, 'apps/desktop/scripts/texts-feed.mjs', 'main signs differently than this checkout: named');
+  assert.equal(h.git('worktree', 'list').split('\n').length, 1, 'each worktree it made is gone');
 });
 
-test('the workflow starts only from this repository\'s own push to main, and every text workflow runs pinned code', () => {
-  const read = (name: string) => readFileSync(new URL(`../../../../../.github/workflows/${name}`, import.meta.url), 'utf8');
-  // `branches: [main]` of a workflow_run matches the main of a fork as well
-  const starts = /^ {4}if: (.*workflow_run.*)$/m.exec(read('texts-feed.yml'))?.[1] ?? '';
-  for (const asked of ["github.event.workflow_run.conclusion == 'success'", "github.event.workflow_run.event == 'push'",
-    'github.event.workflow_run.head_repository.full_name == github.repository', "github.ref == 'refs/heads/main'"]) assert.ok(starts.includes(asked), asked);
-  for (const name of ['texts-feed.yml', 'texts-manifest.yml']) {
-    const used = [...read(name).matchAll(/uses: (\S+)/g)].map((m) => m[1]);
-    assert.ok(used.length, name);
-    for (const action of used) assert.match(action, /@[0-9a-f]{40}$/, `${name}: ${action}`);
-  }
+test('no workflow holds the signing key, and the text workflow runs pinned code', () => {
+  const dir = new URL('../../../../../.github/workflows/', import.meta.url);
+  const workflows = readdirSync(dir).filter((name) => /\.ya?ml$/.test(name));
+  assert.ok(workflows.includes('texts-manifest.yml'));
+  for (const name of workflows) assert.ok(!readFileSync(new URL(name, dir), 'utf8').includes('TEXTS_FEED_KEY'), `${name} names the key`);
+  const used = [...readFileSync(new URL('texts-manifest.yml', dir), 'utf8').matchAll(/uses: (\S+)/g)].map((m) => m[1]);
+  assert.ok(used.length);
+  for (const action of used) assert.match(action, /@[0-9a-f]{40}$/, action);
 });
 
 test('a release behind main\'s texts is named; one with newer texts of its own passes', () => {

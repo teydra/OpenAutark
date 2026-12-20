@@ -1,18 +1,19 @@
 // The signed text feed, from the texts on main to the branch `texts-feed` that every app reads (docs/TEXT-FEED.md; the app's
-// side is src/runtime/texts/feed.ts). .github/workflows/texts-feed.yml runs one step per job, so the key meets no write
-// access and no shell of another step:
-//   keygen <file>          a new key: the private half into <file> (outside this repository), the line for feed-keys.ts printed
-//   show                   what would be signed, as Markdown for the person who approves it; `on` and `changed` for the workflow
-//   protected              exit 1 unless the environment that holds the key waits for a person (GH_TOKEN, GITHUB_REPOSITORY)
-//   sign --out <dir>       feed.json and its texts into <dir>, signed with TEXTS_FEED_KEY (PEM)
-//   publish --out <dir>    checks <dir> as an app would and against what is published, then commits it to `texts-feed`
-//   current                exit 1 when main has a newer text than this checkout (the release build runs it)
+// side is src/runtime/texts/feed.ts). The key lives only on the signing PC: no workflow and no push to main ever holds it, and
+// `release` signs main's texts with the code of the checkout it runs from, never with the code it signs.
+//   keygen <file>              a new key: the private half into <file> (outside this repository), the line for feed-keys.ts printed
+//   show                       what would be signed from this checkout, as Markdown for the person who signs it
+//   release [--commit <sha>]   main's texts, shown; with the commit just shown: signed with TEXTS_FEED_KEY, checked, published
+//   sign --out <dir>           feed.json and its texts into <dir>, signed with TEXTS_FEED_KEY (PEM or one-line base64 PKCS8)
+//   publish --out <dir>        checks <dir> as an app would and against what is published, then commits it to `texts-feed`
+//   current                    exit 1 when main has a newer text than this checkout (the release build runs it)
 // Owns: these steps. The format, signing and opening are the app's own code (texts/signature.ts, texts/manifest.ts).
 // Never: prints a private key, writes one into the repository, or publishes what an app would refuse.
 
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FEED_KEYS } from '../src/runtime/texts/feed-keys.ts';
@@ -24,11 +25,19 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const RESOURCES = 'apps/desktop/resources';
 const BRANCH = 'refs/heads/texts-feed';
 const PUBLISHED = 'refs/texts-feed/published';
-export const ENVIRONMENT = 'texts-signing';
-/** What decides what gets signed and how: a change here is read line by line before anyone approves. */
-const SIGNING_CODE = ['.github/workflows/texts-feed.yml', '.github/workflows/texts-manifest.yml', 'apps/desktop/scripts/texts-feed.mjs', 'apps/desktop/scripts/texts-manifest.mjs', 'apps/desktop/src/runtime/texts', 'apps/desktop/src/shared/model/devices.ts'];
-const SUMMARY_MAX = 900_000; // GitHub shows 1 MiB of a job's summary
-const README = 'The AI texts of Autark, signed. `.github/workflows/texts-feed.yml` on main writes this branch; a change by hand is refused by every app.\n';
+/** What decides what gets signed and how: the signing checkout takes a change here only after it was read line by line. */
+const SIGNING_CODE = ['.github/workflows/texts-manifest.yml', 'apps/desktop/scripts/texts-feed.mjs', 'apps/desktop/scripts/texts-manifest.mjs', 'apps/desktop/src/runtime/texts', 'apps/desktop/src/shared/model/devices.ts'];
+const README = 'The AI texts of Autark, signed on the maker\'s signing PC (`node apps/desktop/scripts/texts-feed.mjs release`, docs/TEXT-FEED.md). A change by hand is refused by every app.\n';
+const AUTHOR = { name: 'Autark text feed', email: 'texts-feed@users.noreply.github.com' };
+const WEB = 'https://github.com/teydra/OpenAutark';
+
+/** The private key as PEM: TEXTS_FEED_KEY holds it as PEM or as one line of base64 PKCS8 DER (the form a secrets catalog keeps). */
+export function pemOf(value = '') {
+  const text = value.trim();
+  if (!text || text.includes('-----BEGIN')) return text && `${text}\n`;
+  const label = 'PRIVATE KEY'; // written apart, so that the test that greps the repository for private keys finds none here
+  return `-----BEGIN ${label}-----\n${text.replace(/\s+/g, '').match(/.{1,64}/g).join('\n')}\n-----END ${label}-----\n`;
+}
 
 function run(cwd, args, options = {}) {
   const result = spawnSync('git', args, { cwd, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...options, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...options.env } });
@@ -90,8 +99,9 @@ export function floor(repo = REPO, { remote = 'origin', keys = FEED_KEYS } = {})
 // ── sign ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Writes feed.json and the texts it names into `out`. The key must be one the app trusts, else no app would take it. */
-export function signInto(out, { repo = REPO, pem, keys = FEED_KEYS, now = Date.now() }) {
-  if (!pem) throw new Error(`no key: TEXTS_FEED_KEY is empty (a secret of the environment ${ENVIRONMENT})`);
+export function signInto(out, { repo = REPO, pem: given, keys = FEED_KEYS, now = Date.now() }) {
+  const pem = pemOf(given);
+  if (!pem) throw new Error('no key: TEXTS_FEED_KEY is empty (it lives only on the signing PC, docs/TEXT-FEED.md)');
   if (!keys.includes(publicOf(pem))) throw new Error('this key is not in src/runtime/texts/feed-keys.ts: no app would trust what it signs');
   const { manifest, files } = collect(repo);
   const signed = signFeed(Buffer.from(JSON.stringify({ ...manifest, serial: Math.floor(now / 1000) }), 'utf8'), pem);
@@ -130,7 +140,7 @@ export function publish(out, { repo = REPO, remote = 'origin', keys = FEED_KEYS 
   if (last.feed) for (const name of sumsOf(last.feed.manifest)) { const found = run(repo, ['rev-parse', '--verify', '--quiet', `${PUBLISHED}:texts/${name}`]); if (found.status === 0) texts.set(name, found.stdout.toString('utf8').trim()); }
   for (const name of sumsOf(feed.manifest)) texts.set(name, blob(readFileSync(path.join(out, 'texts', name))));
   const root = tree([[SIGNED_FILE, 'blob', blob(readFileSync(path.join(out, SIGNED_FILE)))], ['README.md', 'blob', blob(README)], ['texts', 'tree', tree([...texts].map(([name, id]) => [name, 'blob', id]))]]);
-  const who = { GIT_AUTHOR_NAME: 'github-actions[bot]', GIT_AUTHOR_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com' };
+  const who = { GIT_AUTHOR_NAME: AUTHOR.name, GIT_AUTHOR_EMAIL: AUTHOR.email };
   const commit = line(repo, ['commit-tree', root, ...(last.head ? ['-p', last.head] : []), '-m', `texts: serial ${feed.manifest.serial} from ${feed.commit}`], { env: { ...who, GIT_COMMITTER_NAME: who.GIT_AUTHOR_NAME, GIT_COMMITTER_EMAIL: who.GIT_AUTHOR_EMAIL } });
   git(repo, ['push', '--quiet', remote, `${commit}:${BRANCH}`]); // never forced: a feed that came in between is refused here
   return { commit, serial: feed.manifest.serial };
@@ -161,9 +171,9 @@ export function show({ repo = REPO, remote = 'origin', keys = FEED_KEYS, web = '
     out.push(`Everything since the last signed commit: ${web ? `${web}/compare/${before.commit}...${manifest.commit}` : `${before.commit}...${manifest.commit}`}`, '');
     const known = run(repo, ['cat-file', '-e', `${before.commit}^{commit}`]).status === 0;
     const code = known ? line(repo, ['diff', '--name-only', before.commit, 'HEAD', '--', ...SIGNING_CODE]) : 'the last signed commit is not in this history';
-    if (code) out.push('> [!CAUTION]', '> **What signs the texts changed too.** Approving runs this new code with the key. Read these changes on GitHub itself first:', ...code.split('\n').map((name) => `> - ${name}`), '');
+    if (code) out.push('> [!CAUTION]', '> **What signs the texts changed too.** `release` signs with the code of its own checkout; read these changes line by line before that checkout takes them:', ...code.split('\n').map((name) => `> - ${name}`), '');
   } else {
-    out.push('> [!CAUTION]', `> **${last.head ? 'What is published now carries no signature this app trusts' : 'Nothing was signed before'}.** So there is nothing to compare with: read the workflow and the texts at this commit.`, '');
+    out.push('> [!CAUTION]', `> **${last.head ? 'What is published now carries no signature this app trusts' : 'Nothing was signed before'}.** So there is nothing to compare with: read the signing code and the texts at this commit.`, '');
   }
   if (!changed.length && !gone.length) out.push('Nothing changed since the last signature.');
   for (const rel of gone) out.push(`- ${rel}: taken back, each app's own text stands again`);
@@ -177,35 +187,41 @@ export function show({ repo = REPO, remote = 'origin', keys = FEED_KEYS, web = '
     const lines = diff.split('\n').slice(diff.split('\n').findIndex((row) => row.startsWith('@@')));
     out.push(...block('diff', lines.join('\n')));
   }
-  let text = `${out.join('\n')}\n`;
-  if (Buffer.byteLength(text) > SUMMARY_MAX) text = `> [!CAUTION]\n> **This list is cut off: it is larger than GitHub shows.** Read the whole change by the compare link.\n\n${text.slice(0, SUMMARY_MAX / 4)}\n`;
-  return { on: true, changed: changed.length > 0 || gone.length > 0, text };
+  return { on: true, changed: changed.length > 0 || gone.length > 0, text: `${out.join('\n')}\n` };
 }
 
-// ── the environment, the release ────────────────────────────────────────────────────────────────────────────────────
+// ── the release ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Why the environment would hand out the key without a second person's word ([]: it waits for one). */
-export function unprotected(environment, branches) {
-  const reviewers = environment?.protection_rules?.find((rule) => rule.type === 'required_reviewers');
-  const names = (branches?.branch_policies ?? []).map((policy) => `${policy.type ?? 'branch'}:${policy.name}`);
-  return [
-    ...(reviewers?.reviewers?.length ? [] : ['no required reviewer']),
-    ...(reviewers?.prevent_self_review === true ? [] : ['whoever started the run may approve it (Prevent self-review is off)']),
-    ...(environment?.can_admins_bypass === false ? [] : ['administrators may pass over the rules']),
-    ...(environment?.deployment_branch_policy?.custom_branch_policies && names.length === 1 && names[0] === 'branch:main' ? [] : ['it is not limited to the branch main']),
-  ];
+/**
+ * Main's texts as `remote` holds them now, in a worktree of their own, shown. With `commit` – the one just shown, so nothing
+ * that came in between gets signed – they are signed with `pem`, checked as an app would and published. The code that runs
+ * is this checkout's: a push to main changes what is signed, never what signs it.
+ */
+export function release({ repo = REPO, remote = 'origin', keys = FEED_KEYS, pem, commit, now, web = '' } = {}) {
+  git(repo, ['fetch', '--quiet', '--no-tags', remote, 'refs/heads/main']);
+  const main = line(repo, ['rev-parse', 'FETCH_HEAD']);
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'texts-release-'));
+  const tree = path.join(dir, 'main');
+  try {
+    git(repo, ['-c', 'core.autocrlf=false', 'worktree', 'add', '--quiet', '--detach', tree, main]);
+    const shown = show({ repo: tree, remote, keys, web });
+    const code = line(repo, ['diff', '--name-only', 'HEAD', main, '--', ...SIGNING_CODE]);
+    if (!commit) return { main, shown, code };
+    if (commit !== main) throw new Error(`main is at ${main} now, not at ${commit}: show it again`);
+    if (!shown.on) throw new Error('the feed is off: src/runtime/texts/feed-keys.ts holds no key');
+    if (!shown.changed) throw new Error('nothing changed since the last signature');
+    const out = path.join(dir, 'out');
+    signInto(out, { repo: tree, pem, keys, now });
+    return { main, shown, code, ...publish(out, { repo: tree, remote, keys }) };
+  } finally {
+    run(repo, ['worktree', 'remove', '--force', tree]);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
 }
 
 /** The texts another manifest has newer than `here` (a release tag behind main would ship old ones). */
 export function newer(here, there) {
   return ['texts', 'tasks'].flatMap((kind) => Object.entries(there[kind] ?? {}).filter(([rel, entry]) => entry.v > (here[kind]?.[rel]?.v ?? 0)).map(([rel]) => rel));
-}
-
-async function api(pathname) {
-  const response = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}${pathname}`, { headers: { authorization: `Bearer ${process.env.GH_TOKEN}`, accept: 'application/vnd.github+json' } });
-  if (response.status === 404) return undefined;
-  if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${pathname}`);
-  return response.json();
 }
 
 async function main([command, ...rest]) {
@@ -218,15 +234,15 @@ async function main([command, ...rest]) {
     writeFileSync(file, pem, { mode: 0o600, flag: 'wx' });
     console.log(`private key: ${file}\npublic key for src/runtime/texts/feed-keys.ts (id ${keyId(publicOf(pem))}):\n  '${publicOf(pem)}',`);
   } else if (command === 'show') {
-    const shown = show({ web: process.env.GITHUB_REPOSITORY ? `https://github.com/${process.env.GITHUB_REPOSITORY}` : '' });
-    console.log(shown.text);
-    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, shown.text);
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `on=${shown.on}\nchanged=${shown.changed}\n`);
-  } else if (command === 'protected') {
-    const environment = await api(`/environments/${ENVIRONMENT}`);
-    const problems = environment ? unprotected(environment, await api(`/environments/${ENVIRONMENT}/deployment-branch-policies`)) : ['it does not exist'];
-    if (problems.length) throw new Error(`the environment ${ENVIRONMENT} does not guard the key: ${problems.join('; ')}. docs/TEXT-FEED.md has the steps.`);
-    console.log(`${ENVIRONMENT} waits for a second person`);
+    console.log(show({ web: WEB }).text);
+  } else if (command === 'release') {
+    const commit = option('commit');
+    const done = release({ pem: commit ? process.env.TEXTS_FEED_KEY : undefined, commit, web: WEB });
+    if (!commit) {
+      console.log(done.shown.text);
+      if (done.code) console.log(`> [!CAUTION]\n> **main signs differently than this checkout** (${done.code.split('\n').join(', ')}): this checkout's code signs. Read \`git diff HEAD ${done.main}\` for them before you bring it up to main.\n`);
+      console.log(done.shown.changed ? `To sign and publish it: TEXTS_FEED_KEY=… node scripts/texts-feed.mjs release --commit ${done.main}` : 'Nothing to sign.');
+    } else console.log(`published serial ${done.serial} as ${done.commit} from ${done.main}`);
   } else if (command === 'sign') {
     signInto(out(), { pem: process.env.TEXTS_FEED_KEY });
     console.log('signed');
@@ -239,7 +255,7 @@ async function main([command, ...rest]) {
     const behind = newer(JSON.parse(readFileSync(path.join(REPO, ...RESOURCES.split('/'), 'texts.json'), 'utf8')), JSON.parse(git(REPO, ['show', `FETCH_HEAD:${RESOURCES}/texts.json`]).toString('utf8')));
     if (behind.length) throw new Error(`main has newer AI texts than this build: ${behind.join(', ')}. Tag a commit that holds them.`);
     console.log('the AI texts are those of main');
-  } else throw new Error('texts-feed.mjs keygen <file> | show | protected | sign --out <dir> | publish --out <dir> | current');
+  } else throw new Error('texts-feed.mjs keygen <file> | show | release [--commit <sha>] | sign --out <dir> | publish --out <dir> | current');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

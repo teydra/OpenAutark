@@ -5,7 +5,10 @@
 // later. A key taken out takes everything it signed with it (texts/standard.ts held).
 // Owns: that list, and the oldest feed this app takes. Never: a private key, or a key used in a test.
 
-export const FEED_KEYS: readonly string[] = [];
+export const FEED_KEYS: readonly string[] = [
+  // id f85014e9360990ff, 20.12.2026: its private half lies only in the secrets catalog of the maker's signing PC (docs/TEXT-FEED.md)
+  'MCowBQYDK2VwAyEAuaqPGjA4PgJ4BJqMA9L6NP5eqkLv/d+RR+dobspA6kg=',
+];
 
 declare const __TEXTS_FEED_FLOOR__: number | undefined;
 
