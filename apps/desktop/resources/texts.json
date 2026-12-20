@@ -52,8 +52,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-talking.md": {
-   "v": 2,
-   "sha256": "947644c8e7478cca307dc2382170aae1a6abbda02e00b4cc53a365f01db6c88a",
+   "v": 3,
+   "sha256": "8305922daa42b274b69eb4550df646608bf518915aab0cfd14124eb25d71e150",
    "minApp": "0.3.69"
   },
   "prompts/work-thinking.md": {
