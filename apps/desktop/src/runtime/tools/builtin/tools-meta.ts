@@ -56,7 +56,10 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'phone.logcat': 'adb logcat Android logs diagnostics priority tag package autark app link',
   'phone.emulator': 'Android SDK emulator AVD boot headless virtual device',
   'phone.files': 'android phone files photos videos shared storage list copy pull download push upload resume',
-  'phone.ui_tree': 'screen notification sms code authenticator 2fa otp text read elements',
+  'phone.push_media': 'android phone gallery video photo picture song music save play open send movies mediastore',
+  'phone.authenticator_code': '2fa authenticator totp code google microsoft authy aegis mfa stripe login sign-in',
+  'phone.screen_dark': 'screen dark off black broken display keep off no wake',
+  'phone.ui_tree':'screen notification sms code authenticator 2fa otp text read elements',
   'secrets.': 'password secret credential token key vault login 2fa',
   'secrets.import': 'import export csv env dotenv file bitwarden browser saved passwords logins chrome edge firefox brave opera vivaldi safari', // 04.11.2026: a password export or a .env by its path
   'secrets.export': 'export download file passwords logins backup', // B-075

@@ -22,7 +22,10 @@ public final class SharedFiles {
     private static final String TITLE = "Shared files";
     private final Context app;
     private final String device;
-    private final FileTransfer files = new FileTransfer(SystemClock::elapsedRealtime);
+    // 6A1 (Clara #53 "open the two videos directly on the phone, I can't find them"): a pushed photo, video or song is
+    // handed to Android's media scan, so the gallery and music apps list it at once – Android 10 and older index a
+    // file written by path only on their next full scan.
+    private final FileTransfer files;
     private final AtomicBoolean stopped = new AtomicBoolean();
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(8), task -> { Thread thread = new Thread(task, "autark-shared-files"); thread.setDaemon(true); return thread; });
@@ -41,6 +44,7 @@ public final class SharedFiles {
 
     SharedFiles(Context app, String device) {
         this.app = app; this.device = device; site = available(app);
+        files = new FileTransfer(SystemClock::elapsedRealtime, file -> android.media.MediaScannerConnection.scanFile(app, new String[] { file.toString() }, null, null));
         if (site) timer.postDelayed(cleanup, 15_000);
     }
 

@@ -29,6 +29,7 @@ import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX } from '../../sh
 import { FIELD_MAX } from './app-driver.ts';
 import type { PhoneApp, PhoneDriver, PhoneStepOptions, PhoneWireless } from './driver.ts';
 import { phoneFileCopy, type PhoneFileArgs, type PhoneFileStep } from './files.ts';
+import { pushMedia } from './media.ts';
 import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
 import type { MaintenancePhone } from './drivers.ts';
@@ -401,9 +402,28 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
+  const pushMediaTool = defineTool<{ local: string; serial?: string }>({
+    name: 'phone.push_media',
+    description: "Puts a photo, video or song from the workspace into the phone's gallery or music app (Pictures, Movies or Music, a free name, nothing replaced), so the person opens and plays it on the phone at once. Send the playable file itself, not a path. Needs the person's shared-files consent at the phone, as phone.files.",
+    inputSchema: { type: 'object', additionalProperties: false, required: ['local'], properties: {
+      local: { type: 'string', minLength: 1, maxLength: 1024, description: 'The full file name inside the workspace on the PC.' },
+    } },
+    category: 'device', remote: true, onPhone: true,
+    needs: { gate: 'phone', more: (args) => typeof args.local === 'string' ? [{ capability: 'read', path: args.local }] : [] },
+    describe: (args, ctx) => phone('Put into the phone gallery: ' + short(args.local), ctx, false),
+    async run(args, ctx) {
+      if (!adb.fileStep) return failure('No Autark app file service on this PC. Select the PC the phone is linked to.');
+      const local = await realInside(ctx.services.paths.workspace, args.local);
+      const opts = step(ctx);
+      ctx.status('Copying to the phone gallery');
+      const done = await pushMedia(local, (frame) => phoneFileCopy((piece, cleanup) => adb.fileStep!(args.serial, piece, cleanup ? { by: opts.by } : opts), { ...frame, ...(args.serial ? { serial: args.serial } : {}) }, ctx.signal));
+      return text(`On the phone as ${done.path}; the ${done.folder === 'Music' ? 'music app' : 'gallery'} lists it. The person opens it there.`);
+    },
+  });
+
   return [
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
-    ...[pair, connect, disconnect, screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, dark, authenticatorTool(adb, inApp)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[pair, connect, disconnect, screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, authenticatorTool(adb, inApp)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }
