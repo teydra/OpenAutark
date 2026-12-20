@@ -42,6 +42,9 @@ textarea.input.inline { border-color: var(--line); font-size: calc(13px * var(--
 .profile-field { justify-content: space-between; }
 .profile-field small { color: var(--muted); }
 .profile-field .set-select { margin-inline-start: auto; min-width: 0; max-width: 70%; }
+/* a person's IDs (Profile.tsx PersonIds): the id selectable at the end of its row, Copy beside it */
+.profile-ids { margin-bottom: 8px; }
+.profile-id { margin-inline-start: auto; min-width: 0; color: var(--secondary); font-family: var(--mono); user-select: all; }
 .profile-fold > .profile-row { margin-top: 6px; }
 .profile-preview { margin: 0; padding: 0 5px 6px; color: var(--secondary); line-height: 1.55; overflow-wrap: anywhere; }
 .profile-text { padding: 6px 0; }
