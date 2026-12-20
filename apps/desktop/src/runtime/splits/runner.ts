@@ -3,7 +3,7 @@
 // for its parts starts at that call – FIXES-3 B1: on Claude Code it records the session that turn runs on as it stood
 // before it, the dispatcher's activity naming its engine and model) – parts without `after` are queued, the others wait;
 // ready parts start on their own dispatcher lanes at once (pump → dispatcher.startSplit; no global limit, at most
-// settings ai.partsAtOnce per agent (at-once.ts) – B-080: a part beyond that waits with QUEUED_TEXT as its reason, one write, cleared
+// PARTS_AT_ONCE per agent (shared/model/splits.ts, no setting since 20.12.2026) – B-080: a part beyond that waits with QUEUED_TEXT as its reason, one write, cleared
 // when it starts; 'busy' or 'refused' leaves them queued until a lane frees – the dispatcher's onLaneFree calls pump
 // again). A group whose task is paused gets no new part until it resumes (pumpOnce; service.watch pumps). A split is marked running (attempt counted) before
 // startSplit, so a lane that ends at once still finds it running; an answer other than 'started' puts it back.
@@ -39,7 +39,7 @@ import { MOVED_AGAIN, MOVED_NOTE, PUT_BACK, RESTART_NOTE, mayPutBack, putBack, p
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
 import { QUEUED_TEXT } from './results.ts';
-import { partsAtOnce } from './at-once.ts';
+import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
 
 const PERSON_STOPPED = 'Stopped by the person.';
@@ -150,7 +150,7 @@ export class SplitRunner {
     const groupOf = (id: string) => (groups.has(id) ? groups.get(id) : groups.set(id, this.core.repo.getGroup(id)).get(id));
     const byAgent = new Map<string, Split[]>();
     for (const split of queued) (byAgent.get(split.agentId) ?? byAgent.set(split.agentId, []).get(split.agentId)!).push(split);
-    const atOnce = partsAtOnce(this.core.services()); // settings ai.partsAtOnce, read once per pump
+    const atOnce = this.core.deps.partsAtOnce ?? PARTS_AT_ONCE;
     for (const [agentId, list] of byAgent) {
       const lanes = this.core.repo.listSplits({ agentId, statuses: ['running'] }).filter((split) => !this.finishing.has(split.id)).length;
       let running = lanes + [...this.opening.values()].filter((id) => id === agentId).length;

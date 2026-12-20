@@ -73,7 +73,7 @@ test('on a current PC the phone reads the picked call voice and its own pick sav
   assert.equal(f.services.settings.get().voice.engine, 'gpt-live', 'the phone\'s pick is the PC\'s');
   const calls = await phone.call<Settings>('settings.update', { calls: { stopWords: ['halt'] } });
   assert.deepEqual(calls.calls?.stopWords, ['halt']);
-  assert.equal((await phone.call<Settings>('settings.update', { ai: { partsAtOnce: 3 } })).ai?.partsAtOnce, 3, 'and Settings › AI');
+  assert.equal((await phone.call<Settings>('settings.update', { ai: { taskSpendUsd: 3 } })).ai?.taskSpendUsd, 3, 'and Settings › AI');
 });
 
 test('mobile owner settings: secure settings device edits profile/day, other callers do not acquire owner authority', async (t) => {
