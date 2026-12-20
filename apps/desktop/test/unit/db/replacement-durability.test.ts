@@ -1,7 +1,7 @@
 // Inject errors into real file operations in this isolated test process only.
 // These checks establish ordering and refusal, not survival of a power cut.
 import './synthetic-replacement.ts';
-import { assertDisabled, assertRejected, unchanged, windows } from './replacement-refusal.ts';
+import { assertDisabled, assertRejected, windows } from './replacement-refusal.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -9,10 +9,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { companyOwnership, REPLACING, RESTORE_MARKER } from '../../../src/host/company-ownership.ts';
-import { applyFreshStart, moveAsideOldProfile, stageBringBack, stageFreshStart } from '../../../src/main/old-profile.ts';
 import { replaceDatabase } from '../../../src/runtime/db/replacement.ts';
 import { applyPendingRestore, restoreStatusOf } from '../../../src/runtime/portability/restore.ts';
-import { OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
 import { portabilityFixture } from '../portability/fixture.ts';
 import { tempDir } from '../store/helpers.ts';
 
@@ -139,46 +137,6 @@ for (const boundary of ['carry over', 'forget bound', 'partial copy', 'agent cop
     }
     if (boundary === 'partial copy') assert.equal(fs.statSync(skill).size, 1);
   });
-}
-
-for (const action of ['aside', 'fresh', 'bring']) {
-  for (const boundary of ['note', 'directory', 'parent']) {
-    test(action + ' retains intent on injected profile ' + boundary + ' sync failure', t => {
-      const root = tempDir('wf-profile-sync-');
-      t.after(root.cleanup);
-      const data = path.join(root.dir, 'Company');
-      const old = path.join(root.dir, 'Company-old');
-      const note = path.join(data, OLD_PROFILE_FILE);
-      const input = { dataDir: data, version: 'test' };
-      function profile(dir: string, schema: number) {
-        fs.mkdirSync(dir);
-        using db = new DatabaseSync(path.join(dir, 'workforce.db'));
-        db.exec(`CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES('schema', '${schema}')`);
-      }
-      profile(data, action === 'aside' ? 90 : 113);
-      if (action === 'bring') {
-        profile(old, 113);
-        fs.writeFileSync(note, JSON.stringify({ path: old, at: 1, reason: 'older_schema' }));
-      }
-      if (windows) {
-        if (action === 'fresh') return assertDisabled(root.dir, () => stageFreshStart(data, 'test', 113));
-        if (action === 'bring') return assertDisabled(root.dir, () => stageBringBack(data, 'test', 114));
-        const check = unchanged(root.dir);
-        assert.deepEqual(moveAsideOldProfile(input), { kind: 'held' });
-        check();
-        return;
-      }
-      const target = boundary === 'note' ? note : boundary === 'directory' ? data : root.dir;
-      injectSyncFailure(t, file => file === target && fs.existsSync(note) && !fs.existsSync(old));
-      const result = action === 'aside' ? moveAsideOldProfile(input)
-        : applyFreshStart(input, action === 'fresh' ? stageFreshStart(data, 'test', 113) : stageBringBack(data, 'test', 114));
-      assert.equal(result.kind, 'failed');
-      blocked(data);
-      if (action === 'bring') blocked(old);
-      const saved = JSON.parse(fs.readFileSync(note, 'utf8')).path;
-      assert.ok(fs.existsSync(path.join(saved, 'workforce.db')));
-    });
-  }
 }
 
 test('failure syncing the final intent removal is reported after the unlink', t => {

@@ -6,13 +6,11 @@
 // renamed, only with enough free disk space) and then migrates; a finished migration stamps the
 // copy's `migratedAt`. A copy made from data an incomplete update left behind is `partial`.
 // Pruning keeps the newest KEEP_BACKUPS copies and always the newest clean (not partial) one – the
-// real rollback point a released version can open. Data older than this version updates (migrate.ts MIN_UPGRADE_SCHEMA) is
-// refused before any copy, with a backup-first repair message (olderData); so is a first start in "Autark"
-// while the folder of the old name still holds the data (it never moved – olderFolder): no empty database is made here,
-// because the release that moves that folder leaves it where it is once "Autark" holds a database. The desktop app
-// sets such data aside before the runtime starts (main/old-profile.ts, 04.12.2026); the headless runtime still refuses it.
-// Every failure closes the database and throws
-// an UpgradeError whose stage the start guard (repair/journal.ts) turns into the repair screen.
+// real rollback point a released version can open. Data this version cannot open or update – a failed migration, a
+// damaged file, a schema older than MIN_UPGRADE_SCHEMA or newer than it knows – is carried table by table into a fresh
+// database while the old files stay whole in quarantine (quarantine.ts, D2 20.12.2026: no repair screen, no Try again);
+// a first start in "Autark" while the folder of the old name still holds data starts fresh beside it and notes that folder.
+// Only what keeps the data from being kept aside (no disk space, the copy failing) still throws an UpgradeError.
 // Owns: the pre-migration copies, their manifests and pruning, the failure stages.
 // Never: migrates without the copy, overwrites an existing copy, deletes the newest clean copy or
 // live data, or puts SQL text or paths of the person's files into an error message beyond the data
@@ -22,11 +20,11 @@ import { privateFile, companyOwnership } from '../../host/company-ownership.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { OLD_PROFILE_FILE } from '../../shared/model/old-profile.ts';
 import type { UpgradeBackupInfo } from '../../shared/model/repair.ts';
 import type { Logger } from '../contracts.ts';
 import { Db } from './database.ts';
-import { MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, olderFolder, SCHEMA_VERSION } from './migrate.ts';
+import { MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, SCHEMA_VERSION } from './migrate.ts';
+import { listQuarantine, noteLegacyFolder, salvage, type QuarantineReason } from './quarantine.ts';
 
 type UpgradeStage = 'schema_newer' | 'migration_failed' | 'backup_failed' | 'data_unreadable';
 
@@ -35,14 +33,12 @@ export class UpgradeError extends Error {
   readonly stage: UpgradeStage;
   readonly dataSchema?: number;
   readonly appSchema: number;
-  readonly legacyFolder?: true;
 
-  constructor(stage: UpgradeStage, message: string, extra: { dataSchema?: number; cause?: unknown; legacyFolder?: true } = {}) {
+  constructor(stage: UpgradeStage, message: string, extra: { dataSchema?: number; cause?: unknown } = {}) {
     super(message, extra.cause === undefined ? undefined : { cause: extra.cause });
     this.name = 'UpgradeError';
     this.stage = stage;
     this.dataSchema = extra.dataSchema;
-    this.legacyFolder = extra.legacyFolder;
     this.appSchema = SCHEMA_VERSION;
   }
 }
@@ -56,6 +52,7 @@ export const KEEP_BACKUPS = 2;
 /** Room left on the disk after the copy, on top of its own size. */
 const SPARE_BYTES = 64 * 1024 * 1024;
 const UNREADABLE = /malformed|not a database|file is encrypted|SQLITE_(?:CORRUPT|NOTADB)/i;
+const PASSING = /database or disk is full|disk I\/O error|database is locked|SQLITE_(?:FULL|IOERR|BUSY|LOCKED)/i;
 
 interface OpenOptions {
   /** The database file (<data>/workforce.db). */
@@ -104,9 +101,22 @@ function defaultFree(dir: string): number | undefined {
 export function openDatabase(options: OpenOptions): Db {
   // Overlap the probe with the lifetime lease taken by Db.
   using ownership = companyOwnership(path.dirname(options.file), 'shared');
-  if (unmoved(options)) throw new UpgradeError('migration_failed', olderFolder(), { legacyFolder: true });
+  const legacy = unmoved(options);
+  if (legacy) {
+    noteLegacyFolder(options.dataDir, legacy, options.now);
+    options.log?.warn('the folder of the old name still holds data; starting fresh beside it (the Manager gets a task)');
+  }
   privateFile(options.file);
-  probe(options.file);
+  const salvaged = (reason: QuarantineReason, detail: string, fromSchema: number): Db => {
+    try {
+      salvage({ file: options.file, dataDir: options.dataDir, reason, detail, fromSchema, now: options.now, log: options.log, freeBytes: options.freeBytes });
+    } catch (error) {
+      const stage = /free disk space/.test(message(error)) ? 'backup_failed' : 'migration_failed';
+      throw new UpgradeError(stage, `The data could not be kept aside: ${message(error)}`, { dataSchema: fromSchema, cause: error });
+    }
+    return new Db(options.file);
+  };
+  try { probe(options.file); } catch (error) { return salvaged('data_unreadable', message(error), 0); }
   let db: Db | undefined;
   let from: number;
   try {
@@ -114,16 +124,16 @@ export function openDatabase(options: OpenOptions): Db {
     from = storedSchema(db);
   } catch (error) {
     closeQuietly(db);
-    if (UNREADABLE.test(message(error))) throw new UpgradeError('data_unreadable', `The data file cannot be read: ${message(error)}`, { cause: error });
+    if (UNREADABLE.test(message(error))) return salvaged('data_unreadable', message(error), 0);
     throw error;
   }
   if (from > SCHEMA_VERSION) {
     closeQuietly(db);
-    throw new UpgradeError('schema_newer', `The data was saved by a newer version of Autark (schema ${from}; this version knows ${SCHEMA_VERSION}).`, { dataSchema: from });
+    return salvaged('schema_newer', `The data was saved by a newer version of Autark (schema ${from}; this version knows ${SCHEMA_VERSION}).`, from);
   }
-  if (from > 0 && from < MIN_UPGRADE_SCHEMA) { // older than this version updates: the release that updates it comes first, nothing is copied or changed here
+  if (from > 0 && from < MIN_UPGRADE_SCHEMA) { // older than this version updates: carried table by table instead
     closeQuietly(db);
-    throw new UpgradeError('migration_failed', olderData(from), { dataSchema: from });
+    return salvaged('schema_older', olderData(from), from);
   }
   if (from > 0 && from < SCHEMA_VERSION) {
     try {
@@ -140,8 +150,10 @@ export function openDatabase(options: OpenOptions): Db {
     let reached = from;
     try { reached = storedSchema(db); } catch { /* keep the schema read before */ }
     closeQuietly(db);
-    if (UNREADABLE.test(message(error))) throw new UpgradeError('data_unreadable', `The data file cannot be read: ${message(error)}`, { dataSchema: reached, cause: error });
-    throw new UpgradeError('migration_failed', `Updating the data from schema ${reached} failed: ${message(error)}`, { dataSchema: reached, cause: error });
+    // A full disk, a lock or an I/O fault says nothing about the data: the next start tries again, nothing is moved.
+    if (PASSING.test(message(error))) throw new UpgradeError('migration_failed', `Updating the data from schema ${reached} failed: ${message(error)}`, { dataSchema: reached, cause: error });
+    if (UNREADABLE.test(message(error))) return salvaged('data_unreadable', message(error), reached);
+    return salvaged('migration_failed', `Updating the data from schema ${reached} failed: ${message(error)}`, reached);
   }
   if (from > 0 && from < SCHEMA_VERSION) markMigrated(options);
   return db;
@@ -163,19 +175,20 @@ export function upgradePending(file: string): boolean {
 }
 
 /**
- * No data here yet, this is the "Autark" folder and the folder of the old name beside it still holds a database – unless
- * the desktop app's start already left that folder aside and noted it (main/old-profile.ts): then this is a fresh start.
+ * No data here yet, this is the "Autark" folder and the folder of the old name beside it still holds a database that
+ * was never noted before: its path (the start goes on fresh, the Manager gets a task naming it), else undefined.
  */
-function unmoved(options: Pick<OpenOptions, 'file' | 'dataDir'>): boolean {
-  return !existsSync(options.file) && path.basename(path.resolve(options.dataDir)) === 'Autark'
-    && !existsSync(path.join(options.dataDir, OLD_PROFILE_FILE))
-    && existsSync(path.join(path.dirname(path.resolve(options.dataDir)), OLD_FOLDER, path.basename(options.file)));
+function unmoved(options: Pick<OpenOptions, 'file' | 'dataDir'>): string | undefined {
+  if (existsSync(options.file) || path.basename(path.resolve(options.dataDir)) !== 'Autark') return undefined;
+  const old = path.join(path.dirname(path.resolve(options.dataDir)), OLD_FOLDER);
+  if (!existsSync(path.join(old, path.basename(options.file)))) return undefined;
+  return listQuarantine(options.dataDir).some((report) => report.reason === 'legacy_folder') ? undefined : old;
 }
 
 /**
  * Reads the schema list once through a raw handle that is always closed: a damaged file fails here
- * (data_unreadable) instead of inside Db's constructor, whose half-open handle would keep the file
- * locked on Windows (the repair screen must be able to move it aside).
+ * (thrown, the caller salvages) instead of inside Db's constructor, whose half-open handle would keep the file
+ * locked on Windows (the salvage must be able to swap it).
  */
 function probe(file: string): void {
   if (!existsSync(file)) return;
@@ -183,7 +196,7 @@ function probe(file: string): void {
     using raw = new DatabaseSync(file, { readOnly: true });
     raw.prepare(`SELECT count(*) FROM sqlite_master`).get();
   } catch (error) {
-    if (UNREADABLE.test(message(error))) throw new UpgradeError('data_unreadable', `The data file cannot be read: ${message(error)}`, { cause: error });
+    if (UNREADABLE.test(message(error))) throw error;
     // Anything else (a lock, a WAL that needs writing) is left to the real open below.
   }
 }

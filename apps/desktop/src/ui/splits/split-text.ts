@@ -156,3 +156,10 @@ export function changedAgents(before: ReadonlyMap<string, string>, after: Readon
   for (const agentId of before.keys()) if (!after.has(agentId)) out.add(agentId);
   return [...out];
 }
+
+/** b1 G3: a part at work, by the clock – "This part started 14:02 · this step since 14:20" (its step only once it is a
+ *  later one than the part's start). `clock`: the page's hh:mm. */
+export function partStartedText(started: number, stepSince: number | undefined, clock: (at: number) => string): string {
+  const step = stepSince !== undefined && stepSince - started >= 60_000 ? ` · this step since ${clock(stepSince)}` : '';
+  return `This part started ${clock(started)}${step}`;
+}

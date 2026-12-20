@@ -1,8 +1,7 @@
-/* Repair screen (23.10.2026, ui/repair/RepairScreen.tsx): one centered card on the chrome
-   background, scrollable in small windows; buttons wrap at narrow widths. Light and dark come from
-   the tokens. The window is frameless (titleBarStyle hidden) and the screen sits outside .app, so
-   it keeps the shared --header-h area draggable at the top: the window
-   stays movable and the caption controls / traffic lights keep their room; buttons stay no-drag.
+/* Start notice (23.10.2026, ui/repair/RepairScreen.tsx; without buttons since 20.12.2026): one centered card on the
+   chrome background, scrollable in small windows. Light and dark come from the tokens. The window is frameless
+   (titleBarStyle hidden) and the notice sits outside .app, so it keeps the shared --header-h area draggable at the
+   top: the window stays movable and the caption controls / traffic lights keep their room; links stay no-drag.
    Owns: .repair-* rules only. Never: rules for the app shell or other screens, colors outside tokens.css. */
 
 .repair-view {
@@ -20,7 +19,7 @@
   content: ''; position: fixed; top: 0; left: 0; right: 0; height: var(--header-h);
   -webkit-app-region: drag; app-region: drag;
 }
-.repair-view :is(button, a, input, select, textarea, summary) { -webkit-app-region: no-drag; app-region: no-drag; }
+.repair-view :is(button, a, summary) { -webkit-app-region: no-drag; app-region: no-drag; }
 .repair-card {
   width: min(520px, 100%);
   display: flex;
@@ -44,36 +43,10 @@
   font-size: calc(12px * var(--ui-text, 1)) !important;
   overflow-wrap: anywhere;
 }
-.repair-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
-.repair-choice { display: flex; flex-direction: column; gap: 6px; }
-.repair-choice .button { min-height: 44px; justify-content: center; }
-.repair-choice p { font-size: calc(13px * var(--ui-text, 1)); }
-.repair-main { min-height: 44px; justify-content: center; margin-top: 6px; }
 .repair-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .repair-links a { display: inline-flex; align-items: center; min-height: 28px; color: inherit; font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; }
-.repair-links .button { min-height: 28px; padding: 2px 0; font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; }
-.repair-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.repair-copies { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin-top: 6px; }
-.repair-copy {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: calc(13px * var(--ui-text, 1));
-  color: var(--text);
-}
-.repair-copy > span { min-width: 0; overflow-wrap: anywhere; }
-.repair-note { color: var(--text); overflow-wrap: anywhere; }
-.repair-note.error { color: var(--danger); }
 .repair-technical { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .repair-technical summary { cursor: pointer; }
 .repair-technical .repair-detail { margin-top: 6px; }
-.repair-muted { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)) !important; }
 
-@media (max-width: 450px) { .repair-choices { grid-template-columns: 1fr; } }
-@media (max-width: 420px) {
-  .repair-card { padding: 18px 16px; }
-  .repair-copy { flex-direction: column; align-items: flex-start; }
-}
+@media (max-width: 420px) { .repair-card { padding: 18px 16px; } }

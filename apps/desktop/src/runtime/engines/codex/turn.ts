@@ -17,8 +17,7 @@
 // stream retry never completes and stays out. turn/start waits for Codex's answer (it queues behind the thread's running turn)
 // until the turn's signal ends the wait; a turn Codex starts after that is interrupted at once, so none runs unobserved. The
 // connection closing during that wait is our own engine process (details.local), never an account's failure.
-// Managed agent threads have no native shell. A native command approval that still reaches us is checked before either mode answers.
-// Never: starts processes or threads (engine.ts does).
+// Managed agent threads have no native shell. A native command approval that still reaches us is checked before either mode answers. Never: starts processes or threads (engine.ts does).
 
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from '../types.ts';
@@ -40,6 +39,7 @@ import { billingError, billingText } from '../billing.ts'; // 06.12.2026
 import { orStopped } from './helper-thread.ts'; // B-080: turn/start waits on the turn's signal
 import { verifiedCli } from '../managed-path.ts'; // 0.3.19: the row mark only under a verified CLI
 import { codexRetry } from '../retry-note.ts';
+import { codexLimit } from '../quota-wait.ts'; // 4A12: Codex's limit waits the time its own words give
 
 const OWN_ITEMS: Record<string, (item: Record<string, unknown>) => { name: string; args: unknown }> = {
   commandExecution: (item) => ({ name: 'shell', args: { command: item.command, cwd: item.cwd } }),
@@ -416,7 +416,7 @@ export async function runCodexTurn(args: {
     if (status === 'interrupted' || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     if (status === 'closed') return { ...result, stop: 'error', error: ERR.unavailable('The Codex connection closed.') };
     const info = isRecord(error) ? error.codexErrorInfo : lastError?.info;
-    if (info === 'usageLimitExceeded' || info === 'rateLimitExceeded') return { ...result, stop: 'limit', error: ERR.limit(undefined, { reason: info }) };
+    if (info === 'usageLimitExceeded' || info === 'rateLimitExceeded') return { ...result, stop: 'limit', error: codexLimit(info, isRecord(error) ? String(error.message ?? '') : lastError?.message) };
     if (info === 'unauthorized') return { ...result, stop: 'error', error: ERR.unavailable('Codex is not signed in for this account.') };
     const said = isRecord(error) ? String(error.message ?? '') : lastError?.message;
     if (info === 'cyberPolicy' || /flagged (for|as) (potential|possible)|violat\w+ (our |the )?usage polic/i.test(said ?? '')) return { ...result, stop: 'error', error: declinedError(info === 'cyberPolicy' ? 'cyber' : undefined) };

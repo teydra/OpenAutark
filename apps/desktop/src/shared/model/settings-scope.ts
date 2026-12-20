@@ -32,7 +32,6 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
   library: 'company',
   pointer: 'device',
   meetings: 'user',
-  usage: 'user',
   security: {
     mode: 'here', read: 'here', readFolders: 'here', write: 'here', writeFolders: 'here', commands: 'here', web: 'here', webDomains: 'here',
     computer: 'here', computerApps: 'here', phone: 'here', message: 'here', publish: 'here', accounts: 'here', setup: 'here', team: 'here', money: 'here', feedback: 'here',

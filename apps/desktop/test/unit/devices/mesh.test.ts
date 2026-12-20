@@ -63,6 +63,9 @@ test('after pairing both PCs are online without any call, and nothing stays sche
   const seen = b.events.filter((entry) => entry.event === 'device.upserted' && (entry.data as { id: string }).id === idOf(a)).map((entry) => (entry.data as { status: string }).status);
   // F25 (16.11.2026): the PC's caps (its app version) arrive right after and announce the row once more, still 'online'.
   assert.deepEqual(seen.filter((status, i) => status !== seen[i - 1]).slice(-2), ['connecting', 'online']);
+  // 7-2.4: both rows name the route of the live link – the dialer's and the accepting side's
+  assert.equal(a.mesh.list().find((device) => device.id === idOf(b))?.via, 'direct');
+  assert.equal(b.mesh.list().find((device) => device.id === idOf(a))?.via, 'direct');
 });
 
 test('a dropped link: both ids retry, once each, with backoff – the higher one step behind – then it reconnects', async () => {

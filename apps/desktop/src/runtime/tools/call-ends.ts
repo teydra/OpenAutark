@@ -33,6 +33,8 @@ export function backLater(ctx: ToolContext, error: unknown, forwardedTo?: string
   if (forwardedTo !== undefined && named !== undefined && named !== forwardedTo) return '';
   const id = named ?? forwardedTo;
   if (!id || id === safeSelfId(ctx.services)) return '';
+  // 8-L3: my own linked PC may sleep – a Wake-on-LAN packet by its learned MACs (devices/wol.ts), at most once per RESEND_MS
+  void (ctx.services.devices as { lanWake?: (deviceId: string) => Promise<boolean> } | undefined)?.lanWake?.(id).catch(() => false);
   return missed(ctx.services, id, { agentId: ctx.agent.id, conversationId: ctx.conversationId, taskId: ctx.taskId }) ? ' I hear it here when it is back.' : '';
 }
 

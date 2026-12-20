@@ -76,7 +76,8 @@ export async function findPublic(ctx: ToolContext, query: string, options: Publi
   const ready = await catalogReady(ctx.services);
   if (!ready.ok) return failure(notReadable(ready.error));
   const found = searchCatalog(ctx.services, words, { limit, page, kind: options.kind, noScripts: options.noScripts });
-  if (!found.hits.length) return text(`Nothing in the public library for "${clip(words, 60)}"${page > 1 ? ' on this page' : ''}.`);
+  // 3#42 (20.12.2026): the entries are English and the search stays on this PC, word by word – a German word finds nothing.
+  if (!found.hits.length) return text(`Nothing in the public library for "${clip(words, 60)}"${page > 1 ? ' on this page' : ''}.${words && page === 1 ? ' Its entries are written in English: the same in English words finds more (Rechnung: invoice).' : ''}`);
   const sizes = repoSizes(ctx.services, found.hits.map((hit) => hit.entry.repo));
   return text([
     ...found.hits.map((hit) => hitLine(hit.entry, sizes.get(hit.entry.repo))),

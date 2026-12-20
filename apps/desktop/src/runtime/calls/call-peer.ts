@@ -23,7 +23,7 @@ import { links } from '../devices/sync/home.ts';
 import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { ownerHere, ownLeg } from './live/call-people.ts';
-import { isRoomChat as isRoom } from './live/calls-chat.ts';
+import { isRoomChat as isRoom, personMayJoin } from './live/calls-chat.ts';
 import type { CallLog } from './call-log.ts';
 import { writeCallRow, callRecordOf, callRowId, deviceNote, notedDevice, personOfPc, quiet, recordingNote, thisPc, type AudioHandoff, type RecordingNote } from './call-row.ts';
 
@@ -124,7 +124,8 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   if (!record && o.op !== 'ring') throw new WorkforceError('not_found', 'That call does not run here.');
   const peer = quiet(() => links(s.db).find(({ record }) => record.id === from), undefined);
   const link = peer?.link;
-  if (link?.kind === 'employee' && !quiet(() => membership(s.db, link.personId, o.conversationId as string), undefined)) throw new WorkforceError('forbidden', 'That person is not in this chat.');
+  // 7-6.10: a person of the company not yet in the chat comes into a room's call as the owner does (the room adds them, calls-chat.ts personMayJoin)
+  if (link?.kind === 'employee' && !quiet(() => membership(s.db, link.personId, o.conversationId as string), undefined) && personMayJoin(s, o.conversationId, link.personId) !== undefined) throw new WorkforceError('forbidden', 'That person is not in this chat.');
   const pc = thisPc(s);
   if (o.op === 'ring') {
     const row = callRowId(s, o.conversationId, o.callId);

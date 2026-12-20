@@ -24,6 +24,7 @@ import { closePeer, Mouths, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
 import { METER_MS } from './speaking.ts';
 import type { VoiceTap } from './voice-out.ts';
+import { followCallVolume } from './call-volume.ts';
 
 /** How long the offer waits for its candidates. */
 export const GATHER_MS = 1_000;
@@ -197,6 +198,7 @@ export class MediaLeg {
     if (!remote || !audio || this.closed || this.pc !== pc) return;
     audio.srcObject = remote;
     audio.muted = this.cut;
+    followCallVolume(audio); // at the call's level (call-volume.ts, 8-1.18)
     void audio.play().catch(() => undefined);
     this.voiceLevel = this.deps.meter(remote);
     this.tap?.off();

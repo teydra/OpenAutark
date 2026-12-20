@@ -301,7 +301,7 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   await page.getByRole('menuitem', { name: 'Stop', exact: true }).waitFor({ timeout: 15_000 });
   await page.keyboard.press('Escape');
   assert.match((await page.locator('.split-facts > div', { hasText: 'Status' }).locator('dd').textContent()) ?? '', /^Running/);
-  assert.match(await fact('Time'), /^Started \d{1,2}[:.]\d{2}/, 'a running part shows when it started (no clock that stands still)');
+  assert.match(await fact('Time'), /^This part started \d{1,2}[:.]\d{2}/, 'a running part shows when it started (no clock that stands still)');
   assert.match(await fact('Model'), /^\S.* · High$/, 'and the model it runs on');
   await shot('splits-17-split-running-light');
 

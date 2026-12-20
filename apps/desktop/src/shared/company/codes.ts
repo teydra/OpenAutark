@@ -40,12 +40,21 @@ export const roleText = (meaning: { kind: 'company' | 'personal'; user?: number 
 /** The QR's text for a code: the pair link the Android app opens (App Links) and the iPhone app reads. */
 export const codeLink = (code: string): string => `${PHONE_PAIR_LINK}${code.replace(/\D/g, '')}`;
 
+/** "Enter a code" may end in "@ <IPv4>": where the device is when this network's search does not reach it (5A15 – another subnet, a VPN). */
+const AT_ADDRESS = /\s*@\s*(\d{1,3}(?:\.\d{1,3}){3})\s*$/;
+
+/** The IPv4 address after "@" in what was typed, or undefined. */
+export function readAddress(input: string): string | undefined {
+  const ip = AT_ADDRESS.exec(input.trim())?.[1];
+  return ip && ip.split('.').every((part) => Number(part) <= 255) ? ip : undefined;
+}
+
 /**
  * What a person typed or scanned into "Enter a code": 9 digits (spaces and dashes allowed) or the QR's pair link. Throws a
  * plain Error with a short message for anything else or a typo.
  */
 export function readCode(input: string): string {
-  let text = input.trim();
+  let text = input.trim().replace(AT_ADDRESS, '');
   const hash = text.lastIndexOf('#');
   if (hash >= 0 && /\/pair\/?#/.test(text)) text = text.slice(hash + 1);
   const digits = text.replace(/[\s-]/g, '');

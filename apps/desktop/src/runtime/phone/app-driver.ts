@@ -56,7 +56,7 @@ export interface AppPhonesDeps {
   /** Durable device inventory, including paired phones before they reconnect. */
   devices(): Device[];
   /** Where a line typed into the bubble goes: the run's turn, else the chat (bubble-input.ts lineDeps); without it no line is taken. */
-  lines?: Pick<BubbleInputDeps, 'tell' | 'post'>;
+  lines?: Pick<BubbleInputDeps, 'tell' | 'post' | 'announce'>;
   timeoutMs?: number;
   idleMs?: number;
   timers?: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -320,7 +320,7 @@ export class AppPhones implements PhoneDriver {
     const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
-      if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by }); this.unidle(step.job); }
+      if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by, room: step.room }); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) }); // goes with the first phone-use minApp ≥ 0.3.49: chat in the request (an older app sends the line there)
     }, {
       id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },

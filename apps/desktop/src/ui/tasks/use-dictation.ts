@@ -8,7 +8,7 @@
 // records or is transcribed takes its words with it (settle – feedback FCMWNZ0H 20.11.2026, the composer's Send alike).
 // Owns: the hook, and stopping a field's take (the feedback form's volume keys end theirs with it, too). Never: picks the dictation path or touches the microphone itself.
 
-import { useEffect } from 'preact/hooks';
+import { useLayoutEffect } from 'preact/hooks';
 import { dictationNote } from '../lib/dictation.ts';
 import { cancelDictation, cancelTranscribing, dictating, dictationStarting, offerRetry, retryField, startDictation, stopDictation, takeCancel, transcribing, uploadedChip } from '../chat/composer/voice.ts';
 import { fieldTake, keepOf, takeFieldWords } from '../chat/composer/field-words.ts';
@@ -50,13 +50,13 @@ export async function stopFieldTake(key: string, append: (said: string) => void)
 
 export function useFieldDictation(key: string, append: (said: string) => void): FieldDictation {
   const active = dictating.value === key;
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     if (keepOf(key)) { // its line stays: what was said still goes there
       if (dictating.peek() === key) void fieldTake(key, stopFieldTake(key, append), append);
       else if (dictationStarting.peek() === key) void cancelDictation();
       return;
     }
-    if (dictating.peek() === key) void cancelDictation();
+    if (dictationStarting.peek() === key || dictating.peek() === key) void cancelDictation();
     if (transcribing.peek().has(key)) cancelTranscribing(key); // its words would have no field to go to
   }, [key]);
   const stop = () => stopFieldTake(key, append);
@@ -66,7 +66,7 @@ export function useFieldDictation(key: string, append: (said: string) => void): 
     starting: dictationStarting.value === key,
     transcribing: transcribing.value.has(key),
     toggle: async () => {
-      if (dictating.peek() !== key) { await startDictation(key, undefined, { attach: false }); return; }
+      if (dictating.peek() !== key) { await startDictation(key, undefined, { attach: false, onLost: () => void fieldTake(key, stop(), append) }); return; }
       await fieldTake(key, stop(), append);
     },
     settle: () => (dictating.peek() === key ? stop() : takeFieldWords(key)), // a Stop's take or a toast's retry still on its way

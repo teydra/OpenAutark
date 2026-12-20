@@ -121,3 +121,15 @@ test('the step says the agent\'s own sentence: the first one of its newest worki
   h.bus.emit('run.item', said('<chat to="ch_other">Fertig.</chat> Jetzt baue ich den Rest.'));
   assert.equal(step(), 'Jetzt baue ich den Rest', 'its own words, not its markup');
 });
+
+test('b1 G3: a run carries since when its step is its step; the same step again keeps that time', () => {
+  const { h, home, active, tom, live } = setup();
+  active([tom]);
+  const before = Date.now();
+  h.bus.emit('run.item', call('run_tom', 'Bash', { command: 'npm test' }));
+  const first = live.of(home.id)[0]!;
+  assert.ok(first.stepSince !== undefined && first.stepSince >= before, 'a new step has its start time');
+  h.bus.emit('run.item', { ...call('run_tom', 'Bash', { command: 'npm test' }), id: 'ri_again', seq: 2 });
+  assert.equal(live.of(home.id)[0]!.stepSince, first.stepSince, 'the same command again is still the same step');
+  active([]);
+});

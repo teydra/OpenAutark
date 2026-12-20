@@ -5,7 +5,7 @@
 // their own to-do on their calendar; with day.aiHelps off, or without any agent, every line is their own ("Only me":
 // chat-free, a plain "Done" widget) and wakes nobody. Every task gets the person's words with the files as its first
 // room line, delivered to nobody (its owner hears once, lifecycle.created). A retry (same clientId) answers the first
-// task and makes nothing again.
+// task and makes nothing again. A line that lists asks is a quest with one to-do per ask (2#38, eachAsk).
 // Owns: that flow, the default receiver and the first line. Never: guesses a time or a widget, or calls a model.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -22,6 +22,7 @@ import { checkMayGive } from '../people/task-rules.ts';
 import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
 import { threadOf } from './thread.ts';
+import { asksOf } from './asks.ts';
 
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
@@ -64,6 +65,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   if (!onlyMe && input.at === undefined && defaultReceiver(s, by)) {
     const task = await handOver(s, input, line, by);
     firstLine(s, task.id, text, attachments, by);
+    if (!input.quest) await eachAsk(s, input, task, text, by);
     return { task: s.tasks.get(task.id) ?? task };
   }
   const task = (s.tasks as unknown as CreatingTasks).create({
@@ -108,6 +110,37 @@ async function handOver(s: Deps, input: QuickInput, line: Line, by: string): Pro
     ...(input.spaceId ? { spaceId: input.spaceId } : {}), ...(line.attachments.length ? { files: line.attachments } : {}),
   };
   return tasks.createTo(own, 'team', line.clientId ? { clientId: line.clientId } : {});
+}
+
+/**
+ * 2#38 ("never lose an ask"): a line that lists asks (tasks/asks.ts) is a quest – the line itself, placed as above – with
+ * each ask a to-do of its own in it, each placed by the router too, so none hangs on one owner reading the whole line. A
+ * to-do that cannot be made is logged; the line's own task holds every word anyway.
+ */
+export const STEPS_PLACED_SEPARATELY = 'The steps in this line are placed separately, each as a to-do in this quest with its own owner – this task holds the whole line and its quest; I do not redo the steps.';
+
+async function eachAsk(s: Deps, input: QuickInput, quest: TaskView, text: string, by: string): Promise<void> {
+  const asks = asksOf(text);
+  if (asks.length < 2) return;
+  const tasks = s.tasks as unknown as CreatingTasks;
+  // The line's own task acts as the quest: its owner must not redo the steps, each of which is placed with its own owner.
+  try {
+    const own = s.tasks.get(quest.id)?.notes ?? quest.notes ?? '';
+    s.tasks.update(quest.id, { notes: `${own ? `${own}\n\n` : ''}${STEPS_PLACED_SEPARATELY}` }, by);
+  } catch (error) {
+    s.log?.warn('a quest line was not marked as placed in steps', { taskId: quest.id, error: String(error) });
+  }
+  for (const [index, ask] of asks.entries()) {
+    try {
+      await tasks.createTo({
+        title: excerpt(ask, 120), notes: `Ask ${index + 1} of ${asks.length} in the person's line: ${excerpt(text, 600)}`,
+        createdBy: by, origin: input.origin ?? ORIGINS.intake, parentId: quest.id,
+        ...(input.spaceId ? { spaceId: input.spaceId } : {}),
+      }, 'team');
+    } catch (error) {
+      s.log?.warn('an ask of a line did not become its own to-do', { taskId: quest.id, ask, error: String(error) });
+    }
+  }
 }
 
 /**

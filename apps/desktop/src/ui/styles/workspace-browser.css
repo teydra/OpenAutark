@@ -119,6 +119,9 @@
 
 /* ---------------------------------------------------------------- all tabs (the surface's menu › All tabs) */
 .popover.browser-tabs-menu { padding: 6px; }
+/* 6A2: the pages in chats' and agents' areas, below the pane's own tabs */
+.browser-tabs-elsewhere { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.browser-tabs-heading { padding: 2px 8px 4px; font-size: calc(12px * var(--ui-text, 1)); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-tab-row { display: flex; align-items: center; gap: 2px; min-height: 40px; border-radius: 8px; }
 .browser-tab-row.selected { background: var(--selected); }
 .browser-tab-row > .menu-item { flex: 1 1 auto; min-width: 0; padding: 6px 8px; }

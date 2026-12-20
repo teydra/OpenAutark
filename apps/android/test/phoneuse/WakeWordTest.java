@@ -64,7 +64,8 @@ public final class WakeWordTest {
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");
-        check(hotword.contains("new WakeEar(new Mic(context, true), new WordEar("), "the app's own ear on one open microphone");
+        check(hotword.contains("new WakeEar(new Mic(context, true), ear,") && hotword.contains(": new WordEar(net(context))"), "the app's own ear on one open microphone");
+        check(hotword.contains("always(context) ? new VoiceStart()") && hotword.contains("getBoolean(ALWAYS, false)"), "without the words only by its own switch, off by default (b1 G2)");
         String manifest = source("app/src/main/AndroidManifest.xml");
         check(!hotword.contains("SpeechRecognizer") && !manifest.contains("android.speech.RecognitionService"),
                 "no recognizer of the phone: it opened and closed the microphone for every utterance and was deaf in between");
@@ -73,7 +74,8 @@ public final class WakeWordTest {
             check(!code.contains("http") && !code.contains("UseLink") && !code.contains("FileOutputStream"), file + ": nothing goes out or is kept before the words");
         }
         String port = source("app/src/main/java/com/teydralab/autark/android/NativePort.java");
-        check(port.contains("case \"hotword\": if (in.has(\"on\")) Hotword.set(activity, in.optBoolean(\"on\")); sendHotword();"), "the page sets the switch and hears the answer");
+        check(port.contains("if (in.has(\"on\")) Hotword.set(activity, in.optBoolean(\"on\")); sendHotword();"), "the page sets the switch and hears the answer");
+        check(port.contains("case \"hotword\": if (in.has(\"always\")) Hotword.setAlways(activity, in.optBoolean(\"always\"));"), "and the second one, before the answer (b1 G2)");
         String keep = source("app/src/main/java/com/teydralab/autark/android/KeepAlive.java");
         check(keep.contains("mic = on || hotword;"), "the service holds the microphone while it listens");
         check(keep.contains("listen == listening && micHeld == mic) return;"), "a microphone type Android refused is asked for again");
@@ -119,7 +121,7 @@ public final class WakeWordTest {
         check(button.contains("if (wakeTake) wakeDictate();"), "as soon as the panel's field is there");
         String start = part(button, "    private void startDictation(", "    private void showWaves(");
         check(start.indexOf("stopWake();") >= 0 && start.indexOf("stopWake();") < start.indexOf("new Mic(service)"), "the mic's take: the listener lets go first");
-        check(start.contains("said != null ? said :") && start.contains("mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]));") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
+        check(start.contains("said != null ? said :") && start.contains("mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]), Hotword.always(service));") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
         String hold = button.substring(0, button.indexOf("holdTake = take;"));
         check(hold.lastIndexOf("stopWake();") > hold.lastIndexOf("mine[0] = new Dictation("), "the dot's hold: the listener lets go before it records");
         String record = part(button, "    private void recordAudio() {", "note.start()");

@@ -33,7 +33,7 @@ const device = (patch: Partial<Device>): Device => ({
   id: 'dev_other00000001', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'ab', addresses: [], caps: {}, status: 'offline', self: false, ...patch,
 });
 
-function fixture(options: { mode?: PeerMode; port?: number; linked?: boolean; hosts?: string[] | null; interfaces?: Interfaces; remembered?: number; pairing?: () => PairingHttp; portmap?: PeerServerDeps['portmap']; phones?: PeerServerDeps['phones'] } = {}) {
+function fixture(options: { mode?: PeerMode; port?: number; linked?: boolean; hosts?: string[] | null; interfaces?: Interfaces; remembered?: number; pairing?: () => PairingHttp; portmap?: PeerServerDeps['portmap']; pinhole?: PeerServerDeps['pinhole']; phones?: PeerServerDeps['phones'] } = {}) {
   const config = { mode: options.mode ?? 'lan', port: options.port ?? 0 };
   let linked = options.linked ?? false;
   let hostCalls = 0;
@@ -59,6 +59,7 @@ function fixture(options: { mode?: PeerMode; port?: number; linked?: boolean; ho
     remember: { get: () => remembered.at(-1), set: (port) => { stored.push(port); remembered.push(port); } },
     fallbackAddresses: () => ['http://10.9.9.9:47811'],
     ...(options.portmap ? { portmap: options.portmap } : {}),
+    ...(options.pinhole ? { pinhole: options.pinhole } : {}),
     ...(options.phones ? { phones: options.phones } : {}),
   });
   const states: string[] = [];
@@ -400,6 +401,25 @@ test('B-078 the router\'s mapping joins the addresses first while open, and goes
     await f.server.close();
   }
   assert.equal(removed, 1, 'removed on close');
+});
+
+test('b7 G1 the IPv6 pinhole only when the router maps no public IPv4 port, and it goes when the listener closes', async () => {
+  for (const mapped of [true, false]) {
+    const asked: number[] = [];
+    let removed = 0;
+    const portmap = { map: async (port: number) => (mapped ? { url: `http://203.0.113.7:${port}`, via: 'upnp' as const, lease: 3600, remove: async () => undefined } : undefined) };
+    const pinhole = { map: async (port: number) => { asked.push(port); return { url: `http://[2a02:8071::5]:${port}`, via: 'pcp' as const, lease: 3600, remove: async () => { removed++; } }; } };
+    const f = fixture({ linked: true, port: 0, portmap, pinhole });
+    try {
+      await f.server.start();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.deepEqual(asked, mapped ? [] : [f.server.port()], mapped ? 'a mapped IPv4 port needs no pinhole' : 'the gap: the pinhole');
+      assert.ok(!f.server.addresses().some((url) => url.includes('2a02:8071::5')), 'the pinhole advertises nothing of its own: the global IPv6 addresses already are');
+    } finally {
+      await f.server.close();
+    }
+    assert.equal(removed, mapped ? 0 : 1);
+  }
 });
 
 test('linked PCs and the peer settings', () => {

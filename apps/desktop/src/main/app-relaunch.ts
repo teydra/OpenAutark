@@ -1,10 +1,10 @@
-// Starting Autark again after it quit (repair: Try again, start fresh). Windows and Mac use Electron's app.relaunch.
+// Starting Autark again after it quit (e.g. after a .deb self-update). Windows and Mac use Electron's app.relaunch.
 // Linux does not: Electron starts the new process through a helper that has "no new privileges" (Chromium's default for
 // what it launches), and every process after it inherits that. An AppImage then cannot mount itself ("fusermount: mount
 // failed: Operation not permitted"), so on 0.3.37 Try again closed Autark for good; an unpacked or .deb Autark came back
 // unable to use sudo or any other setuid program. Instead a /bin/sh of our own waits for this process to end and becomes
 // the new one – as the update's helper does (updates/install-helper.ts). Owns: that choice and the sh script. Never:
-// decides the arguments or quits the app (repair-wiring.ts).
+// decides the arguments or quits the app (its callers, e.g. updates/deb-self-update.ts).
 
 import path from 'node:path';
 import { spawn as spawnProcess } from '../host/child-process.ts';

@@ -17,7 +17,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
-import { fileUrlReady, PREVIEW_MAX, useFileUrl } from '../lib/files.ts';
+import { fileUrlReady, notShownWhy, PREVIEW_MAX, useFileUrl } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
 import { playerGuard } from '../lib/media-stream.ts';
 import { platform } from '../lib/platform.ts';
@@ -85,13 +85,13 @@ export function showAttachment(attachment: Attachment): void {
 function ImageThumb(props: { attachment: Attachment; conversationId?: string }) {
   const { fileId } = props.attachment;
   const url = useFileUrl(fileId);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    fileUrlReady(fileId).catch(() => { if (alive) setFailed(true); });
+    fileUrlReady(fileId).catch((error: unknown) => { if (alive) setFailed(notShownWhy(props.attachment.size, error)); });
     return () => { alive = false; };
   }, [fileId]);
-  if (failed && !url) return <FileChip attachment={props.attachment} conversationId={props.conversationId} />; // too large or not here: a tap opens it
+  if (failed && !url) return <FileChip attachment={props.attachment} conversationId={props.conversationId} why={failed} />; // too large or not here: it says which, and a tap opens it
   return (
     <button type="button" class="attachment-image" title={props.attachment.name} onClick={() => openAttachment(props.attachment, props.conversationId)}>
       {url ? <img src={url} alt={props.attachment.name} loading="lazy" /> : <Spinner size={14} />}
@@ -101,20 +101,23 @@ function ImageThumb(props: { attachment: Attachment; conversationId?: string }) 
 
 function AudioPlayer(props: { attachment: Attachment }) {
   const url = useFileUrl(props.attachment.fileId);
-  return url ? <audio class="attachment-audio" controls src={url} preload="metadata" {...playerGuard(url)} /> : <FileChip attachment={props.attachment} />;
+  const big = props.attachment.size > PREVIEW_MAX; // 7-8.1: a recording too large to play here says so
+  return url ? <audio class="attachment-audio" controls src={url} preload="metadata" {...playerGuard(url)} /> : <FileChip attachment={props.attachment} why={big ? notShownWhy(props.attachment.size) : undefined} />;
 }
 
-function FileChip(props: { attachment: Attachment; conversationId?: string; onRemove?: () => void; busy?: boolean }) {
+/** A file's chip; `why`: the picture or recording it stands for could not show itself (7-8.1). */
+function FileChip(props: { attachment: Attachment; conversationId?: string; onRemove?: () => void; busy?: boolean; why?: string }) {
   const { attachment } = props;
   const video = attachment.mime.startsWith('video/');
   const length = video ? videoFacts.value.get(attachment.fileId)?.durationMs : undefined; // 17.11.2026 (Mika): a video says it plays, and for how long
   return (
     <span class="file-chip">
-      <button type="button" class="file-chip-open" title={attachment.name} onClick={() => openAttachment(attachment, props.conversationId)}>
+      <button type="button" class="file-chip-open" title={props.why ? `${attachment.name} – ${props.why}` : attachment.name} onClick={() => openAttachment(attachment, props.conversationId)}>
         {props.busy || saving.value.has(attachment.fileId) ? <Spinner size={14} /> : <Icon name={attachment.mime.startsWith('image/') ? 'image' : video ? 'play' : 'paperclip'} size={16} />}
         <span class="file-chip-name">{attachment.name}</span>
         {length ? <span class="file-chip-size tabular">{durationLabel(length)}</span> : null}
         {attachment.size > 0 && <span class="file-chip-size tabular">{fileSize(attachment.size)}</span>}
+        {props.why && <span class="file-chip-why">{props.why}</span>}
         {openable.value.has(attachment.fileId) && <span class="file-chip-do">Open</span>}
       </button>
       {props.onRemove && <IconButton icon="x" label={`Remove ${attachment.name}`} size="small" iconSize={14} onClick={props.onRemove} />}

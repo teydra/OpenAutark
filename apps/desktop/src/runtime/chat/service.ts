@@ -39,7 +39,7 @@ import { pickLead } from './lead.ts';
 import { reminderHolder } from './group-wake.ts';
 import { changeMembers } from './members-change.ts';
 import { mentionCandidates } from './mentions.ts';
-import { agentBody, postAgentMessage, quietUnlessPerson, type AnswerFinal } from './publish-message.ts';
+import { agentBody, forColleaguesOnly, isGroupChat, postAgentMessage, quietUnlessPerson, type AnswerFinal } from './publish-message.ts';
 import { completeWrittenPaths } from './written-paths.ts';
 import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim.ts';
 import { unmarked, withSpeech } from './speech-meta.ts';
@@ -192,7 +192,8 @@ export class ChatServiceImpl implements ChatService {
       priority: input.priority ?? 'normal',
       state: 'final',
       // an agent's quiet text that names a person is a normal line, as its quiet run answer (publish-message.ts)
-      silent: authorKind === 'agent' && (input.kind ?? 'text') === 'text' ? quietUnlessPerson(input.silent, mentions) : input.silent ?? input.kind === 'status',
+      // gap b2 G3: a line that names only colleagues is theirs – quiet for the person (forColleaguesOnly)
+      silent: authorKind === 'agent' && (input.kind ?? 'text') === 'text' ? quietUnlessPerson(input.silent || forColleaguesOnly(mentions, input.priority, { group: isGroupChat(members), repliesToPerson: replyTo?.authorKind === 'human' }), mentions) : input.silent ?? input.kind === 'status',
       // SM8: a dictated/spoken human message carries the recognizer's uncertainty (validated, capped).
       meta: authorKind === 'human' ? withSpeech(input.meta ?? {}, input.speech, input.body, input.marks, input.attachments) : input.meta ?? {}, // B-082: + meta.marks; a voice message: + meta.dictation
       createdAt: now,
@@ -274,6 +275,18 @@ export class ChatServiceImpl implements ChatService {
       next.mentions = this.addressed(this.mentionsOf(message.conversationId, message.authorId, words), message, replyTo, this.convs.members(message.conversationId));
     }
     return editMessage(this.core(), next, words, by);
+  }
+
+  /** 7-1.4: a call's transcript line goes on as the same utterance – its words grow in place, no edit mark, no notice (calls/live/utterance.ts). */
+  amendCallLine(messageId: string, body: string): Message {
+    const message = this.requireMessage(messageId);
+    if (!message.meta?.call || message.kind !== 'text') throw new WorkforceError('bad_request', 'Only a call\u2019s transcript line grows in place.', { details: { messageId } });
+    if (body === message.body) return message;
+    message.body = body;
+    this.msgs.update(message);
+    this.s.bus.emit('message.updated', message);
+    this.core().emitConversation(message.conversationId);
+    return message;
   }
 
   demote(messageId: string): void {

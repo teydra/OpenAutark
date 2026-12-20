@@ -213,7 +213,7 @@ test('22.11.2026: a kept unit this PC knows now (a later version) moves into set
 
 /**
  * 22.11.2026: the form of each section as PCs since 0.3.13 send it (frozen: devices/sync/settings.ts BASE). Every other
- * key of a section travels as its own unit – today profile.notes or usage.count –, but for what belongs to one PC
+ * key of a section travels as its own unit – today profile.notes –, but for what belongs to one PC
  * (shared/model/settings-scope.ts 'device' and 'here').
  */
 const SECTION_FORM: Record<string, string[]> = {
@@ -249,7 +249,7 @@ test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other 
   assert.deepEqual(Object.keys(shared).filter((name) => name.includes('.')).sort(), units.sort(), 'each other key as its own unit');
   assert.ok(units.includes('profile.notes'), 'a key older PCs know as a unit');
   assert.ok(!units.includes('notifications.computerUse') && !units.includes('preferences.keepPcAwake'), 'what belongs to one PC is no unit any more');
-  assert.ok(units.includes('usage.count'), 'the usage switch (10.12.2026) travels as its own unit');
+  assert.ok(!units.some((name) => name.startsWith('usage.')), 'the usage switch is gone (20.12.2026): nothing of it travels');
   assert.ok(units.includes('notifications.ringtone'), 'the ring tone (wish 18.12.2026) is the person\'s on each of their PCs');
 });
 
@@ -280,7 +280,7 @@ test('review 07.12.2026 P4-4: switching the Audio Port on here opens nothing on 
   assert.equal(await heldOf(b, 'calls.audioPort'), undefined, 'and it goes no further');
 });
 
-test('10.12.2026 (22.1.26): "Count my use anonymously" is one value – off on one PC, the other PC sends no count after the sync; AUTARK_NO_COUNT still wins', async () => {
+test('20.12.2026: every install counts – an older PC that still sends "Count my use" off changes nothing; AUTARK_NO_COUNT stays a test override', async () => {
   delete process.env.AUTARK_NO_COUNT;
   const net = new Net();
   const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });
@@ -299,23 +299,17 @@ test('10.12.2026 (22.1.26): "Count my use anonymously" is one value – off on o
     run: (async (url: unknown) => { sent.push(String(url)); return new Response('{}', { status: 200 }); }) as typeof fetch, platform: 'win32',
   });
   const touch = async () => { counter.touch(); await new Promise((resolve) => setTimeout(resolve, 30)); };
-  assert.equal((b.store.current as Settings).usage?.count ?? true, true, 'default: on');
   await touch();
-  assert.equal(sent.length, 1, 'on (the default): b counts');
-  edit(a, { usage: { count: false } });
-  await settled();
-  assert.equal((b.store.current as Settings).usage?.count, false, 'the choice reached the other PC');
+  assert.equal(sent.length, 1, 'b counts');
+  await send(b, a, [unit(a, 'usage.count', false, 900, 99_000)]); // a PC on an older build still sends its switch
+  assert.equal('usage' in (b.store.current as object), false, 'the old switch is not taken');
   hours = 1;
   await touch();
-  assert.equal(sent.length, 1, 'off on a, so b sends no count in the next hour');
-  edit(a, { usage: { count: true } });
-  await settled();
-  await touch();
-  assert.equal(sent.length, 2, 'on again travels too: b counts again');
+  assert.equal(sent.length, 2, 'b counts in the next hour all the same');
   try {
     process.env.AUTARK_NO_COUNT = '1';
     hours = 2;
     await touch();
-    assert.equal(sent.length, 2, 'AUTARK_NO_COUNT forces off whatever the setting says');
+    assert.equal(sent.length, 2, 'AUTARK_NO_COUNT (dev/test) sends nothing');
   } finally { delete process.env.AUTARK_NO_COUNT; rmSync(folder, { recursive: true, force: true }); }
 });

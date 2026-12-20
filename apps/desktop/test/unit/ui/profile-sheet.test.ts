@@ -467,3 +467,25 @@ test('New company by a user with a name asks only the company name and takes tha
   await settle(5);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['profiles.createCompany', { company: 'Acme', profileId: 'own' }]]);
 });
+
+test('New company takes the only named user on this PC even when this company\'s own has no name; none named: it asks (CEO 20.12.2026)', async () => {
+  const form = (entries: unknown[]) => {
+    const { page, root, fire } = open(false);
+    const calls: unknown[][] = [];
+    page.rpc.call = (method: string, params: unknown) => { if (/^profiles\./.test(method)) calls.push([method, params]); return Promise.resolve({ ok: true, id: 'company-5' }); };
+    page.act(() => page.render(page.h(page.ProfileForm, { mode: 'new', entries, close() {} }), root));
+    return { form: root.byClass('local-profile')[0]!, fire, made: () => JSON.parse(JSON.stringify(calls)) };
+  };
+  const one = form([{ current: true, profile: { id: 'own', name: '', username: 'own' } }, { profile: { id: 'sam', name: 'Sam', username: 'sam' } }]);
+  assert.equal(one.form.byClass('user-pick-row').length, 0, 'no user to pick');
+  assert.doesNotMatch(one.form.textContent, /New user/);
+  one.fire(Object.assign(one.form.byClass('input')[0]!, { value: 'Acme' }), 'input');
+  one.fire(one.form, 'submit');
+  await settle(5);
+  assert.deepEqual(one.made(), [['profiles.createCompany', { company: 'Acme', profileId: 'sam' }]]);
+
+  const first = form([{ current: true, profile: { id: 'own', name: '', username: 'own' } }]);
+  assert.match(first.form.textContent, /New user/, 'nobody named yet: the first user is asked');
+  const two = form([{ current: true }, { profile: { id: 'a', name: 'Alex', username: 'a' } }, { profile: { id: 'b', name: 'Robin', username: 'b' } }]);
+  assert.equal(two.form.byClass('user-pick-row').length, 2, 'two other people here: the person says which one');
+});

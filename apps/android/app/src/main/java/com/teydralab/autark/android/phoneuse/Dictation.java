@@ -115,7 +115,12 @@ final class Dictation {
     /** The take begins with the words that started it (before start()). Once its first seconds were heard (WakeCheck, main
      *  thread, at most one of them): `sure` when they hold the words, `wrong` when they do not – a wrong reaction, the owner
      *  cancels the take. Nobody could hear them: neither, and the take goes on. */
-    void called(Runnable sure, Runnable wrong) {
+    void called(Runnable sure, Runnable wrong) { called(sure, wrong, false); }
+
+    /** `always` (b1 G2, no words): the first seconds keep the take only when they were spoken to me (Addressed), and nobody to
+     *  hear them is a wrong too – else every voice in the room would record unchecked. */
+    void called(Runnable sure, Runnable wrong, boolean always) {
+        if (always) check.always();
         called = true;
         this.sure = sure;
         this.wrong = wrong;

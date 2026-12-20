@@ -43,7 +43,7 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
   },
   profile: {
     source: part(read('settings/ProfilePage.tsx'), 'OwnRows') + part(read('settings/ProfilePage.tsx'), 'ProfilePage'),
-    holds: ['notifications.sound', 'preferences.enterSends', 'preferences.theme', 'profile.avatarFileId', 'profile.name', 'usage.count'],
+    holds: ['notifications.sound', 'preferences.enterSends', 'preferences.theme', 'profile.avatarFileId', 'profile.name'],
   },
   calendar: { source: read('settings/calendar-sources.tsx'), holds: ['calendar.googleClientId', 'calendar.microsoftClientId', 'day.workStart'] },
   meetings: { source: read('settings/MeetingsPage.tsx'), holds: ['meetings.addresses'] },
@@ -119,9 +119,9 @@ test('Security tells this PC from this company on it: who uses the PC and the ag
   assert.equal(scopeOf('security.mode'), 'here');
 });
 
-test('"Count my use" is the last row of Profile, and the speech models of the PC are the last group of its rows', () => {
+test('Profile has no "Count my use" row (20.12.2026: every install counts), and the speech models of the PC are the last group of its rows', () => {
   const profile = part(read('settings/ProfilePage.tsx'), 'ProfilePage');
-  assert.equal(profile.lastIndexOf('<Row label='), profile.indexOf('<Row label={COUNT_LABEL}'));
+  assert.ok(!/COUNT_LABEL|Count my use/.test(profile));
   const settings = read('settings/Settings.tsx');
   assert.match(settings, /return <><PcBehavior \/>\{can\('calls\.audioPort'\) && <AudioPortGroup \/>\}<SpeechModelRows \/><\/>;/);
   assert.equal(settings.split('<SpeechModelRows />').length, 2, 'on one page only');

@@ -4,6 +4,7 @@
 // the end of a stop sends it again, rebuilt whole (live-wiring.ts). Named sections let the log say what went out by name and
 // size. Owns: that text and its budget. Never: sends it.
 
+import { SHORT_CALL_WHY } from '../../../shared/model/call.ts';
 import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
@@ -24,6 +25,12 @@ export const VOICE_RULES = [
   'When I do not know, I say what the work is doing now (its status) and that I will tell them when it reports – no guessing.',
   // It said "Sure, pausing now." / "Okay, it's not working right now."
   'When they say "Stop" (or "Stopp"), my whole answer is one word, "Stopped." – "Gestoppt." in German – never "pausing", "okay" or an explanation; then I listen.',
+  // 7-1.1/7-3.4/7-1.6 (company-6 1.1.2: the voice lost what the call was for, went to work on "das ist nur ein Test", and left questions unanswered)
+  'I keep to what this call is for – the reason it rang with, or what the person said they want from it – and come back to it after a side question.',
+  'A line that is only a test or says there is no task ("nur ein Test", "kein Auftrag") gets one short sentence back – no tool, no hand_over.',
+  'I answer every question they asked, in their order: a short fact I have (the date, the time, what the record holds) at once; for each one that needs work I say that I hand it over, naming it.',
+  // 7-8.1 (Test_by_Sara_3-min_call #7–#16: garbled sentences were answered as if they made sense)
+  'Words that came through garbled – a sentence that makes no sense as said – get "I didn\'t understand that – could you say it again?" in their language, never a guess and no hand_over.',
 ];
 /** Rule 1 while the call has more than one voice (F3: agents' own mouths beside the shared one). */
 export const SEVERAL_VOICES_RULE = 'I am one voice of this call: only I speak for these agents; others speak in their own voices.';
@@ -83,12 +90,20 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
 
   const sections: VoiceSection[] = [
     { name: 'self', text: quiet(() => realtimeInstructions(s, self, entry.state.conversationId, others), `I am the live voice of ${hub.nameOf(entry, self)} in a call with ${hub.person()}.`) },
-    { name: 'rules', text: ['My rules in this call:', ...rules.map((rule, i) => `${i + 1}. ${rule}`)].join('\n') },
+    { name: 'rules', text: ['My rules in this call:', ...rules.map((rule, i) => `${i + 1}. ${rule}`), callPurpose(hub, entry)].filter(Boolean).join('\n') },
     { name: 'about', text: about },
     { name: 'agents', text: agents },
     { name: 'chat', text: chat() },
   ];
   return sections.filter((section) => section.text);
+}
+
+/** 7-1.1: what an agent's ring said the call is for (ring.ts keeps a test script out of it) – the purpose rule's anchor. */
+export function callPurpose(hub: Pick<CallLive, 'recordOf' | 'nameOf'>, entry: LiveEntry): string {
+  const ring = quiet(() => hub.recordOf(entry)?.ring, undefined);
+  const why = ring?.why?.trim();
+  if (!why || why === SHORT_CALL_WHY) return '';
+  return `This call is for: "${why.slice(0, 200)}" (${quiet(() => hub.nameOf(entry, ring!.by), 'an agent')} rang with it).`;
 }
 
 function chatLines(s: RuntimeServices, entry: LiveEntry, hub: CallLive): string[] {

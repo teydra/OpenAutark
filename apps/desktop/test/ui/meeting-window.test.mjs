@@ -146,7 +146,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
       }).observe(document.body, { childList: true, subtree: true }));
       await opener.click();
       await panel.waitFor();
-      const link = panel.getByLabel('Meeting link');
+      const link = panel.getByLabel('Meeting link', { exact: true });
       await page.waitForTimeout(200);
       assert.equal(await link.inputValue(), 'typed at once', 'what is typed as the field appears stays');
       for (const [typed, kept] of [['abc-defg-hij', 'https://meet.google.com/abc-defg-hij'], ['', '']]) {
@@ -325,16 +325,16 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   await page.locator('button[aria-label="New entry"]').click();
   const entry = page.locator('.event-pane');
   await entry.getByLabel('Title').fill('Weekly');
-  await entry.getByLabel('Meeting link').fill('https://example.com/room');
+  await entry.getByLabel('Meeting link', { exact: true }).fill('https://example.com/room');
   await entry.getByRole('button', { name: 'Save' }).click();
   await entry.locator('.event-problem', { hasText: LINK_PROBLEM }).waitFor({ timeout: 10_000 });
   await shot('pc-entry-refused');
-  await entry.getByLabel('Meeting link').fill(teamsLink);
+  await entry.getByLabel('Meeting link', { exact: true }).fill(teamsLink);
   await entry.getByRole('button', { name: 'Save' }).click();
   await entry.waitFor({ state: 'detached', timeout: 10_000 });
   await page.locator('.cal-entry', { hasText: 'Weekly' }).first().click();
   await entry.waitFor({ timeout: 10_000 });
-  assert.equal(await entry.getByLabel('Meeting link').inputValue(), teamsLink);
+  assert.equal(await entry.getByLabel('Meeting link', { exact: true }).inputValue(), teamsLink);
   assert.equal(await entry.getByLabel('Notes').inputValue(), '', 'the link is no note of the person');
   await shot('pc-entry-link');
   await entry.getByRole('button', { name: 'Close' }).click();

@@ -94,13 +94,17 @@ export function joinCallsChat(services: Pick<RuntimeServices, 'chats'>, conversa
  * (settings.room) or the standing "Calls" chat: yes, and they become a member (quietly). A group or a 1:1 they are not in:
  * no – a group's members add them first. Another human with devices of their own needs scoped person support (not built).
  */
-export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string): string | undefined {
+export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, personId: string = HUMAN_ID): string | undefined {
   const chat = quiet(() => services.chats.get(conversationId), undefined);
   if (!chat) return undefined; // the call log says not_found
-  const member = quiet(() => services.chats.members(conversationId), []).some((one) => one.memberId === HUMAN_ID && one.leftAt === undefined);
+  const member = quiet(() => services.chats.members(conversationId), []).some((one) => one.memberId === personId && one.leftAt === undefined);
   if (member) return undefined;
-  if (personCanJoinCall(chat, member) || isCallsChat(services, conversationId)) {
-    try { services.chats.setMembers(conversationId, { add: [HUMAN_ID] }, HUMAN_ID, { quiet: true }); return undefined; } catch { return 'could not be added to this room'; }
+  // 7-6.10 (Anton: "Wer über die Company ID beitritt, darf derzeit nicht an Anrufen und Meetings teilnehmen"): a person of the
+  // company (an employee link, joined by Company ID) comes into a room's call as the owner does – the room adds them; the
+  // standing "Calls" chat stays the owner's
+  const owner = personId === HUMAN_ID;
+  if (personCanJoinCall(chat, member) || (owner && isCallsChat(services, conversationId))) {
+    try { services.chats.setMembers(conversationId, { add: [personId] }, owner ? HUMAN_ID : personId, { quiet: true }); return undefined; } catch { return 'could not be added to this room'; }
   }
   return isDirect(chat) ? 'this 1:1 is not yours' : 'not a member of this group – a member adds you first';
 }

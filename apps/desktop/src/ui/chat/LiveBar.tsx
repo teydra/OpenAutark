@@ -9,6 +9,8 @@
 // (runtime/devices/sync/live.ts) and its Stop reaches that PC. The bar
 // takes its height only while someone works and sits between the messages and the composer, so the person's newest
 // line stays right above it; nothing in it moves on a click. The minutes advance on one 30 s clock while it shows.
+// b1 G3 (20.12.2026): the time says it is the whole run's ("12 min total"); a step that runs a minute or longer is named
+// before it ("this step 9 min · 12 min total", live-text.ts runTimes).
 // 22.11.2026: a context fold's line says "Folding its context" instead of its step (its steps stay in the ▾ list).
 // Owner 19.11.2026: each line starts with a ▾ in a fixed cell that opens it a little – its recent steps to scroll and
 // "Watch live" (LiveBarMore.tsx); the cell only swaps ▾ for ▴, and an open line stays open while its run runs.
@@ -28,7 +30,7 @@ import { can } from '../lib/session.ts';
 import { Icon } from '../lib/ui.tsx';
 import { StopRun } from './StopRun.tsx';
 import { LiveBarMore } from './LiveBarMore.tsx';
-import { barStopRun, keptHeight, lineText, modelLine, openLines, shownOf, withTemperature } from './live-text.ts';
+import { barStopRun, keptHeight, lineText, modelLine, openLines, runTimes, shownOf, withTemperature } from './live-text.ts';
 import type { KeptBar } from './live-text.ts';
 
 const TICK_MS = 30_000;
@@ -53,15 +55,6 @@ export function toggleLines(runIds: readonly string[]): void {
   const open = linesOpen(runIds);
   for (const id of runIds) { if (open) next.delete(id); else next.add(id); }
   opened.value = next;
-}
-
-/** How long it works so far: "<1 min", "4 min", "1 h 5 min". */
-function sinceText(startedAt: number, now: number): string {
-  const minutes = Math.floor(Math.max(0, now - startedAt) / 60_000);
-  if (minutes < 1) return '<1 min';
-  if (minutes < 60) return `${minutes} min`;
-  const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
 }
 
 export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
@@ -95,6 +88,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
         const model = withTemperature(modelLine(run), shownOf(run));
         const stop = barStopRun(run, stops);
         const isOpen = open.has(run.runId);
+        const times = runTimes(run, now); // b1 G3: the whole run, and one step that runs long
         return (
           <div key={run.runId} class="live-bar-item">
             <div class="live-bar-row">
@@ -103,11 +97,11 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
                 <Icon name={isOpen ? 'caret-up' : 'caret-down'} size={12} />
               </button>
               <button type="button" class="live-bar-line" data-run-id={run.runId} onClick={() => go.work(run.agentId)}
-                title={[`${name} · ${text}`, model].filter(Boolean).join('\n')}>
+                title={[`${name} · ${text}`, times.title, model].filter(Boolean).join('\n')}>
                 <span class="live-bar-dot" aria-hidden="true" />
                 <span class="live-bar-name">{name}</span>
                 <span class="live-bar-text">{text}</span>
-                <span class="live-bar-time tabular">{sinceText(run.startedAt, now)}</span>
+                <span class="live-bar-time tabular">{times.text}</span>
               </button>
               {stops && <span class="live-bar-stop">{stop && <StopRun key={stop} runId={stop} name={name} shown={{ agentId: run.agentId, chatId: props.chat.id }} />}</span>}
             </div>

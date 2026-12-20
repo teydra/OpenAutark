@@ -165,7 +165,8 @@ export class DiscoveryResponder {
  * Who on this network answers a hello probe within `timeoutMs` (never this PC): one entry per device
  * and key, so an impostor never hides the real PC (at most MAX_HELLO_ANSWERS).
  */
-export function discover(deps: DiscoveryDeps & { self?: string; timeoutMs?: number } = {}): Promise<Candidate[]> {
+/** lso: single IPv4 addresses the probe goes to as well (a code typed with "@ <IPv4>", 5A15); the device there answers only from a private, link-local or loopback address (lanSource). */
+export function discover(deps: DiscoveryDeps & { self?: string; timeoutMs?: number; also?: string[] } = {}): Promise<Candidate[]> {
   return new Promise((resolve) => {
     const socket = (deps.socket ?? realSocket)();
     const nonce = randomBytes(9).toString('base64url');
@@ -191,7 +192,7 @@ export function discover(deps: DiscoveryDeps & { self?: string; timeoutMs?: numb
         try { socket.setBroadcast(true); } catch { /* sending to unicast targets still works */ }
       }
       const probe = Buffer.from(JSON.stringify({ q: 'wf-hello', v: 1, n: nonce }));
-      const targets = loopback ?? deps.targets?.() ?? broadcastAddresses();
+      const targets = loopback ?? [...(deps.targets?.() ?? broadcastAddresses()), ...(deps.also ?? []).filter((ip) => lanSource({ address: ip, port: 1024 })).slice(0, 4)];
       for (const target of targets) socket.send(probe, deps.port ?? DISCOVERY_PORT, target, () => undefined);
     });
   });

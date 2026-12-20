@@ -111,6 +111,15 @@ export function overLimit(size: number, max: number): string {
   return `${fileSize(size)}, over the ${megabytes(max)} MB limit`;
 }
 
+/**
+ * 7-8.1 (a 25 MB and a 123 MB clip in a test chat showed as bare chips): why a picture or recording shows as a chip
+ * instead of itself – its size over the preview limit, or its bytes not on this device. A click still opens it.
+ */
+export function notShownWhy(size: number, error?: unknown, max = PREVIEW_MAX): string {
+  if (error instanceof FileTooLarge || size > max) return `Too large to show here (${overLimit(size, max)}) – click to open`;
+  return 'Not loaded on this device – click to open';
+}
+
 /** A read refused for the file's size: asking again changes nothing. */
 export class FileTooLarge extends Error {
   constructor(size: number, max: number) {

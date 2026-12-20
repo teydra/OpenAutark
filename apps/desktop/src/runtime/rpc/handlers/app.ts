@@ -8,10 +8,7 @@
 // Never: implements onboarding/voice behaviour (extras do), or uploads anything.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
-import { OLD_PROFILE_FILE, parseOldProfileNote } from '../../../shared/model/old-profile.ts';
 import { readTheme } from '../../root/theme.ts';
 import { bad, fileId, input, optLanguage, optText, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
@@ -33,19 +30,6 @@ export function register(table: HandlerTable): void {
   } }, (_params, ctx) => { // "Set up team again" (owner only): the first-run layer again
     ctx.extras.onboarding.reset();
     return { ok: true };
-  });
-  // 04.12.2026: the desktop start set an old profile aside (main/old-profile.ts) – the first run says where it lies.
-  table.add('onboarding.movedData', { agent: 'setup', secure: true, params: {
-    type: 'object',
-    description: 'Owner only: where the earlier data lies when this start set an old profile aside (<data>/old-profile.json; null: nothing was moved).',
-    properties: {},
-    additionalProperties: false,
-  } }, (_params, ctx) => {
-    try {
-      return { moved: parseOldProfileNote(readFileSync(path.join(ctx.services.paths.data, OLD_PROFILE_FILE), 'utf8')) ?? null };
-    } catch {
-      return { moved: null };
-    }
   });
   // B-044: the first-run cards are through – the Manager's first chat and the app's start text there as the person's line (owner only).
   table.add('onboarding.start', { agent: 'setup', secure: true, params: {
@@ -70,6 +54,7 @@ export function register(table: HandlerTable): void {
       language: { type: ['string', 'null'], maxLength: 16 },
       chatId: { type: ['string', 'null'], maxLength: 64 },
       before: { type: ['string', 'null'], maxLength: 2000 },
+      voicedWindow: { type: ['boolean', 'null'] },
       live: { type: ['boolean', 'null'] },
     },
     additionalProperties: false,
@@ -78,8 +63,9 @@ export function register(table: HandlerTable): void {
     const language = optLanguage(o, 'language');
     const chatId = optText(o, 'chatId', { max: 64 }); // the chat dictated into: its last agent message helps a listening model
     const before = optText(o, 'before', { max: 2_000, multiline: true, allowEmpty: true }); // B-082: the take's earlier text, context
+    if (o.voicedWindow !== undefined && o.voicedWindow !== true) bad('voicedWindow', 'true or left out');
     if (o.live !== undefined && o.live !== true) bad('live', 'true or left out');
-    return ctx.extras.voice.transcribe({ fileId: fileId(o, 'fileId'), language, ...(chatId ? { chatId } : {}), ...(before ? { before } : {}), ...(o.live === true ? { live: true } : {}) });
+    return ctx.extras.voice.transcribe({ fileId: fileId(o, 'fileId'), language, ...(chatId ? { chatId } : {}), ...(before ? { before } : {}), ...(o.voicedWindow === true ? { voicedWindow: true } : {}), ...(o.live === true ? { live: true } : {}) });
   });
   // B-047 D14: local speech – the list and the voice for every chat device (the phone reads answers through
   // the PC's voice), the download (it writes to disk and chooses the model) for the owner and my phone on a secure transport.

@@ -65,11 +65,15 @@ function whatChat(services: Services, chat: ConversationSummary, agentId: string
 }
 
 /** Where a meeting also takes place: its own link on Google Meet, Teams, Zoom … (settings.outsideLink). */
-const outside = (chat: ConversationSummary): string => (chat.settings.room && chat.settings.outsideLink ? ` · this meeting's outside link (call.outside joins it): ${chat.settings.outsideLink}` : '');
+const outside = (chat: ConversationSummary, agentId: string): string => {
+  if (!chat.settings.room || !chat.settings.outsideLink) return '';
+  if (chat.settings.outsideAgents && !chat.settings.outsideAgents.includes(agentId)) return ' · has an outside link that only other agents may join'; // b2 G6
+  return ` · this meeting's outside link (call.outside joins it): ${chat.settings.outsideLink}`;
+};
 
 /** The stable line of one chat for `agentId`. */
 export function overviewLine(services: Services, chat: ConversationSummary, agentId: string): string {
-  return `${chat.id} · ${whatChat(services, chat, agentId)}${outside(chat)}${chat.archivedAt !== undefined ? ' · archived' : ''}`;
+  return `${chat.id} · ${whatChat(services, chat, agentId)}${outside(chat, agentId)}${chat.archivedAt !== undefined ? ' · archived' : ''}`;
 }
 
 /** The section, '' when the agent is in no chat. `current`: the chat whose new lines this input carries (no mark). */

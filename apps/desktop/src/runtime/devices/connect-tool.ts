@@ -29,7 +29,7 @@ export function devicesConnect(link: DeviceLink): ToolDef {
     inputSchema: {
       type: 'object',
       properties: {
-        code: { type: 'string', minLength: 9, maxLength: 200, description: 'The 9-digit Company ID or My ID.' },
+        code: { type: 'string', minLength: 9, maxLength: 200, description: 'The 9-digit Company ID or My ID; when the device is on another subnet or a VPN, add its IPv4 address after @ (e.g. \"123 456 789 @ 192.168.2.20\").' },
       },
       required: ['code'],
       additionalProperties: false,

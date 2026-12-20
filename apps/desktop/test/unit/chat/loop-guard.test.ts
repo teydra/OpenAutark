@@ -11,6 +11,8 @@ import { LoopGuard } from '../../../src/runtime/chat/loop-guard.ts';
 import { journalWorked } from '../../../src/runtime/chat/delivery-route.ts';
 import type { RunJournal } from '../../../src/runtime/contracts.ts';
 import type { RunItem } from '../../../src/shared/model/runs.ts';
+import type { CallLiveHub } from '../../../src/shared/model/call-live.ts';
+import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { agent, fakeJournal, harness, type FakeCall } from './harness.ts';
 
 const T0 = Date.UTC(2026, 9, 17, 9, 0, 0);
@@ -240,6 +242,17 @@ test('B-080, delivery: after a back-and-forth pause an @mention wakes at once, a
   assert.equal(p.mention('ag_lea'), true, 'the @mention wakes Tom');
   assert.equal(pausedIn(p, p.chat.id), false);
   assert.equal(p.line('ag_tom'), true, 'the pause is over');
+});
+
+test('7-1.3, delivery: in a live call agents answering each other without @ are never paused as a back-and-forth; once the call ended they are', () => {
+  const p = pair();
+  let live = true;
+  useCallHub(p.services, { byChat: (id: string) => (live && id === p.chat.id ? { conversationId: id } : undefined) } as unknown as CallLiveHub);
+  assert.deepEqual(alternate(12, (from) => p.line(from)), Array<boolean>(12).fill(true), 'before 7-1.3 the 8th line of a call paused the agents');
+  assert.deepEqual(p.notes(), []);
+  live = false;
+  assert.deepEqual(alternate(10, (from) => p.line(from)), [true, true, true, true, true, true, true, false, false, false]);
+  assert.deepEqual(p.notes(), [PAUSED]);
 });
 
 test('B-080, delivery: 21 agent lines in one minute – the 21st wakes nobody; 61 s later the next one wakes, with no person\'s line', () => {

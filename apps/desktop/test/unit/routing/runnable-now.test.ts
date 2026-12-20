@@ -46,6 +46,17 @@ test('3.4.60 runnableNow: the plan runs, the pay-per-use key is offered apart, a
   assert.deepEqual(runnableNow(h.services), { runs: [QWEN], paid: [] }, 'once paid use is allowed it simply runs – asked once');
 });
 
+test('6A5 a pinned model whose plan is used up waits for the window\'s reset, not for a 15-minute cooling after the limit error', async () => {
+  const h = await world();
+  const reset = T0 + 3 * 24 * 3_600_000;
+  h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 100, resetsAt: reset }] } }), false);
+  h.accounts.markLimited('acc_codex', T0 + 15 * 60_000);
+  const pinned = agent('ag_1', { modelPolicy: { pin: SOL, pinBy: { name: 'Person', at: T0 } } });
+  const error = await h.router.route({ agent: pinned, mode: mode('chat'), conversationId: 'ch_1' }).then(() => undefined, (failure: { retryAfterMs?: number }) => failure);
+  assert.ok(error, 'the pinned model waits (no stand-in asked for)');
+  assert.equal(error.retryAfterMs, reset - T0, 'the gate wakes it once, at the reset – before 6A5 the cooling\'s 15 minutes would have been a loop');
+});
+
 test('3.4.60 my model\'s only account is paused: the turn waits and says until when', async () => {
   const h = await world();
   h.settings.update({ routing: { allowPaidFallback: true } });

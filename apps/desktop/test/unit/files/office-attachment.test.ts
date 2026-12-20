@@ -62,3 +62,20 @@ test("a chat turn's input carries the text of an attached .docx (extracted ahead
     assert.match(text, /\| Mara \| 2026-11-01 \|/);
   } finally { t.temp.cleanup(); }
 });
+
+test('a temporary put leaves a stored row untouched; a normal put of the same id still registers (refines the name) and takes the file over', async () => {
+  const temp = tempDir();
+  try {
+    const store = new Blobs({ db: memoryDb(), blobs: path.join(temp.dir, 'blobs'), clock: clock(), log: nullLogger });
+    const first = await store.put(xlsx(), 'download.zip');
+    const held = await store.putTemporary(xlsx(), 'sales.xlsx', 'application/zip', 60_000);
+    assert.deepEqual(held.ref, first, 'a temporary put of a stored file changes nothing');
+    held.release();
+    const normal = await store.put(xlsx(), 'sales.xlsx');
+    assert.equal(normal.name, 'sales.xlsx', 'a normal put of an existing id still goes through the insert');
+    assert.equal(normal.mime, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    assert.equal(store.get(first.id)?.name, 'sales.xlsx');
+  } finally {
+    temp.cleanup();
+  }
+});

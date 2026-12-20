@@ -10,10 +10,12 @@ import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
-test('Linux password store: plain first steps, technical names behind More', { skip: process.platform !== 'linux', timeout: 60_000 }, async () => {
+// D2 (20.12.2026): one notice without buttons. Its plain words name the next step (GNOME Keyring or KWallet are what a
+// Linux user enables); the runtime's own line sits folded behind Technical details.
+test('Linux password store: plain next step, the runtime\'s line behind Technical details', { skip: process.platform !== 'linux', timeout: 60_000 }, async () => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'autark-keyring-words-'));
   const shots = process.env.SCREENSHOTS && path.resolve(process.env.SCREENSHOTS);
-  const technical = /GNOME Keyring|KWallet|Secret Service|D-Bus/;
+  const technical = /Secret Service|D-Bus|No system keyring|secrets cannot be stored/;
   try {
     const app = await electron.launch({
       executablePath: path.join(root, 'node_modules/electron/dist/electron'),
@@ -29,22 +31,23 @@ test('Linux password store: plain first steps, technical names behind More', { s
       const page = await app.firstWindow();
       const card = page.locator('.repair-card');
       await card.getByRole('heading', { name: 'Autark can’t open your computer’s password store', exact: true }).waitFor({ timeout: 20_000 });
-      assert.doesNotMatch(await card.textContent(), technical);
-      assert.equal(await card.getByRole('button', { name: 'Try again', exact: true }).isEnabled(), true);
-      const more = card.getByRole('button', { name: 'More…', exact: true });
-      const details = card.locator('.repair-technical');
-      assert.equal(await more.getAttribute('aria-expanded'), 'false');
+      const plain = () => card.evaluate(el => [...el.children].filter(child => !child.matches('.repair-technical')).map(child => child.textContent).join(' '));
+      assert.match(await plain(), /enable GNOME Keyring or KWallet, then open Autark again/);
+      assert.doesNotMatch(await plain(), technical);
+      assert.equal(await card.locator('button').count(), 0, 'no buttons since D2');
+      assert.equal(await card.getByRole('link', { name: 'Help', exact: true }).getAttribute('href'), 'https://github.com/teydra/OpenAutark#installing');
+      const details = card.locator('details.repair-technical');
+      assert.equal(await details.evaluate(el => el.open), false, 'the technical line starts folded');
       if (shots) {
         await mkdir(shots, { recursive: true });
         await page.screenshot({ path: path.join(shots, 'keyring-plain-words.png') });
       }
-      await more.click();
-      assert.equal(await more.getAttribute('aria-expanded'), 'true');
-      assert.match(await details.textContent(), /GNOME Keyring or KWallet/);
-      assert.doesNotMatch(await card.evaluate(el => [...el.children].filter(child => !child.matches('.repair-technical')).map(child => child.textContent).join(' ')), technical);
+      await details.locator('summary').click();
+      assert.equal(await details.evaluate(el => el.open), true);
+      assert.match(await details.textContent(), /No system keyring is available/);
       if (shots) await page.screenshot({ path: path.join(shots, 'keyring-plain-words-more.png') });
-      await more.click();
-      assert.doesNotMatch(await card.textContent(), technical);
+      await details.locator('summary').click();
+      assert.equal(await details.evaluate(el => el.open), false);
     } finally { await app.close(); }
   } finally { await rm(profile, { recursive: true, force: true }); }
 });

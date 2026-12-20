@@ -36,6 +36,7 @@ import type { TabGuardHooks } from '../workspace-guard.ts';
 
 export const PERSON_PRIORITY_MS = 2000;
 const LOAD_MS = 15_000;
+const SHOW_MS = 1_500; // a shown tab's pane places it a frame or two after the renderer has it
 const LOOKS_MAX = 64;
 /** Addresses in a change list, secret query values hidden. */
 const show = (url: string): string => maskUrl(url);
@@ -291,6 +292,17 @@ export class SideDriver {
     });
   }
 
+  /** 6A2/8-1.13: whether the person sees tab `id` now; a tab to be shown gets up to SHOW_MS for its pane to place it. */
+  private async shown(id: string, show: boolean): Promise<boolean | undefined> {
+    const browser = this.deps.browser();
+    if (!browser?.sideShown) return undefined;
+    for (let waited = 0; !browser.sideShown(id); waited += 100) {
+      if (!show || waited >= SHOW_MS) return false;
+      await this.sleep(100);
+    }
+    return true;
+  }
+
   private async open(call: SideBrowserCall): Promise<SideBrowserResult> {
     let url: string;
     try { url = new URL(browserUrl(call.url!)).href; } catch (error) { throw new SideError(error instanceof Error ? error.message : 'Use an HTTP or HTTPS address.'); }
@@ -327,7 +339,8 @@ export class SideDriver {
       if (held) return { ok: false, ...this.where(tab), error: held };
       const { look, human } = await takeLook(tab);
       this.remember(`${call.agent.id}|${tab.id}`, look);
-      return { ok: true, ...this.where(tab), text: `${ready ? '' : 'The page is still loading.\n'}${look.lines.join('\n')}`, ...(human ? { humanCheck: true } : {}) };
+      const shown = await this.shown(tab.id, call.show === true);
+      return { ok: true, ...this.where(tab), text: `${ready ? '' : 'The page is still loading.\n'}${look.lines.join('\n')}`, ...(shown === undefined ? {} : { shown }), ...(human ? { humanCheck: true } : {}) };
     } finally {
       for (const done of release) done();
     }

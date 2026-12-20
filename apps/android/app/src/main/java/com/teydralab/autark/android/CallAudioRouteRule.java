@@ -48,6 +48,20 @@ public final class CallAudioRouteRule {
         return out;
     }
 
+    /**
+     * The route a call starts on when nobody chose one (6S3, owner #25 "the speaker button is still there"): a phone in the hand or
+     * on the table is on its loudspeaker, so the call needs no extra tap. A Bluetooth device or a wired/USB headset is the person's
+     * own choice and stays Android's (null: leave the route as it is); a phone without speaker keeps what it has (null).
+     */
+    public static String startRoute(Collection<Integer> deviceTypes) {
+        boolean speaker = false;
+        for (int type : deviceTypes) {
+            if (type == WIRED_HEADSET || type == WIRED_HEADPHONES || type == USB_HEADSET || BLUETOOTH.equals(routeOf(type))) return null;
+            if (SPEAKER.equals(routeOf(type))) speaker = true;
+        }
+        return speaker ? SPEAKER : null;
+    }
+
     /** The share of the voice-call volume range a call never starts below: close to the ear, a speaker across the table (percent). */
     static final int FLOOR_EARPIECE = 70, FLOOR_SPEAKER = 90, FLOOR_BLUETOOTH = 70;
 

@@ -40,8 +40,24 @@ public final class PhoneAudioAsk extends Activity {
     /** Whether this is the projection made last: Android ends the older one, whose KeepAlive type the newer one holds by then. Main thread. */
     static boolean newest(MediaProjection projection) { return newest == projection; }
 
-    /** Asks Android for this take's projection; `end` is what the recording notice's End does while it runs. */
+    /** Asks Android for this sound take's projection, or hands back the yes ProjectionKeep kept from the last take (R26);
+     *  `end` is what the recording notice's End does while it runs. Main thread. */
     public static void ask(Context context, Runnable end, Done to) {
+        MediaProjection again = ProjectionKeep.take();
+        if (again != null) {
+            if (KeepAlive.phoneAudio(context, end != null ? end : () -> {})) { newest = again; to.got(again, null); return; }
+            PhoneAudio.release(context, again); // the service went meanwhile: Android asks again
+        }
+        question(context, end, to);
+    }
+
+    /** Asks Android afresh, never with a kept yes: a shared screen needs a projection of its own (one virtual display each). */
+    public static void askFresh(Context context, Runnable end, Done to) {
+        ProjectionKeep.drop(context);
+        question(context, end, to);
+    }
+
+    private static void question(Context context, Runnable end, Done to) {
         Done before = waiting;
         waiting = to;
         waitingEnd = end;

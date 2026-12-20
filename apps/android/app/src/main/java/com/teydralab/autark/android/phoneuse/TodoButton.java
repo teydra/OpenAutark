@@ -75,7 +75,7 @@
 // kleiner Bereich auf"): the arrow at the head's left opens a narrow part above the head – the panel grows upwards – with
 // the newest important unread lines (BubbleQuick: chats.list and messages.list: the chat's name and the words below it, without a box; a
 // tap opens that chat in the app) and Tasks (the app's Tasks page); the gear shows the settings in the same place: the lock-screen
-// choice (BubbleSettings) and phone audio; it loads on its own thread and
+// choice (a tap moves it on), phone audio and "Hey Autark"; it loads on its own thread and
 // remembers whether it was open. The lock screen (BubbleLock): until the person chose, and in Off, the bubble goes while
 // the keyguard shows or the screen is off (the screen and unlock broadcasts and BubbleSettings' change call sync); in On
 // it stays; in On with a note every line sent while locked carries the note for the agent, and calls need On. The first
@@ -409,6 +409,7 @@ final class TodoButton {
             main.post(this::lockChoiceChanged);
         }
         if (Hotword.KEY.equals(key)) main.post(this::followWake);
+        if (Hotword.ALWAYS.equals(key)) main.post(() -> { if (!wakeTake) stopWake(); followWake(); }); // b1 G2: its other ear
         if (key != null && key.startsWith("target.")) main.post(this::refreshHead); // a call chat opened in the app or picked here
     };
     /** task_244tjyzf (BubbleTarget): the recipient the head shows – its chat id, its title (null while unknown), whether the
@@ -2311,10 +2312,19 @@ final class TodoButton {
 
     /** The settings: no heading, and no "Hide bubble" row – the dot dropped on the red x hides it (Stanislaus, 20.12.2026). */
     private void renderSettings() {
-        quick.addView(quickLink(BubbleLock.row(lockChoiceNow()), this::lockSettings));
+        // R27 (#83): the gear's strip changes everything in place – a tap moves the lock-screen choice on, no dialog
+        quick.addView(quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true));
         // 28.11.2026 "Include phone audio": a tap switches it; where Android cannot, the row only says so (greyed)
         if (PhoneAudio.available()) quick.addView(quickRow(PhoneAudioText.row(PhoneAudio.on(service)), this::togglePhoneAudio, true));
         else quick.addView(quickRow(PhoneAudioText.row(false), null, false));
+        if (Hotword.available(service)) quick.addView(quickRow(Hotword.row(service), this::toggleHotword, true));
+    }
+
+    /** The "Hey Autark" row: on or off; on without the microphone right opens the app, which asks for it. */
+    private void toggleHotword() {
+        boolean ask = Hotword.toggle(service);
+        renderQuick();
+        if (ask) { say("Allow the microphone in the app."); openApp(); } // else no explaining sentence (Stanislaus, 20.12.2026)
     }
 
     /** The phone-audio row: on or off for the next dictation take (the app's Settings show the same switch); on says what it means. */
@@ -2413,11 +2423,12 @@ final class TodoButton {
         if (wasLocked) Toast.makeText(service, "Unlock the phone – Autark is open there then.", Toast.LENGTH_SHORT).show();
     }
 
-    /** The lock-screen row: the settings dialog (BubbleSettings) – unlocked only. */
-    private void lockSettings() {
+    /** The lock-screen row: the next choice in place (Off, On, On with a note) – unlocked only; the change listener follows. */
+    private void cycleLock() {
         if (locked()) { say("Unlock the phone to change this."); return; }
-        collapse();
-        try { BubbleSettings.open(service); } catch (RuntimeException error) { say("The setting did not open."); }
+        String value = BubbleLock.next(lockChoiceNow());
+        place.edit().putString(BubbleLock.KEY, value).putBoolean(BubbleLock.ASKED, true).apply();
+        renderQuick(); // the row shows the new choice; no explaining sentence (Stanislaus, 20.12.2026)
     }
 
     private ImageView icon(int actionId, int drawable, String says, Runnable action) {
@@ -3322,7 +3333,7 @@ final class TodoButton {
         MicSource source = said != null ? said : projection == null ? new Mic(service)
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason)); }));
         mine[0] = new Dictation(service, link, language(), takes, sound, (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
-        if (said != null) mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]));
+        if (said != null) mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]), Hotword.always(service));
         if (!mine[0].start()) { source.stop(); say("The microphone did not open."); return; }
         dictation = mine[0];
         transcribing = false;
@@ -3379,7 +3390,11 @@ final class TodoButton {
         sendPlace = null;
         if (picture == null) return;
         String words = currentText().trim();
-        if (problem != null || (words.isEmpty() && post.bare())) {
+        // D1 (6D1): a take that came back without words and left no recording must not send the draft's pictures alone – the
+        // agent read a bare screenshot as unclear. The draft stays; the person hears that nothing went.
+        boolean unheard = words.isEmpty() && take.kept().isEmpty();
+        if (problem != null || (words.isEmpty() && post.bare()) || unheard) {
+            if (unheard && problem == null) say("Didn't catch that – nothing was sent. Say it again or type it.");
             picture.cancel();
             setBusy(false);
             dropSentPage();

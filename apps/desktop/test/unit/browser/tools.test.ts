@@ -76,6 +76,18 @@ test("browser.show where: 'chat' opens the page as a shown tab in this chat's ar
   await assert.rejects(browserShowTools[0]!.run({ url: 'file:///C:/x', where: 'chat' }, t.ctx), /HTTP or HTTPS/);
 });
 
+test('6A2/8-1.13: a page the person does not see is said so – browser.open names it a tab they have not looked at, browser.show fails', async () => {
+  const unseen = toolCtx({ side: async (call) => ({ ...(await sideAnswer(call)), shown: false }) });
+  const opened = textOf(await tool(browserTools(scriptBrowser().browser), 'browser.open').run({ url: 'https://person.test', where: 'global' }, unseen.ctx));
+  assert.match(opened, /^Not on screen: the tab waits in the person's pane .*browser\.show puts it in front\.\nTab web-a1 · /);
+  const shown = await browserShowTools[0]!.run({ url: 'example.com/pricing', where: 'chat' }, unseen.ctx);
+  assert.equal(shown.isError, true);
+  assert.match(textOf(shown), /nobody sees it now: this chat's area is closed/);
+  const seen = toolCtx({ side: async (call) => ({ ...(await sideAnswer(call)), shown: true }) });
+  const plain = textOf(await tool(browserTools(scriptBrowser().browser), 'browser.open').run({ url: 'https://person.test', where: 'chat' }, seen.ctx));
+  assert.doesNotMatch(plain, /Not on screen/);
+});
+
 test("browser.show where: 'agent' puts the page in the agent's own area on its agent page (agent:<id>), a tab of its own when asked", async () => {
   const t = toolCtx({ side: sideAnswer });
   const out = await browserShowTools[0]!.run({ url: 'example.com/report', where: 'agent', newTab: true }, t.ctx);

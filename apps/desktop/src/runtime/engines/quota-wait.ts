@@ -83,3 +83,12 @@ export function quotaOf(details: Record<string, unknown> | undefined): QuotaDeta
   const resetsAt = typeof value.resetsAt === 'number' && Number.isFinite(value.resetsAt) && value.resetsAt > 0 ? value.resetsAt : undefined;
   return { daily: value.daily, perModel: value.perModel, ...(resetsAt !== undefined ? { resetsAt } : {}) };
 }
+
+/**
+ * CEO 20.12.2026 (4A12): Codex's used-up plan with the wait its own words give ("… try again in 2h 30m"), so the account
+ * cools until then and not the default 15 minutes; `reason` keeps Codex's code (codex/turn.ts).
+ */
+export function codexLimit(info: string, said: string | undefined): WorkforceErrorData {
+  const limit = limitFromText(said ?? '');
+  return { ...limit, details: { ...limit.details, reason: info } };
+}

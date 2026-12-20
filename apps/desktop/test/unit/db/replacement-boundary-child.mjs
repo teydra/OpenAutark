@@ -6,16 +6,13 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { companyOwnership, REPLACING, RESTORE_MARKER, startupOwnership } from '../../../src/host/company-ownership.ts';
-import { applyFreshStart, moveAsideOldProfile, stageBringBack, stageFreshStart } from '../../../src/main/old-profile.ts';
 import { droppedLoginFiles, removeLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
 import { applyPendingRestore, restoreStatusOf, stageRestore } from '../../../src/runtime/portability/restore.ts';
-import { BootJournal } from '../../../src/runtime/repair/journal.ts';
-import { RepairService } from '../../../src/runtime/repair/service.ts';
-import { OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
 import { syncedCopy } from '../accounts/synced-copy.ts';
 
-const [scenario, mode, index, state, publication] = process.argv.slice(2);
-const [action, rollback] = scenario.split('-');
+// Restore and import are the replacing actions left (D2, 20.12.2026).
+const [action, mode, index, state, publication] = process.argv.slice(2);
+assert.ok(action === 'restore' || action === 'import');
 const root = process.cwd();
 assert.match(path.basename(root), /^wf-boundary-\w{6}$/);
 assert.equal(process.platform, 'linux');
@@ -29,20 +26,6 @@ const dbFile = dir => path.join(dir, 'workforce.db');
 const incoming = path.join(root, 'incoming');
 const workspace = path.join(dataDir, 'workspace');
 const skills = ['skills/shared', 'agents/a/skills/own'];
-const restore = action === 'restore' || action === 'import';
-const repair = action === 'repair' || action === 'journal';
-const problem = { code: 'migration_failed', version: 'test', at: 1 };
-const pinned = { version: 'test', attempts: 1, phase: 'repair', at: 1, repair: problem };
-const profile = { dataDir, version: 'test', now: () => 1000 };
-if (rollback) {
-  // Exercise the existing unchanged/rollback branches, including the parent
-  // sync after moving the original back into place.
-  let calls = 0;
-  profile.rename = (from, to) => {
-    if (++calls === (action === 'aside' ? 1 : 2)) throw Object.assign(new Error('rename failed'), { code: 'EIO' });
-    fs.renameSync(from, to);
-  };
-}
 const read = file => fs.readFileSync(file, 'utf8');
 function put(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -64,7 +47,7 @@ function seed(file, generation, journal = 'WAL') {
     CREATE TABLE push_subscriptions(endpoint);
     PRAGMA wal_checkpoint(TRUNCATE);
     BEGIN;
-    INSERT INTO meta VALUES('schema', ${action === 'aside' ? 90 : 113});`);
+    INSERT INTO meta VALUES('schema', 113);`);
   db.prepare("INSERT INTO meta VALUES('generation',?)").run(generation);
   db.prepare("INSERT INTO accounts(auth,home) VALUES('cli',?)").run(home('used'));
   db.prepare("INSERT INTO kv VALUES('device','identity',?,1)").run(generation);
@@ -83,35 +66,21 @@ function setup() {
     put(login(id), 'keep');
   }
   if (action !== 'import') {
-    seed(dbFile(dataDir), 'old', action === 'journal' ? 'PERSIST' : 'WAL');
+    seed(dbFile(dataDir), 'old');
     for (const name of skills) put(path.join(workspace, name), 'old');
     put(path.join(dataDir, 'settings.json'), '"old"');
   }
-  if (restore || action === 'bring') {
-    seed(dbFile(incoming), 'new');
-    put(path.join(incoming, 'settings.json'), '"new"');
-    const names = restore ? ['workspace-skills/shared', 'workspace-agent-skills/a/own'] : skills.map(name => 'workspace/' + name);
-    for (const name of names) put(path.join(incoming, name), 'new');
-    if (restore) {
-      put(path.join(incoming, 'manifest.json'), JSON.stringify({ format: 'workforce-backup', createdAt: 1 }));
-      stageRestore(dataDir, incoming, 1);
-    } else {
-      put(path.join(dataDir, OLD_PROFILE_FILE), JSON.stringify({ path: incoming, at: 1, reason: 'older_schema' }));
-      return stageBringBack(dataDir, 'test', 114);
-    }
-  } else if (repair) {
-    const dir = path.join(dataDir, 'backups/pre-upgrade');
-    seed(path.join(dir, 'copy.db'), 'new', 'DELETE');
-    put(path.join(dir, 'copy.json'), JSON.stringify({ id: 'copy', appVersion: 'test', schema: 113, createdAt: 1 }));
-    put(path.join(dataDir, 'boot.json'), JSON.stringify(pinned));
-  } else if (action === 'fresh') return stageFreshStart(dataDir, 'test', 113);
+  seed(dbFile(incoming), 'new');
+  put(path.join(incoming, 'settings.json'), '"new"');
+  for (const name of ['workspace-skills/shared', 'workspace-agent-skills/a/own']) put(path.join(incoming, name), 'new');
+  put(path.join(incoming, 'manifest.json'), JSON.stringify({ format: 'workforce-backup', createdAt: 1 }));
+  stageRestore(dataDir, incoming, 1);
 }
 
 let count = 0;
 let injected = false;
 function boundary(op, file) {
-  const name = path.relative(root, file).replace(/\.autark-fresh-[^/]+/, '.fresh')
-    .replace(/\.repair-fresh-[^/]+/, '.request');
+  const name = path.relative(root, file);
   fs.writeSync(1, op + ' ' + (name || '.') + '\n');
   if (++count !== Number(index)) return;
   if (mode === 'kill') process.kill(process.pid, 'SIGKILL');
@@ -151,38 +120,25 @@ function instrument() {
 }
 
 async function run() {
-  const token = setup();
+  setup();
   instrument();
   let reported = false;
   let success = false;
-  let restarted = false;
   const log = { info() { reported = true; }, error() {} };
   try {
-    if (restore) success = applyPendingRestore(dataDir, log, { workspace, now: 1000 });
-    else if (repair) {
-      const service = new RepairService({
-        ...profile, journal: new BootJournal(profile), log, problem,
-        host: { restart: async () => { restarted = true; } },
-      });
-      const result = await service.restore('copy');
-      success = result.ok;
-    } else {
-      const result = action === 'aside' ? moveAsideOldProfile(profile) : applyFreshStart(profile, token);
-      success = result.kind === 'moved';
-    }
+    success = applyPendingRestore(dataDir, log, { workspace, now: 1000 });
   } catch (error) {
     if (!injected || !['EIO', 'conflict'].includes(error.code)) throw error;
   }
   assert.equal(injected, mode === 'error');
-  assert.equal(success, mode === 'trace' && !rollback);
-  assert.equal(reported, success && (restore || repair));
-  assert.equal(restarted, repair && mode === 'trace');
+  assert.equal(success, mode === 'trace');
+  assert.equal(reported, success);
 }
 
 function checkDatabase(dir, expected) {
   const file = dbFile(dir);
   // Restore may checkpoint both WALs when carrying over the machine identity.
-  const unchanged = expected === 'old' ? state === 'old' || !restore : action === 'bring';
+  const unchanged = expected === 'old' && state === 'old';
   if (unchanged) {
     const original = path.join(root, expected + '.expected');
     for (const suffix of ['', '-wal', '-journal']) {
@@ -190,8 +146,7 @@ function checkDatabase(dir, expected) {
       if (fs.existsSync(original + suffix)) assert.ok(fs.readFileSync(file + suffix).equals(fs.readFileSync(original + suffix)));
     }
   }
-  const wal = unchanged && action !== 'journal';
-  if (wal) {
+  if (unchanged) {
     assert.ok(fs.statSync(file + '-wal').size > 32);
     assert.ok(fs.statSync(file + '-shm').size > 0);
   }
@@ -201,7 +156,7 @@ function checkDatabase(dir, expected) {
   assert.equal(db.prepare("SELECT value FROM meta WHERE key='generation'").get().value, expected);
   assert.equal(db.prepare('SELECT home FROM accounts').get().home, home('used'));
   assert.equal(db.prepare('SELECT value FROM kv').get()?.value,
-    expected === 'new' && restore ? (action === 'import' ? undefined : 'old') : expected);
+    expected === 'new' ? (action === 'import' ? undefined : 'old') : expected);
 }
 
 function checkWorkspace(dir, expected) {
@@ -231,13 +186,12 @@ async function restart() {
   if (marked) {
     assert.throws(() => startupOwnership(dataDir), { code: 'conflict' });
     assert.throws(() => companyOwnership(dataDir, 'exclusive'), { code: 'conflict' });
-    assert.equal(moveAsideOldProfile(profile).kind, 'held');
     if (result.staged) assert.throws(() => applyPendingRestore(dataDir, console, { workspace }), { code: 'conflict' });
     assert.equal(result.last, undefined);
   } else {
     using lease = startupOwnership(dataDir);
     if (state === 'old') {
-      if (restore) assert.ok(result.staged);
+      assert.ok(result.staged);
       if (action === 'import') {
         assert.deepEqual(lease.files, []);
         assert.ok(!fs.existsSync(workspace));
@@ -247,47 +201,27 @@ async function restart() {
       }
       assert.equal(result.last, undefined);
     } else {
-      if (restore || repair) {
-        const saved = fs.readdirSync(dataDir).find(name => name.startsWith('before-'));
-        assert.ok(saved);
-        assert.ok(!fs.existsSync(path.join(dataDir, RESTORE_MARKER)));
-        if (action === 'restore') {
-          const previous = path.join(dataDir, saved);
-          for (const name of ['workspace-skills/shared', 'workspace-agent-skills/a/own']) {
-            assert.equal(read(path.join(previous, name)), 'old');
-          }
+      const saved = fs.readdirSync(dataDir).find(name => name.startsWith('before-'));
+      assert.ok(saved);
+      assert.ok(!fs.existsSync(path.join(dataDir, RESTORE_MARKER)));
+      if (action === 'restore') {
+        const previous = path.join(dataDir, saved);
+        for (const name of ['workspace-skills/shared', 'workspace-agent-skills/a/own']) {
+          assert.equal(read(path.join(previous, name)), 'old');
         }
-        if (action !== 'import') checkDatabase(path.join(dataDir, saved), 'old');
-      } else {
-        const note = JSON.parse(read(path.join(dataDir, OLD_PROFILE_FILE)));
-        assert.equal(note.reason, { aside: 'older_schema', fresh: 'start_fresh', bring: 'restored' }[action]);
-        checkDatabase(note.path, 'old');
-        checkWorkspace(note.path, 'old');
+        checkDatabase(previous, 'old');
       }
-      if (action === 'aside' || action === 'fresh') {
-        assert.deepEqual(lease.files, []);
-        assert.ok(!fs.existsSync(workspace));
-      } else {
-        checkDatabase(dataDir, 'new');
-        checkWorkspace(dataDir, repair ? 'old' : 'new');
-      }
+      checkDatabase(dataDir, 'new');
+      checkWorkspace(dataDir, 'new');
     }
   }
   const published = publication === 'published';
-  if (restore || repair) {
-    if (state === 'new') assert.ok(published);
-    const record = path.join(dataDir, 'restore-result.json');
-    const expected = { ok: true, at: 1000, from: incoming, backupAt: 1 };
-    assert.equal(fs.existsSync(record), restore && published);
-    if (restore && published) assert.deepEqual(JSON.parse(read(record)), expected);
-    assert.deepEqual(result.last, restore && state === 'new' ? expected : undefined);
-    if (repair) {
-      const journal = new BootJournal(profile);
-      const cleared = { version: 'test', attempts: 0, phase: 'stopped', at: 1000 };
-      assert.deepEqual(JSON.parse(read(journal.file)), published ? cleared : pinned);
-      assert.deepEqual(journal.problem('test'), published ? undefined : problem);
-    }
-  }
+  if (state === 'new') assert.ok(published);
+  const record = path.join(dataDir, 'restore-result.json');
+  const expected = { ok: true, at: 1000, from: incoming, backupAt: 1 };
+  assert.equal(fs.existsSync(record), published);
+  if (published) assert.deepEqual(JSON.parse(read(record)), expected);
+  assert.deepEqual(result.last, state === 'new' ? expected : undefined);
   for (const id of ['used', 'unused']) {
     using leases = new DisposableStack();
     const account = { id, provider: 'codex', auth: 'cli', home: home(id) };

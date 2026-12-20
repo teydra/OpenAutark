@@ -82,6 +82,8 @@ const leaveEnv: LeaveEnv = {
 export const setGuests = (chat: ConversationSummary, guests: GuestAccess): Promise<void> => update(chat, { settings: { guests } }, 'Guests not changed');
 /** The meeting's own link on Google Meet, Teams, Zoom …; '' takes it out. */
 export const setOutsideLink = (chat: ConversationSummary, outsideLink: string): Promise<void> => update(chat, { settings: { outsideLink } }, 'Link not saved');
+/** b2 G6: the agents who may join the meeting's outside link; null: every agent of the meeting (JSON null clears). */
+export const setOutsideAgents = (chat: ConversationSummary, agents: string[] | null): Promise<void> => update(chat, { settings: { outsideAgents: agents } as unknown as Patch['settings'] }, 'Not saved');
 /** Mutes or unmutes the chat's notifications. */
 export const setMuted = (chat: ConversationSummary, muted: boolean): Promise<void> => update(chat, { settings: { notifications: muted ? 'off' : 'default' } });
 export const setPinned = (chat: ConversationSummary, pinned: boolean): Promise<void> => update(chat, { pinned });

@@ -24,8 +24,8 @@ const GAP = '\u0000'; // marks text that rendered empty (dropped together with i
 
 /** "# How I work" (19.12.2026): its heading with one line, then the six areas, each a shipped file of its own, in reading order. */
 export const HOW_FILES = ['work', 'work-done', 'work-thinking', 'work-handing-over', 'work-talking', 'work-keeping', 'work-undo'] as const;
-/** Autark's own texts that no company and no agent keeps a copy of: the areas, the thought on models, a hire's SYSTEM.md, the line after a compaction. */
-export type ShippedName = typeof HOW_FILES[number] | 'models' | 'system' | 'after-compaction';
+/** Autark's own texts that no company and no agent keeps a copy of: the areas, the area for one who leads (org/standard.ts), the thought on models, a hire's SYSTEM.md, the line after a compaction. */
+export type ShippedName = typeof HOW_FILES[number] | 'work-leading' | 'models' | 'system' | 'after-compaction';
 /**
  * Every prompt text by name. Custom by design: the company page (company-how – its standard is empty). With a standard a
  * company may replace: the first chat's lines (onboarding) and the task router's (router/service.ts). Names of texts from

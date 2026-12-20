@@ -103,7 +103,7 @@ test('the log says which sections went to the voice and how long they are – ne
   const call = await phoneCall(t);
   call.s.hub.setRole('call_1', 'ag_ben', 'in', 'person');
   const opened = call.logged.find((one) => one.startsWith('call voice engine opened '));
-  assert.match(opened ?? '', /"chars":\d+,"sections":"self \d+, rules \d+, agents \d+, chat \d+"/);
+  assert.match(opened ?? '', /"chars":\d+,"sections":"self \d+, rules \d+, about \d+, agents \d+, chat \d+"/); // about: the product's words (7-1.5)
   assert.equal(call.logged.filter((one) => /^call voice (send .*"what":"instructions"|instructions )/.test(one)).length, 1, 'one line per role change');
   assert.ok(call.logged.some((one) => /^call voice send .*"what":"instructions","chars":\d+/.test(one)));
   assert.ok(!call.logged.some((one) => one.startsWith('call voice opened without call text ')));

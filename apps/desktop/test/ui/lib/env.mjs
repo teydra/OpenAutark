@@ -9,8 +9,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { chooseChromium, ensureElectron, redirectEsbuild } from './windows-blocked-binaries.mjs';
 
 process.env.AUTARK_NO_COUNT = '1';
+// Windows with Smart App Control: esbuild-wasm for test files that bundle, an Electron that its installer could not unpack,
+// and Edge for page tests where Playwright's headless shell may not start.
+redirectEsbuild();
+await chooseChromium();
+const electronState = ensureElectron();
+if (process.platform === 'win32' && !['present', 'unpacked'].includes(electronState)) console.warn(`window tests: no usable Electron – ${electronState}`);
 const launch = electron.launch.bind(electron);
 electron.launch = (options = {}) => launch({ ...options, args: [...(options.args ?? []), '--mute-audio'] });
 if (process.platform === 'linux') {

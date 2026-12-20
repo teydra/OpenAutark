@@ -13,6 +13,7 @@ import type { DecisionRequest, DecisionResult, RuntimeServices } from '../../../
 import { myRole, routeContext, uniqueLabels, ROUTE_CONTEXT_CHARS } from '../../../src/runtime/router/context.ts';
 import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
 import { routeLine } from '../../../src/runtime/tasks/give.ts';
+import { namedIn, stepsOf } from '../../../src/runtime/tasks/named.ts';
 import { NONE_OPTION } from '../../../src/runtime/decision/types.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { schemaFor, systemFor, LlmDecisionBackend } from '../../../src/runtime/decision/llm-fallback.ts';
@@ -152,6 +153,91 @@ test('unsure is the router\'s own choice: the hub\'s "none" sends it to the pers
   assert.ok(!task.ledger.facts?.some((fact) => fact.startsWith('Unsure')), 'no second copy in the facts');
   assert.deepEqual(seen[0], ['Lukas – Personal manager · head of staff', 'Konrad – Head of Software & Product', 'Jonas – Main builder', 'Leo – The person\'s twin', NONE_OPTION], 'one "no target" option, the hub\'s');
   assert.ok(readFileSync(new URL('../../../resources/prompts/router.md', import.meta.url), 'utf8').includes(`I choose "${NONE_OPTION}"`), 'the prompt names that option');
+});
+
+test('7-11.2: a person\'s dictated steps without a verb of asking are work – a "no clear request" goes to the closest target, not Unsure', async () => {
+  const noRequest = (request: DecisionRequest) => ({ none: true as const, confidence: 0.6, reason: 'No clear request – only a list of phrases.', second: { choice: request.options!.find((option) => option.startsWith('Konrad –'))!, reason: 'Konrad – the application form is his.' } });
+  const h = company(noRequest);
+  const dictated = 'Antrag schicken, unten Zusatz dazuschreiben, in den Kalender eintragen, Termine für Podcast/Livestream schicken';
+  const task = await h.route({ title: dictated });
+  assert.deepEqual([task.assigneeKind, task.assigneeId, task.ledger.routed?.unsure], ['agent', 'ag_konrad', undefined]);
+  assert.match(h.lines(task.id)[0]!.text, /→ Konrad · Konrad – the application form is his\.$/);
+  assert.match(h.asked[0].question, /Steps without a verb of asking .* are a request: each step is work for the target\./, 'the router is told so');
+
+  const fragment = await h.route({ title: 'and hold it and then you can speak into this' });
+  assert.deepEqual([fragment.assigneeId, fragment.ledger.routed?.unsure], ['ag_lukas', true], 'a fragment without steps stays unsure');
+  const fromAgent = await h.route({ title: dictated }, 'ag_leo');
+  assert.equal(fromAgent.ledger.routed?.unsure, true, 'only a person\'s own line');
+  assert.deepEqual(stepsOf(dictated), ['Antrag schicken', 'unten Zusatz dazuschreiben', 'in den Kalender eintragen', 'Termine für Podcast/Livestream schicken']);
+  assert.deepEqual(stepsOf('- Mail an Lisa\n- Rechnung prüfen\nok'), ['Mail an Lisa', 'Rechnung prüfen']);
+});
+
+test('4B1 + 4A7: a person\'s line that names agents goes to the first named without asking the router; the others named get a wake on it', async () => {
+  const h = company((request) => ({ choice: h.label('Lukas')(request), confidence: 0.9, reason: 'Lukas – the person\'s contact.' }));
+  h.org.add(agent('ag_paula', 'Paula Berg', { role: 'Assistant', managerId: 'ag_lukas', instructions: SYSTEM_MD('Paula', 'I keep the person\'s day.') }));
+  const one = await h.route({ title: 'Könntest du das irgendwie halten? Paula' });
+  assert.deepEqual([one.assigneeKind, one.assigneeId], ['agent', 'ag_paula']);
+  assert.equal(h.asked.length, 0, 'no model is asked');
+  assert.match(h.lines(one.id)[0]!.text, /→ Paula Berg · Paula Berg – named in the line\.$/);
+
+  const two = await h.route({ title: 'Leo und Jonas: sucht die alte Spezifikation und baut sie nach' });
+  assert.equal(two.assigneeId, 'ag_leo', 'the first named owns it');
+  assert.match(h.lines(two.id)[0]!.text, /Leo – named in the line \(with Jonas\)\.$/);
+  const told = h.wakeRows().filter((row) => row.task_id === two.id && row.agent_id === 'ag_jonas');
+  assert.equal(told.length, 1, 'Jonas hears of it');
+  assert.match(String(told[0]!.note), /The person named me in this task too; Leo owns it\./);
+
+  const fromAgent = await h.route({ title: 'Paula should hold this' }, 'ag_leo');
+  assert.equal(h.asked.length, 1, 'an agent\'s line still goes through the router');
+  assert.equal(fromAgent.assigneeId, 'ag_lukas');
+});
+
+test('namedIn: whole capitalised names or first names, in the order the line names them', async () => {
+  const names: Record<string, string> = { a: 'Paula Berg', b: 'Leo', c: 'Al' };
+  const targets = Object.keys(names).map((id) => ({ kind: 'agent' as const, id, label: names[id]!, description: '' }));
+  const of = (text: string) => namedIn(text, targets, (id) => names[id]);
+  assert.deepEqual(of('Leo, Paula, bitte den Kalender'), ['b', 'a']);
+  assert.deepEqual(of('Leo, then Paula'), ['b'], 'a mention mid-sentence is not an address');
+  assert.deepEqual(of('Ich habe mit Paula gesprochen'), [], 'a mention is not an address');
+  assert.deepEqual(of('Bitte @Paula und @Leo schauen'), ['a', 'b'], '@Name addresses');
+  assert.deepEqual(of('Könntest du das halten? Paula'), ['a'], 'a sign-off addresses');
+  assert.deepEqual(of('Hey Leo mach das'), ['b'], 'a greeting then the name addresses');
+  assert.deepEqual(of('Termin\nPaula Berg: Kalender'), ['a'], 'a later line start addresses');
+  assert.deepEqual(of('Paulas Kalender'), [], 'not a longer word');
+  assert.deepEqual(of('paula, leo'), [], 'not lower case');
+  assert.deepEqual(of('Al fragt\nPaula Berg, bitte'), ['a'], 'a name under three letters is never matched');
+  assert.deepEqual(of('Leopard und Leon'), []);
+});
+
+test('2#38 e2e: a dictated three-step line is a quest with three to-dos, each placed; prose stays one task', async () => {
+  const pick = (text: string) => (/Kalender/.test(text) ? 'Leo' : /Podcast/.test(text) ? 'Lukas' : 'Konrad');
+  const h = company((request) => ({ choice: h.label(pick(String(request.context)))(request), confidence: 0.9, reason: 'fits' }));
+  const dictated = 'Antrag schicken, in den Kalender eintragen, Termine für Podcast schicken';
+  const { task } = await quickCreate(h.services as never, { text: dictated }, HUMAN_ID);
+  const kids = h.db.all<{ id: string }>('SELECT id FROM tasks WHERE parent_id = ? ORDER BY created_at, rowid', [task.id]);
+  assert.equal(kids.length, 3, 'one to-do per ask');
+  const placed = await Promise.all(kids.map((kid) => h.tasks.placed(kid.id)));
+  assert.deepEqual(placed.map((kid) => kid!.title), ['Antrag schicken', 'in den Kalender eintragen', 'Termine für Podcast schicken']);
+  assert.ok(placed.every((kid) => kid!.assigneeKind === 'agent'), 'each ask has an owner');
+  assert.equal((await h.tasks.placed(task.id))!.kind, 'quest', 'the line itself holds them');
+  assert.match(placed[0]!.notes, /^Ask 1 of 3 in the person's line: Antrag schicken/);
+  assert.match((await h.tasks.placed(task.id))!.notes, /steps in this line are placed separately/, 'the parent owner is told not to redo the steps');
+
+  const prose = await quickCreate(h.services as never, { text: 'Kannst du mir sagen, ob der Antrag raus ist, und wann, bitte?' }, HUMAN_ID);
+  assert.equal(h.db.all('SELECT id FROM tasks WHERE parent_id = ?', [prose.task.id]).length, 0, 'a question is no list');
+});
+
+test('asksOf: bullets or three short dictated steps are asks; prose, a question or two parts are none', async () => {
+  const { asksOf } = await import('../../../src/runtime/tasks/asks.ts');
+  assert.deepEqual(asksOf('- Mail an Lisa\n- Rechnung prüfen\nok'), ['Mail an Lisa', 'Rechnung prüfen']);
+  assert.deepEqual(asksOf('Antrag schicken, Zusatz dazuschreiben und dann in den Kalender eintragen'), []);
+  assert.deepEqual(asksOf('Antrag schicken, Zusatz dazuschreiben, und in den Kalender eintragen.'), ['Antrag schicken', 'Zusatz dazuschreiben', 'in den Kalender eintragen']);
+  assert.deepEqual(asksOf('Mail an Lisa, Rechnung prüfen'), [], 'two parts may be one sentence');
+  assert.deepEqual(asksOf('Ich habe das gesehen. Danach bitte die Mail, die Rechnung, den Kalender'), [], 'sentences end inside it');
+  assert.deepEqual(asksOf('Wer macht das, du oder Leo, oder Konrad?'), []);
+  assert.deepEqual(asksOf('Hallo, ja, gut'), [], 'one-word parts are no asks');
+  assert.deepEqual(asksOf('Get signing done: buy a certificate, sign the build, test the installer'), [], 'a goal with its steps is one piece of work');
+  assert.deepEqual(asksOf('Für den Release:\n- Build bauen\n- Notes schreiben'), []);
 });
 
 test('a named target is the pick however low its confidence – no number decides "unsure" (replay 08.12.2026)', async () => {
@@ -305,22 +391,64 @@ test('LLM way, explain: the caller\'s instructions follow the generic lines; the
   assert.deepEqual([empty.reason, empty.second], [undefined, undefined]);
 });
 
-test('a pick that times out is never written as "Unsure": asked once, the line says the router did not answer, and no pick is recorded', async () => {
+test('4F2 failed: a pick that times out twice is never "Unsure" nor "Not placed": asked twice, placed by the rules with the personal manager, no pick recorded', async () => {
   const h = company(() => ({ by: 'timeout', outcome: 'unsure' }));
   const task = await h.route({ title: 'Send the customer the download link' });
-  assert.equal(h.asked.length, 1, 'one try: the hub retries inside its own deadline');
+  assert.equal(h.asked.length, 2, 'no answer: one more try');
+  assert.equal(task.assigneeKind, 'agent');
   assert.equal(task.assigneeId, 'ag_lukas');
-  assert.match(h.lines(task.id)[0]!.text, /→ Lukas · Not placed – the router did not answer \(timeout\)\. Lukas \(personal manager\) places it\.$/);
+  const line = h.lines(task.id)[0]!.text;
+  assert.match(line, /→ Lukas · Placed by the rules with Lukas \(personal manager\) – the router did not answer twice \(timeout\)\.$/);
+  assert.doesNotMatch(line, /Not placed/);
   assert.equal(task.ledger.routed, undefined, 'no answer is no pick: a later give is no misroute');
 });
 
-test('no model or an unknown answer is no "Unsure" either: the line names the cause', async () => {
+test('4F2 failed: no model or an unknown answer is no "Unsure" either: the line names the causes of both tries', async () => {
   const none = company(() => ({ by: 'none' }));
   const a = await none.route({ title: 'Something' });
-  assert.match(none.lines(a.id)[0]!.text, /Not placed – the router did not answer \(no model answered\)\./);
-  const odd = company(() => ({ by: 'b', outcome: 'unsure' }));
+  assert.equal(a.assigneeId, 'ag_lukas');
+  assert.match(none.lines(a.id)[0]!.text, /Placed by the rules with Lukas \(personal manager\) – the router did not answer twice \(no model answered\)\./);
+  let n = 0;
+  const odd = company(() => (n++ === 0 ? { by: 'b', outcome: 'unsure' } : { by: 'timeout' }));
   const b = await odd.route({ title: 'Something' });
-  assert.match(odd.lines(b.id)[0]!.text, /Not placed – the router did not answer \(unreadable answer\)\./);
+  assert.match(odd.lines(b.id)[0]!.text, /did not answer twice \(unreadable answer, then timeout\)\./);
+});
+
+test('4F2 failed: the second try leaves out what failed the first, and its answer places the work', async () => {
+  const h = company((request) => (request.avoid?.length ? { choice: h.label('Konrad')(request), confidence: 0.8, by: 'llm:other', reason: 'Konrad – GitHub is his.' } : { by: 'none', failed: ['codex-lean', 'model-a'] }));
+  const task = await h.route({ title: 'Look at the GitHub issue' });
+  assert.equal(h.asked.length, 2);
+  assert.equal(h.asked[0]!.avoid, undefined);
+  assert.deepEqual(h.asked[1]!.avoid, ['codex-lean', 'model-a']);
+  assert.equal(task.assigneeId, 'ag_konrad');
+  assert.match(h.lines(task.id)[0]!.text, /Konrad – GitHub is his\.$/);
+});
+
+test('4F2 failed: in a space with a lead the rules place it with that lead', async () => {
+  const h = company(() => ({ by: 'timeout' }));
+  h.org.add(agent('ag_mara', 'Mara', { role: 'Head of Shop', template: 'head', createdAt: 3, spaceId: 'sp_shop', instructions: SYSTEM_MD('Mara', 'I run the shop.') }));
+  const task = await h.route({ title: 'Check the shop texts', spaceId: 'sp_shop' });
+  assert.equal(h.asked.length, 2);
+  assert.equal(task.assigneeId, 'ag_mara', 'never left without an owner');
+  assert.match(h.lines(task.id)[0]!.text, /Placed by the rules with Mara \(lead of this space\) – the router did not answer twice \(timeout\)\.$/);
+});
+
+test('4F2 decision hub: no answer names what failed – a fixed way, the model of a routing way – and avoid skips the fixed way and passes the models on', async () => {
+  const seen: Array<readonly string[] | undefined> = [];
+  const lean = { id: 'codex-lean', available: () => true, decide: async (): Promise<DecisionResult> => { throw new Error('the ChatGPT plan gave no answer'); } };
+  const routing = new LlmDecisionBackend(async (input) => { seen.push(input.exclude); throw Object.assign(new Error('structured runner: overloaded (model-a)'), { modelId: 'model-a' }); });
+  const hub = new DecisionHub({ backends: [lean, routing] });
+  const ask: DecisionRequest = { purpose: 'route', type: 'choice', question: 'Who?', options: ['a', 'b'] };
+  const first = await hub.decide(ask);
+  assert.equal(first.by, 'none');
+  assert.deepEqual(first.failed, ['codex-lean', 'model-a']);
+  let leanAsked = false;
+  const hub2 = new DecisionHub({ backends: [{ ...lean, decide: async () => { leanAsked = true; return { confidence: 0, by: 'x' }; } }, routing] });
+  await hub2.decide({ ...ask, avoid: first.failed });
+  assert.equal(leanAsked, false, 'the fixed way that failed is skipped');
+  assert.deepEqual(seen.at(-1), ['codex-lean', 'model-a'], 'the routing way leaves the failed models out');
+  const odd = new DecisionHub({ backends: [new LlmDecisionBackend(async () => ({ text: '', structured: { choice: 'zzz', confidence: 0.9 }, by: 'model-b' }))] });
+  assert.deepEqual((await odd.decide(ask)).failed, ['model-b'], 'an unreadable answer names its model');
 });
 
 test('decision hub: a "none" is marked as the model\'s answer; an unknown option is not; a deadline that ends the chain is logged', async () => {

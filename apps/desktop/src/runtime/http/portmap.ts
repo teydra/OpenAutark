@@ -10,7 +10,8 @@
 // unreadable. Each step of a try says its why in one info line ('port mapping step'), never with an address in it;
 // a try that ends like the one before (a lease renewal, a retry) is only counted, so the log shows changes.
 // Owns: finding the router, mapping, renewing and removing one TCP port, and the public base URL it gives.
-// Never: opens any port but the peer listener's, changes firewall rules, or polls (one renewal timer per mapping).
+// Never: opens any port but the peer listener's, changes firewall rules (the router's IPv6 pinhole: http/pinhole.ts),
+// or polls (one renewal timer per mapping).
 
 import { createSocket, type Socket } from 'node:dgram';
 import os from 'node:os';
@@ -19,7 +20,7 @@ import type { Logger } from '../contracts.ts';
 import { defaultGateways, localAddressFor, subnetAddress } from './gateway.ts';
 
 /** A mapping in place: the outside address and port, and how to remove it. */
-export interface Mapped { url: string; via: 'nat-pmp' | 'upnp'; lease: number; remove(): Promise<void> }
+export interface Mapped { url: string; via: 'nat-pmp' | 'upnp' | 'pcp' | 'upnp-pinhole'; lease: number; remove(): Promise<void> }
 
 export interface PortMapDeps {
   log: () => Logger;
@@ -34,10 +35,11 @@ export interface PortMapDeps {
   lease?: number;
 }
 
-const PMP_PORT = 5351;
-const SSDP = { host: '239.255.255.250', port: 1900 };
+/** NAT-PMP's and PCP's UDP port at the router. */
+export const PMP_PORT = 5351;
+export const SSDP = { host: '239.255.255.250', port: 1900 };
 const WAN = /urn:schemas-upnp-org:service:WAN(?:IP|PPP)Connection:\d/;
-const TIMEOUT_MS = 2_000;
+export const TIMEOUT_MS = 2_000;
 
 /** An outside IPv4 address nobody outside can reach (private, carrier-grade NAT, loopback, link-local, unset). */
 export function unreachableIp(ip: string): boolean {
@@ -79,7 +81,7 @@ export function pmpAnswer(data: Buffer): { ip?: string; port?: number; lease?: n
 
 /** Sends `message` to host:port (and to `also`, whose send errors don't end it); the first answer `accept` takes, or
  *  undefined after TIMEOUT_MS. */
-function ask(socket: Socket, host: string, port: number, message: Buffer, accept: (data: Buffer) => unknown, also: Array<[string, number]> = []): Promise<unknown> {
+export function ask(socket: Socket, host: string, port: number, message: Buffer, accept: (data: Buffer) => unknown, also: Array<[string, number]> = []): Promise<unknown> {
   return new Promise((resolve) => {
     const done = (value: unknown) => { clearTimeout(timer); socket.off('message', onMessage); resolve(value); };
     const onMessage = (data: Buffer) => { const value = accept(data); if (value !== undefined) done(value); };
@@ -91,7 +93,7 @@ function ask(socket: Socket, host: string, port: number, message: Buffer, accept
 }
 
 /** One SOAP action on the router's WAN connection service; the response text, or undefined. */
-async function soap(fetcher: typeof globalThis.fetch, control: string, service: string, action: string, args: Record<string, string | number>): Promise<string | undefined> {
+export async function soap(fetcher: typeof globalThis.fetch, control: string, service: string, action: string, args: Record<string, string | number>): Promise<string | undefined> {
   const body = `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:${action} xmlns:u="${service}">${
     Object.entries(args).map(([key, value]) => `<${key}>${value}</${key}>`).join('')}</u:${action}></s:Body></s:Envelope>`;
   try {
@@ -100,12 +102,12 @@ async function soap(fetcher: typeof globalThis.fetch, control: string, service: 
   } catch { return undefined; }
 }
 
-/** The WAN connection service of a router description: its type and absolute control URL. */
-export function wanService(xml: string, location: string): { type: string; control: string } | undefined {
+/** The WAN connection service of a router description (or the one `kind` names): its type and absolute control URL. */
+export function wanService(xml: string, location: string, kind: RegExp = WAN): { type: string; control: string } | undefined {
   for (const block of xml.split(/<service>/i).slice(1)) {
     const type = /<serviceType>\s*([^<]+?)\s*<\/serviceType>/i.exec(block)?.[1];
     const control = /<controlURL>\s*([^<]+?)\s*<\/controlURL>/i.exec(block)?.[1];
-    if (!type || !control || !WAN.test(type)) continue;
+    if (!type || !control || !kind.test(type)) continue;
     const base = /<URLBase>\s*([^<]+?)\s*<\/URLBase>/i.exec(xml)?.[1] ?? location;
     try { return { type, control: new URL(control, base).href }; } catch { return undefined; }
   }
@@ -233,7 +235,7 @@ export class PortMap {
 }
 
 /** The host of an http(s) URL ('' when it is none). */
-function hostOf(url: string): string {
+export function hostOf(url: string): string {
   try { const parsed = new URL(url); return /^https?:$/.test(parsed.protocol) ? parsed.hostname : ''; } catch { return ''; }
 }
 

@@ -11,12 +11,11 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import { temperatureText } from '../../shared/model/runs.ts';
 import { clockText, dueText, fullDateTime, profileZone } from './time.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
 import { repeatText } from '../../shared/model/repeat.ts';
 import { isFinished, isPaused } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { watchWords } from '../../shared/text/watch-words.ts';
-import { chatTitleFor, memberName } from '../chat/titles.ts';
+import { memberName } from '../chat/titles.ts';
 import { TEMPERATURE_FACT, takesTemperature } from '../engines/http/temperature.ts';
 import { currentWorkSection, myQuestsSection, relatedSection } from './quest-text.ts';
 import { chatOverview } from './chat-overview.ts';
@@ -34,6 +33,7 @@ import { compactDue, contextText } from '../agents/compact.ts';
 import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts';
 import { liveOf } from '../calls/live/live-wiring.ts';
+import { where, writingNowSection } from './writing-now.ts';
 
 export interface VolatileInput {
   agent: Agent;
@@ -127,6 +127,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
     ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
+    ['writing', () => writingNowSection(services, agent.id)], // gap b6 G2: colleagues working for a chat with a person right now, across chats
     ['splits', () => (split ? '' : activeSplitsLine(services, agent.id, input.thread, conversationId))], // B-057 R1-4: its split groups still at work (B-080: from every chat, this thread's first)
     ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
@@ -201,15 +202,6 @@ function recentLines(services: Services, agentId: string, since: number): Row[] 
      ORDER BY m.created_at DESC LIMIT ?`,
     [since, since, agentId, MAX_LINES],
   );
-}
-
-/** Where a line was said, as the reader needs it: "a 1:1 with Gerd", or `ch_… "Title"`. */
-function where(services: Services, chatId: string, authorId: string): string {
-  const active = services.chats.members(chatId).filter((member) => !member.leftAt);
-  const person = active.find((member) => member.kind === 'human');
-  if (active.length === 2 && person) return `a 1:1 with ${memberName(services, person.memberId) ?? (person.memberId === HUMAN_ID ? 'the person' : 'a person')}`;
-  const title = excerpt(chatTitleFor(services, chatId, authorId), 60);
-  return title ? `${chatId} "${title}"` : chatId;
 }
 
 /** The section, '' when no colleague told a person anything within WINDOW_MS. */

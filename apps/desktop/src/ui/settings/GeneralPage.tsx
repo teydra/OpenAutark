@@ -9,7 +9,7 @@
 // Owns: these rows. Never: a value of settings.json – each is the PC's or the company's –, or options without effect.
 
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
-import { setHotword, useHotword } from '../lib/hotword.ts';
+import { setHotword, setHotwordAlways, useHotword } from '../lib/hotword.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { Group, PxField, Row, Toggle } from './controls.tsx';
@@ -38,6 +38,11 @@ export function GeneralPage() {
           {wake && ( // 16.12.2026: "Hey Autark" opens the bubble listening, kept by the Android app (lib/hotword.ts)
             <Row label={wake.title} hint={wake.text} disabled={!wake.available}>
               <Toggle label={wake.title} checked={wake.on && wake.available} disabled={!wake.available} onChange={(on) => { setHotword(on); }} />
+            </Row>
+          )}
+          {wake?.on && wake.available && wake.always && ( // gap b1 G2: any voice starts listening, the app decides if it was meant for it
+            <Row label={wake.always.title} hint={wake.always.text}>
+              <Toggle label={wake.always.title} checked={wake.always.on} onChange={(on) => { setHotwordAlways(on); }} />
             </Row>
           )}
         </Group>

@@ -69,8 +69,9 @@ export function stepOf(item: RunItem): string | undefined {
 
 /** What this PC knows of one of its running runs beyond the dispatcher's entry. `said`: when the step became the agent's
  *  own sentence; `steered`: chats whose lines were folded into it; `handed`: the chat its work was started from
- *  (read once per task – `handedFor`); `lastPosted`: the chat it posted into last. */
-interface Work { step?: string; thought?: true; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string }
+ *  (read once per task – `handedFor`); `lastPosted`: the chat it posted into last; `stepAt`: when `step` became its step
+ *  (b1 G3: "19 Minuten den gleichen Kommand" – the same step again keeps its time). */
+interface Work { step?: string; stepAt?: number; thought?: true; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string }
 
 /** The chat a running run's work was started from: its task's origin chat (a part's: its group's task's). */
 export type HandedChat = (activity: AgentActivity) => string | undefined;
@@ -228,6 +229,7 @@ export class ChatLive {
     const at = Date.now();
     if (!step || step === work.step || (work.said !== undefined && !said && at - work.said < SAID_HOLD_MS)) return;
     work.step = step;
+    work.stepAt = at;
     work.thought = item.kind === 'reasoning' ? true : undefined;
     work.said = said ? at : undefined;
     this.changed();
@@ -245,7 +247,7 @@ export class ChatLive {
   /** The run with its step and chats. */
   private withWork(run: AgentActivity): AgentActivity {
     const work = this.work.get(run.runId);
-    return { ...run, ...(work?.step ? { step: work.step } : {}), ...(work?.step && work.thought ? { thinking: true as const } : {}), chats: chatsOf(run, work) };
+    return { ...run, ...(work?.step ? { step: work.step, ...(work.stepAt ? { stepSince: work.stepAt } : {}) } : {}), ...(work?.step && work.thought ? { thinking: true as const } : {}), chats: chatsOf(run, work) };
   }
 
   /** The chat `run`'s work was given away from, when it is another than its own. */

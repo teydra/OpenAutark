@@ -1,8 +1,8 @@
 // Settings › Profile (CEO 17.12.2026: settings split into this device, this user and this company): the person's own rows –
 // their picture (profile.avatarFileId), their name (profile.name), their preferences (18.12.2026: the theme – on the PC's window
 // only, a phone follows its own light/dark; finer looks are <data>/theme.css –, Enter sends, the sound – to-dos, blockers and
-// important messages always arrive, notify/service.ts – and the PC's ring tone, played once when chosen) and, last, "Count my use anonymously" (usage.count: one value
-// for every device of the person, usage-count.ts; the Android app follows it). A securely paired owner phone edits them
+// important messages always arrive, notify/service.ts – and the PC's ring tone, played once when chosen); no switch for the usage count (20.12.2026: every install counts,
+// usage-count.ts). A securely paired owner phone edits them
 // too; colleagues and plain-LAN devices see them locked. On the PC the name is the account's (profiles.save): all its
 // companies here take it, and a company that runs under another profile of the same person joins it here. PictureRow also
 // sets the company logo (CompanyHead.tsx).
@@ -22,7 +22,6 @@ import { rpc } from '../lib/rpc.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { act, CLEAR, Group, Row, Segmented, Select, TextField, Toggle } from './controls.tsx';
 import { companyList } from './settings-lists.ts';
-import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
 
 /** CEO 17.12.2026: the person's picture and the company's logo are two files; Change uploads one, Remove clears it. */
 export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logoFileId'; face: ComponentChildren }) {
@@ -114,9 +113,6 @@ export function ProfilePage() {
               onChange={(ringtone) => { tryTone(ringtone); void save({ notifications: { ringtone } }); }} />
           </Row>
         )}
-        <Row label={COUNT_LABEL} hint={COUNT_HINT}>
-          <Toggle label={COUNT_LABEL} checked={value.usage?.count !== false} disabled={locked} onChange={(count) => { if (!locked) void save({ usage: { count } }); }} />
-        </Row>
       </Group>
     </>
   );

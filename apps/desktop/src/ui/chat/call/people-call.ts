@@ -29,6 +29,7 @@ import { PeopleAudio, type PeerLike, type PeopleAudioDeps } from './people-audio
 import type { Outgoing, PeerMedia } from './people-media.ts';
 import { analyserMeter, METER_MS, Speaking } from './speaking.ts';
 import { peerVoiced, voiceOut } from './voice-out.ts';
+import { followCallVolume } from './call-volume.ts';
 
 export { SPEAKING_HOLD_MS } from './speaking.ts';
 
@@ -178,7 +179,7 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
     const player = players.get(id) ?? new Audio();
     players.set(id, player);
     player.autoplay = true;
-    if (player.srcObject !== stream) player.srcObject = stream;
+    if (player.srcObject !== stream) { player.srcObject = stream; followCallVolume(player); } // at the call's level (call-volume.ts, 8-1.18)
     if (stream) void player.play().catch(() => undefined); else players.delete(id);
   };
   const audio = new PeopleAudio({

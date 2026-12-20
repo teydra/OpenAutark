@@ -59,6 +59,8 @@ export function isAuthError(error: unknown): boolean {
  */
 const NOTICE_LINE = /^\u26A0\uFE0F?\s/;
 const LICENCE_TEXT = /valid licen[cs]e|not entitled/i;
+/** CEO 20.12.2026 (7-3.6): "⚠ Verification Required" – the provider wants the person to verify the account. */
+const VERIFY_TEXT = /verification (?:is )?required|verify your (?:account|identity)|account verification/i;
 /** A refused plan ('payment', 'licence': engines/billing.ts) is the person's to fix, so it holds the account. */
 export function noticeKind(text: string): 'limit' | 'auth' | PlanRefusal | undefined {
   const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
@@ -66,6 +68,7 @@ export function noticeKind(text: string): 'limit' | 'auth' | PlanRefusal | undef
   if (lines.some((line) => LIMIT_TEXT.test(line))) return 'limit';
   if (lines.some((line) => billingText(line))) return 'payment';
   if (lines.some((line) => LICENCE_TEXT.test(line))) return 'licence';
+  if (lines.some((line) => VERIFY_TEXT.test(line))) return 'verify';
   if (lines.some((line) => AUTH_TEXT.test(line))) return 'auth';
   return undefined;
 }

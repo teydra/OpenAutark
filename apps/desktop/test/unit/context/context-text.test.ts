@@ -40,6 +40,22 @@ test('an Anthropic request: the system prompt, the tools, then every message par
   assert.doesNotMatch(JSON.stringify(blocks), /user_123|8000|ephemeral/, 'request settings are no context');
 });
 
+test("Claude Code's own billing header and identity line stand as one note, not as a second prompt; the JSON copy keeps them", () => {
+  const body = {
+    system: [
+      { type: 'text', text: 'x-anthropic-billing-header: cc_version=2.1.322; cc_entrypoint=sdk-cli;' },
+      { type: 'text', text: "You are a Claude agent, built on Anthropic's Claude Agent SDK." },
+      { type: 'text', text: '# Autark\nI work in Autark.' },
+    ],
+    messages: [{ role: 'user', content: 'Hello' }],
+  };
+  const blocks = read(body);
+  assert.deepEqual(short(blocks), ['system/note: note', 'system/system: system', 'chat/user: user']);
+  assert.equal(blocks[1]!.text, '# Autark\nI work in Autark.');
+  assert.match(contextJson(JSON.stringify(body))!, /Claude Agent SDK/);
+  assert.deepEqual(short(read({ system: [{ type: 'text', text: 'I am Anton.' }], messages: [] })), ['system/system: system'], 'our own prompt alone: no note');
+});
+
 test('Copy as JSON is the request itself: settings, cache marks and masked values as kept, nothing added; a cut end gives none', () => {
   const body = {
     model: 'claude-opus', max_tokens: 8000, system: [{ type: 'text', text: 'I am Anton.', cache_control: { type: 'ephemeral' } }],

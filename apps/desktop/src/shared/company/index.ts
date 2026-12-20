@@ -3,7 +3,7 @@
 // The meeting server keeps its own copy of the codes and the certificate check (services/remote-relay/src/protocol.ts).
 // Owns: what the rest of the app may use of shared/company. Never: keys, storage or trust decisions.
 
-export { codeLink, companyIdOf, personalIdOf, readCode, roleText } from './codes.ts';
+export { codeLink, companyIdOf, personalIdOf, readAddress, readCode, roleText } from './codes.ts';
 export {
   GRANT_MAX, certOk, certText, openGrant, removalOk, removalText, rowOk, rowText, sealGrant, sealedLength,
   type Cert, type Removal, type RowBody, type RowDevice, type RowUser, type SignedRow,

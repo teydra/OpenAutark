@@ -161,7 +161,25 @@ export function meetingScene<S>(input: MeetingInput<S>): MeetingScene<S> {
     });
   }
   const stage = screens.pop(); // the newest takes the stage
-  return { ...(stage ? { stage } : {}), tiles: [...persons, ...screens, ...agents], count: persons.length + agents.length };
+  const people = withoutAgentGuests(persons, agents);
+  return { ...(stage ? { stage } : {}), tiles: [...people, ...screens, ...agents], count: people.length + agents.length };
+}
+
+/** A name as an identity: trimmed, case-free, without the "(AI)" the bridge adds to an agent's name. */
+const identity = (name: string): string => name.trim().replace(/\s*\(AI\)$/i, '').toLocaleLowerCase();
+
+/**
+ * 7-5.3 (batch 7 #9: the Manager stood there twice – as itself and as a muted guest of the phone it opened the link on): a
+ * guest by the guest link named as an agent of this call is that agent, one tile – its speaking lights the agent's tile.
+ */
+function withoutAgentGuests<S>(persons: MeetingTile<S>[], agents: MeetingTile<S>[]): MeetingTile<S>[] {
+  const byName = new Map(agents.map((agent) => [identity(agent.name), agent]));
+  return persons.filter((person) => {
+    const agent = person.guest && !person.self ? byName.get(identity(person.name)) : undefined;
+    if (!agent) return true;
+    if (person.speaking) agent.speaking = true;
+    return false;
+  });
 }
 
 // ------------------------------------------------------------------ the layout

@@ -51,6 +51,25 @@ test('--company=<id>: the last valid one counts; a bad id is no company (the fir
   assert.deepEqual(launcherArgs('company-2'), ['--background', '--launcher', '--company=company-2']);
 });
 
+test('2#5: a start from a terminal opens the folder a Start-menu start opens – from any working folder, every time', () => {
+  const first = path.join(tmp, 'term', 'Autark');
+  const companies = { first, dir: companiesDir(first) };
+  mkdirSync(path.join(companies.dir, 'company-2'), { recursive: true });
+  mkdirSync(first, { recursive: true });
+  // index.ts: the plain start keeps Electron's userData (the first company); the single-instance lock lives in that folder.
+  const folder = (argv: string[]) => { const id = startingCompany(companyFlag(argv), companies); return id === undefined ? undefined : id ? companyDir(first, id) : first; };
+  const cwd = process.cwd();
+  try {
+    const menu = folder(['Autark.exe']);
+    process.chdir(os.tmpdir());
+    assert.equal(folder(['C:\\Program Files\\Autark\\Autark.exe']), menu, 'a terminal start: the same folder, so the same lock and one window');
+    assert.equal(folder(['Autark.exe']), first, 'again: the first company, never a fresh folder beside it');
+    assert.equal(folder(['Autark.exe', '--company=company-2']), companyDir(first, 'company-2'), 'only a company flag opens another company');
+  } finally { process.chdir(cwd); }
+  // D2 (20.12.2026): the first company's data that this version cannot carry no longer locks it in a repair screen – its
+  // runtime keeps those tables in quarantine and opens (test/unit/db/quarantine.test.ts), so a plain start is never stuck.
+});
+
 test('ids of new companies: company-2, then the next free one', () => {
   assert.equal(nextCompanyId([]), 'company-2');
   assert.equal(nextCompanyId(['company-2', 'company-3', 'teydra']), 'company-4');

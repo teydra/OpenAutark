@@ -11,6 +11,7 @@
 import { audioChoice } from './audio-devices.ts';
 import type { LegAudio, LegChannel, LegPeer, LevelReader, MediaLegDeps } from './media-leg.ts';
 import type { VoiceTap } from './voice-out.ts';
+import { followCallVolume } from './call-volume.ts';
 
 /** The one peer teardown of a leg, a renewed leg's old connection and a mouth: its own close is no lost voice, then channel and connection close. */
 export function closePeer(pc: LegPeer | null, channel?: LegChannel | null): void {
@@ -115,6 +116,7 @@ class MouthLeg {
       const remote = event.streams[0];
       if (!remote || this.closed) return;
       audio.srcObject = remote;
+      followCallVolume(audio); // at the call's level (call-volume.ts, 8-1.18)
       void audio.play().catch(() => undefined);
       this.voice = this.deps.meter(remote);
       this.tap?.off();

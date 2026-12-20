@@ -1,8 +1,8 @@
 // The baseline (db/migrations/113-baseline.ts, round Schlank 26.11.2026): it is pinned to the schema the old chain
 // 001–113 left behind (the fingerprint was proved once against that chain, with every table's columns, keys, indexes and
-// rows); a new database takes it and every migration above it once; data below the supported floor (written before 0.3.3) is refused by
-// the start path without a copy, and by migrate() too – with a backup-first repair message; so is a
-// first start in "Autark" while the old name's folder still holds the data (no empty database is made there); the
+// rows); a new database takes it and every migration above it once; data below the supported floor is refused by migrate()
+// with a backup-first message, and the start carries what fits into this schema with the old file kept in quarantine (D2); a
+// first start in "Autark" while the old name's folder still holds the data starts fresh and notes that folder once; the
 // streaming rows' index serves its reads; the split tables keep their keys; a table rebuild step (foreignKeysOff, through
 // migrate()'s `more` with a deliberately broken step) that leaves a broken reference rolls back and turns foreign keys on again.
 // Owns: these checks. Never: the steps above 113 (their own tests).
@@ -10,12 +10,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { BASELINE, MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, SCHEMA_VERSION, type Migration } from '../../../src/runtime/db/migrate.ts';
-import { isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradePending } from '../../../src/runtime/db/upgrade.ts';
+import { listUpgradeBackups, openDatabase, storedSchema, upgradePending } from '../../../src/runtime/db/upgrade.ts';
+import { listQuarantine } from '../../../src/runtime/db/quarantine.ts';
 
 const T = 1_700_000_000_000;
 /** sqlite_master at 113 through the chain 001–113 (66 table rows with the FTS5 shadow tables, 89 indexes, 2 triggers). */
@@ -53,29 +54,35 @@ test('schema 90 repair guidance preserves the original and does not recommend an
   assert.doesNotMatch(hint, /install|https?:|0\.3\.(14|20)/i);
 });
 
-test('data from before the first public release is refused with a backup-first repair message; nothing is copied or changed; from there on it updates', (t) => {
+test('data from below the supported floor: migrate() refuses it; the start carries what fits into this schema and keeps the old file whole in quarantine (D2)', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-baseline-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   assert.equal(BASELINE, 113);
+  const below = MIN_UPGRADE_SCHEMA - 1;
   const file = path.join(dir, 'workforce.db');
   const old = new Db(file);
-  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', '90');
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', '${below}');
             CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO agents VALUES ('ag_1', 'Mira');`);
-  const text = /older Autark \(schema 90\).*Do not delete or overwrite the original data.*Back up the entire data folder/;
+  const text = new RegExp(`older Autark \\(schema ${below}\\).*Do not delete or overwrite the original data.*Back up the entire data folder`);
   assert.throws(() => migrate(old), text);
-  assert.equal(schema(old), MIN_UPGRADE_SCHEMA - 1);
+  assert.equal(schema(old), below);
   old.close();
 
-  assert.equal(upgradePending(file), false, 'no update notice for data this version refuses');
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.3.21' }),
-    (error: unknown) => isUpgradeError(error) && error.stage === 'migration_failed' && error.dataSchema === MIN_UPGRADE_SCHEMA - 1 && text.test(error.message));
-  assert.deepEqual(listUpgradeBackups(dir), [], 'no pre-update copy');
-  const again = new Db(file);
+  assert.equal(upgradePending(file), false, 'no update notice: nothing migrates step by step');
+  const opened = openDatabase({ file, dataDir: dir, version: '0.3.71' });
+  try { assert.equal(storedSchema(opened), SCHEMA_VERSION, 'the start goes on at this schema'); } finally { opened.close(); }
+  assert.deepEqual(listUpgradeBackups(dir), [], 'no pre-update copy: the quarantine holds the old file');
+  const [report] = listQuarantine(dir);
+  assert.deepEqual([report.reason, report.fromSchema], ['schema_older', below]);
+  assert.match(report.detail, text);
+  assert.ok(report.quarantined.some((q) => q.table === 'agents' && q.rows === 1), 'rows that do not fit this schema stay in quarantine, counted');
+  const kept = new Db(path.join(report.folder, 'workforce.db'));
   try {
-    assert.equal(storedSchema(again), MIN_UPGRADE_SCHEMA - 1);
-    assert.equal(again.get<{ name: string }>(`SELECT name FROM agents WHERE id = 'ag_1'`)?.name, 'Mira');
-    assert.equal(again.get(`SELECT 1 AS hit FROM sqlite_master WHERE name = 'conversations'`), undefined, 'not migrated');
-  } finally { again.close(); }
+    assert.equal(storedSchema(kept), below, 'the old file untouched');
+    assert.equal(kept.get<{ name: string }>(`SELECT name FROM agents WHERE id = 'ag_1'`)?.name, 'Mira');
+  } finally { kept.close(); }
+  openDatabase({ file, dataDir: dir, version: '0.3.71' }).close();
+  assert.equal(listQuarantine(dir).length, 1, 'the next start opens normally');
 
   const ok = path.join(dir, 'ok.db');
   const at = new Db(ok);
@@ -83,36 +90,31 @@ test('data from before the first public release is refused with a backup-first r
   at.run(`INSERT INTO kv (ns, key, value, updated_at) VALUES ('system', 'version', '"0.3.18"', ?)`, [T]);
   at.close();
   assert.equal(upgradePending(ok), BASELINE < SCHEMA_VERSION, 'data at the compact baseline updates');
-  const opened = openDatabase({ file: ok, dataDir: dir, version: '0.3.21' });
-  try { assert.equal(storedSchema(opened), SCHEMA_VERSION); } finally { opened.close(); }
+  const up = openDatabase({ file: ok, dataDir: dir, version: '0.3.71' });
+  try { assert.equal(storedSchema(up), SCHEMA_VERSION); } finally { up.close(); }
 });
 
-test('a first start in "Autark" while the old name\'s folder still holds the data is refused with backup-first guidance, without an empty database; a moved one opens', (t) => {
+test('a first start in "Autark" while the old name\'s folder still holds the data starts fresh beside it, leaves that folder untouched and notes it once', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-unmoved-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const data = path.join(dir, 'Autark');
   for (const folder of [data, path.join(dir, OLD_FOLDER), path.join(dir, 'Test profile')]) mkdirSync(folder);
-  const old = new Db(path.join(dir, OLD_FOLDER, 'workforce.db'));
+  const oldFile = path.join(dir, OLD_FOLDER, 'workforce.db');
+  const old = new Db(oldFile);
   old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', '55');`);
   old.close();
+  const before = readFileSync(oldFile);
   const file = path.join(data, 'workforce.db');
-  assert.throws(() => openDatabase({ file, dataDir: data, version: '0.3.21' }), (error: unknown) => {
-    assert.ok(isUpgradeError(error) && error.stage === 'migration_failed');
-    assert.match(error.message, /a folder from an older version of Autark/);
-    assert.ok(!error.message.includes(OLD_FOLDER));
-    assert.match(error.message, /Do not delete or overwrite the original data.*Back up the entire data folder/);
-    assert.doesNotMatch(error.message, /install|https?:|0\.3\.(14|20)/i);
-    assert.ok(error.message.length <= 300, 'whole on the repair screen (repair/journal.ts keeps 300 characters)');
-    return true;
-  });
-  assert.equal(existsSync(file), false, 'no empty database: the release that moves the folder leaves it once "Autark" holds one');
+  const opened = openDatabase({ file, dataDir: data, version: '0.3.71' });
+  try { assert.equal(storedSchema(opened), SCHEMA_VERSION, 'a fresh start'); } finally { opened.close(); }
+  assert.deepEqual(readFileSync(oldFile), before, 'the old folder is not touched');
+  const reports = listQuarantine(data);
+  assert.deepEqual(reports.map((r) => [r.reason, r.source]), [['legacy_folder', path.join(dir, OLD_FOLDER)]], 'the Manager gets one report naming it');
+  openDatabase({ file, dataDir: data, version: '0.3.71' }).close();
+  assert.equal(listQuarantine(data).length, 1, 'noted once');
   const other = path.join(dir, 'Test profile');
-  openDatabase({ file: path.join(other, 'workforce.db'), dataDir: other, version: '0.3.21' }).close(); // another folder: a fresh start
-  const moved = new Db(file);
-  migrate(moved, { until: BASELINE });
-  moved.close();
-  const opened = openDatabase({ file, dataDir: data, version: '0.3.21' });
-  try { assert.equal(storedSchema(opened), SCHEMA_VERSION, 'the folder has data now: it opens'); } finally { opened.close(); }
+  openDatabase({ file: path.join(other, 'workforce.db'), dataDir: other, version: '0.3.71' }).close(); // another folder: no note
+  assert.deepEqual(listQuarantine(other), []);
 });
 
 test('the streaming rows\' index serves the live-row and reconcile reads', () => {

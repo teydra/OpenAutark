@@ -120,6 +120,16 @@ test('device hints: this PC, a phone, the CEO\'s PC and an employee\'s PC', () =
   assert.equal(deviceHint({ ...base, personId: 'per_anna', status: 'offline', lastSeenAt: 1 }, (id) => (id === 'per_anna' ? 'Anna' : undefined), time), 'PC · Anna · Not reachable · Last seen 14:02');
 });
 
+// 7-2.4: the row says how the live link runs – straight (direct, WebRTC) or through the meeting server.
+test('device hints name the connection type of a live link', () => {
+  const base: Device = { id: 'dev_a', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false };
+  const time = () => '14:02';
+  assert.equal(deviceHint({ ...base, via: 'direct' }, () => undefined, time), 'PC · Online · Direct link');
+  assert.equal(deviceHint({ ...base, via: 'rtc' }, () => undefined, time), 'PC · Online · Direct link');
+  assert.equal(deviceHint({ ...base, via: 'tunnel' }, () => undefined, time), 'PC · Online · Through the meeting server');
+  assert.equal(deviceHint({ ...base, via: 'tunnel', status: 'offline', lastSeenAt: 1 }, () => undefined, time), 'PC · Not reachable · Last seen 14:02', 'no route without a live link');
+});
+
 // identity-sync P4: each row says whose device it is – its user as the numbers island names them (the legend's name).
 test('device hints name the user a device belongs to (Device.userName), before the person of an old row', () => {
   const base: Device = { id: 'dev_a', n: 3, user: 2, userName: 'Anna', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false };
