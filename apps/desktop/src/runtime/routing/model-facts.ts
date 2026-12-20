@@ -129,11 +129,14 @@ export const CREDITS = 'Sources (credited as their licences ask): Artificial Ana
   + 'DeepSWE (https://deepswe.datacurve.ai, as collected by Epoch AI, https://epoch.ai/benchmarks); '
   + 'LLMBenchmark.ai (https://llmbenchmark.ai), CC BY 4.0.';
 
+/** A model in the table that Arena ranks first on no board: one sign apart from "–", not measured. */
+const FIRST_ON_NONE = 'none';
+
 /** What the model table's three values are, in the prompt table's legend and above models.list. */
 const VALUES = "Overall: agent work (Arena's agent sessions), coding (SWE-rebench, DeepSWE) and general tests (Artificial Analysis, Epoch) together, each skill one vote, on AA's 0–100 scale, at the effort in brackets, the model's other efforts after it. "
   + 'Intelligence: the general tests with exact answers alone. '
   + "Arena (people's votes): people vote blind for the better of two real answers, thousands of votes per model – the best signal for how an answer feels in practice; arena.ai's default text board with style control, so style and length sway it less; 100 points apart, the higher one wins about 64 of 100 votes. "
-  + "Arena rank 1 on: the Arena boards (agent sessions, text, webdev, vision) and their categories where Arena ranks the model first of all models; \"–\": first on none. "
+  + "Arena rank 1 on: the Arena boards (agent sessions, text, webdev, vision) and their categories where Arena ranks the model first of all models, at any effort Arena lists it at; \"none\": first on none. "
   + 'Effort note: a step up in effort that a test finds clearly better or worse value than usual, the other tests that measured it beside it; "(one test)": no other did.';
 
 /** "64 (max), 60 (high)": a score at the rated effort, then at the other efforts the model takes; `named`: the effort stands also alone. */
@@ -170,7 +173,7 @@ export function scoresText({ scores, efforts }: Pick<ModelInfo, 'scores' | 'effo
   const note = effortNote(scores.note, efforts);
   return [
     `overall ${byEffort(scores, scores.overall, (entry) => entry.overall, efforts, true)}`, `intelligence ${byEffort(scores, scores.intelligence, (entry) => entry.intelligence, efforts, false)}`,
-    `Arena (people's votes) ${scores.votes ?? '–'}`, `Arena rank 1 on ${scores.firsts ?? '–'}`, `Epoch ${scoreCell(by.epoch)}`, `Arena agent ${scoreCell(by.arena)}`, `coding ${coding.join(', ') || '–'}`,
+    `Arena (people's votes) ${scores.votes ?? '–'}`, `Arena rank 1 on ${scores.firsts ?? FIRST_ON_NONE}`, `Epoch ${scoreCell(by.epoch)}`, `Arena agent ${scoreCell(by.arena)}`, `coding ${coding.join(', ') || '–'}`,
     `$/task ${costsText(scores.costs, efforts) || '–'}`, `$/solved ${solvedText(scores.solved) || '–'}`, ...(note ? [`effort note ${note}`] : []),
   ].join(' · ');
 }
@@ -205,9 +208,12 @@ function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries:
 
 const NOT_MEASURED = '–';
 
-/** One line, then the columns: the legend and the sources with their credits (CC BY) stand in models.list, not in every prompt. */
+/** The one source of a table whose shown models have no model table row, only AA's figures. */
+const AA_CREDIT = 'Source: Artificial Analysis (https://artificialanalysis.ai).';
+
+/** One line, then the columns; the sources with their links and licences (CC BY) stand under the rows, the full legend in models.list. */
 const TABLE_HEAD = [
-  `Benchmark figures, not our price; "–" = not measured, never zero; plan: included up to quota. What each column means, "AA n", every source and its credit: models.list.`,
+  `Benchmark figures, not our price; "–" = not measured, never zero; "${FIRST_ON_NONE}" = Arena ranks it first nowhere; "~$" = worked out from DeepSWE alone; plan: included up to quota. What each column means and "AA n": models.list.`,
   "model | overall | intelligence | Arena (people's votes) | Arena rank 1 on | $ per 1M tokens in / out | cost per task | cost per solved task | paid by | effort note | Autark's note",
 ];
 
@@ -263,11 +269,14 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
       // the overall score first: AA's index stands only where the model table has no row
       scores ? byEffort(scores, scores.overall, (entry) => entry.overall, model.efforts, true) : ratings.aaIndex === undefined ? NOT_MEASURED : `AA ${ratings.aaIndex}`,
       scores ? byEffort(scores, scores.intelligence, (entry) => entry.intelligence, model.efforts, false) : NOT_MEASURED,
-      scores?.votes ?? NOT_MEASURED, scores?.firsts ?? NOT_MEASURED,
+      scores?.votes ?? NOT_MEASURED, scores ? (scores.firsts ?? FIRST_ON_NONE) : NOT_MEASURED,
       rates(price), taskCost(ratings, model.efforts), (scores && solvedText(scores.solved)) || NOT_MEASURED, SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED,
       effortNote(scores?.note, model.efforts) ?? NOT_MEASURED, note ?? NOT_MEASURED,
     ].join(' | ');
   });
   const more = ranked.length - rows.length;
-  return [...TABLE_HEAD, ...rows, ...(more > 0 ? [`(+${more} more in models.list)`] : [])].join('\n');
+  // the sources' names, links and licences under the rows they sourced (CC BY asks for attribution where the figures are used)
+  const credits = shown.some(({ scores }) => scores) ? CREDITS
+    : shown.some(({ aaIndex, aaTaskCost, aaCostByEffort }) => aaIndex !== undefined || aaTaskCost !== undefined || aaCostByEffort) ? AA_CREDIT : undefined;
+  return [...TABLE_HEAD, ...rows, ...(more > 0 ? [`(+${more} more in models.list)`] : []), ...(credits ? [credits] : [])].join('\n');
 }

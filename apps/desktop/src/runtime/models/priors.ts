@@ -280,11 +280,15 @@ function scoreValue(value: unknown): number | undefined {
 /** Longest effort note taken from the feed: it stands in one cell of the table the AI reads. */
 const NOTE_MAX = 300;
 
-/** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters; undefined when nothing is left. */
+/** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters – a longer one ends after its
+ *  last whole step ("; " parts) that fits, then "…"; undefined when nothing is left. */
 export function noteText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return text ? (text.length > NOTE_MAX ? `${text.slice(0, NOTE_MAX - 1)}…` : text) : undefined;
+  if (text.length <= NOTE_MAX) return text || undefined;
+  const head = text.slice(0, NOTE_MAX - 1);
+  const step = head.lastIndexOf('; ');
+  return `${step > 0 ? head.slice(0, step) : head}…`;
 }
 
 /** One row of the model table as the feed carries it, checked field by field; undefined without an overall score above 0. */

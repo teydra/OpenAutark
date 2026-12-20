@@ -31,7 +31,7 @@ import { baseOf, effortOf, noteText } from '../../apps/desktop/src/runtime/model
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SHIPPED = path.resolve(here, '../../apps/desktop/resources/model-priors.json');
-/** The last good model table (table.mts writes its table.json, without AA's own figures; committed by hand, the workflow builds a fresh one). */
+/** The last good model table: a copy of table.mts's table-open.json, without AA's own figures; committed by hand, the workflow builds a fresh table.json. */
 export const TABLE = path.resolve(here, 'model-table.json');
 export const AA_URL = 'https://artificialanalysis.ai/api/v2/language/models/free';
 export const KEY_ENV = 'ARTIFICIAL_ANALYSIS_API_KEY';
