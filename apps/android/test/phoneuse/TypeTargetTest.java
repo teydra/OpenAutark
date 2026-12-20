@@ -1,4 +1,4 @@
-// Owns: host checks that phone.type only writes into the field the AI last looked at or tapped (Konrad 12.11.2026
+// Owns: host checks that phone.act type only writes into the field the AI last looked at or tapped (Konrad 12.11.2026
 // 21:27/21:31): the normal look → tap → type path still types; another app, another field, no look in this job, a
 // look-alike field below the target, or an older target after a newer tap is a conflict before the first character –
 // including the regression where app or field changed after the look but before typing. Never: a device test (focus,

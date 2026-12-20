@@ -51,7 +51,7 @@ final class AppNames {
         String instead = front == null || front.isEmpty() ? "no readable app is in front" : front + " is in front";
         String look = screenshots ? "phone.screenshot shows the screen" : "phone.ui_tree reads the screen";
         return "Android was asked to start " + name + ", but it did not come to the front within " + (ms / 1000) + " s – " + instead
-                + ". " + look + "; phone.key home, then phone.open again starts it fresh.";
+                + ". " + look + "; phone.act press home, then phone.open again starts it fresh.";
     }
 
     /** The apps of that name; else those whose name starts with it; else those whose name contains it. */

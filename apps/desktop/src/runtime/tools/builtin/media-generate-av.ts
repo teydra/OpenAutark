@@ -20,12 +20,12 @@ type MusicArgs = { prompt: string; lyrics?: string; durationS?: number; instrume
 const music = generationTool<MusicArgs>({
   name: 'media.music',
   kind: 'music',
-  description: `Creates music or a song from a description and stores it. ${STORED}`,
+  description: `Creates music or a song from a description and stores it. ${STORED} plays it.`,
   inputSchema: {
     type: 'object',
     properties: {
-      prompt: PROMPT('Style, mood, instruments, tempo, vocal language.'),
-      lyrics: { type: 'string', maxLength: GENERATE_LIMITS.lyricsChars, description: 'Sung; [Verse]/[Chorus] sections work.' },
+      prompt: PROMPT('Style, mood, instruments, tempo, the language of the vocals.'),
+      lyrics: { type: 'string', maxLength: GENERATE_LIMITS.lyricsChars, description: 'What is sung; [Verse] and [Chorus] sections work.' },
       durationS: SECONDS('music'), instrumental: { type: 'boolean' }, name: NAME,
     },
     required: ['prompt'], additionalProperties: false,
@@ -41,10 +41,10 @@ type SoundArgs = { prompt: string; durationS?: number; loop?: boolean; name?: st
 const sound = generationTool<SoundArgs>({
   name: 'media.sound',
   kind: 'sound',
-  description: `Creates a sound effect from a description and stores it. ${STORED}`,
+  description: `Creates a sound effect from a description and stores it. ${STORED} plays it.`,
   inputSchema: {
     type: 'object',
-    properties: { prompt: PROMPT('e.g. "door creaks open, then a slam".'), durationS: SECONDS('sound'), loop: { type: 'boolean', description: 'true: seamless loop.' }, name: NAME },
+    properties: { prompt: PROMPT('e.g. "door creaks open, then a slam".'), durationS: SECONDS('sound'), loop: { type: 'boolean', description: 'true: a seamless loop.' }, name: NAME },
     required: ['prompt'], additionalProperties: false,
   },
   summary: (args) => `Create sound effect "${clip(args.prompt, 60)}"`,
@@ -53,23 +53,24 @@ const sound = generationTool<SoundArgs>({
   stored: (args, made) => ({ name: args.name ?? args.prompt, description: describedAs('sound effect', made, args.prompt), tags: ['generated', 'sound'] }),
 });
 
-type VideoArgs = { prompt: string; durationS?: number; aspect?: string; resolution?: string; imageFileId?: string; name?: string };
+type VideoArgs = { prompt: string; durationS?: number; aspect?: string; resolution?: string; image?: string; name?: string };
 
 const video = generationTool<VideoArgs>({
   name: 'media.video',
+  oldFields: { imageFileId: 'image' },
   kind: 'video',
-  description: `Creates a short video clip from a description, in up to a few minutes. ${STORED}`,
+  description: `Creates a short video clip from a description, in up to a few minutes, and stores it. ${STORED} shows it.`,
   inputSchema: {
     type: 'object',
     properties: {
       prompt: PROMPT('Scene, action, camera, style, sound.'),
       durationS: SECONDS('video'), aspect: { type: 'string', enum: [...VIDEO_ASPECTS] }, resolution: { type: 'string', enum: [...VIDEO_RESOLUTIONS] },
-      imageFileId: { type: 'string', description: 'A stored image it starts from.' }, name: NAME,
+      image: { type: 'string', description: 'A stored image it starts from.' }, name: NAME,
     },
     required: ['prompt'], additionalProperties: false,
   },
   summary: (args) => `Create video "${clip(args.prompt, 60)}"`,
-  request: (args) => ({ prompt: args.prompt, durationS: args.durationS, aspect: args.aspect, resolution: args.resolution, imageFileId: args.imageFileId }),
+  request: (args) => ({ prompt: args.prompt, durationS: args.durationS, aspect: args.aspect, resolution: args.resolution, imageFileId: args.image }),
   status: 'creating a video',
   stored: (args, made) => ({ name: args.name ?? args.prompt, description: describedAs('video', made, args.prompt), tags: ['generated', 'video'] }),
 });

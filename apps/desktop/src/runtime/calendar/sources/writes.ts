@@ -1,4 +1,4 @@
-// The AI's writes into connected calendars (round Kalender, 29.11.2026; tools/builtin/calendar.ts calendar.meeting):
+// The AI's writes into connected calendars (round Kalender, 29.11.2026; tools/builtin/calendar.ts calendar.save):
 // an entry goes into the first calendar of the person that can write now (or the one named) – a calendar added by
 // link never –, with invitations sent by that calendar; a change, a cancellation or an answer goes to the calendar the
 // row is a copy of. Every entry is checked before anything is sent (title, times, addresses). The calendar's answer

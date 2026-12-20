@@ -24,7 +24,7 @@ const STRING = { type: 'string' };
 /** The argument as every agent reads it – short, because it stands on every acting tool. */
 export const WAIT_FOR_PROPERTY: JsonSchema = Object.freeze({
   type: 'object',
-  description: 'Waits in this same call, after the step, instead of a wait call, a sleep or polling; the answer says whether it came and after how long. One of: text / gone (shows on / leaves this screen or page), window (a PC window title; on a phone the app in front), url (part of the page address, * pattern), file (full path appears or changes), process (name or pid ends), reply (true: someone answers in the chat written to; or a chat id). None: just timeoutMs (default 15000).',
+  description: 'After the step, waits in this same call for one thing: {text} or {gone} (it shows on, or leaves, the screen or page), {window} (words of a title), {url}, {file} (it appears or changes), {process} (it ends) or {reply: true} (an answer in the chat I wrote to). timeoutMs up to 120000, default 15000. The answer says whether it came and after how long.',
   properties: {
     text: STRING, gone: STRING, window: STRING, url: STRING, file: STRING, process: STRING,
     reply: { anyOf: [{ type: 'boolean' }, STRING] },

@@ -93,7 +93,7 @@ async function saveTotp(browser: BrowserService, args: { tab?: string; group?: s
 export function secretTools(browser: BrowserService): ToolDef[] {
   const save = defineTool<SaveArgs>({
     name: 'browser.save_secret',
-    description: 'Stores a value shown in my own browser in the secrets catalog without my seeing it. Only the handle comes back; the same value is never saved twice.',
+    description: 'Stores a value shown in my own browser in the secrets catalog without my seeing it. It is for what a site shows in a field once: an API key, a recovery code. Only the handle comes back; a value already stored returns its handle.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -114,14 +114,14 @@ export function secretTools(browser: BrowserService): ToolDef[] {
   });
   const totp = defineTool<{ tab?: string; group?: string; name?: string; replace?: boolean }>({
     name: 'browser.save_totp',
-    description: 'Turns on authenticator 2FA for an account and stores its key without my seeing it. It works on the 2FA setup page in my own browser with "enter key manually" open; the handle it returns fills the current code.',
+    description: 'Turns on authenticator 2FA for an account and stores its key without my seeing it. It works on the site\'s 2FA setup page in my own browser, with "enter key manually" open; the handle it returns fills in the current code.',
     inputSchema: {
       type: 'object',
       properties: {
         tab: TAB_PROP,
-        group: { type: 'string', maxLength: 64, description: 'The matching stored login; default my only login for this site; creates a login when none exists.' },
-        replace: { type: 'boolean', description: 'Update this specific stored key for a deliberate re-enrollment; needs group. Default false.' },
-        name: { type: 'string', minLength: 1, maxLength: 120, description: 'Name of a new login.' },
+        group: { type: 'string', maxLength: 64, description: 'The stored login it belongs to; default my only login for this site; with none, a login is created.' },
+        replace: { type: 'boolean', description: "true, with group: replaces that login's stored key, for a deliberate new enrolment." },
+        name: { type: 'string', minLength: 1, maxLength: 120, description: 'The name of a new login.' },
       },
       additionalProperties: false,
     },

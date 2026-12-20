@@ -46,9 +46,9 @@ test('chat.send posts into a member chat and answers with its chat, number and i
   assert.deepEqual([message.body, message.authorId, message.authorKind, message.priority, message.silent], ['Draft is ready.', 'ag_ava', 'agent', 'normal', false]);
   assert.equal(answeredAlready(h.services as RuntimeServices, { runId: 'run_ava', agentId: 'ag_ava', chatId: chat.id }), true, 'the run\'s id: the safety net sees the chat answered');
 
-  const push = await h.send({ to: chat.id, text: 'Build is broken', level: 'push' });
+  const push = await h.send({ to: chat.id, text: 'Build is broken', push: true });
   assert.equal(h.chats.message(push.data.sent![0]!.messageId)!.priority, 'important');
-  const quiet = await h.send({ to: chat.id, text: 'Step 2 of 5', level: 'quiet' });
+  const quiet = await h.send({ to: chat.id, text: 'Step 2 of 5', quiet: true });
   assert.equal(h.chats.message(quiet.data.sent![0]!.messageId)!.silent, true);
 });
 
@@ -85,7 +85,7 @@ test('chat.send to a task\'s id: its room, quiet by default unless it asks; a pa
   assert.deepEqual([sent.chatId, sent.task], [job.id, part.id]);
   const line = h.chats.message(sent.messageId)!;
   assert.deepEqual([line.taskId, line.silent], [part.id, true], 'progress in a task\'s room is quiet');
-  const loud = await h.send({ to: part.id, text: 'Certificate expired', level: 'push' });
+  const loud = await h.send({ to: part.id, text: 'Certificate expired', push: true });
   assert.equal(h.chats.message(loud.data.sent![0]!.messageId)!.priority, 'important');
 });
 

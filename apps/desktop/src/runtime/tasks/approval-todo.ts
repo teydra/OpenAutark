@@ -16,10 +16,10 @@ import { answerWords, closedWords, MORE_WORD, secureWords } from '../../shared/t
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Db } from '../db/database.ts';
-import type { RunItem } from '../../shared/model/runs.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isFinished } from '../../shared/model/tasks.ts';
 import { linkedPcs } from '../context/setup-facts.ts';
+import { madeInRun } from './made-in-run.ts';
 
 const PREFIX = 'apr:';
 const ANSWERS: readonly ApprovalAnswer[] = ['once', 'setting', 'place', 'decline'];
@@ -64,16 +64,6 @@ export function approvalNotes(request: Pick<ApprovalRequest, 'capability'>, pc: 
   return bySecure ? secureWords(pc) : closedWords(request.capability, pc);
 }
 
-/** The task a journaled tasks.add result names (its JSON part; another text line may stand in front); undefined when it cannot be read. */
-function addedId(item: RunItem): string | undefined {
-  const content = (item.data.output as { content?: Array<{ text?: unknown }> } | undefined)?.content ?? [];
-  for (const part of content) {
-    if (typeof part.text !== 'string') continue;
-    try { const { taskId } = JSON.parse(part.text) as { taskId?: unknown }; if (typeof taskId === 'string') return taskId; } catch { /* not the JSON part */ }
-  }
-  return undefined;
-}
-
 /**
  * The work a step held in a chat turn is for – such a turn has no task of its own (10.12.2026, task 24.1.16, Sara's Gerda
  * case on 0.3.44: "make yourself a task and list my Documents" – the step was held in the chat turn, and the to-do the agent
@@ -82,13 +72,8 @@ function addedId(item: RunItem): string | undefined {
  */
 function madeThisTurn(s: TodoServices, agentId: string, runId: string): string | undefined {
   try {
-    const made = (s.runs?.items(runId) ?? []).flatMap((item) => {
-      if (item.kind !== 'tool_result' || item.name !== 'tasks.add' || !item.data.ok) return [];
-      const id = addedId(item);
-      const task = id ? s.tasks!.get(id) : undefined;
-      return task && !isFinished(task.status) && task.assigneeId === agentId && task.kind !== 'quest' ? [task.id] : [];
-    });
-    return new Set(made).size === 1 ? made[0] : undefined;
+    const made = madeInRun(s, agentId, runId).filter((task) => !isFinished(task.status) && task.assigneeId === agentId && task.kind !== 'quest');
+    return made.length === 1 ? made[0]!.id : undefined;
   } catch (error) {
     s.log?.warn('held step not linked to a to-do', { agentId, error: String(error) });
     return undefined;

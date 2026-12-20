@@ -88,7 +88,7 @@ export type MeetingKind = 'meet' | 'teams';
 export const isOnlineUrl = (online: string | undefined): online is string => /^https:\/\//i.test(online ?? '');
 
 /**
- * calendar.meeting: an entry the AI writes into the person's connected calendar (Google, Microsoft, CalDAV). With
+ * calendar.save: an entry the AI writes into the person's connected calendar (Google, Microsoft, CalDAV). With
  * `attendees` that calendar sends the invitations; `online` is one string: 'any' / 'meet' / 'teams' asks the calendar for
  * its own meeting link (a CalDAV server makes none), a join URL made elsewhere (Zoom, Webex, Jitsi …) goes into the place,
  * where a read finds it again as the join link.

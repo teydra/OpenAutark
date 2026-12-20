@@ -16,17 +16,17 @@ import { mergeSplit, splitStat } from '../../git/split-worktree.ts';
 import { workspaceResource } from './files.ts';
 import { clip, defineTool } from './util.ts';
 
-type Args = { groupId: string; idx: number; action: 'merge' | 'discard' };
+type Args = { group: string; part: number; action: 'merge' | 'discard' };
 
 /** The caller's own part with its branch record; refused in a split's turn and for another agent's group. */
 function partOf(ctx: ToolContext, args: Args): { split: SplitView; rec: WorktreeRecord } {
   if (ctx.split) throw new WorkforceError('forbidden', 'My origin merges or discards the parts\' branches once the group has ended.');
   const splits = ctx.services.splits;
   if (!splits) throw new WorkforceError('unavailable', 'Splits are not available here.');
-  const group = splits.list({ groupId: args.groupId, agentId: ctx.agent.id, limit: 1 }).find((item) => item.id === args.groupId);
-  if (!group || group.agentId !== ctx.agent.id) throw new WorkforceError('not_found', `I have no split group ${args.groupId}.`);
-  const split = group.splits.find((item) => item.idx === args.idx);
-  if (!split) throw new WorkforceError('not_found', `Split group ${args.groupId} has no part #${args.idx}.`);
+  const group = splits.list({ groupId: args.group, agentId: ctx.agent.id, limit: 1 }).find((item) => item.id === args.group);
+  if (!group || group.agentId !== ctx.agent.id) throw new WorkforceError('not_found', `I have no split group ${args.group}.`);
+  const split = group.splits.find((item) => item.idx === args.part);
+  if (!split) throw new WorkforceError('not_found', `Split group ${args.group} has no part #${args.part}.`);
   const rec = splitRecordOf(ctx.services.db, split.id);
   if (!rec) throw new WorkforceError('not_found', `Part #${split.idx} has no branch of its own: it worked in my folder.`);
   if (!SPLIT_TERMINAL.includes(split.status)) throw new WorkforceError('conflict', `Part #${split.idx} is still ${split.status}. Merge or discard it once it has ended.`);
@@ -36,15 +36,16 @@ function partOf(ctx: ToolContext, args: Args): { split: SplitView; rec: Worktree
 
 const splitMergeTool = defineTool<Args>({
   name: 'agents.split_merge',
-  description: 'Merges or discards the branch of a split part that worked in its own worktree. It merges into my committed branch.',
+  oldFields: { groupId: 'group', idx: 'part' },
+  description: 'Merges or discards the branch of a split part that worked in its own worktree. A merge goes into the committed branch of my folder; discard removes the branch and its folder.',
   inputSchema: {
     type: 'object',
     properties: {
-      groupId: { type: 'string', minLength: 1, maxLength: 64 },
-      idx: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall },
-      action: { type: 'string', enum: ['merge', 'discard'], description: "merge into my folder's branch, or discard branch and folder." },
+      group: { type: 'string', minLength: 1, maxLength: 64, description: "The group's id, as agents.split returned it and agents.split_results shows it." },
+      part: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall, description: "The part's number." },
+      action: { type: 'string', enum: ['merge', 'discard'] },
     },
-    required: ['groupId', 'idx', 'action'], additionalProperties: false,
+    required: ['group', 'part', 'action'], additionalProperties: false,
   },
   category: 'write_local',
   needs: {},

@@ -75,7 +75,7 @@ async function rig(place: Place, options: { switches?: Switches; mode?: 'trust' 
     run: async (steps: Array<Record<string, unknown>>) => {
       events.length = 0;
       state.reads = 0;
-      const out = await tool('browser.batch').run({ steps, where: place === 'own' ? 'own' : 'chat', motion: 'instant' }, ctx);
+      const out = await tool('browser.act').run({ steps, where: place === 'own' ? 'own' : 'chat', motion: 'instant' }, ctx);
       return { out, text: textOf(out) };
     },
     /** Waits for the card, writes `answered` into the order and answers it. */

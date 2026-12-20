@@ -8,7 +8,8 @@
 // offers it then, tools/registry.ts; with adb, phone.* says itself when no phone is on the cable; a mode that names phone.*
 // keeps it, for setting adb up; the offer follows no cable, so it changes only when a phone is paired or unpaired or adb is
 // installed), "# Where I am" names them (context/environment.ts devicesLine) and devices.list lists them (devices/list-tool.ts).
-// Owns: that list and PHONE_LINKED. Never: reaches a phone, names a revoked one, or reads the caps of a PC that is offline
+// A call that names a phone runs on the PC that holds it (holdingPc, tools/placement.ts).
+// Owns: that list, holdingPc and PHONE_LINKED. Never: reaches a phone, names a revoked one, or reads the caps of a PC that is offline
 // (its last caps would keep a phone it no longer holds).
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -23,9 +24,25 @@ export interface LinkedPhone { id: string; name: string; via: 'app' | 'adb'; pc?
 
 const safe = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
+/** The linked PCs that are online; their caps name the phones they hold. */
+const otherPcs = (services: Pick<RuntimeServices, 'devices'>) =>
+  safe(() => services.devices.list(), []).filter((device) => device.kind === 'pc' && device.status !== 'revoked' && device.status !== 'offline' && !device.self);
+const phonesHere = (services: Pick<RuntimeServices, 'phones'>) => safe(() => services.phones?.here?.(), undefined) ?? { app: [], adb: [] };
+
+/** The PC that holds a phone now – an app phone by its device id, an ADB one by its serial; undefined while none does.
+ *  `home` goes first: two PCs may each run an emulator of the same serial. */
+export function holdingPc(services: Pick<RuntimeServices, 'devices' | 'phones'>, phone: string, home?: string): { id?: string; name: string; self: boolean } | undefined {
+  const mine = phonesHere(services);
+  const self = safe(() => services.devices.self(), undefined);
+  const here = mine.app.includes(phone) || mine.adb.includes(phone) ? { id: self?.id, name: self?.name ?? 'this PC', self: true } : undefined;
+  const others = otherPcs(services).filter((pc) => pc.caps?.appPhones?.includes(phone) || pc.caps?.adbPhones?.includes(phone));
+  const there = others.find((pc) => pc.id === home) ?? (here ? undefined : others[0]);
+  return there ? { id: there.id, name: there.name, self: false } : here;
+}
+
 export function linkedPhones(services: Pick<RuntimeServices, 'db' | 'devices' | 'phones'>): LinkedPhone[] {
-  const others = safe(() => services.devices.list(), []).filter((device) => device.kind === 'pc' && device.status !== 'revoked' && device.status !== 'offline' && !device.self);
-  const mine = safe(() => services.phones?.here?.(), undefined) ?? { app: [], adb: [] };
+  const others = otherPcs(services);
+  const mine = phonesHere(services);
   const app = safe(() => new DevicesRepo(services.db).list({ kinds: ['phone'] }).filter(relayPhone), []).map((phone): LinkedPhone => {
     const pc = mine.app.includes(phone.id) ? undefined : others.find((device) => (device.caps?.appPhones ?? []).includes(phone.id));
     if (pc) return { id: phone.id, name: phone.name, via: 'app', pc: pc.name };

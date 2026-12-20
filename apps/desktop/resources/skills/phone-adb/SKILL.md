@@ -14,12 +14,12 @@ The phone is the human's personal device: I stay within the task and stop when t
 `device` reaches a phone connected to a linked PC (`devices.list`).
 
 ## 1. Is a phone there?
-I call `phone.devices` first. It lists connected phones with their state and phones nearby that
+I call `phone.status` first. It lists connected phones with their state and phones nearby that
 offer pairing or a connect port. A phone listed with "Autark app" is the person's own, linked through the app: a step
 without `serial` goes to it, and the skill phone-access is the one for it. ADB is the way for any other phone.
 - **adb is not installed**: I install it with my shell – Windows `winget install --id Google.PlatformTools -e`
   (then adb is on the PATH of new processes), macOS `brew install android-platform-tools`, Linux the
-  `android-tools-adb` / `android-tools` package. Then I call `phone.devices` again.
+  `android-tools-adb` / `android-tools` package. Then I call `phone.status` again.
 - **`device`**: ready - I go to step 3.
 - **`unauthorized`**: the human unlocks the phone and accepts "Allow USB debugging".
 - **`offline`** or nothing connected: I connect (step 2).
@@ -37,7 +37,7 @@ Then I call `phone.pair` with `address` (the IP:port from the pairing dialog - n
 Wireless debugging) and `code`. It connects right after pairing when the phone announces its connect
 port; otherwise I call `phone.connect` with the IP:port shown under Wireless debugging.
 - A paired phone needs just `phone.connect` later. The port changes after every restart of the phone
-  or of wireless debugging; `phone.devices` lists the new one under "Nearby" when the network allows
+  or of wireless debugging; `phone.status` lists the new one under "Nearby" when the network allows
   discovery, otherwise I ask the human for it.
 - USB: cable + "USB debugging" + accept the prompt on the phone. Android 10 and older have no pairing
   code: I keep the USB connection unless the operator has already configured a Wi-Fi debugging endpoint.
@@ -52,23 +52,24 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
   (banking, some messengers) show black - expected.
 
 ## 4. Act
-- `phone.tap` at the `@x,y` of an element from a fresh `phone.ui_tree`.
-- `phone.swipe` to scroll (lower point to upper point, 300-500 ms).
-- `phone.type` types ASCII into the focused field (I tap the field first); newlines press Enter.
-- `phone.key`: back, home, recents, enter, delete, tab, escape, arrows, page up/down, wakeup.
+- `phone.act` `tap` at the `@x,y` of an element from a fresh `phone.ui_tree`.
+- `phone.act` `swipe` to scroll (lower point to upper point, 300-500 ms).
+- `phone.act` `type` types ASCII into the focused field (I tap the field first); newlines press Enter.
+- `phone.act` `press`: back, home, recents, enter, delete, tab, escape, arrows, page up/down, wakeup.
+- Several of them go in one call as `steps`.
 - `phone.open` opens an http/https link, a `tel:` link or an installed app by package name (com.whatsapp).
   `tel:` only fills the dialer with the number or code (`#` as `%23` or raw); the person taps Call.
 - After every action I read `phone.ui_tree` again and see the expected change before the next step.
 - When the screen changed in a way I did not cause, the human is using the phone: I wait and look again.
 
 ## Finish
-- When the task is done, I `phone.disconnect` a wireless phone and tell the human they can turn
+- When the task is done, I disconnect a wireless phone (`phone.connect` with `off`: its serial) and tell the human they can turn
   wireless debugging off.
 
 ## Pitfalls
 - Coordinates differ by device and orientation - I take them from a fresh tree each time.
-- `phone.type` supports ASCII only: I type other characters in parts or pick suggestions.
-- Several phones connected: `serial` from `phone.devices` picks one.
+- `phone.act` `type` supports ASCII only over ADB: I type other characters in parts or pick suggestions.
+- Several phones connected: `serial` from `phone.status` picks one.
 
 ## Wait without touching the phone
 
@@ -81,7 +82,7 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 `phone.status` and `phone.logcat` also work over the Autark link on an app phone with Phone use on: no
 ADB, no cable, mobile data is enough. Status gives battery, charging, screen, network, free storage and
 versions; logcat gives Autark's own log only (redacted, no `package`), not the whole phone's.
-Every other maintenance tool works over ADB: I pass the ADB `serial` from `phone.devices` (and `device`
+Every other maintenance tool works over ADB: I pass the ADB `serial` from `phone.status` (and `device`
 for a linked PC). On an app-only phone it says so and sends nothing. If the matching phone is also linked
 through the app and Phone use is off, the person turns on Phone use in the app on that phone first.
 

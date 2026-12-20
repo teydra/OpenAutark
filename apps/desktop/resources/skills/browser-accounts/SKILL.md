@@ -40,11 +40,11 @@ logins. Their own browsers on this PC usually have them.
   line). The app reads it, so no value passes through me (opening it myself would bring every
   password into my context); every login then fills by handle.
 - Or I work where they are already signed in: their own browser on the screen, with computer
-  tools (`computer.type` takes `secret://` handles too).
+  tools (`computer.act` with `type` takes `secret://` handles too).
 - The person fills a catalog login in the app's integrated browser themselves with right-click ›
   Fill login or Ctrl+Shift+L, the site's own logins first – that is where I point them.
-- No computer tools in my mode: a colleague in computer mode has them (`tasks.add` for them with
-  `to: "computer"`, or the Manager).
+- No computer tools in my mode: a colleague in computer mode has them (`tasks.save` with `for`
+  naming them, or the Manager).
 - A first sign-in from my fresh profile can send a code: the connected mailbox has it, else one
   `form` to the person (below).
 

@@ -1,0 +1,29 @@
+// What phone.status shows without a phone: every phone this PC can use, with its state, and the phones nearby that offer
+// pairing (until 0.3.70 the tool phone.devices).
+// Owns: that list and its lines. Never: reads a screen, or connects a phone.
+
+import { text, type ToolContext, type ToolOutput } from '../tools/types.ts';
+import { notConnected } from './connect.ts';
+import type { PhoneDriver, PhoneWireless } from './driver.ts';
+
+type Lister = Pick<PhoneDriver, 'available' | 'devices'> & Pick<PhoneWireless, 'discover'>;
+
+/** A phone's number in the agent's device list. A linked PC that asks has a list of its own: it gets the serials only. */
+function numberOf(serial: string, ctx: ToolContext): number | undefined {
+  if (ctx.fromPc) return undefined;
+  try { return ctx.services.devices.list().find((device) => device.kind === 'phone' && device.id === serial)?.n; } catch { return undefined; }
+}
+
+export async function phoneList(adb: Lister, ctx: ToolContext): Promise<ToolOutput> {
+  if (!(await adb.available())) return text("No phone is connected: the Autark app on the person's phone is not connected to this PC right now, and adb is not installed here (skill phone-access for the app; skill phone-adb: winget install Google.PlatformTools).");
+  const list = await adb.devices();
+  const nearby = notConnected(await adb.discover().catch(() => []), list);
+  const lines = list.map((d) => {
+    const n = d.transport === 'autark-app' ? numberOf(d.serial, ctx) : undefined;
+    return `- ${d.serial} · ${d.state} · ${d.transport === 'autark-app' ? 'Autark app' : 'ADB'}${d.model ? ` · ${d.model}` : ''}${n ? ` · number ${n}` : ''}`;
+  });
+  const near = nearby.map((n) => `- ${n.address} · ${n.service === 'pairing' ? 'pairing dialog open (phone.pair with the code shown there)' : 'paired phone ready to connect (phone.connect)'}`);
+  if (!lines.length && !near.length) return text("No phone is connected. The person's phone joins with the Autark app (skill phone-access); another one with wireless debugging (skill phone-adb, then phone.pair).");
+  const body = [lines.length ? lines.join('\n') : 'No phone is connected.', near.length ? `Nearby:\n${near.join('\n')}` : ''].filter(Boolean).join('\n');
+  return { ...text(body), structured: { devices: list, nearby } };
+}

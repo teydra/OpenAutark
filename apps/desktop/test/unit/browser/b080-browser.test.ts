@@ -222,7 +222,7 @@ test('every tab line names its browser: my own browser, the person\'s pane, this
   const tools = browserTools(rig.browser);
   await tool(tools, 'browser.open').run({ url: 'https://shop.test/' }, t.ctx);
   rig.page().bodyText = 'Price 5 €';
-  assert.match(textOf(await tool(tools, 'browser.extract').run({}, t.ctx)), /^Tab t1 · my own browser · https:\/\/shop\.test\/ · "Example"\n/);
+  assert.match(textOf(await tool(tools, 'browser.snapshot').run({ text: true }, t.ctx)), /^Tab t1 · my own browser · https:\/\/shop\.test\/ · "Example"\n/);
   const shot = await tool(tools, 'browser.screenshot').run({}, t.ctx);
   assert.equal(textOf(shot), 'Tab t1 · my own browser · https://shop.test/ · "Example"');
   await rig.browser.close();

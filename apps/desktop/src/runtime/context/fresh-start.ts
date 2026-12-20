@@ -160,7 +160,7 @@ function earlierItems(services: RuntimeServices, input: FreshStart, fold: Fold |
   ]);
   const messages = byTime([...[...whole.values()].map((line) => line.message), ...chosen.flatMap(({ item, turn }) => (turn && item.message ? [item.message] : []))]);
   const work = chosen.filter(({ line }) => line !== undefined).sort((a, b) => order.get(a.item)! - order.get(b.item)!).map(({ line }) => line!);
-  if (older > 0) work.unshift(`[${older} older items left out – restore: chat.search, or context.restore by id]`);
+  if (older > 0) work.unshift(`[${older} older items left out – restore: chat.read with query, or context.restore by id]`);
   return { turns: messages.map((message) => said.get(message.id)!), record: work.join('\n'), shown };
 }
 
@@ -177,7 +177,7 @@ function hitLines(services: RuntimeServices, input: FreshStart, shown: Set<strin
       .filter((message: Message) => !shown.has(message.id) && !replaced.has(message.id) && !(message.conversationId === input.unseen?.conversationId && message.seq > input.unseen.after)).slice(0, HITS);
     if (!hits.length) return undefined;
     const rendered = renderMessages(renderContext(services, input.agentId), hits, { images: false }).lines;
-    return `Older lines that may belong to this (chat.search finds more):\n${rendered.map((line) => clip(line, HIT_CHARS)).join('\n')}`;
+    return `Older lines that may belong to this (chat.read with query finds more):\n${rendered.map((line) => clip(line, HIT_CHARS)).join('\n')}`;
   } catch (error) {
     services.log.warn('the history search failed', { agentId: input.agentId, error: String(error) });
     return undefined;

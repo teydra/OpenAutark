@@ -91,7 +91,7 @@ test('round 4: readThrough – only a page that covers every line after the curs
   const other = h.chats.create({ title: 'Elsewhere', agentIds: [h.tom.id, 'ag_mira'], humans: false, createdBy: h.tom.id });
   await h.turn('run_other', async () => {
     h.say('ag_jonas', '@Tom I agree.');
-    await h.readAs('run_other', { chatId: other.id });
+    await h.readAs('run_other', { chat: other.id });
     await h.readAs('run_other', { beforeSeq: 100 });
   });
   assert.equal(h.cursor(), h.input.seq);

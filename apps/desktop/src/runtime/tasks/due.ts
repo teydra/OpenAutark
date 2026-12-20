@@ -197,7 +197,7 @@ export class TaskTimes implements ClockSource {
     const next = repeat ? nextRepeat(repeat, from, Math.max(now, task.at!), zone) : undefined;
     const opens = task.status === 'waiting' && task.waitingOn?.on === 'outside';
     const again = repeat && next !== undefined
-      ? ` It repeats ${repeatText(repeat)} (next: ${dueText(next, zone, now)}): I do this round and leave it open; tasks.update {repeat: ""} or dropping it ends it. Nothing new: I post nothing – its history keeps that I ran.` : '';
+      ? ` It repeats ${repeatText(repeat)} (next: ${dueText(next, zone, now)}): I do this round and leave it open; tasks.save {repeat: ""} or dropping it ends it. Nothing new: I post nothing – its history keeps that I ran.` : '';
     const late = this.late(task.at!, now);
     const saved = this.s.db.tx(() => {
       const row = this.t.mutate(task.id, (draft) => {

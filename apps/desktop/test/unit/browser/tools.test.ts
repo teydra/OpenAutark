@@ -98,21 +98,22 @@ test("the where line and the descriptions name each place and its logins: the on
   assert.doesNotMatch(WHERE_HINT, /where they work|the person's logins/, "B-081: global is the person's own across chats; a login made in these tabs holds in every area");
   // browser.show's places are in the person's browser, so it has its own where text
   const showWhere = (browserShowTools[0]!.inputSchema.properties as Record<string, { description: string }>).where!.description;
-  assert.equal(showWhere, "chat: a chat's area instead of a person's pane; agent: my area on my agent page (pages only).");
+  assert.equal(showWhere, "In place of a person's pane: a chat's area, or my area on my agent page (pages only).");
   assert.doesNotMatch(showWhere, /\b(my|your) own browser\b/);
   const openText = tool(browserTools(browser), 'browser.open').description;
   // B-080: the person's own Chrome is its own place (where: 'chrome'); the app's tabs never claim its logins
   const [sideHint, chromeHint] = WHERE_HINT.split('; chrome (browser.open): ');
   assert.match(chromeHint!, /^the person's own Chrome \(or Edge\) on this PC – their profile and logins/);
-  assert.match(openText, /In my own browser I keep my logins; in chat or global the person sees it with theirs; chrome is the person's own Chrome, as a UI tree for computer\.act\.$/);
-  assert.match(browserShowTools[0]!.description, /^Puts something in front of a person as a tab in their side pane: the person I work for unless I name one/);
+  assert.match(openText, /own is mine, with the logins I made in it\. chat is this chat's area above its messages.* global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both\. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer\.act\.$/);
+  assert.match(browserShowTools[0]!.description, /^Puts a page in front of a person as a tab in their side pane\./);
+  assert.match((browserShowTools[0]!.inputSchema.properties as Record<string, { description: string }>).person!.description, /default the person I work for/);
   for (const line of [sideHint!, browserShowTools[0]!.description, showWhere]) assert.doesNotMatch(line, /Chrome|saved sign-ins|their logins work|beside the chat/, line);
   assert.doesNotMatch(chromeHint!, /automation|bot checks? pass|passes/i, 'facts only');
-  // The hint is said once, in the environment's Browser line; the tools' `where` names the places in a few words.
+  // browser.open's description says whose browser each place is (CEO 19.12.2026: explained at the tool); its `where` only the default.
   const where = (tool(browserTools(browser), 'browser.open').inputSchema.properties as Record<string, { description: string }>).where!.description;
-  assert.equal(where, 'own, chat, global or chrome; default where I worked last here.');
+  assert.equal(where, 'Default where I last worked here.');
   const snapWhere = (tool(browserTools(browser), 'browser.snapshot').inputSchema.properties as Record<string, { description: string }>).where!.description;
-  assert.equal(snapWhere, "own (my browser profile), chat (this chat's area) or global (the person's pane); default where I worked last here.");
+  assert.equal(snapWhere, "Whose browser: own (mine), chat (this chat's area) or global (the person's pane); default where I last worked here.");
   assert.ok(!where.includes(WHERE_HINT));
 });
 

@@ -47,7 +47,7 @@ function commandCapNote(seconds: number): string {
 /** The `env` argument of a command tool. */
 export const ENV_SCHEMA = Object.freeze({
   type: 'object', additionalProperties: { type: 'string', maxLength: 8000 },
-  description: `Up to ${MAX_ENV} variables; a value can hold "secret://<id>" (e.g. "Bearer secret://<id>"), replaced only as the command starts – the value never reaches me and output showing it is masked. On Windows the command reads it as $env:NAME.`,
+  description: `Up to ${MAX_ENV} variables. A value can hold "secret://<id>" (e.g. "Bearer secret://<id>"): it is filled in only as the command starts, so the secret never reaches me and output showing it is masked. On Windows the command reads it as $env:NAME.`,
 });
 
 /** The env as given, checked (names, count); throws bad_request. */

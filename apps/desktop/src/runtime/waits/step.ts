@@ -2,7 +2,9 @@
 // runs such a call as prepare → step → wait on the PC where the step runs. The wait is checked and its probe made before
 // the step (a file's old state, a chat's next line); it starts after a step that went through. Once the step ran, nothing
 // here turns it into a failure – a failed or stopped wait is a line under the step's answer, so nobody repeats a step.
-// Owns: the argument on a tool, and that order. Never: runs the step itself, or waits after a failed or held one.
+// A tool that waits before it answers (ToolDef.waitsFirst) or between its own steps (steps.ts) gets the same wait from the
+// call's context (ToolContext.stepWait).
+// Owns: the argument on a tool, and that order. Never: decides what a step is, or waits after a failed or held one.
 
 import type { SurfaceWatch, ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
@@ -27,9 +29,21 @@ export function withWaitArg(tool: ToolDef): ToolDef {
   };
 }
 
-export type StepWait =
-  | { refused: string }
-  | { args: Record<string, unknown>; after(output: ToolOutput): Promise<ToolOutput>; close(): void };
+/** What came of a wait. `came`: it came, or it was only a pause; `line`: how the answer says it; `seen`: what came. */
+export interface StepWaited { came: boolean; line: string; seen?: string }
+
+/** A call's `waitFor`, checked and made ready before its step. */
+export interface ReadyWait {
+  /** The step's arguments, without `waitFor`. */
+  args: Record<string, unknown>;
+  /** Waits, once the step gave `output`; throws when it was stopped or what it reads failed. */
+  wait(output: ToolOutput): Promise<StepWaited>;
+  /** Ends what the probe listens to. */
+  close(): void;
+}
+
+/** `refused`: why this `waitFor` cannot work, so the step does not run. */
+export type StepWait = ReadyWait | { refused: string };
 
 /** The chats a `reply` listens in: the one named, else those the step writes to (chat.send's `to`), else this turn's. */
 function chatsOf(value: string, args: Record<string, unknown>, ctx: ToolContext): Set<string> {
@@ -56,13 +70,13 @@ function prepared(condition: Condition, on: WaitSurface | 'none', args: Record<s
     return { make: () => early, early };
   }
   const surface = kind === 'window' && on !== 'phone' ? 'screen' : on as WaitSurface;
-  if (surface === 'page' && args.where === 'chrome') throw new WorkforceError('unavailable', `The person's own Chrome is read on the screen: ${WAIT_ARG}.window, or computer.wait.`);
+  if (surface === 'page' && args.where === 'chrome') throw new WorkforceError('unavailable', `The person's own Chrome is read on the screen: ${WAIT_ARG}.window, or computer.ui_tree with ${WAIT_ARG}.`);
   const watch = watcher(surface);
   if (!watch) throw new WorkforceError('unavailable', `Nothing here reads the ${surface}, so ${WAIT_ARG}.${kind} cannot work.`);
   return { make: (output) => watch.probe({ kind, value }, { args, output }, ctx) };
 }
 
-/** The call's `waitFor` made ready, undefined without one. `close` ends what the probe listens to. */
+/** The call's `waitFor` made ready, undefined without one. */
 export function prepareWait(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, watcher: (surface: WaitSurface) => SurfaceWatch | undefined, verdict: (need: Need) => Verdict): StepWait | undefined {
   const on = tool.waitsOn;
   if (!on || input[WAIT_ARG] === undefined) return undefined;
@@ -79,21 +93,30 @@ export function prepareWait(tool: ToolDef, input: Record<string, unknown>, ctx: 
   return {
     args,
     close: () => probe?.close?.(),
-    async after(output) {
-      // Nothing to wait for when the step did not take effect: it failed, was held back (a line, a question without a ✓)
-      // or ran only in part (a batch with done < total) – the one place that decides.
-      const { held, done, total } = (output.structured ?? {}) as { held?: boolean; done?: number; total?: number };
-      if (output.isError || held || (typeof done === 'number' && typeof total === 'number' && done < total)) return output;
-      let line: string;
-      try {
-        ctx.status(condition.kind ? `waiting for ${condition.kind}` : 'waiting');
-        probe = await ready.make(output);
-        const waited = await waitUntil(probe, { timeoutMs: condition.timeoutMs, signal: ctx.signal });
-        line = waitLine(waited, { condition: Boolean(condition.kind) });
-      } catch (error) {
-        line = `The step is done; waiting after it ${ctx.signal.aborted ? 'was stopped' : `failed: ${toErrorData(error).message}`}`;
-      }
-      return { ...output, content: [...output.content, { type: 'text', text: line }] };
+    async wait(output) {
+      ctx.status(condition.kind ? `waiting for ${condition.kind}` : 'waiting');
+      probe = await ready.make(output);
+      const waited = await waitUntil(probe, { timeoutMs: condition.timeoutMs, signal: ctx.signal });
+      return { came: waited.met || !condition.kind, line: waitLine(waited, { condition: Boolean(condition.kind) }), seen: waited.seen };
     },
   };
+}
+
+/** Whether a step took effect: it did not when it failed, was held back (a line, a question without a ✓) or ran only in
+ *  part (steps with done < total) – the one place that decides. */
+function wentThrough(output: ToolOutput): boolean {
+  const { held, done, total } = (output.structured ?? {}) as { held?: boolean; done?: number; total?: number };
+  return !(output.isError || held || (typeof done === 'number' && typeof total === 'number' && done < total));
+}
+
+/** The step, then its wait, whose line ends the answer. `came`: the step went through and what it waited for came. */
+export async function stepThenWait(ready: ReadyWait, ctx: ToolContext, step: () => Promise<ToolOutput>): Promise<{ output: ToolOutput; came: boolean }> {
+  try {
+    const output = await step();
+    if (!wentThrough(output)) return { output, came: false };
+    const { came, line } = await ready.wait(output).catch((error: unknown) => ({
+      came: false, line: `The step is done; waiting after it ${ctx.signal.aborted ? 'was stopped' : `failed: ${toErrorData(error).message}`}`,
+    }));
+    return { output: { ...output, content: [...output.content, { type: 'text', text: line }] }, came };
+  } finally { ready.close(); }
 }

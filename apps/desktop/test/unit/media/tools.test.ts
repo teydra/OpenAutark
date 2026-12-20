@@ -52,8 +52,8 @@ test('media.search: own chats plus human-shared global media; filters; other cha
     assert.deepEqual(items(await search.run({}, ctxFor(s, 'ag_bo'))), [ops.id, shared.id].sort());
     assert.deepEqual(items(await search.run({ query: 'website' }, ada)), [shared.id]);
     assert.deepEqual(items(await search.run({ query: 'ops call' }, ada)), []);
-    assert.deepEqual(items(await search.run({ kind: 'image', chatId: s.chat.id }, ada)), [brand.id]);
-    await assert.rejects(search.run({ chatId: s.other.id }, ada), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
+    assert.deepEqual(items(await search.run({ kind: 'image', chat: s.chat.id }, ada)), [brand.id]);
+    await assert.rejects(search.run({ chat: s.other.id }, ada), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
 
     // Leaving a chat hides its media again; archiving it does not (C2: it only leaves the person's list).
     s.h.chats.setMembers(s.chat.id, { remove: ['ag_ada'] }, 'human');
@@ -71,7 +71,7 @@ test('media.describe: members only, blob path form accepted, author is the agent
     const describe = tool('media.describe');
     const ada = ctxFor(s, 'ag_ada', s.chat.id);
     const blobPath = `C:\\Users\\x\\blobs\\${brand.id.slice(0, 2)}\\${brand.id.slice(2, 4)}\\${brand.id}`;
-    const out = await describe.run({ fileId: blobPath, description: 'Blue logo, wordmark "Acme", password hunter2 visible', tags: ['logo'] }, ada);
+    const out = await describe.run({ file: blobPath, description: 'Blue logo, wordmark "Acme", password hunter2 visible', tags: ['logo'] }, ada);
     assert.equal(out.isError, undefined, JSON.stringify(out.content));
     const row = s.media.get(brand.id)!;
     assert.equal(row.description, 'Blue logo, wordmark "Acme", password [secret] visible');
@@ -80,10 +80,10 @@ test('media.describe: members only, blob path form accepted, author is the agent
     assert.equal(s.upserts().at(-1)!.describedBy, 'ag_ada');
 
     const refused = [
-      await describe.run({ fileId: ops.id, description: 'call' }, ada), // Bo's chat
-      await describe.run({ fileId: 'a'.repeat(64), description: 'nothing' }, ada), // unknown
-      await describe.run({ fileId: 'not-an-id-'.repeat(7), description: 'x' }, ada),
-      await describe.run({ fileId: brand.id, description: '   ' }, ada),
+      await describe.run({ file: ops.id, description: 'call' }, ada), // Bo's chat
+      await describe.run({ file: 'a'.repeat(64), description: 'nothing' }, ada), // unknown
+      await describe.run({ file: 'not-an-id-'.repeat(7), description: 'x' }, ada),
+      await describe.run({ file: brand.id, description: '   ' }, ada),
     ];
     for (const result of refused) assert.equal(result.isError, true);
     assert.equal(s.media.get(ops.id)!.description, undefined);
@@ -91,12 +91,12 @@ test('media.describe: members only, blob path form accepted, author is the agent
     // B-080: a file without a chat (my own screenshot) is described by its exact id; before that, search lists it for nobody else.
     const search = tool('media.search');
     assert.equal(items(await search.run({}, ctxFor(s, 'ag_bo'))).includes(loose.id), false, 'not findable before it is described');
-    const own = await describe.run({ fileId: loose.id, description: 'My screenshot of the settings page' }, ada);
+    const own = await describe.run({ file: loose.id, description: 'My screenshot of the settings page' }, ada);
     assert.equal(own.isError, undefined, JSON.stringify(own.content));
     assert.equal(s.media.get(loose.id)!.describedBy, 'ag_ada');
 
     // Global media the human shared may be refined by any agent.
-    const refined = await describe.run({ fileId: shared.id, description: 'Team photo, five people, office background' }, ctxFor(s, 'ag_bo'));
+    const refined = await describe.run({ file: shared.id, description: 'Team photo, five people, office background' }, ctxFor(s, 'ag_bo'));
     assert.equal(refined.isError, undefined);
     assert.equal(s.media.get(shared.id)!.describedBy, 'ag_bo');
   } finally { s.temp.cleanup(); }
@@ -108,7 +108,7 @@ test('the media tools are built-ins with read / write_local categories; media.de
   assert.equal(tool('media.search').category, 'read');
   assert.equal(tool('media.describe').category, 'write_local');
   // The habit stands once, in the tool that owns it; what I see carries the hint in its result (VIEW_NOTE, LOOK_NOTE).
-  assert.match(tool('media.describe').description, /What I describe when I see it – a picture, a screenshot, a recording – media\.search finds later\./);
+  assert.match(tool('media.describe').description, /What I describe when I see it \(a picture, a screenshot, a recording\), media\.search finds later\./);
   for (const entry of mediaTools.filter((item) => item.name !== 'media.describe')) assert.ok(!entry.description.includes(MEDIA_DESCRIBE_HINT), entry.name);
   assert.equal(tool('media.image').category, 'write_local', 'MM3: raised to spend only on a paid account');
   assert.equal(tool('media.speak').category, 'write_local');

@@ -20,7 +20,7 @@ async function mark(width: number, height: number, region: MediaRegion) {
       agent: s.h.org.require('ag_ada'), runId: 'run_1', conversationId: s.chat.id, mode: 'general', services: s.h.services,
       signal: new AbortController().signal, status() {},
     };
-    const out = await mediaSegmentTools[0].run({ fileId: file.id, text: 'Line', region }, ctx);
+    const out = await mediaSegmentTools[0].run({ file: file.id, text: 'Line', region }, ctx);
     const part = (out.structured as { parts: Array<{ ref: string; regionPx: MediaRegion; ffmpeg: string }> }).parts[0];
     return { ...part, referenced: referencedPart(part.ref, s.media.get(file.id)!)?.regionPx };
   } finally {

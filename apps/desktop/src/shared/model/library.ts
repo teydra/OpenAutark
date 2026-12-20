@@ -29,7 +29,7 @@ export interface CatalogRow {
   path: string;
   /** The commit it was read at: its files are read at this commit, which never changes ('' for one a team shared). */
   commit: string;
-  /** sha256 of its SKILL.md with whitespace runs as one space – what library.open checks the text it reads against. */
+  /** sha256 of its SKILL.md with whitespace runs as one space – what knowledge.open checks the text it reads against. */
   hash: string;
   /** The files beside its SKILL.md, by relative path. */
   files: string[];

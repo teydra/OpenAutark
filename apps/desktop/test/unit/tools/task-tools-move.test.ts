@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ctxFor, setup } from './helpers.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
+import { runToday } from './today.ts';
 
 function two() {
   const h = setup();
@@ -14,7 +15,7 @@ function two() {
   const move = t.create({ ...own, title: 'Move' });
   const target = t.create({ ...own, title: 'Target' });
   const update = async (id: string, args: Record<string, unknown>) => {
-    try { return JSON.stringify(await taskTools[1]!.run({ id, ...args } as never, ctxFor(h))); } catch (error) { return (error as Error).message; }
+    try { return JSON.stringify(await runToday(taskTools, 'tasks.update', { id, ...args }, ctxFor(h))); } catch (error) { return (error as Error).message; }
   };
   const unchanged = () => assert.deepEqual([t.get(move.id)!.kind, t.get(move.id)!.parentId, t.get(target.id)!.kind], ['todo', undefined, 'todo']);
   return { t, move, target, update, unchanged };

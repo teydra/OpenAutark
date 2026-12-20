@@ -34,19 +34,19 @@ type WriteArgs = { path?: string; folder?: string; title: string; text: string; 
 
 const write = defineTool<WriteArgs>({
   name: 'memory.write',
-  description: 'Keeps what a later turn of mine would not otherwise know – a fact, a wish of the person, a way that worked or failed – as a short Markdown note. knowledge.find finds it by its title, description, tags and text. The same title in a folder updates that note; a note that proved wrong or outdated I rewrite or forget.',
+  description: 'Keeps a short Markdown note for the turns after this one. It is for what a later turn of mine would not otherwise know: something I understood about a person, the work or this place, a way that worked or failed. knowledge.find finds it by title, description, tags and text. The same title in a folder rewrites that note, so a subject keeps one note; what proved wrong I rewrite or remove (memory.forget). A way of working that will be needed again becomes a skill (skills.save).',
   inputSchema: {
     type: 'object',
     properties: {
-      path: { ...PATH, description: 'A note to rewrite.' },
-      folder: { type: 'string', maxLength: 512, description: "Default my own (agents/<me>); company for everyone, branches/<space>, chats/<chat>, company/websites/<host>, company/apps/<process>, company/modes/<mode>, references/<person> for their own words, or any topic subfolder." },
+      path: { ...PATH, description: 'An existing note to rewrite, by its path.' },
+      folder: { type: 'string', maxLength: 512, description: 'Default my own (agents/<me>). company is for everyone; also branches/<space>, chats/<chat>, company/websites/<host>, company/apps/<process>, company/modes/<mode>, references/<person> for their own words, or any topic subfolder.' },
       title: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 50_000 },
       description: { type: 'string', minLength: 1, maxLength: 300, description: 'One line: when it matters and what it changes.' },
       tags: { type: 'array', items: { type: 'string' }, maxItems: 12, description: 'Words a later search would use, also common synonyms the text does not say (Boot: Schiff).' },
       source: { type: 'string', maxLength: 500, description: 'Where it came from, e.g. "message:<id>".' },
-      pinned: { type: 'boolean', description: 'true: in my prompt every turn, for the few things that stay true. false takes it out.' },
-      validTo: { type: 'string', maxLength: 40, description: 'A date from which it no longer holds; then it is hidden. A rewrite without it shows it again.' },
+      pinned: { type: 'boolean', description: 'true: in my prompt every turn, for the few things that stay true; false takes it out.' },
+      validTo: { type: 'string', maxLength: 40, description: 'A date from which it no longer holds; it is hidden then.' },
     },
     required: ['title', 'text', 'description'], additionalProperties: false,
   },
@@ -79,7 +79,7 @@ const write = defineTool<WriteArgs>({
 
 const forget = defineTool<{ path: string }>({
   name: 'memory.forget',
-  description: 'Deletes a memory note for good.',
+  description: 'Deletes one memory note for good, by its path. For a note that is wrong only in part, a rewrite (memory.write) keeps what still holds.',
   inputSchema: { type: 'object', properties: { path: PATH }, required: ['path'], additionalProperties: false },
   category: 'think',
   needs: {},

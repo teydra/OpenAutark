@@ -149,7 +149,7 @@ export function originLines(services: OriginServices, agentId: string, thread: s
     if (named) out.push(`Group ${view.id} "${excerpt(view.goal, 80)}":`);
     out.push(...own.map(saidLine));
   }
-  if (left > 0) out.push(`+ ${left} more ${left === 1 ? 'line' : 'lines'} – agents.split_results {"groupId", "idx", "steps"} shows what one does.`);
+  if (left > 0) out.push(`+ ${left} more ${left === 1 ? 'line' : 'lines'} – agents.split_results {"group", "part", "lastSteps"} shows what one does.`);
   return out.join('\n');
 }
 
@@ -165,7 +165,7 @@ export function siblingLines(services: Pick<RuntimeServices, 'runs'>, facts: { s
   const lines = facts.group.splits.filter((part) => part.id !== facts.split!.id).flatMap((part) => saidBy(services.runs, part, 0));
   const { shown, more } = newestPerPart(lines);
   if (!shown.length) return '';
-  return [SIBLING_HEADER, SIBLING_LEAD, ...shown.map(saidLine), ...(more > 0 ? [`+ ${more} more of my parts said something – agents.split_results {"idx", "steps"} shows what one does.`] : [])].join('\n');
+  return [SIBLING_HEADER, SIBLING_LEAD, ...shown.map(saidLine), ...(more > 0 ? [`+ ${more} more of my parts said something – agents.split_results {"part", "lastSteps"} shows what one does.`] : [])].join('\n');
 }
 
 /** How long a group's parts wait between two relayed notes: a minute, longer for a big group (RELAY_PER_PART_MS a part). */

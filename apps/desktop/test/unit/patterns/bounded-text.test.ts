@@ -1,4 +1,4 @@
-// Round 68 A + J: patterns.load says so outside the reference when it cuts a long pattern, and a summary string never ends in half an emoji.
+// Round 68 A + J: agents.templates with an id (patterns.load until 0.3.70) says so outside the reference when it cuts a long pattern, and a summary string never ends in half an emoji.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { parsePattern } from '../../../src/runtime/patterns/format.ts';
 import { PatternLibrary } from '../../../src/runtime/patterns/library.ts';
-import { patternTools } from '../../../src/runtime/patterns/tools.ts';
+import { exampleTeam } from '../../../src/runtime/patterns/tools.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { MemoryLogger } from '../fakes.ts';
@@ -36,12 +36,11 @@ function sized(size: number): string {
 test('A: a pattern cut at the load limit says so outside the reference; exactly at the limit and short ones do not', async () => {
   const f = fixture();
   try {
-    const [, load] = patternTools(f.library);
     f.store('pt_exact', sized(20_000));
     f.store('pt_over', sized(20_001));
-    const exact = textOf(await load.run({ id: 'pt_exact' }, f.ctx));
-    const over = textOf(await load.run({ id: 'pt_over' }, f.ctx));
-    const builtin = textOf(await load.run({ id: 'builtin:starter' }, f.ctx));
+    const exact = textOf(exampleTeam(f.library, 'pt_exact'));
+    const over = textOf(exampleTeam(f.library, 'pt_over'));
+    const builtin = textOf(exampleTeam(f.library, 'builtin:starter'));
     assert.doesNotMatch(exact, CUT);
     assert.doesNotMatch(builtin, CUT);
     assert.match(over, CUT);

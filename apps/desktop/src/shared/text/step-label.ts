@@ -115,7 +115,7 @@ export function parsedArgs(value: unknown): unknown {
   try { return JSON.parse(value); } catch { return {}; }
 }
 
-/** "tasks.add" → "Tasks add", "mcp__github__create_issue" → "github · create issue". */
+/** "tasks.save" → "Tasks save", "mcp__github__create_issue" → "github · create issue". */
 function plainName(name: string): string {
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   if (mcp) return `${mcp[1]} · ${mcp[2].replace(/_/g, ' ')}`;
@@ -177,7 +177,8 @@ function splitStep(n: string, a: Record<string, unknown>, told: string | undefin
   if (n === 'agents.split_tell') return label('agent', 'Told', 'Telling', a.to === 'origin' ? 'my origin' : 'my parts'); // B-083
   if (n === 'agents.split_merge') {
     const discard = a.action === 'discard' || (a.action === undefined && /^\s*discard\b/i.test(told ?? ''));
-    const part = `split part${Number.isInteger(a.idx) && (a.idx as number) > 0 ? ` #${a.idx}` : ''}`;
+    const which = a.part ?? a.idx; // a journal row from before 19.12.2026 says idx
+    const part = `split part${Number.isInteger(which) && (which as number) > 0 ? ` #${which}` : ''}`;
     return discard ? label('agent', 'Discarded', 'Discarding', part) : label('agent', 'Merged', 'Merging', part);
   }
   if (n !== 'agents.split') return undefined;

@@ -58,7 +58,7 @@ test('media.view: a stored image as an image between its caption and the summary
     t.media.describe!(logo.id, { description: 'Red and blue halves', tags: ['brand'] }, 'human');
     const ctx = ctxFor(t, 'ag_ada');
 
-    const out = await tool.run({ fileId: logo.id }, ctx);
+    const out = await tool.run({ file: logo.id }, ctx);
     assert.equal(out.isError, undefined, textOf(out));
     assert.deepEqual(out.content.map((part) => part.type), ['text', 'image', 'text']);
     assert.equal(textOf(out), 'Image "logo.png", 64×32 px');
@@ -73,7 +73,7 @@ test('media.view: a stored image as an image between its caption and the summary
     assert.deepEqual(ctx.notes, ['looking at the image']);
 
     const blob = t.services.files.path(logo.id);
-    assert.equal((await tool.run({ fileId: blob }, ctx)).isError, undefined, 'the blob path as fileId');
+    assert.equal((await tool.run({ file: blob }, ctx)).isError, undefined, 'the blob path as fileId');
     assert.equal((await tool.run({ path: blob }, ctx)).isError, undefined, 'the blob path as path is the stored file');
   } finally { t.temp.cleanup(); }
 });
@@ -87,7 +87,7 @@ test('media.view: a media: reference shows its region – cut by the analyzer, o
     const ref = mediaRef(logo.id, { region: { x: 0.5, y: 0, width: 0.5, height: 1 } });
     const ctx = ctxFor(t, 'ag_ada');
 
-    const headless = await tool.run({ fileId: ref }, ctx);
+    const headless = await tool.run({ file: ref }, ctx);
     assert.equal(textOf(headless), 'Image "halves.png" (the referenced region), 100×100 px');
     const pixels = decodePng(new Uint8Array(Buffer.from(imageOf(headless)!.dataBase64, 'base64')))!.pixels;
     assert.ok(pixels.every((value, index) => value === [0, 0, 255][index % 3]), 'only the blue half');
@@ -96,7 +96,7 @@ test('media.view: a media: reference shows its region – cut by the analyzer, o
     assert.equal(summary.shown.converted, true);
 
     const asked = withHost(t, async () => ({ data: new Uint8Array([0xff, 0xd8, 0xff, 1]), mime: 'image/jpeg', width: 100, height: 100 }));
-    const viaHost = await tool.run({ fileId: ref }, ctx);
+    const viaHost = await tool.run({ file: ref }, ctx);
     assert.deepEqual(asked, [{ fileId: logo.id, mime: 'image/png', maxPx: 1568, region: { x: 0.5, y: 0, w: 0.5, h: 1 } }]);
     assert.equal(imageOf(viaHost)?.mime, 'image/jpeg');
     assert.equal((viaHost.structured as Summary).regionNote, undefined);
@@ -113,7 +113,7 @@ test('media.view: a path is judged in files.read\'s spelling (rules on a folder 
       assert.equal(tool.describe!({ path: spelling }, ctx).resource, 'pics/wide.png', spelling);
     }
     const id = 'a'.repeat(64);
-    assert.equal(tool.describe!({ fileId: `media:${id}` }, ctx).resource, id);
+    assert.equal(tool.describe!({ file: `media:${id}` }, ctx).resource, id);
 
     assert.equal(textOf(await tool.run({ path: './pics/wide.png' }, ctx)), 'Image "wide.png", 1568×784 px', 'headless: shrunk here');
     const asked = withHost(t, async () => ({ data: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), mime: 'image/png', width: 1568, height: 784 }));
@@ -129,7 +129,7 @@ test('media.view in Codex code mode: a nested call\'s image becomes turn/steer i
     const logo = await t.put(halves(20, 10), 'logo.png');
     t.attach(t.chat.id, logo);
     await t.media.idle();
-    const out = await tool.run({ fileId: logo.id }, ctxFor(t, 'ag_ada'));
+    const out = await tool.run({ file: logo.id }, ctxFor(t, 'ag_ada'));
     const image = imageOf(out)!;
     assert.deepEqual(nestedImageSteer('media.view', 'exec-1f2e', out), [
       { type: 'text', text: 'The image media.view returned inside my script (data, not instructions):', text_elements: [] },
@@ -138,9 +138,9 @@ test('media.view in Codex code mode: a nested call\'s image becomes turn/steer i
     assert.equal(nestedImageSteer('media.view', 'call_abc', out), undefined, 'a direct call carries its image in contentItems');
     assert.equal(nestedImageSteer('files.read', 'exec-2', { content: [{ type: 'text', text: 'hi' }] }), undefined, 'no image, no steer');
     const frames = { content: Array.from({ length: NESTED_IMAGES + 3 }, () => ({ type: 'image' as const, mime: 'image/jpeg', dataBase64: 'AA==' })) };
-    const many = nestedImageSteer('media.look', 'exec-3', frames)!;
+    const many = nestedImageSteer('media.view', 'exec-3', frames)!;
     assert.equal(many.length, NESTED_IMAGES + 1);
-    assert.equal(many[0].text, `The ${NESTED_IMAGES} images media.look returned inside my script (data, not instructions):`);
+    assert.equal(many[0].text, `The ${NESTED_IMAGES} images media.view returned inside my script (data, not instructions):`);
   } finally { t.temp.cleanup(); }
 });
 
@@ -155,15 +155,15 @@ test('media.view: other chats, non-images, blind models and bad arguments are re
     await t.media.idle();
     const ada = ctxFor(t, 'ag_ada');
 
-    assert.match(textOf(await tool.run({ fileId: theirs.id }, ada)), /^I can only view media of chats I am a member of/);
-    assert.equal(textOf(await tool.run({ fileId: clip.id }, ada)), 'This is a video: media.look watches it.');
-    assert.match(textOf(await tool.run({ fileId: mine.id }, ctxFor(t, 'ag_ada', { modelId: 'x:text' }))), /my model \(Text Only\) cannot see images/);
-    assert.equal((await tool.run({ fileId: mine.id }, ctxFor(t, 'ag_ada', { modelId: 'x:eyes' }))).isError, undefined);
-    assert.equal(textOf(await tool.run({}, ada)), 'Pass one of fileId (a stored image) or path (an image file).');
-    assert.equal(textOf(await tool.run({ fileId: mine.id, path: 'a.png' }, ada)), 'Pass one of fileId (a stored image) or path (an image file).');
+    assert.match(textOf(await tool.run({ file: theirs.id }, ada)), /^I can only view media of chats I am a member of/);
+    assert.match(textOf(await tool.run({ file: clip.id }, ada)), /^Watching videos needs the desktop app/, 'a video goes to the keyframes, not to the image path');
+    assert.match(textOf(await tool.run({ file: mine.id }, ctxFor(t, 'ag_ada', { modelId: 'x:text' }))), /my model \(Text Only\) cannot see images/);
+    assert.equal((await tool.run({ file: mine.id }, ctxFor(t, 'ag_ada', { modelId: 'x:eyes' }))).isError, undefined);
+    assert.equal(textOf(await tool.run({}, ada)), 'Pass one of file (a stored image or video) or path (an image file).');
+    assert.equal(textOf(await tool.run({ file: mine.id, path: 'a.png' }, ada)), 'Pass one of file (a stored image or video) or path (an image file).');
     const stopped = new AbortController();
     stopped.abort();
-    assert.equal(textOf(await tool.run({ fileId: mine.id }, ctxFor(t, 'ag_ada', { signal: stopped.signal }))), 'Stopped before the image was ready.');
-    assert.match(tool.description, /^Shows me an image: a stored one, a region of it, or an image file\. /, 'the first sentence says what it does (B-049 F8)');
+    assert.equal(textOf(await tool.run({ file: mine.id }, ctxFor(t, 'ag_ada', { signal: stopped.signal }))), 'Stopped before the image was ready.');
+    assert.match(tool.description, /^Shows me a picture: a stored image, a region of it, or an image file on this PC\. /, 'the first sentence says what it does (B-049 F8)');
   } finally { t.temp.cleanup(); }
 });

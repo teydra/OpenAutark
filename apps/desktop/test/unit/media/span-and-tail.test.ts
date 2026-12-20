@@ -36,11 +36,11 @@ interface Parts { marksFile: string; parts: Part[] }
 test('media.segments: a span inside one tenth of a second keeps its start and end', async () => {
   const t = await video(45_000);
   try {
-    const marked = await t.run<Parts>('segments', { fileId: t.fileId, text: 'Blink', start: '1.005', end: '1.045' });
-    await t.run('segments', { fileId: t.fileId, text: 'Laugh', start: '12', end: '18' });
+    const marked = await t.run<Parts>('segments', { file: t.fileId, text: 'Blink', start: '1.005', end: '1.045' });
+    await t.run('segments', { file: t.fileId, text: 'Laugh', start: '12', end: '18' });
     // A note written before, or by hand, in tenths.
     writeFileSync(marked.marksFile, `${readFileSync(marked.marksFile, 'utf8')}- 0:20.5–0:21.0 Old\n`);
-    const [blink, laugh, old] = (await t.run<Parts>('segments', { fileId: t.fileId })).parts;
+    const [blink, laugh, old] = (await t.run<Parts>('segments', { file: t.fileId })).parts;
 
     assert.deepEqual([blink.span, blink.start, blink.end], ['0:01.005–0:01.045', 1.005, 1.045]);
     assert.deepEqual(parseMediaRef(blink.ref), { fileId: t.fileId, startMs: 1005, endMs: 1045 });
@@ -60,15 +60,15 @@ test('media.transcribe: a long transcript is read on from where the answer ended
     const said = `${'Discussion. '.repeat(3500)}Vote.`; // 42,005 characters: three answers
     storeHearing(t.h.services, t.fileId, said);
 
-    const heard = await t.run<{ transcript: string; transcriptNote: string }>('listen', { fileId: t.fileId, question: 'What was decided?' });
+    const heard = await t.run<{ transcript: string; transcriptNote: string }>('listen', { file: t.fileId, question: 'What was decided?' });
     // no span was asked, so the text is the whole recording's (part #2's E fix adds that half)
     assert.equal(heard.transcriptNote, `The first 4000 of ${said.length} characters; media.transcribe with from: 4000 reads on. It is the whole recording's, without times.`);
 
-    let part = await t.run<Transcribed>('transcribe', { fileId: t.fileId, from: 4000 });
+    let part = await t.run<Transcribed>('transcribe', { file: t.fileId, from: 4000 });
     let read = heard.transcript.slice(0, 4000) + part.transcript;
     assert.deepEqual([part.truncated, part.next, part.characters], [true, 24_000, said.length]);
     while (part.next !== undefined) {
-      part = await t.run<Transcribed>('transcribe', { fileId: t.fileId, from: part.next });
+      part = await t.run<Transcribed>('transcribe', { file: t.fileId, from: part.next });
       read += part.transcript;
     }
     assert.equal(part.truncated, undefined);

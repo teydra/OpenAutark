@@ -192,9 +192,9 @@ test('agents.create: a manager keeps same-kind hires in its own space (second co
     return org.get((out.structured as { agentId: string }).agentId)!;
   };
   assert.equal((await hire(leadB, { template: 'operations' })).spaceId, second.id, 'company B keeps its hire');
-  assert.equal((await hire(manager, { template: 'operations', managerId: leadB.id })).spaceId, second.id, 'the new manager\'s space, not the hiring agent\'s');
+  assert.equal((await hire(manager, { template: 'operations', manager: leadB.id })).spaceId, second.id, 'the new manager\'s space, not the hiring agent\'s');
   assert.equal((await hire(manager, { template: 'operations' })).spaceId, first.id, 'the space-less Manager: first company');
-  assert.equal((await hire(manager, { role: 'Assistant', managerId: leadB.id })).spaceId, second.id, 'no template: the new manager\'s space');
+  assert.equal((await hire(manager, { role: 'Assistant', manager: leadB.id })).spaceId, second.id, 'no template: the new manager\'s space');
   assert.equal(org.create({ template: 'operations', managerId: leadB.id, createdBy: 'human' }).spaceId, second.id, 'a human hire into company B stays there');
   assert.equal(org.create({ template: 'operations', createdBy: 'human' }).spaceId, first.id, 'without a manager: the first company');
   const secretary = await hire(leadB, { template: 'secretary' });

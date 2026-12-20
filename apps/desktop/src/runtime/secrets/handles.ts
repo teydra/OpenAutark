@@ -17,7 +17,7 @@
 //   a code) that shows up withholds the whole text (B-080, live 07.11.2026: a CVC refused in a command went over the
 //   clipboard instead). The summary says honestly what is not covered: a command can write the value elsewhere or print it changed.
 // * Typing on a screen (review regress #2 – the leak guard turns a known value into its handle, so typing needs the
-//   handle too): computer.type, computer.act set_value and phone.type take secret://<id> in their text, on this PC
+//   handle too): computer.act (type, set_value) and phone.act (type) take secret://<id> in their value, on this PC
 //   only (`judgeTyped`/`typedText`): the summary says a screenshot can
 //   show it where the field does not hide it; what the step returns is masked like a command's output.
 // * No tool prints a value: there is no "show the secret" path, only these sinks.

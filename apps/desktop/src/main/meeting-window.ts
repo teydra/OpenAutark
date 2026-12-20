@@ -19,7 +19,7 @@ import { chromeUserAgent } from './workspace-session.ts';
 export interface MeetingWindowDeps extends BridgeWindowDeps {
   preload: string;
   platform: NodeJS.Platform;
-  /** Capture.screens(): the displays by number, in computer.click's pixels. */
+  /** Capture.screens(): the displays by number, in computer.act's pixels. */
   screens(): Placed[];
   /** desktopCapturer.getSources */
   getSources(options: SourcesOptions): Promise<DesktopCapturerSource[]>;

@@ -8,7 +8,7 @@ import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import { localAgentTurn, text, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from './harness.ts';
 
-const tool = chatTools.find(item => item.name === 'chat.search')!;
+const tool = chatTools.find(item => item.name === 'chat.read')!; // with a query (chat.search before 19.12.2026)
 
 function setup() {
   const h = harness();
@@ -28,12 +28,12 @@ function setup() {
     ...localAgentTurn(h.services, h.org.require('ag_ada'), 'run_search'), services: h.services, mode: 'general',
     signal: new AbortController().signal, status() {},
   };
-  const search = (query: string, limit?: number, chatId?: string) => tool.run({ query, limit, chatId }, ctx);
+  const search = (query: string, limit?: number, chatId?: string) => tool.run({ query, limit, chat: chatId }, ctx);
   const enable = () => settings.update({ chat: { rankedSearch: true } });
   return { h, visible, hidden, post, ctx, settings, search, enable };
 }
 
-test('chat.search keeps all-word prefixes until explicitly enabled and restores them on reset', async () => {
+test('chat.read with a query keeps all-word prefixes until explicitly enabled and restores them on reset', async () => {
   const { h, visible, post, settings, search, enable } = setup();
   post(visible.id, 'orchid harbor budget', 1);
   post(visible.id, 'orchid orchid orchid orchid', 1000);
@@ -105,7 +105,7 @@ for (const rankedSearch of [false, true]) {
     for (const id of [undefined, '', '   ', HUMAN_ID, 'ag_unknown']) {
       const caller = { ...ctx, agent: { ...ctx.agent, id: id as string } };
       await assert.rejects(tool.run({ query: 'orchid' }, caller), { code: 'forbidden' });
-      await assert.rejects(tool.run({ query: 'orchid', chatId: visible.id }, caller), { code: 'forbidden' });
+      await assert.rejects(tool.run({ query: 'orchid', chat: visible.id }, caller), { code: 'forbidden' });
     }
     for (const memberId of [undefined, '', '   ']) assert.deepEqual(h.chats.search('orchid', { memberId }), []);
   });

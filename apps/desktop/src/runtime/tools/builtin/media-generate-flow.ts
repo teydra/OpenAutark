@@ -27,7 +27,7 @@ import { clip, defineTool, internal } from './util.ts';
 const UNLINKED_NOTE = 'This run has no chat of mine, so the file stays private (not linked, not described): attach the fileId to a message to share it.';
 const CHARGED_NOTE = 'The provider may already have made and charged it; I check before I try again.';
 
-interface GenerationToolSpec<A> {
+interface GenerationToolSpec<A> extends Pick<ToolDef, 'oldFields'> {
   name: string;
   kind: GenerationKind;
   description: string;
@@ -113,6 +113,7 @@ export function generationTool<A extends object>(spec: GenerationToolSpec<A>): T
   const services = (ctx: ToolContext) => ctx.services as RouteServices;
   return defineTool<A>({
     name: spec.name,
+    ...(spec.oldFields ? { oldFields: spec.oldFields } : {}),
     description: spec.description,
     inputSchema: spec.inputSchema,
     category: 'write_local',

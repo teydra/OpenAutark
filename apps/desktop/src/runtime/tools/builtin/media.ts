@@ -1,11 +1,11 @@
 // Media library tools: media.search (find stored images, recordings, videos and documents by
 // name, description, tags, kind and chat), media.describe (save what a file shows) and
 // media.transcribe (the transcript of a recording or video – the one stored with the file, or one hearing run through
-// RuntimeServices.stt.hearFile (Einfach-Runde 29.11.2026: the one hearing job); addition MM1). With them in `mediaTools`: media.look
-// (MM4, media-look.ts: keyframes of a video with timestamps and a transcript excerpt), media.listen
+// RuntimeServices.stt.hearFile (Einfach-Runde 29.11.2026: the one hearing job); addition MM1). With them in `mediaTools`: media.listen
 // (MM10, media-listen.ts: a listening model's answer about music, sounds and voices; B-058 G9: any
 // recording or video, and without a listening model a local hearing report with sound tags), media.view
-// (see a stored image) and the generation tools (media-generate.ts). Shared helpers live in media-common.ts.
+// (media-view.ts: see a stored image or an image file; a stored video comes as keyframes with timestamps and a
+// transcript excerpt from media-look.ts, which was media.look until 0.3.70) and the generation tools (media-generate.ts). Shared helpers live in media-common.ts.
 // The tool descriptions are the prompt fragment that asks agents to describe media they
 // inspect – there is no automatic description; vision-capable agents write it when they look.
 // Owns: argument handling of search, describe and transcribe, and the list of media tools.
@@ -25,29 +25,29 @@ import { DATA_NOTE, mediaFileId, readableMedia, TRANSCRIPT_NOTE, untilStopped, v
 import { generationTools } from './media-generate.ts';
 import { hearsHere } from './media-hearing.ts'; // B-058 G9: the one format/length gate (media/hear-any.ts)
 import { listen } from './media-listen.ts';
-import { look } from './media-look.ts';
-import { mediaView } from './media-view.ts'; // B-058 G10 (T4): media.view – see a stored or workspace image
+import { mediaView } from './media-view.ts'; // B-058 G10 (T4): media.view – see a stored image or video, or a workspace image
 import { mediaSegmentTools } from './media-segments.ts'; // media.segments: marked parts of a file, in a memory note
 import { clip, defineTool, internal, resolveChat } from './util.ts';
 
 const KINDS: MediaKind[] = ['image', 'audio', 'video', 'document', 'other'];
 const TRANSCRIPT_CHARS = 20_000;
-const search = defineTool<{ query?: string; kind?: MediaKind; chatId?: string; limit?: number }>({
+const search = defineTool<{ query?: string; kind?: MediaKind; chat?: string; limit?: number }>({
   name: 'media.search',
+  oldFields: { chatId: 'chat' },
   description: 'Finds stored images, recordings, videos and documents by name, description or tags.',
   inputSchema: {
     type: 'object',
     properties: {
-      query: { type: 'string', maxLength: 200 }, kind: { type: 'string', enum: KINDS }, chatId: { type: 'string', description: 'One chat; default all of mine.' },
+      query: { type: 'string', maxLength: 200 }, kind: { type: 'string', enum: KINDS }, chat: { type: 'string', description: 'One chat; default all of mine.' },
       limit: { type: 'integer', minimum: 1, maximum: 50 },
     },
     additionalProperties: false,
   },
   category: 'read',
   needs: {},
-  describe: (args) => internal(`Search media${args.query ? ` "${clip(args.query, 60)}"` : ''}`, args.chatId),
+  describe: (args) => internal(`Search media${args.query ? ` "${clip(args.query, 60)}"` : ''}`, args.chat),
   async run(args, ctx) {
-    const conversationId = args.chatId ? resolveChat(ctx, args.chatId) : undefined;
+    const conversationId = args.chat ? resolveChat(ctx, args.chat) : undefined;
     const items = new MediaLibrary(ctx.services).list(
       { text: args.query?.trim() || undefined, kind: args.kind, conversationId, limit: args.limit ?? 20 },
       { kind: 'agent', agentId: ctx.agent.id });
@@ -55,23 +55,24 @@ const search = defineTool<{ query?: string; kind?: MediaKind; chatId?: string; l
   },
 });
 
-const describeMedia = defineTool<{ fileId: string; description: string; tags?: string[] }>({
+const describeMedia = defineTool<{ file: string; description: string; tags?: string[] }>({
   name: 'media.describe',
-  description: 'Saves a description and tags for a stored file. What I describe when I see it – a picture, a screenshot, a recording – media.search finds later.',
+  oldFields: { fileId: 'file' },
+  description: 'Saves a description and tags for a stored file. What I describe when I see it (a picture, a screenshot, a recording), media.search finds later.',
   inputSchema: {
     type: 'object',
     properties: {
-      fileId: FILE_ID_PROPERTY,
-      description: { type: 'string', minLength: 1, maxLength: MEDIA_LIMITS.description, description: 'What it shows, visible text, style, purpose; people by role.' },
+      file: FILE_ID_PROPERTY,
+      description: { type: 'string', minLength: 1, maxLength: MEDIA_LIMITS.description, description: 'What it shows, the visible text, style, purpose; people by their role.' },
       tags: { type: 'array', items: { type: 'string', minLength: 1, maxLength: MEDIA_LIMITS.tag }, maxItems: MEDIA_LIMITS.tags },
     },
-    required: ['fileId', 'description'], additionalProperties: false,
+    required: ['file', 'description'], additionalProperties: false,
   },
   category: 'write_local',
   needs: {},
-  describe: (args) => internal(`Describe media ${clip(mediaFileId(args.fileId) ?? args.fileId, 70)}`, mediaFileId(args.fileId)),
+  describe: (args) => internal(`Describe media ${clip(mediaFileId(args.file) ?? args.file, 70)}`, mediaFileId(args.file)),
   async run(args, ctx) {
-    const found = readableMedia(ctx, args.fileId, 'describe');
+    const found = readableMedia(ctx, args.file, 'describe');
     if ('refused' in found) return found.refused;
     if (!args.description.trim()) return failure('Write a description.');
     const next = found.media.describe(found.info.fileId, { description: args.description, ...(args.tags ? { tags: args.tags } : {}) }, ctx.agent.id);
@@ -79,19 +80,20 @@ const describeMedia = defineTool<{ fileId: string; description: string; tags?: s
   },
 });
 
-const transcribe = defineTool<{ fileId: string; from?: number }>({
+const transcribe = defineTool<{ file: string; from?: number }>({
   name: 'media.transcribe',
+  oldFields: { fileId: 'file' },
   description: 'Returns the transcript of a stored recording or video, made now if none is saved. New attachments arrive with theirs already. A long one comes in parts.',
   inputSchema: {
     type: 'object',
-    properties: { fileId: FILE_ID_PROPERTY, from: { type: 'integer', minimum: 0, description: 'Characters already read: `next` of the last part.' } },
-    required: ['fileId'], additionalProperties: false,
+    properties: { file: FILE_ID_PROPERTY, from: { type: 'integer', minimum: 0, description: 'Characters already read: the `next` of the last part.' } },
+    required: ['file'], additionalProperties: false,
   },
   category: 'read',
   needs: {},
-  describe: (args) => internal(`Transcribe media ${clip(mediaFileId(args.fileId) ?? args.fileId, 70)}`, mediaFileId(args.fileId)),
+  describe: (args) => internal(`Transcribe media ${clip(mediaFileId(args.file) ?? args.file, 70)}`, mediaFileId(args.file)),
   async run(args, ctx) {
-    const found = readableMedia(ctx, args.fileId, 'transcribe');
+    const found = readableMedia(ctx, args.file, 'transcribe');
     if ('refused' in found) return found.refused;
     const { info } = found;
     if (info.kind !== 'audio' && info.kind !== 'video') return failure('Only recordings and videos have a transcript.');
@@ -117,4 +119,4 @@ const transcribe = defineTool<{ fileId: string; from?: number }>({
   },
 });
 
-export const mediaTools: ToolDef[] = [search, describeMedia, transcribe, look, mediaView, listen, ...mediaSegmentTools, ...generationTools];
+export const mediaTools: ToolDef[] = [search, describeMedia, transcribe, mediaView, listen, ...mediaSegmentTools, ...generationTools];

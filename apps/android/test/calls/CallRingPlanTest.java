@@ -132,7 +132,7 @@ public final class CallRingPlanTest {
         return CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"alert\":\"" + alert + "\"" + extra + "}"), null);
     }
 
-    /** The agent's own volume and vibrate (chat.call): a sound ring follows them; the person's Display only, the night and a cellular call win; an older PC's ring is as before. */
+    /** The agent's own volume and vibrate (call.ring): a sound ring follows them; the person's Display only, the night and a cellular call win; an older PC's ring is as before. */
     private static void feel() {
         CallRingPlan.Plan old = CallRingPlan.plan(ring("sound"), UNLOCKED);
         check(old.volume == 100 && old.vibrate && old.sound, "no volume and no vibrate (an older PC): today's ring – full ring volume, vibrating");

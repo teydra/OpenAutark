@@ -83,7 +83,7 @@ export function webNeed(reach: WebReach | undefined, args: Record<string, unknow
 }
 
 /** The files one argument names: a path or a list of them (a URL with `//` is none here – a `file:` one counts through fileUrls). */
-function pathsIn(value: unknown): string[] {
+export function pathsIn(value: unknown): string[] {
   return (Array.isArray(value) ? value : [value]).flatMap((one) => {
     const named = str(one);
     if (!named || /^[a-z][a-z0-9+.-]*:\/\//i.test(named)) return [];

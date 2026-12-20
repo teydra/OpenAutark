@@ -173,7 +173,7 @@ export function openCatalogFile(services: Services): Handle {
 
 /** For the runtime's start (P8): opens the catalogue now so finds can use it and a stale one syncs in the background. Never throws. */
 export function warmCatalog(services: Services): void {
-  try { openCatalogFile(services); } catch { /* the first library.find tries again */ }
+  try { openCatalogFile(services); } catch { /* the first public search tries again */ }
 }
 
 /** Waits for the sync that is running (tests, and a caller that wants the rows now); resolves at once when none runs. */
@@ -186,7 +186,7 @@ export function syncCatalog(services: Services): Promise<SyncResult> {
   return start(openCatalogFile(services));
 }
 
-/** The words library.find and the others say when the index could not be read. */
+/** The words the public search and the others say when the index could not be read. */
 export const notReadable = (why: string): string => `The library index could not be read (${why}).`;
 
 /** The catalogue ready to search: one without rows waits for the sync that fills it (one starts now if none runs). */

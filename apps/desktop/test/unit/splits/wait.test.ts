@@ -315,7 +315,7 @@ test('four parts of mine run at once while the call waits; it holds until the fi
 
 test('the tool: wait is a boolean of its own, the parts start inside the call and it answers with their results', async () => {
   const schema = splitTool.inputSchema as { properties: Record<string, { type?: string }>; additionalProperties?: boolean; required: string[] };
-  assert.deepEqual(schema.properties.wait, { type: 'boolean', description: 'true: start now and return results in this call.' });
+  assert.deepEqual(schema.properties.wait, { type: 'boolean', description: "true: the parts start now and their results return in this call; a new message or a part's question ends the wait." });
   assert.equal(schema.additionalProperties, false, 'nothing else reaches the service');
   assert.deepEqual(schema.required, ['goal', 'parts'], 'a split without wait is unchanged');
 

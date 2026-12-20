@@ -5,9 +5,9 @@
 // Owns: chat.read (B-050 round 4: a complete read of the turn's own chat counts as seen when the turn ends done –
 // chat/turn-reads.ts; 13.11.2026, owner: "ein kleines Limit von wie viel Kontext und ein Limit von wie alt … dahinter nicht mehr,
 // nur wenn sie praktisch genau nach Datum sucht": without a place it shows the lines of the last CHAT_DAYS before the newest,
-// at most READ_CHARS; older ones by date (`from`), by seq or page), chat.search (B-050 K5: the lines of the agent's context – chat-lines.ts over context/render.ts),
+// at most READ_CHARS; older ones by date (`from`), by seq or page; with a query the lines that hold its words in one chat or all of the agent's – chat-search.ts, chat.search before 19.12.2026, B-050 K5: the lines of the agent's context, chat-lines.ts over context/render.ts),
 // chat.list (archived chats included and marked: archive only hides a chat from the person's list, C2; the title the
-// agent sees, B-050 K2); making chats (chat.create, chat.direct) is in chat-rooms.ts, changing one (members, name, lead,
+// agent sees, B-050 K2); opening chats (chat.open) is in chat-rooms.ts, changing one (members, name, lead,
 // place, reply mode, archive, leaving) is chat.update in chat-update.ts (whom a call names and who may join by an agent:
 // chat-joins.ts), the agent's own messages (edit, delete) in chat-messages.ts.
 // Never: reads chats the agent is not a member of.
@@ -17,13 +17,13 @@ import { CHAT_ID_PROPERTY, json, text } from '../types.ts';
 import { noteTurnRead, readThrough } from '../../chat/turn-reads.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { directPair, type Message } from '../../../shared/model/chat.ts';
-import { authorName, defineTool, internal, parseWhen, resolveChat, viewTitle } from './util.ts';
+import { authorName, clip, defineTool, internal, parseWhen, resolveChat, viewTitle } from './util.ts';
 import { chatUpdateTools } from './chat-update.ts';
 import { chatRoomTools } from './chat-rooms.ts';
 import { chatMessageTools } from './chat-messages.ts';
 import { chatSendTools } from './chat-send.ts';
 import { readLines } from './chat-lines.ts';
-import { searchChats } from './chat-search.ts';
+import { SEARCH_LIMIT, SEARCH_MAX, searchChats, searches } from './chat-search.ts';
 import { whole } from '../outputs.ts';
 import { CHAT_DAYS } from '../../context/delta.ts';
 import { profileZone } from '../../context/time.ts';
@@ -62,23 +62,36 @@ function within(lines: string[], forward: boolean, rest: (left: number) => strin
   return left > 0 ? (forward ? [...out, rest(left)] : [rest(left), ...out]) : out;
 }
 
-const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: number; from?: string; limit?: number; seq?: number }>({
+const readChat = defineTool<{ chat?: string; query?: string; beforeSeq?: number; afterSeq?: number; from?: string; limit?: number; seq?: number }>({
   name: 'chat.read',
-  description: `Reads a chat's messages as lines, newest last. Without arguments I get the last ${CHAT_DAYS} days, up to about ${READ_CHARS.toLocaleString('en-US')} characters.`,
+  // 19.12.2026 (CEO: fewer and simpler tools): reading by words is reading – chat.search is an old name of this tool.
+  replaces: { 'chat.search': true },
+  oldFields: { chatId: 'chat' },
+  description: `Reads a chat's messages as lines, newest last. Without arguments I get this chat's last ${CHAT_DAYS} days, up to about ${READ_CHARS.toLocaleString('en-US')} characters. With query I get only the lines that hold those words, from every chat of mine unless I name one.`,
   inputSchema: {
     type: 'object',
     properties: {
-      chatId: CHAT_ID_PROPERTY, beforeSeq: { type: 'integer', minimum: 0, description: 'Page back from this number.' }, afterSeq: { type: 'integer', minimum: 0 },
+      chat: CHAT_ID_PROPERTY,
+      query: { type: 'string', minLength: 1, description: 'Words to look for; each hit comes back as its chat line.' },
+      seq: { type: 'integer', minimum: 1, description: 'One message whole, by its number.' },
+      beforeSeq: { type: 'integer', minimum: 0, description: 'Page back from this number.' },
+      afterSeq: { type: 'integer', minimum: 0, description: 'Page forward from this number.' },
       from: { type: 'string', minLength: 4, description: 'From this date or time on, e.g. "2026-11-10" or "2026-11-10T14:00".' },
-      limit: { type: 'integer', minimum: 1, maximum: 100 }, seq: { type: 'integer', minimum: 1, description: 'One message whole.' },
+      limit: { type: 'integer', minimum: 1, maximum: 100, description: `How many lines; default 30 (with query ${SEARCH_LIMIT}, at most ${SEARCH_MAX}).` },
     },
     additionalProperties: false,
   },
   category: 'read',
+  // A search spans the agent's chats: only this company's own verified agent may make one (as chat.search). No result of
+  // chat.read is replayed – membership may have changed, cached excerpts cannot be revalidated, and a resend under a search's
+  // call id must not get its hits (the journal's rows say only the tool's name); a resend reads again with a fresh call.
+  localAgentOnly: searches,
+  suppressResultReplay: () => true,
   needs: {},
-  describe: (args, ctx) => internal('Read chat', args.chatId ?? ctx.conversationId),
+  describe: (args, ctx) => args.query !== undefined ? internal(`Search chats for "${clip(args.query, 60)}"`) : internal('Read chat', args.chat ?? ctx.conversationId),
   async run(args, ctx) {
-    const conversationId = resolveChat(ctx, args.chatId);
+    if (args.query !== undefined) return searchChats({ query: args.query, chat: args.chat, limit: args.limit }, ctx);
+    const conversationId = resolveChat(ctx, args.chat);
     const limit = args.limit ?? 30;
     if (args.seq !== undefined) {
       const one = ctx.services.chats.messages(conversationId, { afterSeq: args.seq - 1, limit: 1 }).filter((message) => message.seq === args.seq);
@@ -127,17 +140,18 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
   },
 });
 
-const listChats = defineTool<{ search?: string }>({
+const listChats = defineTool<{ query?: string }>({
   name: 'chat.list',
+  oldFields: { search: 'query' },
   // 3.4.46 (11.12.2026): a Manager read "not in my list" as "does not exist" and cancelled a colleague's reminder to the
   // person's 1:1 with that colleague – ten runs over one chat id. The person has a 1:1 with each of us.
-  description: "Lists the chats I am in with id, title, members and open tasks – only mine: a colleague's chats, also each colleague's own 1:1 with the person, are real and not listed. archived: off the person's list, work goes on; direct: my default 1:1; parentId: the chat above.",
-  inputSchema: { type: 'object', properties: { search: { type: 'string', description: 'Words of the title.' } }, additionalProperties: false },
+  description: "Lists the chats I am in with id, title, members and open tasks. Only mine: a colleague's chats, also their own 1:1 with the person, exist without being listed here. archived means off the person's list while work goes on, direct marks my default 1:1, parentId the chat above.",
+  inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Words of the title.' } }, additionalProperties: false },
   category: 'read',
   needs: {},
   describe: () => internal('List chats'),
   async run(args, ctx) {
-    const chats = ctx.services.chats.list({ forMember: ctx.agent.id, search: args.search, includeHidden: true });
+    const chats = ctx.services.chats.list({ forMember: ctx.agent.id, search: args.query, includeHidden: true });
     return json(chats.slice(0, 100).map((chat) => ({
       id: chat.id, title: viewTitle(ctx, chat, chat.members), lastSeq: chat.lastSeq, openTasks: chat.openTasks,
       // B-078: the chat tree I build with chat.update parentId.
@@ -150,4 +164,4 @@ const listChats = defineTool<{ search?: string }>({
   },
 });
 
-export const chatTools: ToolDef[] = [readChat, listChats, searchChats, ...chatRoomTools, ...chatUpdateTools, ...chatMessageTools, ...chatSendTools];
+export const chatTools: ToolDef[] = [readChat, listChats, ...chatRoomTools, ...chatUpdateTools, ...chatMessageTools, ...chatSendTools];

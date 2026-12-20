@@ -21,7 +21,7 @@ import { changedLines, type SentKey } from './volatile-delta.ts';
 const START_NS = 'standing-start';
 const TEXT_NS = 'standing-text';
 
-/** The sections whose texts come from GitHub; the others are the agent's own, the company's and the tool offer (context/prompt-stable.ts). */
+/** The sections whose texts come from GitHub; the others are the agent's own and the company's (context/prompt-stable.ts). */
 const STANDING: ReadonlySet<string> = new Set(['identity', 'how']);
 
 /** A session's standing text by section name. */

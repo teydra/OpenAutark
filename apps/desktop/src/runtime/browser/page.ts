@@ -57,7 +57,7 @@ export interface PageLike {
   keyboard: { press(key: string): Promise<void> };
   mouse: { wheel(deltaX: number, deltaY: number): Promise<void>; move?(x: number, y: number): Promise<void> };
   on(event: 'download', listener: (download: DownloadLike) => void): unknown;
-  /** browser.eval, browser.wait, password fields: an expression evaluated in the page, awaited when it is a promise. */
+  /** browser.eval, waits for the page, password fields: an expression evaluated in the page, awaited when it is a promise. */
   evaluate?(expression: string): Promise<unknown>;
   /** BEFUND §6: the page's frames (the main one first), for the hidden fields of a payment iframe. */
   frames?(): Array<{ url(): string; evaluate(expression: string): Promise<unknown>; locator?(selector: string): unknown }>;
@@ -270,7 +270,7 @@ export async function snapshotText(page: PageLike, maxChars = 24_000): Promise<{
   if (raw.length <= maxChars) return { text: raw, truncated: false };
   const cut = raw.lastIndexOf('\n', maxChars);
   const end = cut > 0 ? cut : maxChars;
-  return { text: `${raw.slice(0, end)}\n… (snapshot truncated: ${raw.length - end} more characters – use browser.extract or act on what is visible, then snapshot again)`, truncated: true };
+  return { text: `${raw.slice(0, end)}\n… (snapshot truncated: ${raw.length - end} more characters – browser.snapshot with query finds one element among them, with text: true it gives what the page says)`, truncated: true };
 }
 
 /** Normalises what an agent typed into a navigable http(s) URL. */

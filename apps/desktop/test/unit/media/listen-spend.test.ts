@@ -56,9 +56,9 @@ test('media.listen: a forged Xing frame count or WAV byte rate does not lower th
     assert.equal(t.media.get(song.id)?.durationMs, 26); // the probe believes the header …
     assert.ok((t.media.get(take.id)?.durationMs ?? 0) < 100);
 
-    const mp3 = await call({ fileId: song.id, ...QUESTION }, t.ctx());
+    const mp3 = await call({ file: song.id, ...QUESTION }, t.ctx());
     assert.equal(mp3.out.isError, undefined, textOf(mp3.out));
-    const pcm = await call({ fileId: take.id, ...QUESTION }, t.ctx());
+    const pcm = await call({ file: take.id, ...QUESTION }, t.ctx());
     // No provider price in these answers: the honest estimates are booked.
     assert.deepEqual(t.spends.map((entry) => entry.amount), [0.08, 0.04]);
   } finally { await t.close(); }
@@ -77,7 +77,7 @@ test('media.listen: a paid listen stopped mid-call is unknown, and booked when t
     const stopDuring = async (late: EngineTurnResult) => {
       const running = new Promise<void>((resolve) => { started = resolve; });
       const stop = new AbortController();
-      const pending = call({ fileId: song.id, ...QUESTION }, t.ctx('ag_ada', stop.signal));
+      const pending = call({ file: song.id, ...QUESTION }, t.ctx('ag_ada', stop.signal));
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([running, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Fake paid engine did not start')), 5000); })]);
@@ -116,12 +116,12 @@ test('media.listen: with several pay-per-use providers the call names them all a
     const take = await t.put(wav(30_000), 'take.wav');
     t.attach(t.chat.id, take);
     await t.media.idle();
-    const { action, out } = await call({ fileId: take.id, ...QUESTION }, t.ctx());
+    const { action, out } = await call({ file: take.id, ...QUESTION }, t.ctx());
     assert.equal(action.resource, undefined);
     assert.match(action.summary, /with a pay-per-use model of openai or openrouter \(about 0\.04 USD\)/);
     assert.equal(out.isError, undefined, textOf(out));
     assert.deepEqual(t.spends.map((entry) => entry.amount), [listenUsd(30)]);
-    const bo = listenTool.describe!({ fileId: take.id, ...QUESTION }, t.ctx('ag_bo')); // Bo is not in the chat: nothing to price
+    const bo = listenTool.describe!({ file: take.id, ...QUESTION }, t.ctx('ag_bo')); // Bo is not in the chat: nothing to price
     assert.equal(bo.external, false);
   } finally { await t.close(); }
 });

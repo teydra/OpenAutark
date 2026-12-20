@@ -141,8 +141,9 @@ export function originalItem(services: RuntimeServices, agentId: string, id: str
   if (item?.message) return itemText(services, agentId, item, true);
   const call = item?.call;
   if (!call) return undefined;
-  // What a search found in other chats is not replayed: the rights may have changed since.
-  if (call.name === 'chat.search') return `${call.name} ${call.args} → (search results are not replayed: search again)`;
+  // What a search found in other chats is not replayed: the rights may have changed since (chat.read with a query; chat.search
+  // in runs before 19.12.2026). Over-withholding is safe: any call whose arguments carry a query field.
+  if (call.name === 'chat.search' || (call.name === 'chat.read' && /[{,]"query":/.test(call.args))) return `${call.name} ${call.args} → (search results are not replayed: search again)`;
   // The whole output the journal kept, or every large text part the registry stored (tools/outputs.ts finalizeOutput), in
   // order – each part its share of ORIGINAL_CHARS and its own file to read on in.
   const blobs = typeof call.data.outputBlob === 'string' ? [call.data.outputBlob] : ((call.data.blobIds as string[] | undefined) ?? []);

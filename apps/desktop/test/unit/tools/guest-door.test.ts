@@ -113,3 +113,12 @@ test('a guest refusal before the tool runs is journaled and thrown: nothing ran'
   assert.equal(textOf(here), 'ran x #1', 'this PC by its number (identity-sync P4) is no other one');
   assert.equal(ran.length, 1);
 });
+
+test('a refused guest tools.call journals the keys its target declares, also under an old name and its old fields', async () => {
+  const { h, registry, journal } = rig();
+  registry.register(tool('files.peek', 'read', { replaces: { 'files.glance': (args) => args }, oldFields: { file: 'path' }, inputSchema: { type: 'object', properties: { path: { type: 'string' } }, additionalProperties: false } }));
+  const call = { name: 'tools.call', args: { name: 'files.glance', args: { file: 'C:/notes.txt', stray: 'x' } }, agentId: 'ag_far', runId: 'run_wrap', callId: 'w1' };
+  await assert.rejects(runRemoteTool(h.services as RuntimeServices, call, 'dev_note', signal()), /tools\.call does not run on another PC/);
+  const items = journal(guestRunId({ runId: 'run_wrap' }, { kind: 'pc', id: 'dev_note' }));
+  assert.deepEqual(JSON.parse(String(items[0].args)), { path: 'C:/notes.txt' }, 'today\'s field, nothing the schema does not know');
+});

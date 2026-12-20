@@ -33,8 +33,8 @@ test('pendingResults: one bounded block, a fair share per part, a pointer for a 
   assert.match(block.text, /^# Split results\n/);
   assert.match(block.text, /## Review the release – 3 parts: 3 done \(group sgr_/);
   assert.match(block.text, /### #1 Short – done · codex:gpt-6\.1-sol · low\nAsked: Do short\.\nShort result\.\n/, 'a short result stays whole (B-086: under its brief)');
-  assert.match(block.text, new RegExp(`more characters – the whole result: agents\\.split_results \\{"groupId":"${groupId}","idx":2\\}\\]`));
-  assert.match(block.text, new RegExp(`agents\\.split_results \\{"groupId":"${groupId}","idx":3\\}`));
+  assert.match(block.text, new RegExp(`more characters – the whole result: agents\\.split_results \\{"group":"${groupId}","part":2\\}\\]`));
+  assert.match(block.text, new RegExp(`agents\\.split_results \\{"group":"${groupId}","part":3\\}`));
   const longTwo = block.text.split('### #3')[1];
   const longOne = block.text.split('### #2')[1].split('### #3')[0];
   assert.ok(Math.abs(longOne.length - longTwo.length) < 40, 'the two long parts get the same share');
@@ -66,7 +66,7 @@ test('what the parts did takes only the room their last words leave: those come 
   assert.equal(words(short), block(['One.', 'Two.'], 0));
   const some = block(['x'.repeat(SPLIT_LIMITS.resultChars - 1_500), 'Two.'], 40);
   assert.ok(some.length <= SPLIT_LIMITS.resultChars, `${some.length} characters`);
-  assert.match(some, /- … \d+ earlier steps \(agents\.split_results \{steps\}\)\n/, 'little room: the newest steps');
+  assert.match(some, /- … \d+ earlier steps \(agents\.split_results \{lastSteps\}\)\n/, 'little room: the newest steps');
   assert.match(some, /- files\.read: Read file 40(\n|$)/);
   assert.equal(words(some), block(['x'.repeat(SPLIT_LIMITS.resultChars - 1_500), 'Two.'], 0));
 });

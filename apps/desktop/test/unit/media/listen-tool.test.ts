@@ -37,7 +37,7 @@ test('media.listen: a local listener hears the MP3 as input_audio and answers; f
     t.attach(t.chat.id, song);
     await t.media.idle();
 
-    const { action, out } = await call({ fileId: song.id, ...QUESTION }, t.ctx());
+    const { action, out } = await call({ file: song.id, ...QUESTION }, t.ctx());
     assert.equal(out.isError, undefined, textOf(out));
     assert.equal(action.external, false);
     const result = out.structured as Result;
@@ -67,7 +67,7 @@ test('media.listen: a local listener hears the MP3 as input_audio and answers; f
     // A WAV goes out as format 'wav'.
     const take = await t.put(wav(2000), 'take.wav');
     t.attach(t.chat.id, take);
-    assert.equal((await call({ fileId: take.id, ...QUESTION }, t.ctx())).out.isError, undefined);
+    assert.equal((await call({ file: take.id, ...QUESTION }, t.ctx())).out.isError, undefined);
     assert.equal(t.chats()[1].body.messages[1].content[1].input_audio.format, 'wav');
   } finally { await t.close(); }
 });
@@ -88,7 +88,7 @@ test('media.listen: other chats and files it cannot hear here fail clearly witho
     await t.media.idle();
 
     const ada = t.ctx();
-    const run = async (fileId: string, question = QUESTION.question) => textOf((await call({ fileId, question }, ada)).out);
+    const run = async (fileId: string, question = QUESTION.question) => textOf((await call({ file: fileId, question }, ada)).out);
     assert.match(await run(ops.id), /only listen to media of chats I am a member of/);
     // Headless (no app window to decode in): only a WAV/MP3 ≤ 10 MB goes out as it is; nothing suggests ffmpeg.
     for (const file of [voice, clip, long]) assert.match(await run(file.id), /^Only WAV recordings can be heard here; this format needs the desktop app\.$/);
@@ -100,7 +100,7 @@ test('media.listen: other chats and files it cannot hear here fail clearly witho
     // No listening model: a local hearing report instead of a failure (sounds need the sound model and a decoder here).
     const song = await deaf.put(mp3Cbr(16_000), 'song.mp3');
     deaf.attach(deaf.chat.id, song);
-    const out = (await call({ fileId: song.id, ...QUESTION }, deaf.ctx())).out;
+    const out = (await call({ file: song.id, ...QUESTION }, deaf.ctx())).out;
     assert.equal(out.isError, undefined, textOf(out));
     const report = out.structured as Record<string, string>;
     assert.match(report.note, /^Heard locally \(no listening model\): tags, not a description\./);
@@ -125,7 +125,7 @@ test('media.listen: a pay-per-use listener asks the gate with an estimate and bo
     const song = await t.put(mp3Cbr(960_000), 'demo.mp3'); // 2303 frames of 26 ms: 60.2 s
     t.attach(t.chat.id, song);
     await t.media.idle();
-    const { action, out } = await call({ fileId: song.id, ...QUESTION }, t.ctx());
+    const { action, out } = await call({ file: song.id, ...QUESTION }, t.ctx());
     assert.equal(out.isError, undefined, textOf(out));
     assert.equal(listenUsd(60.2), 0.08);
     assert.equal(action.resource, 'openrouter');
@@ -153,7 +153,7 @@ test('media.listen: an OpenAI audio model listens through chat completions; with
     const take = await t.put(wav(30_000), 'room-tone.wav');
     t.attach(t.chat.id, take);
     await t.media.idle();
-    const { action, out } = await call({ fileId: take.id, question: 'Is there a hum?' }, t.ctx());
+    const { action, out } = await call({ file: take.id, question: 'Is there a hum?' }, t.ctx());
     assert.equal(out.isError, undefined, textOf(out));
     assert.equal((out.structured as Result).model, 'openai:gpt-4o-audio-preview');
     assert.deepEqual(t.spends.map((entry) => entry.amount), [0.04]);
@@ -178,14 +178,14 @@ test('media.listen: a paid failure the provider billed is booked and unknown; a 
     const song = await t.put(mp3Cbr(160_000), 'song.mp3');
     t.attach(t.chat.id, song);
     await t.media.idle();
-    const cut = (await call({ fileId: song.id, ...QUESTION }, t.ctx())).out;
+    const cut = (await call({ file: song.id, ...QUESTION }, t.ctx())).out;
     assert.equal(cut.isError, true);
     assert.match(textOf(cut), /cut off.*may already have charged it/);
     assert.deepEqual(cut.effect, { status: 'unknown' });
     assert.deepEqual(t.spends.map((entry) => entry.amount), [listenUsd(10)]);
 
     mode = 'refuse';
-    const refused = (await call({ fileId: song.id, ...QUESTION }, t.ctx())).out;
+    const refused = (await call({ file: song.id, ...QUESTION }, t.ctx())).out;
     assert.equal(refused.isError, true);
     assert.match(textOf(refused), /did not accept this request/);
     assert.equal(refused.effect, undefined);
@@ -193,7 +193,7 @@ test('media.listen: a paid failure the provider billed is booked and unknown; a 
 
     const stop = new AbortController();
     stop.abort();
-    const stopped = (await call({ fileId: song.id, ...QUESTION }, t.ctx('ag_ada', stop.signal))).out;
+    const stopped = (await call({ file: song.id, ...QUESTION }, t.ctx('ag_ada', stop.signal))).out;
     assert.match(textOf(stopped), /Stopped before the answer was ready/);
     // Three requests: the cut-off answer is asked once to go on (base.ts CONTINUE_CUT, 16.12.2026), the refusal is one,
     // and the stopped call sends nothing.
@@ -205,11 +205,11 @@ test('media.listen is a read built-in that says what it answers and where the wo
   assert.ok(builtinTools().some((entry) => entry.name === 'media.listen'));
   assert.equal(listenTool.category, 'read');
   assert.match(listenTool.description, /^Listens to a stored recording or video and answers my question about its sound\./);
-  assert.match(listenTool.description, /Without a listening model this PC returns sound tags with times and the transcript; for the words alone I use media\.transcribe\./);
+  assert.match(listenTool.description, /Without a listening model this PC returns sound tags with times and the transcript\. For the words alone, media\.transcribe is the tool\./);
   assert.doesNotMatch(listenTool.description, /ffmpeg|convert/i);
   assert.match((listenTool.inputSchema as { properties: { end: { description: string } } }).properties.end.description, /at most 5 minutes after start/);
-  assert.deepEqual((listenTool.inputSchema as { required: string[] }).required, ['fileId', 'question']);
-  assert.deepEqual(Object.keys((listenTool.inputSchema as { properties: object }).properties), ['fileId', 'question', 'start', 'end']);
+  assert.deepEqual((listenTool.inputSchema as { required: string[] }).required, ['file', 'question']);
+  assert.deepEqual(Object.keys((listenTool.inputSchema as { properties: object }).properties), ['file', 'question', 'start', 'end']);
   assert.equal(listenUsd(100), 0.11); // e.g. the longest 400 KB of unknown length can play (32 kbit/s)
   assert.equal(listenUsd(1), 0.02);
   assert.equal(listenUsd(0), 0.01);

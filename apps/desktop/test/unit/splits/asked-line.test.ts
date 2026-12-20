@@ -1,7 +1,7 @@
 // B-086 (live 05.–09.11.: a done-criterion stood in 31 of 170 splits; no return path showed the origin its brief beside
 // the result): under each part's head in the origin's "Split results" block and in agents.split_results stands
 // "Asked: <brief>", with " → back: <returns>" when the part was told what to bring back (splits/results.ts askedLine);
-// a dependant's notes and agents.split_results {steps} keep their heads as they were.
+// a dependant's notes and agents.split_results {lastSteps} keep their heads as they were.
 // Owns: these checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';

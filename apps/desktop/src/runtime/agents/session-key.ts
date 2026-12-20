@@ -23,10 +23,11 @@ export interface ToolOffer {
   names: string[];
 }
 
-/** The tools this turn offers: the core set and tools.find / tools.call (tools/core-sets.ts). */
-export function offeredTools(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'mode'>, caps: Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>): ToolOffer {
-  const native = caps.dynamicTools ? engineOffer(services, plan.agent, plan.mode, { ownTools: caps.ownTools, via: 'native' }) : [];
-  const hub = caps.mcp ? engineOffer(services, plan.agent, plan.mode, { ownTools: true, via: 'mcp' }).map((tool) => tool.name) : [];
+/** The tools this turn offers: the core set and tools.find / tools.call (tools/core-sets.ts); `engine`: the engine's id, for how it writes a tool's name. */
+export function offeredTools(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'mode'>, caps: Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>, engine?: string): ToolOffer {
+  const id = engine ? { id: engine } : {};
+  const native = caps.dynamicTools ? engineOffer(services, plan.agent, plan.mode, { ownTools: caps.ownTools, via: 'native', ...id }) : [];
+  const hub = caps.mcp ? engineOffer(services, plan.agent, plan.mode, { ownTools: true, via: 'mcp', ...id }).map((tool) => tool.name) : [];
   return { native, hub, names: [...new Set([...native.map((tool) => tool.name), ...hub])].sort() };
 }
 

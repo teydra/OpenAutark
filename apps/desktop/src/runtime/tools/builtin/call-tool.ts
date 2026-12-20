@@ -1,4 +1,4 @@
-// Owns: chat.call, its private chat and explicit room join. Never: the media leg.
+// Owns: call.ring (until 19.12.2026 chat.call), its private chat and explicit room join. Never: the media leg.
 // One person, one direct chat, only their chosen devices. A room is an explicit, silent join.
 import { namedOne, scopeRefusal } from './chat-joins.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
@@ -36,19 +36,20 @@ function ringFeel(args: { volume?: unknown; vibrate?: unknown }): RingFeel {
 }
 
 const callPerson = defineTool<{ why?: string; say?: string; to?: string | number; room?: string; devices?: 'all' | (string | number)[]; alert?: 'sound' | 'display'; volume?: number; vibrate?: boolean }>({
-  name: 'chat.call',
-  description: "Ring one user in our 1:1, creating it if needed. I respect when and where they asked not to be called. Or pass room alone to join an ongoing group call without ringing.",
+  name: 'call.ring',
+  replaces: { 'chat.call': true },
+  description: 'Rings a person and talks with them in our 1:1, which it opens if needed. It respects when and where they asked not to be called. With room alone I join a call that is already running, without ringing anyone.',
   inputSchema: {
     type: 'object',
     properties: {
-      to: { type: ['string', 'integer'], minLength: 1, description: 'User number, name, person id or human (the owner).' },
-      room: { type: 'string', minLength: 1, description: 'Join a running room by chat id instead of calling a user.' },
-      why: { type: 'string', minLength: 1, maxLength: WHY_MAX, description: 'Short text shown on the incoming call screen.' },
+      to: { type: ['string', 'integer'], minLength: 1, description: 'A person by name, id or user number; "human" is the owner.' },
+      room: { type: 'string', minLength: 1, description: "A running call's chat id, to join it instead of ringing." },
+      why: { type: 'string', minLength: 1, maxLength: WHY_MAX, description: 'Shown on their incoming-call screen.' },
       say: { type: 'string', maxLength: SAY_MAX, description: 'My first sentence; default why.' },
-      devices: { anyOf: [{ type: 'string', enum: ['all'] }, { type: 'array', items: { type: ['string', 'integer'] }, minItems: 1 }], description: 'All their devices (default), or numbers, exact names or ids from devices.list.' },
-      alert: { type: 'string', enum: ['sound', 'display'], description: 'Ring (default) or show silently.' },
-      volume: { type: 'integer', minimum: 0, maximum: 100, description: "How loud a sound ring is, 0–100 of the phone's own ring volume (default 100; the phone's volume setting and silent mode still apply, and its system volume stays as it was). Gentle for a friendly call, high for something that matters." },
-      vibrate: { type: 'boolean', description: "Whether a sound ring also vibrates the phone (default true). false: sound only." },
+      devices: { anyOf: [{ type: 'string', enum: ['all'] }, { type: 'array', items: { type: ['string', 'integer'] }, minItems: 1 }], description: '"all" (default), or their devices by number, name or id (devices.list).' },
+      alert: { type: 'string', enum: ['sound', 'display'], description: 'Ring (default) or only show.' },
+      volume: { type: 'integer', minimum: 0, maximum: 100, description: "How loud it rings, in percent of the phone's own ring volume (default 100): gentle for a friendly call, high for what matters. Silent mode still applies, and the phone's volume stays as it was." },
+      vibrate: { type: 'boolean', description: 'false: sound only.' },
     },
     additionalProperties: false,
   },

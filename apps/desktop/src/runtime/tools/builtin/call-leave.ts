@@ -16,26 +16,27 @@ import { myCall } from './call-invite.ts';
 
 const NOTE_MAX = 200;
 
-const leave = defineTool<{ callId?: string; to: 'listening' | 'out'; note?: string }>({
+const leave = defineTool<{ call?: string; to: 'listening' | 'out'; note?: string }>({
   name: 'call.leave',
-  description: 'I step back from the call I am in: to the background (listening – no cost, I read the call at my next turn and can be brought back) or out of it.',
+  oldFields: { callId: 'call' },
+  description: 'Steps back from the call I am in: to the background, or out of it. In the background I listen at no cost, read the call at my next turn and can be brought back.',
   inputSchema: {
     type: 'object',
     properties: {
-      callId: { type: 'string', maxLength: 64, description: 'Default: the call in this chat, else the call I am part of.' },
-      to: { type: 'string', enum: ['listening', 'out'], description: 'listening: stay in the background; out: leave the call.' },
-      note: { type: 'string', maxLength: NOTE_MAX, description: 'One sentence my voice may say ("I am off to fix the build").' },
+      call: { type: 'string', maxLength: 64, description: 'Default the call in this chat, else the one I am part of.' },
+      to: { type: 'string', enum: ['listening', 'out'] },
+      note: { type: 'string', maxLength: NOTE_MAX, description: 'One sentence my voice may say as I go ("I am off to fix the build").' },
     },
     required: ['to'], additionalProperties: false,
   },
   category: 'think',
   needs: {},
-  describe: (args) => internal(args.to === 'out' ? 'Leave the call' : 'Step back to the background of the call', args.callId),
+  describe: (args) => internal(args.to === 'out' ? 'Leave the call' : 'Step back to the background of the call', args.call),
   async run(args, ctx) {
     const hub = callHub(ctx.services);
     if (!hub) return failure('Live calls are not available in this runtime.');
-    const call = myCall(hub, ctx, args.callId);
-    if (!call) return failure(args.callId ? `No running call ${args.callId}.` : 'No call runs that I am part of.');
+    const call = myCall(hub, ctx, args.call);
+    if (!call) return failure(args.call ? `No running call ${args.call}.` : 'No call runs that I am part of.');
     const role = call.agents.find((agent) => agent.agentId === ctx.agent.id)?.role;
     if (!role || role === 'out') return failure('I am not in this call.');
     const to = args.to === 'out' ? 'out' : 'listening';

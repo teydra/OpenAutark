@@ -1,5 +1,5 @@
 // An entry of the public library as an agent reads it: the short facts of a catalogue row, and the text of an opened entry or one of
-// the files beside it (library.find / library.open). Opening reads the entry's SKILL.md at the commit the index pinned
+// the files beside it (knowledge.find with public / knowledge.open library:<id>). Opening reads the entry's SKILL.md at the commit the index pinned
 // (hub.ts readSkill: the hash must match, hidden characters go), says it is a stranger's text and names its scripts.
 // Owns: that wording. Never: writes anything or turns a stranger's text into an instruction.
 

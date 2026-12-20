@@ -234,7 +234,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     if (!plan.callId) await look;
   }
   const built = services.context.prompt(promptInput);
-  const offer = offeredTools(services, plan, engine.caps);
+  const offer = offeredTools(services, plan, engine.caps, route.engine);
   const key = promptKey(built);
   const { session, contextWindow, seeded, prefix } = await chooseSession(services, plan, request, engine, account.id, route, info?.caps.contextTokens, key, { account, model });
   // The Now section's context size is my stored session's (context/prompt-volatile.ts): a turn on a new session drops it, or a

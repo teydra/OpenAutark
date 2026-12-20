@@ -35,6 +35,6 @@ test('a part in the shared folder keeps to the files of its part; the section op
 test("agents.split's worktree option names its merge tool", () => {
   const split = splitTools.find((tool) => tool.name === 'agents.split')!;
   const part = (split.inputSchema as { properties: { parts: { items: { properties: { worktree: { description: string } } } } } }).properties.parts.items.properties;
-  assert.equal(part.worktree.description, 'true: its own git worktree for file changes (agents.split_merge).');
+  assert.equal(part.worktree.description, 'true: its own git worktree for file changes; agents.split_merge brings them in.');
   assert.ok(split.description.length <= 900, `${split.description.length} characters`);
 });

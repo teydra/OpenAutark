@@ -1,11 +1,11 @@
 // chat.update (20.11.2026: one tool for what eight did – add/remove members, rename, lead, parent, archive, reply mode, leave):
 // an agent shapes a chat it is in. Every write goes through ChatService with the agent as `by`, so the quiet lines say who
-// did it. The changes run in one order – title, add, lead, remove, parentId, replyMode, pinned, muted, archive, leave (the lead before
+// did it. The changes run in one order – title, add, lead, remove, parent, replyMode, pinned, muted, archive, leave (the lead before
 // remove, so a lead hands the chat on and then takes itself out) –; a refused one stops the rest and the answer says what
 // was already done. The rules per change (C2, F-28, B-050 K3/K10, B-078 D7):
 //  - add: agents and people of the organisation (per_…, checked like chat/members-change.ts – active, not revoked; they
 //    read from their join on), by id or name (chat-joins.ts); never "human" – the owner is reached in the agent's 1:1
-//    with him or a group with him (chat.create), so an internal room never pings him – and never into a 1:1
+//    with him or a group with him (chat.open), so an internal room never pings him – and never into a 1:1
 //    (DIRECT_STAYS_TWO); colleagues only by the chat's starter and only with agents they may work with (chat-joins.ts).
 //  - remove: the chat's lead or creator, or a manager in a removed agent's chain; the person only from a chat an agent
 //    started (never one they own or the runtime opened for them, e.g. 'From <PC>' by SYSTEM_ID), by its lead or creator;
@@ -14,7 +14,7 @@
 //  - title: the lead or the creator – never a name the person gave (settings.namedBy, else a title given at creation by
 //    the person).
 //  - lead: only the current lead hands the lead to another agent member.
-//  - parentId: under another chat the agent is in (one level, chat/children.ts), "" back on top.
+//  - parent: under another chat the agent is in (one level, chat/children.ts), "" back on top.
 //  - replyMode: how the agent answers group lines that @mention nobody (chat/reply-modes.ts), with one quiet line.
 //  - archive: out of the person's list (C2: its agents keep working there; an important message or an @mention of the
 //    person brings it back) – a room of agents only, or one the agent started where the person is the only one besides
@@ -45,7 +45,7 @@ const OPEN: TaskStatus[] = ['open', 'waiting'];
 const ANSWERS: Record<ReplyMode, string> = { auto: 'when the lead or a pick decides', mentions: 'only when @mentioned', all: 'to every message' };
 
 /** D7: the person is reached where they talk with me, never by joining a room of ours. */
-const NO_OWNER_INVITE = 'The person is not added to rooms: what they should know I tell them in my 1:1 with them, and a discussion with them I open as a group with chat.create (members: ["human", …]).';
+const NO_OWNER_INVITE = 'The person is not added to rooms: what they should know I tell them in my 1:1 with them, and a discussion with them I open as a group with chat.open (with: ["human", …]).';
 
 /** The person named the chat: they renamed it, or gave its title when they started it. */
 export function personNamed(chat: Pick<Conversation, 'titleNamed' | 'createdBy' | 'settings'>): boolean {
@@ -53,7 +53,7 @@ export function personNamed(chat: Pick<Conversation, 'titleNamed' | 'createdBy' 
   return by !== undefined ? by === HUMAN_ID : chat.titleNamed && chat.createdBy === HUMAN_ID;
 }
 
-type Args = { chatId?: string; title?: string; add?: string[]; remove?: string[]; lead?: string; parentId?: string; replyMode?: ReplyMode; pinned?: boolean; muted?: boolean; archive?: boolean; asked?: boolean; leave?: boolean };
+type Args = { chat?: string; title?: string; add?: string[]; remove?: string[]; lead?: string; parent?: string; replyMode?: ReplyMode; pinned?: boolean; muted?: boolean; archive?: boolean; asked?: boolean; leave?: boolean };
 /** One change: what it did (merged into the answer), a note when nothing needed doing, or why it was refused. */
 type Step = { done: Record<string, unknown> } | { note: string } | { refused: string };
 
@@ -87,7 +87,7 @@ function removeRefusal(ctx: ToolContext, chat: Conversation, member: Member, lea
   const name = authorName(ctx, member.memberId);
   if (!leadOrCreator && !managerOf(ctx, me, member.memberId)) return `Only this chat's lead or creator, or a manager of ${name}, can remove them.`;
   const open = openWork(ctx, chat.id, member.memberId);
-  return open ? `${name} still owns ${open === 1 ? 'an open task' : `${open} open tasks`} here – hand ${open === 1 ? 'it' : 'them'} on first (tasks.update for).` : undefined;
+  return open ? `${name} still owns ${open === 1 ? 'an open task' : `${open} open tasks`} here – hand ${open === 1 ? 'it' : 'them'} on first (tasks.save for).` : undefined;
 }
 
 /** Why the agent may not archive the chat; undefined when it may. The lead counts for nothing here: the one agent of a
@@ -192,7 +192,7 @@ function steps(args: Args, system: boolean): Array<[string, (ctx: ToolContext, c
   if (args.add !== undefined) out.push(['added', app((ctx, chat) => add(ctx, chat, args.add!))]);
   if (args.lead !== undefined) out.push(['lead handed on', app((ctx, chat) => handLead(ctx, chat, args.lead!))]); // before remove: a lead hands on, then steps out
   if (args.remove !== undefined) out.push(['removed', app((ctx, chat) => remove(ctx, chat, args.remove!))]);
-  if (args.parentId !== undefined) out.push(['moved', (ctx, chat) => place(ctx, chat, args.parentId!)]);
+  if (args.parent !== undefined) out.push(['moved', (ctx, chat) => place(ctx, chat, args.parent!)]);
   if (args.replyMode !== undefined) out.push(['reply mode set', app((ctx, chat) => answerMode(ctx, chat, args.replyMode!))]);
   if (args.pinned !== undefined) out.push([args.pinned ? 'pinned' : 'unpinned', app((ctx, chat) => listed(ctx, chat, { pinned: args.pinned }))]);
   if (args.muted !== undefined) out.push([args.muted ? 'muted' : 'unmuted', app((ctx, chat) => listed(ctx, chat, { muted: args.muted }))]);
@@ -203,33 +203,34 @@ function steps(args: Args, system: boolean): Array<[string, (ctx: ToolContext, c
 
 const update = defineTool<Args>({
   name: 'chat.update',
-  description: 'Changes a chat I am in: its name, who is in it, its lead, the chat it sits under, how I answer there, whether it shows in the person\'s list – or I leave it. I name only what changes; the answer says what was done.',
+  oldFields: { chatId: 'chat', parentId: 'parent' },
+  description: "Changes a chat I am in, or leaves it. What can change: its name, its members, its lead, the chat it sits under, how I answer there, and whether it shows in the person's list. I name only what changes; the answer says what was done.",
   inputSchema: {
     type: 'object',
     properties: {
-      chatId: CHAT_ID_PROPERTY,
+      chat: CHAT_ID_PROPERTY,
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A new name, for a chat I lead or started.' },
-      add: { ...IDS, description: 'Agents or colleagues (ids or names) who read along from now on. A 1:1 stays two: for more of us I open a group with chat.create; the person I reach in my 1:1 or a group with them.' },
+      add: { ...IDS, description: 'Agents or colleagues (ids or names) who read along from now on. A 1:1 stays two; for more of us chat.open makes a group.' },
       remove: { ...IDS, description: 'Members who go: agent ids, "human", per_… or external member ids.' },
-      lead: { type: 'string', minLength: 1, description: 'The agent in this chat who leads it from now on: it answers lines addressed to nobody and picks owners for its team tasks.' },
-      parentId: { type: 'string', maxLength: 64, description: 'Another chat of mine this one sits under (one level), so the special chats of a topic sit under its main chat; "" puts it back on top.' },
-      replyMode: { type: 'string', enum: REPLY_MODES, description: 'How I answer group lines that @mention nobody: auto – the lead or a pick decides; mentions – only when @mentioned; all – every one. A 1:1 always reaches me.' },
-      pinned: { type: 'boolean', description: "true pins the chat to the top of the person's list – when they ask." },
-      muted: { type: 'boolean', description: "true turns the person's notifications of this chat off – when they ask." },
-      archive: { type: 'boolean', description: "true takes a chat I started, or one the person asked me to (asked), out of their list; work there goes on, and an important line or an @mention of the person brings it back. false brings it back now." },
+      lead: { type: 'string', minLength: 1, description: "The agent who leads it from now on: it answers lines addressed to nobody and picks owners for its team's tasks." },
+      parent: { type: 'string', maxLength: 64, description: 'Another chat of mine it sits under (one level); "" puts it back on top.' },
+      replyMode: { type: 'string', enum: REPLY_MODES, description: 'How I answer group lines that @mention nobody: auto, the lead or a pick decides; mentions, only when @mentioned; all, every one. A 1:1 always reaches me.' },
+      pinned: { type: 'boolean', description: "true pins it to the top of the person's list. The list is theirs, so this follows their wish." },
+      muted: { type: 'boolean', description: "true turns the person's notifications for it off, likewise on their wish." },
+      archive: { type: 'boolean', description: "true takes it out of the person's list: a chat I started, or any chat with asked. Work there goes on, and an important line or an @mention of the person brings it back; false brings it back now." },
       asked: { type: 'boolean', description: 'With archive: true when the person asked for it in their own words.' },
-      leave: { type: 'boolean', description: 'true: I leave the chat; its lines no longer reach me.' },
+      leave: { type: 'boolean', description: 'true: I leave the chat and its lines no longer reach me.' },
     },
     additionalProperties: false,
   },
   category: 'think',
   needs: {},
-  describe: (args, ctx) => internal(`Update chat${args.leave ? ' (leave)' : ''}`, args.chatId ?? ctx.conversationId),
+  describe: (args, ctx) => internal(`Update chat${args.leave ? ' (leave)' : ''}`, args.chat ?? ctx.conversationId),
   async run(args, ctx): Promise<ToolOutput> {
-    const chatId = resolveChat(ctx, args.chatId);
+    const chatId = resolveChat(ctx, args.chat);
     const chat = ctx.services.chats.get(chatId)!;
     const todo = steps(args, Boolean(chat.settings.system));
-    if (!todo.length) return failure('Name what changes: title, add, remove, lead, parentId, replyMode, pinned, muted, archive or leave.');
+    if (!todo.length) return failure('Name what changes: title, add, remove, lead, parent, replyMode, pinned, muted, archive or leave.');
     const done: Record<string, unknown> = {};
     const said: string[] = [];
     const notes: string[] = [];

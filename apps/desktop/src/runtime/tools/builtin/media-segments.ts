@@ -88,28 +88,29 @@ const noteHead = (info: MediaInfo, by: string) => [
   `Marked parts of media:${info.fileId} (${info.name}). One line each, read and changed by media.segments or right here.`, '', '',
 ].join('\n');
 
-const segments = defineTool<{ fileId: string; text?: string; start?: string; end?: string; region?: MediaRegion; remove?: number }>({
+const segments = defineTool<{ file: string; text?: string; start?: string; end?: string; region?: MediaRegion; remove?: number }>({
   name: 'media.segments',
-  description: 'Lists, marks or removes the marked parts of a stored file. Each part comes with ffmpeg arguments to cut or crop; the parts stay in a memory note with the file\'s chat.',
+  oldFields: { fileId: 'file' },
+  description: "Lists, marks or removes the marked parts of a stored file. Each part comes with ffmpeg arguments to cut or crop it; the parts stay in a memory note with the file's chat.",
   inputSchema: {
     type: 'object',
     properties: {
-      fileId: FILE_ID_PROPERTY, text: { type: 'string', minLength: 1, maxLength: 600, description: 'What the part shows; marks a new part.' },
+      file: FILE_ID_PROPERTY, text: { type: 'string', minLength: 1, maxLength: 600, description: 'What the part shows; it marks a new part.' },
       start: { type: 'string', maxLength: 20, description: '"0:12" or seconds.' }, end: { type: 'string', maxLength: 20 },
       region: {
-        type: 'object', description: 'From the top left, in pixels or fractions 0–1.',
+        type: 'object', description: '{x, y, width, height} from the top left, in pixels or fractions 0–1.',
         properties: { x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 }, width: { type: 'number', minimum: 0 }, height: { type: 'number', minimum: 0 } },
         required: ['x', 'y', 'width', 'height'], additionalProperties: false,
       },
-      remove: { type: 'integer', minimum: 1, description: 'Number of a part to drop.' },
+      remove: { type: 'integer', minimum: 1, description: 'The number of a part to drop.' },
     },
-    required: ['fileId'], additionalProperties: false,
+    required: ['file'], additionalProperties: false,
   },
   category: 'write_local',
   needs: {},
-  describe: (args) => internal(`${args.text ? 'Mark a part of' : args.remove ? 'Remove a part of' : 'Read the parts of'} media ${clip(mediaFileId(args.fileId) ?? args.fileId, 70)}`, mediaFileId(args.fileId)),
+  describe: (args) => internal(`${args.text ? 'Mark a part of' : args.remove ? 'Remove a part of' : 'Read the parts of'} media ${clip(mediaFileId(args.file) ?? args.file, 70)}`, mediaFileId(args.file)),
   async run(args, ctx) {
-    const found = readableMedia(ctx, args.fileId, 'mark');
+    const found = readableMedia(ctx, args.file, 'mark');
     if ('refused' in found) return found.refused;
     const { info } = found;
     const noteFile = marksFile(ctx.services.paths.data, info);

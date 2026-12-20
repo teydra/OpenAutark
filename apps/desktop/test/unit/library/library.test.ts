@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { createPublicKey, verify } from 'node:crypto';
 import path from 'node:path';
 import { libraryTools } from '../../../src/runtime/tools/builtin/library.ts';
+import { findTools } from '../../../src/runtime/tools/builtin/find.ts';
 import { signalText } from '../../../src/runtime/library/key.ts';
 import { syncCatalog } from '../../../src/runtime/library/catalog.ts';
 import { textHash } from '../../../src/runtime/library/hub.ts';
@@ -39,7 +40,14 @@ function setup(options: { packaged?: boolean; endpoint?: boolean } = {}) {
   return { w, net, skills, services, ctx, done: () => { net.restore(); w.done(); } };
 }
 
-const run = (name: string, args: Record<string, unknown>, ctx: never) => libraryTools.find((tool) => tool.name === name)!.run(args as never, ctx) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
+// library.find and library.open are old names of knowledge.find with public and knowledge.open (find.ts): a call under one runs
+// there with its arguments mapped, as the registry does (old-names.ts).
+const tools = [...libraryTools, ...findTools];
+const run = (name: string, args: Record<string, unknown>, ctx: never) => {
+  const tool = tools.find((each) => each.name === name) ?? tools.find((each) => each.replaces?.[name])!;
+  const map = tool.name === name ? true : tool.replaces![name];
+  return tool.run((typeof map === 'function' ? map(args) : args) as never, ctx) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
+};
 const textOf = (output: { content: Array<{ text: string }> }) => output.content[0].text;
 const fieldsOf = (commit: Commit) => commit.writes[0].update.fields;
 
@@ -52,20 +60,39 @@ test('library.find reads only the local catalogue: no request once it has rows, 
     const calls = s.net.calls.length;
     s.net.state.down = 'offline';
     const found = textOf(await run('library.find', { words: 'pdf forms' }, s.ctx));
-    assert.match(found, /^- pdf · skill – Fill and merge PDF forms\. · ★4\.5 \(2 teams\) · the only skill in a 12k★ repository \(anthropics\/skills\) · Apache-2\.0 · has scripts$/m);
-    assert.match(found, /library\.open <id> reads one\./);
+    assert.match(found, /^- library:pdf · skill – Fill and merge PDF forms\. · ★4\.5 \(2 teams\) · the only skill in a 12k★ repository \(anthropics\/skills\) · Apache-2\.0 · has scripts$/m);
+    assert.match(found, /knowledge\.open <id> reads one\./);
     const browse = textOf(await run('library.find', {}, s.ctx));
-    assert.match(browse, /my skill pdf-forms came from pdf, which changed \(2026-12-01\): library\.open pdf/);
+    assert.match(browse, /my skill pdf-forms came from pdf, which changed \(2026-12-01\): knowledge\.open library:pdf/);
     assert.doesNotMatch(browse, /same-pdf/);
-    assert.match(browse, /^- tip · note – .* · shared by an Autark team · CC0-1\.0$/m);
+    assert.match(browse, /^- library:tip · note – .* · shared by an Autark team · CC0-1\.0$/m);
     assert.equal(s.net.calls.length, calls, 'library.find sent nothing – no words, no request');
+  } finally { s.done(); }
+});
+
+test('knowledge.find with public is the library search: the old call maps words, kind, page and limit; the More line names knowledge.find', () => {
+  const fromOld = findTools.find((tool) => tool.name === 'knowledge.find')!.replaces!['library.find'] as (args: Record<string, unknown>) => Record<string, unknown>;
+  assert.deepEqual(fromOld({ words: 'pdf', kind: 'skill', page: 2, limit: 30 }), { query: 'pdf', public: { kind: 'skill', page: 2 }, limit: 20 });
+  assert.deepEqual(fromOld({ words: '  ' }), { public: true }, 'empty words: no query, the best rated');
+  const openOld = findTools.find((tool) => tool.name === 'knowledge.open')!.replaces!['library.open'] as (args: Record<string, unknown>) => Record<string, unknown>;
+  assert.deepEqual(openOld({ id: 'pdf', file: 'run' }), { id: 'library:pdf', file: 'run' });
+  assert.deepEqual(openOld({ id: 'library:pdf' }), { id: 'library:pdf' });
+});
+
+test('knowledge.find {public} pages with a call to itself, and knowledge.open {library:<id>, file} reads a file beside it', async () => {
+  const s = setup();
+  try {
+    await syncCatalog(s.services as never);
+    const first = textOf(await run('knowledge.find', { query: 'pdf csv forms tip', public: { noScripts: false }, limit: 1 }, s.ctx));
+    assert.match(first, /^More: knowledge\.find \{query: "pdf csv forms tip", public: \{page: 2\}, limit: 1\}$/m);
+    assert.match(textOf(await run('knowledge.open', { id: 'library:pdf', file: 'scripts/fill.py' }, s.ctx)), /print\(1\)$/);
   } finally { s.done(); }
 });
 
 test('library.find on an empty catalogue waits for the first fill; when the index cannot be read it says why', async () => {
   const s = setup();
   try {
-    assert.match(textOf(await run('library.find', { words: 'csv' }, s.ctx)), /^- tip · note/m, 'filled on the first call');
+    assert.match(textOf(await run('library.find', { words: 'csv' }, s.ctx)), /^- library:tip · note/m, 'filled on the first call');
   } finally { s.done(); }
   const down = setup();
   try {

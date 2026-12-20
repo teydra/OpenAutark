@@ -53,7 +53,7 @@ export function modelList(input: ModelListInput): string {
     ...(lines.length > MAX_MODELS ? [`… ${lines.length - MAX_MODELS} more not shown.`] : []),
     ...(!input.includeUnavailable && others.length ? [`${others.length} more cannot run now (includeUnavailable: true lists them).`] : []),
     ...accountLines(s, policy.account),
-    `${own} model.set names another model, effort or account for me; it applies from my next turn (now: true: at once). Another model reads my whole context again, so I switch seldom.`,
+    `${own} models.set names another model, effort or account for me; it applies from my next turn (now: true: at once). Another model reads my whole context again, so I switch seldom.`,
   ].join('\n');
 }
 
