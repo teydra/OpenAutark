@@ -13,10 +13,14 @@
 // first, so a status line replaces the old one); redirect = session.update with new instructions; setQuiet = turn_detection
 // create_response false plus "Speak only when addressed" (answers then come from addText respond); partial transcripts =
 // input_audio_transcription.delta summed per item → events.heardPartial; config.tools resolve via events.toolCall.
+// config.speakers (Owner 20.12.2026: the live model itself says who speaks): per heard turn one out-of-band text response
+// (conversation 'none', metadata.purpose 'speaker', event_id SPEAKER_EVENT…) on the last turns' audio → events.speaker; it
+// runs beside the voice's answer and never counts as one (no answering/requested, no audio, no tool call).
 // Owns: this protocol mapping and safe error texts (open-socket.ts owns the open lifecycle and timeout). Never: logs or returns the key or a
 // provider error body (only its code/type), keeps audio, or retries a failed session by itself.
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
+import { cleanSpeakerName, parseSpeakerAnswer } from '../../../shared/voice/speaker.ts';
 import { openSocketSession, SocketAdapter } from './open-socket.ts';
 import type { SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
 
@@ -37,6 +41,11 @@ export const HAND_OVER_TOOL = {
 
 /** The instruction line of a quiet voice (setQuiet). */
 export const QUIET_LINE = 'Speak only when addressed: I listen and stay silent unless I am asked something directly or told to say something.';
+
+/** A speaker ask's event_id prefix: its error is a missing label, never the call's. */
+export const SPEAKER_EVENT = 'evt_spk_';
+const SPEAKER_FAILS = 3; // asks that failed in a row: the session stops asking
+const SPEAKER_SAMPLES = 6; // earlier turns an ask compares the voice with (audio input tokens per ask)
 
 const functionTool = (tool: VoiceFunction) => ({ type: 'function', name: tool.name, description: tool.description, parameters: tool.parameters });
 
@@ -87,10 +96,20 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
   private informs = 0;
   private readonly informed = new Map<string, { id: string; text: string }>(); // key → its latest status item
   private readonly partials = new Map<string, string>(); // input item → what the person said in it so far
+  // config.speakers: an out-of-band text response per heard turn names its speaker (Owner 20.12.2026, no other model)
+  private speakers = false;
+  private participants = ''; // who is in the call (config.participants; a 'participants' inform replaces it)
+  private asks = 0;
+  private speakerFails = 0;
+  private readonly turns: Array<{ item: string; label?: string }> = []; // the heard turns, newest last, with their labels
+  private readonly asking = new Map<string, { item: string; heard: string }>(); // ask number → its turn
+  private readonly oob = new Set<string>(); // response ids of the speaker asks: no answer of the voice
 
   configure(config: VoiceEngineConfig): void {
     const transcription = { model: TRANSCRIBE_MODEL, ...(config.vocabulary ? { prompt: config.vocabulary } : {}) };
     this.instructions = config.instructions;
+    this.speakers = config.speakers === true;
+    this.participants = config.participants ?? '';
     this.send({
       type: 'session.update',
       session: {
@@ -173,9 +192,13 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
         break;
       case 'conversation.item.input_audio_transcription.completed':
         if (typeof event.item_id === 'string') this.partials.delete(event.item_id);
-        if (typeof event.transcript === 'string' && event.transcript.trim()) this.events.heard(event.transcript.trim());
+        if (typeof event.transcript === 'string' && event.transcript.trim()) {
+          this.events.heard(event.transcript.trim());
+          if (typeof event.item_id === 'string') this.askSpeaker(event.item_id, event.transcript.trim());
+        }
         break;
       case 'response.created':
+        if (this.speakerResponse(event, false)) break;
         this.answering = true;
         this.requested = false;
         this.vadCut = false;
@@ -184,6 +207,7 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
         break;
       case 'response.output_audio.delta':
       case 'response.audio.delta':
+        if (typeof event.response_id === 'string' && this.oob.has(event.response_id)) break;
         if (typeof event.delta === 'string' && event.delta) {
           const pcm = bytes(event.delta);
           if (typeof event.item_id === 'string') this.item = this.item?.id === event.item_id ? { id: event.item_id, bytes: this.item.bytes + pcm.byteLength } : { id: event.item_id, bytes: pcm.byteLength };
@@ -192,21 +216,27 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
         break;
       case 'response.output_audio_transcript.done':
       case 'response.audio_transcript.done':
+        if (typeof event.response_id === 'string' && this.oob.has(event.response_id)) break;
         if (typeof event.transcript === 'string' && event.transcript.trim()) this.events.said(event.transcript.trim());
         break;
       case 'response.function_call_arguments.done':
+        if (typeof event.response_id === 'string' && this.oob.has(event.response_id)) break;
         this.functionCall(event);
         break;
       case 'response.done':
+        if (this.speakerResponse(event, true)) break;
         this.answering = false;
         this.vadCut = false;
         this.events.answerDone();
         if (this.respondAfter) { this.respondAfter = false; this.respond(); }
         break;
-      case 'error':
+      case 'error': {
+        const eventId = (event.error as { event_id?: unknown } | undefined)?.event_id;
+        if (typeof eventId === 'string' && eventId.startsWith(SPEAKER_EVENT)) { this.speakerFailed(); break; } // a label less, the call goes on
         this.requested = false; // a refused response.create must not block later ones
         this.events.error(errorText(event));
         break;
+      }
       default:
         break;
     }
@@ -230,6 +260,7 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
     const name = event.name;
     let args: Record<string, unknown> = {};
     try { const parsed: unknown = JSON.parse(String(event.arguments ?? '{}')); if (parsed && typeof parsed === 'object') args = parsed as Record<string, unknown>; } catch { args = {}; }
+    if (name === 'rename_speaker' && typeof args.placeholder === 'string' && typeof args.name === 'string') this.relabel(args.placeholder, cleanSpeakerName(args.name)); // the next asks hear the name
     // The tool answers when its work is done (a stop waits for nothing, a status for the digest); the model reads the text.
     void Promise.resolve().then(() => this.events.toolCall(name, args)).then((output) => String(output), () => 'The tool failed.').then((output) => {
       this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: output.slice(0, 4000) } });
@@ -245,6 +276,66 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
     this.respond(); // the spoken "on it" – after this response's response.done
   }
 
+  /**
+   * Who said the turn just heard: an out-of-band text response (conversation 'none' – nothing joins the conversation, the
+   * voice's own answer runs on beside it). Its input: the last heard turns, each with the label it got, then this turn – so
+   * the model compares the voices and keeps a voice's label; the participants' names come with its instructions.
+   */
+  private askSpeaker(item: string, heard: string): void {
+    if (!this.speakers || this.speakerFails >= SPEAKER_FAILS) return;
+    const n = String(++this.asks);
+    this.asking.set(n, { item, heard });
+    if (this.asking.size > 8) this.asking.delete(this.asking.keys().next().value as string);
+    const input: Array<Record<string, unknown>> = [];
+    for (const turn of this.turns.slice(-SPEAKER_SAMPLES)) {
+      input.push({ type: 'item_reference', id: turn.item });
+      if (turn.label) input.push({ type: 'message', role: 'system', content: [{ type: 'input_text', text: `(That turn was ${turn.label}.)` }] });
+    }
+    input.push({ type: 'item_reference', id: item });
+    this.turns.push({ item });
+    if (this.turns.length > 12) this.turns.shift();
+    const labels = [...new Set(this.turns.map((turn) => turn.label).filter((label): label is string => Boolean(label)))];
+    this.send({
+      type: 'response.create',
+      event_id: `${SPEAKER_EVENT}${n}`,
+      response: {
+        conversation: 'none', output_modalities: ['text'], metadata: { purpose: 'speaker', ask: n },
+        instructions: speakerAsk(heard, labels, this.informed.get('participants')?.text ?? this.participants), input, tools: [], tool_choice: 'none', max_output_tokens: 60,
+      },
+    });
+  }
+
+  /** A speaker ask's response.created / response.done: never the voice's answer. Returns whether it was one. */
+  private speakerResponse(event: Record<string, unknown>, done: boolean): boolean {
+    const response = (event.response ?? {}) as { id?: unknown; status?: unknown; metadata?: { purpose?: unknown; ask?: unknown } | null; output?: unknown };
+    const id = typeof response.id === 'string' ? response.id : '';
+    if (response.metadata?.purpose !== 'speaker' && !(id && this.oob.has(id))) return false;
+    if (!done) { if (id) this.oob.add(id); return true; }
+    if (id) this.oob.delete(id);
+    const ask = typeof response.metadata?.ask === 'string' ? this.asking.get(response.metadata.ask) : undefined;
+    if (response.status === 'failed') { this.speakerFails++; return true; }
+    if (!ask || response.status !== 'completed') return true; // cancelled or incomplete: this turn stays unlabelled
+    const answer = parseSpeakerAnswer(outputText(response.output));
+    if (!answer) return true;
+    this.speakerFails = 0;
+    if (answer.was) this.relabel(answer.was, answer.speaker);
+    const turn = this.turns.find((one) => one.item === ask.item);
+    if (turn) turn.label = answer.speaker;
+    this.events.speaker?.(answer.speaker, ask.heard, answer.was);
+    return true;
+  }
+
+  private speakerFailed(): void {
+    this.speakerFails++;
+  }
+
+  /** A placeholder turned out to be a name: the turns it labelled carry the name from now on. */
+  private relabel(placeholder: string, name: string): void {
+    if (!name) return;
+    const from = placeholder.trim().toLowerCase();
+    for (const turn of this.turns) if (turn.label?.toLowerCase() === from) turn.label = name;
+  }
+
   /** Asks for an answer now, or once the active one is done (one active response at a time). */
   private respond(): void {
     if (this.answering || this.requested) { this.respondAfter = true; return; }
@@ -256,6 +347,36 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
     const type = role === 'assistant' ? 'output_text' : 'input_text';
     this.send({ type: 'conversation.item.create', item: { type: 'message', ...(id ? { id } : {}), role, content: [{ type, text: value.slice(0, 4000) }] } });
   }
+}
+
+/**
+ * What a speaker ask is told (instead of the session's instructions, for that response only): the labels so far, the
+ * participants, and the one answer shape parseSpeakerAnswer reads. Its answer is text that nobody hears.
+ */
+export function speakerAsk(heard: string, labels: readonly string[], participants?: string): string {
+  return [
+    'I answer in text only; nobody hears this answer and it joins no conversation.',
+    `Task: who said the last of the turns given – the one heard as: "${heard.replace(/\s+/g, ' ').slice(0, 500)}".`,
+    'I tell the voices apart by how they sound; the earlier turns say whose they were. The same voice keeps its label.',
+    'I use a person\'s name only when I know it is theirs: they said it, someone addressed them by it, or they are the only person in the call. Otherwise the voice is "Speaker 1", "Speaker 2" … – a new number only for a voice not heard before.',
+    labels.length ? `Labels so far: ${labels.join(', ')}.` : 'No labels so far: the first voice is "Speaker 1" unless its name is known.',
+    participants?.trim() ? participants.trim().slice(0, 1_500) : '',
+    'When a voice labelled "Speaker N" turns out to have a name, I answer {"speaker":"Name","was":"Speaker N"}; otherwise {"speaker":"Label"}. JSON only, nothing else.',
+  ].filter(Boolean).join('\n');
+}
+
+/** The text of a response.done's output items (text parts, or a transcript). */
+function outputText(output: unknown): string {
+  if (!Array.isArray(output)) return '';
+  const parts: string[] = [];
+  for (const item of output as Array<{ content?: unknown }>) {
+    if (!Array.isArray(item?.content)) continue;
+    for (const part of item.content as Array<{ text?: unknown; transcript?: unknown }>) {
+      if (typeof part?.text === 'string') parts.push(part.text);
+      else if (typeof part?.transcript === 'string') parts.push(part.transcript);
+    }
+  }
+  return parts.join('\n');
 }
 
 /** The provider's error as a safe sentence: its code or type only, never its body. */

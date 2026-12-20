@@ -16,6 +16,7 @@ import { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
 import { CallLive, type CallSource } from './hub.ts';
 import { readShown, watchShown } from './shown.ts';
+import { followParticipants } from './speakers.ts';
 import { CallStops } from './stop.ts';
 import { briefText, voiceBrief } from './voice-context.ts';
 import { createChatOpener, type ChatOpener } from '../../decision/engine-runner.ts';
@@ -76,10 +77,11 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   };
   const untap = tapMessages(hub, () => services);
   const unshown = watchShown(services, hub, log);
+  const unpeople = followParticipants(hub); // the voices hear who is in (the transcript's names, speakers.ts)
   return {
     hub, bridge, stops, digest,
     shown: (callId) => readShown(hub, log, callId),
-    stop: () => { untap(); unshown(); digest.stop(); bridge.stop(); hub.stop(); },
+    stop: () => { untap(); unshown(); unpeople(); digest.stop(); bridge.stop(); hub.stop(); },
   };
 }
 
