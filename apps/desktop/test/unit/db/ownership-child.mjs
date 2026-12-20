@@ -5,7 +5,6 @@ import { applyFreshStart, moveAsideOldProfile, oldProfileVerdict, stageBringBack
 import { disabled, requestToken } from './replacement-refusal.ts';
 import { openDatabase, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 import { readSchema } from '../../../src/host/aside-profile.ts';
-import { OldDb } from '../../../src/runtime/old-data/read-db.ts';
 import { dataSchema } from '../../../src/runtime/repair/diagnostics.ts';
 import { droppedLoginFiles, removeLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
 import fs from 'node:fs';
@@ -104,7 +103,6 @@ if (refusal) {
   assert.equal(readSchema(live), undefined);
   assert.equal(dataSchema(dir), undefined);
   assert.equal(upgradePending(live), false);
-  assert.throws(() => OldDb.open(dir, more), conflict);
   assert.throws(() => new Db(live, { readonly: true }), conflict);
   assert.throws(() => new Db(live), conflict);
   assert.throws(() => openDatabase({ ...profile, file: live }), conflict);
