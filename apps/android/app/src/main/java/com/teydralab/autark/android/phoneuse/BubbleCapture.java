@@ -218,10 +218,13 @@ final class BubbleCapture {
         apply();
     }
 
+    /** Surface i is held off for a picture now: its owner's own fades wait until it is shown again (the panel dimmed
+     *  under the camera, 20.12.2026). */
+    boolean off(int i) { return i < surfaces.length && !visible(i); }
+
+    private boolean visible(int i) { return !hidden && (shot == null || shot.keep || (i == 0 && showFirst)); }
+
     private void apply() {
-        for (int i = 0; i < surfaces.length; i++) {
-            boolean visible = !hidden && (shot == null || shot.keep || (i == 0 && showFirst));
-            surfaces[i].alpha(visible ? 1f : 0f);
-        }
+        for (int i = 0; i < surfaces.length; i++) surfaces[i].alpha(visible(i) ? 1f : 0f);
     }
 }

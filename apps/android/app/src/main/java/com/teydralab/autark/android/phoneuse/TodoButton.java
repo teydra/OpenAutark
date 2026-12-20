@@ -396,7 +396,7 @@ final class TodoButton {
     private final BroadcastReceiver lockChanged = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
-            if (off) holdCut();
+            if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft
             BubbleTyping.lockChanged(off);
             main.post(TodoButton.this::sync);
         }
@@ -716,7 +716,8 @@ final class TodoButton {
         dot = makeDot();
         tab = makeTab();
         panel = makePanel();
-        capture.bind(root::setAlpha, panel::setAlpha);
+        LinearLayout shownPanel = panel; // one owner of its alpha: a picture holds it off, else it rests (dimmed under the camera)
+        capture.bind(root::setAlpha, alpha -> { shownPanel.animate().cancel(); shownPanel.setAlpha(alpha == 0f ? 0f : panelRest()); });
         root.addView(dot, new FrameLayout.LayoutParams(dp(DOT_DP), dp(DOT_DP)));
         root.addView(tab, new FrameLayout.LayoutParams(dp(TAB_W_DP), dp(TAB_H_DP)));
         params = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -754,7 +755,9 @@ final class TodoButton {
         main.removeCallbacks(awakeCheck);
         // main 0.3.24: a dictation take that records (not yet transcribing) and an audio recording hold it like a finger on the dot
         // a take from "Hey Autark" only once its first seconds held the words (WakeCheck): a wrong reaction holds nothing
-        boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null;
+        // the bubble's open camera too (review 20.12.2026): the screen does not time out mid-video
+        boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null
+                || camera != null;
         // a long take: its last word holds it on beyond that (ScreenAwake.SPOKE_MS), so the lock does not end it
         if (dictation != null && dictation.sure()) awake.spoke(dictation.spokeAt());
         if (recording != null) awake.spoke(recording.spokeAt());
@@ -1488,7 +1491,7 @@ final class TodoButton {
                 if (ended != null) ended.taken();
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
-                    busy = false; awaiting = entry.id; awaitingHold = true; showClock(); sendOutbox(); syncDraft();
+                    busy = false; joinLater(); awaiting = entry.id; awaitingHold = true; showClock(); sendOutbox(); syncDraft();
                 });
             } catch (Failed error) {
                 main.post(() -> {
@@ -1508,6 +1511,7 @@ final class TodoButton {
     /** What a hold that did not go out leaves joins the draft. Never launch an editor from this callback. */
     private void recoverHold(String text, List<BubbleSound.Kept> voice, Dictation ended, String note, boolean missing) {
         busy = false;
+        joinLater();
         attach(voice);
         if (!text.isEmpty()) setText(SpokenAudio.join(currentText(), text));
         syncDraft();
@@ -2661,11 +2665,28 @@ final class TodoButton {
     private boolean cameraAgain, cameraOnAttach;
     private static final float PANEL_UNDER_CAMERA = 0.6f;
     private static final int SHUTTER_RED = Color.rgb(229, 57, 53);
+    /** Shots that came while a Send read the draft; they join when it is done, in the draft they were taken for. */
+    private final List<BubblePick.Got> cameraLater = new ArrayList<>();
+    private int cameraLaterEpoch;
+
+    private void joinTaken(BubblePick.Got got) {
+        if (join(got) == null && joinRefused != null && root != null) say(joinRefused);
+        if (root != null) renderStrip();
+        keepDraft();
+    }
+
+    private void joinLater() {
+        if (cameraLater.isEmpty()) return;
+        List<BubblePick.Got> later = new ArrayList<>(cameraLater);
+        cameraLater.clear();
+        boolean same = !closed && cameraLaterEpoch == draftEpoch;
+        for (BubblePick.Got got : later) { if (same) joinTaken(got); else got.file.delete(); }
+    }
 
     /** The camera button: the bubble's own preview opens beside the panel; the first time Android asks for the camera. */
     private void takePhoto() {
-        if (camera != null) return;
-        if (!BubbleCamera.allowed(service)) {
+        if (camera != null || busy) return; // like every other way to attach
+        if (!BubbleCamera.allowed(service) || BubblePick.micToAsk(service)) { // the microphone once too: a video's sound
             cameraAgain = true;
             pick(BubblePick::photo);
             if (!busy) cameraAgain = false; // the pick did not start (the draft is full)
@@ -2681,8 +2702,17 @@ final class TodoButton {
         BubbleCamera opened = new BubbleCamera(service, windows, dp(THUMB_DP), cameraListener());
         camera = opened;
         if (!opened.open(cameraSpot(opened))) { camera = null; restoreMark(); say("No camera opened."); return; }
+        restPanel();
+        keepAwake();
+    }
+
+    private float panelRest() { return camera != null ? PANEL_UNDER_CAMERA : 1f; }
+
+    /** The panel fades to its rest, unless a picture holds it off now (BubbleCapture sets it back when the picture ends). */
+    private void restPanel() {
+        if (panel == null) return;
         panel.animate().cancel();
-        panel.animate().alpha(PANEL_UNDER_CAMERA).setDuration(BubbleTyping.FOLD_MS);
+        if (!capture.off(1)) panel.animate().alpha(panelRest()).setDuration(BubbleTyping.FOLD_MS);
     }
 
     /** The preview's place for the panel where it stands now: above or below it, the panel's width. */
@@ -2698,6 +2728,7 @@ final class TodoButton {
         camera = null;
         open.close();
         restoreMark();
+        keepAwake();
     }
 
     private void restoreMark() {
@@ -2709,7 +2740,7 @@ final class TodoButton {
             mark.setBackground(markRound(MARK_BG, MARK_RIM, 1));
             mark.setRotation(look == Look.PANEL && activity != null && folding == null ? MARK_TURN : 0);
         }
-        if (panel != null) { panel.animate().cancel(); panel.animate().alpha(1f).setDuration(BubbleTyping.FOLD_MS); }
+        restPanel();
     }
 
     private GradientDrawable markRound(int fill, int rim, int rimDp) {
@@ -2737,11 +2768,12 @@ final class TodoButton {
         int epoch = draftEpoch;
         return new BubbleCamera.Listener() {
             @Override public void took(BubblePick.Got got, String problem) {
-                if (closed || root == null || epoch != draftEpoch) { if (got != null) got.file.delete(); return; }
-                if (got == null) { say(problem); return; }
-                if (join(got) == null && joinRefused != null) say(joinRefused);
-                renderStrip();
-                keepDraft();
+                // review 20.12.2026: a video stopped because the bubble went (drop on the X, lock, link) stays in the draft
+                if (closed || epoch != draftEpoch) { if (got != null) got.file.delete(); return; }
+                if (got == null) { if (root != null) say(problem); return; }
+                // a Send reads the draft on its worker now: the shot joins once it is done (setBusy(false))
+                if (busy) { cameraLater.add(got); cameraLaterEpoch = epoch; return; }
+                joinTaken(got);
             }
 
             @Override public void mode(int next) { if (camera != null) shutter(next); }
@@ -2749,6 +2781,7 @@ final class TodoButton {
             @Override public void closed(String problem) {
                 camera = null;
                 restoreMark();
+                keepAwake();
                 if (problem != null) say(problem);
             }
 
@@ -2948,7 +2981,7 @@ final class TodoButton {
         busy = on;
         if (field != null) field.setEnabled(!busy);
         for (ImageView button : buttons) button.setAlpha(on ? 0.4f : 1f);
-        if (!on) syncDraft(); // it waited for the send
+        if (!on) { joinLater(); syncDraft(); } // they waited for the send
     }
 
     // ------------------------------------------------------------------ screenshots

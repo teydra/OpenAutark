@@ -77,7 +77,7 @@ public final class BubblePick extends Activity {
     private static Done waiting;
     private enum Action { CAMERA, FILES, CLIPBOARD, PHOTOS }
     private static Action wanted;
-    private static int thumbPx = 96;
+    private static volatile int thumbPx = 96; // also written from the bubble camera's worker
     private final Handler main = new Handler(Looper.getMainLooper());
     private Done done;
     private Action action;
@@ -160,9 +160,24 @@ public final class BubblePick extends Activity {
     private void askCamera() {
         List<String> ask = new ArrayList<>();
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) ask.add(Manifest.permission.CAMERA);
-        if (!ask.isEmpty() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) ask.add(Manifest.permission.RECORD_AUDIO);
+        if (micToAsk(this) || (!ask.isEmpty() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)) {
+            ask.add(Manifest.permission.RECORD_AUDIO);
+            asked(this).edit().putBoolean(MIC_ASKED, true).apply();
+        }
         if (ask.isEmpty()) { end(Collections.emptyList(), null); return; }
         requestPermissions(ask.toArray(new String[0]), ASK);
+    }
+
+    private static final String MIC_ASKED = "camera_mic_asked";
+
+    private static android.content.SharedPreferences asked(Context context) {
+        return context.getSharedPreferences("todo_button", Context.MODE_PRIVATE);
+    }
+
+    /** A video's sound was never asked for (the camera came granted from before): the camera's first open asks once. */
+    static boolean micToAsk(Context context) {
+        return context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                && !asked(context).getBoolean(MIC_ASKED, false);
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {

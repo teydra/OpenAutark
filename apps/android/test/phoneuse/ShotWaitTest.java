@@ -313,7 +313,7 @@ public final class ShotWaitTest {
         check(alone.contains("if (Build.VERSION.SDK_INT < 34) return null;") && alone.contains("catch (ShotFail notAlone) { return null; }")
                 && capture2.contains("route == BubbleCapture.Route.WINDOW ? capturePage(session) : windowFirst ? alone(session) : null;\n"
                         + "            if (page != null) route = BubbleCapture.Route.WINDOW;")
-                && capture2.contains("new ShotHide(asSeen, page != null)")
+                && capture2.contains("new ShotHide(asSeen, windowFirst && page != null)")
                 && agent.contains("capture(session, Long.MAX_VALUE, false, asSeen, false, observation)")
                 && service.contains("capture(session, deadline, waitForKeyboard, false, true, null)"),
                 "20.12.2026: the person's picture is the app's window alone where it can be, and then the bubble stays; agents keep the display");
@@ -339,7 +339,7 @@ public final class ShotWaitTest {
                 "a failed durable boot marker must prevent editor attachment");
         check(capture2.contains("ShotWait.keyboardWaitOver(") && capture2.contains("ShotWait.KEYBOARD_SETTLE_MS"), "UseService waits for the keyboard by ShotWait and lets the page settle");
         check(!capture2.contains("if (SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);\n                Thread.sleep(16);"), "the keyboard wait no longer ends in 'no screenshot'");
-        check(capture2.contains("new ShotHide(asSeen, page != null)") && capture2.contains("if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(")
+        check(capture2.contains("new ShotHide(asSeen, windowFirst && page != null)") && capture2.contains("if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(")
                 && capture2.indexOf("request.await(") < capture2.indexOf("takeScreenshot("), "both routes require confirmation before capture");
         check(capture2.contains("if (!request.ready()") && capture2.contains("if (!done.await(")
                 && capture2.contains("request.cancel();") && capture2.contains("hide.release();"), "reject late results and release observers");

@@ -117,7 +117,17 @@ public final class BubbleMediaTest {
         String button = source(base + "TodoButton.java");
         check(!camera.contains("ACTION_IMAGE_CAPTURE") && !pick.contains("ACTION_IMAGE_CAPTURE") && !button.contains("ACTION_IMAGE_CAPTURE"), "never the camera app");
         check(camera.contains("CameraDevice") && camera.contains("MediaRecorder"), "photos and videos come from the bubble's own camera");
-        check(button.contains("panel.animate().alpha(PANEL_UNDER_CAMERA)") && button.contains("PANEL_UNDER_CAMERA = 0.6f"), "the panel stays, see-through, while the preview shows");
+        check(button.contains("camera != null ? PANEL_UNDER_CAMERA : 1f") && button.contains("PANEL_UNDER_CAMERA = 0.6f")
+                && button.contains("panel.animate().alpha(panelRest())") && button.contains("shownPanel.setAlpha(alpha == 0f ? 0f : panelRest())"),
+                "the panel stays, see-through, while the preview shows – also after a screenshot gave its alpha back");
+        check(button.contains("|| camera != null;") && button.contains("if (off) { holdCut(); closeCamera(); }"),
+                "the screen stays on while the preview shows, and a locked phone closes the camera");
+        check(button.contains("if (busy) { cameraLater.add(got); cameraLaterEpoch = epoch; return; }") && button.contains("if (camera != null || busy) return;"),
+                "a shot taken while Send reads the draft joins afterwards, not lost and not into the sent post");
+        check(button.contains("BubblePick.micToAsk(service)") && pick.contains("MIC_ASKED"),
+                "the microphone is asked once for a video's sound, also when the camera was allowed before");
+        check(camera.contains("if (rolling) stopVideo(true); return;") && camera.contains("|| opening ||") && camera.contains("main.postDelayed(photoLate, PHOTO_LATE_MS)"),
+                "the shutter waits for a running video, a lens switch waits for the lens, a lost photo frees the shutter");
         check(button.contains("if (camera != null) { camera.press(); return; }"), "the mark is the shutter while the camera is open");
         check(button.contains("if (camera != null && camera.covers(x, y)) return true;"), "a touch on the preview is the camera's, not a tap beside");
     }

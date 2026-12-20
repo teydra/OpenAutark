@@ -117,6 +117,10 @@ final class BubbleCamera {
     private long recordStart;
     private String flash = BubbleMedia.FLASH_OFF;
     private boolean videoMode, shooting, waitingAe, aeStarted, closed;
+    /** A lens is being opened (no second one meanwhile); the recorder runs (a press before that is ignored). */
+    private boolean opening, rolling;
+    /** A photo whose picture never came frees the shutter after this. */
+    private static final long PHOTO_LATE_MS = 5_000;
     private int aeFrames;
     private float zoom = 1f, zoomMin = 1f, zoomMax = 1f;
 
@@ -175,7 +179,7 @@ final class BubbleCamera {
     /** The bubble's mark: a photo, a video's start or its end. */
     void press() {
         if (closed) return;
-        if (recorder != null) { stopVideo(true); return; }
+        if (recorder != null) { if (rolling) stopVideo(true); return; } // until it runs, a press would cut the start
         if (videoMode) startVideo();
         else photo();
     }
@@ -195,7 +199,7 @@ final class BubbleCamera {
         texture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) { openLens(); }
             @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) { fit(); }
-            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) { return true; }
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) { lensAway(); return true; }
             @Override public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
         });
         ScaleGestureDetector pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -308,7 +312,8 @@ final class BubbleCamera {
 
     @SuppressLint("MissingPermission") // allowed() is asked before the camera opens
     private void openLens() {
-        if (closed || view == null || view.getSurfaceTexture() == null) return;
+        if (closed || opening || view == null || view.getSurfaceTexture() == null) return;
+        if (reader != null) { reader.close(); reader = null; }
         try {
             traits = cameras.getCameraCharacteristics(cameraId);
             StreamConfigurationMap map = traits.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
@@ -326,10 +331,22 @@ final class BubbleCamera {
             reader.setOnImageAvailableListener(this::photoReady, work);
             showLens();
             fit();
+            opening = true;
             cameras.openCamera(cameraId, lensState, main);
         } catch (CameraAccessException | SecurityException | IllegalArgumentException | IllegalStateException error) {
+            opening = false;
             fail("The camera did not open.");
         }
+    }
+
+    /** The preview's surface went while the window stays: session, lens and surface go with it (a running video is
+     *  kept); a new surface opens the lens again (onSurfaceTextureAvailable). */
+    private void lensAway() {
+        if (closed) return;
+        stopVideo(true);
+        closeSession();
+        if (device != null) { device.close(); device = null; }
+        if (previewSurface != null) { previewSurface.release(); previewSurface = null; }
     }
 
     private static Size pick(Size[] sizes, int longest) {
@@ -356,15 +373,19 @@ final class BubbleCamera {
 
     private final CameraDevice.StateCallback lensState = new CameraDevice.StateCallback() {
         @Override public void onOpened(CameraDevice opened) {
+            opening = false;
             if (closed) { opened.close(); return; }
+            if (device != null && device != opened) device.close(); // never two lenses open
             device = opened;
             startSession(false);
         }
         @Override public void onDisconnected(CameraDevice gone) {
+            opening = false;
             gone.close();
-            if (device == gone) { device = null; fail("Another app took the camera."); }
+            if (device == gone || device == null) { device = null; fail("Another app took the camera."); }
         }
         @Override public void onError(CameraDevice broken, int error) {
+            opening = false;
             broken.close();
             if (device == broken || device == null) { device = null; fail("The camera did not open."); }
         }
@@ -502,7 +523,7 @@ final class BubbleCamera {
     }
 
     private void switchLens() {
-        if (recorder != null || shooting || !bothLenses) return;
+        if (recorder != null || shooting || opening || !bothLenses) return; // a second tap waits for the first lens
         closeSession();
         if (device != null) { device.close(); device = null; }
         if (reader != null) { reader.close(); reader = null; }
@@ -545,6 +566,16 @@ final class BubbleCamera {
 
     private final Runnable aeLate = () -> { if (waitingAe) still(); };
 
+    /** No picture came (a lost buffer, a replaced session): the shutter is free again. */
+    private final Runnable photoLate = this::photoNeverCame;
+
+    private void photoNeverCame() {
+        if (!shooting || closed) return;
+        shooting = false;
+        repeat();
+        listener.took(null, "The photo did not come.");
+    }
+
     private final CameraCaptureSession.CaptureCallback aeWatch = new CameraCaptureSession.CaptureCallback() {
         @Override public void onCaptureCompleted(CameraCaptureSession made, CaptureRequest request, TotalCaptureResult result) {
             if (!waitingAe) return;
@@ -572,11 +603,14 @@ final class BubbleCamera {
             session.capture(request.build(), new CameraCaptureSession.CaptureCallback() {
                 @Override public void onCaptureCompleted(CameraCaptureSession made, CaptureRequest done, TotalCaptureResult result) { repeat(); }
                 @Override public void onCaptureFailed(CameraCaptureSession made, CaptureRequest done, android.hardware.camera2.CaptureFailure failure) {
+                    main.removeCallbacks(photoLate);
                     shooting = false;
                     repeat();
                     listener.took(null, "The photo did not come.");
                 }
             }, main);
+            main.removeCallbacks(photoLate);
+            main.postDelayed(photoLate, PHOTO_LATE_MS);
         } catch (CameraAccessException | IllegalArgumentException | IllegalStateException error) {
             shooting = false;
             repeat();
@@ -601,6 +635,7 @@ final class BubbleCamera {
         }
         BubblePick.Got photo = got;
         main.post(() -> {
+            main.removeCallbacks(photoLate);
             shooting = false;
             listener.took(photo, photo == null ? "The photo did not come." : null);
         });
@@ -664,6 +699,7 @@ final class BubbleCamera {
         if (taking == null) return;
         try { taking.start(); }
         catch (RuntimeException refused) { dropVideo("The video did not start."); startSession(false); return; }
+        rolling = true;
         recordStart = SystemClock.elapsedRealtime();
         listener.mode(RECORDING);
         clock.setVisibility(View.VISIBLE);
@@ -683,6 +719,7 @@ final class BubbleCamera {
         MediaRecorder taking = recorder;
         if (taking == null) return;
         recorder = null;
+        rolling = false;
         main.removeCallbacks(clockTick);
         if (clock != null) clock.setVisibility(View.GONE);
         CameraCaptureSession running = session;
@@ -717,6 +754,7 @@ final class BubbleCamera {
     private void dropVideo(String problem) {
         MediaRecorder taking = recorder;
         recorder = null;
+        rolling = false;
         if (taking != null) taking.release();
         if (videoFile != null) videoFile.delete();
         videoFile = null;
@@ -755,6 +793,7 @@ final class BubbleCamera {
         stopVideo(true);
         waitingAe = false;
         main.removeCallbacks(aeLate);
+        main.removeCallbacks(photoLate);
         main.removeCallbacks(clockTick);
         if (turning != null) turning.disable();
         closeSession();

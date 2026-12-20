@@ -552,7 +552,8 @@ public final class UseService extends AccessibilityService {
             CountDownLatch done = new CountDownLatch(1);
             UseBubble shown = bubble;
             TodoButton button = todo;
-            ShotHide hide = new ShotHide(asSeen, page != null); // a window picture leaves the overlays out: they stay
+            // the person's own window picture leaves the overlays out, so they stay; agents' pictures still hide them
+            ShotHide hide = new ShotHide(asSeen, windowFirst && page != null);
             BubbleCapture.Shot request = hide.shot;
             try {
                 if (asSeen) Thread.sleep(ShotHide.COMMIT_LIMIT_MS); // let the new bar appear
@@ -631,7 +632,10 @@ public final class UseService extends AccessibilityService {
             String id = root.getViewIdResourceName();
             return getPackageName().equals(pkg) && (getResources().getResourceName(R.id.autark_todo).equals(id)
                     || getResources().getResourceName(R.id.autark_ai_bar).equals(id)
-                    || getResources().getResourceName(R.id.autark_flash).equals(id));
+                    || getResources().getResourceName(R.id.autark_flash).equals(id)
+                    // our camera preview and the drop target (20.12.2026): own overlays, a window picture leaves them out
+                    || getResources().getResourceName(R.id.autark_camera).equals(id)
+                    || getResources().getResourceName(R.id.autark_drop_bin).equals(id));
         }
         if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
             android.view.inputmethod.InputMethodInfo ime = getSystemService(android.view.inputmethod.InputMethodManager.class)
