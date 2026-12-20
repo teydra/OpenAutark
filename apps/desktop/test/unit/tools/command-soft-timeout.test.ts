@@ -1,0 +1,167 @@
+// shell.exec's soft time limit (Stanislaus 20.12.2026, after an agent's turn sat ~40 minutes in one test call without a word):
+// each kind of command gets its own wait (tools/builtin/command-kinds.ts) – a search less than a build. When it is reached,
+// the command is not stopped: the call answers "Timeout reached" with the output so far and an id, and the agent waits on
+// (`wait`, with or without `seconds`) or ends it (`stop`). The hard limit (`timeoutSeconds`) still ends it.
+// Owns: these assertions only. Never: starts a real shell.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
+import { commandKind, SOFT_SECONDS, softSeconds } from '../../../src/runtime/tools/builtin/command-kinds.ts';
+import { runCommand } from '../../../src/runtime/tools/builtin/command.ts';
+import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
+
+const LIMIT = { timeout: 15_000 }; // a red run fails instead of hanging: the mocked clock never ends a command on its own
+const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const textOf = (result: ToolOutput) => (result.content[0]?.type === 'text' ? result.content[0].text : '');
+
+function fixture(agentId = 'ag_ada') {
+  const children: Array<{ stdout: EventEmitter; close: (code: number) => void; signal: () => AbortSignal | undefined }> = [];
+  const shell: ShellSpawn = (_command, options) => {
+    const stdout = new EventEmitter();
+    const child = Object.assign(new EventEmitter(), { stdout, stderr: null, kill: () => true });
+    const signal = options.signal;
+    signal?.addEventListener('abort', () => child.emit('close', null), { once: true }); // the real spawn ends the tree and closes
+    children.push({ stdout, close: (code) => child.emit('close', code), signal: () => signal });
+    return child as unknown as ReturnType<ShellSpawn>;
+  };
+  const tool = fileTools({ shell }).find((item) => item.name === 'shell.exec')!;
+  const turn = new AbortController();
+  const ctx = (id = agentId) => ({
+    agent: { id, name: 'Ada' }, runId: 'run_1', taskId: 'task_1', mode: 'coding', signal: turn.signal, status() {},
+    services: { paths: { workspace: process.cwd() }, secrets: { redact: (value: string) => value } },
+  }) as unknown as ToolContext;
+  const run = (args: Record<string, unknown>, id?: string) => tool.run(args as never, ctx(id));
+  return { run, children, turn, ctx };
+}
+const idIn = (text: string) => /wait: "(run_\w+)"/.exec(text)?.[1] ?? '';
+
+test('each kind of command gets its own soft wait: a search or a read short, a network call longer, a build or test longest', () => {
+  for (const [command, kind] of [
+    ['rg -n needle src', 'search'], ['grep -r needle .', 'search'], ['Get-ChildItem -Recurse -Filter *.ts | Select-String needle', 'search'],
+    ['findstr /s needle *.ts', 'search'], ['dir /s *.log', 'search'],
+    ['Get-Content notes.txt', 'read'], ['git status', 'read'], ['cat a.txt | head -5', 'read'], ['ls', 'read'],
+    ['curl -s https://example.com', 'network'], ['git -C repo fetch origin main', 'network'], ['Invoke-WebRequest https://x.test', 'network'],
+    ['npm test', 'build'], ['cd apps/desktop && npm run typecheck', 'build'], ['node --test test/unit/a.test.ts', 'build'],
+    ['& "C:\\ws\\scripts\\heavy.ps1" -Kind test -Dir x -Log y -Run "node --test a.ts"', 'build'], ['./gradlew assembleDebug', 'build'],
+    ['rg needle src; npm run build', 'build'],
+    ['python script.py', 'default'], ['Start-Sleep 5', 'default'], ['', 'default'],
+  ] as const) assert.equal(commandKind(command), kind, command);
+  assert.ok(SOFT_SECONDS.read <= SOFT_SECONDS.search && SOFT_SECONDS.search < SOFT_SECONDS.network
+    && SOFT_SECONDS.network <= SOFT_SECONDS.default && SOFT_SECONDS.default < SOFT_SECONDS.build, 'grep shorter than the rest');
+  assert.equal(softSeconds('rg x', 600), SOFT_SECONDS.search);
+  assert.equal(softSeconds('rg x', SOFT_SECONDS.search), undefined, 'a hard limit at or below the soft wait: the hard one alone, as before');
+});
+
+test('a long command returns at its soft wait with its output so far and an id, and keeps running; wait then returns its end', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture();
+  const pending = f.run({ command: 'rg -n needle src' });
+  await flush();
+  const lines = `src/a.ts:1:needle\n${'.'.repeat(600)}\n`; // more than STOP_CUT: the end of output so far stays unshown
+  f.children[0].stdout.emit('data', lines);
+  t.mock.timers.tick(SOFT_SECONDS.search * 1000 - 1); await flush();
+  let early = false;
+  void pending.then(() => { early = true; });
+  await flush();
+  assert.equal(early, false, 'not before its soft wait');
+  t.mock.timers.tick(1); await flush();
+  const held = await pending;
+  const text = textOf(held);
+  assert.notEqual(held.isError, true, 'nothing failed: it runs on');
+  assert.match(text, new RegExp(`^Timeout reached: the command still runs after ${SOFT_SECONDS.search} s – a search gets ${SOFT_SECONDS.search} s at a time, and nothing was stopped\\. Do you want to keep waiting\\?\\n`));
+  assert.match(text, /shell\.exec \{wait: "run_\w+", seconds: N\} waits up to N more seconds; \{wait: "run_\w+"\} waits 30 s again; \{stop: "run_\w+"\} ends it\./);
+  assert.match(text, /Its time limit ends it in 570 s; so does the end of my turn\.\nOutput so far:\n/);
+  assert.match(text, /Output so far:\nsrc\/a\.ts:1:needle\n\.+\n… \[still running: its last 512 characters not shown yet\]$/);
+  assert.equal(f.children[0].signal()?.aborted, false, 'the command was not stopped');
+  const id = idIn(text);
+  const waited = f.run({ wait: id });
+  await flush();
+  f.children[0].stdout.emit('data', 'src/b.ts:9:needle\n');
+  f.children[0].close(0); await flush();
+  const done = textOf(await waited);
+  assert.equal(done, `${id} ended after 30 s.\nexit 0\n${lines}src/b.ts:9:needle\n`);
+  const again = await f.run({ wait: id });
+  assert.equal(again.isError, true, 'read once: then it is gone');
+  assert.match(textOf(again), new RegExp(`No command ${id} of mine`));
+});
+
+test('wait with seconds waits that long, wait alone the same soft wait again; the answer repeats the question while it runs', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture();
+  const first = f.run({ command: 'npm test', timeoutSeconds: 1800 }); // beyond the waits below: the default 600 s would end it first
+  await flush();
+  t.mock.timers.tick(SOFT_SECONDS.build * 1000); await flush();
+  const id = idIn(textOf(await first));
+  assert.ok(id, 'an id to wait on');
+  const longer = f.run({ wait: id, seconds: 45 });
+  await flush();
+  t.mock.timers.tick(44_000); await flush();
+  let back = false;
+  void longer.then(() => { back = true; });
+  await flush();
+  assert.equal(back, false, 'it waits the seconds asked for');
+  t.mock.timers.tick(1000); await flush();
+  assert.match(textOf(await longer), new RegExp(`^Timeout reached: the command still runs after ${SOFT_SECONDS.build + 45} s – a build or test gets ${SOFT_SECONDS.build} s at a time`));
+  const same = f.run({ wait: id });
+  await flush();
+  t.mock.timers.tick(SOFT_SECONDS.build * 1000); await flush();
+  assert.match(textOf(await same), new RegExp(`still runs after ${2 * SOFT_SECONDS.build + 45} s`));
+  assert.equal(f.children[0].signal()?.aborted, false);
+  f.children[0].close(0); await flush();
+});
+
+test('stop ends a held command; another agent can neither wait on it nor stop it', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture();
+  const first = f.run({ command: 'git fetch origin' });
+  await flush();
+  t.mock.timers.tick(SOFT_SECONDS.network * 1000); await flush();
+  const id = idIn(textOf(await first));
+  assert.equal((await f.run({ wait: id }, 'ag_other')).isError, true);
+  assert.equal((await f.run({ stop: id }, 'ag_other')).isError, true);
+  assert.equal(f.children[0].signal()?.aborted, false, 'still running');
+  const stopped = await f.run({ stop: id });
+  assert.notEqual(stopped.isError, true);
+  assert.equal(textOf(stopped), `Stopped ${id}.`);
+  assert.equal(f.children[0].signal()?.aborted, true, 'the abort reaches the shell spawn, which ends the process tree');
+  assert.equal((await f.run({ wait: id })).isError, true, 'nothing left to wait on');
+});
+
+test('the hard limit still wins: a held command ends at its timeoutSeconds, and the wait returns that end', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture();
+  const first = f.run({ command: 'rg needle', timeoutSeconds: 40 });
+  await flush();
+  f.children[0].stdout.emit('data', `found something\n${'.'.repeat(600)}`);
+  t.mock.timers.tick(SOFT_SECONDS.search * 1000); await flush();
+  const text = textOf(await first);
+  assert.match(text, /Its time limit ends it in 10 s/);
+  const waited = f.run({ wait: idIn(text), seconds: 600 });
+  await flush();
+  t.mock.timers.tick(10_000); await flush();
+  const end = await waited;
+  assert.equal(end.isError, true);
+  assert.match(textOf(end), /ended after 40 s\.\nThe app stopped the command after its time limit of 40 s[\s\S]*exit timeout\nfound something/);
+  assert.equal(f.children[0].signal()?.aborted, true);
+});
+
+test('a quick command answers as before, and runCommand without soft never holds (background and batch callers)', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture();
+  const quick = f.run({ command: 'echo hi' });
+  await flush();
+  f.children[0].stdout.emit('data', 'hi\n');
+  f.children[0].close(0); await flush();
+  assert.equal(textOf(await quick), 'exit 0\nhi\n');
+  let shellSignal: AbortSignal | undefined;
+  const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: null, kill: () => true });
+  const shell: ShellSpawn = (_c, options) => { shellSignal = options.signal; shellSignal?.addEventListener('abort', () => child.emit('close', null)); return child as unknown as ReturnType<ShellSpawn>; };
+  const plain = runCommand(shell, f.ctx(), { command: 'rg needle', cwd: '.', timeoutSeconds: 100 });
+  await flush();
+  t.mock.timers.tick(SOFT_SECONDS.search * 1000); await flush();
+  assert.equal(shellSignal?.aborted, false);
+  t.mock.timers.tick(100_000 - SOFT_SECONDS.search * 1000); await flush();
+  assert.match(textOf(await plain), /time limit of 100 s/);
+});

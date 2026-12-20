@@ -28,7 +28,7 @@ import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { keyedQueue } from '../../../shared/serial.ts';
 import { clip, defineTool } from './util.ts';
-import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground, stopBackground } from './command.ts';
+import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground, stopBackground, waitHeld } from './command.ts';
 import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
@@ -45,7 +45,7 @@ import os from 'node:os';
 import { isInside } from '../../system/paths.ts';
 
 const MAX_READ = 256 * 1024;
-const NO_COMMAND = 'Nothing ran: command says what to run, or stop names a background command of mine to end.';
+const NO_COMMAND = 'Nothing ran: command says what to run, stop names a command of mine to end, or wait one to wait for.';
 const PATH = { type: 'string', minLength: 1, maxLength: 1024 };
 /** Entries one files.list answer shows; the rest is counted in its last line. */
 export const LIST_ENTRIES = 500;
@@ -368,33 +368,36 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
-  const shellExec = defineTool<{ command?: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string>; background?: boolean; stop?: string }>({
+  const shellExec = defineTool<{ command?: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string>; background?: boolean; stop?: string; wait?: string; seconds?: number }>({
     name: 'shell.exec',
-    shape: (args) => { // an empty command beside stop is none
-      if (args.command !== '' || !args.stop) return args;
+    shape: (args) => { // an empty command beside stop or wait is none
+      if (args.command !== '' || !(args.stop || args.wait)) return args;
       const { command: _none, ...rest } = args;
       return rest;
     },
-    description: 'Runs a shell command on this PC or a linked one and returns its output. On Windows it is PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1), because after ";" an earlier failure still ends as exit 0; cmd syntax runs as cmd /c "…". Output is capped, so I send long output to a file and read the part I need. What a command deletes is gone for good; files.delete can use the Recycle Bin and shows first what would go. A process I did not start may be someone\'s work, so I end only my own, by PID. With a shell of my own, this one is for a linked PC or a stored secret.',
+    description: 'Runs a shell command on this PC or a linked one and returns its output. On Windows it is PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1), because after ";" an earlier failure still ends as exit 0; cmd syntax runs as cmd /c "…". Output is capped, so I send long output to a file and read the part I need. A command still running after the time its kind gets (a search 30 s, a build or test 5 min, most others 2 min) is not stopped: the call answers "Timeout reached" with its output so far, and I wait on with wait or end it with stop. What a command deletes is gone for good; files.delete can use the Recycle Bin and shows first what would go. A process I did not start may be someone\'s work, so I end only my own, by PID. With a shell of my own, this one is for a linked PC or a stored secret.',
     inputSchema: {
       type: 'object',
       properties: {
-        command: { type: 'string', minLength: 1, maxLength: 8000, description: 'Up to 8,000 characters; a longer script I save as a file and run that. Not needed with stop.' },
+        command: { type: 'string', minLength: 1, maxLength: 8000, description: 'Up to 8,000 characters; a longer script I save as a file and run that. Not needed with stop or wait.' },
         why: { type: 'string', maxLength: 200, description: 'What it does, in one sentence for the person in their language; they see it when the app asks them first.' },
         cwd: { type: 'string', description: 'Default the workspace; in a split part, its own folder.' },
-        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The command is stopped after this long; default ${DEFAULT_COMMAND_SECONDS}. What runs longer starts with background.` }, env: { ...ENV_SCHEMA },
+        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The command is stopped after this long; default ${DEFAULT_COMMAND_SECONDS}. Before that, after the time its kind gets, the call answers with its output so far while it runs on. What runs longer starts with background.` }, env: { ...ENV_SCHEMA },
         background: { type: 'boolean', description: 'true: it returns at once with an id and a log file, and I am woken with the exit code and last lines when it ends. The way for servers, builds and whatever outlasts the time limit.' },
-        stop: { type: 'string', maxLength: 40, description: 'The id of a background command of mine, to end it.' },
+        stop: { type: 'string', maxLength: 40, description: 'The id of a background command of mine, or of one a "Timeout reached" answer named, to end it.' },
+        wait: { type: 'string', maxLength: 40, description: 'The id a "Timeout reached" answer named: waits on for that command\'s result.' },
+        seconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: 'With wait: how long to wait on; default the same time again.' },
       },
       additionalProperties: false,
     },
     category: 'write_system', remote: true, waitsOn: 'screen',
     // commands, and write for the folder it runs in (as given); the step is its command and folder
-    refusedNow: (_ctx, args) => (args.command || args.stop ? shellPhoneRefusal(args.command ?? '') : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
+    refusedNow: (_ctx, args) => (args.command || args.stop || args.wait ? shellPhoneRefusal(args.command ?? '') : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
     needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
-    describe: (args, ctx) => commandAction(ctx, { summary: args.stop ? `Stop background command ${clip(args.stop, 40)}` : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? `stop ${args.stop ?? ''}`, ...(args.why ? { why: args.why } : {}) } }, args.env),
+    describe: (args, ctx) => commandAction(ctx, { summary: args.stop ? `Stop command ${clip(args.stop, 40)}` : args.wait ? `Wait for command ${clip(args.wait, 40)}` : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? (args.stop ? `stop ${args.stop}` : `wait ${args.wait ?? ''}`), ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
-      if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '') ? text(`Stopped ${args.stop}.`) : failure(`No background command ${args.stop} of mine runs now.`);
+      if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '') ? text(`Stopped ${args.stop}.`) : failure(`No command ${args.stop} of mine runs now.`);
+      if (args.wait) return waitHeld(args.wait, ctx, args.seconds);
       const { command } = args;
       if (!command) return failure(NO_COMMAND);
       const phone = shellPhoneRefusal(command);
@@ -407,7 +410,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       try { refused = shellDeleteRefusal(command, scope, zonesFor(ctx)) ?? searchRefusal(recursiveSearches(command, scope), scope); } catch { refused = undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
       if (refused) return failure(refused);
       const input = { command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env };
-      if (!args.background) return runCommand(shell, ctx, input);
+      if (!args.background) return runCommand(shell, ctx, { ...input, soft: true });
       if (ctx.fromPc || !ctx.agent?.id) return failure('A background command runs on its agent\'s own PC; run it there or without background.');
       return runInBackground(shell, ctx, input);
     },

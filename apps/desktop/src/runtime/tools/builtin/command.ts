@@ -17,6 +17,9 @@
 // one kv row per running one, so a restart before its end wakes the agent once with "outcome unknown" (recoverBackground).
 // Round 18: each has an id; its agent stops it by id, the person's Stop or a drop of its task stops it too (no wake then),
 // and its output, masked line by line, goes to a log file named in the start result.
+// 20.12.2026 (owner: no agent hangs 40 min in one call): a waited command gets a soft wait by its kind (command-kinds.ts);
+// still running then, it is held under a run_ id and the call answers "Timeout reached" with its output so far – its
+// agent waits on (wait, seconds) or stops it; the hard limit above still ends it.
 // Owns: the env checks, the spawn, the collection and the exit text. Never: logs the env or a value.
 
 import { randomUUID } from 'node:crypto';
@@ -32,6 +35,7 @@ import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
 import { ENV_NAME, MAX_ENV, handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import type { ShellSpawn } from './files.ts';
 import { maskKeyShapes } from '../../secrets/redact.ts';
+import { commandKind, KIND_WORDS, softSeconds, type CommandKind } from './command-kinds.ts';
 
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
@@ -78,19 +82,23 @@ export function backgroundRunning(agentId: string, taskId?: string): boolean {
 export function anyBackground(agentId: string): boolean {
   return [...background.values()].some((run) => run.agentId === agentId);
 }
-/** Ends one background command of this agent by its id; false when none such runs. It wakes nobody when it ends. */
+/** Ends one background or held command of this agent by its id; false when none such runs. It wakes nobody when it ends. */
 export function stopBackground(id: string, agentId: string): boolean {
+  const one = held.get(id);
+  if (one && one.agentId === agentId && one.ended === undefined) { held.delete(id); one.stop(); return true; }
   const run = background.get(id);
   if (!run || run.agentId !== agentId) return false;
   run.stopped = 'I stopped it';
   run.controller.abort();
   return true;
 }
-/** The person stopped the task or it was dropped (tasks/ownership.ts): its background commands end, waking nobody. */
+/** The person stopped the task or it was dropped (tasks/ownership.ts): its background and held commands end, waking nobody. */
 export function stopBackgroundOf(taskId: string, why: string): number {
   const runs = [...background.values()].filter((run) => run.taskId === taskId);
   for (const run of runs) { run.stopped = why; run.controller.abort(); }
-  return runs.length;
+  const holds = [...held.entries()].filter(([, one]) => one.taskId === taskId && one.ended === undefined);
+  for (const [id, one] of holds) { held.delete(id); one.stop(); }
+  return runs.length + holds.length;
 }
 
 const BACKGROUND_NS = 'shell.background';
@@ -150,17 +158,86 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
   return { content: [{ type: 'text', text: `Started in the background as ${id}; its output goes to ${file} (files.read follows it). When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it. shell.exec with stop: "${id}" ends it.` }] };
 }
 
-export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void }): Promise<ToolOutput> {
+/** A waited command past its soft wait (20.12.2026): it runs on under its id until its agent waits it out or stops it, its
+ *  hard limit ends it, or the abort of the call it came from does (the end of the turn, the person's Stop). Its end waits
+ *  HELD_KEEP_MS to be read. */
+type Held = { agentId: string; taskId?: string; kind: CommandKind; soft: number; started: number; hardAt: number; fromPc: boolean; done: Promise<ToolOutput>; ended?: number; sofar: () => string; stop: () => void };
+const held = new Map<string, Held>();
+const HELD_KEEP_MS = 10 * 60_000;
+const textResult = (text: string, isError = false): ToolOutput => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
+
+/** The promise's value, or undefined after ms, or 'aborted' when the signal ends the wait first. */
+async function within<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T | undefined | 'aborted'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort = () => {};
+  try {
+    return await Promise.race([promise, new Promise<undefined | 'aborted'>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ms);
+      onAbort = () => resolve('aborted');
+      if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
+    })]);
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
+}
+
+/** The answer at a soft wait: how long it ran, the three ways on, and its output so far. */
+function question(id: string, one: Held): ToolOutput {
+  const now = Date.now();
+  const left = Math.max(0, Math.round((one.hardAt - now) / 1000));
+  return textResult([
+    `Timeout reached: the command still runs after ${Math.round((now - one.started) / 1000)} s – ${KIND_WORDS[one.kind]} gets ${one.soft} s at a time, and nothing was stopped. Do you want to keep waiting?`,
+    `shell.exec {wait: "${id}", seconds: N} waits up to N more seconds; {wait: "${id}"} waits ${one.soft} s again; {stop: "${id}"} ends it.`,
+    one.fromPc ? `Its time limit ends it in ${left} s. It runs on that PC: wait and stop go there with the same device.` : `Its time limit ends it in ${left} s; so does the end of my turn.`,
+    'Output so far:',
+    one.sofar(),
+  ].join('\n'));
+}
+
+/** shell.exec `wait`: waits on a held command of this agent for `seconds` (default its soft wait again) – its end, or the question again. */
+export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): Promise<ToolOutput> {
+  const one = held.get(id);
+  if (!one || one.agentId !== (ctx.agent?.id ?? '')) return textResult(`No command ${id} of mine runs or waits to be read here – it ended and was read, was stopped, or ran on another PC.`, true);
+  const end = await within(one.done, Math.max(1, Math.min(seconds ?? one.soft, MAX_COMMAND_SECONDS)) * 1000, ctx.signal);
+  if (end === 'aborted') return textResult(`Stopped waiting for ${id}.`, true);
+  if (!end) return question(id, one);
+  held.delete(id);
+  const text = end.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
+  return { ...end, content: [{ type: 'text', text: `${id} ended after ${Math.round(((one.ended ?? Date.now()) - one.started) / 1000)} s.\n${text}` }] };
+}
+
+/** Runs a command and returns its result. With `soft` (shell.exec's waited calls), a command still running at its kind's soft
+ *  wait (command-kinds.ts) is held under an id and the call answers with the question; background commands and batches pass none. */
+export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean }): Promise<ToolOutput> {
   const { values: extra, mask } = await resolveMasked(ctx, checkEnv(input.env)); // at spawn, never earlier
   if (ctx.signal.aborted) return { content: [{ type: 'text', text: 'Stopped before the command started.' }], isError: true };
+  const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS));
+  const started = Date.now();
+  const run = startCommand(shell, ctx, input, seconds, extra, mask);
+  const soft = input.soft ? softSeconds(input.command, seconds) : undefined;
+  if (soft === undefined) return run.done;
+  const early = await within(run.done, soft * 1000);
+  if (early) return early as ToolOutput;
+  const id = `run_${randomUUID().slice(0, 8)}`;
+  const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
+  const one: Held = { agentId: ctx.agent?.id ?? '', ...(taskId ? { taskId } : {}), kind: commandKind(input.command), soft, started, hardAt: started + seconds * 1000, fromPc: Boolean(ctx.fromPc), ...run };
+  held.set(id, one);
+  void run.done.then(() => {
+    one.ended = Date.now();
+    const timer = setTimeout(() => { if (held.get(id) === one) held.delete(id); }, HELD_KEEP_MS);
+    timer.unref?.();
+  });
+  return question(id, one);
+}
+
+/** Spawns the command: `done` is its result once it ends, `sofar` its masked output until now, `stop` ends it. */
+function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; env?: Record<string, string>; log?: (masked: string) => void }, seconds: number, extra: Record<string, string>, mask: (value: string) => string): { done: Promise<ToolOutput>; sofar: () => string; stop: () => void } {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let done = false;
   let timedOut = false;
   let finish: (code: number | null) => void = () => {};
   const abort = () => { if (!done) { controller.abort(); finish(null); } };
-  const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS));
   const streams = [new ShellOutput(), new ShellOutput()];
+  const secretEnv = handlesIn(Object.values(input.env ?? {})).length > 0; // a value of its env cut at the end could show
   const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));
   // Bounded per pipe: whole up to its half of MAX_CAPTURE, beyond it start and end (ShellOutput below).
   // Round 18: a background command's log gets whole lines, each masked as the result is, before it is written.
@@ -176,7 +253,13 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   // Separate pipes: interleaved stderr must not split a match in stdout (or vice versa).
   const decoders = [new StringDecoder('utf8'), new StringDecoder('utf8')];
   const collect = (index: number) => (chunk: Buffer | string) => take(index, typeof chunk === 'string' ? chunk : decoders[index].write(chunk));
-  try {
+  // Output of a command that has not ended, masked as a timed-out one's is: its end may hold a value cut in two.
+  const sofar = () => {
+    if (secretEnv) return WITHHELD;
+    const parts = streams.map((stream) => stream.stopped(redact, 'running'));
+    return parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n')) || '(none yet)';
+  };
+  const result = (async (): Promise<ToolOutput> => { try {
     const code = await new Promise<number | null>((resolve, reject) => {
       finish = (exitCode) => {
         if (done) return;
@@ -199,7 +282,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
     decoders.forEach((decoder, index) => take(index, decoder.end()));
     open.forEach((rest) => { if (rest) toLog(rest); });
     const completed = code !== null && !controller.signal.aborted;
-    const stopped = timedOut && !handlesIn(Object.values(input.env ?? {})).length; // a value of its env cut at the end could show
+    const stopped = timedOut && !secretEnv;
     const parts = streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
     const note = timedOut ? `${commandCapNote(seconds)}\n` : '';
@@ -209,7 +292,8 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   } finally {
     clearTimeout(timer);
     ctx.signal.removeEventListener('abort', abort);
-  }
+  } })();
+  return { done: result, sofar, stop: abort };
 }
 
 // Owns: bounded per-pipe capture and fail-closed release after redaction. Never: exposes partial raw output.
@@ -275,10 +359,13 @@ export class ShellOutput {
     } catch { return null; }
   }
   /** 16.12.2026: a command its time limit stopped – masked as a whole, then its last STOP_CUT characters dropped, where a value
-   *  it was printing may stand cut in two and unrecognised (a call with an env secret keeps WITHHELD: command.ts). */
-  stopped(redact: Redactor): string | null {
+   *  it was printing may stand cut in two and unrecognised (a call with an env secret keeps WITHHELD: command.ts).
+   *  20.12.2026: 'running' – the same cut for a held command's output so far. */
+  stopped(redact: Redactor, state: 'stopped' | 'running' = 'stopped'): string | null {
     const safe = this.safe(true, redact);
-    return safe === null || !safe ? safe : `${first(safe, Math.max(0, safe.length - STOP_CUT))}\n… [stopped here: its last ${Math.min(STOP_CUT, safe.length)} characters left out]`;
+    const cut = Math.min(STOP_CUT, safe?.length ?? 0);
+    const note = state === 'running' ? `… [still running: its last ${cut} characters not shown yet]` : `… [stopped here: its last ${cut} characters left out]`;
+    return safe === null || !safe ? safe : `${first(safe, Math.max(0, safe.length - STOP_CUT))}\n${note}`;
   }
   /** A masked text within MAX_RESULT: its start and its end (where a failure shows) around the cut. Only ever a masked text. */
   static cap(safe: string): string {
