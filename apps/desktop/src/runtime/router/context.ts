@@ -1,6 +1,6 @@
 // What the task router knows when it places work (task router, 07.12.2026, owner: "eine Intelligenz, die alle möglichen
 // Informationen über das System hat … über die ganzen Chats … und über die ganzen KIs"): one card per target – an agent's
-// name, role, kind (lead, personal manager, specialist), whom it reports to, its team, the "## My role" lines of its
+// name, role, kind (lead, personal manager, specialist), whom it reports to, its team, the job in its
 // SYSTEM.md, its open work and its named chats, and the PC its work would wait for; a colleague's title and open work – then the work itself, the open work
 // similar to it (tasks/related.ts, the one text match) and the company picture (router/picture.ts).
 // A target is {id, kind, label, description}: agents and people (tasks/give.ts candidates), and for a line from the bubble
@@ -15,6 +15,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { relatedWork } from '../tasks/related.ts';
+import { jobOf } from '../org/system-parts.ts';
 import { PICTURE_MAX } from './picture-file.ts';
 
 export type TargetKind = 'agent' | 'person' | 'keep';
@@ -24,7 +25,7 @@ export interface Target { id: string; kind: TargetKind; label: string; descripti
 
 export type ContextDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org' | 'people' | 'tasks' | 'settings' | 'log'>>;
 
-/** The characters of the "## My role" part a card keeps. */
+/** The characters of an agent's job a card keeps. */
 export const ROLE_CHARS = 450;
 /** Open work titles per card, and how long each. */
 export const OPEN_TITLES = 6;
@@ -39,14 +40,9 @@ export const PICTURE_CHARS = PICTURE_MAX;
 /** The whole context the router asks with (the decision hub honours up to 40k). */
 export const ROUTE_CONTEXT_CHARS = 32_000;
 
-/** The "## My role" part of a SYSTEM.md, as one short paragraph ('' when it has none). */
+/** What a SYSTEM.md says its agent is there for, as one short paragraph ('' when it says nothing of it). */
 export function myRole(system: string): string {
-  const text = system.replace(/\r\n?/g, '\n');
-  const start = /^##\s+My role\s*$/m.exec(text);
-  if (!start) return '';
-  const rest = text.slice(start.index + start[0].length);
-  const end = /^#{1,2}\s/m.exec(rest);
-  const body = (end ? rest.slice(0, end.index) : rest).replace(/\s+/g, ' ').trim();
+  const body = jobOf(system).replace(/\s+/g, ' ').trim();
   return body.length > ROLE_CHARS ? `${body.slice(0, ROLE_CHARS - 1).trimEnd()}…` : body;
 }
 

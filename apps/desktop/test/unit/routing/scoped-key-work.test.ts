@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { functionStatus } from '../../../src/runtime/models/functions.ts';
-import { modelsFactsLine } from '../../../src/runtime/context/setup-facts.ts';
+import { modelsTable } from '../../../src/runtime/context/setup-facts.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -47,13 +47,13 @@ test('a key kept to images makes images and takes no agent turn and no decision 
   assert.equal(functionStatus(h.services, 'image').choice?.modelId, `google:${IMAGE}`, 'media.image runs on it');
   await assert.rejects(h.work(), 'no Gemini model runs an agent turn');
   await assert.rejects(h.decide(), 'no Gemini model answers a runtime decision');
-  assert.doesNotMatch(modelsFactsLine(h.services), /Gemini/, 'the prompt does not offer it as a work model');
+  assert.doesNotMatch(modelsTable(h.services), /Gemini/, 'the prompt does not offer it as a work model');
 });
 
 test('without declared uses the key serves agent turns as before; a Work model chosen on purpose still runs', async () => {
   const plain = await googleOnly({});
   assert.match((await plain.work()).modelId, /^google:/);
-  assert.match(modelsFactsLine(plain.services), /Gemini 3\.8 Flash/);
+  assert.match(modelsTable(plain.services), /Gemini 3\.8 Flash/);
   const chosen = await googleOnly(IMAGES_ONLY, `google:${FLASH}`);
   const route = await chosen.work();
   assert.deepEqual([route.modelId, route.by], [`google:${FLASH}`, 'pin'], route.reason);

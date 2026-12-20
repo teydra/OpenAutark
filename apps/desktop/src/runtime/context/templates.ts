@@ -16,22 +16,27 @@ import { OpenFile } from '../root/open-file.ts';
 import type { RootWatcher } from '../root/watcher.ts';
 import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 
-/** The prompts the context renders as templates. */
-export type TemplateName = 'identity' | 'skills';
+/** The prompt the context renders as a template: the opening. */
+export type TemplateName = 'identity';
 const SECTION = /\{\{([#^])([a-z_]+)\}\}([\s\S]*?)\{\{\/\2\}\}/g;
 const VARIABLE = /\{\{([a-z_]+)\}\}/g;
 const GAP = '\u0000'; // marks text that rendered empty (dropped together with its line)
 
+/** "# How I work" (19.12.2026): its heading with one line, then the six areas, each a shipped file of its own, in reading order. */
+export const HOW_FILES = ['work', 'work-done', 'work-thinking', 'work-handing-over', 'work-talking', 'work-keeping', 'work-undo'] as const;
+/** Autark's own texts that no company and no agent keeps a copy of: the areas, the thought on models, a hire's SYSTEM.md, the line after a compaction. */
+export type ShippedName = typeof HOW_FILES[number] | 'models' | 'system' | 'after-compaction';
 /**
- * Every prompt text by name: the templates, the team's standard "How I work" (standard), the company's own lines that add
- * to it (company-how: its standard is empty, so only a company copy says something – context/prompt-stable.ts companyHow),
- * the language agreement (language), the first chat's lines (onboarding)
- * and the task router's (router/service.ts).
+ * Every prompt text by name. Custom by design: the company page (company-how – its standard is empty). With a standard a
+ * company may replace: the first chat's lines (onboarding) and the task router's (router/service.ts). Names of texts from
+ * before 19.12.2026 whose own copies stay in force until their owner moves them to the company page: the opening
+ * (identity), the whole "# How I work" in one file (standard – its standard is now HOW_FILES joined), language and skills
+ * (no standard any more: only an own copy says something – context/company-page.ts).
  */
-export type PromptName = TemplateName | 'standard' | 'company-how' | 'language' | 'onboarding' | 'router';
-/** The prompts an own copy may replace: all of them. */
+export type PromptName = TemplateName | ShippedName | 'standard' | 'company-how' | 'language' | 'skills' | 'onboarding' | 'router';
+/** The prompts an own copy may stand for. */
 export const OVERRIDABLE: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'onboarding', 'skills', 'standard', 'company-how', 'router']);
-/** The prompts an agent may have its own copy of (the others belong to the whole team or to no agent). */
+/** The prompts an agent's own copy is read for (the others belong to the whole team or to no agent). */
 export const AGENT_LEVEL: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'skills', 'standard']);
 /** An own prompt file is never larger. */
 export const OVERRIDE_MAX_BYTES = 256 * 1024;
@@ -45,6 +50,11 @@ export interface TextFor { agentId?: string }
 /** Removes HTML comments, normalizes line ends and trims the result. */
 export function cleanTemplate(text: string): string {
   return text.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '').trim();
+}
+
+/** The six areas under their heading as one text – what an own "# How I work" stands in place of. */
+export function joinedHow(read: (name: typeof HOW_FILES[number]) => string): string {
+  return HOW_FILES.map(read).filter(Boolean).join('\n\n');
 }
 
 /** The standard's file name of a prompt ("language" → "language.md"). */
@@ -95,8 +105,7 @@ export function chooseParts(template: string, choose: Readonly<Record<string, st
 
 /** The templates of a prompts folder as files ('' for a missing one) – what tests compare with. */
 export function loadTemplates(dir: string | undefined): Record<TemplateName, string> {
-  const set = new PromptTemplates(() => dir);
-  return { identity: set.get('identity'), skills: set.get('skills') };
+  return { identity: new PromptTemplates(() => dir).get('identity') };
 }
 
 export interface PromptTemplatesOptions {
@@ -152,6 +161,7 @@ export class PromptTemplates {
 
   /** The standard of a prompt (cleaned; '' when none) – what a "back to the standard" brings. */
   standardText(name: PromptName): string {
+    if (name === 'standard') return joinedHow((part) => this.standardText(part));
     const file = standardFile(name);
     if (!this.standards.has(file)) this.standards.set(file, cleanTemplate(this.readStandard(file) ?? ''));
     return this.standards.get(file) ?? '';

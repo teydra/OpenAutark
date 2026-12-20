@@ -1,5 +1,5 @@
-// RPC handlers of the AI texts (KI-Texte 02.12.2026): texts.setCompany (the company's own copy of the standard
-// "How I work" and of the language agreement – Settings › AI), agents.prompt (an agent's system prompt as it reads it now, part by part, with its editable
+// RPC handlers of the AI texts (KI-Texte 02.12.2026): texts.setCompany (the company page, and a copy of "How I work" or
+// the language agreement written before – Settings › AI), agents.prompt (an agent's system prompt as it reads it now, part by part, with its editable
 // texts) and agents.setText (an agent's own copy of a text; an agent may change its own, a colleague's needs 'setup').
 // Owns: param checks and who may call. Never: reads or writes the texts itself (texts/blocks.ts).
 
@@ -14,7 +14,7 @@ const value = (o: Record<string, unknown>) => (o.text === null ? null : text(o, 
 export function register(table: HandlerTable): void {
   table.add('texts.setCompany', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'Writes the company\'s own copy of a text (id "how", "company-how" or "language"); text null removes it, so the standard stands again.',
+    description: 'Writes the company page (id "company-how"), or a copy of "how" or "language" that stands from before; text null removes it, so Autark\'s text stands again.',
     properties: { id: { type: 'string', enum: ['how', 'company-how', 'language'] }, text: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -31,7 +31,7 @@ export function register(table: HandlerTable): void {
 
   table.add('agents.setText', { agent: ownAgent('setup'), secure: true, params: {
     type: 'object',
-    description: 'Writes an agent\'s own copy of a text – id how, system, language or security/trust/<topic>; text null removes it, so the company\'s text or the standard stands for it again.',
+    description: 'Writes an agent\'s own text – id system (who it is), or a copy of how, language or security/trust/<topic> that stands from before; text null removes it, so the company\'s text or Autark\'s stands for it again.',
     properties: { agentId: { type: ['string', 'null'], maxLength: 128 }, id: { type: 'string', maxLength: 64 }, text: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {

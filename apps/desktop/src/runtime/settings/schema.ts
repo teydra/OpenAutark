@@ -115,7 +115,7 @@ export const SECTIONS: readonly SectionDef[] = [
     text('avatarFileId', 'Your picture: the id of a stored file', 'a file id, or null (none)', { maxLength: 80 }),
     text('logoFileId', 'Your company\'s logo: the id of a stored file (apart from your picture)', 'a file id, or null (none)', { maxLength: 80 }),
     // Owner 18.11.2026: nothing in the app defaults to German, on no PC – profile.language starts English.
-    text('language', 'The language the agents speak with you (starts English on every PC; the AI sets it when you speak another)', 'a language code such as "en" or "de"', { pattern: PATTERNS.language, default: 'en' }),
+    text('language', 'The language dictation, calls and the phone expect; agents answer in the language you write in (starts English on every PC; the AI sets it when you speak another)', 'a language code such as "en" or "de"', { pattern: PATTERNS.language, default: 'en' }),
     text('timezone', 'Your time zone', 'an IANA time zone such as "Europe/Berlin"', { maxLength: 64, default: (pc: PcDefaults) => pc.timezone }),
     text('notes', 'How you want to be spoken to, kept by the AI (a language per topic, a form of address) – every agent reads it', `text up to ${NOTES_MAX} characters`, { maxLength: NOTES_MAX, default: '' }),
   ] },
@@ -206,7 +206,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'library', title: 'Public skill library', keys: [ // 04.12.2026: no server of ours – an index on GitHub (runtime/library/hub.ts)
     flag('publish', 'Skills and notes worth sharing go to the public library (free for everyone, no sign-in), after the checks find nothing internal or secret', true),
   ] },
-  // KI-Texte 02.12.2026: how the AI works (Settings › AI); the texts themselves are files (prompts/language.md beside this file).
+  // KI-Texte 02.12.2026: how the AI works (Settings › AI); the texts themselves are files (prompts/ beside this file).
   // CEO 14.12.2026: English only – no team-language choice any more.
   { key: 'ai', title: 'How the AI works', optional: true, keys: [
     // Owner 07.12.2026 ("Machen wir mal 100, dem Maximum"): how many parts of an agent run at once (shared/model/splits.ts PARTS_AT_ONCE)

@@ -41,7 +41,7 @@ test('stop({ taskId }) stops exactly the groups split on that task; other tasks 
   assert.equal(aRunning.length, 1, 'part 1 runs, part 2 waits for it');
   assert.equal(w.splits.stop({ taskId: '' }, HUMAN_ID), 0, 'an empty task id is no wildcard');
   assert.equal(w.splits.stop({ taskId: 'task_none' }, HUMAN_ID), 0);
-  assert.equal(w.splits.stop({ taskId: 'task_A' }, HUMAN_ID), 4, 'both parts of each task_A group');
+  assert.equal(w.splits.stop({ taskId: 'task_A' }, HUMAN_ID, undefined, true), 4, 'both parts of each task_A group (quiet, as stopRuns calls it)');
   assert.deepEqual(w.lanes.stopped, aRunning.map((splitId) => ({ splitId, why: 'human' })), 'the running part is aborted on its lane');
   assert.equal(statusOf(w, g.a), 'stopped');
   assert.equal(statusOf(w, g.waiting), 'stopped', 'a group whose turn still runs never starts');
@@ -63,6 +63,7 @@ test('tasks/owners.ts stopRuns: the person ending a task stops its splits – a 
   assert.equal(statusOf(w, g.a), 'running', 'an agent\'s end never cuts a turn or its splits (its turn is told instead)');
   stopRuns(t, task({ parentId: 'task_parent' }), HUMAN_ID);
   assert.deepEqual([statusOf(w, g.a), statusOf(w, g.waiting), statusOf(w, g.b), statusOf(w, g.chat)], ['stopped', 'stopped', 'running', 'running']);
+  assert.equal(w.wakes.list('ag_ava').length + w.wakes.list('ag_ben').length, 0, 'the person ended the task itself: its splits wake nobody');
   // A failing split service never breaks the task's end.
   const broken = { s: { ...w.services, splits: { stop: () => { throw new Error('db gone'); } } } } as unknown as TaskServiceImpl;
   assert.doesNotThrow(() => stopRuns(broken, task({ id: 'task_B' }), HUMAN_ID));

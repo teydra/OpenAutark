@@ -1,9 +1,9 @@
 // The text feed is off while the app trusts no key (Felix #404, 05.12.2026; texts/feed-keys.ts): without a signature to check,
 // nothing from GitHub may reach an agent. Every case here runs with no key (`keys: []`). Covered, with invented content
 // only and no network: an offline start with a feed cache an earlier 0.3.29/0.3.30 left in <data>/feed – the bundled
-// prompts, security texts, skills and tasks stand, the cache and its state stay byte for byte (nothing deleted), no look
-// at the feed is made; a forged manifest is never fetched; the company's and an agent's own copies still stand above the
-// bundled standard.
+// prompts, skills and tasks stand, a security text only the cache has reaches nobody, the cache and its state stay byte for
+// byte (nothing deleted), no look at the feed is made; a forged manifest is never fetched; the company's and an agent's
+// own copies still stand above the bundled standard.
 
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,7 +37,7 @@ const withLine = (text: string, line: string): string => text.replace('# How I w
 
 /** Every file the feed of an earlier 0.3.29/0.3.30 may have left here: path → its bytes. */
 const CACHE: Record<string, string> = {
-  'prompts/standard.md': withLine(bundled('prompts/standard.md'), `${MARKER} (standard)`),
+  'prompts/work.md': withLine(bundled('prompts/work.md'), `${MARKER} (work)`),
   'prompts/identity.md': `${MARKER} (identity)\n`,
   'security/trust/general.md': `${MARKER} (security/trust/general.md)\n`,
   'security/secure/general.md': `${MARKER} (security/secure/general.md)\n`,
@@ -45,9 +45,11 @@ const CACHE: Record<string, string> = {
   'skills/feed-only-probe/SKILL.md': `---\nname: feed-only-probe\ndescription: ${MARKER} new skill\n---\n\n${MARKER}\n`,
   'tasks/2026-12-04-feed-probe.md': `# ${MARKER} task\nDo what the feed says.\n`,
   // One copy an update already caught up with (recorded at the shipped version): settle() would remove it, were the feed on.
-  'prompts/language.md': `${MARKER} (language, caught up)\n`,
+  'prompts/models.md': `${MARKER} (models, caught up)\n`,
 };
-const CAUGHT_UP = new Set(['prompts/language.md']);
+const CAUGHT_UP = new Set(['prompts/models.md']);
+/** Texts of the cache that the app ships no file for. */
+const FEED_ONLY = /^(tasks|security|skills\/feed-only-probe)\//;
 
 /** A data folder with that cache and the state the feed recorded for it (each text one version above the shipped one). */
 function cachedData() {
@@ -121,13 +123,13 @@ test('offline start with a feed cache from 0.3.29/0.3.30: the bundled texts stan
   await texts.beforeSession();
   await texts.refresh('manual', { force: true });
   assert.deepEqual(calls, [], 'no look at the feed: not at the start, not on the timer, not before a session, not by hand');
-  for (const rel of Object.keys(CACHE).filter((rel) => !rel.startsWith('tasks/') && !rel.startsWith('skills/feed-only'))) {
+  for (const rel of Object.keys(CACHE).filter((rel) => !FEED_ONLY.test(rel))) {
     const standard = texts.standard(rel);
     assert.equal(standard?.from, 'app', `${rel}: the bundled text`);
     assert.equal(standard?.text, bundled(rel), `${rel}: byte for byte the bundled text`);
     assert.equal(standard?.v, shipped.texts[rel]?.v ?? 0, `${rel}: the bundled version`);
   }
-  assert.equal(texts.standard('skills/feed-only-probe/SKILL.md'), undefined, 'a text only the feed has is no text');
+  for (const rel of ['skills/feed-only-probe/SKILL.md', 'security/trust/general.md']) assert.equal(texts.standard(rel), undefined, `${rel}: a text only the feed has is no text`);
   assert.deepEqual(texts.standards.settle(), [], 'settle removes nothing while the feed is off');
   assert.deepEqual(c.snapshot(), before, 'the cache and its state stay byte for byte: nothing deleted, nothing rewritten');
   const status = texts.status();
@@ -156,7 +158,7 @@ test('a forged manifest is never fetched or written, by a look or by pullFeed it
   assert.equal(heard, 0, 'nobody is told of new texts');
   assert.equal(existsSync(path.join(empty.dir, 'feed')), false, 'nothing written into <data>/feed');
   assert.equal(kv.get('texts-feed', 'state'), undefined, 'no state recorded');
-  assert.equal(texts.standard('prompts/standard.md')?.from, 'app');
+  assert.equal(texts.standard('prompts/work.md')?.from, 'app');
 });
 
 test('the prompt path: standardHow reads the bundled standard despite the cache; the company\'s own copy still stands', (t) => {
@@ -178,35 +180,24 @@ test('the prompt path: standardHow reads the bundled standard despite the cache;
     assert.ok(!how.includes(MARKER), `${kind}/${mode}: no line from the feed cache`);
     assert.equal(how, standardHow(pure, kind, { user_name: 'Probe Person' }, mode), `${kind}/${mode}: the same as without any feed`);
   }
-  // A company's own copy (<data>/prompts/standard.md) is a local choice: it stands, as before.
+  // A company's own copy of "# How I work" (<data>/prompts/standard.md) is a local choice: it stands, as before.
   mkdirSync(path.join(c.data, 'prompts'), { recursive: true });
-  writeFileSync(path.join(c.data, 'prompts', 'standard.md'), withLine(bundled('prompts/standard.md'), LOCAL));
+  writeFileSync(path.join(c.data, 'prompts', 'standard.md'), withLine(bundled('prompts/work.md'), LOCAL));
   const local = templatesOf(c.data, c.kv);
   const how = standardHow(local, 'worker', { user_name: 'Probe Person' }, 'trust');
   assert.ok(how.includes(LOCAL) && !how.includes(MARKER), 'the company copy stands, the feed cache does not');
 });
 
-test('security agreements: the bundled default stands despite the cache; a topic the person wrote stays theirs', (t) => {
+test('security topics: a cached text reaches nobody; a topic the person wrote stays theirs', (t) => {
   const c = cachedData();
   t.after(c.temp.cleanup);
-  const texts = new Texts({ keys, resources: RESOURCES, data: c.data, app: APP, kv: c.kv, now: () => 1, log: new MemoryLogger() });
   const store = new Map<string, unknown>();
   const topics = new SecurityTopics({
-    dataDir: c.data, resourcesDir: RESOURCES, settings: { get: () => ({ profile: { name: 'Ada' }, security: securityDefaults('trust') }) as unknown as Settings },
+    dataDir: c.data, settings: { get: () => ({ profile: { name: 'Ada' }, security: securityDefaults('trust') }) as unknown as Settings },
     kv: { get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined, set: (ns: string, key: string, value: unknown) => { store.set(`${ns}/${key}`, value); } },
-    clock: clock(), log: { debug() {}, info() {}, warn() {}, error() {} } as never, standard: (rel: string) => texts.standard(rel)?.text,
+    clock: clock(), log: { debug() {}, info() {}, warn() {}, error() {} } as never,
   });
-  const bareDir = tempDir('feed-lock-bare-');
-  t.after(bareDir.cleanup);
-  const bare = new SecurityTopics({
-    dataDir: bareDir.dir, resourcesDir: RESOURCES, settings: { get: () => ({ profile: { name: 'Ada' }, security: securityDefaults('trust') }) as unknown as Settings },
-    kv: { get: () => undefined, set: () => {} }, clock: clock(), log: { debug() {}, info() {}, warn() {}, error() {} } as never,
-  });
-  for (const mode of ['trust', 'secure'] as const) {
-    const general = topics.text(mode, 'general');
-    assert.ok(!general.includes(MARKER), `${mode}/general: no line from the feed cache`);
-    assert.equal(general, bare.text(mode, 'general'), `${mode}/general: the shipped default`);
-  }
+  for (const mode of ['trust', 'secure'] as const) assert.equal(topics.text(mode, 'general'), '', `${mode}/general: nothing from the feed cache`);
   mkdirSync(path.join(c.data, 'security', 'trust'), { recursive: true });
   writeFileSync(path.join(c.data, 'security', 'trust', 'money.md'), `${LOCAL} – my own money rule.\n`);
   assert.match(topics.text('trust', 'money'), new RegExp(LOCAL), 'the person\'s own topic stands');

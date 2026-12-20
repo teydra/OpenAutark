@@ -281,14 +281,14 @@ export interface PromptParts {
   /** B-049 F6: `volatile` by section name ('now' …; joined it is `volatile`) – agents/volatile-delta.ts. */
   sections?: Array<{ name: string; text: string; failed?: true }>;
   /** `stable` by section name ('identity' …; joined by a blank line it is `stable`). Where a section holds both, `own` is what is
-   *  the agent's or its company's (a change begins a new session, agents/session-key.ts) and `standard` the app's text (a
+   *  the agent's or its company's (a change begins a new session, agents/session-key.ts) and `standard` Autark's text (a
    *  running session hears its changed lines, agents/stable-delta.ts). */
   stableSections?: Array<{ name: string; text: string; own?: string; standard?: string }>;
 }
 
 export interface ContextService {
-  /** Builds the system prompt sections for a turn; `direct` (S2): the tools a resumed session holds, so "More tools" lists the rest. */
-  prompt(input: { agent: Agent; conversationId?: string; taskId?: string; thread?: string; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): PromptParts;
+  /** Builds the system prompt sections for a turn. */
+  prompt(input: { agent: Agent; conversationId?: string; taskId?: string; thread?: string; mode: ModeInfo; route: RouteDecision }): PromptParts;
   /** New chat lines the agent has not seen yet, rendered for the engine (context/delta.ts: within their reach). */
   delta(input: { agent: Agent; conversationId: string; sinceSeq: number }): { text: string; images: Array<{ path: string; mime: string }>; lastSeq: number };
   /** Portable checkpoint for handoffs/model switches. */

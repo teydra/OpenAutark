@@ -27,36 +27,38 @@ import type { Engine, EngineCaps, EngineTurnInput, EngineTurnResult } from '../.
 import type { RouteDecision } from '../../../src/shared/model/providers.ts';
 
 const KEY = generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
-const STANDARD = 'prompts/standard.md';
-const SHIPPED = readFileSync(path.join(RESOURCES, 'prompts', 'standard.md'), 'utf8').replace(/\r\n?/g, '\n');
-const WAS = 'A few hints; the rest is my judgment.';
+/** The first of the "How I work" files (context/templates.ts HOW_FILES); a change in it reads like any of them. */
+const STANDARD = 'prompts/work.md';
+const SHIPPED = readFileSync(path.join(RESOURCES, 'prompts', 'work.md'), 'utf8').replace(/\r\n?/g, '\n');
+const LEAD = 'I am trusted here as a very capable colleague.';
+const WAS = 'Below are the few thoughts that make the difference; each case is mine to judge.';
 const ROUTE: RouteDecision = { modelId: 'codex:sol', engine: 'codex', accountId: 'acc_codex', effort: 'medium', category: 'chat', reason: 'test', by: 'rules', alternatives: [] };
 
 // ── the wording, the key, the kept starts ───────────────────────────────────────────────────────────────────────────
 
-test('only the parts that come from GitHub count, and of my SYSTEM.md only the app\'s part', () => {
+test('only the parts that come from GitHub count, and of "How I work" only Autark\'s text', () => {
   assert.deepEqual(standingOf([
-    { name: 'identity', text: '# Who I am' }, { name: 'system-md', text: '# My SYSTEM.md\nMine.\n\n# How I work\nA', own: 'Mine.', standard: '# How I work\nA' },
-    { name: 'environment', text: 'this PC' }, { name: 'more-tools', text: 'tools' }, { name: 'mode', text: 'mode' }, { name: 'language', text: '## Language\nEnglish' },
-  ]), { identity: '# Who I am', 'system-md': '# How I work\nA', language: '## Language\nEnglish' });
-  assert.deepEqual(standingOf([{ name: 'system-md', text: 'all mine', own: 'all mine', standard: '' }]), {}, 'my own How I work is no standard');
+    { name: 'identity', text: '# Who I am' }, { name: 'me', text: '# My SYSTEM.md\nMine.' }, { name: 'how', text: '# How I work\nA', own: 'agent trust', standard: '# How I work\nA' },
+    { name: 'company-page', text: '# How we work here\nOurs.' }, { name: 'more-tools', text: 'tools' },
+  ]), { identity: '# Who I am', how: '# How I work\nA' });
+  assert.deepEqual(standingOf([{ name: 'how', text: 'all mine', own: 'all mine', standard: '' }]), {}, 'my own How I work is no standard');
 });
 
 test('news: the whole difference to the start, once per version; a long change as the whole part; taken back, said so', () => {
-  const start = { 'system-md': '# How I work\nOne.\nTwo.\nThree.', language: '## Language\nEnglish' };
-  const second = { ...start, 'system-md': '# How I work\nOne.\nTwo, better.\nThree.' };
+  const start = { how: '# How I work\nOne.\nTwo.\nThree.', identity: '# Who I am\nManager.' };
+  const second = { ...start, how: '# How I work\nOne.\nTwo, better.\nThree.' };
   const said = `${STANDING_CHANGED}\n\n## How I work\nwas: Two.\nnow: Two, better.`;
   assert.equal(standingNews(start, start, undefined), '', 'nothing changed');
   assert.equal(standingNews(second, start, undefined), said);
   assert.equal(standingNews(second, start, standingHash(second)), '', 'told already');
-  const third = { 'system-md': '# How I work\nOne.\nTwo, better.\nThree.\nFour.' };
-  assert.equal(standingNews(third, start, standingHash(second)), `${said}\nnow: Four.\n\n## Language\nThis part is not in my standing text any more.`, 'against the start, not against what was told');
+  const third = { how: '# How I work\nOne.\nTwo, better.\nThree.\nFour.' };
+  assert.equal(standingNews(third, start, standingHash(second)), `${said}\nnow: Four.\n\n## Who I am\nThis part is not in my standing text any more.`, 'against the start, not against what was told');
   assert.equal(standingNews(start, start, standingHash(second)), STANDING_BACK);
   assert.equal(standingNews(start, start, standingHash(start)), '', 'said once');
   assert.equal(standingNews(second, undefined, undefined), '', 'a start nobody kept: no guess');
-  const long = { 'system-md': `# How I work\n${'A whole new line of text.\n'.repeat(400)}` };
-  assert.ok(stableDelta(long, { 'system-md': start['system-md'] }).endsWith(`reads now:\n${long['system-md']}`));
-  assert.ok(!stableDelta(long, { 'system-md': start['system-md'] }).includes('was:'));
+  const long = { how: `# How I work\n${'A whole new line of text.\n'.repeat(400)}` };
+  assert.ok(stableDelta(long, { how: start.how }).endsWith(`reads now:\n${long.how}`));
+  assert.ok(!stableDelta(long, { how: start.how }).includes('was:'));
 });
 
 test('a start belongs to one session and is written once; a text stands once, and one no start names goes', () => {
@@ -64,25 +66,31 @@ test('a start belongs to one session and is written once; a text stands once, an
   const a = { agentId: 'ag_1', conversationId: 'c_1', engine: 'claude' as const };
   const b = { ...a, conversationId: 'c_2' };
   const texts = () => new KvRepo(f.db).list<string>('standing-text').map((row) => row.value).sort();
-  recordStart(f.db, a, 's1', { identity: 'old', language: 'same' }, 1);
-  recordStart(f.db, a, 's1', { identity: 'new', language: 'same' }, 2);
-  assert.deepEqual(startOf(f.db, a, 's1'), { identity: 'old', language: 'same' }, 'a session begins once');
+  recordStart(f.db, a, 's1', { identity: 'old', how: 'same' }, 1);
+  recordStart(f.db, a, 's1', { identity: 'new', how: 'same' }, 2);
+  assert.deepEqual(startOf(f.db, a, 's1'), { identity: 'old', how: 'same' }, 'a session begins once');
   assert.equal(startOf(f.db, a, 's2'), undefined);
   assert.equal(startOf(f.db, b, 's1'), undefined);
-  recordStart(f.db, b, 's9', { identity: 'old', language: 'same' }, 3);
+  recordStart(f.db, b, 's9', { identity: 'old', how: 'same' }, 3);
   assert.deepEqual(texts(), ['old', 'same'], 'two sessions, each text once');
-  recordStart(f.db, a, 's2', { identity: 'new', language: 'same' }, 4);
+  recordStart(f.db, a, 's2', { identity: 'new', how: 'same' }, 4);
   assert.deepEqual(texts(), ['new', 'old', 'same'], 'c_2 still began with the old one');
-  recordStart(f.db, b, 's10', { identity: 'newest', language: 'same' }, 5);
+  recordStart(f.db, b, 's10', { identity: 'newest', how: 'same' }, 5);
   assert.deepEqual(texts(), ['new', 'newest', 'same']);
-  assert.deepEqual(startOf(f.db, a, 's2'), { identity: 'new', language: 'same' });
+  assert.deepEqual(startOf(f.db, a, 's2'), { identity: 'new', how: 'same' });
 });
 
-test('the session\'s key: a changed standard keeps it; my own text, the company\'s copy, my kind and the mode change it', () => {
-  const section = (own: string, standard: string, mode = 'General') => ({ stable: '', stableSections: [{ name: 'system-md', text: `${own}${standard}`, own, standard }, { name: 'mode', text: mode }] });
-  assert.equal(promptKey(section('Mine', 'A')), promptKey(section('Mine', 'B')));
-  assert.notEqual(promptKey(section('Mine', 'A')), promptKey(section('Mine 2', 'A')));
-  assert.notEqual(promptKey(section('Mine', 'A')), promptKey(section('Mine', 'A', 'Video')));
+test('the session\'s key: a changed Autark text keeps it; my SYSTEM.md, an own How I work, the company page, my kind and the mode change it', () => {
+  const prompt = (own: string, standard: string, me = 'Mine.', page = 'Ours.') => ({ stable: '', stableSections: [
+    { name: 'me', text: me }, { name: 'how', text: standard || own, own, standard }, { name: 'company-page', text: page },
+  ] });
+  const base = promptKey(prompt('agent trust', 'A'));
+  assert.equal(base, promptKey(prompt('agent trust', 'B')), 'Autark\'s text changed: it comes as lines');
+  assert.notEqual(base, promptKey(prompt('manager trust', 'A')), 'my kind');
+  assert.notEqual(base, promptKey(prompt('agent secure', 'A')), 'the mode');
+  assert.notEqual(base, promptKey(prompt('agent trust', 'A', 'Mine, newer.')), 'my SYSTEM.md');
+  assert.notEqual(base, promptKey(prompt('agent trust', 'A', 'Mine.', 'Ours, newer.')), 'the company page');
+  assert.notEqual(promptKey(prompt('My way.', '')), promptKey(prompt('My way, newer.', '')), 'an own How I work');
 });
 
 // ── the turn path ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -156,7 +164,7 @@ function setup(t: TestContext) {
   };
 }
 
-const NEWS = `## How I work\nwas: I work for Alex like a capable colleague they trust. ${WAS}\nnow: I work for Alex like a capable colleague they trust. Newer hints.`;
+const NEWS = `## How I work\nwas: ${LEAD} ${WAS}\nnow: ${LEAD} Newer hints.`;
 
 test('a running session hears a changed standard as changed lines in its next turn, once; a turn that failed hears it again', async (t) => {
   const h = setup(t);

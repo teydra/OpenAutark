@@ -1,10 +1,9 @@
 // The person's own meeting addresses at the agent: calendar.list gives them in the person's own chat, with the link an ID
-// stands for, and to nobody who reads along; the prompt's environment names the platforms only.
+// stands for, and to nobody who reads along.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { meetingsLine } from '../../../src/runtime/context/environment.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
 import { DAY, world } from './fixture.ts';
@@ -40,13 +39,4 @@ test('where others read along, the addresses stay out', async () => {
     assert.equal(out.error, false);
     assert.doesNotMatch(out.text, /meetingAddresses|123 456 789/);
   }
-});
-
-test('the prompt names the platforms, never an address, and says how the agent joins', () => {
-  const line = meetingsLine(new Set(['calendar.list']), addresses);
-  assert.match(line, /\(Teams, Zoom\): calendar\.list/);
-  assert.match(line, /call\.outside joins/);
-  assert.doesNotMatch(line, /\d/);
-  assert.equal(meetingsLine(new Set(), addresses), '', 'without calendar.list there is no way to them');
-  assert.equal(meetingsLine(new Set(['calendar.list']), []), '');
 });

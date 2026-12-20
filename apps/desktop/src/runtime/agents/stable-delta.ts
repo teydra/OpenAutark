@@ -3,7 +3,8 @@
 // their session began with, so a standard that changed since – from GitHub (texts/service.ts) or a new app version – comes as
 // changed lines in front of the next turn's live block: always the whole difference to the session's start, so the newest
 // list is complete and an earlier one is void. A session that begins (after a fold too) starts from the new text and hears
-// nothing; the agent's own SYSTEM.md and mode begin one by themselves (session-key.ts).
+// nothing; the agent's own SYSTEM.md, an own "How I work", its kind and mode and the company page begin one by themselves
+// (session-key.ts).
 // State: kv 'standing-start', key `<agentId>|<thread>|<engine>`, value { ref, sections: { name: hash } } – what session `ref`
 // began with, written once when the engine bound it; the texts stand once each in kv 'standing-text' by their hash, and those
 // no start names any more go when a new one comes. What a session was told last is a hash beside its live sections
@@ -20,8 +21,8 @@ import { changedLines, type SentKey } from './volatile-delta.ts';
 const START_NS = 'standing-start';
 const TEXT_NS = 'standing-text';
 
-/** The sections whose texts come from GitHub; the others are this PC, the tool offer and the mode (context/prompt-stable.ts). */
-const STANDING: ReadonlySet<string> = new Set(['identity', 'system-md', 'skills', 'security', 'language']);
+/** The sections whose texts come from GitHub; the others are the agent's own, the company's and the tool offer (context/prompt-stable.ts). */
+const STANDING: ReadonlySet<string> = new Set(['identity', 'how']);
 
 /** A session's standing text by section name. */
 export type Standing = Readonly<Record<string, string>>;

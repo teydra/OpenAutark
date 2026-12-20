@@ -1,49 +1,37 @@
 {
  "format": 1,
  "texts": {
-  "prompts/company-how.md": {
+  "prompts/after-compaction.md": {
    "v": 1,
-   "sha256": "bbc6621f614ad8a34def93332c6164516cefe8b41c12ceb53fa06c10b35f3e1a",
-   "minApp": "0.3.36"
+   "sha256": "198346927b3d479f6f675df39caaa0b3c5d4e3b2bef94635f02e9e1c2295ced3",
+   "minApp": "0.3.69",
+   "uses": [
+    "chat.read",
+    "context.restore"
+   ]
+  },
+  "prompts/company-how.md": {
+   "v": 2,
+   "sha256": "27c2214cb98cca4ada6eb99a4f17adcc4ddd4db1890b21abc666fe84c524deb4",
+   "minApp": "0.3.69"
   },
   "prompts/identity.md": {
-   "v": 1,
-   "sha256": "eeb4680faabb27f6c35959af9a7ce59dc566803cdcf4f17d07a666ec24dae4ac",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{agent_name}}",
-    "{{agent_role}}",
-    "{{ceos}}",
-    "{{company}}",
-    "{{key}}",
-    "{{language}}",
-    "{{manager_name}}",
-    "{{reports}}",
-    "{{space}}",
-    "{{team}}",
-    "{{timezone}}",
-    "{{user_given}}",
-    "{{user_label}}",
-    "{{user_name}}"
-   ]
+   "v": 2,
+   "sha256": "ad65d1e7345dbe0720efb2b9a75e4d36f57698e99a48f9421ee766963b860ca0",
+   "minApp": "0.3.69"
   },
-  "prompts/language.md": {
-   "v": 3,
-   "sha256": "0598a2997e02b718f95657e91ba49e8cee1357197406b35a8e3a3b268cc60245",
-   "minApp": "0.3.58",
-   "uses": [
-    "{{language}}",
-    "{{user_name}}"
-   ]
+  "prompts/models.md": {
+   "v": 1,
+   "sha256": "1a4b523e25ee8e0456372b1addcaac8cc7186161439f33d662a844d05fb17d73",
+   "minApp": "0.3.69"
   },
   "prompts/onboarding.md": {
-   "v": 13,
-   "sha256": "273e8c41ca44f618f7c4d9e93af0e9b7a85d30b7490598991967e83fd1fb0158",
+   "v": 14,
+   "sha256": "a820256b830217be6de3f990a6f109d22e0341c1316d71cb584702ae16fb4518",
    "minApp": "0.3.42",
    "uses": [
     "{{cards}}",
     "{{company}}",
-    "{{language}}",
     "{{name}}",
     "{{secure}}",
     "{{start}}"
@@ -54,181 +42,54 @@
    "sha256": "2e389ed30d182948be903f29925df1586930ac2816680968269a56e4a4dc9f52",
    "minApp": "0.3.37"
   },
-  "prompts/skills.md": {
-   "v": 5,
-   "sha256": "3de9ab052e2e06721556f83a35873114529072c9503a64b0c2cbb6d25e422916",
-   "minApp": "0.3.57",
+  "prompts/system.md": {
+   "v": 1,
+   "sha256": "edda1ee7fb69a411713db81e829467d2d5d6f2e98d318a7690664f7b18aca7d2",
+   "minApp": "0.3.69",
    "uses": [
-    "knowledge.find",
-    "knowledge.open",
-    "library.find",
-    "{{count}}",
-    "{{has_knowledge_find}}",
-    "{{has_knowledge_open}}",
-    "{{skills}}"
-   ]
-  },
-  "prompts/standard.md": {
-   "v": 72,
-   "sha256": "15fbd191fc5c10dc454765fd7530e6ee51492949de3375a53b8b228e0d81492b",
-   "minApp": "0.3.60",
-   "uses": [
-    "agents.split",
-    "agents.update",
-    "calendar.meeting",
-    "context.restore",
-    "files.undo",
-    "knowledge.find",
-    "library.find",
-    "memory.write",
-    "model.set",
-    "models.list",
+    "{{job}}",
     "{{leads}}",
-    "{{owner}}",
-    "{{role}}",
-    "{{user_name}}"
+    "{{name}}",
+    "{{role}}"
    ]
   },
-  "security/secure/accounts.md": {
+  "prompts/work-done.md": {
    "v": 1,
-   "sha256": "d1482a3c51d96e56b37868edbb64e9af8729f4a9813df4e1e3afa7c7fb2666dd",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
+   "sha256": "2f5166c131b3085116b71721a68bea158aef081cf6bc1a227307567ddab43c7d",
+   "minApp": "0.3.69"
   },
-  "security/secure/captcha.md": {
-   "v": 2,
-   "sha256": "2ea20f654a3560c93581fe5d147c83f8f14f66194d2858aa25d5cc1eab2dd981",
-   "minApp": "0.3.27"
-  },
-  "security/secure/computer.md": {
+  "prompts/work-handing-over.md": {
    "v": 1,
-   "sha256": "de256098b74e3097de993ffa9b5e150270a158eefa37e10016d08aec30915ec3",
-   "minApp": "0.3.27"
+   "sha256": "52448651c1b03c1d15dd31dea7b1ba6327439b6ed51daac9c366ca3c5107e62d",
+   "minApp": "0.3.69"
   },
-  "security/secure/general.md": {
-   "v": 2,
-   "sha256": "6c5d2c7dee74f65bbd1759973749727cea8212599d6f9ac57a89288d675d9cba",
+  "prompts/work-keeping.md": {
+   "v": 1,
+   "sha256": "c597a5ed545744909bfcdba722931dc6165d512743a492c3a21db0bef1149b1e",
+   "minApp": "0.3.69"
+  },
+  "prompts/work-talking.md": {
+   "v": 4,
+   "sha256": "2dabec1165e0f0b4134a3f2cdcec4ff6c93d8b8bc6ba7a5ffeb1b289a0f4c57a",
    "minApp": "0.3.69",
    "uses": [
-    "{{name}}"
+    "ui.help"
    ]
   },
-  "security/secure/money.md": {
+  "prompts/work-thinking.md": {
    "v": 1,
-   "sha256": "508598494643b7bdb34782fce66bb9cebe7866fd4fe487ebba5f86b60065a0ae",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
+   "sha256": "adea4897fccbfb35d220c491ff344e5e9a40ce93b3b68065471aca1e23b7cbd6",
+   "minApp": "0.3.69"
   },
-  "security/secure/setup.md": {
-   "v": 1,
-   "sha256": "4e92dc5327a1165b3c8a5deaeb091dd327b5d96481c7a0dbedad86f3888d46de",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
-  },
-  "security/trust/accounts.md": {
-   "v": 2,
-   "sha256": "2dab2bb023e9ed6f3897d28fc32486c773447321edb526e3beab578b2c3fc837",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
-  },
-  "security/trust/captcha.md": {
-   "v": 2,
-   "sha256": "2ea20f654a3560c93581fe5d147c83f8f14f66194d2858aa25d5cc1eab2dd981",
-   "minApp": "0.3.27"
-  },
-  "security/trust/computer.md": {
-   "v": 1,
-   "sha256": "ae3d4bc0b5d5362f63a92f85df9f0c122ab73172ce6c2bda78da0186ab3bac7a",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
-  },
-  "security/trust/computer.team.md": {
-   "v": 1,
-   "sha256": "13b0872416dc9019e9245c4afefb186fe94797cabb54159208851c3cf8702456",
-   "minApp": "0.3.27"
-  },
-  "security/trust/general.full.md": {
-   "v": 1,
-   "sha256": "6cad05516a0a1dc1263a002f8a06ba6d66aff1757cd7e2a99e6bf59364a86f1b",
-   "minApp": "0.3.69",
-   "uses": [
-    "{{name}}"
-   ]
-  },
-  "security/trust/general.md": {
-   "v": 2,
-   "sha256": "9e5315fca8883a4f4b29382a314285950f5b5044adc401f9933a6026f2f31e4a",
-   "minApp": "0.3.69",
-   "uses": [
-    "{{name}}"
-   ]
-  },
-  "security/trust/message.md": {
-   "v": 1,
-   "sha256": "0f84ea8792707afcad3acbbd3d066c780787b04415473126368ef20372cfbd20",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
-  },
-  "security/trust/money.md": {
-   "v": 1,
-   "sha256": "3313f86c2701c3400810a4e40f72349eebba152992a40052a700ed1a8b1fbe3d",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
-  },
-  "security/trust/phone.md": {
-   "v": 1,
-   "sha256": "5db18f8312469a544cb9e3974f2040ef964884b9a5ecea2eca4a4a8c1c84b16c",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
-  },
-  "security/trust/publish.md": {
+  "prompts/work-undo.md": {
    "v": 3,
-   "sha256": "9977f58064546ac0c9fa6ae3f6025643e54df8026f961c3ecc54f7e2003277b9",
-   "minApp": "0.3.69",
-   "uses": [
-    "{{name}}"
-   ]
+   "sha256": "22f8574bb9b699932d4d032c9283b40cc93c6bd33e67c5e210070ecdaaefa909",
+   "minApp": "0.3.69"
   },
-  "security/trust/setup.md": {
-   "v": 2,
-   "sha256": "af884a8ae33e77312e09245bec34ae6148cf506b033d4ec8ba373cbe342b60b4",
-   "minApp": "0.3.27",
-   "uses": [
-    "feedback.report",
-    "{{name}}"
-   ]
-  },
-  "security/trust/write.md": {
-   "v": 2,
-   "sha256": "12baf7a97144bbc72e4d071d0da65b116d51381a7be9fbacec17c7e91225d866",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
-  },
-  "security/trust/write.team.md": {
+  "prompts/work.md": {
    "v": 1,
-   "sha256": "33f0ad3f3f819e6bb02d5d68ec515d09cdfa26918fabc1b18a29c7ed3bb76777",
-   "minApp": "0.3.27",
-   "uses": [
-    "{{name}}"
-   ]
+   "sha256": "f5e7fe1279ffdf3264cf8056da3d0517889b4b229af9e0583bd31455e36e0ab7",
+   "minApp": "0.3.69"
   },
   "skills/agent-duplicate/SKILL.md": {
    "v": 5,
@@ -322,8 +183,8 @@
    ]
   },
   "skills/app-guide/SKILL.md": {
-   "v": 18,
-   "sha256": "6e7ede16115d3828fa128e7d6e8753c748f7ab9b4ea83f64f3b072bea64c9e01",
+   "v": 19,
+   "sha256": "9e40a229dbc1e68d1daf15c2400a84782ad21f531a16c948a7d635e60773b852",
    "minApp": "0.3.69",
    "uses": [
     "agents.archive",
@@ -368,8 +229,9 @@
    ]
   },
   "skills/app-settings/SKILL.md": {
-   "v": 10,
-   "sha256": "e9876484c84983576389dae01956286c7914ea41acf29dc714f32faa0b565420",
+   "v": 11,
+   "sha256": "920409cd1f2269bc9e94382af2041bcdac6fef36fe3db80424925434412ab9c9",
+   "minApp": "0.3.69",
    "uses": [
     "app.status",
     "calendar.connect",
@@ -442,9 +304,9 @@
    ]
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 5,
-   "sha256": "6f5ea07f0eb801081491ac5d2b82bd88f6aab7b85f84880b3a3331100f508361",
-   "minApp": "0.3.68",
+   "v": 6,
+   "sha256": "c5d9ad478b3114b27e5ea384ce684c8a399e45dc03e41d9e156c510e5ddd0e22",
+   "minApp": "0.3.69",
    "uses": [
     "browser.open",
     "computer.act",
@@ -557,9 +419,9 @@
    ]
   },
   "skills/import-agent-system/SKILL.md": {
-   "v": 2,
-   "sha256": "db850c1d1357b31c34c94261f4fba6b02d8ead34a14fbc16a3a53e0cbe2051a0",
-   "minApp": "0.3.63",
+   "v": 3,
+   "sha256": "963d92e4dbbaae5aca9ffd8d8733e6dc7a7a28f7eb1d0677ff21e3626bdcef59",
+   "minApp": "0.3.69",
    "uses": [
     "agents.create",
     "files.read",
@@ -617,18 +479,18 @@
    ]
   },
   "skills/money/SKILL.md": {
-   "v": 2,
-   "sha256": "e98e38ff49b9ce9a239919965a32f6ff74879391672e6c9350e49b8236df0d05",
-   "minApp": "0.3.37",
+   "v": 3,
+   "sha256": "a6b60ad68dcbf37961aec28bea0edf9d92a8f6720f55d9729fade8968d282b66",
+   "minApp": "0.3.69",
    "uses": [
     "skills.save",
     "spend.note"
    ]
   },
   "skills/org-setup-onboarding/SKILL.md": {
-   "v": 1,
-   "sha256": "cf706bcd6e4e97b790dd6554ea45dd3fbe45d70bec602ece2738938a7605a44c",
-   "minApp": "0.3.27",
+   "v": 2,
+   "sha256": "24b18aebf77bb331df9b65623a7aa150a7a1733c279a8ad3fbea8a05a8b2ff14",
+   "minApp": "0.3.69",
    "uses": [
     "agents.archive",
     "agents.create",
@@ -788,10 +650,11 @@
    ]
   },
   "skills/system-prompt/SKILL.md": {
-   "v": 7,
-   "sha256": "f57b7cbad3590734311567190ef9d5b61ad7e11921c90840c86faf5f4757d938",
+   "v": 9,
+   "sha256": "c18044852a6d3600166cb34af7c36b8e56dae3acc4cb9bb1e0f71944c442928c",
    "uses": [
-    "agents.update"
+    "agents.update",
+    "memory.write"
    ]
   },
   "skills/task-ownership/SKILL.md": {
@@ -853,9 +716,9 @@
    ]
   },
   "skills/writing-style/SKILL.md": {
-   "v": 8,
-   "sha256": "9b70c3bb89726f3a135cf48687b288f1699fa207b3e655383e7be7568a41d94e",
-   "minApp": "0.3.52",
+   "v": 9,
+   "sha256": "5d8172303d32e54f35d54186f42ecf857706c5df27c2c0dd5310cb6054a2c4b7",
+   "minApp": "0.3.69",
    "uses": [
     "files.write"
    ]

@@ -10,20 +10,25 @@ import { register } from '../../../src/runtime/rpc/handlers/texts.ts';
 const agent = { id: 'agt_1', name: 'Vera' };
 const services = { org: { get: () => agent, instructions: () => '', update: () => agent } } as never;
 
-/** True when the app knows no own text of this id; what a known one needs beyond this stub does not matter here. */
-function refused(id: string): boolean {
-  try { setAgentText(services, agent.id, id, null); return false; } catch (error) { return /own texts are/.test(String(error)); }
+/** The app's refusal when it knows no own text of this id ('' when it takes it); what a known one needs beyond this stub does not matter here. */
+function refusal(id: string): string {
+  try { setAgentText(services, agent.id, id, null); return ''; } catch (error) { return /own texts are/.test(String(error)) ? String(error) : ''; }
 }
 
 test('the tool text and the skill offer agents only text ids the app takes (HUMAN.md is gone)', () => {
-  assert.ok(refused('human') && refused('nonsense'), 'an unknown id is refused');
+  assert.ok(refusal('human') && refusal('nonsense'), 'an unknown id is refused');
+  const taken = /own texts are (.+?)\./.exec(refusal('nonsense'))?.[1]?.split(/, | and /) ?? [];
   let description = '';
   const add = (name: string, spec: { params: { description: string } }) => { if (name === 'agents.setText') description = spec.params.description; };
   register({ add } as never);
-  const tool = /– id (.+?);/.exec(description)?.[1]?.split(/, | or /) ?? [];
+  const offered = /– id (.+?);/.exec(description)?.[1] ?? '';
+  assert.ok(taken.length >= 4, `the app takes ${taken.join(', ')}`);
+  for (const id of taken) assert.equal(refusal(id.replace('<topic>', 'money')), '', `${id}: the app takes it`);
+  for (const id of taken) assert.ok(new RegExp(`(?<![\\w/])${id.replace(/[/<>]/g, '\\$&')}(?![\\w/])`).test(offered), `${id} is named in the tool text: ${offered}`);
+  assert.doesNotMatch(description, /\bhuman\b|HUMAN\.md/, 'the tool text offers no HUMAN.md');
   const skill = readFileSync(new URL('../../../resources/skills/system-prompt/SKILL.md', import.meta.url), 'utf8');
-  const line = /`agents\.setText` \(`agentId`, `id`, `text`\): `id` is ([^;]+);/.exec(skill)?.[1] ?? '';
-  const named = [...line.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
-  assert.ok(tool.length >= 4 && named.length >= 4, `read ${tool.length} and ${named.length} ids`);
-  for (const id of [...tool, ...named]) assert.equal(refused(id.replace('<topic>', 'money')), false, `${id} is offered but refused`);
+  const named = [...skill.matchAll(/`agents\.setText` \([^)]*`id: "([^"]+)"/g)].map((match) => match[1]!);
+  assert.ok(named.length >= 1, 'the skill names the id it changes');
+  for (const id of named) assert.equal(refusal(id), '', `${id} is offered in the skill but refused`);
+  assert.doesNotMatch(skill, /`human`|HUMAN\.md/, 'the skill offers no HUMAN.md');
 });

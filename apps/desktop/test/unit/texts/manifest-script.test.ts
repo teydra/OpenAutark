@@ -89,5 +89,6 @@ test('the shipped manifest: the app reads every entry, and counts a text\'s plac
     const own = placeholdersOf(readFileSync(path.join(RESOURCES, rel), 'utf8'));
     assert.deepEqual((entry.uses ?? []).filter((use) => use.startsWith('{{')), own, rel);
   }
-  assert.ok(read.texts['prompts/standard.md']!.uses!.includes('agents.split'), 'the standard names the tools it speaks of');
+  assert.ok(read.texts['prompts/work-talking.md']!.uses!.includes('ui.help'), 'a "How I work" area names the tools it speaks of');
+  assert.ok(read.texts['skills/splitting/SKILL.md']!.uses!.includes('agents.split'), 'and so does a skill');
 });

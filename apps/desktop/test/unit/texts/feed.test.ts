@@ -23,7 +23,7 @@ import { clock, memoryDb, tempDir } from '../store/helpers.ts';
 
 const APP_DIR = path.resolve(import.meta.dirname, '../../..');
 const URL_BASE = 'https://feed.test/';
-const STANDARD = 'prompts/standard.md';
+const STANDARD = 'prompts/work.md';
 const MONEY = 'security/trust/money.md';
 
 const newKey = (): string => generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
@@ -405,7 +405,7 @@ test('one look in 10 minutes (a forced one any time); listeners hear only a look
 test('the shipped manifest names every AI text with its current sum (node scripts/texts-manifest.mjs writes it)', () => {
   execFileSync(process.execPath, [path.join(APP_DIR, 'scripts', 'texts-manifest.mjs'), '--check'], { cwd: APP_DIR, stdio: 'pipe' });
   const manifest = parseManifest(JSON.parse(readFileSync(path.join(APP_DIR, 'resources', 'texts.json'), 'utf8')))!;
-  for (const rel of [STANDARD, 'prompts/language.md', 'security/trust/computer.team.md', 'security/trust/write.team.md', 'skills/system-prompt/SKILL.md']) {
+  for (const rel of ['prompts/work.md', 'prompts/work-undo.md', 'prompts/company-how.md', 'skills/system-prompt/SKILL.md']) {
     assert.ok(manifest.texts[rel], `${rel} is in the manifest`);
   }
 });

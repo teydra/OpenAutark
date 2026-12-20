@@ -1,6 +1,5 @@
 // Context: the one context service of the runtime (ARCHITECTURE §4 "assemble context").
-// prompt() builds {stable, volatile} (B-049 F6: and the volatile part by section; S2: the stable part by section too, and with
-// `direct` the More-tools list against the tools a resumed session holds); delta() renders unseen chat lines from the canonical
+// prompt() builds {stable, volatile}, each also by section (B-049 F6, S2); delta() renders unseen chat lines from the canonical
 // store; checkpoint() makes the portable Handoff; prepare() extracts attachment text ahead of delta() (optional, async).
 // 13.11.2026: no chat summaries any more – an agent's context is its own record (agents/history-text.ts).
 // Owns: wiring of the sub-builders, the lazily loaded prompt templates (B-044: the runtime's shared set, which
@@ -51,12 +50,12 @@ export class Context implements ContextService {
   }
 
   // Everything returned to the engine passes the secret redactor (known values → secret://).
-  prompt(input: { agent: Agent; conversationId?: string; taskId?: string; thread?: string; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): PromptParts {
+  prompt(input: { agent: Agent; conversationId?: string; taskId?: string; thread?: string; mode: ModeInfo; route: RouteDecision }): PromptParts {
     const services = this.deps.services();
-    const stable = stableSections(services, this.templates, { agent: input.agent, mode: input.mode, route: input.route, ...(input.direct ? { direct: input.direct } : {}), split: !!input.thread && isSplitThread(input.thread) })
+    const stable = stableSections(services, this.templates, { agent: input.agent, mode: input.mode, route: input.route, split: !!input.thread && isSplitThread(input.thread) })
       .map((section) => ({ ...section, text: redactText(services, section.text), ...(section.standard === undefined ? {} : { standard: redactText(services, section.standard) }) }));
     // B-049 F6: the volatile part also by section (built once – some sections show once), each redacted.
-    const sections = volatileSections(services, { agent: input.agent, conversationId: input.conversationId, taskId: input.taskId, thread: input.thread, mode: input.mode, route: input.route })
+    const sections = volatileSections(services, { agent: input.agent, conversationId: input.conversationId, taskId: input.taskId, thread: input.thread, mode: input.mode, route: input.route }, this.templates)
       .map((section) => ({ ...section, text: redactText(services, section.text) }));
     return {
       stable: stable.map((section) => section.text).join('\n\n'),

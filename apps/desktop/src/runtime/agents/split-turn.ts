@@ -14,7 +14,8 @@
 //            Codex app-server no heavy supervisor slot (S12);
 //   finish – its <chat> blocks post like the agent's own; its final text goes to its origin – on its own, at once (gather.ts
 //            returned); the split service hears how the run ended (B-080: a
-//            done run that brought nothing back – no last words, no note to its origin, no files – fails, NOTHING_BACK).
+//            done run that brought nothing back – no last words, no note to its origin, no files – fails, NOTHING_BACK; one
+//            whose words say it did not finish fails with them, one that compacted last goes on – splits/ended.ts).
 // For the agent's own (non-split) turns: the "Split results" block of its parts that came back joins the turn input, and the
 // turn's end lets the split service start the groups it created (afterParentTurn) and gather the parts it showed ('done').
 // Owns: those split rules of the pipeline. Never: runs or stops a turn, touches the parent's session, ledger or chat
@@ -32,6 +33,7 @@ import { splitThread, type SplitTurn } from '../../shared/model/splits.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { seedSplitSession, type SeedResult } from '../splits/fork.ts';
 import { SHUTDOWN_CUT } from '../splits/reconcile.ts';
+import { FROM_HANDOVER, partEnd } from '../splits/ended.ts';
 import { resultOf } from '../splits/results.ts';
 import { isPaidLock } from '../accounts/paid-lock.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
@@ -137,7 +139,7 @@ export function splitTurnEnded(services: RuntimeServices, plan: TurnPlan, turn: 
   if (!splits) return;
   try {
     if (plan.split) {
-      splits.onSplitRunEnd(plan.split.splitId, splitEnd(services, request, attempt, status));
+      splits.onSplitRunEnd(plan.split.splitId, splitEnd(services, { agentId: plan.agent.id, splitId: plan.split.splitId }, request, attempt, status));
       return;
     }
     if (status === 'done' && turn.splitParts?.length) splits.markGathered(request.runId, turn.splitParts);
@@ -153,11 +155,16 @@ export const NOTHING_BACK = 'It ended without last words or a note to its origin
 /**
  * How a split's run ended: the person's Stop → stopped; a shutdown cut → retryable; a failure is retryable while no effect
  * of it is unknown (and it is no setup error). B-080: a done run counts as done when it brought something back – its last
- * words or a note to its origin (splits/results.ts resultOf; turn-finish journaled its Answer before this) or files.
+ * words or a note to its origin (splits/results.ts resultOf; turn-finish journaled its Answer before this) or files – and
+ * when it neither says it did not finish nor goes on from a handover (splits/ended.ts partEnd).
  */
-function splitEnd(services: RuntimeServices, request: TurnRequest, attempt: AttemptResult, status: RunStatus): SplitRunEnd {
+function splitEnd(services: RuntimeServices, part: { agentId: string; splitId: string }, request: TurnRequest, attempt: AttemptResult, status: RunStatus): SplitRunEnd {
   const runId = request.runId;
-  if (status === 'done') return resultOf(services.runs, { id: runId }) || attempt.result.files?.length ? { runId, status: 'done' } : { runId, status: 'failed', retryable: true, error: NOTHING_BACK };
+  if (status === 'done') {
+    const end = partEnd(services, part, runId);
+    if (end) return 'goesOn' in end ? { runId, status: 'failed', retryable: true, goesOn: true, error: FROM_HANDOVER } : { runId, status: 'failed', error: end.unfinished };
+    return resultOf(services.runs, { id: runId }) || attempt.result.files?.length ? { runId, status: 'done' } : { runId, status: 'failed', retryable: true, error: NOTHING_BACK };
+  }
   const kind = request.control.stopKind;
   if (status === 'interrupted' && kind === 'human') return { runId, status: 'stopped' };
   // S14: a shutdown cut is no failure of the part – it runs again (its next turn resumes its session and sees its earlier

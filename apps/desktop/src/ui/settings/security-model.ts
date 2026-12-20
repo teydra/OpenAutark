@@ -19,8 +19,8 @@ import { isStamp } from '../../shared/stamp.ts';
  * The two modes, as the About card and the Security page name them, with the About card's sentences.
  * 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding): the rows say concretely what each mode lets the
  * team do without asking, from the switches a first run writes (shared/model/security-settings.ts TRUST and SECURE,
- * firstRunSecurity below): Trust AI opens every switch, money included, and only the agreement texts
- * (resources/security/trust/) steer; Secure keeps the own folders, a web search (web 'chosen') and the team switch open,
+ * firstRunSecurity below): Trust AI opens every switch, money included, and only what agents read steers (how they
+ * work, and what the person writes in Settings › Security); Secure keeps the own folders, a web search (web 'chosen') and the team switch open,
  * asks for the rest and holds money closed (runtime/security/policy.ts decide()). Change a default there, change these words.
  * Round 2 (Mika's wording check, 30.11.2026): both rows start with what happens without asking. Secure says only what the
  * gate holds today: `team` is hiring, changing and archiving (tool-gate.ts TEAM_TOOLS, agents.update of another agent);
@@ -34,7 +34,7 @@ import { isStamp } from '../../shared/stamp.ts';
 export const SECURE_WEAKER = 'The AI also works noticeably worse in Secure, because it often has to stop and wait for you.';
 
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string; summary: string }> = [
-  { id: 'trust', title: 'Trust AI', summary: 'Agents can use your files, apps, phone and saved logins without asking. They follow your agreements when sending, posting or spending in your name.', text: 'Without asking, agents change files anywhere your account can, run commands, use your apps, browser, phone and stored passwords, and message, post and spend money in your name. Written agreements guide them; you can change them in Settings › Security.' },
+  { id: 'trust', title: 'Trust AI', summary: 'Agents can use your files, apps, phone and saved logins without asking. They follow what you write down for them when sending, posting or spending in your name.', text: 'Without asking, agents change files anywhere your account can, run commands, use your apps, browser, phone and stored passwords, and message, post and spend money in your name. What you write for them in Settings › Security guides them.' },
   { id: 'secure', title: 'Secure', summary: `You approve many steps first: Autark asks before agents use files outside their own folders, apps or saved logins, and blocks recognised payments. ${SECURE_WEAKER}`, text:'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, the app still asks before a send or post button it recognises, but not before other clicks. The app blocks stored cards and the pay or order buttons it recognises in its browser.' },
 ];
 
@@ -42,7 +42,7 @@ export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) =>
 
 /** The Security page's two-line explanation of the mode in force (the row's reserved hint). */
 export const MODE_TEXT: Readonly<Record<SecurityMode, string>> = {
-  trust: 'The team works everywhere and decides itself, guided by the agreements below. A switch set to Ask waits for you.',
+  trust: 'The team works everywhere and decides itself, guided by what you write below. A switch set to Ask waits for you.',
   secure: 'The app asks you first for everything set to Ask, so the AI works noticeably worse.', // ≤ 120: two lines at phone width
 };
 
@@ -69,13 +69,13 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
  */
 export const COMMANDS_OPEN_HINT = 'Open: commands run without asking and can read any file or send data anywhere this user can, including keys';
 
-/** A row of the page's head: a switch of the gate, or `pcUse` (who uses this PC – it chooses standard texts, it gates nothing). */
+/** A row of the page's head: a switch of the gate, or `pcUse` (who uses this PC – agents read it, it gates nothing). */
 export type RowKey = SecuritySwitch | 'pcUse';
 
-/** 02.12.2026: the line under "Who uses this PC", by value; both end with what the choice does to the standard texts. */
+/** 02.12.2026: the line under "Who uses this PC", by value. */
 export const PC_USE_HINT: Readonly<Record<PcUse, string>> = {
-  shared: 'You work on this PC too: the team treats your files, apps and windows as yours. This chooses the standard texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
-  team: 'This PC is the team\'s own machine: it sets it up and cleans it as it needs. This chooses the standard texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
+  shared: 'You work on this PC too: the team treats your files, apps and windows as yours.',
+  team: 'This PC is the team\'s own machine: it sets it up and cleans it as it needs.',
 };
 
 /** The line under a switch in this mode with this value. */
@@ -124,8 +124,7 @@ export function needsDoubleConfirm(mode: SecurityMode, field: SecurityTopic | 'm
 }
 
 /**
- * A Secure-mode note under a switch whose default is "" (resources/security/secure/ holds files only for the critical
- * topics and the extra fields): it has no head line and no "Reset to default" – emptying it is the way back.
+ * A Secure-mode note under a switch that needs no double confirm: it has no head line.
  */
 export function plainNote(mode: SecurityMode, topic: SecurityTopic): boolean {
   return mode === 'secure' && !SECURE_EXTRA_TOPICS.includes(topic) && !CRITICAL_TOPICS.secure.includes(topic);
@@ -140,11 +139,11 @@ export const lockedState = (needed: boolean): LockState => (needed ? 'locked' : 
 /** The lock button's click: Edit → confirm, Yes, change it → open. */
 export const nextLock = (now: LockState): LockState => (now === 'locked' ? 'confirm' : 'open');
 
-/** What leaving a text field saves: the cleaned text, `null` for an emptied field whose default is "", or nothing (unchanged). */
-export function topicWrite(loaded: { text: string }, draft: string, defaultEmpty: boolean): string | null | undefined {
+/** What leaving a text field saves: the cleaned text, `null` for an emptied field (no text), or nothing (unchanged). */
+export function topicWrite(loaded: { text: string }, draft: string): string | null | undefined {
   const next = draft.replace(/\r\n?/g, '\n').trim();
   if (next === loaded.text.trim()) return undefined;
-  return next === '' && defaultEmpty ? null : next;
+  return next || null;
 }
 
 /** The reserved line while the field waits for "Yes, change it". */

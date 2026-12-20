@@ -3,7 +3,7 @@
 // new (owner: "immer wenn ein KI-Agent zusammenfaltet, dass dann nochmal gecheckt wird"), at most once in 10 minutes, one
 // look at a time; a turn waits at most 5 s for it and goes on with what is here. After a look that brought texts or tasks the
 // listeners hear it (compose/services.ts: the prompt set and the security texts read anew, the reviews of edited copies,
-// the tasks from Autark). A running session gets a changed standard as changed lines in its next turn
+// the tasks from Autark). A running session gets a changed Autark text as changed lines in its next turn
 // (agents/stable-delta.ts); a fold or a new session reads it whole.
 // Owns: the timing, the state's times and error, the listeners. Never: throws from a look, or blocks a turn longer than SESSION_WAIT_MS.
 // Off while the app trusts no key (texts/feed-keys.ts, Felix #404): no timer is set and refresh() makes no look – at the
