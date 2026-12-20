@@ -1,7 +1,8 @@
 // A fake Google (B-041 track G tests): the OAuth token endpoint (code + PKCE verifier → tokens, refresh, revoke,
 // invalid_grant on demand) and Calendar API v3 – the person's primary calendar with paging, sync tokens (each change
 // gets a sequence number; a token reads the changes after it; `expireTokens` answers 410), secondary calendars the
-// app creates, and their events (PUT by id: 404 unless it exists; POST with an id: 409 when it exists; DELETE: 410
+// app creates (calendars.get answers them; calendarList answers 403 insufficientPermissions unless a list scope was
+// granted, as Google does – calendar.app.created does not cover it), and their events (PUT by id: 404 unless it exists; POST with an id: 409 when it exists; DELETE: 410
 // when gone; privateExtendedProperty and time filters on list). Every call is recorded; the bearer must be current.
 // Owns: fixtures only. Never imported by src/.
 
@@ -14,6 +15,8 @@ const json = (status: number, body: unknown) => answer(status, body === undefine
 export const BOTH_SCOPES = 'https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly';
 export const ALL_SCOPES = `${BOTH_SCOPES} https://www.googleapis.com/auth/calendar.events.owned openid`;
 export const MEET_LINK = 'https://meet.google.com/abc-defg-hij';
+/** The scopes Google lets read the account's calendar list (calendarList.list); Autark asks for none of them. */
+const LIST_SCOPES = new Set(['calendar', 'calendar.readonly', 'calendar.calendarlist', 'calendar.calendarlist.readonly'].map((scope) => `https://www.googleapis.com/auth/${scope}`));
 
 export class FakeGoogle {
   calls: FetchCall[] = [];
@@ -27,8 +30,6 @@ export class FakeGoogle {
   titles = new Map<string, string>();
   /** The next calendar insert is made in Google but its answer is lost (the connection drops). */
   loseCreateAnswer = false;
-  /** calendarList does not show the app calendars yet (Google's list lags behind an insert). */
-  hideFromList = false;
   pageSize = 2;
   private calendarSeq = 0;
   expireTokens = false;
@@ -80,7 +81,11 @@ export class FakeGoogle {
     const path = target.pathname.replace('/calendar/v3', '').split('/').map(decodeURIComponent);
     const body = init.body ? JSON.parse(init.body) as GoogleEvent : undefined;
     if (path[1] === 'users' && path[2] === 'me' && path[3] === 'calendarList' && init.method === 'GET') {
-      return json(200, { items: [{ id: 'robin@example.com', summary: 'robin@example.com', accessRole: 'owner', primary: true }, ...(this.hideFromList ? [] : [...this.calendars.keys()]).map((id) => ({ id, summary: this.titles.get(id), accessRole: 'owner' }))] });
+      if (!this.grantedScope.split(' ').some((scope) => LIST_SCOPES.has(scope))) return json(403, { error: { errors: [{ reason: 'insufficientPermissions' }] } }); // as Google: calendar.app.created does not cover it
+      return json(200, { items: [{ id: 'robin@example.com', summary: 'robin@example.com', accessRole: 'owner', primary: true }, ...[...this.calendars.keys()].map((id) => ({ id, summary: this.titles.get(id), accessRole: 'owner' }))] });
+    }
+    if (path[1] === 'calendars' && path.length === 3 && init.method === 'GET') {
+      return this.calendars.has(path[2]) ? json(200, { id: path[2], summary: this.titles.get(path[2]) }) : json(404, { error: { errors: [{ reason: 'notFound' }] } });
     }
     if (path[1] === 'calendars' && path.length === 2 && init.method === 'POST') {
       const id = `wf-cal-${++this.calendarSeq}@group.calendar.google.com`;

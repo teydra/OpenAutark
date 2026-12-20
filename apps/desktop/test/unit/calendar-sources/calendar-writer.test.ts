@@ -1,7 +1,8 @@
 // Task 24.4.85: one PC writes to a person's Google account. Two PCs of one person, each its own world, share one fake Google;
 // the writer record travels between them the way the sync kind carries it (take + ack). Checks: two proposals made before
 // the PCs saw each other leave both read-only until one is chosen again; one confirmed proposal makes exactly one PC the
-// writer; an offline writer is not replaced; a lost create answer is reconciled, not repeated; a removal's tombstone beats a
+// writer; an offline writer is not replaced; a lost create answer is not repeated before CREATE_SETTLE_MS; the app calendar is
+// made and found again without calendarList (20.12.2026: a scope Autark does not ask for); a removal's tombstone beats a
 // stale copy, and a PC that connects again takes part again (its tombstone ends, it acks).
 // Owns: checks of runtime/calendar/writer.ts + writer-record.ts through GoogleMirror / GoogleApi. Never: the sync wire.
 
@@ -9,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { mirrorId } from '../../../src/runtime/calendar/sources/google-events.ts';
+import { CREATE_SETTLE_MS } from '../../../src/runtime/calendar/sources/google-mirror.ts';
 import type { Peer } from './fixture.ts';
 import { FakeGoogle } from './google-fake.ts';
 import { setup, until } from './google-world.ts';
@@ -101,26 +103,49 @@ test('the writer is off: the other PC reads and says why it cannot write; when i
   assert.match(b.sources.whyNot(sourceB)!, /run on Desk\. Reading still works/);
 });
 
-test('a lost answer to the calendar create: the next sync finds the calendar in Google and makes none; the claim holds while the list lags, also for a new source row', async () => {
+test('a lost answer to the calendar create: the claim stops a second insert for CREATE_SETTLE_MS, also for a new source row; then a new calendar is made', async () => {
   const { google, w, connect } = await setup();
+  const inserts = () => google.apiCalls().filter((call) => call === 'POST /calendars').length;
   google.loseCreateAnswer = true;
-  google.hideFromList = true; // Google's list does not show the new calendar yet
   const first = await connect();
   assert.equal(google.calendars.size, 1, 'the insert reached Google');
   assert.equal(w.sourceRows()[0].write_calendar_id, null, 'but the answer was lost');
   w.clock.advance(60_000);
-  await w.sources.sync(first.source.id);
-  assert.equal(google.apiCalls().filter((call) => call === 'POST /calendars').length, 1, 'the claim stops a second insert while the list is silent');
+  const [unsure] = await w.sources.sync(first.source.id);
+  assert.equal(inserts(), 1, 'the claim stops a second insert');
+  assert.match(unsure.error ?? '', /answer was lost/);
   await w.sources.remove(first.source.id, 'human'); // the same account comes back as a new source row
   w.clock.advance(60_000);
   await connect();
-  assert.equal(google.apiCalls().filter((call) => call === 'POST /calendars').length, 1, 'the journal belongs to the account, not to a row');
-  google.hideFromList = false;
-  w.clock.advance(60_000);
+  assert.equal(inserts(), 1, 'the journal belongs to the account, not to a row');
+  w.clock.advance(CREATE_SETTLE_MS);
   const [again] = await w.sources.sync(w.sources.list(HUMAN_ID).find((one) => one.kind === 'google')!.id);
   assert.equal(again.status, 'ok');
-  assert.equal(google.calendars.size, 1, 'no duplicate');
-  assert.equal(w.sourceRows()[0].write_calendar_id, [...google.calendars.keys()][0], 'the calendar Google lists is taken');
+  assert.equal(inserts(), 2, 'Google lists no calendar to Autark: after the settle time a new one is made');
+  assert.equal(w.sourceRows()[0].write_calendar_id, [...google.calendars.keys()][1]);
+});
+
+test('every scope Autark asks for is enough: the first sync makes the app calendar without calendarList; the same account added again writes into it', async () => {
+  const { google, w, connect } = await setup();
+  const first = await connect();
+  assert.equal(first.source.status, 'ok');
+  assert.equal(google.calendars.size, 1);
+  assert.equal(google.apiCalls().some((call) => call.includes('calendarList')), false, 'calendar.app.created does not cover calendarList.list');
+  const calendarId = [...google.calendars.keys()][0];
+  await w.sources.remove(first.source.id, 'human');
+  w.clock.advance(60_000);
+  const second = await connect();
+  assert.equal(second.source.status, 'ok');
+  assert.equal(google.apiCalls().filter((call) => call === 'POST /calendars').length, 1, 'no second calendar');
+  assert.ok(google.apiCalls().includes(`GET /calendars/${encodeURIComponent(calendarId)}`), 'the remembered calendar is checked with calendars.get');
+  assert.equal(w.sourceRows()[0].write_calendar_id, calendarId);
+  await w.sources.remove(second.source.id, 'human');
+  google.calendars.delete(calendarId); // the person deleted the app calendar in Google meanwhile
+  w.clock.advance(60_000);
+  const third = await connect();
+  assert.equal(third.source.status, 'ok');
+  assert.equal(google.calendars.size, 1, 'a new one is made');
+  assert.notEqual(w.sourceRows()[0].write_calendar_id, calendarId);
 });
 
 test('a removal: its tombstone stands against a stale copy of the unit it ended', async () => {
@@ -136,6 +161,7 @@ test('a removal: its tombstone stands against a stale copy of the unit it ended'
   exchange(a, b);
   const recordA = a.sources.pcWriter.record;
   assert.equal(recordA.take(keyB, stale as never), false, 'the stale copy does not bring b back');
+  assert.throws(() => recordA.take(keyB, { ...stale, rev: 99, calendar: 42 } as never), /not a calendar writer unit/, 'a calendar id is text');
   assert.ok(recordA.get(keyB)!.removed, 'a keeps the tombstone');
   assert.equal(a.sources.writerStatus(sourceA).state, 'confirmed', 'a PC that dropped its connection no longer has to ack');
 });
