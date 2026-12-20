@@ -71,11 +71,11 @@ Then call compact again with what should change, any of:
   ## Done and decided – with why (a failed or cut-off command proves nothing)
   ## Open – the next step I can take now and how I check it; else the real blocker and what wakes me
   ## Exact – the paths, ids, commands and values I need again
-  A page is enough. The person's words stay word for word by themselves (## The person's words to me).
+  A page is enough. The person's open lines stay word for word by themselves.
 - hideBefore: an item id – everything older goes, except the ids in keep.
 - hide: ids, or ranges "id..id", that I no longer need.
 - rewrite: [{id, text}] – my short text in a long item's place (a long user message or tool output): every value that matters kept.
-- done: ids of the person's lines that are finished – they leave "The person's words to me".
+- done: ids of the person's lines that are finished – they no longer stay; their chat keeps them.
 - replaced: [{id, by}] – a newer line of the person (by) replaces an older one (id); the newer one says so.
 The changes apply from my next turn. Nothing is lost: context.restore {id} reads any original, chat.read with query finds older lines.`;
 

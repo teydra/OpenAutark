@@ -104,8 +104,8 @@ export function createEngineRegistry(deps: {
 
 // The one choke point between Autark and a model: every engine the registry hands out (engines/registry.ts) passes what
 // it is about to send through the vault's redactor first – every stored secret value becomes its handle `secret://<id>`.
-// That is the whole input of a model call: the system prompt and the turn's live context, the turn's input (the full
-// history for an engine without sessions), each tool output that goes back (callTool), a steer and a kept conversation's
+// That is the whole input of a model call: the system prompt and the turn's live context, the earlier turns of a fresh
+// start, the turn's input, each tool output that goes back (callTool), a steer and a kept conversation's
 // start. One pass of the vault's known values over each
 // text (secrets/redact.ts: a value under 8 characters only right after a secret label); nothing else is changed, and an
 // engine's own tools' outputs never pass Autark (their CLI reads them itself).
@@ -140,6 +140,7 @@ export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
   const run = (input: EngineTurnInput) => engine.run({
     ...input,
     system: system(input.system),
+    ...(input.earlier ? { earlier: input.earlier.map((turn) => ({ ...turn, text: clean(turn.text), ...(turn.label ? { label: clean(turn.label) } : {}) })) } : {}),
     input: input.input.map(item),
     callTool: async (name, args, callId) => output(await input.callTool(name, args, callId)),
   });

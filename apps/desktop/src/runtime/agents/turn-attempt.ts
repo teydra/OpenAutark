@@ -35,6 +35,7 @@ import { SessionStore } from './sessions.ts'; // B-080: a fresh native session b
 import { boundKey } from './session-key.ts';
 import { compactDue, contextText } from './compact.ts';
 import { addAppNote, closeAppNotes, openAppNotes, withAppNotes } from './app-notes.ts';
+import { forgetSent, recordSent, sentTo } from './volatile-delta.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
 
@@ -130,6 +131,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const kept = keptTotal(services, plan, turn); // package C: the session's running total before this attempt
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
   let session = turn.session?.ref; // the engine's session this attempt runs in, for the recorded context (context/model-request.ts)
+  let marked = !turn.volatileSent?.orders; // whether the session's mark names the person's lines this turn gives (volatile-delta.ts)
+  const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id };
 
   const onEvent = (event: EngineEvent) => {
     if (ended.signal.aborted) return;
@@ -227,6 +230,12 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           }
           break;
         case 'usage':
+          // The first answer: the session holds the person's lines this turn gives, also when the turn is cut before it ends
+          // (turn-finish adds those it got on the way) – only the session the turn was built for.
+          if (!marked && session && session === (turn.session?.ref ?? session)) {
+            marked = true;
+            recordSent(services.db, sentKey, session, { sections: sentTo(services.db, sentKey, session)?.sections ?? {}, orders: turn.volatileSent!.orders }, services.clock.now());
+          }
           if (perRequest) modelCalls = (modelCalls ?? 0) + 1; // B-089
           else if (event.modelCalls !== undefined) modelCalls = event.modelCalls; // package C: the engine's own count so far
           // Engines report running totals per turn; keep the latest (and the largest context).
@@ -282,6 +291,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           watch.call(`bg:${event.id}`, event.running);
           break;
         case 'compacted': // KI-Runde 17.11.2026 (package S1): the engine compacted the session by itself – journaled with its own figures
+          forgetSent(services.db, sentKey); // B-049 F6: from now on nothing it was given is certain, also if this turn is cut
+          marked = true;
           services.runs.item(request.runId, { kind: 'note', data: { compacted: 'engine', ...(event.before !== undefined ? { before: event.before } : {}), ...(event.after !== undefined ? { after: event.after } : {}), ...(event.ms !== undefined ? { ms: event.ms } : {}) }, effectStatus: 'none' });
           break;
       }
@@ -314,7 +325,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     guard.check(); // right before the engine request (30.11.2026: the cost lock)
     if (!plan.split) recordRequest(services.paths?.data, plan.agent.id, { // as it goes out: context.md; main lane only
       at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: [turn.route.modelId, request.reason, plan.conversationId],
-      system: turn.prompt, input: turn.input }, (text) => services.secrets.redact(text), (message, data) => services.log.debug(message, data));
+      system: turn.prompt, ...(turn.earlier ? { earlier: turn.earlier } : {}), input: turn.input }, (text) => services.secrets.redact(text), (message, data) => services.log.debug(message, data));
     // Where the journal stood when the engine was sent the turn: what comes after is the turn's work in the recorded context, also
     // when the record itself comes late (Claude Code's at its first answer). Engines without a session send their own request each time.
     let seq = 0;
@@ -328,6 +339,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
       session: turn.session ? { ref: turn.session.ref, generation: turn.session.generation, ...(turn.session.contextTokens !== undefined ? { contextTokens: turn.session.contextTokens } : {}) } : undefined,
       system: turn.prompt, tools,
+      ...(turn.earlier ? { earlier: turn.earlier } : {}),
       input: turn.input,
       onRequest: plan.split ? undefined : (boundary, body) => {
         try {

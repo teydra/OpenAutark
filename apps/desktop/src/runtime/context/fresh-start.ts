@@ -1,17 +1,23 @@
-// What a turn without a session reads before what is new: the handover the agent wrote when it compacted, its latest
-// answers that stayed in its run log (since that handover), its context items as it folded them (context/items.ts) – newest
-// kept when they are too many – and a few older lines the words of this turn find in its chats (never one a newer line
-// replaced). The system prompt, the live sections – the person's words among them, word for word (context/orders.ts) – and
-// the task come with the turn as always.
-// Owns: that text. Never: advances a cursor, or fails a turn (a part that cannot be read is left out).
+// What a turn without a session knows from before, as turns in front of what is new: first the handover the agent wrote when it
+// compacted, then the chat messages by time – each once, the person's and everyone else's as a user turn under its id and
+// label, the agent's own as an assistant turn in the <chat> block it was sent in –, then a record of what is no message: its
+// latest answers that stayed in its run log, its tool calls and what it folded (context/items.ts), and a few older lines the
+// words of this turn find in its chats (never one a newer line replaced). The person's open lines stand whole (context/orders.ts),
+// the rest within a budget, kept and newest first. A message this turn brings as new is left out here. Ordered for prompt
+// caching: what changes from turn to turn comes last. An engine that takes no earlier turns gets the same as text (freshText).
+// Owns: that list. Never: advances a cursor, or fails a turn (a part that cannot be read is left out).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import type { EarlierTurn } from '../engines/types.ts';
+import { MAIN_THREAD } from '../../shared/model/origin.ts';
+import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { byItem, readFold, type Fold } from '../agents/compact.ts';
 import { renderContext } from './delta.ts';
-import { renderMessages } from './render.ts';
+import { attachmentLines, bodyText, lineLabel, liveVoiceLine, renderMessages, stateNote, type RenderContext } from './render.ts';
 import { contextItems, itemText, type ContextItem } from './items.ts';
-import { replacedLines } from './orders.ts';
+import { openOrders, orderRefs, ORDERS_RULE, replacedLines, type OpenOrders } from './orders.ts';
+import { stampText } from './time.ts';
 
 /** The header of the handover I wrote with `compact`. */
 export const WHERE_I_STAND = 'Where I stand:';
@@ -29,63 +35,138 @@ const marker = (id: string, what = 'taken out') => `[${what} – restore: ${id}]
 export interface FreshStart {
   agentId: string;
   thread: string;
+  /** The line ahead of it all: why this session starts with a look back. */
+  head?: string;
   /** What this turn is about: the words the history is searched for. */
   focus?: string;
   /** The agent's latest answers kept in its run log; beside a handover only those written after it. */
   answers?: string;
   /** The chat whose lines after `after` are new in this turn: they stand below as new, never also as older hits. */
   unseen?: { conversationId: string; after: number };
+  /** The messages this turn's new lines show (delta.ts `shown`): each stands there and not here. */
+  given?: readonly string[];
+  /** For a reader without roles: the agent's own messages keep their label, which a role would say. */
+  asText?: boolean;
+  /** For a split's part: the messages of its parent within the budget, without the person's open lines whole. */
+  forPart?: boolean;
+  /** The person's open lines as the caller read them (null: they could not be read); unset: read here. */
+  orders?: OpenOrders | null;
 }
 
-export function freshStart(services: RuntimeServices, input: FreshStart): string | undefined {
+/** The turns as one text, for an engine without `caps.history` and a part's look back. */
+export const freshText = (turns: readonly EarlierTurn[]): string => turns.map((turn) => turn.text).join('\n\n');
+
+const NO_ORDERS: OpenOrders = { whole: [], refs: [], more: 0 };
+/** Said instead of the open lines: the agent must know that some are missing. */
+const ORDERS_UNREAD = 'The person\'s open lines could not be read just now: chat.read shows them.';
+
+/** Empty when there is nothing from before. */
+export function freshStart(services: RuntimeServices, input: FreshStart): EarlierTurn[] {
   let fold: Fold | undefined;
   try { fold = readFold(services.db, input.agentId, input.thread); } catch { fold = undefined; }
   const all = contextItems(services, input.agentId, input.thread); // never throws: an unreadable part is left out
   fold = byItem(fold, all);
-  const earlier = itemLines(services, input, fold, all);
-  const parts = [
-    fold?.handover && `${WHERE_I_STAND}\n${fold.handover}`,
+  const open = input.forPart || input.thread !== MAIN_THREAD ? NO_ORDERS : input.orders !== undefined ? input.orders ?? undefined : readOrders(services, input);
+  const before = earlierItems(services, input, fold, all, open ?? NO_ORDERS);
+  const marked = before.turns.some((turn) => hasMarks(turn.text));
+  const record = [
+    !open ? ORDERS_UNREAD : (open.whole.length || open.refs.length) && [ORDERS_RULE, orderRefs(open, before.shown)].filter(Boolean).join('\n'),
+    marked && MARKS_LEGEND,
     input.answers,
-    earlier.text && `My earlier items, oldest first (each starts with its id; originals: context.restore):\n${earlier.text}`,
-    hitLines(services, input, earlier.shown),
-  ].filter((part): part is string => Boolean(part));
-  return parts.length ? parts.join('\n\n') : undefined;
+    before.record && `My earlier items, oldest first (each starts with its id; originals: context.restore):\n${before.record}`,
+    hitLines(services, input, before.shown),
+  ].filter(Boolean).join('\n\n');
+  if (!fold?.handover && !before.turns.length && !record) return [];
+  const first = [input.head, fold?.handover && `${WHERE_I_STAND}\n${fold.handover}`].filter(Boolean).join('\n\n');
+  return [
+    ...(first ? [{ role: 'user' as const, text: first }] : []),
+    ...before.turns,
+    ...(record ? [{ role: 'user' as const, text: record }] : []),
+  ];
 }
 
-/** An item's line as folded. */
-function itemLine(services: RuntimeServices, agentId: string, fold: Fold | undefined, item: ContextItem): string {
-  if (fold?.hidden.includes(item.id)) return marker(item.id);
-  const rewritten = fold?.rewritten[item.id];
-  if (rewritten !== undefined) return `${item.id} ${rewritten} ${marker(item.id)}`;
-  const text = itemText(services, agentId, item);
-  return text.length <= ITEM_CHARS ? `${item.id} ${text}` : `${item.id} ${clip(text, ITEM_CHARS)} ${marker(item.id, 'shortened')}`;
-}
-
-/** The items as folded, the kept and the newest that fit; `shown` – the ids a search need not bring again. */
-function itemLines(services: RuntimeServices, input: FreshStart, fold: Fold | undefined, all: ContextItem[]): { text: string; shown: Set<string> } {
-  const shown = new Set<string>();
-  try {
-    const visible = all.filter((item) => fold?.before === undefined || item.at >= fold.before || fold.keep.includes(item.id));
-    // The budget goes to what I asked to keep first, then to the newest.
-    const keep = new Set(fold?.keep);
-    const ranked = visible.toReversed().sort((a, b) => Number(keep.has(b.id)) - Number(keep.has(a.id)));
-    const lines = new Map<string, string>();
-    let used = 0;
-    for (const item of ranked) {
-      const line = itemLine(services, input.agentId, fold, item);
-      if ((used += line.length) > ITEMS_CHARS) break;
-      lines.set(item.id, line);
-      shown.add(item.id);
-    }
-    const out = visible.flatMap((item) => lines.get(item.id) ?? []);
-    const older = all.length - out.length;
-    if (older) out.unshift(`[${older} older items left out – restore: chat.read with query, or context.restore by id]`);
-    return { text: out.join('\n'), shown };
-  } catch (error) {
-    services.log.warn('the context items could not be read', { agentId: input.agentId, error: String(error) });
-    return { text: '', shown };
+/** The person's open lines without those `given` (ids) and `held` (revisions); undefined when they cannot be read. */
+export function readOrders(services: RuntimeServices, { agentId, given }: Pick<FreshStart, 'agentId' | 'given'>, held?: readonly string[]): OpenOrders | undefined {
+  try { return openOrders(services, agentId, new Set(given), held && new Set(held)); } catch (error) {
+    services.log.warn('the person\'s open lines could not be read', { agentId, error: String(error) });
+    return undefined;
   }
 }
+
+/** A text of the agent's own that a role can carry: what its live voice said, a note or an imported line keeps its label. */
+const isOwnText = (agentId: string, message: Message) =>
+  message.authorId === agentId && message.kind === 'text' && !liveVoiceLine(message) && message.meta.imported !== true;
+
+/** The agent's own message as it sent it. Notes about it stand behind the block: what a model reads in a role it repeats, and a note inside would be posted. */
+function ownTurn(ctx: RenderContext, message: Message): EarlierTurn {
+  const body = bodyText(message, Infinity);
+  const notes = [stateNote(message), ...attachmentLines(ctx, message.attachments, undefined, false).lines, body.length > ITEM_CHARS && marker(message.id, 'shortened')];
+  return { role: 'assistant', text: [`<chat to="${message.conversationId}">${clip(body, ITEM_CHARS)}</chat>`, ...notes].filter(Boolean).join('\n'), label: `${message.id} ${lineLabel(ctx, message)}` };
+}
+
+interface Earlier { turns: EarlierTurn[]; record: string; shown: Set<string> }
+
+/** The messages as turns and the rest as lines: the open lines, then what I asked to keep, then the newest that fit; `shown` – the ids a search need not bring again. */
+function earlierItems(services: RuntimeServices, input: FreshStart, fold: Fold | undefined, all: ContextItem[], open: OpenOrders): Earlier {
+  const given = new Set(input.given);
+  const shown = new Set<string>(given);
+  const whole = new Map(open.whole.map((line) => [line.message.id, line]));
+  // The open lines stand on their own: whatever else cannot be read, none of them is lost.
+  let chosen: Array<{ item: ContextItem; turn?: EarlierTurn; line?: string }> = [];
+  let order = new Map<ContextItem, number>();
+  let older = 0;
+  try {
+    const ctx = renderContext(services, input.agentId);
+    const window = all.filter((item) => !given.has(item.id));
+    const visible = window.filter((item) => fold?.before === undefined || item.at >= fold.before || fold.keep.includes(item.id));
+    order = new Map(visible.map((item, index) => [item, index]));
+    // Rendered together: an edit notice adds nothing beside the message that already reads so.
+    const messages = byTime([...new Map([...[...whole.values()].map((line) => line.message), ...visible.flatMap((item) => item.message ?? [])].map((message) => [message.id, message])).values()]);
+    const rendered = renderMessages(ctx, messages, { images: false });
+    const lines = new Map(rendered.ids.map((id, index) => [id, rendered.lines[index].replace(`\n${MARKS_LEGEND}`, '')]));
+    const read = (item: ContextItem): { turn?: EarlierTurn; line?: string } => {
+      const { id, message } = item;
+      if (whole.has(id)) return { turn: { role: 'user', text: whole.get(id)!.text } };
+      if (fold?.hidden.includes(id)) return { line: marker(id) };
+      const rewritten = fold?.rewritten[id];
+      if (rewritten !== undefined) return { line: `${id} ${rewritten} ${marker(id)}` };
+      if (message && !lines.has(id)) return {};
+      if (message && !input.asText && isOwnText(input.agentId, message)) return { turn: ownTurn(ctx, message) };
+      const text = message ? lines.get(id)! : `${stampText(item.at, ctx.zone, ctx.now)} ${itemText(services, input.agentId, item)}`;
+      const line = text.length <= ITEM_CHARS ? `${id} ${text}` : `${id} ${clip(text, ITEM_CHARS)} ${marker(id, 'shortened')}`;
+      return message ? { turn: { role: 'user', text: line } } : { line };
+    };
+    // The budget goes to what I asked to keep first, then to the newest; an open line counts as any other, so the reach stays.
+    const keep = new Set(fold?.keep);
+    let used = 0;
+    let count = 0;
+    for (const item of visible.toReversed().sort((a, b) => Number(keep.has(b.id)) - Number(keep.has(a.id)))) {
+      const part = read(item);
+      const text = part.turn?.text ?? part.line;
+      if (text !== undefined && (used += whole.has(item.id) ? Math.min(text.length, ITEM_CHARS) : text.length) > ITEMS_CHARS) break;
+      count += 1;
+      shown.add(item.id);
+      if (text !== undefined && !whole.has(item.id)) chosen.push({ item, ...part });
+    }
+    older = window.length - count;
+  } catch (error) {
+    services.log.warn('the context items could not be read', { agentId: input.agentId, error: String(error) });
+    chosen = [];
+  }
+  for (const id of whole.keys()) shown.add(id);
+  const said = new Map<string, EarlierTurn>([
+    ...[...whole].map(([id, line]): [string, EarlierTurn] => [id, { role: 'user', text: line.text }]),
+    ...chosen.flatMap(({ item, turn }): Array<[string, EarlierTurn]> => (turn ? [[item.id, turn]] : [])),
+  ]);
+  const messages = byTime([...[...whole.values()].map((line) => line.message), ...chosen.flatMap(({ item, turn }) => (turn && item.message ? [item.message] : []))]);
+  const work = chosen.filter(({ line }) => line !== undefined).sort((a, b) => order.get(a.item)! - order.get(b.item)!).map(({ line }) => line!);
+  if (older > 0) work.unshift(`[${older} older items left out – restore: chat.read with query, or context.restore by id]`);
+  return { turns: messages.map((message) => said.get(message.id)!), record: work.join('\n'), shown };
+}
+
+/** Oldest first, in one fixed order on the same clock tick: the front of the conversation must not change between turns. */
+const byTime = (messages: Message[]): Message[] => messages.sort((a, b) =>
+  a.createdAt - b.createdAt || (a.conversationId < b.conversationId ? -1 : a.conversationId > b.conversationId ? 1 : a.seq - b.seq));
 
 function hitLines(services: RuntimeServices, input: FreshStart, shown: Set<string>): string | undefined {
   const words = input.focus?.trim().slice(0, 500);

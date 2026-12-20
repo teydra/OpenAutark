@@ -2,7 +2,7 @@
 // journal and wake queue, a fake org, chat, catalog and budget, fake git worktree helpers, and FakeLanes – a dispatcher
 // whose startSplit answers 'started' (or a scripted 'busy' / 'refused'), builds the turn from turnFor/inputFor, starts
 // the split's run like a lane would, and ends it on demand (answer journaled, run finished, onSplitRunEnd, onLaneFree) –
-// like agents/dispatch-lanes.ts: a split still on its lane answers 'started', an agent has at most its parts at once (settings ai.partsAtOnce – 4 here unless a test sets another) lanes,
+// like agents/dispatch-lanes.ts: a split still on its lane answers 'started', an agent has at most its parts at once (PARTS_AT_ONCE – 4 here, deps.partsAtOnce, unless a test sets another) lanes,
 // and a run's end is reported while its lane is still held (freed right after).
 // Owns: fixtures only. Never: imported by src/; no engine, no timers.
 
@@ -17,7 +17,6 @@ import { SplitRepo } from '../../../src/runtime/store/splits.ts';
 import { ManualClock } from '../fakes.ts';
 import type { ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { SplitPartInput, SplitTurn } from '../../../src/shared/model/splits.ts';
-import { partsAtOnce } from '../../../src/runtime/splits/at-once.ts';
 import { FakeOrg, agent } from '../chat/harness.ts';
 import { memoryDb, recordingBus } from '../store/helpers.ts';
 
@@ -44,7 +43,10 @@ export class FakeLanes {
   private readonly listeners = new Set<() => void>();
   private readonly w: () => { splits: SplitServiceImpl; runs: Journal; clock: ManualClock; services?: RuntimeServices };
 
-  constructor(w: () => { splits: SplitServiceImpl; runs: Journal; clock: ManualClock; services?: RuntimeServices }) { this.w = w; }
+  /** The agent's bound on split lanes (dispatch-lanes.ts uses PARTS_AT_ONCE; these tests a smaller one). */
+  readonly atOnce: number;
+
+  constructor(w: () => { splits: SplitServiceImpl; runs: Journal; clock: ManualClock; services?: RuntimeServices }, atOnce = 4) { this.w = w; this.atOnce = atOnce; }
 
   /** Einfach-Runde 2 point 3: like the dispatcher's account gate (agents/dispatch-gate.ts) – while false, no lane starts. */
   usable = true;
@@ -58,7 +60,7 @@ export class FakeLanes {
     if (answer !== 'started') return answer;
     // Like agents/dispatch-lanes.ts: a split still on its lane counts as started; an agent's lanes are capped.
     if (this.lanes.has(input.splitId)) return 'started';
-    if (this.splitLanes(input.agentId).length >= partsAtOnce(this.w().services)) return 'busy';
+    if (this.splitLanes(input.agentId).length >= this.atOnce) return 'busy';
     const { splits, runs } = this.w();
     const turn = splits.turnFor(input.splitId);
     if (!turn) return 'refused';
@@ -116,7 +118,7 @@ export class FakeLanes {
 }
 
 /** `ultra`: the person's latest message in CHAT suggested Ultra (MessageMeta.ultra, owner 30.10.2026). */
-export interface WorldOptions { budget?: number; ultra?: boolean; lanes?: boolean; /** settings ai.partsAtOnce (default 4, the bound these tests were written for). */ partsAtOnce?: number }
+export interface WorldOptions { budget?: number; ultra?: boolean; lanes?: boolean; /** The parts an agent runs at once (default 4, the bound these tests were written for; the app's is PARTS_AT_ONCE). */ partsAtOnce?: number }
 
 export function world(options: WorldOptions = {}) {
   const db = memoryDb();
@@ -144,12 +146,13 @@ export function world(options: WorldOptions = {}) {
   const git = { refuse: undefined as string | undefined, openError: undefined as string | undefined, opened: [] as string[], finished: [] as string[], swept: 0 };
   const log = { debug() {}, info() {}, warn() {}, error() {} };
   let splits: SplitServiceImpl;
-  const settings = { ai: { partsAtOnce: options.partsAtOnce ?? 4 } };
-  const lanes = new FakeLanes(() => ({ splits, runs, clock, services }));
+  const atOnce = options.partsAtOnce ?? 4;
+  const settings = {};
+  const lanes = new FakeLanes(() => ({ splits, runs, clock, services }), atOnce);
   const dispatcher = options.lanes === false ? { activity: () => [] } : lanes;
   const services = { db, bus, clock, log, runs, wakes, org, chats, catalog, permissions, dispatcher, settings: { get: () => settings }, secrets: { redact: (text: string) => text } } as unknown as RuntimeServices;
   const deps = {
-    db, bus, clock, log, repo: new SplitRepo(db), runs, wakes, org: org as unknown as RuntimeServices['org'],
+    db, bus, clock, log, repo: new SplitRepo(db), runs, wakes, org: org as unknown as RuntimeServices['org'], partsAtOnce: atOnce,
     dispatcher: () => services.dispatcher, services: () => services,
     worktrees: {
       canIsolate: async () => git.refuse,
@@ -174,7 +177,7 @@ export function world(options: WorldOptions = {}) {
   });
   /** A new service on the same database (a restart): a fresh dispatcher with no lanes. */
   const restart = () => {
-    const fresh = new FakeLanes(() => ({ splits: again, runs, clock, services }));
+    const fresh = new FakeLanes(() => ({ splits: again, runs, clock, services }), atOnce);
     const again: SplitServiceImpl = new SplitServiceImpl({ ...deps, dispatcher: () => fresh as unknown as RuntimeServices['dispatcher'] });
     fresh.onLaneFree(() => again.pump());
     return { splits: again, lanes: fresh };

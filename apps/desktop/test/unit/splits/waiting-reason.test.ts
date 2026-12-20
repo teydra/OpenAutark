@@ -1,5 +1,5 @@
 // B-080 – a part that waits says why (runtime/splits/runner.ts noteWaiting, results.ts QUEUED_TEXT and statusText,
-// the agent's results): every ready part starts at once up to the agent's parts at once (settings ai.partsAtOnce – the
+// the agent's results): every ready part starts at once up to the agent's parts at once (PARTS_AT_ONCE – the
 // fixture's 4 here); one beyond it is queued with QUEUED_TEXT as its reason (one write), cleared when it starts; the
 // agent reads it in its own words, a part waiting for an account reads so.
 // Owns: these checks. Never: an engine or the real dispatcher.
@@ -14,12 +14,12 @@ test('a 6-part group: four run at once, two wait with the reason; it is cleared 
   const w = world();
   const groupId = splitAndEnd(w, Array.from({ length: 6 }, (_, index) => part(`P${index + 1}`)));
   const view = () => w.splits.list({ groupId })[0];
-  assert.equal(w.settings.ai.partsAtOnce, 4);
+  assert.equal(w.lanes.atOnce, 4);
   assert.deepEqual(view().splits.map((split) => [split.idx, split.status, split.error]), [
     [1, 'running', undefined], [2, 'running', undefined], [3, 'running', undefined], [4, 'running', undefined],
     [5, 'queued', QUEUED_TEXT], [6, 'queued', QUEUED_TEXT],
   ]);
-  assert.doesNotMatch(QUEUED_TEXT, /\d/, 'no number that a changed setting would leave stale');
+  assert.doesNotMatch(QUEUED_TEXT, /\d/, 'no number in it');
 
   // One write per part: a pump that changes nothing announces nothing.
   const announced = w.of('split.upserted').length;

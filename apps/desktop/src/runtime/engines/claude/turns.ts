@@ -144,7 +144,7 @@ export class ClaudeTurns {
     for (const { taken } of starting) if (taken) ready.push(taken);
     const user = { type: 'user', message: { role: 'user', content: [...content, ...starting.map(({ text }) => ({ type: 'text', text }))] } };
     const first = `${JSON.stringify(user)}\n`;
-    const own = () => input.onRequest?.('engine', { system: input.system.stable, ...(input.mcp || input.tools.length ? { builtIn: [...CORE_TOOLS] } : {}), stdin: user });
+    const own = () => input.onRequest?.('engine', { system: input.system.stable, ...(input.mcp || input.tools.length ? { builtIn: [...CORE_TOOLS] } : {}), ...(input.earlier?.length ? { earlier: input.earlier } : {}), stdin: user });
     const host = secure && stdin ? hostRequests((line) => !stdin.destroyed && !stdin.writableEnded && stdin.write(line), secure, input.signal) : undefined;
     let broken = false;
     let lines = 0;

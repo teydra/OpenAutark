@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { applyFold } from '../../../src/runtime/agents/compact.ts';
-import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
+import { freshStart, freshText } from '../../../src/runtime/context/fresh-start.ts';
 import { contextItems, originalItem } from '../../../src/runtime/context/items.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
@@ -37,7 +37,7 @@ function setup() {
   const call = (callId: string, args = `{"n":"${callId}"}`) => runs.item('run_1', { kind: 'tool_call', name: 'check', data: { callId, args } }).id;
   const result = (callId: string, data: Record<string, unknown>) => runs.item('run_1', { kind: 'tool_result', name: 'check', data: { callId, ...data } }).id;
   const items = () => contextItems(services, AGENT, MAIN_THREAD);
-  const fresh = () => freshStart(services, { agentId: AGENT, thread: MAIN_THREAD }) ?? '';
+  const fresh = () => freshText(freshStart(services, { agentId: AGENT, thread: MAIN_THREAD }));
   const restore = (id: string) => originalItem(services, AGENT, id) ?? '';
   const handover = () => applyFold(db, AGENT, MAIN_THREAD, { handover: HANDOVER }, items(), clock.now());
   return { clock, runs, call, result, items, fresh, restore, handover };

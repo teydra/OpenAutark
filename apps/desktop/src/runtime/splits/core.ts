@@ -37,6 +37,8 @@ export interface SplitServiceDeps {
   services: () => RuntimeServices;
   /** `worktree: true` parts (git/split-worktree.ts – git runs processes, so it is injected); `sweep`: the boot recovery's close of ended parts' folders. */
   worktrees: { canIsolate: typeof canIsolate; open: typeof openSplitWorktree; finish: typeof finishSplitWorktree; merge: typeof mergeSplit; sweep?: typeof sweepSplitWorktrees };
+  /** Tests only: a smaller bound than PARTS_AT_ONCE (shared/model/splits.ts), so a queued part needs no 101 parts. */
+  partsAtOnce?: number;
 }
 
 /** Groups that count toward SPLIT_LIMITS.activeGroupsPerAgent (work in flight). */

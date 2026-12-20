@@ -8,7 +8,7 @@
 import { compareAppVersions } from '../../shared/model/devices.ts';
 
 /** The oldest PC version this interface works with: the release whose methods and settings it uses (v0.3.36: AI › "How
- * agents work – your own lines", AI › "Parts at once" (ai.partsAtOnce), Models › the Grok Build and Kimi Code install rows;
+ * agents work – your own lines", AI › "Parts at once" (ai.partsAtOnce, gone since 20.12.2026), Models › the Grok Build and Kimi Code install rows;
  * found by the phone Settings audit 08.12.2026). */
 export const OLDEST_PC = '0.3.36';
 

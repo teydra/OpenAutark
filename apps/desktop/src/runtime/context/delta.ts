@@ -36,6 +36,11 @@ export interface DeltaResult {
   text: string;
   images: Array<{ path: string; mime: string }>;
   lastSeq: number;
+  /**
+   * The messages whose words really are in `text` (not cut for space) – also an edited line whose notice shows it whole:
+   * a fresh start leaves exactly these out of its turns.
+   */
+  shown?: string[];
 }
 
 export function renderContext(services: RuntimeServices, agentId: string): RenderContext {
@@ -130,7 +135,11 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   const asks = visible.some((message) => isHumanActor(message.authorId)) ? openAsksNote(services, agent.id, conversationId) : '';
 
   const kept = budget(freshLines.lines, TOTAL_CHARS, freshLines.persons);
-  return { text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq };
+  const inText = new Set(kept);
+  return {
+    text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq,
+    shown: freshLines.ids.flatMap((id, i) => !inText.has(freshLines.lines[i]) ? [] : freshLines.edits.has(i) ? [id, freshLines.edits.get(i)!] : [id]),
+  };
 }
 
 /** Attachments of the new lines delta() would render: the window and people's lines it leaves out (for AttachmentTexts.prepare, and whether the turn needs vision). */

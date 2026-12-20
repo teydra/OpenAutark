@@ -64,12 +64,11 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     ],
   },
   devices: {
-    title: 'Devices', scope: 'device', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to, synced folders',
+    title: 'Devices', scope: 'device', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to',
     file: SETTINGS_FILE, keys: ['devices', 'pwa'],
     methods: [
       'devices.list', 'devices.rename', 'devices.revoke', 'devices.wake', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
       'remote.state', 'remote.qr', 'remote.relay', 'remote.connect', 'remote.joinAs', 'remote.confirm', 'remote.cancel', 'remote.decide',
-      'folders.list', 'folders.settle', 'folders.end',
     ],
   },
   profile: {

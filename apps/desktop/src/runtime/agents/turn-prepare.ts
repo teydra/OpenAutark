@@ -5,7 +5,8 @@
 // before the delta, and one note for cut-off work (interruption-context.ts).
 // The prompt: the stable part is the system prompt; the live (volatile) part goes to the engine with the turn, as the first
 // block of the input – all of it on a fresh session or a stateless engine, only what changed since my last finished turn on a
-// resumed one (volatile-delta.ts).
+// resumed one (volatile-delta.ts). What a fresh session knows from before goes ahead of both, as real user and assistant turns
+// (RoutedTurn.earlier); an engine without them (caps.history) gets it as text at the front of the input.
 // Whose turn (tasks/owners.ts): a follow-up (retry/review) for a task another agent owns now plans
 // no turn (its owner's manager's review does). Only a wake the human caused
 // (answer, approval, or a manual run – messages.retry wakes 'manual' with the stopped run's task)
@@ -42,7 +43,8 @@ import { pendingRoute } from './next-route.ts';
 import { offeredTools, promptKey } from './session-key.ts';
 import { carries, sentTo, volatileDelta } from './volatile-delta.ts'; // B-049 F6
 import { foldPending, readFold, withoutContextLine } from './compact.ts';
-import { freshStart } from '../context/fresh-start.ts';
+import { freshStart, freshText, readOrders } from '../context/fresh-start.ts';
+import { ordersText, revisionsOf } from '../context/orders.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
 import { chooseSession } from './session-choice.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
@@ -253,6 +255,13 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // A resumed native session gets only the volatile sections changed since its last finished turn.
   const sent = session && !seeded ? sentTo(services.db, { agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id }, session.ref) : undefined;
   const shown = prompt.sections ? volatileDelta(prompt.sections, sent?.sections) : undefined;
+  // The person's open lines, read once: a resumed session of my main lane gets those it was not given (its mark), a fresh
+  // one has them among its turns. Given then: all of them (none when unreadable), and those the new lines show.
+  const lane = !plan.split && plan.thread === MAIN_THREAD;
+  const open = lane ? readOrders(services, { agentId: plan.agent.id, given: delta.shown }, session ? sent?.orders : undefined) : undefined;
+  const block = session && open ? ordersText(open) : '';
+  const given = lane && engine.caps.sessions
+    ? [...new Set([...revisionsOf(services, delta.shown ?? []), ...(open ? open.all ?? [] : session ? sent?.orders ?? [] : [])])] : undefined;
   // FIXREAL: a reminder's quest as it stands comes once – under its note when this turn's live block leaves its section out.
   const snapshot = plan.task && wakeNotes.some((wake) => (wake.reason ?? request.reason) === 'schedule') && !carries(prompt.sections, shown, 'task')
     ? reminderSnapshot(services, plan.task.id, plan.agent.id, displayZone(timezone)) : undefined;
@@ -263,25 +272,28 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (!lines.length && plan.task) lines.push(`${noteLabel(now, timezone, taskSubject(plan.task))} Nothing new arrived since my last turn; this task is ${plan.task.status}.`);
   if (!lines.length) lines.push(`${noteLabel(now, timezone)} Nothing new arrived since my last turn.`);
   if (plan.imagesHidden) lines.push(IMAGES_HIDDEN_NOTE);
-  // A turn without a session looks back first: the handover, else my latest answers, the chat's last lines, a few older hits.
+  // A turn without a session looks back first: the handover, the messages so far, my other work, a few older hits.
   const fold = session ? undefined : readFold(services.db, plan.agent.id, plan.thread);
-  const record = prefix ?? (session ? undefined : freshStart(services, {
-    agentId: plan.agent.id, thread: plan.thread, focus: plan.focus,
-    ...(plan.conversationId ? { unseen: { conversationId: plan.conversationId, after: plan.memberCursor } } : {}),
-    // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).
-    answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
-  }));
   // After a compaction not yet taken up the record opens with the handover's own header (after-compaction.md), else with the
   // history one (projection.ts); neither says how the session began.
   const head = foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
-  if (record) lines.unshift(head, record, PROJECTION.fresh);
+  const before = session || prefix ? [] : freshStart(services, {
+    agentId: plan.agent.id, thread: plan.thread, head, focus: plan.focus, given: delta.shown, asText: !engine.caps.history, ...(lane ? { orders: open ?? null } : {}),
+    ...(plan.conversationId ? { unseen: { conversationId: plan.conversationId, after: plan.memberCursor } } : {}),
+    // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).
+    answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
+  });
+  const earlier = engine.caps.history && before.length ? before : undefined;
+  if (prefix) lines.unshift(head, prefix, PROJECTION.fresh);
+  else if (before.length) lines.unshift(...(earlier ? [] : [freshText(before)]), PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
-  const volatile = shown ? shown.text : prompt.volatile;
+  const volatile = [shown ? shown.text : prompt.volatile, block].filter(Boolean).join('\n\n');
   return {
     route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
     ...(foldPending(fold) ? { foldAt: fold!.at } : {}),
-    input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor), ...(shown ? { volatileSent: { sections: shown.sections } } : {}),
+    ...(earlier ? { earlier } : {}), input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor),
+    ...(shown || given ? { volatileSent: { sections: shown?.sections ?? {}, ...(given ? { orders: given } : {}) } } : {}),
     ...(results ? { splitParts: results.splitIds } : {}), // B-057: these parts are gathered when this turn ends done
   };
 }

@@ -377,7 +377,7 @@ export async function runCodexTurn(args: {
     if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session };
     // Wait for Codex without a timer; the turn signal still interrupts a late start.
     input.beforeDispatch?.();
-    input.onRequest?.('engine', { baseInstructions: input.system.stable, method: 'turn/start', params });
+    input.onRequest?.('engine', { baseInstructions: input.system.stable, ...(input.earlier?.length ? { earlier: input.earlier } : {}), method: 'turn/start', params });
     const starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0);
     try {
       turnId = str((await orStopped(starting, input.signal))?.turn?.id);
