@@ -33,6 +33,12 @@ const AGENTS = 'own agents';
 
 /** What this window records now. */
 export const ownRecording = signal<{ conversationId: string; callId: string; id: string } | null>(null);
+/**
+ * The call this window is starting a recording in, until ownRecording holds it (or the start failed): the runtime's
+ * 'calls.live' push with the sign comes before calls.recordStart answers, and this window's sign must not read as
+ * someone else's meanwhile. One recording per call, so a sign in this call while starting is this window's own.
+ */
+export const startingIn = signal<string | null>(null);
 
 export const canRecord = (): boolean => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(SOUND_TYPE);
 
@@ -164,6 +170,7 @@ function tellEnd(error: unknown): void {
 export async function startRecording(conversationId: string, callId: string, wish: string): Promise<void> {
   if (starting || ownRecording.peek()) return;
   starting = true;
+  startingIn.value = callId;
   const mix = new CallMix(conversationId, callId);
   try {
     const noMic = await mix.openOwn().then(() => false, () => true);
@@ -196,7 +203,7 @@ export async function startRecording(conversationId: string, callId: string, wis
   } catch (error) {
     mix.close();
     throw error;
-  } finally { starting = false; }
+  } finally { starting = false; startingIn.value = null; }
 }
 
 /** Stops it; the message comes into the meeting's chat. */
