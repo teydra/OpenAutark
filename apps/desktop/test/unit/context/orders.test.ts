@@ -1,7 +1,7 @@
 // The person's orders survive compaction word for word (CEO 15.12.2026 19:22: a kept line is "einfach nur User-Nachricht
 // mit einer ID so und so aus Chat so und so"): a rule given hours ago, a correction that replaces an order, an exact quote
 // and the next action – fresh, after a long stretch, after two compactions and after a restart – each with its chat and
-// message id, whatever the handover says. What a new session reads is its live sections plus the turns it starts with.
+// number ("1.1.2 #57"; the store's msg_ id never shows), whatever the handover says. What a new session reads is its live sections plus the turns it starts with.
 // Owns: these checks. Never: a real engine.
 
 import { test } from 'node:test';
@@ -34,6 +34,11 @@ const CORRECTION = 'Correction: push it to ceo1343/fix, not to integration.';
 const NEXT = 'Next: run the phone test on the S9 and send me the log line.';
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+type Line = { conversationId: string; seq: number };
+/** A line as the agent names it: its chat and number, never the store's id. */
+const ref = (line: Line) => `${line.conversationId} #${line.seq}`;
+/** The label a line stands under, as a pattern: its chat first, its number last. */
+const at = (line: Line) => `\\[${line.conversationId}\\b[^\\]\\n]* #${line.seq}\\]`;
 
 function world(db?: Db, at?: number) {
   const h = harness({ runs: NO_RUNS, ...(db ? { db } : {}) });
@@ -74,8 +79,8 @@ test('the person\'s rule, correction, quote and next step stay word for word: fr
     return line;
   };
   const reply = (body: string) => { h.chats.send({ conversationId: chat.id, authorId: AGENT, body }); h.clock.advance(30_000); };
-  /** The line of `id` as a new session reads it: the id, its chat in the label, the person's words unchanged. */
-  const line = (id: string, body: string, replaces = '') => new RegExp(`^${id} ${replaces ? `\\(replaces ${replaces}\\) ` : ''}\\[${chat.id}[^\\]\\n]*\\] ${escape(body)}$`, 'm');
+  /** A line as a new session reads it: under its chat and number, the person's words unchanged. */
+  const line = (said: Line, body: string, replaces?: Line) => new RegExp(`^${replaces ? `\\(replaces ${ref(replaces)}\\) ` : ''}${at(said)} ${escape(body)}$`, 'm');
 
   const rule = say(RULE);
   reply('Understood: nothing goes public without your OK.');
@@ -86,10 +91,10 @@ test('the person\'s rule, correction, quote and next step stay word for word: fr
   reply('On it.');
 
   const check = (text: string, phase: string, marked: boolean) => {
-    assert.match(text, line(rule.id, RULE), `${phase}: the prohibition, word for word with its chat and id`);
-    assert.match(text, line(correction.id, CORRECTION, marked ? order.id : ''), `${phase}: the correction${marked ? ', marked as replacing the order' : ''}`);
-    assert.match(text, line(next.id, NEXT), `${phase}: the next action`);
-    if (marked) assert.doesNotMatch(text, line(order.id, ORDER), `${phase}: the replaced order is no longer an order`);
+    assert.match(text, line(rule, RULE), `${phase}: the prohibition, word for word with its chat and number`);
+    assert.match(text, line(correction, CORRECTION, marked ? order : undefined), `${phase}: the correction${marked ? ', marked as replacing the order' : ''}`);
+    assert.match(text, line(next, NEXT), `${phase}: the next action`);
+    if (marked) assert.doesNotMatch(text, line(order, ORDER), `${phase}: the replaced order is no longer an order`);
   };
   check(reads(h.services), 'fresh', false);
 
@@ -104,7 +109,7 @@ test('the person\'s rule, correction, quote and next step stay word for word: fr
   let text = reads(h.services);
   assert.ok(!HANDOVER.includes('veröffentlichen') && text.includes('Where I stand:'), 'the handover is in, without the rule');
   check(text, 'compaction 1', true);
-  assert.doesNotMatch(text, new RegExp(`^${chatter[0].id} `, 'm'), 'a line taken out leaves the orders');
+  assert.doesNotMatch(text, new RegExp(`^${at(chatter[0])} `, 'm'), 'a line taken out leaves the orders');
   assert.match(originalItem(h.services, AGENT, order.id) ?? '', new RegExp(escape(ORDER)), 'the replaced original stays readable');
   assert.match(originalItem(h.services, AGENT, chatter[0].id) ?? '', /Question 0:/, 'so does the one taken out');
 
@@ -128,7 +133,7 @@ test('a refused compact changes nothing: a valid done id with a too-short handov
   await assert.rejects(compact(h.services, { done: [rule.id], handover: 'Too short.' }), /too few/, 'the agent hears the call failed');
   assert.equal(new KvRepo(h.db).get('orders', AGENT) ?? undefined, undefined, 'no order was settled');
   assert.equal(new KvRepo(h.db).get('fold', `${AGENT}|${MAIN_THREAD}`) ?? undefined, undefined, 'no fold was stored');
-  assert.ok(reads(h.services).includes(`${rule.id} `), 'the rule is still the person\'s word to me');
+  assert.match(ordersSection(h.services as unknown as RuntimeServices, AGENT), new RegExp(`^${at(rule)} `, 'm'), 'the rule is still the person\'s word to me');
 });
 
 test('an open order stays however many newer chats and lines come after it', () => {
@@ -146,7 +151,7 @@ test('an open order stays however many newer chats and lines come after it', () 
     const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: `Task ${n}: check build ${n}.` });
     h.chats.markRead(chat.id, AGENT, line.seq);
   }
-  assert.match(reads(h.services), new RegExp(`^${rule.id} .*${escape(RULE)}$`, 'm'), 'the old rule is still there, word for word');
+  assert.match(reads(h.services), new RegExp(`^${at(rule)} ${escape(RULE)}$`, 'm'), 'the old rule is still there, word for word');
 });
 
 test('a correction sent on the same clock tick reads after the order and can replace it, not the other way round', async () => {
@@ -156,11 +161,12 @@ test('a correction sent on the same clock tick reads after the order and can rep
   h.chats.markRead(chat.id, AGENT, correction.seq);
   assert.equal(order.createdAt, correction.createdAt, 'the same tick');
   const text = reads(h.services);
-  assert.ok(text.indexOf(`${order.id} `) < text.indexOf(`${correction.id} `), 'oldest first, the correction last');
-  assert.match(JSON.stringify(await compact(h.services, { replaced: [{ id: correction.id, by: order.id }] })), /not newer/);
-  assert.doesNotMatch(JSON.stringify(await compact(h.services, { replaced: [{ id: order.id, by: correction.id }] })), /not newer/);
-  assert.match(reads(h.services), new RegExp(`^${correction.id} \\(replaces ${order.id}\\) `, 'm'));
-  assert.doesNotMatch(ordersSection(h.services, AGENT), new RegExp(`^${order.id} `, 'm'), 'the replaced order is no longer an order');
+  const where = (line: Line) => text.search(new RegExp(at(line)));
+  assert.ok(where(order) >= 0 && where(order) < where(correction), 'oldest first, the correction last');
+  assert.match(JSON.stringify(await compact(h.services, { replaced: [{ id: ref(correction), by: ref(order) }] })), /not newer/);
+  assert.doesNotMatch(JSON.stringify(await compact(h.services, { replaced: [{ id: ref(order), by: ref(correction) }] })), /not newer/);
+  assert.match(reads(h.services), new RegExp(`^\\(replaces ${ref(order)}\\) ${at(correction)} `, 'm'));
+  assert.doesNotMatch(ordersSection(h.services, AGENT), new RegExp(`^${at(order)} `, 'm'), 'the replaced order is no longer an order');
 });
 
 test('on the same tick, the sequence numbers of different chats order nothing between them', async () => {
@@ -173,7 +179,9 @@ test('on the same tick, the sequence numbers of different chats order nothing be
   };
   const lines = [say(a.id, 'A one.'), say(b.id, 'B one.'), say(a.id, 'A two.'), say(b.id, 'B two.'), say(b.id, 'B three.')];
   const text = reads(h.services);
-  const shown = [...lines].sort((x, y) => text.indexOf(`${x.id} `) - text.indexOf(`${y.id} `)).map((line) => line.body).join(' ');
+  const where = (line: Line) => text.search(new RegExp(at(line)));
+  assert.ok(lines.every((line) => where(line) >= 0), 'every line is shown');
+  const shown = [...lines].sort((x, y) => where(x) - where(y)).map((line) => line.body).join(' ');
   assert.match(shown, /^(A one\. A two\. B one\. B two\. B three\.|B one\. B two\. B three\. A one\. A two\.)$/, 'each chat in its own order, not interleaved by number');
   const [low, , , , high] = lines;
   for (const pair of [{ id: low.id, by: high.id }, { id: high.id, by: low.id }]) {
@@ -194,8 +202,8 @@ test('a line taken out stays out however many lines are settled after it; a chat
   await compact(h.services, { done: [first.id] });
   for (let n = 0; n < 1_200; n += 100) await compact(h.services, { done: rest.slice(n, n + 100).map((line) => line.id) });
   const text = reads(h.services);
-  assert.match(text, new RegExp(`^${lines.at(-1)!.id} `, 'm'), 'the one open line is an order');
-  assert.ok(!text.includes(first.id), 'the first line taken out, 1,200 settlements ago, does not come back');
+  assert.match(text, new RegExp(`^${at(lines.at(-1)!)} `, 'm'), 'the one open line is an order');
+  assert.doesNotMatch(ordersSection(h.services as unknown as RuntimeServices, AGENT), new RegExp(at(first)), 'the first line taken out, 1,200 settlements ago, does not come back');
   const other = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
   const gone = h.chats.send({ conversationId: other.id, authorId: HUMAN_ID, body: 'In a chat I leave.' });
   h.chats.markRead(other.id, AGENT, gone.seq);
@@ -233,23 +241,23 @@ test('a line the person edits is open again, taken out or replaced; a finished u
   const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID, title: 'Planning' });
   const [finished, unchanged, old, by] = ['Review the last draft.', 'Book the room.', 'Ship on Friday.', 'Wait for the review instead.']
     .map((body) => said(h, chat.id, body));
-  const open = (id: string, body: string) => new RegExp(`^${id} .*${escape(body)}$`, 'm');
-  const settle = { done: [finished.id, unchanged.id], replaced: [{ id: old.id, by: by.id }] };
+  const open = (line: Line, body: string) => new RegExp(`^${at(line)} ${escape(body)}$`, 'm');
+  const settle = { done: [ref(finished), ref(unchanged)], replaced: [{ id: ref(old), by: ref(by) }] };
   await compact(h.services, settle);
   h.clock.advance(1_000);
   h.chats.edit(finished.id, 'Review the amended draft tomorrow.', HUMAN_ID);
   h.chats.edit(old.id, 'Ship on Monday.', HUMAN_ID);
   await compact(h.services, { handover: HANDOVER });
   const text = reads(h.services);
-  assert.match(text, open(finished.id, 'Review the amended draft tomorrow.'), 'the finished request, amended, is open again');
-  assert.match(text, open(old.id, 'Ship on Monday.'), 'so is the replaced one');
+  assert.match(text, open(finished, 'Review the amended draft tomorrow.'), 'the finished request, amended, is open again');
+  assert.match(text, open(old, 'Ship on Monday.'), 'so is the replaced one');
   assert.doesNotMatch(text, /\(replaces /, 'the newer line replaced the old words, not these');
-  assert.doesNotMatch(text, new RegExp(`^${unchanged.id} `, 'm'), 'what did not change stays out');
+  assert.doesNotMatch(text, new RegExp(`^${at(unchanged)} `, 'm'), 'what did not change stays out');
   // The new words can be settled like any line.
   await compact(h.services, settle);
   const after = ordersSection(h.services, AGENT);
-  assert.doesNotMatch(after, new RegExp(`^(${finished.id}|${unchanged.id}|${old.id}) `, 'm'));
-  assert.match(after, new RegExp(`^${by.id} \\(replaces ${old.id}\\) `, 'm'));
+  assert.doesNotMatch(after, new RegExp(`^(${at(finished)}|${at(unchanged)}|${at(old)}) `, 'm'));
+  assert.match(after, new RegExp(`^\\(replaces ${ref(old)}\\) ${at(by)} `, 'm'));
 });
 
 test('the search for a turn never brings back a line a newer one replaced; chat search and restore still read it', async () => {

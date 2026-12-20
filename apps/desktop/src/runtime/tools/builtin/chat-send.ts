@@ -1,7 +1,7 @@
 // chat.send (06.12.2026, feedback: blocks written in text between tool calls, or a turn with no text block at all, left no
 // trace the agent could check): the explicit way to post a line – a tool call with a result instead of a convention in free
 // text. It posts like a <chat> block (agents/chat-line.ts: the same rooms, levels, files and to-dos) and answers with each
-// message's number and id, or why a chat did not get it, so the agent knows at once whether its line went out. Posted with
+// message's chat and number, or why a chat did not get it, so the agent knows at once whether its line went out. Posted with
 // the run's id, so the closing-text safety net sees the chat as answered (agents/net-repeat.ts), as with `wf send`.
 // The pre-send look (06.12.2026, owner's top ask: fewer agent lines – a tool must not be the way around the outbox's hold):
 // in a chat with a person in it, lines others wrote since the agent last saw that chat (what its turn has seen –
@@ -80,7 +80,7 @@ const sendMessage = defineTool<SendArgs>({
     const level: ChatLevel = args.push ? 'push' : args.quiet ? 'quiet' : 'normal';
     const targets = targetsOf(args.to, ctx.conversationId);
     if (typeof targets === 'string') return failure(targets);
-    const sent: Array<{ chatId: string; seq: number; messageId: string; task?: string }> = [];
+    const sent: Array<{ chatId: string; seq: number; task?: string }> = [];
     const failed: Array<{ to: string; why: string }> = [];
     const heldIn: Array<{ chatId: string; newLines: string }> = [];
     const fileNotes = new Set<string>();
@@ -97,7 +97,7 @@ const sendMessage = defineTool<SendArgs>({
       try {
         const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level, body, files: args.files ?? [] });
         fileErrors.forEach((line) => fileNotes.add(line));
-        sent.push({ chatId: message.conversationId, seq: message.seq, messageId: message.id, ...(where.taskRoom ? { task: to } : {}) });
+        sent.push({ chatId: message.conversationId, seq: message.seq, ...(where.taskRoom ? { task: to } : {}) });
       } catch (error) {
         ctx.services.log.warn('chat.send not posted', { runId: ctx.runId, error: String(error) });
         failed.push({ to, why: `It failed to post (${String(error).slice(0, 200)}); it did not arrive.` });

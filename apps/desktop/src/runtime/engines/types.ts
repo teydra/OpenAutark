@@ -22,7 +22,7 @@ export interface EngineCaps {
 export interface EarlierTurn {
   role: 'user' | 'assistant';
   text: string;
-  /** Mine, for a reader without roles (earlierText): its id and line label, as a chat line has them (context/fresh-start.ts). */
+  /** Mine, for a reader without roles (earlierText): its line label with chat and number, as a chat line has it (context/fresh-start.ts). */
   label?: string;
 }
 

@@ -149,7 +149,7 @@ next version below); an official version ranks above its betas, and switching of
 runs at a time per PC (`updates/install-helper.ts`:
 the lock folder `%TEMP%\autark-install.lock`; a company that asks while it is held installs nothing, waits and restarts
 with `--updated --company=<id>`; on macOS the swap script restarts the company with `open -n … --args`); after an update
-it starts every other company whose run-state was running, the first included (`wakeCompanies`). A linked own PC's
+it starts every other company whose run-state was running, the first included (`wakeCompanies`), once its own runtime is up, at the latest after 60 s or when it quits first (`wakeWhenUp`, 20.12.2026). A linked own PC's
 newer version (`device.upserted` caps `version`) triggers one throttled update check (`updates-wiring.ts`
 `siblingUpdates`); a version whose install did not land is not downloaded again by itself and its notice stays until
 dismissed (About shows it). The tray's "Stop all agent work" and the global
@@ -259,7 +259,7 @@ data is refused the same way (`olderFolder`) and makes no empty database: 0.3.14
 "Autark" holds no database. The baseline keeps the table `settings` and the columns
 `agents.budget`/`variant`/`based_on`, `secrets`/`secret_groups` `agents`/`domains` and `knowledge.embedding`/
 `embedding_profile` that nothing reads, so a new and an updated database have one shape; dropping them is a step of
-its own. Before migrating older data one pre-update copy is made (`VACUUM INTO`). Repositories live next to their service
+its own. Before migrating older data one pre-update copy is made (the database file itself, with the WAL emptied and the write lock held; `VACUUM INTO` when the WAL cannot be emptied). Repositories live next to their service
 (`tasks/repo.ts`, `chat/*-repo.ts`, …) or in `runtime/store`.
 
 **Backup and restore** (`portability/backup.ts`, `restore.ts`): a backup is a copy of the data folder – the
