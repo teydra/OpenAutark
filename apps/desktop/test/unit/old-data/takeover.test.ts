@@ -43,7 +43,7 @@ function setup(options: { oldKey?: Buffer; key?: Buffer; old?: (dir: string, key
   const workspace = path.join(data, 'workspace');
   const note = { reason: options.reason ?? 'older_schema', schema: 91, path: oldDir, at: NOW - 1000 };
   writeFileSync(path.join(mk(data), OLD_PROFILE_FILE), JSON.stringify(note));
-  const settings: Record<string, Record<string, unknown>> = { profile: { name: '', company: '', language: 'en', notes: '' }, preferences: { theme: 'system', enterSends: true } };
+  const settings: Record<string, Record<string, unknown>> = { profile: { name: '', company: '', notes: '' }, preferences: { theme: 'system', enterSends: true } };
   const stored = new Map<string, { label: string; kind: string; value?: string }>();
   const groups = new Map<string, unknown>();
   const todos = new Map<string, Todo>();
@@ -94,7 +94,7 @@ test('an old folder of schema 91: what means the same is taken over, chats and t
   assert.ok(existsSync(path.join(f.workspace, 'skills', 'brand', 'SKILL.md')), 'the shared skill of a workspace inside the old folder');
   assert.ok(!existsSync(path.join(f.workspace, 'projects')), 'projects stay in the old folder');
   assert.equal(readFileSync(path.join(f.data, 'theme.css'), 'utf8'), ':root { --focus: #345; }\n');
-  assert.deepEqual(f.settings.profile, { name: 'Alex Example', company: '', language: 'de', notes: 'Simple words.' });
+  assert.deepEqual(f.settings.profile, { name: 'Alex Example', company: '', notes: 'Simple words.' });
   assert.deepEqual(f.settings.preferences, { theme: 'dark', enterSends: false });
   assert.equal(f.stored.get(SECRETS.token.id)?.value, SECRETS.token.value, 'the same key decrypts it: saved again under its own id');
   assert.equal(f.stored.get(SECRETS.note.id)?.value, SECRETS.note.value);

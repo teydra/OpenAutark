@@ -34,7 +34,7 @@ test('one-to-one chat: avatar opens the agent page, the whole header opens the s
   await page.emulateMedia({ colorScheme: 'light' });
   const info = await runtimeInfo(home);
   rpc = await connect(info.port, info.token, 'cli');
-  await rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { language: 'en' } });
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const preHire = (await rpc.call('chats.list')).map((chat) => chat.id);
   const manager = await rpc.call('agents.create', { name: 'Konrad', role: 'Head of Software & Product' });
   const felix = await rpc.call('agents.create', { name: 'Felix', role: 'Tool scout & design', managerId: manager.id });

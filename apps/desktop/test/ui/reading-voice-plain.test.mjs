@@ -17,7 +17,7 @@ test('Reading voice: plain Default with the whole hint when nothing can be picke
       import { settings } from './src/ui/lib/store.ts';
       import { startNativePort } from './src/ui/pwa/native-port.ts';
       import { ReadingVoiceRow } from './src/ui/settings/voice-words.tsx';
-      settings.value = { voice: {}, profile: { language: 'en' } };
+      settings.value = { voice: {}, profile: {} };
       window.showRow = () => render(null, document.body) || render(h('main', { id: 'settings-voice', style: 'padding:12px' }, h(ReadingVoiceRow, {})), document.body);
       startNativePort();
       window.showRow();

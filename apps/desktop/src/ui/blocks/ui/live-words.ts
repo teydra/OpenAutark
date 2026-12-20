@@ -17,7 +17,6 @@ import { uploadRef } from '../../lib/files.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import { PCM_RATE } from '../../lib/pcm.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { settings } from '../../lib/store.ts';
 import { pcmLevel } from '../../../shared/voice/stamps.ts';
 import type { Piece } from '../../lib/take-pieces.ts';
 import { wordsPerMinute } from './prompter.ts';
@@ -153,7 +152,7 @@ export function useLiveWords(stream: MediaStream | null, on: boolean, chatId?: s
       if (failed) { hearing.cancel(); setNote(failed.error); }
       setPieces(heard);
     });
-    hearing.start(undefined, { language: settings.peek()?.profile.language, ...(chatId ? { chatId } : {}) }).catch((error: unknown) => {
+    hearing.start(undefined, { language: navigator.language, ...(chatId ? { chatId } : {}) }).catch((error: unknown) => {
       if (!(error instanceof DictationCancelled)) setNote('Live words are not available for this recording.');
     });
     return () => { watch(); hearing.cancel(); };

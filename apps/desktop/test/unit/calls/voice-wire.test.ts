@@ -27,7 +27,7 @@ function setup(deps: Partial<VoiceCallsDeps> = {}, candidates: () => EngineCandi
   const s = liveSetup();
   Object.assign(s.services, {
     accounts: { ...s.services.accounts, list: () => [], get: () => ACCOUNT, apiKey: async () => 'sk-test' },
-    settings: { ...s.services.settings, get: () => ({ profile: { name: 'Gerd', language: 'de' }, voice: {},routing: { allowPaidFallback: true } }) },
+    settings: { ...s.services.settings, get: () => ({ profile: { name: 'Gerd' }, voice: {},routing: { allowPaidFallback: true } }) },
   });
   Object.assign(s.log, { running: () => [{ callId: CALL, conversationId: s.call }], holder: () => 'device:pc', who: () => 'device:pc' });
   const voices: VoiceCalls = new VoiceCalls({
@@ -144,12 +144,12 @@ test('a socket voice stamps what it hears with its leg\'s source: a caller is ne
   assert.deepEqual(sources, ['caller:front desk', 'caller:front desk']);
 });
 
-test('the app\'s language does not limit the stop words: German in an English app, English in a German one', async () => {
-  for (const [language, said] of [['en', 'Stopp. Nein, hör auf'], ['de', 'stop it']]) {
+test('the stop words work in German and in English alike', async () => {
+  for (const said of ['Stopp. Nein, hör auf', 'stop it']) {
     let events: LiveVoiceEvents | undefined;
     const live: EngineCandidate = { offer: { id: 'codex-live', label: 'ChatGPT Live', paid: 'plan', available: true }, model: 'live' } as EngineCandidate;
     const s = setup({ engine: () => ({ id: 'codex-live', open: async (_config, sink) => { events = sink; return { session: fakeSession(), answer: 'v=0' }; } }) }, () => [live]);
-    Object.assign(s.services, { settings: { ...s.services.settings, get: () => ({ profile: { name: 'Ben', language }, voice: {}, routing: { allowPaidFallback: true } }) } });
+    Object.assign(s.services, { settings: { ...s.services.settings, get: () => ({ profile: { name: 'Ben' }, voice: {}, routing: { allowPaidFallback: true } }) } });
     await s.voices.connect(CALL, 'pc', 'v=0');
     const { run } = await avaWorks(s);
     events!.heard(said, 'person-mic');

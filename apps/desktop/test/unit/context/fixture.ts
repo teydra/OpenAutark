@@ -53,7 +53,7 @@ export interface FixtureOptions {
 export function fixture(options: FixtureOptions = {}) {
   const h = harness({ decisions: options.decisions });
   const s = h.services as unknown as Record<string, unknown> & RuntimeServices;
-  const profile: Settings['profile'] = { name: 'Alex', company: 'Acme GmbH', language: 'de', timezone: 'Europe/Berlin', ...options.profile };
+  const profile: Settings['profile'] = { name: 'Alex', company: 'Acme GmbH', timezone: 'Europe/Berlin', ...options.profile };
   const spaces: Space[] = [{ id: 'sp_co', name: 'Company', kind: 'company', sort: 0, createdAt: 0 }];
   const models = new Map<string, ModelInfo>([
     ['codex:gpt-6.1-sol', model('codex:gpt-6.1-sol', 'frontier', 'GPT-6.1 Sol')],

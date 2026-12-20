@@ -26,7 +26,7 @@ function services(input: { data: string; functions?: Record<string, string>; voi
   let settings = {
     routing: { ...input.functions, allowPaidFallback: false },
     voice: { recognizer: 'auto', localStt: '', ...input.voice },
-    profile: { language: 'de' },
+    profile: {},
     permissions: { mode: 'standard', grants: { browser: false, computerUse: true } },
   };
   const updates: unknown[] = [];

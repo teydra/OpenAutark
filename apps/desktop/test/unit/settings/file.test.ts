@@ -70,7 +70,7 @@ test('a first start writes the whole file: every section and key with a comment 
   assert.equal(above(body, 'theme'), '// Colour scheme of the window. Options: system | light | dark. Default: system. For the person, in all their companies');
   assert.equal(above(body, 'sidebarWidth'), '// Width of the sidebar in pixels. From 200 to 420. Default: 288. For this company on this PC only');
   assert.equal(above(body, 'enterSends'), '// Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends). Options: true | false. Default: true. For the person, in all their companies');
-  assert.match(above(body, 'language'), /Default: en\. For the person, each company keeps its own$/, 'owner 18.11.2026: English on every PC, no longer from this PC');
+  assert.equal(Object.hasOwn(data.profile, 'language'), false, 'CEO 20.12.2026: no language setting');
   assert.equal(data.preferences.theme, 'system');
   assert.equal(data.notifications.quietHours, null, 'a key not set reads null');
   assert.equal(data.notifications.sound, true, 'notifications sound by default');
@@ -105,7 +105,7 @@ test('round trip: settings → text → the same settings and the same text', ()
 test('the meeting server: Autark\'s own by default (null in the file too), "" turns it off, a test profile skips the default (B-072)', async () => {
   const { DEFAULT_RELAY } = await import('../../../src/shared/model/relay.ts');
   const { meetingAddress } = await import('../../../src/runtime/devices/meeting-address.ts');
-  const pc = { language: 'en', timezone: 'Europe/Vienna' };
+  const pc = { locale: 'en-US', timezone: 'Europe/Vienna' };
   const defaults = defaultSettings(pc);
   assert.equal(defaults.devices.relay, DEFAULT_RELAY);
   assert.equal(settingsFrom({ devices: { relay: null } }, defaults, defaults).settings.devices.relay, DEFAULT_RELAY, 'an older file\'s null is the default');
@@ -200,6 +200,19 @@ test('19.12.2026: an old ai.memoryGb (the memory setting that is gone) is ignore
   t.after(h.done);
   assert.equal(h.settings.get().ai?.partsAtOnce, 3);
   assert.equal(Object.hasOwn(h.json().ai, 'memoryGb'), false, 'the file is written again without it');
+});
+
+test('20.12.2026: an old profile.language (the language setting that is gone) is ignored: no notice, the rest of the profile applies', (t) => {
+  const legacy = { profile: { name: 'Ada', language: 'de' } };
+  const { settings, problems, rejected, dropped } = settingsFrom(legacy, defaults, defaults);
+  assert.deepEqual([problems, rejected, dropped], [[], {}, ['profile.language']]);
+  assert.equal(settings.profile.name, 'Ada');
+  assert.equal(Object.hasOwn(settings.profile, 'language'), false, 'agents follow the language the person writes in');
+  const h = setup((_db, file) => writeFileSync(file, JSON.stringify(legacy), 'utf8'));
+  t.after(h.done);
+  assert.equal(h.settings.get().profile.name, 'Ada');
+  assert.equal(Object.hasOwn(h.json().profile, 'language'), false, 'the file is written again without it');
+  assert.throws(() => h.settings.update({ profile: { language: 'de' } as never }), /language/, 'nothing can set it again');
 });
 
 test('the comments are regenerated: a file without or with stale comments gets the current ones; the values stay', (t) => {

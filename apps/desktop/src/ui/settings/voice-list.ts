@@ -1,5 +1,5 @@
 // The reading voices of Settings › Models › Voice: which of this device's voices
-// are offered (those for the profile language, all when none match) and what the panel says about
+// are offered (those for this device's language, all when none match) and what the panel says about
 // the voice picked on it. The notes follow the device voice (chat/composer/device-speech.ts),
 // which looks the picked name up in ALL of the device's voices, not only the offered ones.
 // Owns: the language filter and the note conditions. Never: reads speechSynthesis or settings.
@@ -11,7 +11,7 @@ export interface VoiceChoice<V extends VoiceLike> {
   offered: V[];
   /** The stored voice is not on this device: replies are read with the default voice. */
   missing: boolean;
-  /** The stored voice is on this device but not for the profile language: replies still use it. */
+  /** The stored voice is on this device but not for this device's language: replies still use it. */
   otherLanguage: boolean;
 }
 

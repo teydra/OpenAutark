@@ -10,7 +10,7 @@ import { resumeCall } from './call-live-store.ts';
 import { resumeWordFor, stopBanner } from './in-call-model.ts';
 
 export function StopBanner(props: { state: CallLiveState }) {
-  const word = resumeWordFor(settings.value?.calls?.resumeWords, settings.value?.profile.language ?? navigator.language);
+  const word = resumeWordFor(settings.value?.calls?.resumeWords, navigator.language);
   const text = stopBanner(props.state, word);
   if (!text) return null;
   return (

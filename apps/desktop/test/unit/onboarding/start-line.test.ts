@@ -24,7 +24,7 @@ import { flush, setup as dispatcherSetup } from '../dispatcher/fakes.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
-/** App text is English only (CEO 13.12.2026): one greeting for every profile language – a first job (typed or spoken),
+/** App text is English only (CEO 13.12.2026): one greeting for everyone – a first job (typed or spoken),
  *  then the optional points in one short paragraph; the Manager answers in the person's language from its first turn. */
 const GREETING = [/^Hi Lena Hess, I'm your Manager – your right hand in Autark\. Give me a first job/, /microphone/, /how independently we should work/, /human names or role names/, /Whatever stays open, I decide\./];
 
@@ -37,7 +37,7 @@ function withServices<H extends ReturnType<typeof harness>>(h: H) {
   });
   const services = h.services as RuntimeServices;
   const manager = h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', template: 'manager', createdAt: 1 }));
-  settings.update({ profile: { name: 'Lena Hess', company: 'Hess GmbH', language: 'de' } });
+  settings.update({ profile: { name: 'Lena Hess', company: 'Hess GmbH' } });
   return { ...h, services, settings, manager, onboarding: new Onboarding({ services: () => services }) };
 }
 
@@ -114,59 +114,54 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
   Object.assign(h.services, { prompts: { text: () => 'Only my own greeting.' } });
   const { conversationId } = h.onboarding.start();
   assert.deepEqual(h.chats.messages(conversationId).map((message) => [message.authorId, message.body]), [[h.manager.id, 'Only my own greeting.']]);
-  h.settings.update({ profile: { language: 'en' } });
   const fallback = setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices);
   assert.deepEqual(fallback, { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" });
 });
 
 const PASSWORD_IMPORT = [/^Shall I import the passwords saved in your browser\? They go unread/, 'Yes, import passwords', 'No, skip passwords'] as const;
 
-test('every profile language gets the explicit question to import browser passwords, in both modes', () => {
+test('the explicit question to import browser passwords comes in both modes', () => {
   const h = withServices(harness());
   const [question, yes, no] = PASSWORD_IMPORT;
-  for (const language of ['de', 'fr', 'es', 'en']) {
-    for (const mode of ['secure', 'trust'] as const) {
-      h.settings.update({ profile: { language }, security: { mode } });
-      assert.equal(parseMessage(setupLines(h.services).answer).some((part) => part.kind === 'ui'), false, language + ': the greeting asks nothing before the first useful answer');
-      const answer = cardsText(h.services);
-      const choices = parseMessage(answer).flatMap((part) => part.kind === 'ui' && part.result.ok && part.result.block.type === 'choice' ? [part.result.block] : []);
-      const blocks = choices; // the GitHub star is no card: a feed task (resources/tasks/2026-12-17-github-star.md)
-      assert.equal(blocks.length, 1, language + ': a separate question, not assumed as part of setup');
-      assert.match(String(blocks[0].question), question);
-      assert.deepEqual(blocks[0].options, [yes, no].map((label) => ({ label, value: label })), 'both replies name what they authorize or decline');
-    }
+  for (const mode of ['secure', 'trust'] as const) {
+    h.settings.update({ security: { mode } });
+    assert.equal(parseMessage(setupLines(h.services).answer).some((part) => part.kind === 'ui'), false, mode + ': the greeting asks nothing before the first useful answer');
+    const answer = cardsText(h.services);
+    const choices = parseMessage(answer).flatMap((part) => part.kind === 'ui' && part.result.ok && part.result.block.type === 'choice' ? [part.result.block] : []);
+    const blocks = choices; // the GitHub star is no card: a feed task (resources/tasks/2026-12-17-github-star.md)
+    assert.equal(blocks.length, 1, mode + ': a separate question, not assumed as part of setup');
+    assert.match(String(blocks[0].question), question);
+    assert.deepEqual(blocks[0].options, [yes, no].map((label) => ({ label, value: label })), 'both replies name what they authorize or decline');
   }
 });
 
-test('one English greeting for every profile language; Secure mode asks for its own area', () => {
+test('one English greeting (no language setting: the Manager answers in the language the person writes in); Secure mode asks for its own area', () => {
   const h = withServices(harness());
-  for (const code of ['de', 'fr', 'es', 'en', 'it']) {
-    for (const careful of [false, true]) {
-      h.settings.update({ profile: { language: code }, security: { mode: careful ? 'secure' : 'trust' } });
-      const { start, answer: text } = setupLines(h.services);
-      assert.match(start, START, `${code}: the start line`);
-      assert.doesNotMatch(start, /\{\{|<!--|\u0000|\n/, `${code}: one clean line`);
-      for (const point of GREETING) assert.doesNotMatch(start, point, `${code}: the questions are the Manager's`);
-      // b2 (10.12.2026): the greeting says the first job can be spoken (the composer's mic) – GREETING names it
-      for (const point of GREETING) assert.match(text, point, `${code} ${careful}`);
-      assert.doesNotMatch(text, /\{\{|<!--|\u0000/, 'no placeholder, maintainer note or gap left');
-      assert.ok(text.length < BRIEF_MAX, `${code}: ${text.length}`);
-      assert.match(text, careful ? /own area/ : /set this PC up right away/, `${code} ${careful}`);
-    }
+  for (const careful of [false, true]) {
+    const code = careful ? 'secure' : 'trust';
+    h.settings.update({ security: { mode: careful ? 'secure' : 'trust' } });
+    const { start, answer: text } = setupLines(h.services);
+    assert.match(start, START, `${code}: the start line`);
+    assert.doesNotMatch(start, /\{\{|<!--|\u0000|\n/, `${code}: one clean line`);
+    for (const point of GREETING) assert.doesNotMatch(start, point, `${code}: the questions are the Manager's`);
+    // b2 (10.12.2026): the greeting says the first job can be spoken (the composer's mic) – GREETING names it
+    for (const point of GREETING) assert.match(text, point, `${code} ${careful}`);
+    assert.doesNotMatch(text, /\{\{|<!--|\u0000/, 'no placeholder, maintainer note or gap left');
+    assert.ok(text.length < BRIEF_MAX, `${code}: ${text.length}`);
+    assert.match(text, careful ? /own area/ : /set this PC up right away/, `${code} ${careful}`);
   }
-  h.settings.update({ profile: { language: 'it', name: '' }, security: { mode: 'trust' } });
+  h.settings.update({ profile: { name: '' }, security: { mode: 'trust' } });
   assert.match(setupLines(h.services).answer, /^Hi, I'm your Manager/, 'no name leaves no gap');
 });
 
 test('the fallback is one short line, not a second copy of the shipped text; an own prompt replaces them and is cut when far too long', () => {
   const h = withServices(harness());
-  h.settings.update({ profile: { language: 'en' } });
   const fallback = { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" };
   assert.match(setupLines(h.services).answer, /Whatever stays open, I decide/, 'the shipped text is the long one');
   assert.deepEqual(setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices), fallback, 'the fallback');
   assert.deepEqual(setupLines({ ...h.services, prompts: { text: () => { throw new Error('locked'); } } } as unknown as RuntimeServices), fallback, 'an unreadable prompt');
   const own = (text: string) => setupLines({ ...h.services, prompts: { text: () => text } } as unknown as RuntimeServices).answer;
-  assert.equal(own('Hi from {{name}} of {{company}} in {{language}}'), 'Hi from Lena Hess of Hess GmbH in English');
+  assert.equal(own('Hi from {{name}} of {{company}}.'), 'Hi from Lena Hess of Hess GmbH.');
   assert.equal(own(`${'y'.repeat(5000)} {{name}}`).length, BRIEF_MAX);
 });
 

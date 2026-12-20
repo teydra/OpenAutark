@@ -125,18 +125,6 @@ export function windowsShellLine(platform: NodeJS.Platform, env: NodeJS.ProcessE
   return `${python} PowerShell is Windows PowerShell 5.1: Get-Content and Set-Content read and write ANSI unless I pass -Encoding utf8, and text piped into a program arrives as ASCII (ä becomes ?) unless $OutputEncoding is UTF-8 – ${shell ? 'shell.exec sets it; ' : ''}in my engine's own PowerShell a command that pipes such text starts with $OutputEncoding=[Text.UTF8Encoding]::new($false). Windows PowerShell 5.1 hands a program its arguments without their inner double quotes, so code with quotes reaches python or node whole from a file.${tail}`;
 }
 
-/** English name of a language code ("de" → "German"); the code itself when unknown. */
-export function languageName(code: string | undefined): string {
-  const value = code?.trim();
-  if (!value) return 'English';
-  try {
-    const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(value);
-    return name && name !== value ? name : value;
-  } catch {
-    return value;
-  }
-}
-
 /** Notes in the stable prompt (settings allow 600). */
 const NOTES_CAP = 600;
 
@@ -157,11 +145,10 @@ export function environmentSection(services: RuntimeServices, input: { agent: Ag
   const tools = offered ?? offeredTools(services, input.agent, input.mode);
   const workspace = safe(() => services.paths.workspace, '');
   const profile = safe(() => services.settings.get().profile, undefined);
-  const language = languageName(profile?.language); // a fact, no rule: the app's setting, which starts as this PC's language
   const own = ownFileTools(services, input.route?.engine);
   const lines = [
     ENVIRONMENT_HEADER,
-    `This PC: ${osName(system)}, named "${system.hostname}" – I run inside the Autark system on it, whose language is set to ${language}.`,
+    `This PC: ${osName(system)}, named "${system.hostname}" – I run inside the Autark system on it.`,
     safe(() => services.numbers?.legend() ?? '', ''), // identity-sync P4: who user n and device n are – ids like 1.3.58 and device: 3 read as-is
     windowsShellLine(system.platform, process.env, tools.has('shell.exec')), // B-080: what the shells on Windows do with text
     notesLine(profile?.notes),

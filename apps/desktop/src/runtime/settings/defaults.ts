@@ -1,7 +1,6 @@
 // Default values for the full Settings shape, built from the definitions in schema.ts (each default is written
-// down there once, next to what the key does). The time zone comes from the OS; the language never does (owner
-// 18.11.2026: "Generell nichts in der App … standardmäßig nirgendwo"): profile.language starts English on every PC and
-// only an explicit choice changes it; a stored profile language stays as it is. The PC's display language
+// down there once, next to what the key does). The time zone comes from the OS. There is no language setting
+// (CEO 20.12.2026: the app sets no language for the AI – agents answer in the language the person writes in). The PC's display language
 // (AUTARK_SYSTEM_LANGUAGE, set by the desktop app, main/runtime-link.ts; Intl's locale in a runtime started without the
 // app) is only a hint for hearing speech (voice/local/service.ts: which language a recognizer listens in).
 // Owns: what a fresh installation starts with and this PC's locale. Never: persistence or validation.
@@ -26,7 +25,6 @@ export function systemEnvironment(env: Readonly<Record<string, string | undefine
 /** The defaults of every section that has them (schema.ts – the one place each default is written down). */
 export function defaultSettings(env: SystemEnvironment = {}): Settings {
   const system = systemEnvironment();
-  // `env.locale` (the PC's language) no longer sets anything: a fresh profile is English on a German Windows too.
   const pc: PcDefaults = { timezone: env.timezone ?? system.timezone };
   const out: Record<string, unknown> = {};
   for (const section of SECTIONS) if (!section.optional) out[section.key] = defaultsOf(section.keys, pc);

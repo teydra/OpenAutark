@@ -7,14 +7,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AgentActivity, RunItem } from '../../../src/shared/model/runs.ts';
-import type { Settings } from '../../../src/shared/model/system.ts';
-import { settings } from '../../../src/ui/lib/store.ts';
 import { THINKING_TEXT, doingOf, doingText, liveStatus, readsEnglish } from '../../../src/ui/chat/live-text.ts';
 import { chatLiveOf } from '../../../src/runtime/chat/live.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const HEADLINE = "I'm planning to make a Rechnungen subfolder";
-const inLanguage = (language: string | undefined) => { settings.value = { profile: { name: 'Gabi', ...(language ? { language } : {}) } } as unknown as Settings; };
+/** The device's language (navigator.language – CEO 20.12.2026: there is no language setting). */
+const inLanguage = (language: string | undefined) => { Object.defineProperty(globalThis.navigator, 'language', { value: language, configurable: true }); };
 
 test('who reads English: no language, "en", "en-US"; doingOf stays pure – the language comes in', () => {
   assert.deepEqual([undefined, '', 'en', 'en-US', 'EN_gb'].map(readsEnglish), [true, true, true, true, true]);
@@ -26,7 +25,7 @@ test('who reads English: no language, "en", "en-US"; doingOf stays pure – the 
   assert.equal(doingOf(thought), HEADLINE);
 });
 
-test('a thought reads "Thinking" to a German profile and as written to an English one; other steps stay', () => {
+test('a thought reads "Thinking" on a German device and as written on an English one; other steps stay', () => {
   const thought = { step: HEADLINE, thinking: true as const };
   inLanguage('de-AT');
   assert.equal(doingText(thought), 'Thinking');
@@ -37,9 +36,8 @@ test('a thought reads "Thinking" to a German profile and as written to an Englis
   inLanguage('en');
   assert.equal(doingText(thought), HEADLINE);
   inLanguage(undefined);
-  assert.equal(doingText(thought), HEADLINE);
-  settings.value = null;
-  assert.equal(doingText(thought), HEADLINE, 'no settings yet: as before');
+  assert.equal(doingText(thought), HEADLINE, 'no language: as written');
+  delete (globalThis.navigator as { language?: string }).language;
 });
 
 test('the runtime marks a run whose step is a thought; the next tool step clears the mark', () => {

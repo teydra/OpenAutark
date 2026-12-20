@@ -81,7 +81,6 @@ export interface SectionDef {
 /** Patterns shared by the schema and validate.ts. */
 export const PATTERNS = {
   clock: '^([01]\\d|2[0-3]):[0-5]\\d$',
-  language: '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$',
   provider: '^[a-z][a-z0-9-]{1,39}$',
   googleClientId: '^[A-Za-z0-9._-]{1,200}$',
   microsoftClientId: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
@@ -114,10 +113,10 @@ export const SECTIONS: readonly SectionDef[] = [
     text('company', 'Your company\'s name (also the name of the company space)', 'text up to 200 characters', { maxLength: 200, default: '' }),
     text('avatarFileId', 'Your picture: the id of a stored file', 'a file id, or null (none)', { maxLength: 80 }),
     text('logoFileId', 'Your company\'s logo: the id of a stored file (apart from your picture)', 'a file id, or null (none)', { maxLength: 80 }),
-    // Owner 18.11.2026: nothing in the app defaults to German, on no PC – profile.language starts English.
-    text('language', 'The language the agents speak with you (starts English on every PC; the AI sets it when you speak another)', 'a language code such as "en" or "de"', { pattern: PATTERNS.language, default: 'en' }),
+    // CEO 20.12.2026: no language setting – the app sets no language for the AI; agents answer in the language the person
+    // writes in and keep anything special in notes. An older settings.json's profile.language is left out (read.ts).
     text('timezone', 'Your time zone', 'an IANA time zone such as "Europe/Berlin"', { maxLength: 64, default: (pc: PcDefaults) => pc.timezone }),
-    text('notes', 'How you want to be spoken to, kept by the AI (a language per topic, a form of address) – every agent reads it', `text up to ${NOTES_MAX} characters`, { maxLength: NOTES_MAX, default: '' }),
+    text('notes', 'How you want to be spoken to, kept by the AI (a language, a form of address) – every agent reads it', `text up to ${NOTES_MAX} characters`, { maxLength: NOTES_MAX, default: '' }),
   ] },
   { key: 'apps', title: 'Apps – connected tools', keys: [
     flag('resultProjection', 'Keep only the locally approved fields from MCP connectors that declare a result projection', false),

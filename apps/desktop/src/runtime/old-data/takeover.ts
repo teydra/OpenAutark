@@ -92,7 +92,6 @@ const SETTINGS: ReadonlyArray<{ section: 'profile' | 'preferences'; key: string;
   { section: 'profile', key: 'name', unset: (value) => !value },
   { section: 'profile', key: 'company', unset: (value) => !value },
   { section: 'profile', key: 'notes', unset: (value) => !value },
-  { section: 'profile', key: 'language', unset: (value) => !value || value === 'en' },
   { section: 'preferences', key: 'theme', unset: (value) => !value || value === 'system' },
   { section: 'preferences', key: 'enterSends', unset: (value) => value === undefined || value === true },
 ];

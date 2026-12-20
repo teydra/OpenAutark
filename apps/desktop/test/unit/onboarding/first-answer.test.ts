@@ -18,7 +18,7 @@ function setup(past = false, completed = true) {
   const s = {
     db, clock: time, log: { warn() {}, info() {} },
     bus: { on: (_name: string, fn: Listener) => { listeners.push(fn); return () => undefined; } },
-    settings: { get: () => ({ onboarding: { completed }, profile: { language: 'en' } }) },
+    settings: { get: () => ({ onboarding: { completed }, profile: {} }) },
     org: { list: () => [{ id: 'ag_boss', template: 'manager', createdAt: 1 }] },
     chats: { list: () => [{ id: 'c1', createdAt: 1, settings: {}, members: [{ memberId: 'ag_boss', kind: 'agent' }, { memberId: 'human', kind: 'human' }] }], send: (m: unknown) => { posted.push(m); } },
     prompts: { text: () => '{{#cards}}card{{/cards}}{{^cards}}hello{{/cards}}' },
@@ -74,7 +74,7 @@ test('a quiet background run\'s line before this version is no answer: the first
   const s = {
     db, clock: clock(), log: { warn() {}, info() {} },
     bus: { on: (_name: string, fn: Listener) => { listeners.push(fn); return () => { offs++; }; } },
-    settings: { get: () => ({ onboarding: { completed: true }, profile: { language: 'en' } }) },
+    settings: { get: () => ({ onboarding: { completed: true }, profile: {} }) },
     org: { list: () => [{ id: 'ag_boss', template: 'manager', createdAt: 1 }] },
     chats: { list: () => [{ id: 'c1', createdAt: 1, settings: {}, members: [{ memberId: 'ag_boss', kind: 'agent' }, { memberId: 'human', kind: 'human' }] }], send: (m: unknown) => { posted.push(m); } },
     prompts: { text: () => '{{#cards}}card{{/cards}}{{^cards}}hello{{/cards}}' },

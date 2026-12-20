@@ -14,7 +14,7 @@ import { effect, signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
-import { conversationMap, loaded, settings, shownConversationId } from '../../lib/store.ts';
+import { conversationMap, loaded, shownConversationId } from '../../lib/store.ts';
 import { chatTitle, otherPeople } from '../../lib/chat-naming.ts';
 import { can } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
@@ -145,7 +145,7 @@ export async function startDictation(conversationId: string, at?: DictationTarge
     const kind = dictationNote() ? 'recording' : 'take';
     targets.set(conversationId, { before: draftFor(conversationId).peek().text, at: at ?? null });
     // B-082: pieces are heard while recording (the language and chat as hints), held ones belong to this draft.
-    await dictation.start(ended, { language: settings.peek()?.profile.language, chatId: conversationId, hear: kind === 'take', ...(options.attach === false && !keepOf(conversationId) ? {} : { owner: conversationId }) });
+    await dictation.start(ended, { language: navigator.language, chatId: conversationId, hear: kind === 'take', ...(options.attach === false && !keepOf(conversationId) ? {} : { owner: conversationId }) });
     started = true;
     if (endedEarly) { targets.delete(conversationId); return; }
     take = kind;
@@ -223,7 +223,7 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
   const { gone: cancelled, end } = waitFor(conversationId); // cancelled: failed, so Send leaves the draft alone
   try {
     if (kind === 'recording') return attach || keepOf(conversationId) ? await recordingOnly(cancelled) : dropRecording();
-    const heard = await dictation.finish(settings.value?.profile.language, { chatId: conversationId, sound: options.voiceMessage }); // the language: a hint
+    const heard = await dictation.finish(navigator.language, { chatId: conversationId, sound: options.voiceMessage }); // the language: a hint
     const recording = heard.sound && !cancelled() ? await recordingChip(heard.sound, conversationId) : undefined;
     if (cancelled()) { dropChip(recording); return { failed: true }; }
     if (!heard.text.trim() && !heard.kept?.length && !heard.lost) sayNothingHeard(); // no speech, too short, only the login's name
@@ -344,7 +344,7 @@ async function hearAgain(conversationId: string, attachment: Attachment, at?: Di
   retrying.set(conversationId, attachment.fileId);
   targets.set(conversationId, { before: draftFor(conversationId).peek().text, at: at ?? null });
   try {
-    const heard = await dictation.hear(attachment.fileId, { language: settings.peek()?.profile.language, chatId: conversationId });
+    const heard = await dictation.hear(attachment.fileId, { language: navigator.language, chatId: conversationId });
     if (cancelled()) return false;
     if (!draftFor(conversationId).peek().attachments.some((entry) => entry.fileId === attachment.fileId)) { targets.delete(conversationId); return false; } // its chip was removed: nobody wants the words
     if (!heard.text.trim()) { targets.delete(conversationId); pushToast({ title: 'Nothing heard in the recording' }); return false; }
@@ -390,7 +390,7 @@ async function hearKept(attachment: Attachment, onText: (text: string) => void, 
   const wait = key ? waitFor(key) : undefined;
   const cancelled = () => wait?.gone() === true;
   try {
-    const heard = await dictation.hear(attachment.fileId, { language: settings.peek()?.profile.language });
+    const heard = await dictation.hear(attachment.fileId, { language: navigator.language });
     if (cancelled()) return '';
     if (!heard.text.trim()) pushToast({ title: 'Nothing heard in the recording' }); return heard.text.trim();
   } catch (failed) {

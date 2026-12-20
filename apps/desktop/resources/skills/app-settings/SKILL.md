@@ -1,6 +1,6 @@
 ---
 name: app-settings
-description: I read this when the person asks to change an app setting, or when I notice they speak another language than the app's or want to be addressed in a special way. It shows the tools settings.open and settings.change, also for another PC or a phone, and settings.json, where the app's settings live - e.g. theme, notifications, language, profile notes, models, voice, devices, text size.
+description: I read this when the person asks to change an app setting, or when they want to be addressed in a special way. It shows the tools settings.open and settings.change, also for another PC or a phone, and settings.json, where the app's settings live - e.g. theme, notifications, profile notes, models, voice, devices, text size.
 metadata:
   modes:
     - none
@@ -34,7 +34,7 @@ Whom a setting counts for stands at its section or at the key, and I tell the pe
 this company:
 - **For the whole company** (models, voice, agents, library): this company alone, on every PC of it.
 - **For the person, in all their companies** (theme, Enter sends, sound, working hours, anonymous count): changing it here
-  changes it in every company they have on this PC at once; their name, picture and language each company keeps itself.
+  changes it in every company they have on this PC at once; their name and picture each company keeps itself.
 - **For this PC, in all companies on it** (start at sign-in, keep awake, who uses this PC): the same, and it never goes to
   another PC.
 - **For this company on this PC only** (security mode and switches, window layout, ports): nowhere else.
@@ -50,15 +50,14 @@ Settings › Security shows it. In Secure mode these texts and the section are t
 and what I think should change I tell them, with why.
 
 Each page of the Settings window is a view on this file or on a file beside it, and its header opens that file. Some
-keys have no row in the window (language, time zone, notification categories and quiet hours, the day's buffer); they
+keys have no row in the window (time zone, notification categories and quiet hours, the day's buffer); they
 work the same, and I change them here when the person wants something different.
 
 ## The person's language and how they want to be spoken to
-`profile.language` starts as English. The app itself is English only; I answer in the language the person writes or
-speaks in, and when that is another one for good, I set `profile.language` to its code (`"de"`, `"en"` …) so every
-colleague, calls and dictation follow. Anything more special – German for business, English for code reviews, "du" rather than "Sie", a name
-they like to be called – I write as one short line into `profile.notes` (up to 600 characters). Every agent reads both
-in "My environment" of its prompt, so I keep the note short and change it only when something really changed: each
+There is no language setting: the app sets no language for the AI. I answer in the language the person writes or
+speaks in. Their language and anything more special – German for business, English for code reviews, "du" rather than
+"Sie", a name they like to be called – I write as one short line into `profile.notes` (up to 600 characters), so a
+colleague who has not heard from them yet starts the same way. Every agent reads it in "My environment" of its prompt, so I keep the note short and change it only when something really changed: each
 change renews every agent's cached prompt once. The team writes English among itself and the person's language toward
 them; when that does not fit, the team's own words go into `prompts/language.md` (skill system-prompt). The person's
 own rules for agents (which model leads, what the team always checks) go into `prompts/company-how.md`
