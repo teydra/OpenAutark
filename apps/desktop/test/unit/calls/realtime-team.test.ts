@@ -56,3 +56,11 @@ test('with one agent the instructions are what they were: no team paragraph', ()
   assert.equal(realtimeInstructions(h.services, 'ag_ava', h.solo.id), realtimeInstructions(h.services, 'ag_ava', h.solo.id, otherAgents(h.services, h.solo.id, 'ag_ava')));
   assert.doesNotMatch(realtimeInstructions(h.services, 'ag_ava', h.solo.id), /more agents/);
 });
+
+test('audit 20.12.2026: the voice answers in at most two sentences, promises nothing and leaves noise and fillers unanswered', () => {
+  const h = team();
+  const text = realtimeInstructions(h.services, 'ag_ava', h.solo.id);
+  assert.match(text, /at most two short sentences/);
+  assert.match(text, /I promise nothing I have not done/);
+  assert.match(text, /a filler like "Mhm" or a broken fragment gets no answer/);
+});
