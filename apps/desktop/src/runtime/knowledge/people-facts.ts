@@ -20,17 +20,22 @@ const FACTS_MS = 60_000;
 const SEEN_MAX = 2000;
 
 const MAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/u;
-const PHONE = /(?:\+|\b0)\d[\d /().-]{6,}\d/;
+// A phone number: starts with + or 0, 7–15 digits, not part of a longer digit run (IDs, timestamps).
+const PHONE_RUN = /(?<![\w.])(?:\+|0)\d[\d /().-]{5,}\d(?![\w])/g;
+const phoneLike = (body: string) => (body.match(PHONE_RUN) ?? []).some((run) => {
+  const digits = run.replace(/\D/g, '').length;
+  return digits >= 7 && digits <= 15;
+});
 const WORDS = new RegExp(`\\b(?:${[
   'mutter', 'vater', 'mama', 'papa', 'eltern', 'bruder', 'schwester', 'ehefrau', 'ehemann', 'freundin', 'sohn', 'tochter', 'oma', 'opa',
   'onkel', 'tante', 'cousin', 'cousine', 'schwager', 'schwägerin', 'nichte', 'neffe', 'geburtstag', 'adresse', 'wohnt', 'telefonnummer',
-  'mother', 'father', 'mom', 'mum', 'dad', 'parents', 'brother', 'sister', 'wife', 'husband', 'girlfriend', 'boyfriend', 'son', 'daughter',
-  'grandma', 'grandpa', 'uncle', 'aunt', 'niece', 'nephew', 'birthday', 'address', 'lives in', 'phone number',
+  'mother', 'father', 'mom', 'mum', 'dad', 'parents', 'brother', 'sister', 'wife', 'husband', 'girlfriend', 'boyfriend', 'daughter',
+  'grandma', 'grandpa', 'uncle', 'aunt', 'niece', 'nephew', 'birthday', 'lives in', 'phone number',
 ].join('|')})\\b`, 'iu');
 
 /** Whether a line may hold a fact about a person (no model is asked otherwise). */
 export function mayHoldFact(body: string): boolean {
-  return MAIL.test(body) || PHONE.test(body) || WORDS.test(body);
+  return MAIL.test(body) || phoneLike(body) || WORDS.test(body);
 }
 
 export const SYSTEM_FACTS = [

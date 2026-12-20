@@ -32,7 +32,10 @@ test('only a line that may hold a people fact asks the model', () => {
   for (const line of ['Ihre Mail ist maria.hees@example.de', 'Ruf ihn an: +49 171 2345678', 'Meine Mutter hat geschrieben', 'my brother lives in Graz', 'Geburtstag am 3. Mai']) {
     assert.ok(mayHoldFact(line), line);
   }
-  for (const line of ['Bau das Release 0.3.71', 'Wie spät ist es?', 'Version 2.10.4 is out', 'Schick mir den Bericht']) assert.ok(!mayHoldFact(line), line);
+  for (const line of ['Bau das Release 0.3.71', 'Wie spät ist es?', 'Version 2.10.4 is out', 'Schick mir den Bericht',
+    'the IP address is wrong', 'Son of a gun, the build failed', 'id 0123456789012345678 failed', 'at 01734700000123456 it ran', 'ts 1734700000000 done']) assert.ok(!mayHoldFact(line), line);
+  assert.ok(mayHoldFact('call 030 1234567'), 'a normal phone number still counts');
+  assert.ok(mayHoldFact('Her address: anna@example.org'), 'address with a mail still counts');
 });
 
 test('the mother\'s mail lands in her one note; a later line adds to it, a known fact does not repeat', async (t) => {
