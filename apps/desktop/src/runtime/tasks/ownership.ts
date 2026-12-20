@@ -86,9 +86,12 @@ export class TaskOwnership implements OwnershipService {
     const was = kv.get<Brake>(BRAKE_NS, id);
     const auto = !input.reason || AUTOMATIC_REASONS.has(input.reason);
     const last = input.approach ?? '';
+    // 4F3: a turn that failed before it did anything (the engine or the router gave no answer: no approach) is not the
+    // agent going round in circles – it keeps the run of "same" as it was and counts only toward BRAKE_TURNS
+    const outage = input.outcome === 'failed' && !input.progressed && !input.approach;
     const brake: Brake = {
-      turns: auto ? (was?.turns ?? 0) + 1 : 0, last,
-      same: auto && !input.progressed && was?.last === last ? (was?.same ?? 1) + 1 : 1,
+      turns: auto ? (was?.turns ?? 0) + 1 : 0, last: outage ? was?.last ?? '' : last,
+      same: outage && auto ? was?.same ?? 0 : auto && !input.progressed && was?.last === last ? (was?.same ?? 1) + 1 : 1,
       nudges: auto && !input.progressed ? was?.nudges ?? 0 : 0,
     };
     const task = this.t.repo.get(id);
@@ -98,7 +101,7 @@ export class TaskOwnership implements OwnershipService {
       const why = brake.turns >= BRAKE_TURNS ? `${BRAKE_TURNS} automatic turns in a row` : `${BRAKE_SAME} turns in a row ended the same way without progress${last ? ` (${excerpt(last, 80)})` : ''}`;
       this.s.log?.warn('task brake: paused', { taskId: id, turns: brake.turns, same: brake.same });
       this.t.pause(id, SYSTEM_ID, why);
-      this.t.line(task, { type: 'note', text: `Autark paused this task: ${why}. A line here resumes it.`, details: { taskId: id, brake: true } }, SYSTEM_ID);
+      this.t.line(task, { type: 'note', text: `Autark paused this task: ${why}. A line here or Resume in its menu goes on.`, details: { taskId: id, brake: true } }, SYSTEM_ID);
       return;
     }
     const agentId = task.assigneeId!;

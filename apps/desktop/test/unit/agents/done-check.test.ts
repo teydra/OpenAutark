@@ -82,12 +82,25 @@ test('the brake: the same turn without progress BRAKE_SAME times in a row pauses
   assert.ok(isPaused(h.tasks.get(h.task.id)!), 'paused');
   assert.equal(h.nudges().length, 0, 'a paused task is not woken');
   const line = h.chats.messages(h.task.id).find((message) => /Autark paused this task/.test(message.body ?? ''));
-  assert.match(line?.body ?? '', new RegExp(`${BRAKE_SAME} turns in a row ended the same way without progress \\(Checking the folder again\\.\\)\\. A line here resumes it\\.`));
-
+  assert.match(line?.body ?? '', new RegExp(`${BRAKE_SAME} turns in a row ended the same way without progress \\(Checking the folder again\\.\\)\\. A line here or Resume in its menu goes on\\.`));
   h.tasks.resume(h.task.id, 'human');
   await h.turn('task', 'Checking the folder again.');
   await h.turn('retry', 'Checking the folder again.');
   assert.ok(!isPaused(h.tasks.get(h.task.id)!), 'a fresh count after the resume');
+});
+
+test('4F3 the brake: turns that fail before any work (the engine or router gave no answer) are not "the same way" – they never pause the task by themselves', async () => {
+  const h = world();
+  const fail = async () => {
+    h.wakes.claim(h.tom.id);
+    h.state.script = async () => { throw new Error('structured runner: no answer (model-a)'); };
+    await new TurnExecutor(() => h.services).execute(h.request({ runId: `run_fail_${Math.random()}`, taskId: h.task.id, reason: 'retry' }));
+  };
+  for (let i = 0; i < BRAKE_SAME + 1; i++) await fail();
+  assert.ok(!isPaused(h.tasks.get(h.task.id)!), 'router/engine failures in a row do not pause');
+  assert.ok(!h.chats.messages(h.task.id).some((message) => /Autark paused this task/.test(message.body ?? '')));
+  for (let i = 0; i < BRAKE_SAME; i++) await h.turn('retry', 'Checking the folder again.');
+  assert.ok(isPaused(h.tasks.get(h.task.id)!), 'the same real turn BRAKE_SAME times still pauses');
 });
 
 test('the brake: BRAKE_TURNS automatic turns in a row pause even honest work; a non-automatic turn starts the count again', async () => {
