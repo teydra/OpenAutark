@@ -423,7 +423,7 @@ export class DeviceSync {
 
   /** A broken or refused run goes again after a growing pause while the device is online. */
   private later(id: string, wait: (tries: number) => number = pullAgainIn): void {
-    if (this.stopped || this.timers.has(id) || !this.s.devices.online(id)) return; // stopped: a run that still ended sets no new clock
+    if (this.timers.has(id) || !this.s.devices.online(id)) return;
     const tries = (this.tries.get(id) ?? 0) + 1;
     this.tries.set(id, tries);
     const timer = setTimeout(() => {
