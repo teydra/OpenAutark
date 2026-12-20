@@ -69,7 +69,9 @@ test('a step held by Secure mode alone: its card switches to Trust AI in two tap
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await rpc.call('chats.create', { title: 'Documents check', agentIds: [manager.id] });
   const work = await rpc.call('tasks.create', { conversationId: chat.id, title: 'Check the Documents folder', to: manager.id });
-  await rpc.call('messages.send', { conversationId: work.id, body: 'Look inside [[tool:shell.exec {"command":"echo moved"}]]' });
+  // The task's room is made lazily (its owner's first turn, or the person opening it): open it as TaskChat.tsx does, never race that turn.
+  const room = await rpc.call('chats.thread', { taskId: work.id });
+  await rpc.call('messages.send', { conversationId: room.id, body: 'Look inside [[tool:shell.exec {"command":"echo moved"}]]' });
   await until(async () => (await rpc.call('security.requests')).length === 1, 'the closed switch asks');
   const [request] = await rpc.call('security.requests');
   assert.equal(request.trustOpens, true);

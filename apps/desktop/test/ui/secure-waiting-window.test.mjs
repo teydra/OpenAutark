@@ -75,7 +75,9 @@ async function secureWindow(t) {
 test('a held step: Tasks holds its card, the work task says "Waits for you: allow a step", the answer takes both away', { timeout: 240_000 }, async (t) => {
   const { page, rpc, errors, size, shot, until, manager, chat } = await secureWindow(t);
   const work = await rpc.call('tasks.create', { conversationId: chat.id, title: 'Check the Documents folder', to: manager.id });
-  await rpc.call('messages.send', { conversationId: work.id, body: 'Look inside [[tool:shell.exec {"command":"echo moved"}]]' }); // in the task's room: the step is the task's
+  // The task's room is made lazily (its owner's first turn, or the person opening it): open it as TaskChat.tsx does, never race that turn.
+  const room = await rpc.call('chats.thread', { taskId: work.id });
+  await rpc.call('messages.send', { conversationId: room.id, body: 'Look inside [[tool:shell.exec {"command":"echo moved"}]]' }); // in the task's room: the step is the task's
   await until(async () => (await rpc.call('security.requests')).length === 1, 'the closed switch asks');
 
   // The Tasks list: the person's to-do is the ask's card, answerable in place.
