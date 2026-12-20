@@ -152,16 +152,10 @@ export function generatedImage(item: Record<string, unknown>, n: number): Engine
   return saved ? { name, path: saved } : undefined;
 }
 
-/** The live context as the turn input's first item (shared.ts contextText; runtime context, not a chat message). */
-export function contextBlock(volatile: string | undefined): Array<Record<string, unknown>> {
-  const text = contextText(volatile);
-  return text ? [{ type: 'text', text, text_elements: [] }] : [];
-}
-
-/** A standing update the thread did not take as a developer message (engine.ts withStanding), marked as the system's, before the live context. */
-export function standingBlock(standing: string | undefined): Array<Record<string, unknown>> {
-  const text = standingText(standing);
-  return text ? [{ type: 'text', text, text_elements: [] }] : [];
+/** In front of the turn's input, never a chat message: a standing update the thread did not take as a developer message (engine.ts
+ *  withStanding), marked as the system's (shared.ts standingText), then the live context (shared.ts contextText). */
+export function inputHead(standing: string | undefined, volatile: string | undefined): Array<Record<string, unknown>> {
+  return [standingText(standing), contextText(volatile)].filter(Boolean).map((text) => ({ type: 'text', text, text_elements: [] }));
 }
 
 /** The engine id of a reasoning block (Codex item id), when Codex sent one. */
@@ -177,10 +171,9 @@ export function reasoningText(summary: unknown): { text?: string } {
 }
 
 /**
- * Runs a turn on an already started/resumed thread. `control` is filled for steer(); `context`
- * (the live context) is sent in front of the input on every turn; `standing`, a standing update the thread did not take as
- * `developer` (engine.ts withStanding), before it, marked as the system's; `developer` joins the turn's record; `access` (default
- * 'full') is the turn's sandbox (isolation.ts turnAccess); `summary`
+ * Runs a turn on an already started/resumed thread. `control` is filled for steer(); `context` (the live context) is sent in front
+ * of the input on every turn, `standing` (an update the thread did not take as `developer`, engine.ts withStanding) before it
+ * (inputHead); `developer` joins the turn's record; `access` (default 'full') is the turn's sandbox (isolation.ts turnAccess); `summary`
  * (D5) asks for reasoning summaries ('auto' for agent turns, 'none' for helper turns); `helper` (engine.ts) arms the cut of a structured turn the model never answers.
  */
 export async function runCodexTurn(args: {
@@ -375,7 +368,7 @@ export async function runCodexTurn(args: {
   input.signal.addEventListener('abort', onAbort, { once: true });
   try {
     const hears = input.input.some((item) => item.type === 'audio') && await codexHearsAudioNow(rpc, input.model);
-    const params: Record<string, unknown> = { threadId, input: [...standingBlock(args.standing), ...contextBlock(args.context), ...codexInput(input.input, hears)], model: input.model, ...turnPermissions(args.access, args.secure?.sandbox) };
+    const params: Record<string, unknown> = { threadId, input: [...inputHead(args.standing, args.context), ...codexInput(input.input, hears)], model: input.model, ...turnPermissions(args.access, args.secure?.sandbox) };
     if (args.effort) params.effort = args.effort;
     if (args.summary) params.summary = args.summary; // D5: TurnStartParams.summary (ReasoningSummary)
     if (input.outputSchema) params.outputSchema = input.outputSchema;
