@@ -35,7 +35,7 @@ import '../contracts/people.ts';
 import { nameOf } from './names.ts';
 import { keepLine, keepTarget, type Keep } from './keep.ts';
 import { namedIn, NO_REQUEST, stepsOf, STEPS_ARE_WORK, tellNamed } from './named.ts';
-import { tell } from './tell.ts';
+import { tell, withdrawWait } from './tell.ts';
 export { tell, withdrawWait } from './tell.ts';
 import '../contracts/open-fs.ts';
 
