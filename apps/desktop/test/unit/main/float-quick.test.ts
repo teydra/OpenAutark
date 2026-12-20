@@ -1,6 +1,6 @@
 // CEO 15.12.2026: the PC bubble's panel follows the phone's (src/main/float-quick.ts, float-bar.ts acts 'details' and
-// 'go', float-bar-page.ts): the important chats of android phoneuse/BubbleQuick and the phone's words (its list is "Up now"
-// since 19.12.2026, TodoButton.renderNow), the same head (arrow, "To: Your tasks", Call, ×) and input (attach, text, Dictate, Send task); no grip, no fold block.
+// 'go', float-bar-page.ts): the important chats of android phoneuse/BubbleQuick and the phone's words (its list is what is up now
+// since 19.12.2026, without a heading since 20.12.2026, TodoButton.renderNow), the same head (arrow, "To: Your tasks", Call, ×) and input (attach, text, Dictate, Send task); no grip, no fold block.
 // Owns: these assertions only. Never: Electron, a real runtime or the Android build.
 
 import { test } from 'node:test';
@@ -106,7 +106,7 @@ test('the panel: the arrow shows the lines, a tap opens, the arrow again or clos
   assert.equal((await bar.act({ act: 'open' })).quick, undefined, 'a closed panel opens without them');
 });
 
-test('the PC panel says what the phone says: same head, same input, same quick words; no grip, no fold block', () => {
+test('the PC panel says what the phone says: same head, same input, same panel words; no grip, no fold block', () => {
   const page = floatPage();
   const head = /<div id="panel"[^>]*>\s*<div class="row">([\s\S]*?)<\/div>/.exec(page)?.[1] ?? '';
   assert.deepEqual([...head.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ['details', 'note', 'call', 'close'], 'head: arrow, To, Call, ×');
@@ -122,11 +122,14 @@ test('the PC panel says what the phone says: same head, same input, same quick w
   for (const gone of ['id="grip"', 'id="fold"', "act: 'menu'"]) assert.ok(!page.includes(gone), `${gone} is gone`);
 
   const todo = read(`${PHONE}TodoButton.java`), now = read(`${PHONE}BubbleNow.java`), chatJava = read(`${PHONE}BubbleChat.java`);
-  for (const word of [QUICK_WORDS.tasks, QUICK_WORDS.loading, QUICK_WORDS.show, QUICK_WORDS.hide, 'Dictate', 'Send task']) assert.ok(todo.includes(`"${word}"`), `the phone says "${word}"`);
-  // The phone's list is what is up now, to-dos and chats (19.12.2026): its own heading and its own empty line, not "Important".
-  assert.match(todo, /private void renderNow\(\) \{\s*quick\.addView\(quickHeading\("Up now"\)\);/);
-  assert.ok(!todo.includes(`quickHeading("${QUICK_WORDS.important}")`), 'to-dos never stand under "Important"');
+  for (const word of [QUICK_WORDS.show, QUICK_WORDS.hide, 'Dictate', 'Send task']) assert.ok(todo.includes(`"${word}"`), `the phone says "${word}"`);
+  // The phone's list is what is up now, to-dos and chats (19.12.2026), its own empty line, not "Important". Since
+  // Stanislaus 20.12.2026 (PR 864: no hint texts, never out of the bubble into the app) it has no heading, no
+  // "Loading …", no "Tasks" link and no "… and N more in the chats"; the PC panel keeps those for now.
+  assert.match(todo, /private void renderNow\(\) \{\s*if \(quickProblem != null\) \{/);
+  for (const gone of ['quickHeading("Up now")', `quickHeading("${QUICK_WORDS.important}")`, `quickLink("${QUICK_WORDS.tasks}"`, `"${QUICK_WORDS.loading}"`, '" more in the chats"'])
+    assert.ok(!todo.includes(gone), `the phone's list has no ${gone}`);
   assert.ok(now.includes('"Nothing is up right now."'), 'the phone says that nothing is up');
-  assert.ok(todo.includes('"… and " + more + " more in the chats"') && quickMore(2) === '… and 2 more in the chats', 'the phone counts the rest the same way');
+  assert.equal(quickMore(2), '… and 2 more in the chats', 'the PC panel counts the rest');
   assert.ok(chatJava.includes(`"${QUICK_WORDS.to}"`), 'the phone names the destination the same way');
 });

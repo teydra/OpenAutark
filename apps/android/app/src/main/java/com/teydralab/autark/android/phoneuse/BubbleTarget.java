@@ -74,6 +74,22 @@ public final class BubbleTarget {
         return auto && words != null && !words.trim().isEmpty();
     }
 
+    // Stanislaus, 20.12.2026: a tap on Call with nothing written listens first, the chooser under it; the first words say whom
+    // (calls.auto, as above), a row tapped says it by hand, and the call opens. Nothing said: the head's chat, as before.
+    static final long CALL_QUIET_MS = 1_500, CALL_SILENT_MS = 6_000, CALL_LONGEST_MS = 15_000;
+
+    /** Whether a tap on Call listens for whom first: Auto on, nothing written yet, and no other take on the microphone. */
+    static boolean listensFirst(boolean auto, String words, boolean micBusy) {
+        return auto && (words == null || words.trim().isEmpty()) && !micBusy;
+    }
+
+    /** Whether the call's words are all there at `now` (elapsedRealtime; `spokeAt` 0: not a word yet): a short quiet after
+     *  speaking, a long silence from the start, or a long speech. */
+    static boolean callHeard(long since, long spokeAt, long now) {
+        if (spokeAt <= 0) return now - since >= CALL_SILENT_MS;
+        return now - spokeAt >= CALL_QUIET_MS || now - since >= CALL_LONGEST_MS;
+    }
+
     /** calls.auto's answer {conversationId, name} as {id, name} (name may be null), or null: no pick. */
     static String[] autoPick(Object answer) {
         if (!(answer instanceof Map)) return null;

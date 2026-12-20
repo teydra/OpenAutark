@@ -422,9 +422,10 @@ public final class TodoTest {
         check(startup.contains("if (todo != null || !UseConsent.agreed(this)) return;")
                 && startup.indexOf("UseConsent.agreed") < startup.indexOf("todo.start()") && service.contains("service.startButton();"));
         check(service.contains("shown.prepareShot(hide)") && service.contains("button.prepareShot(hide)") && service.indexOf("button.prepareShot(hide)") < service.indexOf("takeScreenshot("));
-        check(service.contains("full = capture(session, Long.MAX_VALUE, false, asSeen, observation);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
-        // The overlays stay in a picture only when the AI asks for them: every other capture hides them (the person's Send).
-        check(service.contains("capture(session, deadline, waitForKeyboard, false, null)") && button.contains("service.capture(session, Long.MAX_VALUE, false)")
+        check(service.contains("full = capture(session, Long.MAX_VALUE, false, asSeen, false, observation);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
+        // The overlays are in a picture only when the AI asks for them: a display picture hides them, the person's own one
+        // is the app's window alone where it can be (20.12.2026), and then they stay on the screen.
+        check(service.contains("capture(session, deadline, waitForKeyboard, false, true, null)") && button.contains("service.capture(session, Long.MAX_VALUE, false)")
                 && service.contains("takeScreenshotOfWindow(page.id, getMainExecutor(), callback)"));
         // bubble_tap lets the to-do button take the AI's finger; the AI's own bubble (Pause, ✕, its answers) never does.
         check(service.contains("TodoButton button = onTodo ? null : todo;") && service.contains("bubble.passThrough(true);") && !service.contains("if (!onTodo) bubble.passThrough"));
@@ -520,7 +521,7 @@ public final class TodoTest {
                 && button.contains("touched(); // typing into the field")
                 && button.contains("params.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;")
                 && button.contains("params.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;")
-                && button.contains("boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null;")
+                && button.contains("boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null\n                || camera != null;")
                 && button.contains("if (dictation != null && dictation.sure()) awake.spoke(dictation.spokeAt());")
                 && button.contains("awake.on(SystemClock.elapsedRealtime(), holding)") && !button.contains("updateAwake") && !button.contains("bubbleTouch")
                 && button.contains("main.postDelayed(awakeCheck, ScreenAwake.CHECK_MS)") && button.contains("main.removeCallbacks(awakeCheck); dropDictation();"));
@@ -532,7 +533,7 @@ public final class TodoTest {
                 && !cut.contains("captureAtSend()") && !cut.contains("deliver(") && !cut.contains("submit("));
         // one receiver for the screen and the lock (BubbleLock's): the screen going off cuts the hold first, then the bubble follows the lock
         check(button.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && button.split("new BroadcastReceiver\\(\\)", -1).length == 2
-                && button.contains("if (off) holdCut();\n            BubbleTyping.lockChanged(off);\n            main.post(TodoButton.this::sync);")
+                && button.contains("if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft\n            BubbleTyping.lockChanged(off);\n            main.post(TodoButton.this::sync);")
                 && button.contains("if (hold.active() && !hold.released()) { holdCut(); return true; }") && button.contains("service.unregisterReceiver(lockChanged)"));
         // the lock or the person hiding the bubble finishes a running take instead of dropping it; its words land in the draft while the window is gone
         check(button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();")
@@ -614,7 +615,7 @@ public final class TodoTest {
     private static void panelWiring(String button, String note, String pick, String manifest) throws Exception {
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private ImageView icon("));
         // one composer as in the app's chat: the text, under it screenshot, photo and attach side by side, mic and send at the right; the menu above it
-        String[] order = { "R.drawable.ic_todo_up", "R.drawable.ic_todo_settings", "R.drawable.ic_todo_call", "R.drawable.ic_todo_close", "menu = makeMenu()",
+        String[] order = { "R.drawable.ic_todo_up", "R.drawable.ic_todo_settings", "R.drawable.ic_todo_call", "R.drawable.ic_stat_autark", "menu = makeMenu()",
                 "composer.addView(editorSlot", "R.drawable.ic_todo_screen", "R.drawable.ic_todo_camera", "R.drawable.ic_todo_attach", "R.drawable.ic_todo_mic", "R.drawable.ic_todo_send",
                 "composer.addView(input", "view.addView(composer" };
         for (int at = 0, from = -1; at < order.length; at++) {
@@ -630,12 +631,13 @@ public final class TodoTest {
                 && tap.indexOf("OLD_ANDROID") < tap.indexOf("busy || shooting"), "its tap says that Android 11 is needed");
         check(panel.contains("toggleQuick(true)") && !button.contains("ic_todo_plus"));
         check(!panel.contains("Color.argb(40, 255, 255, 255)"), "no box inside the panel's box");
-        // Stanislaus, 18.12.2026: the x closes the small window only – the dot stays, also over the Autark app; hiding it is a settings row, no drag target
-        check(panel.contains("\"Collapse\", () -> { dodgeTouched = appFront; fold(); }"));
+        // Stanislaus, 20.12.2026: the turning Autark mark closes the small window only – the dot stays, also over the Autark app;
+        // hiding it is a drop on the red target at the bottom (no settings row any more – his word of 18.12 is replaced)
+        check(panel.contains("\"Collapse\", () -> fold())"));
         String collapse = button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say("));
         check(!collapse.substring(0, collapse.indexOf("\n    }\n")).contains("HIDDEN") && !collapse.substring(0, collapse.indexOf("\n    }\n")).contains("hide("));
         String rows = button.substring(button.indexOf("private void renderSettings()"), button.indexOf("private void togglePhoneAudio()"));
-        check(rows.contains("quickRow(\"Hide bubble\", this::hide, true)") && button.contains("place.edit().putBoolean(HIDDEN, true).apply();") && !button.contains("showBin") && !button.contains("overBin"));
+        check(!rows.contains("Hide bubble") && button.contains("place.edit().putBoolean(HIDDEN, true).apply();") && button.contains("TodoPlace.overBin(") && button.contains("new DropBin("));
         // a picture that did not come: its reason is said and kept for the PC's log, never only "failed"
         String shoot = button.substring(button.indexOf("private void shoot()"), button.indexOf("private Bitmap shot("));
         check(shoot.contains("shotFailed(why); say(why.say());") && shoot.contains("catch (ShotFail error)") && button.contains("report(company, \"shot.failed\", Json.map(\"reason\", fail.log()"));
@@ -673,8 +675,13 @@ public final class TodoTest {
         check(hold.contains("look != Look.DOT") && !hold.contains("AudioNote") && !hold.contains("BubblePick"));
         // the photo and the files come through the invisible activity, which phone use passes over like the typing window
         check(button.contains("pick(BubblePick::photo)") && button.contains("pick(BubblePick::files)") && button.contains("picker.pick(service, dp(THUMB_DP), pickResult())"));
-        check(pick.contains("at.width = SIZE;") && pick.contains("MediaStore.ACTION_IMAGE_CAPTURE") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
-                && pick.contains("requestPermissions(new String[] { Manifest.permission.CAMERA }") && pick.contains("TodoPost.FILE_MAX_BYTES"));
+        check(pick.contains("at.width = SIZE;") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
+                && pick.contains("ask.add(Manifest.permission.CAMERA)") && pick.contains("requestPermissions(ask.toArray(new String[0]), ASK)") && pick.contains("TodoPost.FILE_MAX_BYTES"));
+        // Stanislaus 20.12.2026: the camera is the bubble's own preview, never the camera app; the mark records while it is open
+        check(!pick.contains("ACTION_IMAGE_CAPTURE") && !button.contains("ACTION_IMAGE_CAPTURE") && button.contains("new BubbleCamera(service, windows, dp(THUMB_DP), cameraListener())"));
+        String fold = button.substring(button.indexOf("private void fold() {"), button.indexOf("private void collapse()"));
+        check(fold.indexOf("camera.press();") >= 0 && fold.indexOf("camera.press();") < fold.indexOf("window.fold(closeIcon)"));
+        check(button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say(")).contains("closeCamera();"));
         check(manifest.contains("android:name=\".phoneuse.BubblePick\" android:exported=\"false\"") && !manifest.contains("READ_EXTERNAL_STORAGE") && !manifest.contains("READ_MEDIA_"));
     }
 
@@ -782,9 +789,10 @@ public final class TodoTest {
                 && load.contains("BubbleLock.readable(locked())") && load.contains("round != quickRound") && !load.contains("messages.send") && !load.contains("work.execute"));
         String render = button.substring(button.indexOf("private void renderQuick()"), button.indexOf("private TextView quickHeading("));
         check(render.contains("if (showingSettings) renderSettings();") && render.indexOf("private void renderSettings()") < render.indexOf("this::cycleLock"));
-        check(render.contains("message(BubbleNow.top(row, now, ZoneId.systemDefault()), BubbleNow.body(row), ROW_LINES, () -> enter(row))") && render.contains("row.task ? PhoneRoutes.task(row.id) : PhoneRoutes.chat(row.id)") && render.contains("openRoute(\"#/tasks\")") && render.contains("this::cycleLock") && render.contains("!quickReadable"));
-        // S9 check 27.11.2026: Tasks keeps its › – it is its own view, only the words are cut; R27 (#83): the lock-screen row changes in place, no dialog
-        check(render.contains("quickLink(\"Tasks\"") && render.contains("quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true)") && !render.contains("›"));
+        // Stanislaus, 20.12.2026: no way into the app from the list or an opened row – a tap opens it here to read and answer
+        check(render.contains("message(BubbleNow.top(row, now, ZoneId.systemDefault()), BubbleNow.body(row), ROW_LINES, () -> enter(row))") && !render.contains("PhoneRoutes.task(row.id)") && !render.contains("openRoute(\"#/tasks\")") && render.contains("this::cycleLock") && render.contains("!quickReadable"));
+        // R27 (#83): the lock-screen row changes in place, no dialog; no Tasks link (PR 864)
+        check(!render.contains("quickLink(\"Tasks\"") && render.contains("quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true)") && !render.contains("›"));
         String link = button.substring(button.indexOf("private LinearLayout quickLink("), button.indexOf("private void openRoute("));
         check(link.contains("new LinearLayout.LayoutParams(0, -2, 1)") && link.contains("quickRow(\"›\"") && link.contains("new LinearLayout.LayoutParams(-2, -2)"));
         // S9 check 27.11.2026: the panel is opaque – the home screen showed through behind the buttons and the field
@@ -793,8 +801,8 @@ public final class TodoTest {
                 && button.contains("box.setColor(FIELD_BG)") && !panel.contains("setAlpha(") && !panel.contains("background.setColor(BG)"));
         // S9 check 27.11.2026: One UI names the App info entry "In-App notification settings" – the question names only the arrow
         String askText = button.substring(button.indexOf("private LinearLayout makeAsk()"), button.indexOf("private void chooseLock("));
-        check(askText.contains("with the arrow at the top of the bubble.\"")
-                && !askText.contains("App-Info") && !askText.contains("App info"));
+        check(!askText.contains("with the arrow at the top of the bubble.\"") && askText.contains("the question alone: no explaining line")
+                && !askText.contains("App-Info") && !askText.contains("App info")); // 20.12.2026: no explaining line at all
         check(manifest.contains("android.intent.action.APPLICATION_PREFERENCES")); // the entry itself stays
         check(button.contains("R.drawable.ic_todo_up") && button.contains("this::toggleQuick") && button.contains("putExtra(PhoneRoutes.EXTRA, route)"));
         check(button.substring(button.indexOf("private void cycleLock()"), button.indexOf("private ImageView icon(")).contains("if (locked())"));

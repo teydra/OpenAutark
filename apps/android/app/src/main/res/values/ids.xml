@@ -6,6 +6,16 @@
     <item type="id" name="autark_todo" />
     <!-- The bubble's screenshot light (ShotFlash): no overlay to operate, only known to the next capture. -->
     <item type="id" name="autark_flash" />
+    <!-- The red x a dragged dot is dropped on to hide the bubble (DropBin): only there during the drag, takes no touch. -->
+    <item type="id" name="autark_drop_bin" />
+    <!-- The camera's preview in the bubble's window (BubbleCamera). -->
+    <item type="id" name="autark_camera" />
+    <item type="id" name="autark_action_shutter" />
+    <item type="id" name="autark_action_record_video" />
+    <item type="id" name="autark_action_flash" />
+    <item type="id" name="autark_action_switch_camera" />
+    <item type="id" name="autark_action_close_camera" />
+    <item type="id" name="autark_action_more_files" />
     <!-- Static action names for the explicit bubble tree. No editor or recipient labels. -->
     <item type="id" name="autark_action_bubble_settings" />
     <item type="id" name="autark_action_show_details" />

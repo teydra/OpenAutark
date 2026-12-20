@@ -48,6 +48,17 @@ final class TodoPlace {
         return !dragged(fingerX - homeX, fingerY - homeY, reach) || !dragged(dotX - homeX, dotY - homeY, reach);
     }
 
+    /** The middle of the red x the dragged dot is dropped on to hide the bubble (Stanislaus, 20.12.2026): at the bottom in
+     *  the middle, `lift` px above the screen's bottom edge (above the navigation bar). */
+    static int[] bin(int screenWidth, int screenHeight, int size, int lift) {
+        return new int[] { screenWidth / 2, Math.max(size / 2, screenHeight - lift - size / 2) };
+    }
+
+    /** The dragged dot is over the red x: the finger or the dot's middle within `reach` of its middle (as home()). */
+    static boolean overBin(int fingerX, int fingerY, int dotX, int dotY, int[] bin, int reach) {
+        return bin != null && home(fingerX, fingerY, dotX, dotY, bin[0], bin[1], reach);
+    }
+
     /** The finger let go within `edge` px of the left or right side: the dot becomes the tab there. */
     static boolean droppedAtEdge(float fingerX, int screenWidth, int edge) { return fingerX <= edge || fingerX >= screenWidth - edge; }
 
