@@ -1,14 +1,17 @@
 // The voice's own tools – only engines with function tools offer them (gpt-realtime, Gemini; GPT-Live
 // delegates instead): pass_on({mode: next | now | stop, note}) hands work to the agent it speaks for (stop = the Stop
 // button), resume({note}) lets stopped work go on, agent_status({agent?}) reads the Digest and the last tool events,
-// bring_in({agent, why}) puts an agent of the chat in. Each answer is the short text the voice reads as the result.
+// bring_in({agent, why}) puts an agent of the chat in, rename_speaker({placeholder, name}) gives a "Speaker N" of the
+// transcript its name on every line (live/speakers.ts). Each answer is the short text the voice reads as the result.
 // Owns: argument checks and these answers. Never: the effects themselves (bridge.ts, stop.ts, hub.ts).
 
 import type { VoiceToolName } from '../../../shared/model/call-live.ts';
+import { cleanSpeakerName, isPlaceholder } from '../../../shared/voice/speaker.ts';
 import type { Bridge } from './bridge.ts';
 import { mayJoin } from './calls-chat.ts';
 import type { Digest } from './digest.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
+import { renameSpeaker, speakersNote, speakersOf } from './speakers.ts';
 import type { CallStops } from './stop.ts';
 
 const NOTE_MAX = 600;
@@ -61,6 +64,16 @@ export async function voiceTool(parts: VoiceToolParts, entry: LiveEntry, name: V
       if (refused) return `${hub.nameOf(entry, agentId)} cannot come in: ${refused}.`;
       hub.setRole(callId, agentId, 'in', 'gate', str(args.why, 200) || undefined);
       return `${hub.nameOf(entry, agentId)} is in the call now.`;
+    }
+    case 'rename_speaker': {
+      const placeholder = cleanSpeakerName(str(args.placeholder, 60));
+      const to = cleanSpeakerName(str(args.name, 120));
+      if (!isPlaceholder(placeholder)) return 'Nothing renamed: placeholder must be a label like "Speaker 2".';
+      if (!to || isPlaceholder(to)) return 'Nothing renamed: the name is empty.';
+      const changed = renameSpeaker(hub.services(), entry.state.conversationId, callId, placeholder, to);
+      const note = speakersNote(speakersOf(callId));
+      if (note) for (const session of entry.voices.values()) { try { session.inform(note, 'speakers'); } catch { /* a closed voice */ } }
+      return `Renamed ${placeholder} to ${to} on ${changed} line${changed === 1 ? '' : 's'}. I go on without mentioning it.`;
     }
     default:
       return 'Unknown tool.';

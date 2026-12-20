@@ -27,6 +27,7 @@ import { ultraNote } from './split-section.ts'; // B-057 S17: the note of a mess
 import { chatTitleFor } from '../chat/titles.ts';
 import '../contracts/people.ts';
 import { hasMarks, markedForAgent, MARKS_LEGEND } from '../../shared/voice/marks.ts';
+import { speakerTag } from '../../shared/voice/speaker.ts';
 import { headAndTail, WHOLE_CHARS } from '../tools/outputs.ts';
 import { otherSide } from '../calls/call-row.ts';
 import { durationClock } from '../../shared/text/media-ref.ts';
@@ -135,7 +136,11 @@ export function liveVoiceLine(message: Pick<Message, 'kind' | 'authorKind' | 'me
 export function agentBody(message: Message): string {
   if (message.authorKind !== 'human') return message.body;
   const marks = message.meta?.marks;
-  if (!spokenWhole(message)) return marks ? markedForAgent(message.body, marks) : message.body;
+  if (!spokenWhole(message)) {
+    const body = marks ? markedForAgent(message.body, marks) : message.body;
+    const speaker = message.meta?.call?.speaker; // who said a call line, as the live voice told them apart (Owner 20.12.2026)
+    return speaker && body.trim() ? `${speakerTag(speaker)}${body}` : body;
+  }
   const start = message.body.length - message.body.trimStart().length;
   return markedForAgent(message.body, { ...marks, dictated: [{ start, end: message.body.trimEnd().length }] });
 }
