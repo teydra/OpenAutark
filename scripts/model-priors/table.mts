@@ -1,15 +1,18 @@
 // Builds the model table an AI picks models by, from the open sources in sources.mts: an overall score, intelligence alone,
 // cost per task and cost per solved task as separate figures, people's votes beside them. The daily workflow
-// (.github/workflows/model-priors.yml) builds it, generate.mts puts its scores into the feed the app reads (20.12.2026);
-// model-table.json beside this file is the last good table, without AA's raw figures (its free access allows no
-// redistribution).
+// (.github/workflows/model-priors.yml) builds it, generate.mts puts its scores into the feed the app reads (20.12.2026).
+// table.json holds AA's figures and feeds only that feed; model-table.json beside this file is a copy of table-open.json,
+// the same table without AA's figures (its free access allows no redistribution): the workflow's --last and its fallback
+// when the live build fails.
 //   node scripts/model-priors/table.mts --out <dir>                  live: no account needed; AA with
 //                                                                    ARTIFICIAL_ANALYSIS_API_KEY, or --aa <recorded file>
 //   node scripts/model-priors/table.mts --recorded <dir> --out <dir> no network: the files of sources.mts RECORDS and aa.json
 //                                                                    in <dir>
 //   --last <table.json>  the table of the run before (default: the one in --out)
 //   --save <dir>         live: also keep each open source's answer there as its recorded file (AA's never: no redistribution)
-// It writes table.json (figures, and each source's answer for the next run), table.md (the short table, see currentRows),
+// It writes table.json (figures, and for the next run each source's answer and Arena's first places; of AA's figures only a
+// digest for check.mts), table-open.json (the same without AA's figures),
+// table.md (the short table, see currentRows),
 // table-all.md, table-without-aa.md, lines.md (what the AI reads beside the table) and report.md (fits, misses, names
 // without a match).
 //
@@ -35,6 +38,7 @@
 // Owns: the scale, the averages, the effort notes, the choice between a fresh and the last good answer, the written files.
 // Never: folds cost and scores into one number, guesses a match or a gap, or writes anything when no table can be built.
 
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -163,16 +167,21 @@ function scoreOf(values: ReadonlyArray<readonly [SourceId, number]>, lines: Line
 export interface Step { test: SourceId; key: string; name: string; from: Effort; to: Effort; points: number; ratio: number; value: number; low: number; high: number; verdict: 'better' | 'worse' | 'usual'; flips: boolean }
 
 /**
- * Every step up one test measured and its value (points per doubling of the cost) against the usual one there. A test
- * figure without its own cost takes `costOf`: an AA figure without its cost to run the index, the table's cost per task at the same effort.
+ * Every step up one test measured and its value (points per doubling of the cost) against the usual one there. With
+ * `costOf` (AA: the table's cost per task at the same effort) a model whose figures do not all name their own cost takes
+ * `costOf` for all of them: one cost basis per model, never AA's cost against Arena's dollars. Of an effort AA states twice
+ * for one model (its variants "with fallback") the best counts, as for its scores (matchModels): never a step high → high.
  */
 export function effortSteps(models: readonly Matched[], test: SourceId, slope: number, costOf?: (model: Matched, effort: Effort) => number | undefined): { usual?: number; steps: Step[]; report: string[] } {
   const report: string[] = [];
   const half = (figure: Figure) => (figure.low === undefined && figure.high === undefined && test === 'aa' ? AA_HALF : ((figure.high ?? figure.score) - (figure.low ?? figure.score)) / 2);
   const steps = models.flatMap((model): Step[] => {
-    const measured = (model.figures[test] ?? []).flatMap((figure) => {
-      const cost = figure.effort && (figure.cost ?? costOf?.(model, figure.effort));
-      return cost ? [{ ...figure, effort: figure.effort!, cost }] : [];
+    const stated = (model.figures[test] ?? []).filter((figure): figure is Figure & { effort: Effort } => figure.effort !== undefined);
+    const once = [...new Set(stated.map((figure) => figure.effort))].map((effort) => best(stated.filter((figure) => figure.effort === effort)) as Figure & { effort: Effort });
+    const own = !costOf || once.every((figure) => figure.cost !== undefined);
+    const measured = once.flatMap((figure) => {
+      const cost = own ? figure.cost : costOf(model, figure.effort);
+      return cost ? [{ ...figure, cost }] : [];
     }).sort((a, b) => effortRank(a.effort) - effortRank(b.effort));
     return measured.slice(1).flatMap((up, index): Step[] => {
       const down = measured[index];
@@ -245,12 +254,12 @@ const categoryName = (category: string) => category.replace(/^industry_/, '').re
 /**
  * Where Arena ranks a model first of all models, board by board: "agent; agent capability (overall and all 3 categories);
  * text with style control: french". A board's own category "overall" counts as the board; the others are its categories.
- * Undefined where it leads none.
+ * `keyFor`: matchModels' key of a name, so "Hy4 (High)" meets the row "Tencent Hy4". Undefined where it leads none.
  */
-export function firstsText(firsts: readonly First[], key: string): string | undefined {
+export function firstsText(firsts: readonly First[], key: string, keyFor: (name: string) => string = keyOf): string | undefined {
   const parts = (Object.keys(ARENA_BOARDS) as ArenaBoard[]).flatMap((board) => {
     const all = [...new Set(firsts.filter((first) => first.board === board && first.category !== 'overall').map((first) => first.category))];
-    const own = firsts.filter((first) => first.board === board && keyOf(first.name) === key);
+    const own = firsts.filter((first) => first.board === board && keyFor(first.name) === key);
     if (!own.length) return [];
     const overall = own.some((first) => first.category === 'overall');
     const won = all.filter((category) => own.some((first) => first.category === category));
@@ -381,7 +390,7 @@ const signed = (value: number) => `${value < 0 ? '−' : '+'}${Math.abs(value).t
 /** The table from the answers at hand; throws when a source cannot be put on the scale. */
 export function buildTable(answers: Answers, arenaFirsts: readonly First[] = []): Table {
   if (!answers.aa) throw new Error('no figures of Artificial Analysis: there is no scale to put the others on');
-  const { models, report } = matchModels(answers);
+  const { models, report, keyFor } = matchModels(answers);
   const samples = samplesOf(models);
   const lines = fitSources(samples);
   for (const id of RATING) {
@@ -451,7 +460,7 @@ export function buildTable(answers: Answers, arenaFirsts: readonly First[] = [])
     const [notes, openNotes] = [steps, openSteps].map((part) => effortNotes(part, model.key));
     if (openOverall !== undefined && !(openOverall > 0)) left.lowOpen.push(model.name);
     const released = Object.values(model.figures).flatMap((figures) => (figures ?? []).flatMap((figure) => figure.released ?? [])).sort().at(-1);
-    const firsts = firstsText(arenaFirsts, model.key);
+    const firsts = firstsText(arenaFirsts, model.key, keyFor);
     return [{
       key: model.key,
       name: model.name,
@@ -492,9 +501,16 @@ const byOverall = (a: Row, b: Row) => b.overall - a.overall || a.name.localeComp
 export function rowsWithoutAa(rows: readonly Row[]): Row[] {
   return rows.flatMap((row): Row[] => {
     if (!row.open) return [];
-    const { intelligence: _, efforts: _efforts, note: _note, ...rest } = row;
-    return [{ ...rest, ...row.open, sources: row.sources.filter((id) => id !== 'aa') }];
+    const { intelligence: _, efforts: _efforts, note: _note, open, extended, ...rest } = row;
+    const others = extended?.filter((id) => id !== 'aa') ?? [];
+    return [{ ...rest, ...open, sources: row.sources.filter((id) => id !== 'aa'), ...(others.length ? { extended: others } : {}) }];
   }).sort(byOverall);
+}
+
+/** What table-open.json holds: the table without AA's own figures, committed as model-table.json (AA's free access allows no redistribution). */
+export function openTable(table: Pick<Table, 'rows' | 'usual'>): { usualStep: Table['usual']; rows: Row[] } {
+  const { aa: _, ...usualStep } = table.usual;
+  return { usualStep, rows: rowsWithoutAa(table.rows) };
 }
 
 const NUMBER = /\d+/g;
@@ -575,18 +591,24 @@ function byEffort(row: Row, value: number | undefined, at: (entry: EffortScores[
 const OVERALL = "Overall: the tests named beside it together – agent work (Arena's agent sessions), coding (SWE-rebench, DeepSWE), general tests (Artificial Analysis, Epoch) –, each skill one vote, on Artificial Analysis' 0–100 scale";
 const INTELLIGENCE = 'Intelligence: the general tests with exact answers alone (Artificial Analysis, Epoch)';
 const ARENA_VOTES = "Arena (people's votes): people vote blind for the better of two real answers, thousands of votes per model – the best signal for how an answer feels in practice; arena.ai's default text board with style control, so style and length sway it less; 100 points apart, the higher one wins about 64 of 100 votes.";
-const ARENA_FIRSTS = 'Arena rank 1 on: the Arena boards (agent sessions, text, webdev, vision) and their categories where Arena ranks the model first of all models (its field rank, so models it cannot tell apart can share the place); "–": first on none.';
-/** The credit of Arena's first places, as of the newest board. */
-export const firstsCredit = (date: string) => `Arena (lmarena-ai), first places (field rank) on its boards ${Object.values(ARENA_BOARDS).join(', ')} (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), ${date}, licence: CC BY 4.0`;
-/** The newest release among Arena's first places; undefined without them. */
-const firstsDate = (firsts: readonly First[]) => firsts.map((first) => first.date).sort().at(-1);
+const ARENA_FIRSTS = 'Arena rank 1 on: the Arena boards (agent sessions, text, webdev, vision) and their categories where Arena ranks the model first of all models (its field rank, so models it cannot tell apart can share the place), at any effort Arena lists it at; a board released over a week before the newest one is left out; "none": first on none.';
+/** The credit of Arena's first places: the boards they come from (a stale board was left out, so it is not named) and their releases. */
+export const firstsCredit = (date: string, firsts: readonly First[]) => {
+  const boards = (Object.keys(ARENA_BOARDS) as ArenaBoard[]).filter((board) => firsts.some((first) => first.board === board));
+  return `Arena (lmarena-ai), first places (field rank) on its boards ${boards.map((board) => ARENA_BOARDS[board]).join(', ')} (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), ${date}, licence: CC BY 4.0`;
+};
+/** The release of Arena's first places, "oldest to newest" where its boards differ; undefined without them. */
+function firstsDate(firsts: readonly First[]): string | undefined {
+  const dates = firsts.map((first) => first.date).sort();
+  return dates.length ? (dates[0] === dates.at(-1) ? dates[0] : `${dates[0]} to ${dates.at(-1)}`) : undefined;
+}
 
 /** The table as Markdown; `rows` are the table's, the ones without AA, or the short table's (`chosen`: how many it chose from, of how many). */
 export function tableText(rows: readonly Row[], used: Record<SourceId, Used>, chosen?: { current: number; all: number }, firsts: readonly First[] = []): string {
   const lines = rows.map((row) => `| ${[
     cell(row.name),
     `${row.extended?.some((id) => row.sources.includes(id)) ? '~' : ''}${byEffort(row, row.overall, (entry) => entry.overall, true)}`,
-    byEffort(row, row.intelligence, (entry) => entry.intelligence, false), sourcesText(row), costText(row), solvedText(row), votesText(row), cell(row.firsts ?? '–'), cell(row.note ?? ''),
+    byEffort(row, row.intelligence, (entry) => entry.intelligence, false), sourcesText(row), costText(row), solvedText(row), votesText(row), cell(row.firsts ?? (firsts.length ? 'none' : '–')), cell(row.note ?? ''),
   ].join(' | ')} |`);
   const day = firstsDate(firsts);
   const derived = SOURCE_IDS.filter((id) => rows.some((row) => row.costs.some((cost) => !cost.from.includes('arena') && cost.from.includes(id))));
@@ -596,7 +618,7 @@ export function tableText(rows: readonly Row[], used: Record<SourceId, Used>, ch
     `${OVERALL}, at the effort in brackets, the model's other efforts after it; ${CODING}. ${INTELLIGENCE}; <0: below the end of the scale. ~ beside a score: outside the models its source was compared on. Cost per task in Arena's dollars, solved or not${derived.length ? `; ~ there: worked out from ${derived.map(short).join(' and ')} alone` : ''}. Cost per solved task: compare only inside one test. ${ARENA_VOTES} ${ARENA_FIRSTS} –: not measured.`, '',
     "| Model | Overall | Intelligence | Tests | Cost per task by effort | Cost per solved task | Arena (people's votes) | Arena rank 1 on | Effort note |", '|---|---|---|---|---|---|---|---|---|', ...lines, '',
     'Sources (credited as their licences ask), rescaled and averaged:', '', ...listed(used).map((id) => `- ${short(id)}: ${SOURCES[id].credit}, ${dated(id, used)} – licence: ${SOURCES[id].licence}`),
-    ...(day ? [`- Arena rank 1: ${firstsCredit(day)}`] : []), '',
+    ...(day ? [`- Arena rank 1: ${firstsCredit(day, firsts)}`] : []), '',
   ].join('\n');
 }
 
@@ -620,7 +642,7 @@ export function guideText(table: Table, used: Record<SourceId, Used>, firsts: re
     `An effort note stands only where one step up is clearly better or worse value than usual${usual.length ? ` (usual for twice the cost: ${usual.join(', ')})` : ''}; the other tests that measured the same step stand beside it with what they found, "(one test)" where none did. No note: nothing unusual measured, or nothing measured.`,
     'These are tests of demanding work. On simple jobs the models lie closer together than here, so a cheaper one often does as well.',
     'Where your own experience with a model disagrees with the table, your experience counts.',
-    `Sources: ${[...listed(used).map((id) => `${SOURCES[id].credit}, licence: ${SOURCES[id].licence}`), ...(day ? [firstsCredit(day)] : [])].join('; ')}.`, '',
+    `Sources: ${[...listed(used).map((id) => `${SOURCES[id].credit}, licence: ${SOURCES[id].licence}`), ...(day ? [firstsCredit(day, firsts)] : [])].join('; ')}.`, '',
   ].join('\n');
 }
 
@@ -656,7 +678,7 @@ export function reportText(table: Table, used: Record<SourceId, Used>): string {
   ].join('\n');
 }
 
-/** The answers without AA's own figures: table.json is committed as scripts/model-priors/model-table.json, and AA's free access allows no redistribution. */
+/** The answers without AA's own figures: the next run's last good answers, and table-open.json is committed as scripts/model-priors/model-table.json. */
 const withoutAa = ({ aa: _, ...open }: Answers): Answers => open;
 
 /** The answers the table of an earlier run was built from. */
@@ -667,6 +689,21 @@ export function readLast(file: string): Answers {
   }
   return sources;
 }
+
+/** Arena's first places an earlier run kept; none where the file holds none or holds them in another shape. */
+export function lastFirsts(file: string): First[] {
+  let firsts: unknown;
+  try {
+    ({ firsts } = JSON.parse(readFileSync(file, 'utf8')) as { firsts?: unknown });
+  } catch {
+    return [];
+  }
+  const sound = (first: Partial<First> | null) => typeof first?.board === 'string' && Object.hasOwn(ARENA_BOARDS, first.board) && typeof first.category === 'string' && typeof first.name === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String(first.date));
+  return Array.isArray(firsts) && firsts.every(sound) ? (firsts as First[]) : [];
+}
+
+/** A digest of AA's figures: the table keeps it instead of them, so check.mts --aa can tell the answer it was built from. */
+export const aaDigest = (answer: Answer) => createHash('sha256').update(JSON.stringify(answer.figures)).digest('hex');
 
 async function got(read: () => Answer | Promise<Answer>): Promise<Got> {
   try {
@@ -711,18 +748,6 @@ export async function main(args: readonly string[], env: Record<string, string |
       return read(text);
     });
   }
-  // Arena's first places only name where a model wins: without them the table stands as before
-  let firsts: First[] = [];
-  try {
-    const file = recorded && path.join(recorded, FIRSTS.file);
-    if (!file || existsSync(file)) {
-      const text = file ? readFileSync(file, 'utf8') : await FIRSTS.text();
-      if (save) writeFileSync(path.join(save, FIRSTS.file), text);
-      firsts = FIRSTS.read(text);
-    }
-  } catch (error) {
-    print(`Arena firsts left out of this run (${error instanceof Error ? error.message : String(error)})`);
-  }
   const lastFile = values.last ?? path.join(out, 'table.json');
   let last: Answers = {};
   if (values.last || existsSync(lastFile)) {
@@ -732,15 +757,31 @@ export async function main(args: readonly string[], env: Record<string, string |
       print(`no last good answers: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  // Arena's first places only name where a model wins: when they cannot be read, the last good ones stay, else none
+  let firsts: First[] = [];
+  try {
+    const file = recorded && path.join(recorded, FIRSTS.file);
+    if (!file || existsSync(file)) {
+      const text = file ? readFileSync(file, 'utf8') : await FIRSTS.text();
+      if (save) writeFileSync(path.join(save, FIRSTS.file), text);
+      firsts = FIRSTS.read(text);
+    }
+  } catch (error) {
+    firsts = existsSync(lastFile) ? lastFirsts(lastFile) : [];
+    print(`Arena firsts left out of this run (${error instanceof Error ? error.message : String(error)})${firsts.length ? `: the last good ones of ${firstsDate(firsts)} stay` : ''}`);
+  }
   const used = chooseAnswers(fresh, last);
   for (const id of SOURCE_IDS) if (used[id].why) print(`${SOURCES[id].name} left out of this run (${used[id].why})${used[id].lastGood ? `: the last good answer of ${used[id].answer?.date} stays` : ''}`);
   const answers = answersOf(used);
   if (!RATING.some((id) => id !== 'aa' && answers[id])) throw new Error('no open source has a usable answer: no table');
   const table = buildTable(answers, firsts);
   const day = firstsDate(firsts);
-  const credits = [...listed(used).map((id) => `${SOURCES[id].credit}, ${dated(id, used)}, licence: ${SOURCES[id].licence}`), ...(day ? [firstsCredit(day)] : [])];
+  const credits = [...listed(used).map((id) => `${SOURCES[id].credit}, ${dated(id, used)}, licence: ${SOURCES[id].licence}`), ...(day ? [firstsCredit(day, firsts)] : [])];
+  // beside the answers: Arena's first places for the next run, and of AA's figures only their digest (check.mts --aa)
+  const kept = { ...(firsts.length ? { firsts } : {}), ...(answers.aa ? { aaDigest: aaDigest(answers.aa) } : {}) };
   const files = {
-    'table.json': `${JSON.stringify({ $source: `${credits.join('; ')}. Rescaled and averaged.`, built: now, usualStep: table.usual, rows: table.rows, sources: withoutAa(answers) })}\n`,
+    'table.json': `${JSON.stringify({ $source: `${credits.join('; ')}. Rescaled and averaged.`, built: now, usualStep: table.usual, rows: table.rows, sources: withoutAa(answers), ...kept })}\n`,
+    'table-open.json': `${JSON.stringify({ $source: `${credits.filter((credit) => !credit.startsWith(SOURCES.aa.credit)).join('; ')}. Rescaled onto the scale of ${SOURCES.aa.credit} and averaged, without its own figures.`, built: now, ...openTable(table), sources: withoutAa(answers), ...kept })}\n`,
     'table.md': shortText(table.rows, used, firsts),
     'table-all.md': tableText(table.rows, used, undefined, firsts),
     'table-without-aa.md': tableText(rowsWithoutAa(table.rows), { ...used, aa: { lastGood: false } }, undefined, firsts),

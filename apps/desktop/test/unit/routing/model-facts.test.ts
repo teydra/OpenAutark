@@ -25,6 +25,7 @@ test('price text: "$4/$20", "$0.1/$0.5"; none without a price', () => {
 /** The table's rows without its two head lines, the count and the credits at the end. */
 const rows = (table: string) => table.split('\n').slice(2).filter((line) => line.includes(' | '));
 const names = (table: string) => rows(table).map((line) => line.split(' | ')[0]);
+const AA_SOURCE = 'Source: Artificial Analysis (https://artificialanalysis.ai).';
 
 const options = (models: ModelInfo[], accounts = ACCOUNTS) => availableEntries(
   models.filter((model) => !specialistKinds(model)),
@@ -50,11 +51,11 @@ test('the table uses real AA ratings, not internal smarts, and shows the latest 
     'qwen3.8 | – | – | – | – | – | – | – | local | – | –',
   ]);
   const [source, columns] = table.split('\n');
-  assert.match(source, /^Benchmark figures, not our price; "–" = not measured, never zero.*models\.list\.$/, 'one short line points to models.list for the legend and sources');
-  assert.ok(source.length < 250, 'the legend and the credits are not repeated in every prompt');
+  assert.match(source, /^Benchmark figures, not our price; "–" = not measured, never zero.*models\.list\.$/, 'one short line points to models.list for the full legend');
+  assert.ok(source.length < 250, 'the full legend is not repeated in every prompt');
   assert.equal(columns.split(' | ').length, 11, 'one column per cell of a row');
   assert.equal(columns.split(' | ').slice(1, 5).join(' | '), "overall | intelligence | Arena (people's votes) | Arena rank 1 on", 'the three values side by side, overall first, then where Arena ranks it first');
-  assert.doesNotMatch(table, /Artificial Analysis|Sources \(credited/, 'the credits stand in models.list, not the prompt');
+  assert.equal(table.split('\n').at(-1), AA_SOURCE, 'only AA rates them, so only AA is named under the rows');
   assert.equal(factsTable(options([...models].reverse()), recent), table, 'catalog order does not affect output');
   assert.equal(factsTable([]), '');
 });
@@ -73,7 +74,7 @@ test(`at most ${FACTS_MODELS} models, duplicates counted once; a used one is nev
   const table = factsTable(options(withDuplicate), [{ model: 'Model 0b', count: 2 }]);
   assert.deepEqual(names(table), [...Array.from({ length: FACTS_MODELS - 1 }, (_, i) => `Model ${11 - i}b`), 'Model 0b'], 'the used one is in, the rest are the best-rated');
   assert.match(rows(table)[0], / \| plan or API key \| /);
-  assert.ok(table.endsWith(`\n(+4 more in models.list)`));
+  assert.ok(table.endsWith(`\n(+4 more in models.list)\n${AA_SOURCE}`));
   assert.ok(rows(table).every((line) => line.length < 80), 'a row is short');
 });
 
@@ -83,7 +84,7 @@ test('the last place goes to the best-rated model with no recent use, so a new r
   const unused = [model('Newer', { aaIndex: 70 }), model('Other', { aaIndex: 60 }), model('Unrated', { smarts: 99 })];
   const table = factsTable(options([...used, ...unused]), recent);
   assert.deepEqual(names(table), ['Newer', ...used.slice(0, -1).map((entry) => entry.name).reverse()], 'one place only: the least used model makes way');
-  assert.ok(table.endsWith(`(+3 more in models.list)`));
+  assert.ok(table.endsWith(`(+3 more in models.list)\n${AA_SOURCE}`));
   assert.ok(names(factsTable(options([...used, unused[2]]), recent)).includes('Used 7b'), 'without a rating no place is kept');
   const twoRoutes = [...used, model('Newer', { aaIndex: 70 }), model('Newer', { id: 'api:Newer', accounts: ['acc_key'], aaIndex: 70 })];
   assert.equal(rows(factsTable(options(twoRoutes), [...recent.slice(0, -1), { model: 'api:Newer', count: 50 }, recent.at(-1)!]))[0], 'Newer | AA 70 | – | – | – | – | – | – | plan or API key | – | –', 'a use of either route counts for the model');
@@ -143,13 +144,13 @@ test('the model table leads the prompt table: its overall ranks and shows before
   const top = model('Top', { aaIndex: 50, scores: { ...OPUS_SCORES, overall: 70, effort: undefined, costs: [{ dollars: 0.5, derived: true }], solved: [], efforts: undefined, note: undefined, firsts: undefined } });
   const table = factsTable(options([onlyAa, top, opus]));
   assert.deepEqual(rows(table), [
-    'Top | 70 | 54 | 1511 | – | – | ~$0.5 | – | plan | – | –',
+    'Top | 70 | 54 | 1511 | none | – | ~$0.5 | – | plan | – | –',
     'Only AA | AA 60 | – | – | – | – | – | – | plan | – | –',
     `Opus | 57 (max), 53 (high) | 54 (max), 50 (high) | 1511 | agent; webdev: image to webdev | – | $2.41 (high), $7.6 (max) | $1.92 (SWE-rebench high) | plan | ${OPUS_MAX_NOTE} | –`,
   ], 'the overall is on AA\'s scale, so both rank together; ~: worked out from DeepSWE alone; low is an effort Opus does not take here');
   assert.doesNotMatch(table, /AA 59|AA 50/, 'AA\'s index stands only where the model table has no row');
-  assert.doesNotMatch(table, /CC BY|Sources \(credited/, 'the sources are credited in models.list (scoresLegend), not in the prompt');
-  assert.equal(scoresLegend([{ scores: OPUS_SCORES }]).endsWith(CREDITS), true, 'models.list keeps the CC BY credits');
+  assert.equal(table.split('\n').at(-1), CREDITS, 'a row of the model table names all its sources, with links and licences, under the rows');
+  assert.equal(scoresLegend([{ scores: OPUS_SCORES }]).endsWith(CREDITS), true, 'models.list credits them too');
   assert.equal(rows(factsTable(options([{ ...opus, efforts: ['high'] }])))[0], 'Opus | 57 (max), 53 (high) | 54 (max), 50 (high) | 1511 | agent; webdev: image to webdev | – | $2.41 (high) | $1.92 (SWE-rebench high) | plan | – | –', 'an effort the model does not take is left out, also from the effort note');
 });
 
@@ -157,7 +158,7 @@ test('models.list: every source of the model table named, a gap "–", below the
   assert.equal(scoresText({ scores: OPUS_SCORES, efforts: [] }), "overall 57 (max), 53 (high), 40 (low) · intelligence 54 (max), 50 (high) · Arena (people's votes) 1511 · Arena rank 1 on agent; webdev: image to webdev · Epoch 52 · Arena agent 61 · coding – · "
     + `$/task $2.41 (high), $7.6 (max) · $/solved $1.92 (SWE-rebench high) · effort note ${OPUS_SCORES.note}`);
   const coder: ModelScores = { overall: 12, by: { swerebench: 20.4, deepswe: -3 }, costs: [], solved: [] };
-  assert.equal(scoresText({ scores: coder, efforts: [] }), "overall 12 · intelligence – · Arena (people's votes) – · Arena rank 1 on – · Epoch – · Arena agent – · coding SWE-rebench 20, DeepSWE <0 · $/task – · $/solved –");
+  assert.equal(scoresText({ scores: coder, efforts: [] }), "overall 12 · intelligence – · Arena (people's votes) – · Arena rank 1 on none · Epoch – · Arena agent – · coding SWE-rebench 20, DeepSWE <0 · $/task – · $/solved –");
   assert.equal(scoresText({ efforts: [] }), undefined);
   assert.equal(scoresLegend([{}]), '', 'no legend while no model has a row');
   assert.match(scoresLegend([{}, { scores: coder }]), /^Overall: agent work .*Arena \(people's votes\): .*no overall: not in the model table.*Sources \(credited as their licences ask\): Artificial Analysis \(https:\/\/artificialanalysis\.ai\);.*LLMBenchmark\.ai \(https:\/\/llmbenchmark\.ai\), CC BY 4\.0\.$/);

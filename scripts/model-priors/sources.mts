@@ -47,6 +47,8 @@ const MAX_BYTES = 5_000_000;
 /** SWE-rebench's page carries every problem window of every model (8.4 MB on 19.12.2026). */
 const MAX_BYTES_SWEREBENCH = 30_000_000;
 const TIMEOUT_MS = 30_000;
+/** The pause before a GET is tried again (getFile); a test sets it to 0. */
+export const RETRY = { ms: 5_000 };
 /** The chance behind a share of so few tasks is wider than the bounds DeepSWE publishes over its four runs. */
 const DEEPSWE_TASKS = 113;
 
@@ -238,10 +240,18 @@ async function load(url: string): Promise<{ status: number; bytes: Buffer }> {
   return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
-/** One GET. A connection that hangs or breaks gets another try: Hugging Face's filter answers in 0.3 s or not within 90 (19.12.2026). */
+/**
+ * One GET. A connection that hangs or breaks gets another try, and so does a 503: Hugging Face's filter answers in 0.3 s or
+ * not within 90 (19.12.2026), and its dataset server answers 503 now and then (20.12.2026).
+ */
 const getFile: Get = async (url, maxBytes = MAX_BYTES) => {
-  const again = () => load(url);
-  const { status, bytes } = await load(url).catch(again).catch(again);
+  const once = async () => {
+    const answer = await load(url);
+    if (answer.status === 503) throw new Error('HTTP 503');
+    return answer;
+  };
+  const again = () => new Promise<void>((resolve) => setTimeout(resolve, RETRY.ms)).then(once);
+  const { status, bytes } = await once().catch(again).catch(again);
   if (status !== 200) throw new Error(`HTTP ${status}`);
   if (bytes.length > maxBytes) throw new Error(`an answer of ${bytes.length} bytes`);
   return bytes;
@@ -290,13 +300,20 @@ export type ArenaBoard = keyof typeof ARENA_BOARDS;
 export interface First { board: ArenaBoard; category: string; name: string; date: string }
 const firstsUrl = (board: ArenaBoard) => `${HUGGING}/filter?dataset=lmarena-ai%2Fleaderboard-dataset&config=${board}&split=latest&where=${encodeURIComponent('"rank"=1')}`;
 
+/** A board whose release is more than this many days older than the newest board's ranks models Arena added since not at all. */
+const FIRSTS_STALE_DAYS = 7;
+/** Arena's "categories" that are a filter of the votes, not a kind of task (20.12.2026: text's exclude_ties). */
+const NOT_CATEGORIES = new Set(['exclude_ties']);
+
 /**
  * The first places of every board in ARENA_BOARDS (`{ board: pages }`) as of the release of its overall ranking; a category
- * Arena last ranked in an earlier release is left out. A board without a first place overall throws.
+ * Arena last ranked in an earlier release is left out, and so is a board released more than FIRSTS_STALE_DAYS before the
+ * newest (20.12.2026: vision of 25.11. still had Claude Fable 5 first, beside boards of 18.12.). A board without a first place
+ * overall throws.
  */
 export function readFirsts(text: string): First[] {
   const boards = record(JSON.parse(text));
-  return (Object.keys(ARENA_BOARDS) as ArenaBoard[]).flatMap((board) => {
+  const read = (Object.keys(ARENA_BOARDS) as ArenaBoard[]).map((board) => {
     const pages = boards[board];
     if (!Array.isArray(pages)) throw new Error(`Arena firsts: no board ${board}`);
     const rows = pages.flatMap((page) => {
@@ -304,16 +321,19 @@ export function readFirsts(text: string): First[] {
       if (!Array.isArray(list) || record(page).partial === true) throw new Error(`Arena firsts: ${board} is cut`);
       return list.map((item) => record(record(item).row));
     });
+    if (pages.some((page) => num(record(page).num_rows_total) !== rows.length)) throw new Error(`Arena firsts: ${board} is cut (${rows.length} rows)`);
     const firsts = rows.flatMap((row): First[] => {
-      const name = plainName(row.model_name), category = typeof row.category === 'string' && /^[a-z0-9_-]{1,80}$/.test(row.category) ? row.category : undefined;
+      const name = plainName(row.model_name), category = typeof row.category === 'string' && /^[a-z0-9_-]{1,80}$/.test(row.category) && !NOT_CATEGORIES.has(row.category) ? row.category : undefined;
       const date = typeof row.leaderboard_publish_date === 'string' ? row.leaderboard_publish_date.slice(0, 10) : undefined;
       return name && category && isDay(date) && row.rank === 1 ? [{ board, category, name, date: date! }] : [];
     });
     const release = firsts.find((first) => first.category === 'overall')?.date;
     if (!release) throw new Error(`Arena firsts: ${board} has no first place overall`);
     // 20.12.2026: webdev's image_to_webdev stood at the release of 30.11., before the newest models: only the board's own release counts
-    return firsts.filter((first) => first.date === release);
+    return { release, firsts: firsts.filter((first) => first.date === release) };
   });
+  const newest = Date.parse(read.map(({ release }) => release).sort().at(-1)!);
+  return read.flatMap(({ release, firsts }) => (newest - Date.parse(release) > FIRSTS_STALE_DAYS * 86_400_000 ? [] : firsts));
 }
 /** Arena's first places as one text (table.mts --recorded, --save: arena-firsts.json), how they are fetched and read. */
 export const FIRSTS = {
@@ -379,9 +399,10 @@ export interface Matched {
 
 /**
  * Same base, same version → one model. A name without its maker ("Hy4" by tencent) is the same as maker and name
- * ("Tencent Hy4") when a source writes it so. What fits more than one model is left out.
+ * ("Tencent Hy4") when a source writes it so. What fits more than one model is left out. `keyFor`: the key a name gets so,
+ * for names outside the answers (Arena's first places).
  */
-export function matchModels(answers: Answers): { models: Matched[]; report: string[] } {
+export function matchModels(answers: Answers): { models: Matched[]; report: string[]; keyFor: (name: string) => string } {
   const report: string[] = [];
   const models = new Map<string, Matched>();
   const all = Object.values(answers).flatMap((answer) => answer.figures);
@@ -427,5 +448,9 @@ export function matchModels(answers: Answers): { models: Matched[]; report: stri
     if (known.length > 1) report.push(`${SOURCES.aa.name}: ${figure.name} ${figure.score} could be any of ${known.map((version) => (version ? `"${version}"` : 'the plain name')).join(', ')} – left out`);
     else add(known[0] ? `${base} ${known[0]}` : base, figure.name, 'aa', [figure]);
   }
-  return { models: [...models.values()], report };
+  const keyFor = (name: string) => {
+    const base = nameOf(name), version = versionOf(name);
+    return version ? `${base} ${version}` : base;
+  };
+  return { models: [...models.values()], report, keyFor };
 }
