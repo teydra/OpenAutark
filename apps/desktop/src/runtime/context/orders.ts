@@ -27,7 +27,7 @@ const OPEN_LINES = 2_000;
 const REFS = 30;
 const NS = 'orders';
 /** How the person's lines stay and go, beside them wherever they stand. */
-export const ORDERS_RULE = 'The person\'s open lines stand word for word, each under its id and chat; no compaction drops one. A finished line I take out (compact done), a newer one that replaces an older I mark (compact replaced) – chat.read and context.restore still read both.';
+export const ORDERS_RULE = 'The person\'s open lines stand word for word, each under its id and chat, and stay until I take one out. A finished line I take out (compact done), a newer one that replaces an older I mark (compact replaced) – chat.read and context.restore still read both.';
 
 /** done and the keys of replaced are lines as they were then (revision); replaced: older line → the id of the newer one. */
 interface Settled { done: string[]; replaced: Record<string, string> }
@@ -37,6 +37,8 @@ const isPersons = (message: Message) => message.authorKind === 'human' && (messa
 const settled = (s: RuntimeServices, agentId: string): Settled => new KvRepo(s.db).get<Settled>(NS, agentId) ?? { done: [], replaced: {} };
 /** A line's id, with the time of its last edit when it has one: edited words are not the ones that were settled. */
 const revision = (m: Message) => (m.editedAt === undefined ? m.id : `${m.id}@${m.editedAt}`);
+/** The revision of a person's line as it stands, for a line a turn saw whole (chat.read seq); undefined for any other message. */
+export const personRevision = (m: Message): string | undefined => (isPersons(m) && m.state !== 'streaming' ? revision(m) : undefined);
 const idOf = (key: string) => key.split('@')[0]!;
 
 /** The replaced lines that still say what they said then: id → the id of the newer line. */

@@ -18,6 +18,7 @@ import { noteTurnRead } from '../../../src/runtime/chat/turn-reads.ts';
 import { renderContext } from '../../../src/runtime/context/delta.ts';
 import { renderMessages } from '../../../src/runtime/context/render.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
+import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { AnthropicEngine } from '../../../src/runtime/engines/http/anthropic.ts';
@@ -297,6 +298,12 @@ export function rig(kind: Kind) {
       const lines = f.chats.messages(running!.chatId, { limit: 50 });
       brain.hear(renderMessages(renderContext(s, agentId), lines, { images: false }).lines.join('\n'));
       noteTurnRead(s, running!.runId, running!.chatId, lines.at(-1)!.seq);
+    },
+    /** The running turn reads one line whole with the real chat.read (seq) and hears what it gave. */
+    async readWhole(seq: number, chatId = running!.chatId) {
+      const read = chatTools.find((tool) => tool.name === 'chat.read')!;
+      const out = await read.run({ chat: chatId, seq } as never, { services: s, agent: f.vid, runId: running!.runId, conversationId: running!.chatId, mode: 'general', signal: new AbortController().signal, status: () => {} } as unknown as ToolContext);
+      brain.hear(textOf(out.content));
     },
     compact: (args: Record<string, unknown>) => compactTools.find((tool) => tool.name === 'compact')!.run(args, { services: s, agent: { id: agentId }, runId: running?.runId, conversationId: running?.chatId } as unknown as ToolContext),
     held: () => brain.seen,
