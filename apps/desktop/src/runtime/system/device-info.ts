@@ -5,7 +5,7 @@
 //   Its own section, so a changed number sends these few tokens again and nothing else; numbers move in coarse steps.
 //   The operating system stands once, in the stable "This PC:" line.
 // - the alert: read every CHECK_MS, only while turns run. A value that falls below its limit is told once to every turn at
-//   work (Dispatcher.tell: read at its next step; nobody is woken). It is told again only after it was back above the upper
+//   work (an app note with its next tool result, agents/app-notes.ts – never as a person's line; nobody is woken). It is told again only after it was back above the upper
 //   limit for RECOVER_MS. What was low before the first turn started stands in that turn's line and is not told on top.
 // Every PC runs its own: an agent reads the device its turn runs on, its home PC.
 // Owns: the limits, the two texts, what was told. Never: wakes an agent, shows the person anything, frees or closes something.

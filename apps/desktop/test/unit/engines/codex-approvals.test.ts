@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
+import { closeAppNotes, openAppNotes, takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 
 /** An app-server whose turn sends Codex's two command approval requests and ends once both are answered. */
 function appServer(command = 'Remove-Item -LiteralPath C:\\tmp\\old.zip -Force', legacy = ['powershell', '-Command', command]) {
@@ -61,10 +62,14 @@ test('a read turn (readOnly) runs never and declines the same requests', async (
 test('codex approvals: decline a native phone command, send the reason, and accept a search for adb', async () => {
   const fake = appServer('adb devices', ['grep', 'adb', 'log.txt']);
   const e = engine(fake.spawn);
+  openAppNotes('run_1');
   try {
     assert.equal((await e.run(turnInput().input)).stop, 'done');
     assert.deepEqual(fake.replies.get(901), { decision: 'decline' });
     assert.deepEqual(fake.replies.get(902), { decision: 'approved_for_session' });
-    assert.match(fake.requests.find((r) => r.method === 'turn/steer').params.input[0].text, /Phones go through phone\.\*/);
-  } finally { await e.dispose(); }
+    assert.equal(fake.requests.find((r) => r.method === 'turn/steer'), undefined, 'CEO 19.12.2026: no line in the person\'s channel');
+    const notes = takeAppNotes('run_1');
+    assert.equal(notes.length, 1);
+    assert.match(notes[0], /Phones go through phone\.\*/, 'the reason comes with the next Autark tool result');
+  } finally { closeAppNotes('run_1'); await e.dispose(); }
 });

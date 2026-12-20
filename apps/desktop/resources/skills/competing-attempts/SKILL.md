@@ -14,8 +14,8 @@ someone who only reads the results, find what a single careful try misses. It co
 work where being wrong costs more than that.
 
 ## How I run one
-`agents.split` is the tool: each attempt is a part of me. I give each part `context: brief` so it starts fresh and
-independent, and:
+`agents.split` is the tool: each attempt is a part of me. I give each part `context: brief` so it starts from its brief
+alone, independent, and:
 - **A really different approach in each brief.** A different hypothesis or method, not the same plan in other words: "assume
   the data is wrong" against "assume the model is wrong". Two are often enough, three is plenty.
 - **The same `returns` for all:** the conclusion first, then the evidence for it, so the results can be laid side by side.

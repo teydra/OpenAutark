@@ -1,9 +1,10 @@
-// Doppelnachrichten (BEFUND-RUNTIME-JAN §2, 17.11.2026): the safety net (turn-finish.ts) posts an unaddressed final text
-// into the chat of the person who woke the turn. It did so also when the same run had already answered there – by
+// Doppelnachrichten (BEFUND-RUNTIME-JAN §2, 17.11.2026): a safety net (turn-finish.ts) posted an unaddressed final text
+// into the chat of the person who woke the turn, also when the same run had already answered there – by
 // `wf send` (messages.send with the run's id, rpc/handlers/messages.ts) or a tool – so the person read the answer twice
-// (35 times between 13. and 17.11.; the owner, 17.11.: „Dieselbe Nachricht schicke ich nie zweimal“).
-// The rule, per chat (an answer only into another chat leaves the person's chat without one, so the net still answers):
-// the final text stays in the run log when this run already has a landed, not quiet message there after the person's newest line.
+// (35 times between 13. and 17.11.; the owner, 17.11.: „Dieselbe Nachricht schicke ich nie zweimal“). CEO 19.12.2026: that
+// net is gone; what still asks is a call turn's spoken answer and a written call's failed line (turn-finish.ts).
+// The rule, per chat (an answer only into another chat leaves the person's chat without one):
+// this run already has a landed, not quiet message there after the person's newest line.
 // Quiet means asked quiet (meta.level): a task's room stores a normal line silent too, and that line is an answer (Felix, #502).
 // 09.12.2026 (task 3.4.46): one rule, read from the message store – the old overlap/work heuristic let a report written after
 // chat.send and 7 tool calls reach the owner twice; a quiet post, an undelivered send and a post into another chat are no answer,
@@ -18,9 +19,6 @@ import type { RuntimeServices } from '../contracts.ts';
  * person who waits reads WRITTEN_CALL_LINE as a failed line with Retry; the next turn reads MIMICKED_NOTE. */
 export const MIMICKED_NOTE = 'My last turn ended with a tool call written as text ("[ran …]", "<tool>…" or its JSON). Nothing of it ran: a tool runs only as a real tool call.';
 export const WRITTEN_CALL_LINE = 'The model wrote its tool call as text instead of running it, so nothing ran. Press Retry, or pick a model that can use tools.';
-
-/** 30.11.2026: the repair note of a turn that ended with no answer to a line in `chatId`. */
-export const silentNote = (chatId: string): string => `My last turn left a line in chat ${chatId} unanswered. If it still waits, I answer with a <chat to="${chatId}"> block.`;
 
 /** A call turn: its call and the newest message it started with (the person's line it is about is the newest up to there). */
 export interface TurnCall { id: string; upTo: number }

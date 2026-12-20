@@ -270,7 +270,8 @@ export function rig(kind: Kind) {
     async turn(answer: string, { chatId = chat.id, during, stopped, compacts = false, told }: { chatId?: string; during?: () => Promise<unknown>; stopped?: 'first' | 'late'; compacts?: boolean; told?: () => unknown } = {}) {
       f.clock.advance(60_000);
       const abort = new AbortController();
-      Object.assign(brain, { answer, during, stopped, compacts, told, stop: () => abort.abort() });
+      // The model answers as an agent does: a line reaches the chat only as a <chat> block (PR 841); plain text stays in the run log.
+      Object.assign(brain, { answer: answer && `<chat to="${chatId}">${answer}</chat>`, during, stopped, compacts, told, stop: () => abort.abort() });
       running = { runId: `run_${++runs}`, control: { lastSeq: 0, steeredSeq: 0 }, chatId };
       const { runId, control } = running;
       const done = await new TurnExecutor(() => s).execute({ runId, agentId, conversationId: chatId, reason: 'message', notes: [], signal: abort.signal, control });

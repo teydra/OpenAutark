@@ -206,6 +206,4 @@ export interface TurnOutcome {
   wait?: { note: string };
   /** The turn ended because its model declined it (agents/declined.ts): its wakes are never retried. */
   declined?: boolean;
-  /** 04.12.2026: the chat of a person's line this turn left unanswered (turn-finish.ts `silent`) – an open loop. */
-  unanswered?: string;
 }

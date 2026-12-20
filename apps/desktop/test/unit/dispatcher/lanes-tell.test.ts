@@ -1,6 +1,6 @@
 // B-083 (Ultra as one being) – the dispatcher's side of a part's lane: continueNow with the lane's run switches the part's
 // model inside its turn when that model runs on the turn's engine and account (no cut, no wake – a part has no chat to
-// continue in), and answers false at once otherwise; a later refusal of the engine is told to the part. tell() folds a
+// continue in), and answers false at once otherwise; a later refusal of the engine reaches the part as an app note. tell() folds a
 // note into the running turn of any lane (main or part) – journaled {told}; a turn whose engine is not bound yet is tried
 // again while it runs and handed to `onLost` when that turn ends without it; no such turn, or an engine that never
 // steers: 'held'.
@@ -13,6 +13,7 @@ import type { Engine } from '../../../src/runtime/engines/types.ts';
 import type { SplitService } from '../../../src/runtime/contracts.ts';
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 import { pendingRoute, setNextRoute } from '../../../src/runtime/agents/next-route.ts';
+import { closeAppNotes, openAppNotes, takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { flush, openWakes, setup } from './fakes.ts';
 
 const TURN: SplitTurn = { splitId: 'sp_1', groupId: 'sg_1', idx: 1, of: 2, title: 'Part one', parentRunId: 'run_old', parentThread: 'ch_x', context: 'brief', firstTurn: true };
@@ -68,11 +69,16 @@ test("continueNow on a part's lane: switched inside its turn – no cut, no wake
   assert.equal(h.dispatcher.continueNow('ag_tom', runId, '', { modelId: 'claude:claude-sonnet-5' }), false, 'ended');
 });
 
+// CEO 19.12.2026: the app's notice is an app note with the part's next tool result, never steered in like a person's line.
 test('an engine that refuses the switch later: the part is told it stays on its model', async () => {
   const { h, runId, steered } = await lane(false);
-  assert.equal(h.dispatcher.continueNow('ag_tom', runId, '', { modelId: 'claude:claude-sonnet-5' }), true);
-  await flush();
-  assert.deepEqual(steered, [{ runId, text: 'The switch to Claude Sonnet 5 did not take inside this turn – I stay on Claude Opus 5.5.' }]);
+  openAppNotes(runId);
+  try {
+    assert.equal(h.dispatcher.continueNow('ag_tom', runId, '', { modelId: 'claude:claude-sonnet-5' }), true);
+    await flush();
+    assert.deepEqual(steered, [], 'no steered line');
+    assert.deepEqual(takeAppNotes(runId), ['The switch to Claude Sonnet 5 did not take inside this turn – I stay on Claude Opus 5.5.']);
+  } finally { closeAppNotes(runId); }
 });
 
 test('tell: a note into a lane\'s running turn at its next step, journaled; held without such a turn', async () => {

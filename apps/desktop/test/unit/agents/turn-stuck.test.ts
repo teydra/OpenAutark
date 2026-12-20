@@ -1,5 +1,6 @@
 // Research round 10 (16.12.2026) – stuck detection in one engine attempt (agents/turn-attempt.ts):
-// item 1: an engine-native call failing twice in a row with the same arguments is told once, while the turn runs (steer);
+// item 1: an engine-native call failing twice in a row with the same arguments is told once, while the turn runs (an app
+// note with its next Autark tool result – app-notes.ts; never steered in as a line);
 // other arguments end the streak, successful repeats (polling) never count;
 // item 2: past TOOL_CALL_FUSE tool calls the attempt is cut – a failed run (budget_exceeded), never 'done', never retried
 // by itself, its journal kept so Retry continues.
@@ -8,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
+import { takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { TOOL_CALL_FUSE } from '../../../src/runtime/agents/stall-watch.ts';
 import { healsItself } from '../../../src/runtime/agents/outages.ts';
 import { FailedStreak, REPEAT_NUDGE } from '../../../src/runtime/tools/failed-calls.ts';
@@ -21,43 +23,48 @@ const planOf = (h: ReturnType<typeof setup>) =>
 
 type Call = { args: unknown; ok: boolean };
 
-/** One attempt whose engine runs `calls` as native shell calls; what it was steered with, and the journal's items. */
+/** One attempt whose engine runs `calls` as native shell calls; what the app told the running turn (app-notes.ts: the
+ *  notes waiting for its next Autark tool result, taken after each call – never a steered line), and the journal's items. */
 async function attempt(calls: Call[]) {
   const h = setup();
   const items: unknown[] = [];
   Object.assign(h.services, { runs: { list: () => [], start: () => {}, finish: () => {}, updateItem: () => {}, item: (_: string, item: unknown) => { items.push(item); return { id: `ri_${items.length}` }; } } });
+  const told: string[] = [];
   const steered: string[] = [];
   let aborted = false;
   const routed = h.routed();
+  const request = h.request();
   routed.engine = Object.assign(Object.create(Object.getPrototypeOf(routed.engine)), routed.engine, { steer: async (_run: string, line: string) => { steered.push(line); return true; } });
   h.state.script = async (input: EngineTurnInput) => {
     calls.forEach((call, i) => {
       if (input.signal.aborted) return;
       input.onEvent({ type: 'tool_start', callId: `c${i}`, name: 'shell', args: call.args, own: true });
       input.onEvent({ type: 'tool_end', callId: `c${i}`, ok: call.ok, summary: call.ok ? 'ok' : 'exit 1' });
+      told.push(...takeAppNotes(request.runId));
     });
     aborted = input.signal.aborted;
     return aborted ? { text: '', stop: 'interrupted' } : { text: 'All done.', stop: 'done' }; // as a real engine answers its abort
   };
-  const result = await runAttempt(h.services, planOf(h), routed, h.request(), undefined);
-  return { result, steered, aborted, items };
+  const result = await runAttempt(h.services, planOf(h), routed, request, undefined);
+  assert.deepEqual(steered, [], 'an app notice is never steered in as a line');
+  return { result, told, aborted, items };
 }
 
 const fail = (cmd: string): Call => ({ args: { command: cmd }, ok: false });
 const pass = (cmd: string): Call => ({ args: { command: cmd }, ok: true });
 
 test('the same native call failing twice in a row is told exactly once, while the turn runs', async () => {
-  const { steered } = await attempt([fail('npm test'), fail('npm test'), fail('npm test'), fail('npm test')]);
-  assert.deepEqual(steered, [REPEAT_NUDGE]);
+  const { told } = await attempt([fail('npm test'), fail('npm test'), fail('npm test'), fail('npm test')]);
+  assert.deepEqual(told, [REPEAT_NUDGE]);
 });
 
 test('other arguments or a success between two failures end the streak', async () => {
-  assert.deepEqual((await attempt([fail('npm test'), fail('npm test -- a'), fail('npm test')])).steered, []);
-  assert.deepEqual((await attempt([fail('npm test'), pass('npm test'), fail('npm test')])).steered, []);
+  assert.deepEqual((await attempt([fail('npm test'), fail('npm test -- a'), fail('npm test')])).told, []);
+  assert.deepEqual((await attempt([fail('npm test'), pass('npm test'), fail('npm test')])).told, []);
 });
 
 test('successful repeats – polling – are never told', async () => {
-  assert.deepEqual((await attempt(Array.from({ length: 10 }, () => pass('git status')))).steered, []);
+  assert.deepEqual((await attempt(Array.from({ length: 10 }, () => pass('git status')))).told, []);
 });
 
 test('FailedStreak keeps no arguments and counts a new streak anew', () => {

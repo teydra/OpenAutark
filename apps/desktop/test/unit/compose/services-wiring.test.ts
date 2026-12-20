@@ -40,10 +40,11 @@ test('the device switch is shared with the other companies before an agent is ma
   assert.match(SERVICES, /s\.devices = mesh;\n(?: {2}\/\/.*\n)* {2}shareAgentsOff\(\{ db, clock, numbers: s\.numbers, bus, shared: settings\.onThisPc, told: \(ref\) => mesh\.emit\(ref\), log \}\);/);
 });
 
-test('the device information reads the gate\'s memory readings and tells through the dispatcher', () => {
+test('the device information reads the gate\'s memory readings and tells the running turns by an app note (CEO 19.12.2026)', () => {
   const info = SERVICES.match(/s\.deviceInfo = new DeviceInfo\(\{([\s\S]*?)\n {2}\}\);\n {2}s\.deviceInfo\.start\(\);/)?.[1] ?? '';
   assert.match(info, /dir: paths\.data, readings, bus, log, onPower: \(listener\) => host\.onPower\(listener\)/);
-  assert.match(info, /dispatcher\.activity\(\).*dispatcher\.tell\(agentId, runId, text\)/);
+  assert.match(info, /dispatcher\.activity\(\).*addAppNote\(runId, text\)/);
+  assert.doesNotMatch(info, /dispatcher\.tell/, 'never as a person\'s line');
 });
 
 test('the browser live view and the devices are wired in network.ts', () => {

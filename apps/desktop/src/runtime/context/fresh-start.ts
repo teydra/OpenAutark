@@ -19,6 +19,9 @@ import { contextItems, itemText, type ContextItem } from './items.ts';
 import { openOrders, orderRefs, ORDERS_RULE, replacedLines, type OpenOrders } from './orders.ts';
 import { stampText } from './time.ts';
 
+/** The header of the handover I wrote with `compact`. */
+export const WHERE_I_STAND = 'Where I stand:';
+
 /** The most the items take together, and one of them. */
 export const ITEMS_CHARS = 40_000;
 const ITEM_CHARS = 1_500;
@@ -26,7 +29,8 @@ const HITS = 3;
 const HIT_CHARS = 300;
 
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
-const marker = (id: string, what = 'compacted') => `[${what} – restore: ${id}]`;
+// CEO 19.12.2026: these labels name what follows, never the compaction behind it – agents told the person about it.
+const marker = (id: string, what = 'taken out') => `[${what} – restore: ${id}]`;
 
 export interface FreshStart {
   agentId: string;
@@ -69,11 +73,11 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
     !open ? ORDERS_UNREAD : (open.whole.length || open.refs.length) && [ORDERS_RULE, orderRefs(open, before.shown)].filter(Boolean).join('\n'),
     marked && MARKS_LEGEND,
     input.answers,
-    before.record && `My earlier work, oldest first (each starts with its id; originals: context.restore):\n${before.record}`,
+    before.record && `My earlier items, oldest first (each starts with its id; originals: context.restore):\n${before.record}`,
     hitLines(services, input, before.shown),
   ].filter(Boolean).join('\n\n');
   if (!fold?.handover && !before.turns.length && !record) return [];
-  const first = [input.head, fold?.handover && `My handover:\n${fold.handover}`].filter(Boolean).join('\n\n');
+  const first = [input.head, fold?.handover && `${WHERE_I_STAND}\n${fold.handover}`].filter(Boolean).join('\n\n');
   return [
     ...(first ? [{ role: 'user' as const, text: first }] : []),
     ...before.turns,
@@ -156,7 +160,7 @@ function earlierItems(services: RuntimeServices, input: FreshStart, fold: Fold |
   ]);
   const messages = byTime([...[...whole.values()].map((line) => line.message), ...chosen.flatMap(({ item, turn }) => (turn && item.message ? [item.message] : []))]);
   const work = chosen.filter(({ line }) => line !== undefined).sort((a, b) => order.get(a.item)! - order.get(b.item)!).map(({ line }) => line!);
-  if (older > 0) work.unshift(`[${older} older items compacted – restore: chat.search, or context.restore by id]`);
+  if (older > 0) work.unshift(`[${older} older items left out – restore: chat.search, or context.restore by id]`);
   return { turns: messages.map((message) => said.get(message.id)!), record: work.join('\n'), shown };
 }
 

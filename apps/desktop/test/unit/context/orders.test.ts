@@ -102,7 +102,7 @@ test('the person\'s rule, correction, quote and next step stay word for word: fr
   // Compaction 1: a handover that never names the rule; the agent marks the correction and takes one question out.
   await compact(h.services, { handover: HANDOVER, replaced: [{ id: order.id, by: correction.id }], done: [chatter[0].id] });
   let text = reads(h.services);
-  assert.ok(!HANDOVER.includes('veröffentlichen') && text.includes('My handover:'), 'the handover is in, without the rule');
+  assert.ok(!HANDOVER.includes('veröffentlichen') && text.includes('Where I stand:'), 'the handover is in, without the rule');
   check(text, 'compaction 1', true);
   assert.doesNotMatch(text, new RegExp(`^${chatter[0].id} `, 'm'), 'a line taken out leaves the orders');
   assert.match(originalItem(h.services, AGENT, order.id) ?? '', new RegExp(escape(ORDER)), 'the replaced original stays readable');

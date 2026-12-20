@@ -26,7 +26,8 @@ import { RpcError, type RpcClient } from './rpc.ts';
 import type { RpcNote } from '../line-rpc.ts';
 import type { CodexServer } from './server.ts';
 import { APPROVAL_METHODS, approvalResponse, declineUserInput, type CodexSecure } from './approvals.ts';
-import { gateSteer } from './native-gate.ts'; // the line a refusal or a wait is steered in as
+import { gateNote } from './native-gate.ts'; // the note a refusal or a wait comes as
+import { addAppNote } from '../../agents/app-notes.ts';
 import { turnPermissions, type TurnAccess } from './isolation.ts';
 import { ERR, ToolNames, contextText, fileLine, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson, declinedError } from '../shared.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
@@ -346,11 +347,10 @@ export async function runCodexTurn(args: {
         params.kind !== 'humanCommand' && (typeof command === 'string' || (Array.isArray(command) && command.every((arg) => typeof arg === 'string'))) ?
         shellPhoneRefusal(command) : undefined;
       if (!phone && !args.secure) return approvalResponse(method, params, args.access !== 'read');
-      // 25.11.2026: a refused step's reason (11.12.2026: a wait's note) reaches the model as a steered line – Codex's decline carries none of ours.
+      // 25.11.2026: a refused step's reason (11.12.2026: a wait's note) reaches the model as an app note (CEO 19.12.2026) – Codex's decline carries none of ours.
       const { response, steer } = phone ? { response: approvalResponse(method, params, false), steer: phone } :
         await args.secure!.gate.decide(method, params);
-      const approvalTurn = turnId ?? str(params.turnId); // a server request can arrive with the turn/start response
-      if (steer && approvalTurn) await rpc.request('turn/steer', { threadId, expectedTurnId: approvalTurn, input: [{ type: 'text', text: gateSteer(steer), text_elements: [] }] }, 10_000).catch(() => undefined);
+      if (steer) addAppNote(input.runId, gateNote(steer));
       return response;
     }
     if (method === 'item/tool/requestUserInput') return declineUserInput();

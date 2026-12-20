@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { HANDOVER, KINDS, rig, type Kind } from './once-fixture.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { VOLATILE_SENT_NS } from '../../../src/runtime/agents/volatile-delta.ts';
+import { PROJECTION } from '../../../src/runtime/context/projection.ts';
 
 const LOGO = 'Use the blue logo in the outro.';
 const GREEN = 'Use the green logo in the outro.';
@@ -25,8 +26,10 @@ const TITLE_DONE = 'The title is set.';
 const SESSIONS = ['claude', 'codex'] as const satisfies readonly Kind[];
 type Rig = ReturnType<typeof rig>;
 
-/** The model is back in the session it answered LOGO in: its own words stand there as it said them, not as a look back shows them. */
-const resumed = (h: Rig) => assert.ok(h.held().some((turn) => turn.text === LOGO_DONE), 'the old session, resumed');
+/** The model is back in the session it answered LOGO in: its own words stand there as it said them, and no look back (each
+ *  case starts that session with nothing before, so a new one would open with the history header). */
+const resumed = (h: Rig) => assert.ok(h.held().some((turn) => turn.text === `<chat to="${h.chat.id}">${LOGO_DONE}</chat>`)
+  && !h.held().some((turn) => turn.text.includes(PROJECTION.history)), 'the old session, resumed');
 
 /** LOGO on `home`, then SHORT on `away`, then back. */
 async function away(home: Kind, other: Kind): Promise<Rig> {

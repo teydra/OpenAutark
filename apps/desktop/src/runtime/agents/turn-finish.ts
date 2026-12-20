@@ -9,16 +9,15 @@
 // (agents/chat-out.ts; turn.ts hands it the final text before this phase). What posts here: a call turn's answer – the blocks
 // to the call's chat (the outbox held them, mid-turn ones too), else the final text unless the call's voice answered the person
 // already (net-repeat.ts) – spoken and posted in the call's chat (a call that ended during the
-// turn, or a turn that did not end done: those blocks as a normal line there); engine files (generated
-// images) beside it or into the wake's chat; and one safety net – a person's line woke the turn (its input or a line folded
-// in) and the message store says the run has not answered in that chat (net-repeat.ts): its final text outside blocks
-// goes there as a normal message, unless the outbox held or refused a block to that chat. Counted by
-// log.info('unaddressed answer posted'); only for a line delivery gave this agent as its own
-// (chat/addressed.ts; 15.11.2026 privacy fix: a colleague given a task in the person's chat had posted its closing text
-// there). Every final text (and a failed or stopped turn's partial text) is journaled as the run item 'Answer' (visibility
-// 'internal' when nothing of it reached a chat).
+// turn: that answer as a normal line there; a turn that did not end done: those blocks); and engine files (generated
+// images) beside it or into the wake's chat. CEO 19.12.2026: nothing else – a turn's text outside blocks is never posted
+// for it (the safety net that sent it to the person who woke the turn is gone): a turn may end without a post, and a line
+// reaches someone only as a block. Every final text (and a failed or stopped turn's partial text) is journaled as the run
+// item 'Answer' (visibility 'internal' when nothing of it reached a chat) – a split part's last words reach its origin from there.
 // 09.12.2026 (task 3.4.32): a final text that is a written call (engines/call-rules.ts writtenCall: "[ran …]", "<files.delete>…", its JSON)
-// is no answer – never posted; the person who waits gets one failed line with Retry (WRITTEN_CALL_LINE), the next turn MIMICKED_NOTE.
+// ran nothing; the person who waits on this agent (personChat: a line delivery gave it as its own, chat/addressed.ts) gets one
+// failed line with Retry (WRITTEN_CALL_LINE) unless the run answered there already or the outbox held or refused a block
+// there; the next turn reads MIMICKED_NOTE.
 // A turn the person stopped posts what it had written as a 'stopped' message (nothing when it wrote nothing); B-080: every
 // other interrupt (an important line, a shutdown) posts nothing, also with partial text – it stays in the run journal.
 // Ownership outcome of a task turn: a human Stop → 'stopped' (the task pauses, no retry); an important message or shutdown
@@ -57,7 +56,7 @@ import { awaitedLine } from './awaited-line.ts';
 import { chatBlocks, type ChatOutbox } from './chat-out.ts';
 import { todos } from './chat-line.ts';
 import { stripIdle } from './idle-mark.ts';
-import { answeredAlready, MIMICKED_NOTE, silentNote, WRITTEN_CALL_LINE } from './net-repeat.ts';
+import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from './net-repeat.ts';
 import { writtenCall } from '../engines/call-rules.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
@@ -158,7 +157,6 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let finalMessage: Message | undefined;
   let wait: TurnOutcome['wait']; // Einfach-Runde 2 point 3: the wake goes back (dispatch-runs.ts)
   let paused = false; // an account outage: no failure, no line – the run is cut and its work goes on
-  let unanswered: string | undefined; // 04.12.2026: the person's line this turn left unanswered – an open loop
   // How far this turn's own chat reached the model (hadTo: a line only offered is read again); turn.lastSeq: the input that ran.
   const had = Math.max(turn.lastSeq, hadTo(request.control, conversationId, conversationId));
   // B-050 round 4: how far chat.read showed this turn its own chat completely – seen, like its input, once it ends done.
@@ -200,17 +198,18 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       // blocks – unless the call's voice answered the person already (net-repeat.ts): then it stays in the run log and is not sent to the voice.
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
-      // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out) is a normal line there.
-      const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
-      const waiting = call ? undefined : personChat(services, plan, request, had);
-      const person = waiting && !(late && waiting === conversationId) && !out?.blocksClosing(waiting) ? waiting : undefined;
-      // Blocks, chat.send and wf send use the same landed-answer check. An outbox hold/refusal is a guard, not an answer.
-      const net = person && !answeredAlready(services, { runId: request.runId, agentId, chatId: person }) ? person : undefined;
-      if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked: !!mimicked });
       const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
+      // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out), else the text
+      // it wrote to be spoken (a call turn's answer by design, unless the voice answered already), is a normal line there.
+      const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) || closing(conversationId) : '';
+      // CEO 19.12.2026: a turn may end without a post – its text outside blocks stays in the run log. Only a written call the
+      // person waits on (no answer of this run there yet, no held or refused block) leaves them a failed line with Retry.
+      const waiting = call || !mimicked ? undefined : personChat(services, plan, request, had);
+      const person = waiting && !(late && waiting === conversationId) && !out?.blocksClosing(waiting) ? waiting : undefined;
+      const failedCall = person && !answeredAlready(services, { runId: request.runId, agentId, chatId: person }) ? person : undefined;
       const toRead = call ? toCallChat(blocks, call, out, 'quiet') : '';
-      const body = call ? toCallChat(blocks, call, out, 'aloud') || (toRead ? '' : closing(call)) : net ? rest : ''; // a quiet block is for reading: it stands in the chat, unsaid
-      const where = call ?? net ?? (files.length && member ? conversationId : undefined);
+      const body = call ? toCallChat(blocks, call, out, 'aloud') || (toRead ? '' : closing(call)) : ''; // a quiet block is for reading: it stands in the chat, unsaid
+      const where = call ?? (files.length && member ? conversationId : undefined);
       // Seen before the post, so the agent's own line moves its cursor along (ChatService advanceReadIfCaughtUp).
       const seen = Math.max(had, readTo);
       if (conversationId && member && seen > plan.memberCursor) services.chats.markRead(conversationId, agentId, seen);
@@ -220,21 +219,17 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       }
       const callMeta = call ? { call: { id: plan.callId!, participant: `agent:${agentId}`, name: plan.agent.name } } : {};
       if (toRead) { finalMessage = services.chats.postAgentMessage(call!, agentId, request.runId, { body: toRead, meta: { ...meta, ...callMeta }, silent: true }); todos(services, finalMessage); }
-      if (mimicked && net) finalMessage = services.chats.postAgentMessage(net, agentId, request.runId, { body: '', state: 'failed', meta: { ...meta, error: WRITTEN_CALL_LINE } });
+      if (failedCall) finalMessage = services.chats.postAgentMessage(failedCall, agentId, request.runId, { body: '', state: 'failed', meta: { ...meta, error: WRITTEN_CALL_LINE } });
       if (where && (body || files.length)) {
         finalMessage = services.chats.postAgentMessage(where, agentId, request.runId, {
           body, meta: { ...meta, ...callMeta },
           ...(!body ? { silent: true } : {}), ...(files.length ? { files } : {}),
         });
         todos(services, finalMessage);
-        if (net) services.log.info('unaddressed answer posted', { agentId, runId: request.runId, conversationId: net });
       }
       if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
-      // A quiet or failed block is no answer. If still owed but no closing words or files, leave an open loop.
-      // A held block already has its own recovery; a mimicked closing line already gets Retry.
-      if (net && !written && !files.length) unanswered = net;
     });
-    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : []), ...(unanswered ? [silentNote(unanswered)] : [])]);
+    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : [])]);
   } else {
     // 30.11.2026: what did not arrive in this turn is told on the next one here too, a block cut off mid-way included.
     out?.cut();
@@ -341,7 +336,6 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   return {
     runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' || paused ? result.error?.message : undefined, ...(wait ? { wait } : {}),
     ...(!wait && stop !== 'done' && (blocked || attempt.toolCalls || out?.posted.length || result.files?.length) ? { manual: true } : {}),
-    ...(unanswered ? { unanswered } : {}),
   };
 }
 
@@ -391,11 +385,11 @@ export function isMember(services: RuntimeServices, conversationId: string, agen
   try { return services.chats.members(conversationId).some((item) => item.memberId === agentId && !item.leftAt); } catch { return false; }
 }
 
-/** What personChat needs of the turn's plan (a fold into a running turn has no plan: dispatch-steer.ts). */
+/** What personChat needs of the turn's plan. */
 export type ClosingPlan = { agent: Pick<TurnPlan['agent'], 'id'> } & Pick<TurnPlan, 'conversationId' | 'memberCursor'>;
 
 /**
- * The safety net's chat: where the newest person's line this turn received stands – a new line of its wake's chat
+ * The chat of the person who waits on this turn (a written call's failed line goes there): where the newest person's line this turn received stands – a new line of its wake's chat
  * (memberCursor, cursor] – every unseen one when the input moved no cursor – or one folded in from another chat – when the
  * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts), or
  * the person's request in a task's room for that task's current agent owner (awaited-line.ts): one it merely read – to the
