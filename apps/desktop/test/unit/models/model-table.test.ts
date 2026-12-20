@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { buildTable, chooseAnswers, costScales, currentRows, effortSteps, fitLine, guideText, main, notedSteps, rowsWithoutAa, tableText } from '../../../../../scripts/model-priors/table.mts';
+import { buildTable, chooseAnswers, costScales, currentRows, effortSteps, fitLine, guideText, main, notedSteps, rowsWithoutAa, shortText, tableText } from '../../../../../scripts/model-priors/table.mts';
 import type { Got, Row, Table, Used } from '../../../../../scripts/model-priors/table.mts';
 import { FETCH, matchModels, readAa, readArena, readDeepswe, readEpoch, readLlmbenchmark, readSwerebench, readVotes, SOURCE_IDS, statedEffort, unzipped, versionOf } from '../../../../../scripts/model-priors/sources.mts';
 import type { Answer, Answers, Figure, Matched, SourceId } from '../../../../../scripts/model-priors/sources.mts';
@@ -58,7 +58,12 @@ test('one command builds the table from recorded answers without network', () =>
     assert.match(text, /^\| Claude Opus 5\.5 \| \d+ \(max\) \| \d+ \| 4 \(AA, Epoch, Arena, DeepSWE\) \| low ~\$\S+ · medium ~\$\S+ · high \$\S+ · max \$\S+ \| SWE-rebench high \$2\.27 · DeepSWE max \$23\.08 \| 1511 \(high\) \| high → max: \+6 points for 3\.2× the cost in Arena, better value than usual \|$/m);
     assert.doesNotMatch(text, /^\| Claude Opus 4\.8 \|/m, 'one test and no cost: not in the short table');
     const all = readFileSync(path.join(dir, 'table-all.md'), 'utf8');
-    assert.match(text, new RegExp(`^The ${text.match(/^\| .* \(.*, .*\) \|/gm)?.length} best of ${all.match(/^\| .* \((?:.*, .*|.* only)\) \|/gm)?.length} models `, 'm'));
+    const built = JSON.parse(readFileSync(path.join(dir, 'table.json'), 'utf8')) as { rows: Row[] };
+    const current = currentRows(built.rows).length;
+    assert.ok(current < built.rows.length, 'the fixture has rows the short table leaves out');
+    assert.equal(text.match(/^\| .* \(.*, .*\) \|/gm)?.length, Math.min(current, 25));
+    assert.match(text, new RegExp(`^The ${Math.min(current, 25)} best of the ${current} models that have two tests or more and a measured cost, each in its newest version; ${built.rows.length} in all: table-all\\.md\\.$`, 'm'));
+    assert.ok(text.includes('it says nothing about coding; there the nearest figure is its cost per solved task in SWE-rebench or DeepSWE'), 'lead 1 in the header');
     assert.match(all, /^\| Claude Opus 4\.8 \| \d+ \| \d+ \| 1 \(Epoch only\) \| – \| LLMBenchmark \$2\.17 \| – \|  \|$/m, 'what nobody measured stays empty');
     assert.match(readFileSync(path.join(dir, 'lines.md'), 'utf8'), /usual for twice the cost: \d+ points in Arena/);
     const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
@@ -281,17 +286,53 @@ test("scores are on AA's scale, with and without AA; a single source says so", (
   assert.match(text, /^\| Nova 11 \| 41 \| 41 \| 3 \(AA, Epoch, Arena\) \|/m);
 
   const guide = guideText(table, used);
-  for (const part of ['without SWE-rebench or DeepSWE among them it says nothing about coding', 'Arena', 'Epoch', 'Artificial Analysis', '2026-12-17 (last good answer)', 'demanding work', 'simple jobs', 'your experience counts', 'not a forecast']) assert.ok(guide.includes(part), part);
+  for (const part of ['without SWE-rebench or DeepSWE it says nothing about coding; there the nearest figure is its cost per solved task in SWE-rebench or DeepSWE', 'Arena', 'Epoch', 'Artificial Analysis', '2026-12-17 (last good answer)', 'demanding work', 'simple jobs', 'your experience counts', 'not a forecast']) assert.ok(guide.includes(part), part);
 });
 
 test('the short table keeps the newest version of each line that has two tests and a measured cost', () => {
-  const entry = (name: string, sources: SourceId[] = ['epoch', 'arena'], from: SourceId = 'arena'): Row => ({ key: name, name, overall: 40, intelligence: 0, sources, costs: [{ dollars: 1, from: [from] }], solved: [] }) as Row;
+  const entry = (name: string, sources: SourceId[] = ['epoch', 'arena'], from: SourceId = 'arena'): Row => ({ key: name, name, overall: 40, intelligence: 40, sources, costs: [{ dollars: 1, from: [from] }], solved: [] }) as Row;
   const rows = [
     entry('GPT-6.3 Astra'), entry('GPT-6 Astra'), entry('GPT-6.9 Sol'), entry('GPT-6.10 Sol'), entry('Claude Opus 5'), entry('Claude Opus 5.5'), entry('Claude 6 Opus', ['arena']),
     entry('Kimi K3'), entry('Kimi K3.1', undefined, 'deepswe'), entry('Flash V4.1 1017'), entry('Flash V4.1-20261214'), entry('Flash V4'),
   ];
   assert.deepEqual(currentRows(rows).map((row) => row.name), ['GPT-6.3 Astra', 'GPT-6.10 Sol', 'Claude Opus 5.5', 'Kimi K3', 'Flash V4.1 1017', 'Flash V4.1-20261214'], 'a newer one without a second test or a measured cost pushes nobody out');
-  assert.match(tableText(rows.slice(0, 1), usedOf({})), /^\| GPT-6\.3 Astra \| 40 \| ≤0 \|/m, "cut at the end of the scale, not measured as 0");
+  const on = (name: string, released?: string): Row => ({ ...entry(name), ...(released ? { released } : {}) });
+  assert.deepEqual(currentRows([on('Grok 4.20', '2026-02-17'), on('Grok 4.7', '2026-11-01')]).map((row) => row.name), ['Grok 4.7'], 'the later release day decides');
+  assert.deepEqual(currentRows([on('Grok 4.20'), on('Grok 4.7')]).map((row) => row.name), ['Grok 4.20'], 'without days the numbers do');
+  assert.deepEqual(currentRows([on('Flash V4.1 1017', '2026-10-17'), on('Flash V4.1-20261214', '2026-12-14')]).length, 2, 'snapshots of one version stay side by side');
+
+  assert.ok(tableText(rows, usedOf({})).includes('~ there: worked out from DeepSWE alone'), 'Kimi K3.1 has a cost from DeepSWE alone');
+  assert.ok(!tableText(rows.slice(0, 1), usedOf({})).includes('worked out from'), 'no derived cost, no words about one');
+
+  const many = Array.from({ length: 30 }, (_, index) => entry(`Model ${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + (index % 26))}`));
+  const shortTable = shortText([...many, entry('Model solo', ['epoch'])], usedOf({}));
+  assert.equal(shortTable.match(/^\| Model [a-z]{2} \|/gm)?.length, 25, 'cut at 25 rows');
+  assert.match(shortTable, /^The 25 best of the 30 models that have two tests or more and a measured cost, each in its newest version; 31 in all: table-all\.md\.$/m);
+});
+
+test('a score below the end of the scale reads <0; an overall without AA at or below 0 leaves the table without AA', () => {
+  // Wider than even(), so one model off the line leaves the others' fit standing: aa = 2 × (epoch − 100) = 100 × arena.
+  const wide = () => ({
+    aa: { date: '2026-12-19', figures: novas((index) => 5 * index) },
+    epoch: { date: '2026-12-17', figures: novas((index) => 100 + 2.5 * index) },
+    arena: { date: '2026-12-18', figures: novas((index) => index / 20) },
+  });
+  const below = wide();
+  below.epoch.figures.push({ name: 'Weak', score: 95, released: '2026-10-01' }); // −10 on AA's scale
+  below.arena.figures.push({ name: 'Weak', score: 0.25 }); // 25
+  const table = buildTable(below);
+  const weak = row(table.rows, 'Weak');
+  assert.ok(weak.intelligence! < 0 && weak.overall > 0, `intelligence ${weak.intelligence}, overall ${weak.overall}`);
+  assert.match(tableText(table.rows, usedOf(below)), /^\| Weak \| ~?\d+ \| <0 \|/m, 'not printed as 0');
+
+  const open = wide();
+  open.aa.figures.push({ name: 'Low Open', score: 25 });
+  open.epoch.figures.push({ name: 'Low Open', score: 92, released: '2026-10-01' }); // −16 on AA's scale before its own pull on the line
+  const opened = buildTable(open);
+  const low = row(opened.rows, 'Low Open');
+  assert.ok(low.overall > 0 && low.open === undefined, `overall ${low.overall}, open ${JSON.stringify(low.open)}`);
+  assert.equal(rowsWithoutAa(opened.rows).some((entry) => entry.name === 'Low Open'), false);
+  assert.ok(opened.report.some((line) => line.endsWith('left out of the table without AA: Low Open')), opened.report.join('\n'));
 });
 
 test('each skill has one vote; the surer source weighs more, none more than twice the middle one', () => {

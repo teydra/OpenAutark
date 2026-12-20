@@ -199,15 +199,18 @@ export function costScales(models: readonly Matched[]): Partial<Record<SourceId,
   }));
 }
 
-/** One model of the table: scores 0..100 on AA's scale, costs in US dollars. */
+/** One model of the table: scores up to 100 on AA's scale, costs in US dollars. */
 export interface Row {
   key: string;
   name: string;
+  /** Above 0: a model at or below 0 is left out. */
   overall: number;
-  /** AA and Epoch alone: broad tests with exact answers. */
+  /** AA and Epoch alone: broad tests with exact answers. Below 0 where the line runs below the end of AA's scale. */
   intelligence?: number;
-  /** Both without AA's own figure; none when AA is the only source. */
+  /** Both without AA's own figure; none when AA is the only source, or when the overall without AA is at or below 0. */
   open?: { overall: number; intelligence?: number };
+  /** The newest release day a source names for it. */
+  released?: string;
   /** The sources in the overall score. */
   sources: SourceId[];
   /** The effort the scores belong to, where a source states it. */
@@ -270,7 +273,8 @@ export interface Table {
   report: string[];
 }
 
-const round = (value: number) => Math.round(Math.max(0, Math.min(100, value)) * 10) / 10;
+/** Not cut at 0: a value below the end of AA's scale stays below 0, so the table can say so. */
+const round = (value: number) => Math.round(Math.min(100, value) * 10) / 10;
 const signed = (value: number) => `${value < 0 ? '−' : '+'}${Math.abs(value).toFixed(1)}`;
 
 /** The table from the answers at hand; throws when a source cannot be put on the scale. */
@@ -297,7 +301,7 @@ export function buildTable(answers: Answers): Table {
   const noted = notedSteps(steps);
   const newest = Date.parse(answers.epoch?.date ?? '');
   const recent = (model: Matched) => model.figures.epoch?.some((figure) => figure.released && newest - Date.parse(figure.released) <= RECENT_DAYS * 86_400_000);
-  const left = { older: [] as string[], low: [] as string[], unrated: [] as Matched[] };
+  const left = { older: [] as string[], low: [] as string[], lowOpen: [] as string[], unrated: [] as Matched[] };
   const rows = models.flatMap((model): Row[] => {
     const effort = ratedEffort(model);
     const known = RATING.filter((id) => model.figures[id]?.length);
@@ -336,12 +340,15 @@ export function buildTable(answers: Answers): Table {
     });
     const votes = nearest('votes');
     const notes = noted.filter((step) => step.key === model.key).map(effortNote);
+    if (openOverall !== undefined && !(openOverall > 0)) left.lowOpen.push(model.name);
+    const released = Object.values(model.figures).flatMap((figures) => (figures ?? []).flatMap((figure) => figure.released ?? [])).sort().at(-1);
     return [{
       key: model.key,
       name: model.name,
       overall: round(overall),
       ...(intelligence !== undefined ? { intelligence: round(intelligence) } : {}),
-      ...(openOverall !== undefined ? { open: { overall: round(openOverall), ...(openIntelligence !== undefined ? { intelligence: round(openIntelligence) } : {}) } } : {}),
+      ...(openOverall !== undefined && openOverall > 0 ? { open: { overall: round(openOverall), ...(openIntelligence !== undefined ? { intelligence: round(openIntelligence) } : {}) } } : {}),
+      ...(released ? { released } : {}),
       sources: values.map(([id]) => id),
       ...(effort ? { effort } : {}),
       costs: priced,
@@ -352,6 +359,7 @@ export function buildTable(answers: Answers): Table {
     }];
   }).sort(byOverall);
   if (left.low.length) report.push(`at or below 0 on AA's scale, left out: ${left.low.join(', ')}`);
+  if (left.lowOpen.length) report.push(`without AA at or below 0 on AA's scale, left out of the table without AA: ${left.lowOpen.join(', ')}`);
   if (left.older.length) report.push(`only in Epoch and older than ${RECENT_DAYS} days before its newest model, left out: ${left.older.length} models`);
   for (const id of SOURCE_IDS.filter((source) => !SOURCES[source].skill)) {
     const names = left.unrated.filter((model) => model.figures[id]).map((model) => model.name);
@@ -382,10 +390,16 @@ function newer(a: readonly number[], b: readonly number[]): boolean {
   return at >= 0 && a[at] > (b[at] ?? -1);
 }
 
+/** Of two versions of one line, the later release day decides where both have one ("Grok 4.7" after "Grok 4.20"), else the numbers. */
+function later(a: { version: number[]; row: Row }, b: { version: number[]; row: Row }): boolean {
+  if (!newer(a.version, b.version) && !newer(b.version, a.version)) return false;
+  return a.row.released && b.row.released && a.row.released !== b.row.released ? a.row.released > b.row.released : newer(a.version, b.version);
+}
+
 /** The rows to choose from today: two tests or more, a cost measured in Arena, and no newer version of the same line among them. */
 export function currentRows(rows: readonly Row[]): Row[] {
   const measured = rows.filter((row) => row.sources.length > 1 && row.costs.some((cost) => cost.from.includes('arena'))).map((row) => ({ row, ...lineOf(row.name) }));
-  return measured.filter((own) => !measured.some((other) => other.line === own.line && newer(other.version, own.version))).map(({ row }) => row);
+  return measured.filter((own) => !measured.some((other) => other.line === own.line && later(other, own))).map(({ row }) => row);
 }
 
 /** What a run got from one source: its answer, or why there is none. */
@@ -428,20 +442,31 @@ const votesText = ({ votes }: Row) => (votes ? `${votes.rating}${votes.effort ? 
 const listed = (used: Record<SourceId, Used>) => SOURCE_IDS.filter((id) => used[id].answer);
 const dated = (id: SourceId, used: Record<SourceId, Used>) => `${used[id].answer?.date}${used[id].lastGood ? ' (last good answer)' : ''}`;
 
-/** The table as Markdown; `rows` are the table's, the ones without AA, or the short table's out of `all`. */
-export function tableText(rows: readonly Row[], used: Record<SourceId, Used>, all?: number): string {
+/** The words beside a score that holds no coding test (lead 1 of the check, 19.12.2026). */
+const CODING = 'without SWE-rebench or DeepSWE it says nothing about coding; there the nearest figure is its cost per solved task in SWE-rebench or DeepSWE, where it has one';
+const scoreText = (value: number | undefined) => (value === undefined ? '–' : value < 0 ? '<0' : value.toFixed(0));
+
+/** The table as Markdown; `rows` are the table's, the ones without AA, or the short table's (`chosen`: how many it chose from, of how many). */
+export function tableText(rows: readonly Row[], used: Record<SourceId, Used>, chosen?: { current: number; all: number }): string {
   const lines = rows.map((row) => `| ${[
     cell(row.name),
-    `${row.extended?.some((id) => row.sources.includes(id)) ? '~' : ''}${row.overall.toFixed(0)}${row.effort ? ` (${row.effort})` : ''}`,
-    row.intelligence === 0 ? '≤0' : row.intelligence?.toFixed(0) ?? '–', sourcesText(row), costText(row), solvedText(row), votesText(row), row.note ?? '',
+    `${row.extended?.some((id) => row.sources.includes(id)) ? '~' : ''}${scoreText(row.overall)}${row.effort ? ` (${row.effort})` : ''}`,
+    scoreText(row.intelligence), sourcesText(row), costText(row), solvedText(row), votesText(row), row.note ?? '',
   ].join(' | ')} |`);
+  const derived = SOURCE_IDS.filter((id) => rows.some((row) => row.costs.some((cost) => !cost.from.includes('arena') && cost.from.includes(id))));
   return [
     '# Model table', '',
-    ...(all === undefined ? [] : [`The ${rows.length} best of ${all} models that have two tests or more and a measured cost, each in its newest version. All: table-all.md.`, '']),
-    "Overall: the tests named beside it, each skill (agent work, coding, general) one vote, on Artificial Analysis' scale, at the effort in brackets; without SWE-rebench or DeepSWE it says nothing about coding. Intelligence: general tests with exact answers alone. ~ beside a score: outside the models its source was compared on. Cost per task in Arena's dollars, solved or not; ~ there: worked out from DeepSWE alone. Cost per solved task: compare only inside one test. Votes: the rating people's votes give an answer. –: not measured.", '',
+    ...(chosen === undefined ? [] : [`The ${rows.length} best of the ${chosen.current} models that have two tests or more and a measured cost, each in its newest version; ${chosen.all} in all: table-all.md.`, '']),
+    `Overall: the tests named beside it, each skill (agent work, coding, general) one vote, on Artificial Analysis' scale, at the effort in brackets; ${CODING}. Intelligence: general tests with exact answers alone; <0: below the end of the scale. ~ beside a score: outside the models its source was compared on. Cost per task in Arena's dollars, solved or not${derived.length ? `; ~ there: worked out from ${derived.map(short).join(' and ')} alone` : ''}. Cost per solved task: compare only inside one test. Votes: the rating people's votes give an answer. –: not measured.`, '',
     '| Model | Overall | Intelligence | Tests | Cost per task by effort | Cost per solved task | Votes | Effort note |', '|---|---|---|---|---|---|---|---|', ...lines, '',
     'Sources, rescaled and averaged:', '', ...listed(used).map((id) => `- ${short(id)}: ${SOURCES[id].credit}, ${dated(id, used)} – licence: ${SOURCES[id].licence}`), '',
   ].join('\n');
+}
+
+/** The short table: the first SHORT_ROWS of the current rows, and how many it chose from. */
+export function shortText(rows: readonly Row[], used: Record<SourceId, Used>): string {
+  const current = currentRows(rows);
+  return tableText(current.slice(0, SHORT_ROWS), used, { current: current.length, all: rows.length });
 }
 
 /** The lines an AI reads beside the table. */
@@ -449,7 +474,7 @@ export function guideText(table: Table, used: Record<SourceId, Used>): string {
   const usual = COST_TESTS.flatMap((test) => (table.usual[test] !== undefined ? [`${table.usual[test].toFixed(0)} points in ${short(test)}`] : []));
   return [
     `Model table from ${listed(used).map((id) => `${SOURCES[id].name} ${dated(id, used)}`).join(', ')}.`,
-    `Overall: the tests named beside it together, 0–100, at the effort in brackets; without SWE-rebench or DeepSWE among them it says nothing about coding.${table.misses.all ? ` Off by about ${table.misses.all.toFixed(0)} points, so a smaller gap is no difference;` : ''} with a single test it is less sure. Intelligence: the general tests alone.`,
+    `Overall: the tests named beside it together, 0–100, at the effort in brackets; ${CODING}.${table.misses.all ? ` Off by about ${table.misses.all.toFixed(0)} points, so a smaller gap is no difference;` : ''} with a single test it is less sure. Intelligence: the general tests alone; <0: below the end of the scale.`,
     "Good for what: Arena measures real agent sessions and their price, so it says most about agent work; Artificial Analysis and Epoch about exact answers, SWE-rebench and DeepSWE about coding. People's votes show which answers people like, and can reward style and length.",
     'For easy jobs look at the cost per task (solved or not), for hard ones at the cost per solved task, and compare that only inside the same test. Both are comparison figures, not a forecast for your job.',
     `An effort note stands only where one step up is clearly better or worse value than usual${usual.length ? ` (usual for twice the cost: ${usual.join(', ')})` : ''}. No note: nothing unusual measured, or nothing measured.`,
@@ -560,7 +585,7 @@ export async function main(args: readonly string[], env: Record<string, string |
   const table = buildTable(answers);
   const files = {
     'table.json': `${JSON.stringify({ $source: `${listed(used).map((id) => `${SOURCES[id].credit}, ${dated(id, used)}, licence: ${SOURCES[id].licence}`).join('; ')}. Rescaled and averaged.`, built: now, usualStep: table.usual, rows: table.rows, sources: answers })}\n`,
-    'table.md': tableText(currentRows(table.rows).slice(0, SHORT_ROWS), used, table.rows.length),
+    'table.md': shortText(table.rows, used),
     'table-all.md': tableText(table.rows, used),
     'table-without-aa.md': tableText(rowsWithoutAa(table.rows), { ...used, aa: { lastGood: false } }),
     'lines.md': guideText(table, used),
