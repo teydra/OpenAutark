@@ -34,6 +34,7 @@ import { fetchIcs, icsAddress, readIcs } from './ics.ts';
 import { isZone } from './ics-time.ts';
 import { MicrosoftCalendar } from './microsoft/index.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
+import { ReconnectNotice } from './reconnect-notice.ts';
 import type { Provider, ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
 import { failureText, signInExpired, SourceWrites } from './writes.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
@@ -66,6 +67,8 @@ export class CalendarSourcesImpl implements CalendarSources {
   readonly caldav: CaldavCalendar;
   readonly mirror: GoogleMirror;
   readonly writes: SourceWrites;
+  /** The person's one to-do per calendar whose sign-in expired (sources/reconnect-notice.ts). */
+  readonly reconnect: ReconnectNotice;
   /** The one rule for which PC changes a Google account (calendar/writer.ts); the Google client and the mirror ask it before every change. */
   readonly pcWriter: CalendarWriter;
   private readonly providers: Readonly<Record<CalendarSourceKind, Provider>>;
@@ -96,6 +99,11 @@ export class CalendarSourcesImpl implements CalendarSources {
       repo: this.repo, rows: this.rows, providers: this.providers, log: s.log, view: (record) => this.view(record), needsReconnect: (record) => this.needsReconnect(record),
       resync: (id) => { void this.syncOne(id, 'reply', true).catch(() => undefined); },
     });
+    this.reconnect = new ReconnectNotice({
+      s, sources: () => this.repo.list(HUMAN_ID),
+      connect: (kind) => (kind === 'google' ? () => this.connectGoogle() : kind === 'microsoft' ? () => this.connectMicrosoft() : undefined),
+      waiting: (kind) => (kind === 'google' ? this.googleClient.waiting : kind === 'microsoft' ? this.microsoftClient.waiting : false),
+    });
   }
 
   /** Subscribes the triggers: power events, the app's own calendar rows (the Google mirror) and one sync shortly after start. */
@@ -103,6 +111,8 @@ export class CalendarSourcesImpl implements CalendarSources {
     if (this.started) return;
     this.started = true;
     this.mirror.start();
+    this.reconnect.start();
+    this.reconnect.reconcile();
     const host = this.s.host;
     if (host?.onPower) this.offs.push(host.onPower((event) => { if (event === 'resume' || event === 'unlock') void this.sync(undefined, 'resume').catch(() => undefined); }));
     this.offs.push(
@@ -120,6 +130,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     this.googleClient.stop();
     this.microsoftClient.stop();
     this.mirror.stop();
+    this.reconnect.stop();
     this.started = false;
   }
 
@@ -335,6 +346,7 @@ export class CalendarSourcesImpl implements CalendarSources {
   }
 
   private changed(): void {
+    this.reconnect.reconcile();
     this.s.bus.emit('calendar.sources', { ownerId: HUMAN_ID });
   }
 

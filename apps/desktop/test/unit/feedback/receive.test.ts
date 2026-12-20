@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { receiveFeedback, SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
@@ -110,6 +110,56 @@ test('feedback.receive off: the key stays and nothing is fetched or deleted; on 
     assert.equal(h.tasks.list().length, count, String(receive));
     assert.ok(s.secrets.list().some((entry) => entry.id === SERVICE_ACCOUNT_IDS[0]), 'the key stays');
   }
+});
+
+test('every page is read, also letters without `at`; a sealed letter leaves Firebase only after its expiry', async (t) => {
+  const { h, s, save } = company(t);
+  await save(SERVICE_ACCOUNT_IDS[0]);
+  const now = h.clock.now();
+  const name = (id: string) => `projects/p/databases/(default)/documents/feedback/${id}`;
+  const day = 24 * 60 * 60 * 1000;
+  const pages: Record<string, unknown> = {
+    '': { documents: [
+      { name: name('old-exp'), fields: { v: { integerValue: '1' }, sealed: { bytesValue: 'V0ZCMQ==' }, exp: { timestampValue: new Date(now - day).toISOString() } } },
+      { name: name('young'), fields: { v: { integerValue: '1' }, sealed: { bytesValue: 'V0ZCMQ==' }, exp: { timestampValue: new Date(now + day).toISOString() } } },
+    ], nextPageToken: 'p2' },
+    p2: { documents: [
+      { name: name('old-noexp'), createTime: new Date(now - 40 * day).toISOString(), fields: { v: { integerValue: '1' }, sealed: { bytesValue: 'V0ZCMQ==' } } },
+      { name: name('plain'), fields: { text: { stringValue: 'Plain report' }, at: { integerValue: '5' } } },
+    ] },
+  };
+  const deleted: string[] = [];
+  const listed: string[] = [];
+  const run = (async (url: string, init: { method: string }) => {
+    if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'token' }));
+    if (init.method === 'DELETE') { deleted.push(url.slice(url.lastIndexOf('/') + 1)); return new Response('{}'); }
+    listed.push(url);
+    return new Response(JSON.stringify(pages[new URL(url).searchParams.get('pageToken') ?? '']));
+  }) as unknown as typeof fetch;
+  await receiveFeedback(s, run);
+  assert.equal(listed.length, 2, 'both pages');
+  assert.ok(listed.every((url) => !url.includes('orderBy')), 'no ordering that hides letters without `at`');
+  assert.deepEqual(deleted.sort(), ['old-exp', 'old-noexp', 'plain']);
+  assert.deepEqual(h.tasks.list().map((task) => task.title), ['Feedback: Plain report'], 'a sealed letter makes no task');
+});
+
+test('the old local inbox becomes tasks: open reports with their images, marked ones none; the folder goes', async (t) => {
+  const { h, s } = company(t);
+  const dir = path.join(s.paths.data, 'feedback-inbox');
+  mkdirSync(path.join(dir, 'unreadable'), { recursive: true });
+  writeFileSync(path.join(dir, 'r-open.json'), JSON.stringify({ id: 'r-open', receivedAt: 2, createdAt: 1700000000000, text: 'Old bug\nwith details', appVersion: '0.3.47', os: 'win32', kind: 'bug', fromAgent: true, images: [{ mime: 'image/jpeg', size: 3 }], diagnostics: 'log line' }));
+  writeFileSync(path.join(dir, 'r-open.jpg'), 'jpg');
+  writeFileSync(path.join(dir, 'r-done.json'), JSON.stringify({ id: 'r-done', receivedAt: 2, createdAt: 1, text: 'Built already', appVersion: '0.3.40', os: 'win32', handled: { as: 'done', at: 3 } }));
+  writeFileSync(path.join(dir, 'r-gone.gone'), '');
+  const run = (async () => { throw new Error('no network without a service account'); }) as unknown as typeof fetch;
+
+  assert.equal(await receiveFeedback(s, run), 1);
+  const tasks = h.tasks.list();
+  assert.deepEqual(tasks.map((task) => task.title), ['Feedback: Old bug']);
+  assert.match(tasks[0]!.notes ?? '', /with details[\s\S]*0\.3\.47[\s\S]*filed by an agent[\s\S]*report r-open[\s\S]*log line/);
+  assert.equal(tasks[0]!.files?.length, 1);
+  assert.equal(existsSync(dir), false, 'nothing is left of the old inbox');
+  assert.equal(await receiveFeedback(s, run), 0, 'a second fetch finds nothing');
 });
 
 test('the key also works under the id a secrets export/import gives it', async (t) => {

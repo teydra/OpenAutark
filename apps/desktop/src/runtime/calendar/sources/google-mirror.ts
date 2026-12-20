@@ -1,6 +1,6 @@
 // The calendar's own rows mirrored into Google (B-041 track G): the person's to-do blocks and events made in the app, and
 // the company calendar's entries (19.12.2026: every member sees those in the app; in Google they leave the time free, as in
-// CalendarService.busy), go into the person's "Workforce" calendar (created on first use). Every change of such a row, made
+// CalendarService.busy), go into the person's app calendar "Autark" (WORKFORCE_CALENDAR, created on first use). Every change of such a row, made
 // here or arrived from another PC ('calendar.upserted' / 'calendar.removed'), queues its row id; one worker
 // writes the row as it is then (gone or no longer a local row → its mirror is deleted), one call at a time. A sync
 // reconciles the window (−7 … +60 days): missing or changed mirrors are written, mirrors of to-do blocks whose task went are
@@ -11,7 +11,8 @@
 // POST, and a lost answer is reconciled by listing the account's calendars before any new insert. A mirror's id belongs to
 // its row, not to a PC: when another PC becomes the writer, its first sync finds the same events and deletes any copy whose id
 // is not the row's (what a former writer's older version made), so every row has exactly one event.
-// Owns: the write side of Google. Never: writes into the person's main calendar.
+// Owns: the mirror of the app's rows in the app calendar "Autark" (its calendar id, its events). Never: an event in the
+// person's own calendars – edits, deletions and replies there are google.ts (put/remove/reply) through writes.ts.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { COMPANY_CALENDAR, type CalendarEvent } from '../../../shared/model/calendar.ts';

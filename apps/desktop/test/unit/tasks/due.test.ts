@@ -274,6 +274,8 @@ test('an appointment of the person starting soon is noticed once; a moved one ag
   assert.equal(watcher.ring(), 1, 'it starts soon');
   const note = h.notified.at(-1)!;
   assert.match(note.title, /^Soon: Standup at \d\d:\d\d$/);
+  assert.match(note.tag ?? '', /^soon:/, 'its own notice, not the to-dos\' due notice');
+  assert.equal(note.closeAfterMs, SOON_MS, 'it stays on the phone until the appointment starts');
   assert.equal(watcher.ring(), 0, 'once');
   calendar.save({ ...calendar.get('Standup')!, startAt: now + 3 * H, endAt: now + 4 * H, rev: 1 }, 0);
   h.clock.advance(2 * H);

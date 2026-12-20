@@ -1,6 +1,7 @@
 // Receiving, in the developer company only: the company whose secrets hold the Firebase service account (its key file,
 // saved as a secret with the id "feedback-service-account", or "sec_feedback-service-account" after a secrets export/import) asks every few minutes for new reports, makes one task of each and
-// deletes it in Firebase. No inbox of its own – the tasks are the list.
+// deletes it in Firebase. No inbox of its own – the tasks are the list; the old local inbox of apps before 14.12.2026
+// becomes tasks too (old-inbox.ts). Sealed letters of those apps no app opens any more; each leaves Firebase at its expiry.
 // The setting feedback.receive (on unless set to false) switches this off while the key stays, so another company can take over.
 // Owns: picking reports up and turning each into a task. Never: sending.
 
@@ -10,10 +11,15 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { documentsUrl } from '../../shared/feedback.ts';
 import { readReceiver } from './receiver.ts';
 import { request } from './transport.ts';
+import { importOldInbox } from './old-inbox.ts';
 
 /** Its secret's id as saved by hand, and as a secrets export/import names it. */
 export const SERVICE_ACCOUNT_IDS = ['feedback-service-account', 'sec_feedback-service-account'] as const;
 export const POLL_MS = 5 * 60_000;
+/** Pages of 20 one fetch reads at most; the rest come with the next fetch. */
+const MAX_PAGES = 10;
+/** How long a sealed letter without `exp` waits (the longest `exp` its senders set). */
+export const SEALED_KEEP_MS = 31 * 24 * 60 * 60 * 1000;
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
 const b64url = (value: string) => Buffer.from(value).toString('base64url');
@@ -32,23 +38,42 @@ async function token(account: { client_email: string; private_key: string }, now
   return (JSON.parse(reply.body.toString('utf8')) as { access_token: string }).access_token;
 }
 
-interface Doc { name: string; fields?: Record<string, { stringValue?: string; integerValue?: string } | undefined> }
+interface Doc { name: string; createTime?: string; fields?: Record<string, { stringValue?: string; integerValue?: string; timestampValue?: string; bytesValue?: string } | undefined> }
 
 /** Fetches the new reports, one task each; answers how many. 0 where this company holds no service account or has feedback.receive off. */
 export async function receiveFeedback(s: RuntimeServices, run: typeof fetch = fetch): Promise<number> {
   if (s.settings.get().feedback.receive === false) return 0; // before the key is read: nothing is fetched or deleted
+  const local = await importOldInbox(s);
   const to = readReceiver(s);
   const held = new Set(s.secrets.list().map((entry) => entry.id));
   const id = SERVICE_ACCOUNT_IDS.find((candidate) => held.has(candidate));
-  if (!to || !id) return 0;
+  if (!to || !id) return local;
   const account = JSON.parse(await s.secrets.use(id, SYSTEM_ID)) as { client_email: string; private_key: string };
   const headers = { authorization: `Bearer ${await token(account, s.clock.now(), to.endpoint ? `${to.endpoint}/token` : TOKEN_URL, run)}` };
-  // Ordering by `at` leaves out every document without it (the sealed letters of apps before 14.12.2026).
-  const list = await request(run, `${documentsUrl(to)}/feedback?orderBy=at&pageSize=20`, { method: 'GET', headers }, 25 * 1024 * 1024);
-  if (list.status !== 200) throw new Error(`Firebase answered ${list.status}`);
-  const docs = (JSON.parse(list.body.toString('utf8')) as { documents?: Doc[] }).documents ?? [];
+  const remove = (docId: string) => request(run, `${documentsUrl(to)}/feedback/${encodeURIComponent(docId)}`, { method: 'DELETE', headers }, 0);
+  // No orderBy: ordering by `at` would leave out every document without it (the sealed letters of apps before 14.12.2026).
+  const docs: Doc[] = [];
+  let page = '';
+  for (let pages = 0; pages < MAX_PAGES; pages += 1) {
+    const list = await request(run, `${documentsUrl(to)}/feedback?pageSize=20${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`, { method: 'GET', headers }, 25 * 1024 * 1024);
+    if (list.status !== 200) throw new Error(`Firebase answered ${list.status}`);
+    const answer = JSON.parse(list.body.toString('utf8')) as { documents?: Doc[]; nextPageToken?: string };
+    docs.push(...answer.documents ?? []);
+    page = answer.nextPageToken ?? '';
+    if (!page) break;
+  }
+  const atOf = (doc: Doc) => Number(doc.fields?.at?.integerValue) || 0;
+  docs.sort((a, b) => atOf(a) - atOf(b));
+  let sealed = 0;
   for (const doc of docs) {
     const id = doc.name.slice(doc.name.lastIndexOf('/') + 1);
+    if (doc.fields?.sealed && doc.fields.text === undefined) {
+      // A sealed letter: no app opens it any more. It goes once its sender's own expiry (`exp`, at most 31 days; or 31
+      // days after it was written) has passed, so the mailbox empties itself; a younger one waits for that.
+      const expires = Date.parse(doc.fields.exp?.timestampValue ?? '') || (Date.parse(doc.createTime ?? '') || 0) + SEALED_KEEP_MS;
+      if (expires <= s.clock.now()) await remove(id); else sealed += 1;
+      continue;
+    }
     const field = (name: string) => doc.fields?.[name]?.stringValue?.slice(0, name === 'image' ? undefined : 20_000) ?? '';
     const text = field('text').trim() || '(no text)';
     // A report leaves Firebase only once it is a task; one that cannot become one stays for the next fetch and never holds back the ones after it.
@@ -67,9 +92,10 @@ export async function receiveFeedback(s: RuntimeServices, run: typeof fetch = fe
       s.log.warn('feedback report kept in Firebase: no task made', { report: id, error: error instanceof Error ? error.message : String(error) });
       continue;
     }
-    await request(run, `${documentsUrl(to)}/feedback/${encodeURIComponent(id)}`, { method: 'DELETE', headers }, 0);
+    await remove(id);
   }
-  return docs.length;
+  if (sealed) s.log.info('sealed feedback letters wait for their expiry in Firebase', { count: sealed });
+  return local + docs.length;
 }
 
 /** Asks now and then every POLL_MS. Returns the stop. */
