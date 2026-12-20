@@ -33,7 +33,9 @@ public final class UpdateReceiver extends BroadcastReceiver {
             UpdatePhoneGate.finishInstall();
         } else {
             String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-            SelfUpdate.failed("Android did not install the update" + (message == null || message.isEmpty() ? " (status " + status + ")." : ": " + message));
+            // 5I1: Samsung's Auto Blocker refuses an install from outside a store (STATUS_FAILURE_BLOCKED and others): the line says where it is off
+            SelfUpdate.failed(InstallHint.withHint("Android did not install the update" + (message == null || message.isEmpty() ? " (status " + status + ")." : ": " + message),
+                    Build.MANUFACTURER, Build.VERSION.SDK_INT));
         }
     }
 
