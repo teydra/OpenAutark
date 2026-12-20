@@ -114,7 +114,7 @@ export function personLines(s: RuntimeServices, conversationId: string, after: n
 export function orderRefs({ refs, more }: OpenOrders, shown?: ReadonlySet<string>): string {
   const lines = refs.filter((ref) => !shown?.has(ref.id)).map((ref) => ref.text);
   return [
-    ...(lines.length ? ['Only by id, for space (context.restore reads one; taking finished lines out brings the rest back whole):', ...lines] : []),
+    ...(lines.length ? ['Only by id, for space (context.restore reads one whole):', ...lines] : []),
     ...(more ? [`(${more} older lines: chat.read)`] : []),
   ].join('\n');
 }

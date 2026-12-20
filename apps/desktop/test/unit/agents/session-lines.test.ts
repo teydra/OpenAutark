@@ -219,6 +219,32 @@ for (const kind of SESSIONS) {
     assert.equal(h.count(end), 1);
   });
 
+  test(`${kind}: lines shown only by id stay marked, and the block promises no more than context.restore`, async () => {
+    const h = rig(kind);
+    h.say(LOGO);
+    await h.turn(LOGO_DONE);
+    h.use(other);
+    const ends = Array.from({ length: 6 }, (_, n) => `and scene ${n} ends on the lighthouse.`);
+    const said: string[] = [];
+    for (const end of ends) {
+      said.push(h.say(`Open with the pier. ${'Then the boats leave one by one. '.repeat(150)}${end}`).id); // ~5,000 chars each: six pass ORDERS_CHARS
+      await h.turn('Noted.');
+    }
+    h.use(kind);
+    h.say(TITLE);
+    await h.turn(TITLE_DONE);
+    const first = ends.map(h.count);
+    assert.ok(first.includes(0) && first.some((n) => n > 0), `some whole, some only by id: ${first}`);
+    const shown = h.held().map((turn) => turn.text).join('\n');
+    assert.match(shown, /Only by id, for space \(context\.restore reads one whole\):/);
+    assert.doesNotMatch(shown, /brings the rest back whole/, 'taking lines out brings nothing back in this session');
+    h.say(CAPTIONS);
+    await h.turn('They are larger now.', { during: () => h.compact({ done: said.filter((_, n) => first[n] > 0) }) });
+    h.say(MUSIC);
+    await h.turn(MUSIC_DONE);
+    assert.deepEqual(ends.map(h.count), first, 'the session holds them as given: no 24,000 characters more each turn');
+  });
+
   test(`${kind}: a session from before this change, marked without ids, gets the open lines once more and then no more`, async () => {
     const h = rig(kind);
     h.say(LOGO);
