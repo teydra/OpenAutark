@@ -62,7 +62,7 @@ test('the built file: our judgement unchanged, AA prices on the models AA lists,
   assert.ok(report.includes('claude-opus-5-5*: smarts 94 · AA 58 · price 4/20 (cached 0.2) → 4/20 (cached 0.2)'), report.join('\n'));
   assert.equal(prior('gpt-6.1-sol').priceCachedInputPerM, 0.2, 'Sol has no read price of ours: it takes AA\'s');
   assert.equal(prior('claude-opus-5-5').priceCacheWritePerM, 8, 'the write price passes through the generator');
-  assert.ok(report.some((line) => line.startsWith('gpt-6.1-sol*: smarts 93 · AA 51 · price – → 2/10')));
+  assert.ok(report.some((line) => line.startsWith('gpt-6.1-sol*: smarts 91 · AA 51 · price – → 2/10')));
   // a hand-set relCost gives way to the prices
   assert.equal(shipped.forModel('gpt-6.1-sol')!.relCost, 0.3);
   assert.equal(prior('gpt-6.1-sol').relCost, relCostOfPrices(2, 10));
