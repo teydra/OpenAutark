@@ -1,5 +1,5 @@
 // B-050 K10 (tools/builtin/chat-messages.ts): with chat.edit an agent changes and (delete: true) deletes only its own
-// messages (by seq or id), never the person's or a colleague's, and of its status lines only its work updates – the lines
+// messages (as chat lines show them: "#232", "1.1.2 #232"; an old id still works), never the person's or a colleague's, and of its status lines only its work updates – the lines
 // that record a change
 // (members, name, archive) stay; it archives a room of agents only, or one it started with the person, with one line
 // naming it – never a chat of the person it merely leads, a default 1:1 (K1: the person still finds it), a chat with
@@ -47,7 +47,7 @@ test('chat.edit changes and deletes: only the agent\'s own messages, by seq or b
   assert.equal(h.chats.message(own.id)!.body, 'On it, draft by 6');
   assert.ok(h.chats.message(own.id)!.editedAt !== undefined);
   for (const other of [human, bens]) {
-    const refused = await h.run('ag_ava', 'chat.edit', { messageId: other.id, text: 'changed' });
+    const refused = await h.run('ag_ava', 'chat.edit', { seq: `${chat.id} #${other.seq}`, text: 'changed' });
     assert.equal(refused.failed, true);
     assert.match(refused.text, /Only my own messages/);
     assert.equal(h.chats.message(other.id)!.body, other.body, 'unchanged');
@@ -60,8 +60,9 @@ test('chat.edit changes and deletes: only the agent\'s own messages, by seq or b
 
   assert.equal((await h.run('ag_ava', 'chat.edit', { chat: chat.id, delete: true, seq: bens.seq })).failed, true, 'not a colleague\'s');
   assert.ok(h.chats.message(bens.id));
-  const deleted = await h.run('ag_ava', 'chat.edit', { delete: true, messageId: own.id });
+  const deleted = await h.run('ag_ava', 'chat.edit', { delete: true, seq: own.id });
   assert.equal(deleted.failed, false, deleted.text);
+  assert.deepEqual(JSON.parse(deleted.text), { ok: true, deleted: `${chat.id} #${own.seq}` }, 'an old id still names it; the answer shows chat and number');
   assert.equal(h.chats.message(own.id), undefined);
   assert.ok(h.chats.message(human.id), 'the person\'s message stays');
 });
@@ -81,7 +82,7 @@ test('chat.edit delete: of the agent\'s status lines only its work updates go; t
     assert.match(refused.text, /records what happened in the chat: it stays/);
     assert.ok(h.chats.message(line.id), 'the record stays');
   }
-  const deleted = await h.run('ag_ava', 'chat.edit', { delete: true, messageId: update.messageId });
+  const deleted = await h.run('ag_ava', 'chat.edit', { chat: chat.id, delete: true, seq: `#${h.chats.message(update.messageId)!.seq}` });
   assert.equal(deleted.failed, false, deleted.text);
   assert.equal(h.chats.message(update.messageId), undefined, 'its own work update goes');
 });
@@ -90,7 +91,8 @@ test('chat.edit refuses in a chat the agent is not a member of', async () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_ben'], createdBy: HUMAN_ID });
   const bens = h.chats.send({ conversationId: chat.id, body: 'mine', authorId: 'ag_ben' });
-  await assert.rejects(h.run('ag_ava', 'chat.edit', { messageId: bens.id, text: 'x' }), /not a member/);
+  await assert.rejects(h.run('ag_ava', 'chat.edit', { seq: `${chat.id} #${bens.seq}`, text: 'x' }), /not a member/);
+  await assert.rejects(h.run('ag_ava', 'chat.edit', { seq: bens.id, text: 'x' }), /not a member/, 'nor by an old id');
 });
 
 test('chat.update archive: a room of agents only, or one the agent started with the person – with one line naming it', async () => {
@@ -102,7 +104,7 @@ test('chat.update archive: a room of agents only, or one the agent started with 
   assert.ok(h.chats.get(started.id)!.archivedAt !== undefined);
   const line = h.chats.messages(started.id).find((message) => message.meta.status?.details?.archived === true)!;
   assert.deepEqual([line.body, line.authorId], ['Archived by Ava', 'ag_ava']);
-  assert.match((await h.run('ag_ava', 'chat.edit', { delete: true, messageId: line.id })).text, /records what happened/, 'the line stays');
+  assert.match((await h.run('ag_ava', 'chat.edit', { delete: true, seq: `${started.id}#${line.seq}` })).text, /records what happened/, 'the line stays');
   assert.match((await h.run('ag_ava', 'chat.update', { chat: started.id, archive: true })).text, /archived already/);
 
   const agentsOnly = h.chats.create({ agentIds: ['ag_ava', 'ag_ben'], humans: false, createdBy: 'ag_ava', lead: 'ag_ava' });

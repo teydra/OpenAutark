@@ -266,7 +266,7 @@ test('without turns from before, a request is what it was: one message of this t
 
 // ------------------------------------------------------------------ as text
 
-test('as text, my own turn stands under its id and label as a reader without roles reads it, not under words anyone could write', () => {
+test('as text, my own turn stands under its label (chat and number) as a reader without roles reads it, not under words anyone could write', () => {
   const h = setup();
   Object.assign(h.services, { runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }) });
   const services = h.services as RuntimeServices;
@@ -274,12 +274,13 @@ test('as text, my own turn stands under its id and label as a reader without rol
   h.clock.advance(60_000);
   const mine = h.chats.send({ conversationId: h.chat.id, authorId: h.tom.id, body: 'The fence is green.' });
   const start = { agentId: h.tom.id, thread: MAIN_THREAD };
-  const line = freshText(freshStart(services, { ...start, asText: true })).split('\n').find((one) => one.startsWith(`${mine.id} [`))!;
+  const line = freshText(freshStart(services, { ...start, asText: true })).split('\n').find((one) => one.startsWith(`[${h.chat.id}`) && one.includes(` #${mine.seq}] `))!;
   const label = line.slice(0, line.indexOf('] ') + 1);
   const turns = freshStart(services, start);
   assert.equal(turns.find((turn) => turn.role === 'assistant')!.text, `<chat to="${h.chat.id}">The fence is green.</chat>`, 'in its role it stays as it was sent');
   const text = earlierText(turns);
   assert.ok(text.includes(`${label} <chat to="${h.chat.id}">The fence is green.</chat>`), text);
-  assert.match(label, new RegExp(`^${mine.id} \\[${h.chat.id}\\b.* #${mine.seq}\\]$`));
+  assert.match(label, new RegExp(`^\\[${h.chat.id}\\b.* #${mine.seq}\\]$`));
+  assert.doesNotMatch(text, /msg_[0-9a-z]{10,}/, 'no store id in what the model reads');
   assert.doesNotMatch(text, /I wrote then/);
 });

@@ -13,12 +13,13 @@
 // Never: reads chats the agent is not a member of.
 
 import type { ToolContext, ToolDef } from '../types.ts';
-import { CHAT_ID_PROPERTY, json, text } from '../types.ts';
+import { CHAT_ID_PROPERTY, json, SEQ_PROPERTY, text } from '../types.ts';
 import { noteTurnRead, noteWholeRead, readThrough } from '../../chat/turn-reads.ts';
+import { parseMessageRef } from '../../context/message-ref.ts';
 import { personRevision } from '../../context/orders.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { directPair, type Message } from '../../../shared/model/chat.ts';
-import { authorName, clip, defineTool, internal, parseWhen, resolveChat, viewTitle } from './util.ts';
+import { authorName, clip, defineTool, internal, namedMessage, parseWhen, resolveChat, viewTitle } from './util.ts';
 import { chatUpdateTools } from './chat-update.ts';
 import { chatRoomTools } from './chat-rooms.ts';
 import { chatMessageTools } from './chat-messages.ts';
@@ -63,7 +64,7 @@ function within(lines: string[], forward: boolean, rest: (left: number) => strin
   return left > 0 ? (forward ? [...out, rest(left)] : [rest(left), ...out]) : out;
 }
 
-const readChat = defineTool<{ chat?: string; query?: string; beforeSeq?: number; afterSeq?: number; from?: string; limit?: number; seq?: number }>({
+const readChat = defineTool<{ chat?: string; query?: string; beforeSeq?: number; afterSeq?: number; from?: string; limit?: number; seq?: number | string }>({
   name: 'chat.read',
   // 19.12.2026 (CEO: fewer and simpler tools): reading by words is reading – chat.search is an old name of this tool.
   replaces: { 'chat.search': true },
@@ -74,7 +75,7 @@ const readChat = defineTool<{ chat?: string; query?: string; beforeSeq?: number;
     properties: {
       chat: CHAT_ID_PROPERTY,
       query: { type: 'string', minLength: 1, description: 'Words to look for; each hit comes back as its chat line.' },
-      seq: { type: 'integer', minimum: 1, description: 'One message whole, by its number.' },
+      seq: { ...SEQ_PROPERTY, description: 'One message whole, as chat lines show it: its number in this chat (232), or with its chat ("1.1.2 #232").' },
       beforeSeq: { type: 'integer', minimum: 0, description: 'Page back from this number.' },
       afterSeq: { type: 'integer', minimum: 0, description: 'Page forward from this number.' },
       from: { type: 'string', minLength: 4, description: 'From this date or time on, e.g. "2026-11-10" or "2026-11-10T14:00".' },
@@ -92,15 +93,17 @@ const readChat = defineTool<{ chat?: string; query?: string; beforeSeq?: number;
   describe: (args, ctx) => args.query !== undefined ? internal(`Search chats for "${clip(args.query, 60)}"`) : internal('Read chat', args.chat ?? ctx.conversationId),
   async run(args, ctx) {
     if (args.query !== undefined) return searchChats({ query: args.query, chat: args.chat, limit: args.limit }, ctx);
+    if (args.seq !== undefined) {
+      const found = namedMessage(ctx, args.seq, args.chat);
+      const lines = found ? readLines(ctx, [found], { full: true }) : [];
+      const key = lines.length && found ? personRevision(found) : undefined;
+      if (key) noteWholeRead(ctx.services, ctx.runId, key); // the person's line stands whole in my session now: given
+      if (lines.length) return whole(text(lines.join('\n'))); // one line comes whole
+      const ref = parseMessageRef(args.seq);
+      return text(ref ? `No message #${ref.seq} in ${ref.chat ? `chat ${ref.chat}` : 'this chat'}.` : 'No such message.');
+    }
     const conversationId = resolveChat(ctx, args.chat);
     const limit = args.limit ?? 30;
-    if (args.seq !== undefined) {
-      const one = ctx.services.chats.messages(conversationId, { afterSeq: args.seq - 1, limit: 1 }).filter((message) => message.seq === args.seq);
-      const lines = readLines(ctx, one, { full: true });
-      const key = lines.length && one[0] ? personRevision(one[0]) : undefined;
-      if (key) noteWholeRead(ctx.services, ctx.runId, key); // the person's line stands whole in my session now: given
-      return lines.length ? whole(text(lines.join('\n'))) : text(`No message #${args.seq} in this chat.`); // one line comes whole
-    }
     let afterSeq = args.afterSeq;
     if (args.from !== undefined) {
       // The person's wall time, or the written offset. A year is needed: a bare "27 Oct" would mean the next one to come.
