@@ -1,0 +1,49 @@
+Model version,Pass@1,Pass@4,Harness,Reasoning effort,Release date,Organization,Country,Training compute (FLOP),Training compute notes,Name,95% CI half-width,Runs,Mean cost (USD),Mean output tokens,Mean agent steps,Source,Notes
+claude-fable-5.2_max,0.8856,,mini-swe-agent,max,2026-11-01,Anthropic,,,,"claude-fable-5.2 (max)",,4,33.0338,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6.3-astra_max,0.7725,,mini-swe-agent,max,2026-11-01,OpenAI,,,,"gpt-6.3-astra (max)",,4,13.9089,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+claude-opus-5.5_max,0.7906,,mini-swe-agent,max,2026-11-01,Anthropic,,,,"claude-opus-5.5 (max)",,4,18.2488,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gemini-4-neon_xhigh,0.7781,,mini-swe-agent,xhigh,2026-11-01,Google DeepMind,,,,"gemini-4-neon (xhigh)",,4,7.2803,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6.3-astra_medium,0.6837,,mini-swe-agent,medium,2026-11-01,OpenAI,,,,"gpt-6.3-astra (medium)",,4,2.5347,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+claude-sonnet-5.5_max,0.6738,,mini-swe-agent,max,2026-11-01,Anthropic,,,,"claude-sonnet-5.5 (max)",,4,12.1586,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+claude-opus-5.5_high,0.7008,,mini-swe-agent,high,2026-11-01,Anthropic,,,,"claude-opus-5.5 (high)",,4,7.5767,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6.1-terra_max,0.5686,,mini-swe-agent,max,2026-11-01,OpenAI,,,,"gpt-6.1-terra (max)",,4,3.1863,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6.1-sol_max,0.5971,,mini-swe-agent,max,2026-11-01,OpenAI,,,,"gpt-6.1-sol (max)",,4,3.0247,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+claude-sonnet-5.5_high,0.6233,,mini-swe-agent,high,2026-11-01,Anthropic,,,,"claude-sonnet-5.5 (high)",,4,3.0467,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6.1-sol_medium,0.5534,,mini-swe-agent,medium,2026-11-01,OpenAI,,,,"gpt-6.1-sol (medium)",,4,1.5375,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+qwen4-max_xhigh,0.5367,,mini-swe-agent,xhigh,2026-11-01,alibaba,,,,"qwen4-max (xhigh)",,4,5.1487,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6.1-terra_medium,0.5445,,mini-swe-agent,medium,2026-11-01,OpenAI,,,,"gpt-6.1-terra (medium)",,4,0.5409,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+glm-5.4_max,0.4603,,mini-swe-agent,max,2026-11-01,zai,,,,"glm-5.4 (max)",,4,3.4545,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+grok-4.7_xhigh,0.4593,,mini-swe-agent,xhigh,2026-11-01,xai,,,,"grok-4.7 (xhigh)",,4,8.5366,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6-luna_max,0.4766,,mini-swe-agent,max,2026-11-01,OpenAI,,,,"gpt-6-luna (max)",,4,0.2827,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6-luna_medium,0.3671,,mini-swe-agent,medium,2026-11-01,OpenAI,,,,"gpt-6-luna (medium)",,4,0.0959,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6-luna_low,0.3468,,mini-swe-agent,low,2026-11-01,OpenAI,,,,"gpt-6-luna (low)",,4,0.0288,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+claude-opus-5.5_low,0.5300,,mini-swe-agent,low,2026-11-01,Anthropic,,,,"claude-opus-5.5 (low)",,4,2.1000,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+claude-opus-5.5_medium,0.6000,,mini-swe-agent,medium,2026-11-01,Anthropic,,,,"claude-opus-5.5 (medium)",,4,4.0000,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6.1-sol_high,0.6000,,mini-swe-agent,high,2026-11-01,OpenAI,,,,"gpt-6.1-sol (high)",,4,2.1000,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+gpt-6.1-terra_high,0.5700,,mini-swe-agent,high,2026-11-01,OpenAI,,,,"gpt-6.1-terra (high)",,4,1.4000,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+invented-coder_low,0.4100,,mini-swe-agent,low,2026-11-01,Example,,,,"invented-coder (low)",,4,0.9000,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"
+invented-coder_high,0.5000,,mini-swe-agent,high,2026-11-01,Example,,,,"invented-coder (high)",,4,2.0000,,,https://example.org/,"Invented ""test"" value,
+not DeepSWE's"

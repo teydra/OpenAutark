@@ -50,6 +50,37 @@ export const PROVIDER_NAMES: Record<ProviderId, string> = {
 
 export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
+/** The open sources of the model table beside Artificial Analysis (scripts/model-priors/sources.mts ids). */
+export const SCORE_SOURCES = ['epoch', 'arena', 'swerebench', 'deepswe', 'llmbenchmark'] as const;
+export type ScoreSource = (typeof SCORE_SOURCES)[number];
+
+/**
+ * 20.12.2026: one model's row of the model table (scripts/model-priors/table.mts): Artificial Analysis, Epoch ECI, Arena's
+ * agent sessions, SWE-rebench and DeepSWE put on AA's 0–100 scale; costs are benchmark figures, not a forecast.
+ */
+export interface ModelScores {
+  /** All its tests together, each skill (general, agent work, coding) one vote. */
+  overall: number;
+  /** The general tests with exact answers alone (AA, Epoch); below 0 under the end of AA's scale. */
+  intelligence?: number;
+  /** The effort the scores belong to, where a source states it. */
+  effort?: Effort;
+  /** The same scores at the model's other measured efforts, highest effort first. */
+  efforts?: Array<{ effort: Effort; overall: number; intelligence?: number }>;
+  /** What one step up in effort is worth against the usual one, per test ("low → max: +12 points for 2.0× the cost in AA …"). */
+  note?: string;
+  /** Each open source's own score on AA's scale (AA's own is aaIndex). */
+  by: Partial<Record<ScoreSource, number>>;
+  /** USD per agent task in Arena's dollars, solved or not; derived: worked out from DeepSWE alone. */
+  costs: Array<{ effort?: Effort; dollars: number; derived?: true }>;
+  /** USD per solved task, in the named test's own dollars: compare only inside one test. */
+  solved: Array<{ test: ScoreSource; effort?: Effort; dollars: number }>;
+  /** Arena (people's votes): the rating people's blind votes between two answers give it (Arena text leaderboard with style control). */
+  votes?: number;
+  /** Where Arena ranks it first of all models, board by board ("agent; text with style control: french"); one table cell. */
+  firsts?: string;
+}
+
 /** 'env' (PR5): a provider key read from this PC's environment variable `Account.envVar`, never stored. */
 export type AccountAuth = 'cli' | 'api_key' | 'env' | 'local' | 'none';
 
@@ -227,6 +258,8 @@ export interface ModelInfo {
   /** USD per Artificial Analysis Intelligence Index task, not the cost of a user's task. */
   aaCostByEffort?: Partial<Record<Effort, number>>;
   aaTaskCost?: number; // only for an AA row without a named effort
+  /** 20.12.2026: the model table of all open sources beside AA (the daily feed, scripts/model-priors/table.mts); undefined when it has no row for the model. */
+  scores?: ModelScores;
   /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */

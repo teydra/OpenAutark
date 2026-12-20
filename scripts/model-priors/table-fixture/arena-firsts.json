@@ -1,0 +1,352 @@
+{
+ "agent": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 1,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ],
+ "agent_capability": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 1,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "chat",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 2,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "code",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 3,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "work",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 4,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ],
+ "agent_task_outcome": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 1,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "chat",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 2,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "code",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 3,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "work",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 4,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ],
+ "agent_task_outcome_explicit": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "GPT-6.3 Astra (Max)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 1,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ],
+ "agent_tool_efficiency": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 1,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "chat",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 2,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "code",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 3,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "work",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 4,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ],
+ "agent_steerability": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 1,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ],
+ "agent_praise_complaint": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 1,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ],
+ "text_style_control": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "GPT-6.3 Astra (Max)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 1,
+     "row": {
+      "model_name": "Gemini 4 Argon (High)",
+      "rank": 1,
+      "category": "chinese",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 2,
+     "row": {
+      "model_name": "GPT-6.3 Astra (Max)",
+      "rank": 1,
+      "category": "coding",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 3,
+     "row": {
+      "model_name": "Claude Fable 5.2 (Max)",
+      "rank": 1,
+      "category": "french",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 4,
+     "row": {
+      "model_name": "Gemini 4 Neon (xHigh)",
+      "rank": 1,
+      "category": "japanese",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 5,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ],
+ "webdev": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "GPT-6.3 Astra (Max)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 1,
+     "row": {
+      "model_name": "Claude Opus 5.5 (Max)",
+      "rank": 1,
+      "category": "image_to_webdev",
+      "leaderboard_publish_date": "2026-11-30"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 2,
+     "row": {
+      "model_name": "GPT-6.3 Astra (Max)",
+      "rank": 1,
+      "category": "webdev",
+      "leaderboard_publish_date": "2026-12-18"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 3,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ],
+ "vision_style_control": [
+  {
+   "rows": [
+    {
+     "row_idx": 0,
+     "row": {
+      "model_name": "Claude Fable 5 (High)",
+      "rank": 1,
+      "category": "overall",
+      "leaderboard_publish_date": "2026-11-25"
+     },
+     "truncated_cells": []
+    },
+    {
+     "row_idx": 1,
+     "row": {
+      "model_name": "Claude Fable 5 (High)",
+      "rank": 1,
+      "category": "diagram",
+      "leaderboard_publish_date": "2026-11-25"
+     },
+     "truncated_cells": []
+    }
+   ],
+   "num_rows_total": 2,
+   "num_rows_per_page": 100,
+   "partial": false
+  }
+ ]
+}

@@ -15,7 +15,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Effort, ModelCaps, ModelInfo } from '../../shared/model/providers.ts';
+import { SCORE_SOURCES, type Effort, type ModelCaps, type ModelInfo, type ModelScores } from '../../shared/model/providers.ts';
 import { EFFORT_ORDER, normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { compareVersions, familyOf } from '../../shared/model/family.ts';
 
@@ -64,6 +64,8 @@ export interface PriorsData {
   /** 08.12.2026 (model ratings feed): Artificial Analysis' intelligence index per model base (baseOf below) – the best effort variant – for every model AA rates; only the daily feed carries it. Beside our smarts, never replacing them. */
   aaIndex?: Record<string, number>;
   aaDetails?: Record<string, AaDetail>;
+  /** 20.12.2026: the model table's row per model base (scripts/model-priors/table.mts, written into the feed by generate.mts); only the feed carries it. */
+  scores?: Record<string, ModelScores>;
 }
 
 /** Task categories the router knows (mode files use exactly these strings). */
@@ -169,6 +171,11 @@ export class Priors {
     return this.data.aaDetails?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
   }
 
+  /** The model table's row of a model (looked up like aaIndexOf); undefined when the table has none. */
+  scoresOf(model: string): ModelScores | undefined {
+    return this.data.scores?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
+  }
+
   /** First entry whose pattern matches the provider model id (or `provider:model`). */
   forModel(model: string, id?: string): PriorEntry | undefined {
     const value = model.toLowerCase();
@@ -231,12 +238,18 @@ export class Priors {
       }
       if (Object.keys(clean).length) aaDetails[base] = clean;
     }
+    const scores: Record<string, ModelScores> = Object.create(null);
+    for (const [base, row] of Object.entries(raw.scores && typeof raw.scores === 'object' ? raw.scores : {})) {
+      const clean = /^[a-z0-9]{1,80}$/.test(base) ? scoresRow(row) : undefined;
+      if (clean) scores[base] = clean;
+    }
     return new Priors({
       version: typeof raw.version === 'string' ? raw.version : 'unknown',
       categories: raw.categories && typeof raw.categories === 'object' ? raw.categories as Record<string, string> : {},
       models,
       ...(Object.keys(aaDetails).length ? { aaDetails } : {}),
       ...(Object.keys(aaIndex).length ? { aaIndex } : {}),
+      ...(Object.keys(scores).length ? { scores } : {}),
     });
   }
 
@@ -257,6 +270,54 @@ export class Priors {
       return Priors.empty();
     }
   }
+}
+
+/** A score on AA's scale: at most 100, below 0 allowed (under the end of the scale), rounded to a tenth. */
+function scoreValue(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= -100 && value <= 100 ? Math.round(value * 10) / 10 : undefined;
+}
+
+/** Longest effort note taken from the feed: it stands in one cell of the table the AI reads. */
+const NOTE_MAX = 300;
+
+/** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters; undefined when nothing is left. */
+export function noteText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? (text.length > NOTE_MAX ? `${text.slice(0, NOTE_MAX - 1)}…` : text) : undefined;
+}
+
+/** One row of the model table as the feed carries it, checked field by field; undefined without an overall score above 0. */
+function scoresRow(value: unknown): ModelScores | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const row = value as Record<string, unknown>;
+  const overall = scoreValue(row.overall);
+  if (overall === undefined || overall <= 0) return undefined;
+  const intelligence = scoreValue(row.intelligence), effort = normalizeEffort(row.effort);
+  const by: ModelScores['by'] = {};
+  for (const id of SCORE_SOURCES) {
+    const score = scoreValue((row.by as Record<string, unknown> | undefined)?.[id]);
+    if (score !== undefined) by[id] = score;
+  }
+  const list = (items: unknown) => (Array.isArray(items) ? items : []).filter((item): item is Record<string, unknown> => !!item && typeof item === 'object');
+  const costs = list(row.costs).flatMap((item): ModelScores['costs'] => {
+    const dollars = price(item.dollars), at = normalizeEffort(item.effort);
+    return dollars === undefined ? [] : [{ ...(at ? { effort: at } : {}), dollars, ...(item.derived === true ? { derived: true as const } : {}) }];
+  });
+  const solved = list(row.solved).flatMap((item): ModelScores['solved'] => {
+    const dollars = price(item.dollars), at = normalizeEffort(item.effort), test = SCORE_SOURCES.find((id) => id === item.test);
+    return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
+  });
+  const votes = typeof row.votes === 'number' && Number.isFinite(row.votes) && row.votes > 0 && row.votes < 10_000 ? Math.round(row.votes) : undefined;
+  const efforts = list(row.efforts).flatMap((item): NonNullable<ModelScores['efforts']> => {
+    const at = normalizeEffort(item.effort), score = scoreValue(item.overall), smart = scoreValue(item.intelligence);
+    return at && at !== effort && score !== undefined && score > 0 ? [{ effort: at, overall: score, ...(smart !== undefined ? { intelligence: smart } : {}) }] : [];
+  });
+  const note = noteText(row.note), firsts = noteText(row.firsts);
+  return {
+    overall, ...(intelligence !== undefined ? { intelligence } : {}), ...(effort ? { effort } : {}), ...(efforts.length ? { efforts } : {}), ...(note ? { note } : {}),
+    by, costs, solved, ...(votes !== undefined ? { votes } : {}), ...(firsts ? { firsts } : {}),
+  };
 }
 
 function pricesOf(value: Record<string, unknown>): Pick<PriorEntry, 'priceInputPerM' | 'priceOutputPerM' | 'priceCachedInputPerM' | 'priceCacheWritePerM'> {

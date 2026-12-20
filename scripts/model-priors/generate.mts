@@ -7,6 +7,9 @@
 // ours – AA's intelligence index goes beside them as one table `aaIndex` (08.12.2026): model base (priors.ts) → the index of
 // its best effort variant, for every model AA rates, so a new model carries it before we rate it (models.list "AA n"); the AA
 // models we do not rate yet are listed in the report, so the judgement can follow by hand. Local models (tier 'local') keep their entries: AA's rows are hosted variants.
+// Beside them the table scores (20.12.2026): model base → the model table of table.mts (overall score of all sources on AA's
+// scale, each open source's score on it, cost per task and per solved task, people's votes) – from --table <table.json>, by
+// default the last good model-table.json beside this file; models.list and the prompt's model table show it.
 // Run daily by .github/workflows/model-priors.yml (08.12.2026): it builds the file with the AA key (GitHub secret
 // ARTIFICIAL_ANALYSIS_API_KEY), puts it into the R2 bucket openautark-feeds as model-priors.json, and the site's worker
 // serves that object at https://openautark.com/model-priors.json (apps/website/worker/worker.mjs). By hand, never in tests:
@@ -17,17 +20,19 @@
 // Owns: the AA fetch, the mapping of AA rows onto our entries, the merge and the written file. Never: prints or writes
 // the key (it only goes to AA in the x-api-key header), changes the shipped priors, or deploys.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import type { Effort } from '../../apps/desktop/src/shared/model/providers.ts';
+import { SCORE_SOURCES, type Effort, type ModelScores } from '../../apps/desktop/src/shared/model/providers.ts';
 import { effortRank, normalizeEffort } from '../../apps/desktop/src/runtime/models/efforts.ts';
 import { feedCopy } from '../../apps/desktop/src/runtime/models/priors-feed.ts';
-import { baseOf, effortOf } from '../../apps/desktop/src/runtime/models/priors.ts';
+import { baseOf, effortOf, noteText } from '../../apps/desktop/src/runtime/models/priors.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SHIPPED = path.resolve(here, '../../apps/desktop/resources/model-priors.json');
+/** The last good model table (table.mts writes its table.json, without AA's own figures; committed by hand, the workflow builds a fresh one). */
+export const TABLE = path.resolve(here, 'model-table.json');
 export const AA_URL = 'https://artificialanalysis.ai/api/v2/language/models/free';
 export const KEY_ENV = 'ARTIFICIAL_ANALYSIS_API_KEY';
 export const ATTRIBUTION = 'Model data: Artificial Analysis (https://artificialanalysis.ai)';
@@ -38,9 +43,10 @@ const MAX_PRICE = 10_000;
 /** Our judgement as the shipped file has it (entries kept raw, so every field passes through). */
 export interface Judgment { version: string; categories: Record<string, string>; models: Array<Record<string, unknown>> }
 /** The file the site serves; aaIndex: AA's intelligence index per model base (priors.ts baseOf), its best effort variant. */
-export interface Feed { $source: string; version: string; categories: Record<string, string>; models: Array<Record<string, unknown>>; aaIndex?: Record<string, number> }
+export interface Feed { $source: string; version: string; categories: Record<string, string>; models: Array<Record<string, unknown>>; aaIndex?: Record<string, number>; scores?: Record<string, ModelScores> }
 /** One AA row (one effort variant of one model). */
-export interface AaRow { name: string; bases: string[]; effort?: Effort; intelligence?: number; input?: number; output?: number; cached?: number }
+/** `taskCost`: US dollars per task of AA's intelligence index at this effort (its cost to run the index, per task). */
+export interface AaRow { name: string; bases: string[]; effort?: Effort; intelligence?: number; input?: number; output?: number; cached?: number; taskCost?: number }
 export type AaFetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 function record(value: unknown): Record<string, unknown> {
@@ -65,6 +71,7 @@ export function parseAaPage(json: unknown): AaRow[] {
     const slug = typeof raw.slug === 'string' ? raw.slug.trim() : '';
     if (!name && !slug) return [];
     const pricing = record(raw.pricing);
+    const taskCost = price(record(record(raw.artificial_analysis_intelligence_index_cost).cost_per_task).total_cost);
     return [{
       name: name || slug,
       bases: [...new Set([name, slug].filter(Boolean).map(baseOf))],
@@ -73,6 +80,7 @@ export function parseAaPage(json: unknown): AaRow[] {
       input: price(pricing.price_1m_input_tokens),
       output: price(pricing.price_1m_output_tokens),
       cached: price(pricing.price_1m_cache_hit_tokens),
+      ...(taskCost !== undefined ? { taskCost } : {}),
     }];
   });
 }
@@ -123,9 +131,57 @@ export function aaIndexTable(rows: readonly AaRow[]): Record<string, number> {
   return Object.fromEntries(Object.entries(table).sort(([a], [b]) => a.localeCompare(b)));
 }
 
+/** Three significant digits: a small cost never reads as 0. */
+const cents = (usd: number) => Number(usd.toPrecision(3));
+/** A score to one decimal, as the app keeps it. */
+const tenth = (value: number) => Math.round(value * 10) / 10;
+
+/**
+ * The model table's rows (table.mts table.json) per model base, as the app reads them (priors.ts scoresOf); a row whose key
+ * carries a version beside the base (two snapshots of one model) is left out, as the app could not tell them apart.
+ */
+export function scoresTable(json: unknown): Record<string, ModelScores> {
+  const rows = record(json).rows;
+  const table: Record<string, ModelScores> = {};
+  for (const raw of Array.isArray(rows) ? rows : []) {
+    const row = record(raw);
+    const overall = num(row.overall) === undefined ? undefined : tenth(num(row.overall)!);
+    if (typeof row.key !== 'string' || !/^[a-z0-9]{1,80}$/.test(row.key) || overall === undefined || overall <= 0) continue;
+    const scaled = record(row.scaled), effort = normalizeEffort(row.effort), intelligence = num(row.intelligence) === undefined ? undefined : tenth(num(row.intelligence)!), votes = num(record(row.votes).rating);
+    const list = (items: unknown) => (Array.isArray(items) ? items : []).map(record);
+    const efforts = list(row.efforts).flatMap((entry) => {
+      const at = normalizeEffort(entry.effort), score = num(entry.overall), smart = num(entry.intelligence);
+      return at && at !== effort && score !== undefined ? [{ effort: at, overall: tenth(score), ...(smart !== undefined ? { intelligence: tenth(smart) } : {}) }] : [];
+    });
+    const note = noteText(row.note), firsts = noteText(row.firsts);
+    table[row.key] = {
+      overall,
+      ...(intelligence !== undefined ? { intelligence } : {}),
+      ...(effort ? { effort } : {}),
+      ...(efforts.length ? { efforts } : {}),
+      ...(note ? { note } : {}),
+      by:Object.fromEntries(SCORE_SOURCES.flatMap((id) => (num(scaled[id]) !== undefined ? [[id, tenth(num(scaled[id])!)]] : []))),
+      costs: list(row.costs).flatMap((cost) => {
+        const dollars = price(cost.dollars), at = normalizeEffort(cost.effort);
+        const from = Array.isArray(cost.from) ? cost.from : [];
+        return dollars === undefined ? [] : [{ ...(at ? { effort: at } : {}), dollars: cents(dollars), ...(from.includes('arena') ? {} : { derived: true as const }) }];
+      }),
+      solved: list(row.solved).flatMap((entry) => {
+        const dollars = price(entry.dollars), at = normalizeEffort(entry.effort), test = SCORE_SOURCES.find((id) => id === entry.test);
+        return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars: cents(dollars) }];
+      }),
+      ...(votes !== undefined ? { votes: Math.round(votes) } : {}),
+      ...(firsts ? { firsts } : {}),
+    };
+  }
+  return Object.fromEntries(Object.entries(table).sort(([a], [b]) => a.localeCompare(b)));
+}
+
 /** Our judgement + AA rows → the file and one report line per merged entry (plus the AA models we do not rate). */
-export function buildFeed(input: { judgment: Judgment; pages?: readonly unknown[]; today: string; from?: string }): { feed: Feed; report: string[] } {
+export function buildFeed(input: { judgment: Judgment; pages?: readonly unknown[]; today: string; from?: string; table?: unknown }): { feed: Feed; report: string[] } {
   const rows = (input.pages ?? []).flatMap(parseAaPage);
+  const scores = input.table === undefined ? {} : scoresTable(input.table);
+  const tableSource = typeof record(input.table).$source === 'string' ? ` Model table (scores: all sources on AA's scale, scripts/model-priors/table.mts, built ${String(record(input.table).built ?? 'on an unknown day')}): ${String(record(input.table).$source)}` : '';
   const table = aaIndexTable(rows);
   const used = new Set<AaRow>();
   const report: string[] = [];
@@ -149,6 +205,7 @@ export function buildFeed(input: { judgment: Judgment; pages?: readonly unknown[
     report.push(`${String(entry.match)}: smarts ${num(entry.smarts) ?? '–'} · AA ${stem && table[stem] !== undefined ? table[stem] : '–'} · price ${before} → ${priceText(entry)}`);
     return entry;
   });
+  if (input.table !== undefined) report.push(`Model table: ${Object.keys(scores).length} model bases`);
   if (rows.length) {
     const best = new Map<string, { name: string; intelligence: number }>();
     for (const row of rows) {
@@ -162,11 +219,12 @@ export function buildFeed(input: { judgment: Judgment; pages?: readonly unknown[
   const judged = `our judgement (apps/desktop/resources/model-priors.json, version ${input.judgment.version})`;
   return {
     feed: {
-      $source: rows.length ? `Autark's model rating: ${judged} with list prices and the intelligence index (aaIndex, best effort variant per model) from Artificial Analysis, ${input.from ?? 'fetched'} on ${input.today}. ${ATTRIBUTION}.` : `Autark's model rating: ${judged}.`,
+      $source: rows.length ? `Autark's model rating: ${judged} with list prices and the intelligence index (aaIndex, best effort variant per model) from Artificial Analysis, ${input.from ?? 'fetched'} on ${input.today}. ${ATTRIBUTION}.${tableSource}` : `Autark's model rating: ${judged}.${tableSource}`,
       version: input.judgment.version, // the judgement's, so an app update with a newer judgement wins over a fresh price list (review 14.11.)
       categories: input.judgment.categories,
       models,
       ...(Object.keys(table).length ? { aaIndex: table } : {}),
+      ...(Object.keys(scores).length ? { scores } : {}),
     },
     report,
   };
@@ -198,7 +256,7 @@ export async function fetchAa(key: string, get: AaFetch = (url, init) => fetch(u
 
 /** The command; returns the exit code. */
 export async function main(args: readonly string[], env: Record<string, string | undefined>, print: (line: string) => void = console.log): Promise<number> {
-  const { values } = parseArgs({ args: [...args], options: { out: { type: 'string' }, fixture: { type: 'string' }, priors: { type: 'string' } } });
+  const { values } = parseArgs({ args: [...args], options: { out: { type: 'string' }, fixture: { type: 'string' }, priors: { type: 'string' }, table: { type: 'string' } } });
   if (values.fixture && !values.out) throw new Error('--fixture needs --out (a recorded answer is never written to the site)');
   if (!values.out) throw new Error('--out is required (no default home: the served copy comes only from R2, the workflow passes it)');
   const judgment = readJudgment(values.priors ?? SHIPPED);
@@ -215,7 +273,9 @@ export async function main(args: readonly string[], env: Record<string, string |
   } else {
     print(`${KEY_ENV} is not set: the file carries our judgement alone.`);
   }
-  const { feed, report } = buildFeed({ judgment, pages, today: new Date().toISOString().slice(0, 10), from });
+  const tableFile = values.table ?? (existsSync(TABLE) ? TABLE : undefined);
+  const table: unknown = tableFile ? JSON.parse(readFileSync(tableFile, 'utf8')) : undefined;
+  const { feed, report } = buildFeed({ judgment, pages, today: new Date().toISOString().slice(0, 10), from, table });
   if (!feedCopy(feed)) throw new Error('the built file is not one the app takes (a dated version and at least one model)');
   const out = path.resolve(values.out);
   mkdirSync(path.dirname(out), { recursive: true });

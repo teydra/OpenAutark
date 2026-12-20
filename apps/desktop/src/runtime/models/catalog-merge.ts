@@ -191,12 +191,13 @@ export function priceFor(input: { local: boolean; prior?: PriorEntry; model: str
   return fed ? { inputPerM: fed.inputPerM, outputPerM: fed.outputPerM, source: 'feed' } : undefined;
 }
 
-/** smarts, AA index, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
-function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'aaIndex' | 'aaByEffort' | 'aaCostByEffort' | 'aaTaskCost' | 'note' | 'price'> {
+/** smarts, AA index, the model table's scores, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
+function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'aaIndex' | 'aaByEffort' | 'aaCostByEffort' | 'aaTaskCost' | 'scores' | 'note' | 'price'> {
   const local = LOCAL_PROVIDERS.has(input.provider);
   const media = staticMediaModel(input.provider, input.model);
   const aa = input.priors.aaDetailOf(input.model);
   const aaIndex = input.priors.aaIndexOf(input.model);
+  const scores = input.priors.scoresOf(input.model);
   const price = media ? undefined : priceFor({ local, prior: input.prior, model: input.model, feed: input.feed, aa });
   return {
     relCost: media?.relCost ?? relCostFor({ local, prior: input.prior, tier: input.tier, price }),
@@ -205,6 +206,7 @@ function valueFields(input: { provider: ProviderId; model: string; prior?: Prior
     ...(aa?.costByEffort ? { aaCostByEffort: aa.costByEffort } : {}),
     ...(aa?.taskCost !== undefined ? { aaTaskCost: aa.taskCost } : {}),
     ...(aa?.byEffort ? { aaByEffort: aa.byEffort } : {}),
+    ...(scores ? { scores } : {}),
     ...(input.prior?.note ? { note: input.prior.note } : {}),
     ...(price ? { price } : {}),
   };

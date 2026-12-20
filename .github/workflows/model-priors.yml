@@ -1,5 +1,5 @@
 # The daily model rating every Autark app reads (08.12.2026): our judgement (apps/desktop/resources/model-priors.json)
-# with Artificial Analysis' list prices and intelligence index, built by scripts/model-priors/generate.mts, checked,
+# with Artificial Analysis' list prices and intelligence index and the model table of all sources (table.mts, 20.12.2026), built by scripts/model-priors/generate.mts, checked,
 # put into the R2 bucket openautark-feeds and read back from https://openautark.com/model-priors.json
 # (apps/website/worker/worker.mjs serves it; apps/desktop/src/runtime/models/priors-feed.ts fetches it once a day).
 # A failed fetch, an odd file or a failed upload stops here: the last good copy stays live.
@@ -15,6 +15,9 @@ on:
       - 'apps/desktop/resources/model-priors.json'
       - 'scripts/model-priors/generate.mts'
       - 'apps/desktop/src/runtime/models/aa-names.ts'
+      - 'scripts/model-priors/table.mts'
+      - 'scripts/model-priors/sources.mts'
+      - 'scripts/model-priors/model-table.json'
       - '.github/workflows/model-priors.yml'
   workflow_dispatch:
 
@@ -41,12 +44,22 @@ jobs:
           node-version: '24.22.2'
       - name: Place the feed file # the runner context exists only inside steps
         run: echo "FEED=$RUNNER_TEMP/model-priors.json" >> "$GITHUB_ENV"
+      - name: Build the model table # all sources on AA's scale (table.mts); a failure keeps the committed last good table
+        env:
+          ARTIFICIAL_ANALYSIS_API_KEY: ${{ secrets.ARTIFICIAL_ANALYSIS_API_KEY }}
+        run: |
+          if node scripts/model-priors/table.mts --out "$RUNNER_TEMP/table" --last scripts/model-priors/model-table.json; then
+            echo "TABLE=$RUNNER_TEMP/table/table.json" >> "$GITHUB_ENV"
+          else
+            echo "::warning::the model table was not built: the committed last good one goes into the feed"
+            echo "TABLE=scripts/model-priors/model-table.json" >> "$GITHUB_ENV"
+          fi
       - name: Build the rating
         env:
           ARTIFICIAL_ANALYSIS_API_KEY: ${{ secrets.ARTIFICIAL_ANALYSIS_API_KEY }}
         run: |
           if [ -z "$ARTIFICIAL_ANALYSIS_API_KEY" ]; then echo "::error::secret ARTIFICIAL_ANALYSIS_API_KEY is missing"; exit 1; fi
-          node scripts/model-priors/generate.mts --out "$FEED" | tee "$RUNNER_TEMP/report.txt"
+          node scripts/model-priors/generate.mts --out "$FEED" --table "$TABLE" | tee "$RUNNER_TEMP/report.txt"
           { echo '### Model ratings feed'; echo '```'; cat "$RUNNER_TEMP/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Check the file
         run: |
@@ -61,7 +74,9 @@ jobs:
             const table = feed.aaIndex || {};
             const rated = Object.keys(table).length;
             if (rated < 20) fail("only " + rated + " models in the AA index table – the AA answer looks broken");
-            console.log("ok: version " + feed.version + ", " + feed.models.length + " models, AA index for " + rated + " model bases");
+            const scored = Object.keys(feed.scores || {}).length;
+            if (scored < 20) fail("only " + scored + " models in the model table – the table looks broken");
+            console.log("ok: version " + feed.version + ", " + feed.models.length + " models, AA index for " + rated + " model bases, model table for " + scored);
           '
       - name: Upload to R2
         working-directory: apps/website

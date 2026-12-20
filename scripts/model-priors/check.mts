@@ -1,0 +1,131 @@
+// Checks the model table's raw figures against the sources as they stand now (20.12.2026): for the models in CHECKED, each
+// source's figures as the table was built from them – table.json's `sources`; AA's from the answer given with --aa, as AA's
+// figures are never kept (its free access allows no redistribution) – beside the same source read now, and the table's Arena
+// first places beside Arena's. Each raw value is printed with its link; exit 1 when one differs or a source cannot be read.
+//   node scripts/model-priors/check.mts [--table <table.json>] [--aa <AA answer the table was built from>] [--model <name>]…
+//   --live <dir>  read "now" from a recorded folder (table.mts --recorded) instead of the network
+// AA now needs ARTIFICIAL_ANALYSIS_API_KEY (AA's free API: one request per page, 100 a day); the key is never printed.
+// Without --aa, AA is not checked, which fails the check: no source passes unchecked.
+// Owns: the comparison and its exit code. Never: writes a file, or changes the table.
+
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { fetchAa, KEY_ENV } from './generate.mts';
+import { fetchText, FIRSTS, keyOf, readAa, RECORDS, SOURCE_IDS, SOURCES, URLS } from './sources.mts';
+import type { Answer, Answers, Figure, First, OpenId, SourceId } from './sources.mts';
+import { firstsText, readLast } from './table.mts';
+import type { Row } from './table.mts';
+
+/** The models Stanislaus checks the table by (20.12.2026), each in its newest version. */
+export const CHECKED = ['Claude Fable 5.2', 'Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5', 'GPT-6.3 Astra', 'GPT-6.2 Sol', 'GPT-6 Luna', 'Gemini 4 Neon'];
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ARENA_DATA = 'https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset';
+/** Arena's dataset server answers 503 now and then: a read is tried this often, a little longer apart each time. */
+const TRIES = 4;
+const WAIT_MS = 5000;
+
+/** A source's link for its raw values. */
+export const linkOf = (id: SourceId) => (id === 'aa' ? 'https://artificialanalysis.ai/' : URLS[id]);
+/** One raw figure as the source gave it: its score, cost per task and cost per solved task. */
+export const figureText = (figure: Figure) => [`${figure.score}`, ...(figure.cost !== undefined ? [`$${figure.cost} per task`] : []), ...(figure.solved !== undefined ? [`$${figure.solved} per solved task`] : [])].join(', ');
+
+/** What was read now: an answer, or why there is none. */
+export type Now<T> = T | { error: string };
+const failed = <T,>(now: Now<T>): now is { error: string } => typeof now === 'object' && now !== null && 'error' in now && typeof (now as { error: unknown }).error === 'string';
+
+/**
+ * The raw figures of each model in `models`, source by source, as stored and as read now, and Arena's first places as the
+ * table names them and as Arena ranks now; `differ` counts each figure that changed, came, went or could not be read.
+ */
+export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answer>>>, models: readonly string[], rows: readonly Row[], firsts: Now<readonly First[]>): { lines: string[]; differ: number } {
+  const lines: string[] = [];
+  let differ = 0;
+  const mark = (same: boolean) => {
+    if (!same) differ += 1;
+    return same ? '✔' : '✖';
+  };
+  for (const name of models) {
+    const key = keyOf(name);
+    const row = rows.find((entry) => keyOf(entry.name) === key);
+    lines.push('', `${name}${row ? '' : ' – not in the table'}`);
+    if (!row) differ += 1;
+    for (const id of SOURCE_IDS) {
+      const source = SOURCES[id].name, read = now[id], link = linkOf(id);
+      if (!stored[id] && read === undefined) continue;
+      if (read === undefined || failed(read)) {
+        lines.push(`  ${mark(false)} ${source}: not read now (${read?.error ?? 'not asked'}) – ${link}`);
+        continue;
+      }
+      if (!stored[id]) {
+        lines.push(`  ${mark(false)} ${source}: no stored answer to compare – ${link}`);
+        continue;
+      }
+      const own = (answer: Answer) => new Map(answer.figures.filter((figure) => keyOf(figure.name) === key).map((figure) => [figure.name, figureText(figure)]));
+      const before = own(stored[id]), after = own(read);
+      const names = [...new Set([...before.keys(), ...after.keys()])].sort();
+      if (!names.length) lines.push(`  ✔ ${source}: none – ${link}`);
+      for (const figure of names) {
+        const was = before.get(figure), is = after.get(figure);
+        lines.push(`  ${mark(was === is)} ${source} "${figure}": ${was ?? 'none'}${was === is ? '' : ` → now ${is ?? 'none'}`} – ${link}`);
+      }
+    }
+    if (failed(firsts)) lines.push(`  ${mark(false)} Arena rank 1: not read now (${firsts.error}) – ${ARENA_DATA}`);
+    else {
+      const was = row?.firsts ?? '–', is = firstsText(firsts, key) ?? '–';
+      lines.push(`  ${mark(was === is)} Arena rank 1 on: ${was}${was === is ? '' : ` → now ${is}`} – ${ARENA_DATA}`);
+    }
+  }
+  return { lines, differ };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+async function reading<T>(read: () => Promise<T>, tries = 1): Promise<Now<T>> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      if (attempt >= tries) return { error: error instanceof Error ? error.message : String(error) };
+      await sleep(WAIT_MS * attempt);
+    }
+  }
+}
+
+/** The command; returns the exit code. */
+export async function main(args: readonly string[], env: Record<string, string | undefined>, print: (line: string) => void = console.log): Promise<number> {
+  const { values } = parseArgs({ args: [...args], options: { table: { type: 'string' }, aa: { type: 'string' }, live: { type: 'string' }, model: { type: 'string', multiple: true } } });
+  const file = path.resolve(values.table ?? path.join(HERE, 'model-table.json'));
+  const stored: Answers = readLast(file);
+  const { rows = [] } = JSON.parse(readFileSync(file, 'utf8')) as { rows?: Row[] };
+  const today = new Date().toISOString().slice(0, 10);
+  const recorded = values.live && path.resolve(values.live);
+  const now: Partial<Record<SourceId, Now<Answer>>> = {};
+  if (values.aa) {
+    stored.aa = readAa(JSON.parse(readFileSync(values.aa, 'utf8')), today);
+    const key = env[KEY_ENV]?.trim();
+    now.aa = await reading(async () => {
+      if (recorded) return readAa(JSON.parse(readFileSync(path.join(recorded, 'aa.json'), 'utf8')), today);
+      if (!key) throw new Error(`${KEY_ENV} is not set`);
+      return readAa(await fetchAa(key), today);
+    });
+  } else now.aa = { error: 'no --aa: the AA answer the table was built from is not kept beside it' };
+  for (const id of Object.keys(RECORDS) as OpenId[]) {
+    const { file: recordedFile, read } = RECORDS[id];
+    now[id] = await reading(async () => read(recorded ? readFileSync(path.join(recorded, recordedFile), 'utf8') : await fetchText(id)), recorded ? 1 : TRIES);
+  }
+  const firsts = await reading(async () => FIRSTS.read(recorded ? readFileSync(path.join(recorded, FIRSTS.file), 'utf8') : await FIRSTS.text()), recorded ? 1 : TRIES);
+  const { lines, differ } = compare(stored, now, values.model?.length ? values.model : CHECKED, rows, firsts);
+  const shown = path.relative(process.cwd(), file);
+  print(`The raw figures of ${shown && !shown.startsWith('..') ? shown : file} against the sources now${recorded ? ` (as recorded in ${recorded})` : ''}: stored → now.`);
+  for (const line of [...lines, '']) print(line);
+  print(differ ? `✖ ${differ} value(s) differ from the sources now: rebuild the table (table.mts) or look into the source.` : '✔ Every raw value matches the sources now.');
+  return differ ? 1 : 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main(process.argv.slice(2), process.env).then(
+    (code) => { process.exitCode = code; },
+    (error: unknown) => { console.error(`model-table check: ${error instanceof Error ? error.message : String(error)}`); process.exitCode = 1; },
+  );
+}
