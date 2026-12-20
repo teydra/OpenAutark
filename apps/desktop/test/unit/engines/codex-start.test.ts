@@ -16,14 +16,14 @@ import { STALL_IDLE_MS } from '../../../src/runtime/agents/stall-watch.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
-import { FakeChild, account, fakeFinder, fakeSpawn, testSupervisor, tick, turnInput } from './fakes.ts';
+import { FakeChild, account, fakeFinder, fakeSpawn, testSupervisor, tick, untilSeen, turnInput } from './fakes.ts';
 import { setup } from '../agents/fixture.ts';
 import { openedBefore } from './managed-fixture.ts';
 
 afterEach(() => mock.timers.reset());
 
 async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 300 && !done(); i++) await tick();
+  await untilSeen(done); // by the wall clock, never a fixed count of ticks (fakes.ts)
 }
 
 /** A scripted app-server; `hold` keeps the answers of those methods until `answer` (optionally with the turn id to start). */

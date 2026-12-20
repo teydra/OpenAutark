@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { HELPER_SILENT_MS } from '../../../src/runtime/engines/codex/turn.ts';
 import { accountFailure } from '../../../src/runtime/accounts/failure.ts';
-import { fakeSpawn, fakeFinder, testSupervisor, turnInput, tick, type FakeChild } from './fakes.ts';
+import { fakeSpawn, fakeFinder, testSupervisor, turnInput, tick, untilSeen, type FakeChild } from './fakes.ts';
 
 afterEach(() => mock.timers.reset());
 
@@ -67,7 +67,7 @@ test('a helper turn the model never answers is cut after HELPER_SILENT_MS: a tim
   const fake = appServer();
   const engine = engineOf(fake.spawn);
   const running = engine.run(helperInput());
-  await until(fake.started);
+  await untilSeen(fake.started, 'the helper turn started'); // by the wall clock before the mocked clock moves (fakes.ts)
   await until(() => false); // turn/start answered, the echo of the input handled
   mock.timers.tick(HELPER_SILENT_MS - 1);
   await until(() => fake.interrupts() > 0);
@@ -89,7 +89,7 @@ test('a helper turn that answers late but inside the limit keeps its answer and 
   const fake = appServer();
   const engine = engineOf(fake.spawn);
   const running = engine.run(helperInput());
-  await until(fake.started);
+  await untilSeen(fake.started, 'the helper turn started'); // by the wall clock before the mocked clock moves (fakes.ts)
   await until(() => false);
   mock.timers.tick(HELPER_SILENT_MS - 2_000); // like n2 c2 (62.0 s) and q1 (61.8 s) under a 60 s cut: the answer comes 2 s before the limit
   await until(() => false);
@@ -109,7 +109,7 @@ test('the model\'s first sign ends the watch: a helper turn that then works long
   const fake = appServer();
   const engine = engineOf(fake.spawn);
   const running = engine.run(helperInput());
-  await until(fake.started);
+  await untilSeen(fake.started, 'the helper turn started'); // by the wall clock before the mocked clock moves (fakes.ts)
   await until(() => false);
   mock.timers.tick(1_000);
   fake.say('item/started', { item: { id: 'r1', type: 'reasoning', summary: [] } });
@@ -129,7 +129,7 @@ test('an agent turn (tools offered) is never cut by the helper watch', async () 
   const fake = appServer();
   const engine = engineOf(fake.spawn);
   const running = engine.run(turnInput({ runId: 'run_a', outputSchema: { type: 'object' } }).input);
-  await until(fake.started);
+  await untilSeen(fake.started, 'the helper turn started'); // by the wall clock before the mocked clock moves (fakes.ts)
   await until(() => false);
   mock.timers.tick(2 * HELPER_SILENT_MS);
   await until(() => false);
