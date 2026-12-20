@@ -14,6 +14,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { answeredAlready } from '../../../src/runtime/agents/net-repeat.ts';
 import { noteSeen, seenOf } from '../../../src/runtime/agents/pre-send.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
+import { messageAt } from '../../../src/runtime/context/message-ref.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -29,27 +30,30 @@ function setup() {
     } as ToolContext;
     const out = await chatTools.find((item) => item.name === 'chat.send')!.run(args as never, ctx);
     const text = (out.content[0] as { text: string }).text;
-    return { failed: out.isError === true, text, data: (out.structured ?? {}) as { ok?: boolean; sent?: Array<{ chatId: string; seq: number; messageId: string; task?: string }>; failed?: Array<{ to: string; why: string }> } };
+    return { failed: out.isError === true, text, data: (out.structured ?? {}) as { ok?: boolean; sent?: Array<{ chatId: string; seq: number; task?: string }>; failed?: Array<{ to: string; why: string }> } };
   };
-  return { ...h, send };
+  /** A sent line, found as the agent names it: by its chat and number. */
+  const at = (sent: { chatId: string; seq: number }) => messageAt(h.chats, sent.chatId, sent.seq);
+  return { ...h, send, at };
 }
 
-test('chat.send posts into a member chat and answers with its chat, number and id; push is important, quiet is silent', async () => {
+test('chat.send posts into a member chat and answers with its chat and number, never the store id; push is important, quiet is silent', async () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   const out = await h.send({ to: chat.id, text: ' Draft is ready. ' });
   assert.equal(out.failed, false, out.text);
   assert.equal(out.data.ok, true);
   const [sent] = out.data.sent!;
-  const message = h.chats.message(sent!.messageId)!;
+  const message = h.at(sent!)!;
   assert.deepEqual([sent!.chatId, sent!.seq], [chat.id, message.seq]);
+  assert.doesNotMatch(`${out.text}${JSON.stringify(out.data)}`, /msg_/, 'the agent reads its line by chat and number only');
   assert.deepEqual([message.body, message.authorId, message.authorKind, message.priority, message.silent], ['Draft is ready.', 'ag_ava', 'agent', 'normal', false]);
   assert.equal(answeredAlready(h.services as RuntimeServices, { runId: 'run_ava', agentId: 'ag_ava', chatId: chat.id }), true, 'the run\'s id: the safety net sees the chat answered');
 
   const push = await h.send({ to: chat.id, text: 'Build is broken', push: true });
-  assert.equal(h.chats.message(push.data.sent![0]!.messageId)!.priority, 'important');
+  assert.equal(h.at(push.data.sent![0]!)!.priority, 'important');
   const quiet = await h.send({ to: chat.id, text: 'Step 2 of 5', quiet: true });
-  assert.equal(h.chats.message(quiet.data.sent![0]!.messageId)!.silent, true);
+  assert.equal(h.at(quiet.data.sent![0]!)!.silent, true);
 });
 
 test('chat.send: the turn\'s chat by default; a chat I am no member of gets nothing and is named, the others still get the line', async () => {
@@ -83,10 +87,10 @@ test('chat.send to a task\'s id: its room, quiet by default unless it asks; a pa
   assert.equal(out.failed, false, out.text);
   const sent = out.data.sent![0]!;
   assert.deepEqual([sent.chatId, sent.task], [job.id, part.id]);
-  const line = h.chats.message(sent.messageId)!;
+  const line = h.at(sent)!;
   assert.deepEqual([line.taskId, line.silent], [part.id, true], 'progress in a task\'s room is quiet');
   const loud = await h.send({ to: part.id, text: 'Certificate expired', push: true });
-  assert.equal(h.chats.message(loud.data.sent![0]!.messageId)!.priority, 'important');
+  assert.equal(h.at(loud.data.sent![0]!)!.priority, 'important');
 });
 
 test('chat.send in a chat with a person: lines others wrote since I last saw it hold it – nothing posted, held: true with them; force: true posts', async () => {
@@ -109,7 +113,7 @@ test('chat.send in a chat with a person: lines others wrote since I last saw it 
 
   const forced = await h.send({ to: group.id, text: 'The release looks fine.', force: true });
   assert.equal(forced.data.ok, true, 'force: true skips the look');
-  assert.equal(h.chats.message(forced.data.sent![0]!.messageId)!.body, 'The release looks fine.');
+  assert.equal(h.at(forced.data.sent![0]!)!.body, 'The release looks fine.');
 
   // What my running turn has seen counts first (agents/turn.ts notes it): a line it saw holds nothing.
   const thanks = h.chats.send({ conversationId: group.id, authorId: HUMAN_ID, authorKind: 'human', body: 'Thanks both.', deliver: false });
