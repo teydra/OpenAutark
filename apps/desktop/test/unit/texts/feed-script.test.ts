@@ -33,7 +33,7 @@ interface Script {
 const DESKTOP = path.resolve(import.meta.dirname, '../../..');
 const FILE = path.join(DESKTOP, 'scripts', 'texts-feed.mjs');
 const script = await import(new URL('../../../scripts/texts-feed.mjs', import.meta.url).href) as Script;
-const { build } = await import(new URL('../../../scripts/texts-manifest.mjs', import.meta.url).href) as { build(previous: unknown, options: { root: string }): Manifest };
+const { build } = await import(new URL('../../../scripts/texts-manifest.mjs', import.meta.url).href) as { build(previous: unknown, options: { root: string; app?: string }): Manifest };
 const newKey = () => generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
 const KEY = newKey();
 const keys = [publicOf(KEY)];
