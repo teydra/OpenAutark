@@ -61,7 +61,7 @@ export function rootReadme(paths: MapPaths): string {
     '',
     '## Workspace',
     '',
-    `${paths.workspace} – projects, downloads/, inbox/. Shared skills: skills/<name>/SKILL.md there.`,
+    `${paths.workspace} – projects, downloads/, inbox/, media/recordings/ (every recorded call or meeting: sound and transcript). Shared skills: skills/<name>/SKILL.md there.`,
     '',
     '## Controlling the running app',
     '',
