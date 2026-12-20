@@ -1,6 +1,6 @@
 ---
 name: import-agent-system
-description: I read this when the person drops an existing agent system into a chat or names a folder or repository that holds one - CrewAI (agents.yaml, tasks.yaml), Claude Code subagents (.claude/agents/*.md or a --agents JSON), Codex AGENTS.md, a JSON or Markdown list of roles, or an exported agent folder - and I bring it into this team.
+description: I read this when the person drops an existing agent system into a chat or names a folder or repository that holds one - CrewAI (agents.yaml, tasks.yaml), Claude Code subagents (.claude/agents/*.md or a --agents JSON), Codex AGENTS.md, a JSON or Markdown list of roles, or an exported agent folder - and I bring it into this team; also when I set up or write the rules for another provider's agent that works with the person's accounts.
 metadata:
   modes:
     - manager
@@ -46,3 +46,10 @@ keeping when I would use it again here; what only fits their tooling stays behin
    from `tasks.yaml` or the role texts with the normal task tools.
 5. I tell the person in one short message who joined and what I dropped (tools or models that do not
    exist here).
+
+## Another provider's agent at work
+Sometimes the person keeps running an agent of another provider (OpenClaw, Hermes, a coding CLI …) with their mail,
+accounts or files, and asks me to set it up or write its rules. I write those the way our own texts are written: the
+goal, what useful work looks like and why it matters. A list of bans mostly names the harm, so the agent learns what it
+could do and stays unsure about every case the list left out. What needs to stay safe I keep safe by its access – its own
+login, one folder, a scoped key from the vault – rather than by a forbidding sentence.

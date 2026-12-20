@@ -64,9 +64,9 @@
    "minApp": "0.3.69"
   },
   "prompts/work-keeping.md": {
-   "v": 2,
-   "sha256": "b3610368122cc26dd4af3625ba5f452eeb8a4056c95257dea2c1e9bc06a2a27f",
-   "minApp": "0.3.69"
+   "v": 3,
+   "sha256": "30131658fb86c95ac1198703c2a74f2793376f5be233d2d0ad69b010407c1247",
+   "minApp": "0.3.70"
   },
   "prompts/work-talking.md": {
    "v": 6,
@@ -77,9 +77,9 @@
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 1,
-   "sha256": "adea4897fccbfb35d220c491ff344e5e9a40ce93b3b68065471aca1e23b7cbd6",
-   "minApp": "0.3.69"
+   "v": 2,
+   "sha256": "9697a926a30e3e480209ccd93bad69b4fbf16078d4d97efd5758e0b22944d3a2",
+   "minApp": "0.3.70"
   },
   "prompts/work-undo.md": {
    "v": 4,
@@ -270,8 +270,8 @@
    ]
   },
   "skills/chats/SKILL.md": {
-   "v": 11,
-   "sha256": "68b2548f5d9b6c2564aa3e39e34e3d3bd05bf43394abeccd2c2452259ee7a677",
+   "v": 12,
+   "sha256": "2ad3e9a2cb46eea32e709966f0a80e5f25cb3050922f3c7a2ff26882ccc055b4",
    "uses": [
     "chat.read",
     "chat.send",
@@ -365,8 +365,8 @@
    ]
   },
   "skills/head-of-staff/SKILL.md": {
-   "v": 6,
-   "sha256": "246e7f00c09bbf89f2781fe7773e951c66196d51b0a6f7af8efe1c12516a7dff",
+   "v": 7,
+   "sha256": "81e9d4d6bd9f928e8139ca692ce8099d9115cb4a4206a5d4d35a90ab1937a93c",
    "uses": [
     "agents.create",
     "agents.list",
@@ -390,8 +390,8 @@
    ]
   },
   "skills/import-agent-system/SKILL.md": {
-   "v": 4,
-   "sha256": "268d5fb6b8005e847268c6718c233559bce54fb125881c3c122a679b7294aaee",
+   "v": 6,
+   "sha256": "bb4e4679b7d9084f7049c21d18faf4805ea04c57a435ac62f5ae272760d40363",
    "uses": [
     "agents.create",
     "files.read",
@@ -401,19 +401,16 @@
    ]
   },
   "skills/leading-coding/SKILL.md": {
-   "v": 2,
-   "sha256": "afd96f5ef98feaa0502fa0b910fe6f1887696fd355db27baf3b951373bd3f2ea",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "d22d3ce9696b1f8670f3e7e816a9e77426ecbde4d7ce29088f5671193c367ecb"
   },
   "skills/leading-outreach/SKILL.md": {
-   "v": 3,
-   "sha256": "c5a4a57a2a9ac73e7f543f46db192644ec3974123339a9ff4798d70e8a809cc2",
-   "minApp": "0.3.37"
+   "v": 4,
+   "sha256": "e4c3efa1a12617766db232b260b0fbd915a25957d69f13daa46ee57ed773d047"
   },
   "skills/leading-social-media/SKILL.md": {
-   "v": 2,
-   "sha256": "5d5c04030ce2403ca96a8b0e39392a532c90c5059774e3d197f7d6ffd58e02da",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "b66b30b5463b45c0a5dc03bf568d79503e8811f8d92bfcf6a366b803666d2ef0"
   },
   "skills/learning-a-field/SKILL.md": {
    "v": 2,
@@ -436,9 +433,8 @@
    ]
   },
   "skills/memory-hygiene/SKILL.md": {
-   "v": 2,
-   "sha256": "b3a715a3280a009a902ed2df16e81bf1c513ab3bbce4a69c258a2ff37b6ed8e8",
-   "minApp": "0.3.63",
+   "v": 3,
+   "sha256": "ae5bbc567b63d8684e83f7324e4dedd4344126e3f1a5362580ea57450772d7bb",
    "uses": [
     "knowledge.find",
     "memory.forget",
@@ -447,12 +443,21 @@
    ]
   },
   "skills/money/SKILL.md": {
-   "v": 3,
-   "sha256": "a6b60ad68dcbf37961aec28bea0edf9d92a8f6720f55d9729fade8968d282b66",
-   "minApp": "0.3.69",
+   "v": 4,
+   "sha256": "eb3ff0814f809a88b6179edee3d63782888a2adda8c2f9f3e8cd2e4c9361d7b6",
    "uses": [
     "skills.save",
     "spend.note"
+   ]
+  },
+  "skills/online-meetings/SKILL.md": {
+   "v": 1,
+   "sha256": "7b1c50be766aee8089083ec6057196cfdba58c0b8568f94ce118972393c0a420",
+   "uses": [
+    "calendar.connect",
+    "calendar.list",
+    "calendar.save",
+    "call.outside"
    ]
   },
   "skills/org-setup-onboarding/SKILL.md": {
@@ -515,8 +520,8 @@
    ]
   },
   "skills/proactive-follow-ups/SKILL.md": {
-   "v": 4,
-   "sha256": "2d6bd1a2105ea66d29465c08d69f3a2fa75d84899ca22374b61a29e5f2f362c9",
+   "v": 5,
+   "sha256": "1393337fe9ac3e30bab1e5865fa95838bb8e2023c5e8126a412cacf56a0d2ba2",
    "uses": [
     "tasks.save"
    ]
@@ -609,8 +614,8 @@
    ]
   },
   "skills/task-ownership/SKILL.md": {
-   "v": 6,
-   "sha256": "d7436d5d529cbdeaa1747b7bdfd5bf93a3ff2eb7f7ea0780efe674886ef22e7c",
+   "v": 7,
+   "sha256": "7aede2b944f8e800f001e5a780ea96ebf5316f512fac1f3bd823a7258d7eea07",
    "uses": [
     "tasks.list",
     "tasks.save"

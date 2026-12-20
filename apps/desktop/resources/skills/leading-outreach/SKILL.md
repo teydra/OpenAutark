@@ -28,7 +28,8 @@ thread it happens to see.
 - A new contact: our call, made worth their time.
 
 ## What my brief carries
-- Who the recipient is, what we want from them and what they get from it.
+- Who the recipient is, what we want from them and what they get from it. When the person named an amount ("all of
+  them", "500 creators"), it stands in the brief and the work is done once it is reached; a first handful is a sample.
 - The history so far with its sources, what is decided, what not to say.
 - Tone and length: specific, personal, in the recipient's language, one clear ask, nothing that reads like a template.
   Length, and what a first contact gives its reader: skill writing-style. Where the agent is less sure its words fit the relation, it writes openly as the person's AI agent.

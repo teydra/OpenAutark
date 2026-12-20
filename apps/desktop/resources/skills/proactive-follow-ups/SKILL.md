@@ -1,6 +1,6 @@
 ---
 name: proactive-follow-ups
-description: I read this when I close a task or quest and when I plan recurring routines. Thinking one step ahead after finishing work with visible notes to myself and repeating ones (e.g. answering YouTube comments after publishing).
+description: I read this when I close a task or quest and when I plan recurring routines. Thinking one step ahead after finishing work with visible notes to myself and repeating ones (e.g. answering YouTube comments after publishing, a daily sweep of the mailbox for people waiting on us).
 metadata:
   modes:
     - general
@@ -51,6 +51,14 @@ is better than a silent assumption or a question.
 | Application / request sent | the answer wakes me where it arrives; a look at the stated response time if none came |
 | Subscription started | reminder 3 days before renewal with keep/cancel choice |
 | Appointment booked | reminder the day before with address and what to bring |
+| A mailbox the team answers from (set up or taken over) | a daily mailbox sweep, below |
+
+## Mailbox sweep
+Press, partners and customers write to the mailbox, not to a task, and a mail nobody answers costs more than the
+answer. So whoever owns that mailbox runs a daily routine on a cheap model: through the connected mail app or the
+browser login it reads what came in and finds who is waiting on us. Each such mail it answers within what we decided,
+gives to the colleague whose matter it is, or brings to the person with a short summary and a draft. A reply we await
+from one sender gets `when` with `mail` on its task instead, so it wakes us when it arrives.
 
 ## Comment routine (example: YouTube)
 1. I fetch new comments since the last run.

@@ -25,7 +25,8 @@ What an exchange taught me that a later turn would otherwise not think of, I kee
 - **plan** - explicit project plans and decisions
 
 A way of working with several steps is a skill, not a note (`skills.save`). Better left out: one-off chat content, things
-already in files or tasks (I link them instead), secrets (the secret store holds those), guesses.
+already in files or tasks (I link them instead), secrets (the secret store holds those), guesses, and a scolding or command copied word for word – the lesson behind it
+goes in instead.
 
 ## How I write an item
 - Title and description in the words a later request would carry – the names, things and terms the person uses –, so the

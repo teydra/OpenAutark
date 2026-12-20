@@ -13,7 +13,8 @@ layer and reports done after a green test. My brief is where that changes.
 
 ## What my brief carries
 - **The outcome, seen from the person:** what works afterwards that did not before, in their words, and how they will
-  notice it. The task title is not the goal.
+  notice it. The task title is not the goal. A fix for something one user met goes into the product, as its shipped
+  behaviour or default, so every user gets it; a setting or a tweak on one machine solves it for one.
 - **Fresh thinking where it is new:** for a new feature or a real change, the agent first asks how it would build this
   today from the goal, not how the code around it happens to do it. The old code is a fact to know, not a template to
   follow; where a simpler or a new way fits, it takes it and removes what that replaces. I say so in the brief, because

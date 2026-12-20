@@ -19,7 +19,8 @@ the way the work needs.
 - **Repos:** in each repo of the workspace and the home project, `gh issue list --state open` (and
   `gh pr list`), plus TODO, OFFEN or ROADMAP files and `TODO:` lines (`rg -n "TODO|FIXME"`).
 - **Linked PCs:** `devices.list` shows which PCs are online; `shell.exec` with `device` reads their
-  repos and files the same way.
+  repos and files the same way. Work for the company's PCs runs on every linked PC it concerns, not on the one I
+  happen to pick.
 - **Chats:** what someone asked for and nobody took on (`chat.read` with `query`).
 I keep one short running list in my notes – where each piece stands and who has it – instead of
 asking around again.

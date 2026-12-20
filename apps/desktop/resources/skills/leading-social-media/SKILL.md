@@ -34,6 +34,8 @@ before I lead one I learn it from its own numbers and from the best of its kind 
   think or do afterwards.
 - The voice, shown with real posts that worked and one that did not; an example teaches more than adjectives.
 - The material: the true story, facts and pictures it may use, and what it may not say.
+- The evidence: pieces that verifiably worked on this platform, with their numbers (views, watch time, shares), which
+  the new one rebuilds in structure, hook and length. A piece that only feels strong to a model is a guess.
 - The way: several truly different angles first, not variants of one; then the strongest, sharpened, in the platform's
   form.
 
