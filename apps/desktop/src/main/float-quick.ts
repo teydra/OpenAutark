@@ -8,7 +8,8 @@
 import type { NavigateRequest } from '../shared/api/desktop.ts';
 import type { FloatRpc } from './float-bar-types.ts';
 
-/** The panel's words; all but `important` and `none` the phone says too (pinned by test/unit/main/float-quick.test.ts). */
+/** The panel's words; `to`, `show` and `hide` the phone says too – its list has no headings, no "Loading …" and no
+ *  "Tasks" link since 20.12.2026 (pinned by test/unit/main/float-quick.test.ts). */
 export const QUICK_WORDS = {
   important: 'Important', tasks: 'Tasks', none: 'Nothing important unread.', loading: 'Loading …',
   failed: 'Not available right now.', to: 'To: Your tasks', show: 'Show details', hide: 'Hide details',
