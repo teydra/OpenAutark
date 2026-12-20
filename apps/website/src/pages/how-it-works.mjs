@@ -86,7 +86,7 @@ ${pageHero({
       <div class="prose">
         ${h2('start')}
         <p>There is little to fill in${st('short-start')}. After a short tour you connect one AI, type your name and company and choose a mode: Trust AI, where agents work with your rights, or Secure, where the app asks you first. Press Start, and the app posts a start line in your manager’s chat, in your name and marked as the app’s, with the manager’s first message below it.</p>
-        <p>That message asks a few questions: which language to use, how independently to work, whether to set up this PC itself, what to call the team and how to build it. <a href="${root}access/#first-question">Your answers steer the team; they change no setting.</a> Then it goes as deep as your answers allow, and shows you what it still needs: a decision model and an embedding model. It can set those up with you.</p>
+        <p>That message asks a few questions: which language to use, how independently to work, whether to set up this PC itself, what to call the team and how to build it. <a href="${root}access/#first-question">Your answers steer the team; they change no setting.</a> Then it goes as deep as your answers allow, and shows you what it still needs: a decision model. It can set those up with you.</p>
 
         ${h2('org')}
         <p>${site.name} is built like a small company, not like a single assistant. You are the owner. You start with a manager, and the manager builds the team you need. Every agent has a name, an avatar and its own instructions in a file.</p>
@@ -142,7 +142,7 @@ ${pageHero({
           <li><strong>Use it before you lose it</strong>${st('use-it')}: among accounts of the same priority, the plan quota that resets soonest goes first.</li>
           <li><strong>Switch engines without losing context</strong>${st('switch')}: when an agent moves between Codex and Claude Code, its session is rebuilt from a shared context ledger.</li>
           <li><strong>Lean context</strong>${st('lean')}: tools load only when needed, and long old output can be compacted or hidden and brought back.</li>
-          <li><strong>A model for each use</strong>${st('uses')}: work, decisions, voice, speech, images, video, music, sound effects and embeddings each have a row with provider and model.</li>
+          <li><strong>A model for each use</strong>${st('uses')}: work, decisions, voice, speech, images, video, music and sound effects each have a row with provider and model.</li>
         </ul>
 
         ${h2('open')}
@@ -180,7 +180,7 @@ ${pageHero({
         <ul>
           <li><strong>Skills</strong>${st('skills-files')} are few and important: ways of working, each a folder with a <code>SKILL.md</code>. The description is what most readers see; a few are marked so that it is in every prompt. Each skill has a route: an agent’s own, its managers’, shared or built-in. An agent can also read skills from the folders of other tools, such as <code>.agents</code>, when it chooses to, and it writes new skills itself, with a skill on how to write them.</li>
           <li><strong>Memory</strong>${st('memory-files')} is the library: one Markdown file per entry, in folders for the company, a branch or a single agent. Open it, change it, version it. A change is searchable at once.</li>
-          <li><strong>Search by meaning</strong>${st('vectors')}: memory and any folder an agent chooses. A small local model does this on your PC, or an embedding provider you pick.</li>
+          <li><strong>Search by tags</strong>${st('tags')}: a cheap model tags old chats with the words a later task would search for, synonyms too, and notes carry tags of their own; every hit opens its original lines.</li>
           <li><strong>A subconscious</strong>${st('subconscious')} beside each agent looks through memory around a turn, notes what people state and tidies long context. What it finds reaches the agent as if it had looked it up itself. It depends on the decision model, which is not always reliable yet.</li>
           <li><strong>Context ledger</strong>${st('ledger')}: every part of an agent’s working context has a stable ID, and what was compacted or hidden can be brought back.</li>
         </ul>

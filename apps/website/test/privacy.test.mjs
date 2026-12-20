@@ -40,9 +40,9 @@ test('feedback: what goes, that the developers can read it, and what happens whe
   }
 });
 
-test('usage counting has one switch for all devices, "Count my use anonymously"; the iPhone app sends none', () => {
+test('usage counting: no switch on a computer since 0.3.71 (D6), the Android app keeps its own; the iPhone app sends none', () => {
   const html = privacy(release.fallback);
-  for (const phrase of ['iPhone app does not send its own usage signal', 'Count my use anonymously', 'One switch', 'for all your devices', 'AUTARK_NO_COUNT', 'on how many of the last 7 days']) assert.ok(html.includes(phrase), phrase);
+  for (const phrase of ['iPhone app does not send its own usage signal', 'No switch on a computer', 'From version 0.3.71 on every installation on a computer counts', 'covers only the phone', 'AUTARK_NO_COUNT', 'on how many of the last 7 days']) assert.ok(html.includes(phrase), phrase);
   assert.ok(!html.includes('phone has its own switch') && !html.includes('Always on'));
   assert.ok(!html.includes('Linux, Android or iPhone'));
 });

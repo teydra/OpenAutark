@@ -165,7 +165,7 @@ its own company. The uninstaller removes the other companies' launcher tasks too
 | `theme.css` | The app's look: CSS applied live on top of the shipped styles (tokens such as `--surface`, `--text`; dark mode `:root[data-theme=dark]`). Delete it to go back | `root/theme.ts` |
 | `STATUS.md` | How the system is now: one line per part (`ok` / `fallback` / `waits` / `needs you`) and the last 20 warnings and errors; written by the app, an edit is overwritten (§13) | `root/status.ts` |
 | `agents/<id>/` | `SYSTEM.md` (the agent's instructions – authoritative), `skills/<name>/SKILL.md` (its Main Skills), `agent.json`, `avatar.png/jpg` copy; `agents/README.md` says who is who | `agent-core/*` |
-| `memory/` | **The memory tree** (§5.2): one Markdown file per entry in folders by who it is for – `company/`, `branches/<space>/`, `agents/<id>/`, `references/<person>/`, `chats/<chat>/` and any topic subfolder (`_folder.md` describes a folder). The files are the truth; anyone may edit them; writing or changing one makes it findable with `knowledge.find` (by words; where a person chose an embedding model, meaning re-ranks them, §5.3) | `knowledge/memory-*.ts`, `tools/builtin/memory.ts` |
+| `memory/` | **The memory tree** (§5.2): one Markdown file per entry in folders by who it is for – `company/`, `branches/<space>/`, `agents/<id>/`, `references/<person>/`, `chats/<chat>/` and any topic subfolder (`_folder.md` describes a folder). The files are the truth; anyone may edit them; writing or changing one makes it findable with `knowledge.find` (by words and tags, §5.3) | `knowledge/memory-*.ts`, `tools/builtin/memory.ts` |
 | `prompts/` | Own versions of the shipped prompts (the names in `context/templates.ts`) and the company's page `company-how.md` – a file here replaces the shipped one | `context/templates.ts` |
 | `modes/` | Own modes (`<key>.md`), replacing a shipped mode of the same key | `modes/service.ts` |
 | `secrets/` | The secrets catalog: one `<route>.md` per route listing entries (id, name, kind, tags, description) – never a value | `secrets/files.ts` |
@@ -177,7 +177,7 @@ files, `files/store.ts`; the layout, the HTTP Range rule and the content types a
 `shared/files/serving.ts` and `shared/files/mime.ts`, Quests-Runde 20.11.2026), `accounts/<provider>/<id>/` (isolated CLI homes headless and in tests; the desktop app
 keeps them in the PC's shared `<Autark Companies>/logins/<provider>/<folder>`, §6), `browser-profiles/<agentId>/`, `logs/`,
 `tmp/`, `backups/`, `exports/`, `engine-cwd/` (empty folder CLI engines start in), `engine-prompts/`,
-`models/speech/` (local speech models and, on the same download rail, the local search-by-meaning models `embedding-bekko-*`, fetched in the background after the start, §5.3), `engine-transcripts/` (rebuilt Claude Code sessions, §5.5), `runtime.json` ({port, token} while the app runs), `boot.json`,
+`models/speech/` (local speech models), `engine-transcripts/` (rebuilt Claude Code sessions, §5.5), `runtime.json` ({port, token} while the app runs), `boot.json`,
 `run-state.json`, `next-due.json`, `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
 and artifacts is `<home>/Workforce` (`downloads/`, `inbox/`, shared skills in `skills/<name>/SKILL.md`); another
 company's is `<data>/workspace`.
@@ -243,7 +243,7 @@ document the HTTP route.
 members, messages (+FTS), tasks (+FTS; quests and to-dos, the person's included, are tasks, §4.3), runs and run_items
 (the journal), wakes, schedules, knowledge (+FTS; only the older versions of memory files – the memory itself is the
 files of §5.2), vector_files and
-vector_chunks (the vectors, §5.3), context_items (the transcript's items, §5.5), accounts, models, devices, tokens,
+vector_chunks (unused since search by meaning went, §5.3), context_items (the transcript's items, §5.5), accounts, models, devices, tokens,
 people, media (+FTS), files, split_groups and splits, calendar_events and calendar_sources, spend, kv.
 A message's `meta` carries the values every device renders (B-075): `live` while a run's row streams, `ms` and `lines`
 on its finished answer (§4.2), `call` on a call's own row and on each line said in it (§9).
@@ -1001,7 +1001,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, and
   (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, "## My calendar" (§4.1), the turn's own work as
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. The setup checklist
-  (onboarding finished, spaces, accounts, paid fallback, the models that answer decisions and search by meaning now –
+  (onboarding finished, spaces, accounts, paid fallback, the model that answers decisions now –
   `context/setup-facts.ts` `usesLine`, §6) rides in no turn: the tool `app.status` (`tools/builtin/app-status.ts`,
   "## App status (live)"; named `setup.status` until G1, the name matched "einrichten") returns it on demand. A resumed native session gets only the delta
   (`agents/volatile-delta.ts`), and chat lines the agent has not seen (`context/delta.ts`, `render.ts`).
@@ -1102,11 +1102,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   computer and phone actions under `computer.act`/`phone.act`, `browser.wait`, `computer.wait`, `phone.disconnect`), in
   no list, its answer naming the current tool. A call to a linked PC keeps the old name and fields (`ToolDef.wire`),
   only what an older PC cannot do carries `since` and fails there plainly. The core set holds the main AI's
-  call of the subconscious (`subconscious`, a spec of about 110 tokens, §5.4); the `memory.*` tools, `context.restore`,
-  `vector.embed` and `vector.search` are found through `tools.find` (every mode, with or without an embedding model, §5.3). `how-i-work.md` names `knowledge.find` for what was saved
-  (the former `rules.md` line named the vector tools: "By meaning, vector.search finds what vector.embed made searchable
-  (tools.find); grep finds exact words."; with the older "vector.embed once, then vector.search …" a Codex Manager went
-  `tools.find` → `vector.embed` → `vector.search` unasked in 2 of 2 runs, 02.11.).
+  call of the subconscious (`subconscious`, a spec of about 110 tokens, §5.4); the `memory.*` tools and `context.restore`
+  are found through `tools.find`. `how-i-work.md` names `knowledge.find` for what was saved (the vector tools are gone, §5.3).
 * **Subconscious** (`subconscious/*`): on the cheap model, the routing call before a turn and the main AI's own call, which
   keeps memory and tidies the transcript when asked (§5.4, §5.5), and the one verification check of a task result.
 * **Codex's own sub-agent note** ("do not spawn sub-agents unless the user explicitly asks …": the developer messages
@@ -1147,14 +1144,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
   (the same title in a folder updates that file, the previous state stays as a version for a while; an unchanged text is
   "unchanged"), `memory.forget {path}`. **Searching memory is `knowledge.find`** over the folders the caller names in `in`,
   else the whole tree (code names no part of memory, rule (f)): the word index ranks (Find below, `knowledge/search.ts
-  noteHits`), and where a person chose an embedding model meaning re-ranks the words' top 30 and may add a note the words
-  missed (§5.3); there is no search tool of its own. The older calls stay as thin wrappers over the files
+  noteHits`; tags count with the summary line, §5.3); there is no search tool of its own. The older calls stay as thin wrappers over the files
   (`knowledge/service.ts` save, correct, list …; scopes global, space, agent, conversation, website, app, mode map to
   folders). The older versions of files stay database rows (`knowledge/service.ts`; Quests-Runde 20.11.2026: no chat
   observations any more); `forget` removes a file's whole chain; an old `kn_…` id still finds its file
-  (`knowledge/rows.ts movedTo`). Nothing embeds memory in the background: a note gets its meaning when a search next asks
-  for it, and a removed note or folder takes its stored meaning along at once (`knowledge/memory-follow.ts` →
-  `vectors.forget`); the word index follows what a search reads. A folder's own report walks only a folder new to it: Windows also reports a folder
+  (`knowledge/rows.ts movedTo`). The word index follows what a search reads. A folder's own report walks only a folder new to it: Windows also reports a folder
   when a file in it is written, and that file reports itself. Skills `memory` (how the tree works) and `memory-hygiene` (what
   is worth keeping and how) explain it to agents. Texts are redacted of secret values before they are stored.
 * **References** (`references/references.ts`): the person's own words, reasons and corrections ("Remember why…" on
@@ -1168,8 +1162,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   - A hit's score is its bm25 relative to the best kept hit.
   - The catalog index (`knowledge/find.ts findInCatalog`) holds every entry of the viewer's catalog with its text, up to 32 KB.
   - The memory index (`KnowledgeStore`) holds the whole tree, the newest 5,000 files. A search rereads only a file whose time changed; the query's folders and filters pick the hits.
-  - Where a person chose an embedding model, meaning re-ranks the word hits of the catalog and of memory alike and may add what the words missed – one search, no second system (`vectors/meaning.ts`, §5.3).
-  - Measured on the live data (bench, 95 catalog turns; `.local/unterbewusstsein-20261113/bench/b13-rerank.ts`): rank 1 in 26 and top 5 in 39 by words alone, 7 and 34 by MiniLM alone, 27 and 50 by both.
+  - There is no ranking by meaning (D1, §5.3): what the words of a text miss, its tags carry.
   - Open tasks are found by the same index (`tasks/related.ts relatedWork`, §4.3): a to-do's title finds its quest in the top 3 in 0.89 of the cases (tasks_fts AND 0.01).
   - The stable prompt says where memory is and what it holds (`context/environment.ts memoryLine`).
   - Files are searched with `files.search` (below its `path`; without one the workspace first, then the person's home folder – app-data, hidden, dependency and, inside files, OneDrive folders left out; at most 60,000 entries and 8 s).
@@ -1189,67 +1182,22 @@ rewords every scheduled message – an agent's too, still posted under its name 
   can be updated instead of doubled (§5.4).
   The main AI can write memory itself the same way (`memory.write`).
 
-### 5.3 Meaning inside the one search: `vector.embed` and `vector.search` (Quests-Runde 20.11.2026)
+### 5.3 Tags instead of meaning (D1, CEO 20.12.2026)
 
-Owner 01.11.: "Ein System, mit dem generell alle mit Vektoren suchen können, für alles, auch Dateien irgendwo am PC",
-"Mach das intelligent, nicht einfach alles auf dem PC in Vektoren zerlegen"; 20.11.: "intelligente Wortsuche … so einfach
-wie möglich". **Meaning is an optional ranking inside the one word search** – no second index, no background pass, no
-re-embed queue (`runtime/vectors/*`, contract `contracts/vectors.ts`, shapes `shared/model/vectors.ts`;
-`services.vectors` with `rank`, `embed`, `search`, `forget`):
+There is no search by meaning: `runtime/vectors`, `vector.embed`, `vector.search`, the `embeddings` use and the local
+embedding models are gone. The CEO's word for 0.3.71 (D1): "a tag search over the old runtime, not the old meaning search".
+Finding stays the one word index (§5.2); what a later search needs beyond a text's own words comes as **tags**:
 
-* **The blend** (`vectors/meaning.ts`): every search finds by its words (`knowledge/words.ts`, §5.2); with a chosen
-  embedding model `rank()` embeds only the query and adds each text's cosine to its word score – equal parts, no tuned
-  weight; a text the words missed comes by its cosine alone, a word hit not embedded yet counts the average cosine of the
-  others; scores relative to the best. Memory (`knowledge/search.ts noteHits`, the words' top 30) and the catalog
-  (`knowledge/find.ts findInCatalog`) rank this way; measured on the 95 catalog turns it is never worse than the better of
-  words or vectors alone (§5.2). Without a model nothing here runs and the words stand alone.
-* **The one queue** (`Meaning.need/drain`): a ranking hands over the texts it could return (its caller's reach); what has
-  no vector of the chosen model is stored redacted and embedded in the background, one batch at a time. A ranking never
-  waits for a document, only for its query (`QUERY_WAIT_MS` 5 s); a failing model pauses the queue for `RETRY_MS` (5 min).
-  Another model's vectors never count – after a change each text gets the new model's meaning when a search next asks.
-  A removed memory note takes its stored meaning along at once; one deleted while the app was closed goes at the first
-  ranking (`vectors/create.ts`).
-* **Both tools in every mode** (no `requires` gate any more): with or without a model; without one `vector.search` gives
-  the word hits plus one line (`NO_MODEL`).
-* **`vector.embed {paths: string[]}`** (`tools/builtin/vector-embed.ts`, `vectors/files.ts`): a model deliberately adds
-  files or folders to the search (memory and the catalog it refuses – they are in it already). Each file's whole text
-  (Markdown, text, code, JSON, CSV; PDF through `files/pdf.ts`) is cut into pieces of about 1,800 characters with 200
-  overlap (`vectors/chunk.ts`) and stored with its lines; one word index over every added piece (the file name as its
-  title) finds them at once, and their meaning comes through the queue – the call waits for it within its 45 s budget
-  (`EMBED_BUDGET_MS`) and says how many pieces still get it in the background. **Nothing is picked automatically.** An
-  unchanged file costs one `stat`; a search notes a hit's file that changed since and drops one that is gone.
-  Folders are walked with **sensible exclusions** (`vectors/places.ts`, absolute paths): binaries and media, `node_modules` and other
-  dependency, build and cache folders, `.git`, app data (`AppData`), browser profiles (cookies, saved logins), hidden
-  entries, generated files (lockfiles, minified code, logs) and anything that looks like a secret (`.ssh`, `.gnupg`,
-  `.aws`, `.env*`, key files, password and credential exports such as `logins.csv`); each is skipped **and reported**
-  (`skipped: {path, reason}`); a whole drive, a secrets folder and app data itself are refused even when named. A file
-  named on purpose is added. At most 50,000 files are walked per call.
-* **`vector.search {query, in: string[], limit?, hops?}`** (`tools/builtin/vector-search.ts searchByMeaning`, also the
-  subconscious's step): each place goes to its own search – `memory…` to `knowledge.search`, `catalog` to
-  `findInCatalog`, added files and folders to `services.vectors.search` – and the hits merge by their relative scores
-  (`{path, chunk, lines?, snippet, score}`; the tool's output says only "N hits.", rule (a)). `hops` 1–2: the best 3
-  hits' own texts search on, a path scores the product of its steps, floor 0.3 – with words alone too. **There is no
-  embedding of files at search time, no background indexing of the PC and no automatic scan of anything**; new files are
-  not looked for.
-* **The query** is embedded as a whole, so with this PC's small model the words a matching text holds find it and a
-  question or a list of kinds of information blurs it (measured 03.11. on the q-r fixture: "Was ist über die Kanzlei
-  Brenner gespeichert?" put the Brenner file below ten seed files, "Kanzlei Brenner Unterlagen Versand als PDF per E-Mail"
-  first at 0.63 against 0.30). Both tools' texts say this as a fact; what to write stays the caller's.
-* **Storage** (`vectors/store.ts`, the tables `vector_files`/`vector_chunks` of the baseline, no migration): one row per
-  text – a memory note `memory/<path>`, a catalog key, or a file piece `<file key>#<n>` with its lines –, its version in
-  `mtime`, the model `''` until embedded, the redacted text (≤ 1,800 characters) in `snippet`, the vector as int8 (384
-  bytes with the local model). An in-memory mirror of keys, versions and vectors means a ranking reads no SQL. Old file
-  rows from before keep answering with their 320-character snippet until `vector.embed` reads the file again.
-* **The model** (`models/embeddings.ts`, the use `embeddings` in `settings.json` › `routing`): by default (`auto`) this PC's own model embeds; a person can pick another, a connected one, or `off`.
-  - Search by meaning is on by default (`vectors/local-catalog.ts` is the one catalog): `auto` is this PC's own model, chosen by total RAM – `standard` (bekko-embedding-v1-a8m, fp32 ONNX 130 MB + Gemma BPE tokenizer 34 MB, 384 d, about 1 GB while it runs) from `STANDARD_MIN_RAM_MB` (7000, an 8 GB PC reports about 7.4 GB), else `small` (bekko-static-embedding-v1 int8 256 d, 52 MB, WordPiece). `vectors/auto.ts` (`SearchModelAuto`) downloads it by itself 30 s after the start (checked, resumable, same rail as the speech models) and then queues every note's meaning (`indexMeaning`; a changed note is queued by `memory-follow.ts`); until the files are here `embedder()` is undefined and finding goes by words alone. The MiniLM of 0.3.x is gone: once the new model is here its folders (135 MB) are deleted (`removeLegacyModels`). A running download ends when the choice stops being that model (Off, another model) and at the stop (`installModel` takes a `signal`; the part stays), and the disk is checked by `installModel` itself (`keepFree`, `LOW_DISK_BYTES` and `START_DELAY_MS` live in `voice/local/store.ts` for every automatic download). A worker thread (2 threads) ends after 2 minutes idle; the background queue rests as long as its last text took (about half the CPU), starts nothing while turns wait for memory (`services.memoryWaits`, checked before every text; queries still run) and its worker ends in the memory relief pass (`agents/memory-relief.ts` → `services.vectors.relieve`).
-  - Fusion (`meaning.ts` `fuse`) uses the best 50 hits on each side, dividing each score by that side's best. The combined score is (1 − w)·words + w·cosine. Each model sets its weight (Standard 0.7, Small 0.5). The default is `MEANING_WEIGHT`.
-    A word hit with a known vector outside the top 50 by meaning gets zero for meaning. That zero counts toward the average over word hits with known vectors. A hit awaiting its vector uses this average, or zero when no word hit has a vector.
-    A meaning hit can take first place. The final clamp keeps the top 5 word hits (`KEEP_WORDS`) within the first 8 results (`KEEP_WITHIN`), shrinking both counts to fit `limit`. Word hits that fell outside the window move to its end in word order. Displaced hits follow immediately after the window.
-  - `<connection>:<model>` is a local server's or an API key's embedding model.
-  - `off` (and `auto` on a PC that cannot run a model, or in an isolated test profile) embeds nothing: finding goes by words alone (§5.2); the tools stay offered and say so (above).
-  - After 3 failures of the local model, this runtime stops offering it until the next start.
-  - Kept from before: the local model runs on ONNX Runtime's WebAssembly build (the native package crashed the process on load); with a remote model, query and chunk texts are redacted of known secrets before they leave the PC, a failed call is repeated once and a redirect is never followed; Matryoshka vectors are cut short, Qwen3 queries get Qwen's instruction; a pay-per-use account's embedding is booked in the cost journal (`vectors/spend.ts`). Measured 01.11. on the 8 GB reference PC: load 2–3.5 s, a query 30–60 ms, a chunk of 1,800 characters 415–600 ms, 430–530 MB while loaded, 90 MB after the worker ended.
-* Neither tool is in the core set; both are found through `tools.find` (§5.1).
+* **The history tagger** (`knowledge/tagger.ts`, started by `knowledge/service.ts`): once a chat holds `TAG_FROM` (30)
+  untagged lines, a cheap helper model (`day/helper.ts helperOf`; none, no tagging) reads up to `BATCH` (80) of them and
+  writes one memory note per topic range – `memory/chats/<chat>/<from>-<to>.md` with a title, one summary line and 3–12
+  tags: the words a later task would search with, synonyms the lines do not use, in English and the chat's language. The
+  file names say how far a chat is tagged (no other state); a PC that received the notes does not tag them again.
+  `knowledge.open` on such a note shows its original lines (`knowledge/open.ts`, `RANGE_NOTE`). The tagger never changes
+  a message, never blocks a turn and never runs without a helper model.
+* **Notes carry their own tags** (`memory.write {tags}`); the word index reads them with the summary line (`knowledge/search.ts`, weight 4 of title 10 and text 1).
+* Nothing is embedded and no search service is called: a query's words never leave the PC, only the lines the helper
+  model tags go to the provider that runs it.
 
 ### 5.4 The subconscious: one call before a turn, and the main AI's own call
 
@@ -1411,8 +1359,7 @@ dazuschalten. Die sollen sich gegenseitig routen können. Die haben Wissen und T
   the card's own lines are 326 characters. Each step's input: the person's name, the day with its weekday ("Monday, 2026-11-02", so "this week" can be placed),
   the memory folders it can write in, the steps left, its 12 newest kept thoughts (`thought.keep`), what the knowledge catalog
   holds for the ask (one search at the start, 6 hits within 3 s), the main AI's ask, the chat that goes along and its steps so
-  far. **The tools** (`FLOW_TOOLS`, so a new ability is one entry there): `vector.search` and `vector.embed` (with or without an
-  embedding model, §5.3), `memory.browse`,
+  far. **The tools** (`FLOW_TOOLS`, so a new ability is one entry there): `memory.browse`,
   `memory.read`, `memory.write`, `memory.forget`, `thought.keep`, `knowledge.find` (memory files by the word index, numbered for
   `done.show`, and catalog entries), `knowledge.open`, `voice.words`,
   `agent.tell`, `done`; how the coming
@@ -1431,13 +1378,11 @@ dazuschalten. Die sollen sich gegenseitig routen können. Die haben Wissen und T
   thirds) are not in what happened or what the tools returned is not written: that keeps out text from elsewhere (a Codex
   helper thread holds the person's global AGENTS.md: no parameter or config key takes it out) and a language other than the
   exchange's. A new file whose folder already holds a close title (shared words, no search) is not written the first time: the
-  run gets that file's text and updates it or writes again. Where it has `vector.embed`, it embeds only when something clearly earns it (a file the work
-  keeps coming back to), never a whole drive; "nothing embedded under X" is an answer. It names a place as a path, a path in
+  run gets that file's text and updates it or writes again. It names a place as a path, a path in
   the memory tree (`memory`, `memory/<folder>`), or a folder or file of the workspace as the main AI's tools take it. No tool
-  text orders a search or an embed, and no count of what is embedded or in memory reaches any context (`vector.search` says
-  "N hits.", `memory.browse` lists without counts).
+  text orders a search, and no count of what is in memory reaches any context (`memory.browse` lists without counts).
 * **What the asked run answers** (`flow.ts finish`): its `done.answer`, then as text in the same tool output what it shows – the
-  hits it picked (as the `knowledge.find` or `vector.search` call that found them), items it restored, its `agent.tell` notes – with its note
+  hits it picked (as the `knowledge.find` call that found them), items it restored, its `agent.tell` notes – with its note
   first ("Noticed, to tell the person when I answer: …"); at most about 5,500 tokens (23,000 characters), ending with the tools
   it used ("This answer used: knowledge.find."). A run that ends with no answer and nothing shown is told once to answer, also to
   say it found nothing (`tools.ts`); a run that still has nothing answers "has nothing to add" (`service.ts`).
@@ -1696,16 +1641,14 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   system). A connection is a provider plus a key (or a plan found on this PC, or a local server); every connection lists
   its models. A **use** says which model does one kind of job: `work` (agent turns), `decision` (helper calls: decisions,
   compaction, verification), `voice` (realtime conversation), `stt`, `tts`, `image`, `video`, `music`, `sound` (the media
-  functions) and `embeddings` (B-064: the model that makes files and memory searchable by meaning, §5.3). Each is `auto`
-  or `<provider>:<model>`; `work` can also name a plan (`codex`: that plan's best model each turn); the media uses and
-  `embeddings` can be `off`. `embeddings` `auto` (nothing chosen) is this PC's own model (by default, §5.3); `off` embeds nothing – finding goes by words (14.11.,
-  §5.2); `local` reads as `auto`, `<provider>:<model>` a local server's or an API key's; a chosen model that is unreachable says so
-  instead of falling to another (vectors of two models do not compare, `models/embeddings.ts`). They live in `settings.json` section `routing` (shown as "Models", one comment line
+  functions; `embeddings` went with search by meaning, §5.3 – an older file's value is dropped). Each is `auto`
+  or `<provider>:<model>`; `work` can also name a plan (`codex`: that plan's best model each turn); the media uses can
+  be `off`. They live in `settings.json` section `routing` (shown as "Models", one comment line
   per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
   3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
   pay-per-use key, no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
   Codex past a used-up or unverified window), no account of unknown billing; API keys marked as plan credits can still spend paid credit and are blocked. The accounts are
-  filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime, embeddings,
+  filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime,
   decisions, helpers) and checked again with the current setting right before every external request or job start; a
   supported local running turns are cancelled when the setting is switched off or the provider reports extra usage; a provider may already have billed a dispatched call. Helper runOnce does not subscribe to setting changes. With no allowed account the
   work waits with `paid_fallback_off` on the existing retries (chat redelivery, task retry wake, split hold of at most a
@@ -1713,12 +1656,12 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   flag any more since 08.12.2026). Not covered: billing behind a proxy or by a provider that Autark cannot see. True lets paid accounts
   compete with plans on every turn. **A stored `auto`
   is never shown as "auto"**: `runtime/models/uses.ts` (`models.uses`) names what runs per use – Work on a plan
-  "<model> · each turn", search by meaning "Auto: Standard (bekko-embedding-v1-a8m)" or "Auto: Small …" while nothing is chosen (this PC's own model, `vectors/local-catalog.ts`), Voice on
+  "<model> · each turn", Voice on
   this PC its hearing + speaking models, the ChatGPT plan's images "GPT Image"; `routing/helper-default.ts` `helperModel`
   names the model decisions would really run on (the plan's helper default, else the smallest and cheapest chat model an
   account can run now). Agents read the same as one line (`context/setup-facts.ts` `usesLine`: "- Decisions: <model> on
-  <account> (a chat model; no decision model connected | a decision model) · Search by meaning: off | <model> on this PC | …")
-  in the manager's live part and in `app.status`; `models.list` with category `decision` or `embeddings` answers that
+  <account> (a chat model; no decision model connected | a decision model)")
+  in the manager's live part and in `app.status`; `models.list` with category `decision` answers that
   line plus only the connected models made for that use. Gone: `decisionModel`, `functions`, `helper`, `workPlan`,
   `voice.realtimeModel`, the Ollama "decision" marker, `decision/hint.ts`, `routing/guidance-settings.ts`, and (Quests-Runde
   20.11.2026) their one-time moves – the old keys' mapping when settings were read and the old accounts' mapping: every file a
@@ -1783,8 +1726,7 @@ its own `ToolDef.worksWhen` (Einfach-Runde 2, point 12: a tool's facts – needs
 on the tool, never in a list of names): `phone.*` while no app
 phone is linked (`phone/linked.ts PHONE_LINKED`) and adb is not installed on this PC (`phone/adb.ts installed()`; with adb and no phone on
 the cable the driver says so; a mode that names `phone.*` keeps it, for setting adb up; no tracking process – a change in
-the attached ADB phones seen when adb runs anyway re-announces this PC's caps); the vector tools are offered with or
-without an embedding model (Quests-Runde 20.11.2026, §5.3). "# Where I am" names the linked
+the attached ADB phones seen when adb runs anyway re-announces this PC's caps). "# Where I am" names the linked
 phones with their phone use (on / off / not connected, the PC that holds an app phone when it is not this one;
 `context/environment.ts devicesLine`) and `devices.list` lists them. `tools.find` ranks over every reachable tool (the phone
 family's keywords include sms, code, notification, authenticator, 2fa, otp) and says why a named phone tool cannot run. The
@@ -3355,7 +3297,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts`, `resources/modes` |
 | Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |
 | Transcript by IDs (§5.5) | `runtime/context/ledger/*`, `runtime/contracts/ledger.ts`, `shared/model/context-ledger.ts`, `runtime/tools/builtin/context.ts`, `runtime/agents/rebuild*.ts`, `runtime/engines/{codex,claude}/rebuild*.ts`, `runtime/engines/claude/transcript.ts`, `runtime/engines/trace-text.ts` |
-| Vectors (§5.3) | `runtime/vectors/*` (`meaning.ts` the blend and the one queue, `files.ts` added files, `store.ts`), `runtime/contracts/vectors.ts`, `runtime/models/embeddings.ts`, `runtime/tools/builtin/vector-{embed,search}.ts`, `shared/model/vectors.ts` |
+| Tags (§5.3) | `runtime/knowledge/tagger.ts` (the history tagger), `runtime/knowledge/open.ts` (a tagged range opens its lines), `runtime/knowledge/search.ts` (tags in the word index) |
 | Memory, references, find | `runtime/knowledge/*` (the tree: `memory-tree.ts`, `memory-follow.ts`; `words.ts` the word index, `tree-words.ts` the tree's, `search.ts noteHits`), `shared/text/normalize.ts` (the one stem), `runtime/tools/builtin/memory.ts`, `shared/model/memory.ts`, `runtime/references/*`, `runtime/find/*`, `runtime/work-presence/*` |
 | Engines | `runtime/engines/*`, `runtime/mcp/*` |
 | Accounts, models, routing, decisions, cost | `runtime/accounts/*` (shared plan logins: `cli-homes.ts`, `adoption.ts`, `dismissed.ts`, `login-file.ts`), `runtime/models/*`, `runtime/routing/*` (`uses-settings.ts`, `person-turn.ts`), `runtime/decision/*`, `runtime/spend/*`, `shared/model/{models-uses,providers-connect}.ts`, `resources/model-priors.json` |

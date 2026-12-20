@@ -91,7 +91,7 @@ export const groups = [
       { id: 'apis', icon: 'api', title: 'API keys and local models', status: 'available',
         text: 'Optional: OpenAI, Anthropic, Google, OpenRouter, DeepInfra, Groq, Mistral, xAI, DeepSeek, Kimi, Qwen, or local servers like Ollama, LM Studio, llama.cpp and vLLM. Early: built, no live run recorded yet.' },
       { id: 'uses', icon: 'list', title: 'A model for each use', status: 'next',
-        text: 'One row per use (work, decisions, voice, speech, images, video, music, sound effects, embeddings), each with its provider and its model. A name the app does not know can simply be typed in.' },
+        text: 'One row per use (work, decisions, voice, speech, images, video, music, sound effects), each with its provider and its model. A name the app does not know can simply be typed in.' },
     ],
   },
   {
@@ -149,8 +149,8 @@ export const groups = [
     title: 'Memory that stays',
     lead: 'Your company remembers what it learned, where it found it and when.',
     items: [
-      { id: 'vectors', icon: 'brain', title: 'Search by meaning', status: 'available',
-        text: 'Memory and any folder an agent chooses become searchable by meaning. A small local model does this on your PC, or an embedding provider you pick. Office documents can be read too.' },
+      { id: 'tags', icon: 'brain', title: 'Search by tags', status: 'available',
+        text: 'A cheap model tags old chats, and notes get search tags too: the words a later task would use, also synonyms the text does not say. Search finds them by those tags, and every hit opens its original lines. Office documents can be read too.' },
       { id: 'subconscious', icon: 'loop', title: 'A subconscious beside each agent', status: 'available',
         text: 'A second process with a decision model and a stronger model looks through memory around a turn, notes what people state and tidies long context. What it finds reaches the agent as if the agent had looked it up itself. How reliable this is depends on the decision model.' },
       { id: 'forget', icon: 'archive', title: 'Forget', status: 'available',
