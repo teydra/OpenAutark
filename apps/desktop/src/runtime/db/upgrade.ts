@@ -18,7 +18,7 @@
 // folder's own names.
 
 import { privateFile, companyOwnership } from '../../host/company-ownership.ts';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../host/child-process.ts';
 import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
