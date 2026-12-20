@@ -10,7 +10,7 @@
 //     the scan only fills the rows (nothing moves); API key opens its form inline under the buttons (they stay);
 //   * the plan flow on fake runtime answers in the renderer (the demo runtime never installs or signs in for real:
 //     the runtime port answers accounts.detect with both CLIs missing and holds accounts.install / add until
-//     the test releases them): ChatGPT plan runs install → "Finish signing in in your browser…" → "Open sign-in page"
+//     the test releases them): ChatGPT plan runs install → "Open sign-in page" (no waiting line, CEO 20.12.2026)
 //     in its reserved cell → the account event → "ChatGPT account signed in";
 //     no accounts.try or accounts.login call is sent, even with an existing account. A failed
 //     Claude Code install says why in the same line; busy shows on the pressed button only; nothing moves; the flow
@@ -258,13 +258,13 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await size(420, 860);
   await page.waitForTimeout(500);
   await ai.locator('button.first-run-link').waitFor({ timeout: 5_000 });
-  assert.equal(await status.textContent(), 'Finish signing in in your browser…', 'the flow survives the remount');
+  assert.equal(await status.textContent(), '', 'the flow survives the remount (no waiting line, CEO 20.12.2026)');
   await shot('first-run-04c-plan-sign-in-phone');
   await noScroll('plan sign-in phone');
   await size(1280, 820);
   await page.waitForTimeout(500);
   await ai.locator('button.first-run-link').waitFor({ timeout: 5_000 });
-  assert.equal(await codex.getAttribute('aria-busy'), 'true', 'still busy after the remount');
+  assert.equal(await codex.getAttribute('aria-busy'), 'false', 'waiting for the browser, the button works again after the remount (a click opens a fresh sign-in)');
   // the sign-in finished in the browser: the Codex row becomes its account row (with the plan's two limit bars – the
   // rows above the buttons grow by them once; the buttons, the link cell and the line keep their order)
   const scansBefore = await detects();
