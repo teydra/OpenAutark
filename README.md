@@ -12,7 +12,8 @@
 - **Set work in motion.** Schedule a routine once and the team can pick it up while your PC is on.
 - **Stay in the loop.** See who owns each task, steer work in chat or talk to your agents in a live call.
 
-**Free and open source (Apache-2.0).** No Autark subscription. Use your ChatGPT plan through Codex, a paid Claude plan through Claude Code, your own API keys or a local model. Your AI provider may charge for access or usage. [Model and pricing FAQ](https://openautark.com/faq/).
+**Free and open source (Apache-2.0).** No Autark subscription. Use your ChatGPT plan through Codex, a paid Claude plan through Claude Code, your own API keys or a local model. Your AI provider may charge for access or usage. [Model and pricing FAQ](https://openautark.com/faq/). A paid Enterprise edition for companies is planned on top; this
+one stays free ([editions](docs/EDITIONS.md)).
 
 **Open by design.** We build Autark on purpose so that anyone can read it out, drive it and extend it. The app on
 your PC answers one plain local API – the same calls and events its own window uses – so a script or your own app can
