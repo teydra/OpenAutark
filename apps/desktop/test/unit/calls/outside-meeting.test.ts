@@ -145,6 +145,12 @@ function setup(t: { after(fn: () => void): void }, looks: MeetingTell[], paid = 
   return { h, log, seats, ask, asked, done, later, chats, sources, until, timers, told, events: () => events! };
 }
 
+test("an agent's portrait opens its seat with a camera: the others see its face", async (t) => {
+  const f = setup(t, [{ phase: 'in' }]);
+  await f.seats.join(f.ask({ face: 'data:image/png;base64,AAAA' }));
+  assert.deepEqual(f.asked[0], { seat: f.asked[0].seat, do: 'open', link: `${MEET}?hl=en`, name: 'Ava (AI)', camera: true, face: 'data:image/png;base64,AAAA' });
+});
+
 test('a seat waits at the door, then gets its own call with the meeting as `app:` sound; it shares, stops and leaves', async (t) => {
   const f = setup(t, [{ phase: 'joining' }, { phase: 'waiting', words: 'Asking to be let in' }, { phase: 'in' }]);
   const state = await f.seats.join(f.ask());

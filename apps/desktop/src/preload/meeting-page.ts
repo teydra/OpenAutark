@@ -1,7 +1,8 @@
 // What an agent's hidden meeting window runs in the page before the meeting service's own code (19.12.2026). The page gets
 // an invented microphone and screen instead of this PC's, and the window itself is the other end of the agent's voice call:
 // what the meeting says goes to the voice, what the voice says goes to the meeting, and neither ever comes back (no echo).
-// A whole call's seat (`camera`) also has an invented camera: the names of who is in that call.
+// A whole call's seat (`camera`) also has an invented camera: the names of who is in that call. An agent's own seat with a
+// portrait has the same camera showing that portrait and its name (`face`).
 // Frames of the same origin share one seat (Zoom joins inside a frame).
 // Owns: the seat object main talks to (window.autarkSeat), the two sound paths, the shared picture and its crop.
 // Never: reads anything outside itself – Electron sends this one function into the page as text (preload/meeting.ts) –,
@@ -102,6 +103,8 @@ export function meetingPage(camera = false): void {
     };
 
     let names: string[] = [];
+    /** An agent's own seat: its portrait, once the image has loaded, and its name under it. */
+    let face: { picture: HTMLImageElement; name: string } | null = null;
     let film: MediaStreamTrack | null = null;
     let films: MediaStreamTrack[] = [];
     /** A card with the names. It is sent again and again, as a camera would: who joins later gets a picture too. */
@@ -114,10 +117,24 @@ export function meetingPage(camera = false): void {
       canvas.height = 720;
       const pen = canvas.getContext('2d')!;
       let drawn = '';
+      const key = (): string => (face ? `face:${face.name}` : names.join('\n'));
       const draw = (): void => {
-        drawn = names.join('\n');
+        drawn = key();
         pen.fillStyle = '#16181d';
         pen.fillRect(0, 0, 1280, 720);
+        if (face) { // the portrait fills the height, cut to a square from its middle; the name stands on it, as a camera tile would show it
+          const { picture, name } = face;
+          const side = Math.min(picture.naturalWidth, picture.naturalHeight) || 1;
+          pen.drawImage(picture, (picture.naturalWidth - side) / 2, (picture.naturalHeight - side) / 2, side, side, 280, 0, 720, 720);
+          pen.fillStyle = 'rgba(0, 0, 0, 0.55)';
+          pen.fillRect(280, 640, 720, 80);
+          pen.textAlign = 'center';
+          pen.textBaseline = 'middle';
+          pen.fillStyle = '#ffffff';
+          pen.font = '600 40px system-ui, sans-serif';
+          pen.fillText(name, 640, 680, 680);
+          return;
+        }
         pen.textAlign = 'center';
         pen.textBaseline = 'middle';
         pen.fillStyle = '#9aa3b2';
@@ -133,7 +150,7 @@ export function meetingPage(camera = false): void {
       };
       draw();
       setInterval(() => {
-        if (drawn !== names.join('\n')) draw();
+        if (drawn !== key()) draw();
         const frame = new VideoFrame(canvas, { timestamp: Math.round(performance.now() * 1000) });
         writer.write(frame).catch(() => frame.close());
       }, 200);
@@ -142,6 +159,13 @@ export function meetingPage(camera = false): void {
 
     return {
       roster: (next) => { names = next; },
+      face: (image, name) => new Promise<void>((done, fail) => {
+        if (!image.startsWith('data:image/')) { fail(new Error('a portrait is a data:image URL')); return; }
+        const picture = new Image();
+        picture.onload = () => { face = { picture, name }; done(); };
+        picture.onerror = () => fail(new Error('the portrait did not load'));
+        picture.src = image;
+      }),
       camera: () => { film ??= filmed(); const mine = film.clone(); films.push(mine); return mine; },
       hear: (track) => {
         if (track.kind !== 'audio' || voices.has(track)) return;
@@ -191,7 +215,7 @@ export function meetingPage(camera = false): void {
         return { width: Math.round(width * (crop?.width ?? 1)), height: Math.round(height * (crop?.height ?? 1)) };
       },
       unshare,
-      state: () => ({ heard: heardLevel(), spoken: saidLevel(), voices: voices.size, leg: leg?.connectionState ?? 'none', sharing: shared !== null, taken, filmed: (films = films.filter((track) => track.readyState === 'live')).some((track) => track.enabled) }),
+      state: () => ({ heard: heardLevel(), spoken: saidLevel(), voices: voices.size, leg: leg?.connectionState ?? 'none', sharing: shared !== null, taken, filmed: (films = films.filter((track) => track.readyState === 'live')).some((track) => track.enabled), faced: face !== null }),
     };
   };
 

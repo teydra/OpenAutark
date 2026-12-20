@@ -136,7 +136,7 @@ export class Bridges {
   }
 
   private async run(bridge: Bridge): Promise<void> {
-    await Promise.race([visit(this.deps, bridge, async () => this.look(bridge), true), this.people(bridge)]);
+    await Promise.race([visit(this.deps, bridge, async () => this.look(bridge), { camera: true }), this.people(bridge)]);
     if (bridge.over) return;
     this.close(bridge);
     this.tell(bridge);

@@ -32,11 +32,11 @@ export const atDoor = (phase: MeetingPhase) => phase === 'joining' || phase === 
 export const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 export const waited = (deps: DoorDeps, ms: number): Promise<void> => deps.wait?.(ms) ?? new Promise((done) => { setTimeout(done, ms).unref?.(); });
 
-/** Resolves once the visit is over – `phase`, `words` and `why` say how – or the seat was closed (`over`). `looked`: after each look, at the door or inside. */
-export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise<void>, camera?: true): Promise<void> {
+/** Resolves once the visit is over – `phase`, `words` and `why` say how – or the seat was closed (`over`). `looked`: after each look, at the door or inside. `open`: the window's camera – the names of a whole call, or the agent's portrait. */
+export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise<void>, open: { camera?: true; face?: string } = {}): Promise<void> {
   let inside = false;
   try {
-    await deps.meeting({ seat: seat.id, do: 'open', link: seat.meeting.url, name: seat.name, ...(camera ? { camera } : {}) });
+    await deps.meeting({ seat: seat.id, do: 'open', link: seat.meeting.url, name: seat.name, ...open });
     for (let door = 0, lost = 0; !seat.over; await waited(deps, LOOK_MS)) {
       const seen = await deps.meeting({ seat: seat.id, do: 'look' }).catch((error: unknown) => { if (++lost >= LOST_LOOKS) throw error; return null; });
       if (seat.over) return;
