@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
+import { switchToSecure } from './lib/secure-mode.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
@@ -59,15 +60,7 @@ async function secureWindow(t) {
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
-  await page.evaluate(() => { location.hash = '#/settings/security'; });
-  const mode = page.locator('.sec-mode');
-  await mode.waitFor({ timeout: 15_000 });
-  await mode.locator('button:not([role="radio"])').click(); // Edit
-  await mode.locator('button:not([role="radio"])', { hasText: 'Yes' }).click(); // "Yes, change it"
-  await mode.getByRole('radio', { name: 'Secure' }).click();
-  await until(async () => (await rpc.call('settings.get')).security?.mode === 'secure', 'Secure mode is on');
-
-  const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
+  const manager = await switchToSecure({ page, rpc, until }); // its turn on the app's line has ended: the test's line starts its own
   const chat = await rpc.call('chats.create', { title: 'Documents check', agentIds: [manager.id] });
   return { page, rpc, errors, size, shot, until, manager, chat };
 }

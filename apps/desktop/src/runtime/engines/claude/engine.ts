@@ -62,7 +62,7 @@ import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
 import { ClaudeStatus } from './status.ts';
 import type { ClaudeStreamParser } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
-import { ERR, HUB_SERVER, contextText, earlierText, fileLine, sameFolder, declinedError } from '../shared.ts';
+import { ERR, HUB_SERVER, contextText, earlierText, fileLine, sameFolder, declinedError, standingText } from '../shared.ts';
 import { ClaudeForks } from './forks.ts';
 import { claudeHistory } from './history.ts';
 import { purgeHistories } from './purge.ts';
@@ -364,9 +364,15 @@ export class ClaudeEngine implements Engine {
     rememberWindows(windows, reported);
   }
 
-  /** The user message: the live context block first, then the turn's input (text, images, files). */
+  /**
+   * The user message: a standing update first, marked as the system's (shared.ts standingText – Claude Code's stream-json input
+   * takes only user lines: 2.1.352 answers a role "system" with "Expected message role 'user', got 'system'" and drops a line of
+   * type "system", tried 20.12.2026), then the live context block, then the turn's input (text, images, files).
+   */
   private async content(input: EngineTurnInput): Promise<Array<Record<string, unknown>>> {
     const out: Array<Record<string, unknown>> = [];
+    const standing = standingText(input.system.standing);
+    if (standing) out.push({ type: 'text', text: standing });
     const context = contextText(input.system.volatile);
     if (context) out.push({ type: 'text', text: context });
     for (const item of input.input) {
