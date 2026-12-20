@@ -1,5 +1,5 @@
-// devices.give / giveBack / given at the RPC surface (handlers/devices.ts): the owner's own window, and a local agent in Trust AI mode – no token,
-// no person of the company, none of the owner's phones – and checked parameters.
+// devices.give / giveBack / given at the RPC surface (handlers/devices.ts): the owner's own window, and in Trust AI mode whoever has the owner
+// token (a local agent, a `wf --data`; CEO 20.12.2026) – in Secure mode no token, never a person of the company or the owner's phones – and checked parameters.
 // Owns: these assertions only. Never: what a gift does (company/give.test.ts).
 
 import { test } from 'node:test';
@@ -53,17 +53,20 @@ test('nobody else: an agent, a token, a member, a CEO person\'s device, the owne
   assert.deepEqual(calls, []);
 });
 
-test('a named local agent in Trust AI mode gives, gives back and asks; in Secure mode, archived, unknown or nameless it does not', async () => {
+test('in Trust AI mode a named local agent and a session that names none (a `wf --data`, the person\'s token) give, give back and ask; in Secure mode, archived, unknown, a guest or a phone they do not', async () => {
   const { call, calls } = setup();
   const world = (mode: string, agent?: unknown) => ({ security: { current: () => ({ mode }) }, settings: { get: () => ({ security: { mode } }) }, org: { get: () => agent } });
   const live = { name: 'Manager' };
   const agent: ClientScope = { kind: 'owner', agentId: 'ag_manager1' };
-  for (const [method, params] of METHODS) await call(method, params, agent, true, world('trust', live));
-  assert.deepEqual(calls.map(([name]) => name), ['give', 'giveBack', 'given']);
+  for (const scope of [agent, { kind: 'owner' }, { kind: 'owner', person: true }] as ClientScope[]) {
+    for (const [method, params] of METHODS) await call(method, params, scope, true, world('trust', live));
+  }
+  assert.deepEqual(calls.map(([name]) => name), ['give', 'giveBack', 'given', 'give', 'giveBack', 'given', 'give', 'giveBack', 'given']);
   calls.length = 0;
   const refused: Array<[ClientScope, unknown]> = [
-    [agent, world('secure', live)], [agent, world('trust')], [agent, world('trust', { ...live, archivedAt: 1 })], [{ kind: 'owner' }, world('trust', live)],
-    [{ kind: 'owner', person: true }, world('trust', live)], [{ kind: 'device', deviceId: 'dev_phone0000001', secure: true }, world('trust', live)],
+    [agent, world('secure', live)], [agent, world('trust')], [agent, world('trust', { ...live, archivedAt: 1 })], [{ kind: 'owner' }, world('secure', live)],
+    [{ kind: 'owner', person: true }, world('secure', live)], [{ kind: 'owner', agentId: 'ag_manager1', guest: true }, world('trust', live)],
+    [{ kind: 'device', deviceId: 'dev_phone0000001', secure: true }, world('trust', live)],
     [{ kind: 'peer', deviceId: 'pc' }, world('trust', live)], [{ kind: 'agent', agentId: 'ag_manager1', runId: 'r' }, world('trust', live)],
   ];
   for (const [scope, services] of refused) for (const [method, params] of METHODS) {

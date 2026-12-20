@@ -353,7 +353,7 @@ async function join(app: { dataDir: string }, profileId: string, desktop = true)
   return names;
 }
 
-test('an agent here joins a company to a profile in Trust AI mode only, and reads which profiles there are without their pictures', async () => {
+test('an agent here – named, or a `wf --data` that names none – joins a company to a profile in Trust AI mode only, and reads which profiles there are without their pictures', async () => {
   const p = pc('agent', ['Alex Lane', 'A. Lane']);
   for (const n of [1, 2]) p.start(n);
   const [alex, old] = [1, 2].map(p.person) as [string, string];
@@ -364,20 +364,25 @@ test('an agent here joins a company to a profile in Trust AI mode only, and read
     scope, services: { host: { app: p.company(2) }, security: { current: () => ({ mode }) }, org: { get: () => agent }, settings: { get: () => ({ security: { mode } }), update() {} } },
   } as never);
   const ada = { kind: 'owner', agentId: 'ag_ada' };
-  for (const [scope, mode, agent] of [[ada, 'secure', undefined], [ada, 'trust', { name: 'Ada', archivedAt: 1 }], [{ kind: 'owner' }, 'trust', undefined],
-    [{ kind: 'owner', desktop: true }, 'trust', undefined], [{ kind: 'owner', person: true }, 'trust', undefined], [{ kind: 'device', deviceId: 'd', secure: true }, 'trust', undefined]] as const) {
+  for (const [scope, mode, agent] of [[ada, 'secure', undefined], [ada, 'trust', { name: 'Ada', archivedAt: 1 }], [{ kind: 'owner' }, 'secure', undefined],
+    [{ kind: 'owner', desktop: true }, 'secure', undefined], [{ kind: 'owner', person: true }, 'secure', undefined], [{ ...ada, guest: true }, 'trust', undefined],
+    [{ kind: 'device', deviceId: 'd', secure: true }, 'trust', undefined]] as const) {
     for (const [method, params] of [['profiles.join', { profileId: alex }], ['profiles.save', { name: 'Kim' }], ['profiles.createCompany', { company: 'Own', name: 'Kim' }]] as const) {
       await assert.rejects(run(method, params, scope, mode, agent), { code: 'forbidden' }, `${method} ${JSON.stringify(scope)} ${mode}`);
     }
   }
   assert.equal(p.person(2), old, 'nothing refused moved it');
-  const seen = async (mode: string) => (await run('companies.list', {}, ada, mode) as { companies: Array<{ profile?: { id: string; photo?: string } }> }).companies.map((entry) => entry.profile);
-  const inTrust = await seen('trust');
-  assert.ok(inTrust.some((profile) => profile?.id === alex));
-  assert.ok(inTrust.every((profile) => profile?.photo === undefined), 'no picture in an agent\'s answer');
-  assert.ok((await seen('secure')).every((profile) => profile === undefined));
+  const seen = async (mode: string, scope: object = ada) => (await run('companies.list', {}, scope, mode) as { companies: Array<{ profile?: { id: string; photo?: string } }> }).companies.map((entry) => entry.profile);
+  for (const scope of [ada, { kind: 'owner' }]) {
+    const inTrust = await seen('trust', scope);
+    assert.ok(inTrust.some((profile) => profile?.id === alex));
+    assert.ok(inTrust.every((profile) => profile?.photo === undefined), 'no picture in an agent\'s answer');
+    assert.ok((await seen('secure', scope)).every((profile) => profile === undefined));
+  }
   await run('profiles.join', { profileId: alex }, ada, 'trust');
   assert.deepEqual([1, 2].map(p.person), [alex, alex]);
+  // CEO 20.12.2026 (2.1.63): another company's agent, whose `wf --data` here names nobody, just does it in Trust AI mode
+  assert.equal((await run('profiles.save', { name: 'Alex L.' }, { kind: 'owner' }, 'trust') as { name: string }).name, 'Alex L.');
 });
 
 test('third review 4: a company that missed a rename joins its person\'s profile by their choice, with its store and its sign-ins', async () => {

@@ -22,18 +22,18 @@
 // API key holding a plan's monthly credits; the account service refuses it where no plan credits exist) and `extraUsage`.
 // 17.11.2026 (Konrad task_bgykyzcx): what makes a plan login usable or lets a plan spend – accounts.useFound, accounts.declineFound,
 // accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (whether the team gets the plan too) – is the person's click:
-// the desktop window or the phone (secure, 'settings'); an agent's `wf`, a script with the launch token and a `wf` by hand are refused.
+// the desktop window or the phone (secure, 'settings'); in Secure mode an agent's `wf`, a script with the launch token and a `wf` by hand are refused,
+// in Trust AI mode they do it (14.12.2026 for this company's agents, 20.12.2026 for a session that names none, e.g. `wf --data`).
 // Never: business logic, and never echoes or logs API keys –
 // `accounts.add` hands the key straight to the account service, which stores it encrypted (an
 // environment key arrives as its variable's name only).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { securityOf } from '../../../shared/model/system.ts';
 import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
-import { isPersonScope } from '../../security/rpc-guard.ts';
+import { inTrustMode, isPersonScope } from '../../security/rpc-guard.ts';
 import { asCaller, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { SessionStore } from '../../agents/sessions.ts';
@@ -169,12 +169,10 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
   return result;
 }
 
-/** The person's own click – and, in Trust AI mode, an agent of this company (order 14.12.2026: the AI edits every setting there). */
+/** The person's own click – in Trust AI mode also whatever has the owner token: an agent (order 14.12.2026), a `wf --data` that names none (CEO 20.12.2026: "just do it"). */
 function personOnly(ctx: HandlerContext, what: string): void {
-  if (isPersonScope(ctx.scope)) return;
-  const settings = ctx.services.settings?.get();
-  if (ctx.scope.kind === 'owner' && ctx.scope.agentId && settings && securityOf(settings).mode === 'trust') return;
-  throw new WorkforceError('forbidden', `${what} is the person's own click – in Secure mode an agent or a script cannot do it for them.`);
+  if (isPersonScope(ctx.scope) || (ctx.scope.kind === 'owner' && inTrustMode(ctx))) return;
+  throw new WorkforceError('forbidden', `${what} is the person's own click${ctx.scope.kind === 'owner' ? ' – in Secure mode an agent or a script cannot do it for them' : ', in Autark\'s window or on their phone'}.`);
 }
 
 /** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
@@ -259,7 +257,7 @@ export function register(table: HandlerTable): void {
   // 17.11.2026: a plan login on offer (accounts.detect → found) is used here only after the person's "Use"; "Not here" keeps it out
   table.add('accounts.useFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
-    description: '"Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; only the person (a window, the phone, a `wf` by hand), never an agent.',
+    description: '"Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; the person (a window, the phone) – in Trust AI mode an agent or a script too.',
     properties: { key: { type: ['string', 'null'], maxLength: 300 } },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -269,7 +267,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
-    description: '"Not here" – the offered login is dismissed in this company (it stays on the PC; "Add again" brings it back). Only the person.',
+    description: '"Not here" – the offered login is dismissed in this company (it stays on the PC; "Add again" brings it back). The person – in Trust AI mode an agent or a script too.',
     properties: { key: { type: ['string', 'null'], maxLength: 300 } },
     additionalProperties: false,
   } }, async (params, ctx) => {

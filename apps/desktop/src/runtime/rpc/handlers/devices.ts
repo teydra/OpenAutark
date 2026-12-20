@@ -73,7 +73,7 @@ async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sl
   return { ok: true, sleeper: reason === 'quit' && written };
 }
 
-/** Whose a device is, is the app's own window's, and a named local agent's in Trust AI mode (rpc-guard.ts atThisPc): no person of the company, no phone of the owner's, nor the person's token over http (a command line, a browser). */
+/** Whose a device is, is the app's own window's, and in Trust AI mode also whoever has this company's owner token – a local agent, a `wf --data`, the person's token over http (rpc-guard.ts atThisPc): no person of the company, no phone of the owner's, and in Secure mode none of those tokens. */
 function atThisDevice(ctx: HandlerContext): void {
   if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Only you, in the app window on this device, change whose a device is.');
 }
