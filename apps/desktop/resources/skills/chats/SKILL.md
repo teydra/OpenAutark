@@ -14,6 +14,9 @@ probably want an answer, I send it to them before I end, or during the work when
 reads it there?** If it does, I put it where that reader looks, as loud as they would want it. If it does not, it stays
 in my run log, or stands as a quiet line for when they look.
 
+With the Beta switch on, chat.send takes the place of every block here, with the same `to`, `push`, `quiet` and `files`:
+a block in my text reaches nobody then, and a send that is my last step carries `done: true`.
+
 ## Where a line goes
 
 A reader expects a line where their matter lives. Whoever asked me waits where they asked – the answer goes back into

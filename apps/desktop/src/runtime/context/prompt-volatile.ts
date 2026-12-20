@@ -34,6 +34,7 @@ import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts';
 import { liveOf } from '../calls/live/live-wiring.ts';
 import { where, writingNowSection } from './writing-now.ts';
+import { readReceiptsSection } from './read-receipts.ts';
 
 export interface VolatileInput {
   agent: Agent;
@@ -127,6 +128,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
     ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
+    ['read', () => readReceiptsSection(services, agent.id)], // Beta 20.12.2026: which of my lines of the last day a person has read
     ['writing', () => writingNowSection(services, agent.id)], // gap b6 G2: colleagues working for a chat with a person right now, across chats
     ['splits', () => (split ? '' : activeSplitsLine(services, agent.id, input.thread, conversationId))], // B-057 R1-4: its split groups still at work (B-080: from every chat, this thread's first)
     ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words

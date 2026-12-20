@@ -143,6 +143,12 @@ export interface EngineTurnInput {
    * and every line is its own turn.
    */
   keep?: true;
+  /**
+   * Beta, the chat as a tool call (agents/chat-tool.ts): true when one of our tool calls asked to end the turn after it
+   * (chat.send with done: true); a true is taken by the look. Read after our tool calls: Claude Code ends the turn from the host's hook (claude/chat-end.ts),
+   * the HTTP engines stop their tool loop and end done; the other engines let the model answer once more.
+   */
+  ends?: () => boolean;
 }
 
 export interface EngineTurnResult {

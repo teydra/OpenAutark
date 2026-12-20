@@ -24,6 +24,7 @@ import { accountOutage, errorOutcome, finishTurn, isMember, saveRepairNotes, tak
 import { ChatOutbox, chatBlocks } from './chat-out.ts';
 import { priceAttempt } from './turn-cost.ts';
 import { noteSeen } from './pre-send.ts';
+import { chatToolOn, noteChatRun } from './chat-tool.ts';
 import { SessionStore } from './sessions.ts';
 import { accountFailure, failureWhy, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
 import { failoverText, switchText } from './switch-line.ts';
@@ -204,7 +205,10 @@ export class TurnExecutor {
     const ownChat = plan.conversationId;
     const seenSeq = (chatId: string): number | undefined => hadTo(request.control, chatId, ownChat) || undefined;
     const unseen = noteSeen(request.runId, seenSeq); // chat.send's look reads it (agents/pre-send.ts); a turn that throws is dropped with the oldest
-    const out = new ChatOutbox(services, {
+    // Beta, the chat as a tool call (agents/chat-tool.ts, CEO 20.12.2026): no outbox – chat.send is the turn's one way to a chat.
+    const call = plan.callId && plan.conversationId ? { call: { chatId: plan.conversationId, id: plan.callId, name: plan.agent.name } } : {};
+    const chatRun = chatToolOn(services) ? noteChatRun(request.runId, call) : undefined;
+    const out = chatRun ? undefined : new ChatOutbox(services, {
       agentId: plan.agent.id, runId: request.runId, seenSeq, wakeOnHold: !plan.split,
       ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}),
     });
@@ -300,11 +304,12 @@ export class TurnExecutor {
     }
     // Still unusable (tools ran, stopped, or the retry ended the same way): the next turn starts fresh.
     if (sessionEnded(attempt)) attempt = this.forgetSession(services, plan, turn, request, attempt);
-    if (attempt.result.stop === 'done') out.segment(attempt.result.text || attempt.streamed, true); // the final text's blocks, its last open one closed
-    out.refusals(!isDeclined(attempt.result.error)); // the turn went on: a block that only refused goes out as written
-    await out.done();
+    if (attempt.result.stop === 'done') out?.segment(attempt.result.text || attempt.streamed, true); // the final text's blocks, its last open one closed
+    out?.refusals(!isDeclined(attempt.result.error)); // the turn went on: a block that only refused goes out as written
+    await out?.done();
     unseen();
     const outcome = finishTurn(services, plan, turn, request, attempt, out);
+    chatRun?.(); // after finishTurn, which reads it
     if (attempt.result.stop === 'done' && !plan.split) dropAsk(services, plan.agent.id, startedAt); // a turn that read the ask answered it
     // A declined turn stops for good (turn-wakes.ts); with no chat or task to say it in, the person gets a notice.
     if (isDeclined(attempt.result.error)) {
@@ -318,8 +323,8 @@ export class TurnExecutor {
   }
 
   /** ★2: the words a declined attempt wrote – its text and the blocks the outbox held back – go into the run log, never a chat. */
-  private logDeclined(services: RuntimeServices, runId: string, model: string, attempt: AttemptResult, out: ChatOutbox): void {
-    const said = [attempt.result.text || attempt.streamed, ...out.refusals(false)].map((text) => text.trim()).filter(Boolean).join('\n\n');
+  private logDeclined(services: RuntimeServices, runId: string, model: string, attempt: AttemptResult, out?: ChatOutbox): void {
+    const said = [attempt.result.text || attempt.streamed, ...(out?.refusals(false) ?? [])].map((text) => text.trim()).filter(Boolean).join('\n\n');
     try { services.runs.item(runId, { kind: 'note', data: { declined: { model, ...(said ? { said: services.secrets.redact(said).slice(0, 4000) } : {}) } }, effectStatus: 'none' }); } catch { /* the journal is best effort */ }
   }
 
