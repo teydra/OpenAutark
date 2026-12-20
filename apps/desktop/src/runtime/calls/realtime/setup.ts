@@ -148,11 +148,22 @@ export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 
   ].filter(Boolean).join('\n\n');
 }
 
-/** The learned words (names, special spellings) as the input transcription's hint. */
-export function realtimeVocabulary(s: Pick<RuntimeServices, 'settings'> & { accounts?: Pick<RuntimeServices['accounts'], 'list'> }): string | undefined {
+/** 7-1.5 (batch 7 "Heshtarks" for hashtags): the product's own words a call names often, the hint's last entries. */
+export const PRODUCT_WORDS = ['Autark', 'Hashtags', 'Quest', 'Company Room'] as const;
+
+/**
+ * The input transcription's hint: the learned words (names, special spellings) first, then the team's agent names (7-1.5:
+ * a call names them all the time) and the product's words – the newest learned words win the hint's room.
+ */
+export function realtimeVocabulary(s: Pick<RuntimeServices, 'settings'> & { accounts?: Pick<RuntimeServices['accounts'], 'list'>; org?: Pick<RuntimeServices['org'], 'list'> }): string | undefined {
   let terms: string[] = [];
   try { terms = accountTerms(s.accounts?.list() ?? []); } catch { terms = []; } // no account's address or name in a hint (shared/voice/hint.ts)
-  try { return vocabularyPrompt(s.settings.get().voice?.vocabulary, undefined, terms); } catch { return undefined; }
+  let agents: string[] = [];
+  try { agents = (s.org?.list() ?? []).map((agent) => agent.name.trim()).filter((name) => name && !/^agent\b/i.test(name)); } catch { agents = []; }
+  let learned: unknown[] = [];
+  try { const list = s.settings.get().voice?.vocabulary; learned = Array.isArray(list) ? list : []; } catch { learned = []; }
+  // vocabularyWords reads the newest at the end first: product words, then agents, then the learned words
+  try { return vocabularyPrompt([...PRODUCT_WORDS, ...agents, ...learned], undefined, terms); } catch { return undefined; }
 }
 
 /** The chat's recent text lines as realtime context (the person → user, this agent → assistant, a colleague → "(Lena wrote) …"). */

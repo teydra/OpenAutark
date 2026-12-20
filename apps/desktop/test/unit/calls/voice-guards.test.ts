@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isVoiceScript } from '../../../src/runtime/calls/voice-text.ts';
 import { REPEAT_MS, repeatsRecent } from '../../../src/runtime/calls/voice/voice-failures.ts';
-import { voiceNowLine } from '../../../src/runtime/calls/realtime/setup.ts';
+import { PRODUCT_WORDS, realtimeVocabulary, voiceNowLine } from '../../../src/runtime/calls/realtime/setup.ts';
 import { VOICE_RULES } from '../../../src/runtime/calls/live/voice-context.ts';
 import { callsChat, personMayJoin } from '../../../src/runtime/calls/live/calls-chat.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -28,6 +28,18 @@ test('7-6.10: a Company-ID person comes into a room call and becomes a member; a
   const calls = callsChat(h.services, 'ag_cleo');
   assert.ok(personMayJoin(h.services, calls, 'per_anton0001'), 'the standing Calls chat stays the owner\u2019s');
   assert.equal(personMayJoin(h.services, calls), undefined, 'the owner is in');
+});
+
+test('7-1.5: the transcription hint names the learned words first, then the team\u2019s agents and the product\u2019s words', () => {
+  const s = {
+    settings: { get: () => ({ voice: { vocabulary: ['Teydra', 'FastConformer'] } }) },
+    org: { list: () => [{ name: 'Hanna' }, { name: 'Cleo' }] },
+  } as unknown as Parameters<typeof realtimeVocabulary>[0];
+  const hint = realtimeVocabulary(s) ?? '';
+  assert.equal(hint, ['FastConformer', 'Teydra', 'Cleo', 'Hanna', ...[...PRODUCT_WORDS].reverse()].join(', '));
+  assert.match(hint, /Hashtags/, 'batch 7: "Heshtarks"');
+  const none = realtimeVocabulary({ settings: { get: () => ({}) } } as unknown as Parameters<typeof realtimeVocabulary>[0]) ?? '';
+  assert.match(none, /^Company Room, Quest, Hashtags, Autark$/, 'no agents, no learned words: the product words still hint');
 });
 
 test('5A12: scripts and ignore-me lines count as a script; a real reason, also a test the person asked for, does not', () => {
