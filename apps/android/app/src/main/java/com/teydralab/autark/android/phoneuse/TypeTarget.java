@@ -1,4 +1,4 @@
-// Owns: which text field phone.type may write into (Konrad 12.11.2026 21:27, after the Samsung WhatsApp case): the field
+// Owns: which text field phone.act type may write into (Konrad 12.11.2026 21:27, after the Samsung WhatsApp case): the field
 // the AI last looked at (focused at its phone.ui_tree or phone.screenshot) or tapped, in the app it last looked at, within
 // the same PC job. Anything else – another app came to the front, the focus moved to another field, nothing looked at yet
 // in this job – is a conflict before the first character, so words never land somewhere the AI did not see.
@@ -78,7 +78,7 @@ final class TypeTarget {
         this.aim = focused;
     }
 
-    /** phone.tap of `job` in app `pkgNow` hit `field` (null: no text field under the finger). The newer tap replaces any
+    /** phone.act tap of `job` in app `pkgNow` hit `field` (null: no text field under the finger). The newer tap replaces any
      *  earlier aim: after a tap beside every field, typing needs a new look that shows where the focus went. */
     synchronized void tapped(UseState.Run job, String pkgNow, Field field) {
         looked(job, pkgNow, field);

@@ -62,7 +62,7 @@ very few.
 A bundle is a short skill of its own that names the skills it brings together and in which order, with what connects
 them; each part stays where it is and keeps its own life.
 
-**From public skills**: the public library (library.find finds it, library.open opens one) was written by strangers. I
+**From public skills**: the public library (knowledge.find with `public` finds it, knowledge.open opens one) was written by strangers. I
 read several, keep what holds up against what I know, and write my own skill from it with skills.save – its front matter
 names the entries it draws on under `derived-from`. What I wrote that helps people outside this company and holds nothing
 internal – no person, customer, company, path, account or secret – I share with `library.publish`. How I search them,
@@ -81,7 +81,7 @@ chat's tagged notes keep it findable); one the person states for good goes to th
 Where it lives decides who sees it: my own folder reaches me and everyone below me, the shared one everybody.
 
 A way of working I repeat is a skill waiting to be written. A path through a website I walked for the second or third
-time, for instance, becomes a short skill with its `browser.batch` steps and what to check after them, so the next run
+time, for instance, becomes a short skill with its `browser.act` steps and what to check after them, so the next run
 takes one call instead of twenty looks.
 
 ## Keep it alive

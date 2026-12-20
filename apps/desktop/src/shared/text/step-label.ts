@@ -115,7 +115,7 @@ export function parsedArgs(value: unknown): unknown {
   try { return JSON.parse(value); } catch { return {}; }
 }
 
-/** "tasks.add" → "Tasks add", "mcp__github__create_issue" → "github · create issue". */
+/** "tasks.save" → "Tasks save", "mcp__github__create_issue" → "github · create issue". */
 function plainName(name: string): string {
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   if (mcp) return `${mcp[1]} · ${mcp[2].replace(/_/g, ' ')}`;

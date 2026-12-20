@@ -69,7 +69,7 @@ public final class ScreenTree {
             head.put("parent", -1);
             head.put("cls", "AutarkOverlay");
             head.put("desc", id.endsWith(":id/autark_ai_bar") ? "Autark's AI bar over the app: the person's own controls, my taps pass through it"
-                    : id.endsWith(":id/autark_todo") ? "Autark's to-do button over the app: phone.tap with bubble true reaches it"
+                    : id.endsWith(":id/autark_todo") ? "Autark's to-do button over the app: phone.act tap with bubble true reaches it"
                     : "Autark's own overlay over the app");
             int at = out.size();
             out.add(head);

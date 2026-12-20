@@ -162,7 +162,7 @@ export class TaskServiceImpl implements TaskService {
       patch = { ...patch, widget: armed.widget, ...(armed.at !== undefined && (patch.at === undefined || armed.deadline) ? { at: armed.at } : {}) };
     }
     if (patch.status !== undefined && isFinished(current.status)) {
-      if (patch.status !== 'open' || !isHumanActor(by)) throw new WorkforceError('conflict', 'This task is finished; new work is a new task (tasks.add).', { details: { taskId: id } });
+      if (patch.status !== 'open' || !isHumanActor(by)) throw new WorkforceError('conflict', 'This task is finished; new work is a new task (tasks.save).', { details: { taskId: id } });
       checkReopen(this, current);
     }
     if (patch.status === 'waiting' && !patch.waitingOn && current.status !== 'waiting') throw new WorkforceError('bad_request', 'A wait says what it waits on (waitingOn).');

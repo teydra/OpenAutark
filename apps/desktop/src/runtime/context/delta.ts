@@ -158,5 +158,5 @@ export function openAsksNote(services: Pick<RuntimeServices, 'db'>, agentId: str
   } catch {
     return '';
   }
-  return rows.map((row) => `(An open question of mine in this chat: "${excerpt(row.title, 120)}" (${row.id}) – if the line above answers it, I close it with tasks.update and that answer.)`).join('\n');
+  return rows.map((row) => `(An open question of mine in this chat: "${excerpt(row.title, 120)}" (${row.id}) – if the line above answers it, I close it with tasks.save and that answer.)`).join('\n');
 }

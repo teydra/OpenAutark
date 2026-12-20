@@ -53,8 +53,8 @@ For every changed page:
 - desktop (~1280 px) and phone (~390 px) width; light and dark if supported,
 - browser console: no errors or warnings I caused (`browser.console` errorsOnly; failed
   requests: `browser.network` failedOnly, `requestId` for one request's body),
-- interactive parts: I click through the main flow, forms submit and validate (`browser.batch`
-  fills a form in one call; `waitFor` on the step, or `browser.wait` for a quiet network, is sturdier than a fixed sleep),
+- interactive parts: I click through the main flow, forms submit and validate (`browser.act`
+  with `steps` fills a form in one call; `waitFor` on the step is sturdier than a fixed sleep),
 - screenshots of key states for the report.
 
 ## 6. Test

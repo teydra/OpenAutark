@@ -74,7 +74,7 @@ export function agentNotes(account: Account, pc?: string): string {
   return [
     `${labelOf(account)} (${providerName(account)}) was signed out${pcLine(pc)}, so agents cannot use it until it is signed in again.`,
     `accounts.sign_in with account "${account.id}" starts the official ${providerName(account)} sign-in on this PC${pc ? ` (${pc})` : ''}; it opens the sign-in page in this PC's default browser. I finish what I can there myself (screen tools, or a colleague in browser or computer mode).`,
-    'I sign it in myself, like any work the person gives me: a stored login from the secrets catalog (by its secret:// handle, never its value), a two-factor code from the authenticator app on the linked phone where the person allowed it. Only a step that really only the person can do becomes a short, prepared to-do for them (tasks.add for the person), saying what I already tried – they can also finish it from their phone in Settings › Models.',
+    'I sign it in myself, like any work the person gives me: a stored login from the secrets catalog (by its secret:// handle, never its value), a two-factor code from the authenticator app on the linked phone where the person allowed it. Only a step that really only the person can do becomes a short, prepared to-do for them (tasks.save for the person), saying what I already tried – they can also finish it from their phone in Settings › Models.',
     'This task closes itself as soon as the account works again.',
   ].join('\n');
 }

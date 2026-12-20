@@ -87,7 +87,7 @@ function removeRefusal(ctx: ToolContext, chat: Conversation, member: Member, lea
   const name = authorName(ctx, member.memberId);
   if (!leadOrCreator && !managerOf(ctx, me, member.memberId)) return `Only this chat's lead or creator, or a manager of ${name}, can remove them.`;
   const open = openWork(ctx, chat.id, member.memberId);
-  return open ? `${name} still owns ${open === 1 ? 'an open task' : `${open} open tasks`} here – hand ${open === 1 ? 'it' : 'them'} on first (tasks.update for).` : undefined;
+  return open ? `${name} still owns ${open === 1 ? 'an open task' : `${open} open tasks`} here – hand ${open === 1 ? 'it' : 'them'} on first (tasks.save for).` : undefined;
 }
 
 /** Why the agent may not archive the chat; undefined when it may. The lead counts for nothing here: the one agent of a

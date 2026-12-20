@@ -803,7 +803,7 @@ public final class TodoTest {
                 && settings.contains("setSingleChoiceItems(") && settings.contains("BubbleLock.ORDER[which]"));
     }
 
-    /** phone.key wakeup (27.11.2026, S9 on Android 10 with Always-on Display stayed dark): the activity first, below Android 14 a short wake lock, the error last. */
+    /** phone.act press wakeup (27.11.2026, S9 on Android 10 with Always-on Display stayed dark): the activity first, below Android 14 a short wake lock, the error last. */
     private static void wakeWiring(String service, String manifest) {
         String wake = service.substring(service.indexOf("private String wake(UseState.Run step)"), service.indexOf("private static void waitInteractive("));
         int activity = wake.indexOf("new Intent(this, WakeActivity.class)");

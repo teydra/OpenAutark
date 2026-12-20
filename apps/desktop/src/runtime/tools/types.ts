@@ -20,7 +20,7 @@ import type { Probe } from '../waits/engine.ts';
 export type JsonSchema = Record<string, unknown>;
 
 export interface ToolSpec {
-  name: string; // dotted lowercase, e.g. "tasks.add", "computer.act"
+  name: string; // dotted lowercase, e.g. "tasks.save", "computer.act"
   description: string; // first sentence verb-first, standing alone (≤ 90 chars, tools.find's hit line); then first person
   inputSchema: JsonSchema;
 }

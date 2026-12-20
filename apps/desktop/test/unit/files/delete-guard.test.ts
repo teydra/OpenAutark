@@ -133,7 +133,7 @@ test('files.delete: dryRun names what would go and deletes nothing', async (t) =
   assert.ok(existsSync(path.join(tree, 'sub', 'a.txt')));
 });
 
-test('files.delete reaches agents: a More tools line of at most 90 characters and a delete category', () => {
+test('files.delete reaches agents: a first sentence of at most 90 characters and a delete category', () => {
   const tool = fileTools().find((entry) => entry.name === 'files.delete')!;
   const first = tool.description.split(/(?<=\.)\s/)[0];
   assert.ok(first.length <= 90, first);
