@@ -129,6 +129,11 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
+# Build A1: the bubble's gear strip (R27) and the other A1 checks.
+foreach ($test in 'phoneuse.BubbleLockTest') {
+    & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
+    if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
+}
 # Keep the fixtures' Android stand-ins off the shared host classpath.
 & python (Join-Path $root 'test/phoneuse/reattach/run.py') --java $runtime --javac $javac
 if ($LASTEXITCODE -ne 0) { throw 'Host test ConsentReattachTest failed.' }

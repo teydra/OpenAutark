@@ -71,7 +71,7 @@
 // kleiner Bereich auf"): the arrow at the head's left opens a narrow part above the head – the panel grows upwards – with
 // the newest important unread lines (BubbleQuick: chats.list and messages.list: the chat's name and the words below it, without a box; a
 // tap opens that chat in the app) and Tasks (the app's Tasks page); the gear shows the settings in the same place: the lock-screen
-// choice (BubbleSettings), phone audio and Hide bubble; it loads on its own thread and
+// choice (a tap moves it on), phone audio, "Hey Autark" and Hide bubble; it loads on its own thread and
 // remembers whether it was open. The lock screen (BubbleLock): until the person chose, and in Off, the bubble goes while
 // the keyguard shows or the screen is off (the screen and unlock broadcasts and BubbleSettings' change call sync); in On
 // it stays; in On with a note every line sent while locked carries the note for the agent, and calls need On. The first
@@ -2288,11 +2288,21 @@ final class TodoButton {
 
     private void renderSettings() {
         quick.addView(quickHeading("Bubble settings"));
-        quick.addView(quickLink(BubbleLock.row(lockChoiceNow()), this::lockSettings));
+        // R27 (#83): the gear's strip changes everything in place – a tap moves the lock-screen choice on, no dialog
+        quick.addView(quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true));
         // 28.11.2026 "Include phone audio": a tap switches it; where Android cannot, the row only says so (greyed)
         if (PhoneAudio.available()) quick.addView(quickRow(PhoneAudioText.row(PhoneAudio.on(service)), this::togglePhoneAudio, true));
         else quick.addView(quickRow(PhoneAudioText.row(false) + " · " + PhoneAudioText.unavailable(), null, false));
+        if (Hotword.available(service)) quick.addView(quickRow(Hotword.row(service), this::toggleHotword, true));
         quick.addView(quickRow("Hide bubble", this::hide, true));
+    }
+
+    /** The "Hey Autark" row: on or off; on without the microphone right opens the app, which asks for it. */
+    private void toggleHotword() {
+        boolean ask = Hotword.toggle(service);
+        renderQuick();
+        if (ask) { say("Allow the microphone in the app."); openApp(); }
+        else say(Hotword.on(service) ? "Listening for “Hey Autark” while the bubble shows." : null);
     }
 
     /** The phone-audio row: on or off for the next dictation take (the app's Settings show the same switch); on says what it means. */
@@ -2392,11 +2402,13 @@ final class TodoButton {
         if (wasLocked) Toast.makeText(service, "Unlock the phone – Autark is open there then.", Toast.LENGTH_SHORT).show();
     }
 
-    /** The lock-screen row: the settings dialog (BubbleSettings) – unlocked only. */
-    private void lockSettings() {
+    /** The lock-screen row: the next choice in place (Off, On, On with a note) – unlocked only; the change listener follows. */
+    private void cycleLock() {
         if (locked()) { say("Unlock the phone to change this."); return; }
-        collapse();
-        try { BubbleSettings.open(service); } catch (RuntimeException error) { say("The setting did not open."); }
+        String value = BubbleLock.next(lockChoiceNow());
+        place.edit().putString(BubbleLock.KEY, value).putBoolean(BubbleLock.ASKED, true).apply();
+        renderQuick();
+        say(BubbleLock.explain(value));
     }
 
     private ImageView icon(int actionId, int drawable, String says, Runnable action) {
