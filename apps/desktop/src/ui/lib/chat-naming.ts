@@ -61,11 +61,22 @@ export function chatPartner(chat: ChatMembers): Member | undefined {
   return active.length === 1 && active[0].memberId !== HUMAN_ID ? active[0] : undefined;
 }
 
-/** The partner's page, when it has one here: an agent's insight or a person's page. */
+/** The partner's page: an agent's insight, or a person's page – also for a person this device does not know (task 1.1.9). */
 export function partnerPage(partner: Member | undefined): { kind: 'agent' | 'person'; id: string } | undefined {
   if (!partner) return undefined;
-  if (partner.kind === 'agent') return { kind: 'agent', id: partner.memberId };
-  return peopleMap.value.has(partner.memberId) ? { kind: 'person', id: partner.memberId } : undefined;
+  return { kind: partner.kind === 'agent' ? 'agent' : 'person', id: partner.memberId };
+}
+
+/** A person nobody here names: no longer in the company, or never in it on this device. */
+export const FORMER_COLLEAGUE = 'Former colleague';
+
+/** A person's name on their page and in a chat's members – also for one this device does not know (task 1.1.9,
+ *  20.12.2026): an outside contact by the label its id ends with, anyone else as "Former colleague". */
+export function personLabel(id: string): string {
+  const known = memberName(id);
+  if (known) return known;
+  if (id.startsWith('ext:')) return id.split(':').pop()?.trim() || 'External contact';
+  return FORMER_COLLEAGUE;
 }
 
 /** The quiet line under the chat's name: the partner's role (agent) or title (person), else "N agents" / "N members". */

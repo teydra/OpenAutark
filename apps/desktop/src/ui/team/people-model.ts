@@ -154,3 +154,13 @@ export function messageSide(message: Pick<Message, 'authorKind' | 'authorId'>): 
   if (message.authorKind !== 'human') return 'other';
   return message.authorId === HUMAN_ID ? 'own' : 'person';
 }
+
+/** The IDs a person's page shows (task 1.1.9, 20.12.2026) – also for someone this device does not know, who left the
+ *  company or is outside it: their id here; an outside contact's ('ext:<channel>:<id>') channel and id. None for the
+ *  caller or, on a person's device, the CEO – their ids are the Company ID and My ID (Settings › Devices). */
+export function personIds(id: string): Array<{ label: string; value: string }> {
+  if (id === HUMAN_ID || id === OWNER_ALIAS) return [];
+  if (!id.startsWith('ext:')) return [{ label: 'ID', value: id }];
+  const [, channel = '', ...rest] = id.split(':');
+  return [{ label: 'Channel', value: channel }, { label: 'ID', value: rest.join(':') }].filter((row) => row.value);
+}

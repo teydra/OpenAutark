@@ -1,4 +1,4 @@
-// One profile body for an agent's page and a person's page: who it is, the chats with them, then – for an agent – its
+// One profile body for an agent's page and a person's page: who it is (a person also with their IDs, task 1.1.9), the chats with them, then – for an agent – its
 // model and voice, its system prompt, its Activity page and whom it reports to. Everything is edited where it stands. A chat's
 // side pane (chat/ChatDetails.tsx) never shows these: they belong to the agent, not to one chat.
 // Owns: the profile's layout. Never: chooses a chat scope or key.
@@ -8,7 +8,7 @@ import type { ParamsOf } from '../../shared/api/methods.ts';
 import { isHealthy } from '../../shared/model/account-order.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
-import { AgentAvatar, Icon, Select } from '../lib/ui.tsx';
+import { AgentAvatar, Button, Icon, Select } from '../lib/ui.tsx';
 import { accounts, agentName, agents, allAgents, conversations, knownAgentMap, models, settings, upsertById } from '../lib/store.ts';
 import { isPersonSession, people, peopleMap, upsertPerson } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
@@ -16,7 +16,7 @@ import { ownRun, presenceOfAgent } from '../lib/working.ts';
 import { useDevices } from '../lib/devices.ts';
 import { can, session } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
-import { toastError } from '../lib/toasts.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
 import { useRoutePreview } from '../lib/route-preview.ts';
 import { withSelf } from '../lib/self-identity.ts';
 import { directReachable, openContext, openDirect } from '../chat/direct.ts';
@@ -25,9 +25,9 @@ import { useModelRequest } from './use-model-request.ts';
 import { SystemPrompt } from './AgentTexts.tsx';
 import { Inline } from './Inline.tsx';
 import { Portrait } from './Portrait.tsx';
-import { managerOf, managerOptions } from './people-model.ts';
+import { managerOf, managerOptions, personIds } from './people-model.ts';
 import { chatsWith, mayEditCompany, voiceChoices } from './profile-model.ts';
-import { chatTitle } from '../lib/chat-naming.ts';
+import { chatTitle, personLabel } from '../lib/chat-naming.ts';
 import { pcs, runsOn } from './runs-on.ts';
 
 type Member = { kind: 'agent'; agent: Agent } | { kind: 'person'; id: string };
@@ -53,11 +53,12 @@ export function Profile(props: { member: Member; children?: ComponentChildren })
               <Inline class="profile-name" label="Name" required maxLength={80} readOnly={person.owner} value={person.owner ? agentName(id) : person.name} save={(name) => savePerson({ name })} />
               <Inline class="profile-role" label="Title" maxLength={80} value={person.title} save={(title) => savePerson({ title })} />
             </> : <>
-              <h1>{agent?.name ?? agentName(id)}</h1>
+              <h1>{agent?.name ?? (person ? agentName(id) : personLabel(id))}</h1>
               <div class="profile-role">{agent?.role ?? person?.title}</div>
             </>}
         </div>
         {agent && <AgentState agent={agent} />}
+        {!agent && <PersonIds id={id} />}
         {id !== HUMAN_ID && <Chats memberId={id} canStart={!!agent && agent.archivedAt === undefined} />}
         {agent && <>
           <Model agent={agent} editable={editable && can('models.setPolicy')} />
@@ -73,6 +74,26 @@ export function Profile(props: { member: Member; children?: ComponentChildren })
         </>}
         {props.children}
       </div>
+    </section>
+  );
+}
+
+/** A person's IDs (people-model.ts personIds), each with Copy – the same for one this device does not know (task 1.1.9). */
+function PersonIds({ id }: { id: string }) {
+  const rows = personIds(id);
+  if (!rows.length) return null;
+  const copy = (row: { label: string; value: string }) => {
+    navigator.clipboard.writeText(row.value).then(() => pushToast({ title: `${row.label} copied` }), (cause: unknown) => toastError(cause, 'Could not copy'));
+  };
+  return (
+    <section class="profile-ids" aria-label="IDs">
+      {rows.map((row) => (
+        <div key={row.label} class="profile-row profile-field">
+          <span>{row.label}</span>
+          <span class="profile-id">{row.value}</span>
+          <Button variant="ghost" aria-label={`Copy ${row.label}`} onClick={() => copy(row)}>Copy</Button>
+        </div>
+      ))}
     </section>
   );
 }
