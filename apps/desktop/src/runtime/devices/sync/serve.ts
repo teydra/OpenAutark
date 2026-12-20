@@ -12,6 +12,7 @@ import { hashOf, type Entry } from './feed.ts';
 import type { Peer, Wire } from './kinds/kind.ts';
 import { filesIn } from './kinds/rows.ts';
 import { HAS_NS } from './notices.ts';
+import { pruneSometimes } from './prune.ts';
 import type { DeviceSync } from './pull.ts';
 import { TABLE } from './tables.ts';
 
@@ -121,7 +122,7 @@ function noteHas(sync: DeviceSync, peer: Peer, after: number): number {
   const before = kv.get<Has>(HAS_NS, String(peer.device.n));
   const replay = before && after < before.after ? sync.feed.latest() : before?.replay ?? 0;
   kv.set(HAS_NS, String(peer.device.n), { after, at: sync.s.clock.now(), ...(replay > after ? { replay } : {}) } satisfies Has, sync.s.clock.now());
-  if (after > (before?.after ?? 0)) sync.s.bus.emit('sync.seen', {});
+  if (after > (before?.after ?? 0)) { sync.s.bus.emit('sync.seen', {}); pruneSometimes(sync.s.db, sync.numbers, sync.s.clock.now(), sync.s.log); }
   return replay;
 }
 
