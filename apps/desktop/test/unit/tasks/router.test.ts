@@ -12,7 +12,8 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { DecisionRequest, DecisionResult, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { myRole, routeContext, uniqueLabels, ROUTE_CONTEXT_CHARS } from '../../../src/runtime/router/context.ts';
 import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
-import { routeLine, stepsOf } from '../../../src/runtime/tasks/give.ts';
+import { routeLine } from '../../../src/runtime/tasks/give.ts';
+import { namedIn, stepsOf } from '../../../src/runtime/tasks/named.ts';
 import { NONE_OPTION } from '../../../src/runtime/decision/types.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { schemaFor, systemFor, LlmDecisionBackend } from '../../../src/runtime/decision/llm-fallback.ts';
@@ -192,7 +193,6 @@ test('4B1 + 4A7: a person\'s line that names agents goes to the first named with
 });
 
 test('namedIn: whole capitalised names or first names, in the order the line names them', async () => {
-  const { namedIn } = await import('../../../src/runtime/tasks/give.ts');
   const names: Record<string, string> = { a: 'Paula Berg', b: 'Leo', c: 'Al' };
   const targets = Object.keys(names).map((id) => ({ kind: 'agent' as const, id, label: names[id]!, description: '' }));
   const of = (text: string) => namedIn(text, targets, (id) => names[id]);

@@ -21,8 +21,7 @@ import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
-import type { WakeReason } from '../../shared/model/runs.ts';
-import type { NotificationInput, RuntimeServices } from '../contracts.ts';
+import type { RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { responsibleManager, stopRuns } from './owners.ts';
 import { checkMayGive } from '../people/task-rules.ts';
@@ -35,6 +34,9 @@ import { awaitedPc } from '../devices/sync/home.ts';
 import '../contracts/people.ts';
 import { nameOf } from './names.ts';
 import { keepLine, keepTarget, type Keep } from './keep.ts';
+import { namedIn, NO_REQUEST, stepsOf, STEPS_ARE_WORK, tellNamed } from './named.ts';
+import { tell } from './tell.ts';
+export { tell, withdrawWait } from './tell.ts';
 import '../contracts/open-fs.ts';
 
 /**
@@ -61,39 +63,8 @@ export type Receiver = { kind: 'agent'; id: string; routed?: Routed } | { kind: 
 const SELF = new Set(['me', 'self', 'myself']);
 /** One routing call: a few seconds; past this it counts as no answer. */
 const PICK_TIMEOUT_MS = 30_000;
-/** Build list 7-11.2 (a dictated "Antrag schicken, unten Zusatz dazuschreiben, in den Kalender eintragen" came back "Unsure – no clear request"). */
-const STEPS_ARE_WORK = 'Steps without a verb of asking – often dictated, like "Antrag schicken, Zusatz dazuschreiben, in den Kalender eintragen" – are a request: each step is work for the target.';
 const PICK_QUESTION = `Who gets this work? I pick the target that gets it done best and fastest. ${STEPS_ARE_WORK}`;
 const KEEP_QUESTION = `Who gets this line, or is it only to be kept? I pick the target that gets it done best and fastest, and keeping it only when it asks nobody to do anything. ${STEPS_ARE_WORK}`;
-/** The router's "none" because it saw no request (router.md: "no clear request"). */
-const NO_REQUEST = /\bno (?:clear |real |explicit )?(?:request|ask|task)\b/i;
-
-/** A capitalised name as a whole word ("Paula", "Paula," – not "Paulas" or "paula"). */
-const wordOf = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'u');
-
-/**
- * Build list 4B1 + 4A7 ("…Könntest du das irgendwie halten? Paula" went through the router to Lukas; "only Leo got it"):
- * the agents among `targets` a line names – by their full name or first name (capitalised, three letters or more) – in the
- * order the line names them.
- */
-export function namedIn(text: string, targets: readonly Target[], nameOf: (id: string) => string | undefined): string[] {
-  const hits: Array<{ id: string; at: number }> = [];
-  for (const target of targets) {
-    if (target.kind !== 'agent') continue;
-    const name = nameOf(target.id)?.trim();
-    if (!name) continue;
-    const first = name.split(/\s+/)[0];
-    const at = [name, first].filter((word) => word.length >= 3 && /^\p{Lu}/u.test(word))
-      .map((word) => text.match(wordOf(word))?.index).filter((index): index is number => index !== undefined);
-    if (at.length) hits.push({ id: target.id, at: Math.min(...at) });
-  }
-  return hits.sort((a, b) => a.at - b.at).map((hit) => hit.id);
-}
-
-/** The steps a line lists – parts between commas, semicolons, line breaks or bullets of at least two words each (7-11.2). */
-export function stepsOf(text: string): string[] {
-  return text.split(/[,;\n]/).map((part) => part.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter((part) => part.split(/\s+/).length >= 2);
-}
 
 /** The receiver an id names ("me" is the giver; HUMAN_ID the person; per_… a colleague; else an agent). */
 export function receiverOf(id: string, by: string): Receiver {
@@ -410,21 +381,6 @@ export async function placeTask(t: TaskServiceImpl, id: string): Promise<TaskVie
   }
 }
 
-/** 4A7 ("only Leo got it"): every other agent the person's line named hears of the task its owner now has – one wake each, with the task. */
-function tellNamed(t: TaskServiceImpl, taskId: string, ownerId: string, also: readonly string[] | undefined): void {
-  for (const agentId of also ?? []) {
-    if (agentId === ownerId) continue;
-    try {
-      t.s.wakes.wake({
-        agentId, reason: 'task', taskId, coalesceKey: `named:${taskId}`,
-        note: `The person named me in this task too; ${nameOf(t.s, ownerId)} owns it. I read it and add or take what is mine there.`,
-      });
-    } catch (error) {
-      t.s.log?.warn('a named agent was not told of its task', { taskId, agentId, error: String(error) });
-    }
-  }
-}
-
 /** Gives task `id` to `to`; "team" stores it as a 'team' row the watcher places (giveToTeam); see the header. */
 export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: string, input: GiveInput = {}): TaskView {
   const s = t.s;
@@ -485,30 +441,3 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const buttons = noticeButtons(task.widget); // a one-tap ask is answered from the notice itself
   tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
 }
-
-type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;
-
-/** A wait on a colleague that ended or says something else now takes its unread request back (lifecycle.ts changed sends it). */
-export function withdrawWait(s: Pick<RuntimeServices, 'wakes'>, before: Task, after?: Task): void {
-  const wait = before.waitingOn, next = after?.waitingOn;
-  if (wait?.on === 'who' && wait.who && (next?.who !== wait.who || next.why !== wait.why)) s.wakes.cancelKey?.(wait.who, `waits:${before.id}`);
-}
-
-/**
- * Tells `who`: an agent by a wake (under the task's one key, task:<id>, unless another is given), the person by a
- * notification (desktop and phone), a colleague by a push to their devices (pwa/person-push.ts).
- */
-export function tell(s: Pick<RuntimeServices, 'wakes' | 'bus'> & Partial<Pick<RuntimeServices, 'org' | 'notifications'>>, who: string, message: Tell): void {
-  if ('reason' in message) {
-    const agent = s.org?.get(who);
-    if (s.org && (!agent || agent.archivedAt !== undefined)) return;
-    s.wakes.wake({
-      agentId: who, reason: message.reason, note: message.note, coalesceKey: message.key ?? (message.taskId ? `task:${message.taskId}` : undefined),
-      ...(message.conversationId ? { conversationId: message.conversationId } : {}), ...(message.taskId ? { taskId: message.taskId } : {}),
-    });
-    return;
-  }
-  if (who === HUMAN_ID) s.notifications?.notify(message);
-  else if (isPersonId(who)) s.bus.emit('person.notice', { personId: who, ...message });
-}
-
