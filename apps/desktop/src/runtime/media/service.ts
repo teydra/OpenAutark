@@ -30,6 +30,7 @@ import { countPdfPages, type PdfPageCounter } from './pdf-pages.ts';
 import { kindOf, needsProbe, probeFile } from './probe.ts';
 import { MediaRepo } from './repo.ts';
 import { blobHere, Dictation } from './dictation.ts';
+import { VoiceRetake } from '../voice/retake.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { PreviewMaker } from './preview.ts';
 import { MediaThumbs } from './thumbs.ts';
@@ -70,6 +71,8 @@ export class MediaService implements MediaApi {
   private scanAtStart = true;
   /** B-078: a person's recording becomes the message's text (media/dictation.ts). */
   readonly dictation: Dictation;
+  /** 20.12.2026: a voice message heard again, tagged, for an agent whose model cannot hear (voice/retake.ts). */
+  readonly retake: VoiceRetake;
   /** 17.11.2026: the light preview copy of heavy videos (media/preview.ts). */
   private readonly previews: PreviewMaker;
   /** R41: thumbnails for the Media list (media/thumbs.ts). */
@@ -86,6 +89,7 @@ export class MediaService implements MediaApi {
     s.bus.on('message.created', (message) => this.linkMessage(message));
     s.bus.on('message.updated', (message) => this.linkMessage(message));
     this.dictation = new Dictation({ services: deps.services, ...(deps.later ? { later: deps.later } : {}) });
+    this.retake = new VoiceRetake(deps.services);
     this.running = this.drain(); // after the composition: the rows whose probe never ran (see scanAtStart)
   }
 

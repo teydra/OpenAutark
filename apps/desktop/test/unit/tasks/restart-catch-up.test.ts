@@ -34,7 +34,7 @@ test('the app was off over a due time: exactly one run at the start, with its ta
   const runs = () => h.wakeRows().filter((row) => row.reason === 'schedule');
   assert.equal(runs().length, 1, 'one run');
   assert.equal(runs()[0].task_id, task.id, 'with its task');
-  assert.match(runs()[0].note!, /It is time for "Send the report".*Ran 2 h late: Autark was not running\./);
+  assert.match(runs()[0].note!, /I noted for myself: "Send the report" – to Paul\. Now it is .* Ran 2 h late: Autark was not running\./);
   h.times.run(h.clock.now());
   assert.equal(runs().length, 1, 'stamped: a second pass adds none');
 });

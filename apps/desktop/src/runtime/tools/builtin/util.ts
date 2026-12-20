@@ -1,4 +1,4 @@
-// Shared helpers for the built-in tools: typed definition, time parsing, chat resolution, member names
+// Shared helpers for the built-in tools: typed definition, time parsing, chat and message resolution, member names
 // (B-050 K3: the owner, people of the organisation (per_…) and agents alike), the check of a member id and the
 // title a chat has for the agent (B-050 K2). B-054 (owner 29.10.2026: tasks and to-dos belong to no chat):
 // resolveChat is for real chat tools (a chat is required); chatIfAny is for tools whose work needs no chat
@@ -10,7 +10,8 @@
 import type { ToolContext, ToolDef } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import type { Conversation, Member } from '../../../shared/model/chat.ts';
+import type { Conversation, Member, Message } from '../../../shared/model/chat.ts';
+import { findMessage, parseMessageRef } from '../../context/message-ref.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { findTimes, isRealIso, stripTime, wallTime, withinCalendar } from '../../../shared/text/when.ts';
 import { externalMemberLabel } from '../../../shared/model/external-contacts.ts';
@@ -99,6 +100,15 @@ export function resolveChat(ctx: ToolContext, chatId: string | undefined): strin
     throw new WorkforceError('forbidden', `I am not a member of chat ${id}. I reach its members in my 1:1 with each of them (chat.open).`);
   }
   return id;
+}
+
+/** The message a call names (types.ts SEQ_PROPERTY): "1.1.2 #232", its number alone in `chat` (default the run's), or an id
+ *  from before, read silently. Only in a chat of mine (resolveChat refuses another); undefined when there is no such message. */
+export function namedMessage(ctx: ToolContext, given: number | string, chat?: string): Message | undefined {
+  const ref = parseMessageRef(given);
+  const message = findMessage(ctx.services.chats, given, ref && !ref.chat ? resolveChat(ctx, chat) : undefined);
+  if (message) resolveChat(ctx, message.conversationId);
+  return message;
 }
 
 /** resolveChat's error for a run in no chat (B-054): what to do instead – chat tools need a chat, work does not. */

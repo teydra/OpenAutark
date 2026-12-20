@@ -1,7 +1,7 @@
 // The person's words to me, word for word (CEO 15.12.2026 19:22: a kept line is "einfach nur User-Nachricht mit einer ID so
 // und so aus Chat so und so"; the AI "nimmt raus, was sie nicht mehr braucht, kann aber auch diesen Chat wieder später
-// aufrufen"). Every line the person wrote in my chats and I have read stays in my context as written, under its id and
-// chat, until I take it out (compact done) or mark a newer line of theirs as replacing it (compact replaced); once the
+// aufrufen"). Every line the person wrote in my chats and I have read stays in my context as written, under its chat and
+// number ("1.1.2 #57", message-ref.ts), until I take it out (compact done) or mark a newer line of theirs as replacing it (compact replaced); once the
 // person edits it, it is open again. No handover, hide, engine compaction or restart touches it: a new session starts with the
 // lines as user turns from the chat store (fresh-start.ts), a resumed one gets as a block those it was not given (its mark:
 // agents/volatile-delta.ts; after the engine compacted itself, all of them). Compaction loses how-to-work and must-not lines most (arxiv
@@ -17,9 +17,10 @@ import { KvRepo } from '../store/kv.ts';
 import { renderContext } from './delta.ts';
 import { bodyText, lineLabel } from './render.ts';
 import { itemText } from './items.ts';
+import { messageRef, shownIdOf } from './message-ref.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 
-/** What the person's lines take word for word together, and one of them; the rest come as one line each with its id. */
+/** What the person's lines take word for word together, and one of them; the rest come as one short line each. */
 export const ORDERS_CHARS = 24_000;
 const LINE_CHARS = 8_000;
 /** The most open lines read at once – far more than the section shows; only the count of the oldest depends on it. */
@@ -27,7 +28,7 @@ const OPEN_LINES = 2_000;
 const REFS = 30;
 const NS = 'orders';
 /** How the person's lines stay and go, beside them wherever they stand. */
-export const ORDERS_RULE = 'The person\'s open lines stand word for word, each under its id and chat, and stay until I take one out. A finished line I take out (compact done), a newer one that replaces an older I mark (compact replaced) – chat.read and context.restore still read both.';
+export const ORDERS_RULE = 'The person\'s open lines stand word for word, each under its chat and number, and stay until I take one out. A finished line I take out (compact done), a newer one that replaces an older I mark (compact replaced) – chat.read and context.restore still read both.';
 
 /** done and the keys of replaced are lines as they were then (revision); replaced: older line → the id of the newer one. */
 interface Settled { done: string[]; replaced: Record<string, string> }
@@ -63,9 +64,9 @@ function openLines(s: RuntimeServices, agentId: string, out: string[]): Message[
 
 /** The person's open lines as a fresh start shows them, oldest first. */
 export interface OpenOrders {
-  /** Word for word, each under its id and chat. */
+  /** Word for word, each under its chat and number. */
   whole: Array<{ message: Message; text: string }>;
-  /** Those that did not fit, one short line each, and how many more there are. */
+  /** Those that did not fit, one short line each (id: the store's, for `shown`), and how many more there are. */
   refs: Array<{ id: string; text: string }>;
   more: number;
   /** Every open line read, also those left out, as revisions: once this is shown, a session holds them all. */
@@ -89,10 +90,10 @@ export function openOrders(s: RuntimeServices, agentId: string, given: ReadonlyS
     all.push(revision(m));
     if (given.has(m.id) || held?.has(revision(m))) continue;
     let text = itemText(s, agentId, { id: m.id, at: m.createdAt, message: m }, true).replace(`\n${MARKS_LEGEND}`, '');
-    if (text.length > LINE_CHARS) text = `${text.slice(0, LINE_CHARS)}… [shortened – context.restore ${m.id}]`;
-    const line = `${m.id}${replaces.has(m.id) ? ` (replaces ${replaces.get(m.id)!.join(', ')})` : ''} ${text}`;
+    if (text.length > LINE_CHARS) text = `${text.slice(0, LINE_CHARS)}… [shortened – context.restore ${messageRef(m)}]`;
+    const line = `${replaces.has(m.id) ? `(replaces ${replaces.get(m.id)!.map((id) => shownIdOf(s.chats, id)).join(', ')}) ` : ''}${text}`;
     if (used + line.length <= ORDERS_CHARS) { used += line.length; whole.push({ message: m, text: line }); }
-    else refs.push({ id: m.id, text: `${m.id} ${lineLabel(ctx, m)} ${m.body.replace(/\s+/g, ' ').slice(0, 100)}…` });
+    else refs.push({ id: m.id, text: `${lineLabel(ctx, m)} ${m.body.replace(/\s+/g, ' ').slice(0, 100)}…` });
   }
   return { whole: whole.reverse(), refs: refs.slice(0, REFS).reverse(), more: Math.max(0, refs.length - REFS), all };
 }
@@ -116,7 +117,7 @@ export function personLines(s: RuntimeServices, conversationId: string, after: n
 export function orderRefs({ refs, more }: OpenOrders, shown?: ReadonlySet<string>): string {
   const lines = refs.filter((ref) => !shown?.has(ref.id)).map((ref) => ref.text);
   return [
-    ...(lines.length ? ['Only by id, for space (context.restore reads one whole):', ...lines] : []),
+    ...(lines.length ? ['Only their first words, for space (context.restore with the chat and number reads one whole):', ...lines] : []),
     ...(more ? [`(${more} older lines: chat.read)`] : []),
   ].join('\n');
 }
@@ -151,7 +152,7 @@ export function settleOrders(s: RuntimeServices, agentId: string, change: Orders
   for (const { id, by } of change.replaced ?? []) {
     const [a, b] = [line(id), line(by)];
     // On the same clock tick the sequence number decides, within one chat only: two chats count separately.
-    if (a && b && (b.createdAt > a.createdAt || (b.createdAt === a.createdAt && b.conversationId === a.conversationId && b.seq > a.seq))) replaced.push([revision(a), by]);
+    if (a && b && (b.createdAt > a.createdAt || (b.createdAt === a.createdAt && b.conversationId === a.conversationId && b.seq > a.seq))) replaced.push([revision(a), b.id]);
     else if (a && b) wrong.push(`${by} (not newer than ${id})`);
   }
   if (change.done?.length || change.replaced?.length) {

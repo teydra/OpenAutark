@@ -192,8 +192,9 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
   const human = side === 'own'; // only the caller's own words are the right-hand bubble
   // Rebuild tasks P4: a part's line in its task's room (one log per task) shows the part's title by its author.
   const part = message.taskId && message.taskId !== message.conversationId ? taskTitle(message.taskId) : undefined;
-  const spoken = !!spokenFile(message);
-  const files = message.attachments.length > 0 && <AttachmentList attachments={message.attachments} conversationId={message.conversationId} message={human ? message : undefined} />;
+  const recording = spokenFile(message);
+  const spoken = !!recording;
+  const files = message.attachments.length > 0 && <AttachmentList attachments={message.attachments} conversationId={message.conversationId} message={human ? message : undefined} spoken={recording?.fileId} />;
   const words = message.body ? <MessageBody message={visible} /> : null;
   // A person's or an outside contact's name opens their page, also when this device does not know them (task 1.1.9).
   const outside = message.authorKind === 'external';

@@ -87,7 +87,7 @@ test('send: body from words or stdin, @mentions stay in the text, --important, a
   t.after(() => runtime.stop());
   const sent = await wf(['send', 'Launch', 'Hello', '@Manager', 'please'], { runtime });
   assert.equal(sent.code, 0, sent.err);
-  assert.equal(sent.out, 'Sent to Launch (#5, msg_sent).\n');
+  assert.equal(sent.out, 'Sent to Launch (#5).\n');
   const params = runtime.calls.filter((call) => call.method === 'messages.send').map((call) => call.params as Record<string, unknown>);
   assert.equal(params[0].body, 'Hello @Manager please');
   assert.equal(params[0].conversationId, launch.id);
@@ -119,7 +119,7 @@ test('send --file (BEFUND §4, 17.11.2026): each file stored by path, one messag
   t.after(() => runtime.stop());
   const sent = await wf(['send', 'Launch', 'Bericht', '--file', path.join(dir, 'a.png'), '--attach', path.join(dir, 'b.pdf')], { runtime });
   assert.equal(sent.code, 0, sent.err);
-  assert.equal(sent.out, 'Sent to Launch (#9, msg_sent, 2 files).\n');
+  assert.equal(sent.out, 'Sent to Launch (#9, 2 files).\n');
   const uploads = runtime.calls.filter((call) => call.method === 'files.uploadPath').map((call) => (call.params as { path: string }).path);
   assert.deepEqual(uploads, [path.join(dir, 'a.png'), path.join(dir, 'b.pdf')]);
   const params = runtime.calls.find((call) => call.method === 'messages.send')!.params as { attachments: Array<{ fileId: string; name: string }> };
@@ -146,7 +146,7 @@ test('send --wait: subscribed before sending, so a reply pushed even before the 
   const human = await wf(['send', 'Launch', 'hi', '--wait'], { runtime });
   assert.equal(human.code, 0, human.err);
   assert.equal(human.out, '14:02  Manager: Echo: hi\n');
-  assert.match(human.err, /Sent to Launch \(#5, msg_sent\)\. Waiting for a reply/);
+  assert.match(human.err, /Sent to Launch \(#5\)\. Waiting for a reply/);
   const order = runtime.calls.map((call) => call.method);
   assert.ok(order.indexOf('events.subscribe') < order.indexOf('messages.send'), 'subscribe first');
   const json = await wf(['send', 'Launch', 'hi', '--wait', '--json'], { runtime });
