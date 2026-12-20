@@ -16,6 +16,7 @@
 @import "./live-bar.css"; /* 13.11.2026: who works for the chat, above the composer */
 @import "./composer.css";
 @import "./held-step.css"; /* the held step card above the composer */
+@import "./pc-off.css"; /* an agent's PC is off: the person's one-click move */
 @import "./ask-task-row.css"; /* rebuild B item 6: the task chip under an ask */
 @import "./markdown.css"; /* B-081: Markdown typography, split from blocks.css */
 @import "./blocks.css";
