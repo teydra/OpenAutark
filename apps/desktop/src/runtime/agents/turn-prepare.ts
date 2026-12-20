@@ -302,9 +302,10 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   input.push(...await voiceInputs(services, delta.voice, info)); // a model that hears gets the recording beside its stored words, never heard twice
-  const volatile = [news, shown ? shown.text : prompt.volatile, block].filter(Boolean).join('\n\n');
+  const volatile = [shown ? shown.text : prompt.volatile, block].filter(Boolean).join('\n\n');
+  // The standing news goes apart from the live block: the engine sends it as the system's own message (owner 20.12.2026: never as a person's words).
   return {
-    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
+    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile, ...(news ? { standing: news } : {}) }, tools: offer.native, hubTools: offer.hub, promptKey: key,
     ...(foldPending(fold) ? { foldAt: fold!.at } : {}),
     ...(earlier ? { earlier } : {}), input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor),
     ...(shown || given || told ? { volatileSent: { sections: shown?.sections ?? {}, ...(given ? { orders: given } : {}), ...(told ? { told } : {}) } } : {}),

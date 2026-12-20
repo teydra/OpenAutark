@@ -28,7 +28,7 @@ import { ACP_SIGN_IN_MS } from './providers.ts';
 import { listing, parseConfig, type SessionConfig } from './config.ts';
 import { McpProxy } from './mcp-proxy.ts';
 import { failure, runAcpTurn, type ReadFile } from './turn.ts';
-import { ERR, HUB_SERVER, contextText, isRecord, str } from '../shared.ts';
+import { ERR, HUB_SERVER, contextText, isRecord, standingText, str } from '../shared.ts';
 import { secureService, type SecurityLookup } from '../codex/native-gate.ts';
 
 export type { AcpLaunch } from './process.ts';
@@ -228,8 +228,9 @@ export class AcpEngine implements Engine {
       this.remember(input.account, proc, session.config);
     }
     if (session.proxyKey) this.proxy.bind(session.proxyKey, input.mcp);
-    const { stable, volatile } = input.system;
-    const context = [fresh && stable && `<my-instructions>\n${stable}\n</my-instructions>`, contextText(volatile)].filter(Boolean).join('\n\n');
+    const { stable, volatile, standing } = input.system;
+    // A standing update comes marked as the system's: ACP takes a system prompt only when a session opens (session/new, load, resume) and a prompt's blocks have no role.
+    const context = [fresh && stable && `<my-instructions>\n${stable}\n</my-instructions>`, standingText(standing), contextText(volatile)].filter(Boolean).join('\n\n');
     try {
       return await runAcpTurn({ proc, session, input, context: context || undefined, readFile: this.deps.readFile ?? ((file) => fsp.readFile(file)), resumed: !fresh, cancelGraceMs: this.deps.cancelGraceMs, security: input.mcp || input.tools.length ? secureService(this.deps.security) : undefined }); // helper turns as before
     } finally {
