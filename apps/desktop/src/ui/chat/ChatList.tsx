@@ -1,7 +1,7 @@
 // Sidebar chat list: its header data (chatListHeader – "Chats" with the in-place search, drawn by the frame's side header
-// row), one flat list (pinned first, then recent activity – list-order.ts) of chats active in the last 7 days (pinned,
-// unread, at work or with open tasks always – recent.ts), then collapsed, muted sections "Older than 7 days", "Team
-// activity" (agent-only rooms) and "Archived" (archive.ts listSection). App-owned system chats and task rooms are never rows.
+// row), "Decisions for you" while the person has to-dos (opens the Tasks page), one flat list (pinned first, then
+// recent activity – list-order.ts) of chats active in the last 7 days (pinned, unread, at work or with open tasks
+// always – recent.ts), then collapsed, muted sections "Older than 7 days", "Team activity" (agent-only rooms) and "Archived" (archive.ts listSection). App-owned system chats and task rooms are never rows.
 // Sub-chats and the person's 1:1s with sub-agents sit under their parent (nestChats, one level); a parent starts closed and
 // its caret opens it (remembered per window); a sub-chat shows under a closed parent while unread, open or opened in the
 // last RECENT_MS, and stays until the caret is used, so opening chats moves no row.
@@ -17,7 +17,7 @@ import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
 import { Marked } from '../lib/mark.tsx';
 import { DESTINATIONS } from '../lib/vocab.ts';
-import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations } from '../lib/store.ts';
+import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations, forYouCount } from '../lib/store.ts';
 import { draftText } from './composer/draft.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { go, navigate } from '../lib/router.ts';
@@ -147,6 +147,17 @@ function Folded(props: { label: string; storageKey: string; class: string; chats
   );
 }
 
+/** CEO 17.12.2026 (#196): the decisions waiting for the person, one click from the sidebar – their to-dos on the Tasks page. */
+function Decisions() {
+  const count = forYouCount.value;
+  if (!count) return null;
+  return (
+    <button type="button" class="section-toggle decisions-row" onClick={() => navigate({ view: 'tasks' })}>
+      <Icon name="list-checks" size={12} /> Decisions for you<span class="nav-count tabular">{count}</span>
+    </button>
+  );
+}
+
 export function ChatList() {
   const query = search.value.query;
   useEffect(() => () => { search.value = { open: false, query: '' }; }, []); // a list shown again starts without a search
@@ -166,6 +177,7 @@ export function ChatList() {
 
   return (
     <div class="chat-list">
+      {!q && <Decisions />}
       <div class="chat-rows" role="list">
         <Rows nodes={nestChats(main, agentMap.value)} activeId={activeId} mark={q} />
       </div>
