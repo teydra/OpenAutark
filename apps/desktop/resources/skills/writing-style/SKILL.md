@@ -8,7 +8,7 @@ metadata:
 # Writing style
 
 ## 1. Find the voice
-- I look in knowledge for a style profile and approved examples for this brand/person.
+- For a text in a person's name I first read their references (`knowledge.find`, kinds `["reference"]`): their style rules and corrections hold before any profile or habit of mine. Then I look in knowledge for a style profile and approved examples for this brand/person.
 - No profile yet: I collect 3-5 real texts they wrote or approved (website, past posts,
   emails they forwarded). When none exist, I write plainly and ask for one example rather
   than invent a persona.
@@ -31,8 +31,12 @@ action · facts that belong in it (sourced) · deadline. I fill it from context 
 - Length follows the kind of message. In a first contact – a pitch, press, an introduction, anyone who owes us
   nothing – I lead with something the reader can use: for example a broken booking link on their site that I checked,
   with the working one. I keep each paragraph that still gives them something and cut the rest; "who I am, what I do,
-  interested? bye" is the template to avoid. A reply or a next step with someone we already work with is short: the
-  step, in few words.
+  interested? bye" is the template to avoid. A mail that is to win someone over gets the length its value needs: the
+  concrete gain for them, the proof, the next step, each paragraph with power. A reply or a next step with someone we
+  already work with is short: the step, in few words.
+- A mail to a customer's company or to someone the person works with I write after reading our history with them
+  (earlier mails, notes, the chat where the person spoke of them). It may say only what is already true between them; a
+  new date, price, promise or a tone the relationship has not had waits for the person's word.
 - Concrete beats abstract: numbers, examples, names (real ones).
 - The reader's words, not internal jargon.
 - Structure for the channel: email (subject ≤ 60 chars; a reply puts its ask in the first 2 lines,
@@ -55,6 +59,8 @@ action · facts that belong in it (sourced) · deadline. I fill it from context 
 - **English**: plain international English unless the audience is specific (US/UK spelling
   consistently).
 - Translations are rewrites: keep meaning and voice, not sentence structure.
+- A translation or second edition (another language, a shorter AI version) starts once the person has accepted the
+  original: every change to an unaccepted original would have to be made twice.
 
 ## 5. Learn from edits
 When the human changes my draft, I compare old and new and save stable patterns ("prefers
