@@ -2,6 +2,7 @@
 // profile to use: a new company, or the code of an existing one (name and picture are edited in Settings › Profile).
 // CEO 18.12.2026: Connect asks for the other side's code first and looks for it (remote.find) before a company is made
 // here, so a wrong code, nobody online or Cancel leave nothing behind; the new window then asks with that code.
+// CEO 20.12.2026: "New company" from a company whose user has a name asks only the company's name and takes that user.
 // Also JoinProfileForm: this company goes to another profile of the same person here (Settings › Profile).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { companyMenuName, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
@@ -122,7 +123,9 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   const looking = useRef<HTMLParagraphElement>(null);
   // the profiles above can fill the panel: what Connect or Create says must not stay below its edge
   useEffect(() => { if (failure || busy) (failure ? said : looking).current?.scrollIntoView?.({ block: 'nearest' }); }, [failure, busy]);
-  const existing = profiles.get(selected);
+  // CEO 20.12.2026: "New company" by a known user asks only the company's name – it is theirs, no user to pick or type again
+  const known = !join && own?.name ? own : undefined;
+  const existing = known ?? profiles.get(selected);
   const code = readCode(typed);
   const ready = (join ? code.digits : company.trim()) && (existing || name.trim());
   const save = async () => {
@@ -140,7 +143,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
       if (!gone.current) close();
     } catch (error) { setFailure(error instanceof Error ? error.message : 'Could not save. Try again.'); setBusy(false); }
   };
-  const fields = <>
+  const fields = known ? <p ref={said} class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p> : <>
     <ProfilePick entries={entries} profiles={Array.from(profiles.values())} selected={selected} pick={(id) => { select(id); rename(''); }} />
     <label class="first-run-field">New user<input class="input" required={!existing} maxLength={120} placeholder="Name of a new user" value={name}
       onInput={(e) => { rename(e.currentTarget.value); select(''); }} /></label>
