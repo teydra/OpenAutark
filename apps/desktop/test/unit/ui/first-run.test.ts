@@ -12,7 +12,7 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 import type { Task } from '../../../src/shared/model/tasks.ts';
 import { ORIGIN } from '../../../src/runtime/old-data/consent.ts';
 import {
-  CARDS, TOUR_STEP, asksNames, asksPaidUse, firstRunShown, libraryPatch, nextStep, noUsableModel, continueWithoutAi, oldDataChoices, previousStep, profilePatch, stepText,
+  CARDS, TOUR_STEP, asksNames, asksPaidUse, firstRunShown, libraryPatch, madeForKnownUser, nextStep, noUsableModel, continueWithoutAi, oldDataChoices, previousStep, profilePatch, stepText,
 } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const account = (extra: Partial<Account> = {}): Account => ({ id: 'acc', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', ...extra }) as Account;
@@ -201,4 +201,16 @@ test('a company made with "New company" asks neither its name nor the person aga
   assert.equal(asksNames(false, { name: 'Stanislaus', company: 'Teydra Lab' }), true, 'a first company or Set up again shows both, as before');
   const card = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AboutCard.tsx'), 'utf8');
   assert.match(card, /\{names && <div class="first-run-fields">/);
+});
+
+test('a company made for a user already on this PC counts as a new company, also after a restart without --start (CEO 20.12.2026)', () => {
+  const sam = { id: 'p1', name: 'Sam' };
+  assert.equal(madeForKnownUser([{ current: true, start: 'new', profile: sam }]), true, '"New company" itself');
+  assert.equal(madeForKnownUser([{ profile: sam }, { current: true, profile: sam }]), true, 'its user runs another company here: restart mid-setup');
+  assert.equal(madeForKnownUser([{ current: true, profile: sam }]), false, 'a first install: the only company asks names');
+  assert.equal(madeForKnownUser([{ current: true }]), false, 'nobody known yet');
+  assert.equal(madeForKnownUser([{ profile: { id: 'p2', name: 'Alex' } }, { current: true, profile: sam }]), false, 'another user\'s company says nothing about this one');
+  assert.equal(madeForKnownUser([{ profile: { id: 'p1', name: '' } }, { current: true, profile: { id: 'p1', name: '' } }]), false, 'a user without a name is asked');
+  const firstRun = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'FirstRun.tsx'), 'utf8');
+  assert.match(firstRun, /if \(madeForKnownUser\(companies\) && step !== 'done'\) newCompany\.value = true;/);
 });

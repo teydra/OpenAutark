@@ -22,7 +22,7 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { isMobile, settings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
-import { FIRST_RUN_TITLE, TOUR_STEP, nextStep, startPreset, stepText } from './first-run-model.ts';
+import { FIRST_RUN_TITLE, TOUR_STEP, madeForKnownUser, nextStep, startPreset, stepText } from './first-run-model.ts';
 import { goStep, newCompany } from './first-run.ts';
 import { AboutCard } from './AboutCard.tsx';
 import { AiCard } from './AiCard.tsx';
@@ -42,7 +42,7 @@ function readPreset(): void {
     const start = companies.find((company) => company.current)?.start;
     const step = settings.value?.onboarding.step ?? TOUR_STEP;
     // A reload mid-setup (past the choice) keeps the new company's AI card without Back to the choice.
-    if (start === 'new' && step !== 'done') newCompany.value = true;
+    if (madeForKnownUser(companies) && step !== 'done') newCompany.value = true;
     const preset = startPreset(start, step);
     if (preset === 'connect') connecting.value = true;
     if (preset === 'setup') { newCompany.value = true; goStep(nextStep(TOUR_STEP)).catch((error) => toastError(error, 'Could not continue')); }
