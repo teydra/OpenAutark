@@ -78,6 +78,16 @@ test('a timed-out choice is unsure; outcomeOf derives the outcome for services w
   assert.equal(outcomeOf({ confidence: 0.9, by: 'hub', outcome: 'none_fit' }), 'none_fit');
 });
 
+test('4F2: a routing way that times out without an error still names the model it was routed to', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const slow = stub('llm', () => new Error('unused'));
+  const routing: DecisionBackend = { ...slow.backend, routes: true, decide: (_request, _signal, onModel) => { onModel?.('model-x'); return new Promise(() => {}); } };
+  const hub = new DecisionHub({ backends: [routing] });
+  const pending = hub.decide({ ...choice, timeoutMs: 1000 });
+  t.mock.timers.tick(1000);
+  assert.deepEqual(await pending, { confidence: 0, by: 'timeout', failed: ['model-x'], outcome: 'unsure' });
+});
+
 test('a request with its own deadline has that time, not the default of one attempt', async () => {
   const slow = stub('llm', () => new Error('unused'));
   slow.backend.decide = (_request, signal) => new Promise((resolve, reject) => {

@@ -83,6 +83,7 @@ export class DecisionHub implements DecisionService {
 
   private async single(request: DecisionRequest, original: string[], deadline?: AbortSignal): Promise<DecisionResult> {
     const startedAt = performance.now();
+    const models = new Set<string>(); // 4F2: the models a routing way was routed to – a timeout still names them
     const tried: string[] = []; // for the log when the deadline ends the chain: the last one was still running
     const avoid = new Set(request.avoid ?? []);
     const ways: Way<DecisionResult>[] = this.options.backends.map((backend) => ({
@@ -91,7 +92,7 @@ export class DecisionHub implements DecisionService {
       run: async (signal) => {
         tried.push(backend.id);
         const left = request.timeoutMs === undefined ? request : { ...request, timeoutMs: Math.max(1, Math.round(request.timeoutMs - (performance.now() - startedAt))) };
-        return this.validate(await backend.decide(left, signal), request, original, backend);
+        return this.validate(await backend.decide(left, signal, backend.routes ? (id) => { models.add(id); } : undefined), request, original, backend);
       },
     }));
     try {
@@ -108,8 +109,8 @@ export class DecisionHub implements DecisionService {
         return failed.length ? { ...NO_ANSWER, failed: [...new Set(failed)] } : NO_ANSWER;
       }
       if (!request.signal?.aborted) this.options.log?.warn('decision timed out', { purpose: request.purpose, tried, ms: Math.round(performance.now() - startedAt) });
-      // 4F2: a fixed way that ran out of time is avoided next; a routing way's model is unknown here, so it may try again
-      const slow = tried.filter((id) => !this.options.backends.find((backend) => backend.id === id)?.routes);
+      // 4F2: a fixed way that ran out of time is avoided next, and so is the model a routing way was routed to (it has no error with a modelId when time ends)
+      const slow = [...tried.filter((id) => !this.options.backends.find((backend) => backend.id === id)?.routes), ...models];
       return slow.length ? { ...TIMED_OUT, failed: [...new Set(slow)] } : TIMED_OUT; // the request's deadline or its caller's stop ended the chain (decide maps a stop to STOPPED)
     }
   }

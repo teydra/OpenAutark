@@ -117,10 +117,19 @@ async function handOver(s: Deps, input: QuickInput, line: Line, by: string): Pro
  * each ask a to-do of its own in it, each placed by the router too, so none hangs on one owner reading the whole line. A
  * to-do that cannot be made is logged; the line's own task holds every word anyway.
  */
+export const STEPS_PLACED_SEPARATELY = 'The steps in this line are placed separately, each as a to-do in this quest with its own owner – this task holds the whole line and its quest; I do not redo the steps.';
+
 async function eachAsk(s: Deps, input: QuickInput, quest: TaskView, text: string, by: string): Promise<void> {
   const asks = asksOf(text);
   if (asks.length < 2) return;
   const tasks = s.tasks as unknown as CreatingTasks;
+  // The line's own task acts as the quest: its owner must not redo the steps, each of which is placed with its own owner.
+  try {
+    const own = s.tasks.get(quest.id)?.notes ?? quest.notes ?? '';
+    s.tasks.update(quest.id, { notes: `${own ? `${own}\n\n` : ''}${STEPS_PLACED_SEPARATELY}` }, by);
+  } catch (error) {
+    s.log?.warn('a quest line was not marked as placed in steps', { taskId: quest.id, error: String(error) });
+  }
   for (const [index, ask] of asks.entries()) {
     try {
       await tasks.createTo({

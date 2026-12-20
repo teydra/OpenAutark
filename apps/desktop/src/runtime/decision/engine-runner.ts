@@ -171,7 +171,7 @@ function temperatureOf(value: number | undefined): Record<string, number> {
 }
 
 export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
-  return async ({ purpose, system, prompt, schema, signal, files, effort, deadlineMs, temperature, allowPaid, exclude }) => {
+  return async ({ purpose, system, prompt, schema, signal, files, effort, deadlineMs, temperature, allowPaid, exclude, onModel }) => {
     // allowPaid false: the cost lock holds as with the setting off (no settings: nothing may cost), and the route, which
     // reads the setting, is told to leave those accounts out so a plan or local one answers instead.
     const lock = allowPaid === false ? { ...deps, settings: undefined } : deps;
@@ -185,6 +185,7 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
       const account = deps.accounts.get(route.accountId);
       const model = deps.catalog.get(route.modelId);
       if (!account || !model) throw new Error('structured runner: routed account/model vanished');
+      try { onModel?.(route.modelId); } catch { /* a note for the caller only */ }
       const onEvent = (event: EngineEvent) => {
         if (event.type !== 'limits') return;
         try { deps.accounts.updateLimits(account.id, event.limits); } catch { /* bookkeeping only */ }

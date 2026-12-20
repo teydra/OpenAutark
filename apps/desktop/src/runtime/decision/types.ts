@@ -13,7 +13,7 @@ export interface DecisionBackend {
   /** Can answer now – this request, when one is given. Must be cheap (no network). */
   available(request?: DecisionRequest): boolean;
   /** Raw answer; the service validates options and clamps confidence. */
-  decide(request: DecisionRequest, signal: AbortSignal): Promise<DecisionResult>;
+  decide(request: DecisionRequest, signal: AbortSignal, onModel?: (modelId: string) => void): Promise<DecisionResult>;
 }
 
 /**
@@ -39,6 +39,8 @@ export type StructuredRunner = (input: {
   allowPaid?: false;
   /** Models (ids) not to route to this time: they just failed this question (build list 4F2). */
   exclude?: readonly string[];
+  /** Told the model each attempt is routed to, so a call that runs out of time still names who was asked (4F2). */
+  onModel?: (modelId: string) => void;
 }) => Promise<{ text: string; structured?: unknown; by: string; effort?: Effort; efforts?: readonly Effort[]; usage?: { inputTokens: number; outputTokens: number } & CacheTokens }>; // usage: what the call used, when the engine says (inputTokens all input, the cached part beside it); SG: effort = what the call ran at, efforts = what its model supports (empty: unknown)
 
 /** Token used by choice requests for "none of the options fits" (always offered). */

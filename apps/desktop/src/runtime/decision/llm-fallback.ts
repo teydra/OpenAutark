@@ -95,7 +95,7 @@ export class LlmDecisionBackend implements DecisionBackend {
     return this.enabled(request);
   }
 
-  async decide(request: DecisionRequest, signal: AbortSignal): Promise<DecisionResult> {
+  async decide(request: DecisionRequest, signal: AbortSignal, onModel?: (modelId: string) => void): Promise<DecisionResult> {
     const lines = [`Question: ${request.question}`];
     if (request.options?.length) lines.push('Options:', ...request.options.map(option => `- ${option}`));
     if (request.context) lines.push('', 'Context:', request.context);
@@ -103,7 +103,7 @@ export class LlmDecisionBackend implements DecisionBackend {
     const started = this.now();
     const budget = request.timeoutMs !== undefined && Number.isFinite(request.timeoutMs) && request.timeoutMs > 0 ? request.timeoutMs : undefined;
     const deadline = () => (budget === undefined ? {} : { deadlineMs: Math.max(0, budget - (this.now() - started)) });
-    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: systemFor(request), prompt: lines.join('\n'), schema: schemaFor(request), signal, ...(request.files?.length ? { files: request.files } : {}), ...(request.avoid?.length && this.routes ? { exclude: request.avoid } : {}), ...(effort ? { effort } : {}), ...deadline() });
+    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: systemFor(request), prompt: lines.join('\n'), schema: schemaFor(request), signal, ...(onModel ? { onModel } : {}), ...(request.files?.length ? { files: request.files } : {}), ...(request.avoid?.length && this.routes ? { exclude: request.avoid } : {}), ...(effort ? { effort } : {}), ...deadline() });
     const sureness = (value: Record<string, unknown> | undefined) => (typeof value?.confidence === 'number' ? value.confidence : value ? 0.5 : 0);
     let result = await ask();
     let answer = parse(result);

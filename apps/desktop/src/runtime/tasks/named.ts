@@ -12,8 +12,27 @@ export const STEPS_ARE_WORK = 'Steps without a verb of asking – often dictated
 /** The router's "none" because it saw no request (router.md: "no clear request"). */
 export const NO_REQUEST = /\bno (?:clear |real |explicit )?(?:request|ask|task)\b/i;
 
-/** A capitalised name as a whole word ("Paula", "Paula," – not "Paulas" or "paula"). */
-const wordOf = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'u');
+
+/**
+ * Where the name ADDRESSES the agent (review 858: "Ich habe mit Paula gesprochen" is a mention, not a hand-over): at a line start
+ * (also after "Hey"/"Hi"/"Hallo"), as "@Name", with a comma or colon after it ("Name, …"), or as the sign-off after a sentence ("… halten? Paula").
+ * The index of the first such place, or undefined.
+ */
+function addressedAt(text: string, name: string): number | undefined {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const word = `(?![\\p{L}\\p{N}_])`;
+  const forms = [
+    `(?:^|\\n)[ \\t]*(?:(?:[Hh]ey|[Hh]i|[Hh]allo|[Hh]ello|[Mm]oin)[ ,]+)?(${esc})${word}`,
+    `(?<![\\p{L}\\p{N}_])@(${esc})${word}`,
+    `(?<![\\p{L}\\p{N}_])(${esc})(?=[ \\t]*[,:])`,
+    `[.?!][ \\t]+(${esc})[ \\t]*[.!?]?[ \\t]*$`,
+  ];
+  const hits = forms.map((form) => {
+    const match = new RegExp(form, 'mu').exec(text);
+    return match ? match.index + match[0].lastIndexOf(match[1]!) : undefined;
+  }).filter((index): index is number => index !== undefined);
+  return hits.length ? Math.min(...hits) : undefined;
+}
 
 /**
  * Build list 4B1 + 4A7 ("…Könntest du das irgendwie halten? Paula" went through the router to Lukas; "only Leo got it"):
@@ -28,7 +47,7 @@ export function namedIn(text: string, targets: readonly Target[], nameOf: (id: s
     if (!name) continue;
     const first = name.split(/\s+/)[0];
     const at = [name, first].filter((word) => word.length >= 3 && /^\p{Lu}/u.test(word))
-      .map((word) => text.match(wordOf(word))?.index).filter((index): index is number => index !== undefined);
+      .map((word) => addressedAt(text, word)).filter((index): index is number => index !== undefined);
     if (at.length) hits.push({ id: target.id, at: Math.min(...at) });
   }
   return hits.sort((a, b) => a.at - b.at).map((hit) => hit.id);

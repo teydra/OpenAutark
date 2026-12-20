@@ -196,10 +196,16 @@ test('namedIn: whole capitalised names or first names, in the order the line nam
   const names: Record<string, string> = { a: 'Paula Berg', b: 'Leo', c: 'Al' };
   const targets = Object.keys(names).map((id) => ({ kind: 'agent' as const, id, label: names[id]!, description: '' }));
   const of = (text: string) => namedIn(text, targets, (id) => names[id]);
-  assert.deepEqual(of('Leo, then Paula'), ['b', 'a']);
+  assert.deepEqual(of('Leo, Paula, bitte den Kalender'), ['b', 'a']);
+  assert.deepEqual(of('Leo, then Paula'), ['b'], 'a mention mid-sentence is not an address');
+  assert.deepEqual(of('Ich habe mit Paula gesprochen'), [], 'a mention is not an address');
+  assert.deepEqual(of('Bitte @Paula und @Leo schauen'), ['a', 'b'], '@Name addresses');
+  assert.deepEqual(of('Könntest du das halten? Paula'), ['a'], 'a sign-off addresses');
+  assert.deepEqual(of('Hey Leo mach das'), ['b'], 'a greeting then the name addresses');
+  assert.deepEqual(of('Termin\nPaula Berg: Kalender'), ['a'], 'a later line start addresses');
   assert.deepEqual(of('Paulas Kalender'), [], 'not a longer word');
   assert.deepEqual(of('paula, leo'), [], 'not lower case');
-  assert.deepEqual(of('Al fragt Paula Berg'), ['a'], 'a name under three letters is never matched');
+  assert.deepEqual(of('Al fragt\nPaula Berg, bitte'), ['a'], 'a name under three letters is never matched');
   assert.deepEqual(of('Leopard und Leon'), []);
 });
 
@@ -215,6 +221,7 @@ test('2#38 e2e: a dictated three-step line is a quest with three to-dos, each pl
   assert.ok(placed.every((kid) => kid!.assigneeKind === 'agent'), 'each ask has an owner');
   assert.equal((await h.tasks.placed(task.id))!.kind, 'quest', 'the line itself holds them');
   assert.match(placed[0]!.notes, /^Ask 1 of 3 in the person's line: Antrag schicken/);
+  assert.match((await h.tasks.placed(task.id))!.notes, /steps in this line are placed separately/, 'the parent owner is told not to redo the steps');
 
   const prose = await quickCreate(h.services as never, { text: 'Kannst du mir sagen, ob der Antrag raus ist, und wann, bitte?' }, HUMAN_ID);
   assert.equal(h.db.all('SELECT id FROM tasks WHERE parent_id = ?', [prose.task.id]).length, 0, 'a question is no list');
