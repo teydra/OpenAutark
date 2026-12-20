@@ -21,7 +21,8 @@
 // put-back that did not really run, dropped once an attempt ran).
 // Worktree parts (worktree: true): before their first start in this process their folder is opened – git checks
 // first (canIsolate; a refusal fails that part with git's reason, create cannot wait for git) – and that folder is the
-// turn's cwd; when the part ends (any way) its work is committed on its branch (finish) before it counts as ended.
+// turn's cwd; one beyond the worktrees git keeps open (WORKTREE_LIMITS) waits with WORKTREE_QUEUED_TEXT until one closes;
+// when the part ends (any way) its work is committed on its branch (finish) before it counts as ended.
 // Stops (stop): the person's (or another agent's) stop of a group or of all its splits stops the group – its native
 // sessions released (release.ts; again for a part whose lane ends later), its parent told once who ended it (gather.ts
 // groupEnded; `quiet` – the person stopped the parent's own work with it – and a move tell nobody); the person's stop of
@@ -41,8 +42,9 @@ import { cancelSplitWakes, groupEnded, returned, settle } from './gather.ts';
 import { MOVED_AGAIN, MOVED_NOTE, PUT_BACK, RESTART_NOTE, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
-import { QUEUED_TEXT } from './results.ts';
+import { QUEUED_TEXT, WORKTREE_QUEUED_TEXT } from './results.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
+import { WORKTREE_LIMITS } from '../../shared/model/worktrees.ts';
 import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
 
 const PERSON_STOPPED = 'Stopped by the person.';
@@ -164,7 +166,10 @@ export class SplitRunner {
         const group = groupOf(split.groupId);
         if (!group || group.status !== 'running' || this.paused(group.taskId)) continue;
         if (running >= atOnce) { this.noteWaiting(split, changed); continue; }
-        if (split.worktree && !this.folders.has(split.id)) { this.openFolder(split, group); running++; continue; }
+        if (split.worktree && !this.folders.has(split.id)) {
+          if (this.worktreesFull(group.cwd, groupOf)) { this.noteWaiting(split, changed, WORKTREE_QUEUED_TEXT); continue; }
+          this.openFolder(split, group); running++; continue;
+        }
         if (this.startOne(dispatcher, split) !== 'started') break; // busy or refused: this agent waits for a free lane
         running++;
         changed.add(split.groupId);
@@ -179,10 +184,19 @@ export class SplitRunner {
   }
 
   /** B-080: a ready part beyond its agent's parts at once says why it waits (QUEUED_TEXT) – once; a reason already set stays. */
-  private noteWaiting(split: Split, changed: Set<string>): void {
+  private noteWaiting(split: Split, changed: Set<string>, why = QUEUED_TEXT): void {
     if (split.error) return;
-    this.core.repo.updateSplit(split.id, { error: QUEUED_TEXT });
+    this.core.repo.updateSplit(split.id, { error: why });
     changed.add(split.groupId);
+  }
+
+  /** 2.1.40: git keeps WORKTREE_LIMITS open worktrees (git/worktree.ts checkCaps refuses one more) – a worktree part beyond them
+   *  waits for one of this process's folders to close (finishThenEnd / closeFolder pump again) instead of failing. */
+  private worktreesFull(cwd: string | undefined, groupOf: (id: string) => SplitGroup | undefined): boolean {
+    const open = [...this.opening.keys(), ...this.folders.keys()];
+    if (open.length >= WORKTREE_LIMITS.total) return true;
+    const sameRepo = open.filter((id) => { const other = this.core.repo.getSplit(id); return other !== undefined && groupOf(other.groupId)?.cwd === cwd; });
+    return sameRepo.length >= WORKTREE_LIMITS.perRepo;
   }
 
   private startOne(dispatcher: Dispatcher, split: Split): 'started' | 'busy' | 'refused' {

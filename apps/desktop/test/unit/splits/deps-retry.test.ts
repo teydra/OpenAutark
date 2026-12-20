@@ -1,13 +1,31 @@
 // B-057 track A: pipelines and retries – a part with `after` starts only when the parts it builds on are done and gets
 // their results in its input; a part building on one that failed, was stopped or skipped is skipped (in cascade); a
 // retryable failure runs the part once more (SPLIT_LIMITS.attempts), a second one fails it; worktree parts open their
-// own folder first (git's refusal fails the part) and commit on their branch before they count as ended.
+// own folder first (git's refusal fails the part; one beyond git's open worktrees waits) and commit on their branch
+// before they count as ended.
 // Owns: these checks. Never: an engine, git or the real dispatcher.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NOTHING_BACK } from '../../../src/runtime/agents/split-turn.ts';
+import { WORKTREE_QUEUED_TEXT } from '../../../src/runtime/splits/results.ts';
+import { WORKTREE_LIMITS } from '../../../src/shared/model/worktrees.ts';
 import { PARENT, part, settleGit, splitAndEnd, world } from './fixture.ts';
+
+test('20.12.2026 (2.1.40): every part starts at once, but a worktree part beyond the ones git keeps open waits for one to close – it does not fail', async () => {
+  const w = world({ partsAtOnce: 100 });
+  const parts = Array.from({ length: WORKTREE_LIMITS.perRepo + 1 }, (_, n) => part(`Code ${n + 1}`, { worktree: true }));
+  const groupId = splitAndEnd(w, parts);
+  await settleGit();
+  assert.equal(w.git.opened.length, WORKTREE_LIMITS.perRepo, 'git opens as many folders as it keeps open in one repo');
+  const last = w.splits.list({ groupId })[0].splits.at(-1)!;
+  assert.deepEqual([last.status, last.error], ['queued', WORKTREE_QUEUED_TEXT], 'the last one waits and says why');
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'Changed two files' });
+  await settleGit(); // its work is committed and its folder closes
+  await settleGit();
+  assert.equal(w.git.opened.length, WORKTREE_LIMITS.perRepo + 1, 'then the last one gets its folder');
+  assert.deepEqual([w.splits.get(last.id)!.split.status, w.splits.get(last.id)!.split.error], ['running', undefined], 'and starts');
+});
 
 test('after: a pipeline part waits, then starts with the results of the parts it builds on', () => {
   const w = world();
