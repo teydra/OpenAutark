@@ -10,7 +10,7 @@ import path from 'node:path';
 import { Priors, relCostOfPrices } from '../../../src/runtime/models/priors.ts';
 import { feedCopy } from '../../../src/runtime/models/priors-feed.ts';
 import {
-  AA_URL, aaIndexTable, ATTRIBUTION, buildFeed, fetchAa, KEY_ENV, offPrice, parseAaPage, readJudgment, SHIPPED, stemOf,
+  AA_URL, aaIndexTable, ATTRIBUTION, buildFeed, fetchAa, KEY_ENV, offPrice, parseAaPage, readJudgment, scoresTable, SHIPPED, stemOf, TABLE,
 } from '../../../../../scripts/model-priors/generate.mts';
 import { baseOf, effortOf } from '../../../src/runtime/models/priors.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -153,4 +153,33 @@ test('08.12.2026: one AA index table – the best effort variant per model base,
   const entry = kept.feed.models.find((model) => model.match === 'claude-opus-5-5*')!;
   assert.deepEqual([entry.priceInputPerM, entry.priceOutputPerM], [4, 20]);
   assert.ok(kept.report.some((line) => line.includes('AA price kept out')));
+});
+
+test('20.12.2026: the model table goes into the feed as `scores` – open sources only, Arena\'s costs plain, the others marked; the committed table holds no AA figures', () => {
+  const table = {
+    $source: 'test', built: '2026-12-20',
+    rows: [
+      { key: 'claudeopus55', overall: 56.7, intelligence: 53.94, effort: 'max', scaled: { epoch: 51.6, arena: 61.4, aa: 59 }, costs: [{ effort: 'high', dollars: 2.41234, from: ['arena'] }, { effort: 'max', dollars: 7.6, from: ['deepswe'] }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.9234 }, { test: 'aa', dollars: 3 }], votes: { rating: 1510.6, effort: 'high' }, firsts: 'agent | webdev:\nwebdev-react',
+        efforts: [{ effort: 'high', overall: 52.84, intelligence: 50.06 }, { effort: 'max', overall: 1 }, { effort: 'nope', overall: 3 }], note: 'high → max: +4 points for 3.2× the cost in Arena (one test), | better value than usual\n' },
+      { key: 'deepseekv41flash 1017', overall: 40, costs: [], solved: [] },
+      { key: 'nothing', overall: 0, costs: [], solved: [] },
+    ],
+  };
+  assert.deepEqual(scoresTable(table), {
+    claudeopus55: {
+      overall: 56.7, intelligence: 53.9, effort: 'max', by: { epoch: 51.6, arena: 61.4 }, costs: [{ effort: 'high', dollars: 2.41 }, { effort: 'max', dollars: 7.6, derived: true }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.92 }], votes: 1511, firsts: 'agent webdev: webdev-react',
+      efforts: [{ effort: 'high', overall: 52.8, intelligence: 50.1 }], note: 'high → max: +4 points for 3.2× the cost in Arena (one test), better value than usual',
+    },
+  }, 'a versioned key and a row without an overall are left out; the rated effort and an unknown one are no other effort; the note stays one cell');
+  const { feed, report } = buildFeed({ judgment, today: '2026-12-20', table });
+  assert.equal(feedCopy(feed)!.scoresOf('claude-opus-5-5')?.overall, 56.7, 'the app finds it by the engine id');
+  assert.ok(feed.$source.includes('Model table') && report.includes('Model table: 1 model bases'), report.join('\n'));
+  assert.equal(buildFeed({ judgment, today: '2026-12-20' }).feed.scores, undefined);
+  const committed = JSON.parse(readFileSync(TABLE, 'utf8')) as { sources: Record<string, unknown>; usualStep: Record<string, unknown>; rows: { name: string; sources: string[]; extended?: string[]; note?: string }[] };
+  assert.equal('aa' in committed.sources || 'aa' in committed.usualStep, false, "AA's free access allows no redistribution");
+  for (const row of committed.rows) {
+    assert.ok(!row.sources.includes('aa') && !row.extended?.includes('aa') && !('open' in row), `${row.name}: no figure of AA's, no score built from it`);
+    assert.doesNotMatch(row.note ?? '', /\bAA\b/, `${row.name}: no effort note from AA's figures`);
+  }
+  assert.ok(Object.keys(scoresTable(committed)).length >= 20);
 });

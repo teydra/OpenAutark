@@ -132,7 +132,7 @@
   "secrets.save": {"gate":["accounts fp=7813921838cde11a4615f23526a49485:accounts"],"gateEmpty":["accounts fp=d91487c8f1fe78904a6bb499121af401:accounts"],"hidden":["value"],"vault":["value"],"core":[],"notOffered":[]},
   "settings.change": {"gate":[],"gateEmpty":[],"hidden":["set","call"],"vault":[],"core":[],"notOffered":[]},
   "settings.open": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "shell.exec": {"gate":["commands fp=15a5634a7001649352e0eeeff263545a:commands","write path=/data/cwd fp=41caf27fec7d4ca34fca6cf98c2fb9d8:write"],"gateEmpty":["commands fp=9fcbc350344c007b40ff7c9d45634821:commands"],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
+  "shell.exec": {"gate":["commands fp=12f585cc54f8b84c1c7dafe1a93436dd:commands","write path=/data/cwd fp=79f563f562cf23195f526e8d71d3ecf6:write"],"gateEmpty":["commands fp=044f02d69f1e14bb2ccd955720449912:commands"],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "skills.install": {"gate":["web site=example.com fp=afc8dc4ac57e5fc358c8578df21bad44:web"],"gateEmpty":["web fp=c162adedd161c73b0f8e996daaba58ef:web"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "skills.save": {"gate":["setup fp=b33c0e9cf631abcea4ef7652b42da759:setup"],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "spaces.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
