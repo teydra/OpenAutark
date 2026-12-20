@@ -23,6 +23,7 @@ export type IconName =
   | 'arrows-out-simple' | 'arrows-in-simple' | 'share' // B-044: workspace full view, Give to agent
   | 'list-plus' | 'stop-circle' // B-044: the palette's New task, the emergency stop (not a checkbox square)
   | 'play' | 'hourglass-simple' // playing a video or the tour, a split's waiting step
+  | 'pause' // 20.12.2026: a voice message's player (chat/VoicePlayer.tsx)
   | 'terminal-window' | 'brain' | 'file-text' | 'wrench' | 'eye-slash' // D5: run step lines (command, thought, read, tool, kept internal)
   | 'lock-simple' | 'speaker-slash' | 'dots-three-vertical' | 'clock-counter-clockwise' | 'browsers' // B-055: the browser's connection, a muted tab, its menu, history, the chat's browser
   | 'sign-out' // F-52: Leave chat (a person's app)

@@ -87,6 +87,8 @@
 .composer-actions .in-send-place .icon { opacity: 1; }
 .composer-actions .in-send-place:hover:not(:disabled) { opacity: .86; }
 .composer-actions .in-send-place:disabled:not(.dictation-busy) { opacity: .3; }
+/* press and hold records, letting go sends (MicCell onHoldEnd): no scroll, callout or selection takes the finger */
+.composer-actions .mic-hold { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 @media (prefers-reduced-motion: reduce) { .send-button { transition: none; } }
 @keyframes wf-live { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--text) 8%, transparent); } }
 

@@ -32,6 +32,7 @@ import { onPhoneLink } from '../pwa/phone-link.ts';
 import { durationLabel, textKind, viewKind } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
 import { showMedia, showVideo } from './side-pane.ts';
+import { VoicePlayer } from './VoicePlayer.tsx';
 
 /** Files a tap is saving right now: their chips spin (a big one takes a while over the link). */
 const saving = signal<ReadonlySet<string>>(new Set());
@@ -99,9 +100,11 @@ function ImageThumb(props: { attachment: Attachment; conversationId?: string }) 
   );
 }
 
-function AudioPlayer(props: { attachment: Attachment }) {
+/** `voice`: the recording of a voice message – its own player with bars and seeking (VoicePlayer.tsx, wish 20.12.2026). */
+function AudioPlayer(props: { attachment: Attachment; voice?: boolean }) {
   const url = useFileUrl(props.attachment.fileId);
   const big = props.attachment.size > PREVIEW_MAX; // 7-8.1: a recording too large to play here says so
+  if (url && props.voice) return <VoicePlayer attachment={props.attachment} url={url} />;
   return url ? <audio class="attachment-audio" controls src={url} preload="metadata" {...playerGuard(url)} /> : <FileChip attachment={props.attachment} why={big ? notShownWhy(props.attachment.size) : undefined} />;
 }
 
@@ -147,9 +150,9 @@ const retranscribe = (messageId: string): Promise<unknown> => rpc.call('voice.re
 
 /**
  * A message's attachments; with its chat an image or video opens in the side pane. `message`: the caller's own message
- * (MessageItem) – its recording that was not heard gets "Transcribe again".
+ * (MessageItem) – its recording that was not heard gets "Transcribe again". `spoken`: a voice message's recording (message-rows.ts spokenFile).
  */
-export function AttachmentList(props: { attachments: Attachment[]; conversationId?: string; message?: Message }) {
+export function AttachmentList(props: { attachments: Attachment[]; conversationId?: string; message?: Message; spoken?: string | undefined }) {
   useEffect(() => { learnKinds(props.conversationId); }, [props.conversationId]);
   // the same bytes sent in another chat belong to that chat's library row: ask for this message's own files by id
   useEffect(() => { learnFiles(props.attachments.filter((attachment) => /^(video|audio)\//i.test(attachment.mime)).map((attachment) => attachment.fileId)); }, [props.attachments]);
@@ -163,8 +166,8 @@ export function AttachmentList(props: { attachments: Attachment[]; conversationI
     <div class="attachments">
       {images.length > 0 && <div class="attachment-images">{images.map((attachment) => <ImageThumb key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
       {audio.map((attachment) => (attachment.fileId === unheard && message
-        ? <div key={attachment.fileId} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AudioPlayer attachment={attachment} /><HearAgain hear={() => retranscribe(message.id)} /></div>
-        : <AudioPlayer key={attachment.fileId} attachment={attachment} />))}
+        ? <div key={attachment.fileId} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AudioPlayer attachment={attachment} voice={attachment.fileId === props.spoken} /><HearAgain hear={() => retranscribe(message.id)} /></div>
+        : <AudioPlayer key={attachment.fileId} attachment={attachment} voice={attachment.fileId === props.spoken} />))}
       {files.length > 0 && <div class="attachment-files">{files.map((attachment) => <FileChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
     </div>
   );
