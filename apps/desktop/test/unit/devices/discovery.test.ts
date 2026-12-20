@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { createSocket } from 'node:dgram';
 import { broadcastAddresses, discover, DiscoveryResponder, loopbackTargets, MAX_HELLO_ANSWERS, parseAnswer, type Candidate, type UdpSocket } from '../../../src/runtime/devices/discovery.ts';
 import { loopbackOnly } from '../../../src/runtime/root/test-network.ts';
+import { readAddress, readCode } from '../../../src/shared/company/index.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 
 /** A device key: the answer's fingerprint is that key's. */
@@ -178,4 +179,21 @@ test('parseAnswer keeps the certificate and the users, drops an answer whose fin
   assert.equal(answer({ cert: undefined }), undefined, 'no certificate');
   assert.equal(answer({ users: 'all' })?.users.length, 0);
   assert.ok(Buffer.byteLength(JSON.stringify({ ...base, n: 'n'.repeat(64), company: '€'.repeat(80), addresses: Array(8).fill('http://192.168.100.200:47812'), users: Array(256).fill(99999) })) < 4096, 'within one message');
+});
+
+test('5A15: a code typed with "@ <IPv4>" also probes that address – a private one only; the code reads as before', async () => {
+  assert.equal(readAddress('123 456 789 @ 192.168.2.20'), '192.168.2.20');
+  assert.equal(readAddress('123456789@10.0.0.7 '), '10.0.0.7');
+  assert.equal(readAddress('123 456 789'), undefined);
+  assert.equal(readAddress('123 456 789 @ 300.1.1.1'), undefined);
+  const plain = '123 456 789';
+  let code: string | undefined;
+  try { code = readCode(plain); } catch { code = undefined; }
+  if (code) assert.equal(readCode(`${plain} @ 192.168.2.20`), code, 'the address does not change the code');
+  else assert.throws(() => readCode(`${plain} @ 192.168.2.20`), 'a typo stays a typo with an address');
+
+  const joiner = fakeSocket();
+  const pending = discover({ socket: () => joiner.socket, targets: () => ['192.168.1.255'], also: ['192.168.2.20', '8.8.8.8'], timeoutMs: 10, env: {} });
+  await pending;
+  assert.deepEqual(joiner.sent.map((sent) => sent.address), ['192.168.1.255', '192.168.2.20'], 'the typed private address too, never a public one');
 });

@@ -65,7 +65,8 @@ export interface RemoteDeps {
   linkingWindow?(): void;
   /** The code this device's first run was made for (root/profiles.ts handedCode); `drop`: its request went out. */
   handed?: { code(): string | undefined; drop(): void };
-  lan?(): Promise<Candidate[]>;
+  /** lso: addresses the hello probe goes to besides this network's broadcasts (a code typed with "@ <IPv4>"). */
+  lan?(also?: string[]): Promise<Candidate[]>;
   meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
   holdListener?(): Promise<(() => void) | undefined>;
   peerPort?(): number | undefined;
@@ -133,7 +134,7 @@ export class RemoteService {
       refusal: () => joinRefusal(deps.db, deps.company),
       holdListener: () => deps.holdListener?.() ?? Promise.resolve(undefined),
       post: deps.post,
-      find: (code) => this.search(code),
+      find: (code, at) => this.search(code, at),
       joined: (grant, holder, name) => this.joined(grant, holder, name),
       changed: () => this.changed(),
     });
@@ -210,7 +211,10 @@ export class RemoteService {
   }
   /** Is a device of the company `code` (nine digits) names reachable? None: not_found. Nobody is asked to accept. */
   async find(code: string): Promise<void> { await this.search(code); }
-  private search(code: string) { return findCode({ self: this.deps.identity.deviceId, lan: this.deps.lan, meeting: this.deps.meeting }, code); }
+  private search(code: string, at?: string) {
+    const lan = this.deps.lan;
+    return findCode({ self: this.deps.identity.deviceId, ...(lan ? { lan: () => lan(at ? [at] : undefined) } : {}), meeting: this.deps.meeting }, code);
+  }
   /** The person's yes to an agent's request. */
   confirm(): Promise<RemoteOutgoing> { return this.joiner.confirm(); }
   cancel(): void { this.joiner.cancel(); }
