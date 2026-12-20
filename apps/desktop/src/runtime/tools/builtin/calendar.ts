@@ -4,7 +4,7 @@
 // gaps within working hours. calendar.save writes an entry – new without id; with id changed, cancelled or answered
 // (calendar.meeting with its `action` until 0.3.70): into the company calendar, into the person's connected calendar
 // (Outlook/Microsoft 365, Google, iCloud and other CalDAV: the calendar sends the invitations and makes the join link),
-// else into Autark's own private calendar. The person's own work block stays a to-do with a time (tasks.add).
+// else into Autark's own private calendar. The person's own work block stays a to-do with a time (tasks.save).
 // calendar.connect lists, adds, syncs or removes connected calendars (ICS, Google, Microsoft, CalDAV). Times in the
 // person's zone.
 // Owns: these tool definitions. Never: touches an outside calendar itself (the sources service does), shows a password
@@ -296,7 +296,7 @@ const SOMEONE_ELSES = "This is someone else's meeting: I can only answer it (ans
  */
 const meeting = defineTool<MeetingArgs>({
   name: 'calendar.save',
-  description: "Writes a calendar entry. Without id it is new; with id it changes one, cancels it or answers an invitation. company: true puts it into the company calendar everyone sees, which is also where a short entry for finished work worth remembering goes. Otherwise it goes into the person's connected calendar (Outlook or Microsoft 365, Google, iCloud or another CalDAV calendar): with invites people and the calendar sends the invitations, online adds a join link. With no calendar that can write and nobody invited, it goes into the person's private Autark calendar. A work block for the person's own to-do stays a to-do with a time (tasks.add).",
+  description: "Writes a calendar entry. Without id it is new; with id it changes one, cancels it or answers an invitation. company: true puts it into the company calendar everyone sees, which is also where a short entry for finished work worth remembering goes. Otherwise it goes into the person's connected calendar (Outlook or Microsoft 365, Google, iCloud or another CalDAV calendar): with invites people and the calendar sends the invitations, online adds a join link. With no calendar that can write and nobody invited, it goes into the person's private Autark calendar. A work block for the person's own to-do stays a to-do with a time (tasks.save).",
   inputSchema: {
     type: 'object',
     properties: {
@@ -381,13 +381,13 @@ const meeting = defineTool<MeetingArgs>({
       }
       const row = sources.row(id);
       if (intent === 'change' && row && row.sourceId !== before?.sourceId) return failure('The event changed calendars. Nothing was changed. Find it again with calendar.list.');
-      if (!row) return failure('No calendar entry with this id (calendar.list shows them; a to-do with a time moves with tasks.update).');
+      if (!row) return failure('No calendar entry with this id (calendar.list shows them; a to-do with a time moves with tasks.save).');
       if (row.sourceId === LOCAL_SOURCE_ID) {
         if (row.ownerId !== HUMAN_ID && row.ownerId !== COMPANY_CALENDAR) return failure('This entry is not the person\'s.');
         if (intent === 'answer') return failure('This entry has no invitation to answer.');
         if (intent === 'cancel') { calendar.remove(id, ctx.agent.id); return json({ ok: true }); }
         // ok only for what move stores: a to-do block takes its time, a local entry also title and notes.
-        if (row.kind === 'todo' && (args.title || args.notes !== undefined || args.where !== undefined || online)) return failure('This is a to-do: only its time moves here. Change its text with tasks.update.');
+        if (row.kind === 'todo' && (args.title || args.notes !== undefined || args.where !== undefined || online)) return failure('This is a to-do: only its time moves here. Change its text with tasks.save.');
         if (invited?.length || dropped?.length || ask) return failure("This entry is only in Autark's calendar: it invites nobody and makes no link. For that, create the meeting in a connected calendar, then cancel this entry.");
         if (args.where !== undefined || online) return failure('This entry keeps place and link in its notes: pass notes with the whole new text, place and link included (it replaces the old notes).');
         const times = timesOf(args, now, tz, row);

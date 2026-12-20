@@ -70,7 +70,7 @@ test('a to-do block moves here; its title and notes are not reported changed', a
   for (const patch of [{ title: 'Renamed' }, { notes: 'Bring forms' }, { where: 'Room 4' }]) {
     const out = await w.meet({ action: 'change', id: task.id, ...patch });
     assert.equal(out.error, true, `${JSON.stringify(patch)} → ${out.text}`);
-    assert.match(out.text, /tasks\.update/);
+    assert.match(out.text, /tasks\.save/);
   }
   const moved = await w.meet({ action: 'change', id: task.id, start: START });
   assert.equal(moved.error, false, moved.text);

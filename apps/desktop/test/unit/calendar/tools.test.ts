@@ -3,7 +3,7 @@
 // text of connected calendars untrusted, and with `minutes` answers the free gaps within
 // working hours around appointments and to-dos with the buffer, from now on; in a chat colleagues or outsiders read along
 // it answers free/busy only (B-078); times are the profile zone's. A work block an agent sets for the person is their
-// to-do with a time (tasks.add); calendar.save (meeting-tool.test.ts) writes into the connected calendar.
+// to-do with a time (tasks.save); calendar.save (meeting-tool.test.ts) writes into the connected calendar.
 // Owns: checks of these tools only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

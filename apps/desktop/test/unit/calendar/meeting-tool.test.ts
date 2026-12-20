@@ -324,7 +324,7 @@ test('calendar.save refuses: no id, an unknown id, a calendar by link, someone e
   ];
   const w = setup({ rows });
   assert.match((await w.call('calendar.save', { action: 'change', title: 'x' })).text, /Give id/);
-  assert.equal((await w.call('calendar.save', { action: 'cancel', id: 'nope' })).text, 'No calendar entry with this id (calendar.list shows them; a to-do with a time moves with tasks.update).');
+  assert.equal((await w.call('calendar.save', { action: 'cancel', id: 'nope' })).text, 'No calendar entry with this id (calendar.list shows them; a to-do with a time moves with tasks.save).');
   for (const action of ['change', 'cancel']) {
     assert.equal((await w.call('calendar.save', { action, id: 'cev_link' })).text, READ_ONLY_REFUSAL, action);
     assert.equal((await w.call('calendar.save', { action, id: 'cev_other' })).text, "This is someone else's meeting: I can only answer it (answer: accepted, tentative or declined).", action);
