@@ -41,7 +41,6 @@ import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, To
 import { DEVICE_ARG, failure, localAgentId } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, withDeviceArg, type CompanyTarget } from './placement.ts';
-import { callCompany } from '../root/companies.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
@@ -50,10 +49,10 @@ import { CALL_TOOL, beyondOffer, coreNames } from './core-sets.ts';
 import { callRefusal, callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
 import { nowLine, todaysCall, type TodaysCall } from './old-names.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
-import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { FailedCalls } from './failed-calls.ts';
+import { backLater, forward, normalizeOutput, nothingRan, thrownText } from './call-ends.ts';
 import { prepareWait, stepThenWait, withWaitArg } from '../waits/step.ts';
 import { WAIT_ARG } from '../waits/condition.ts';
 
@@ -425,55 +424,4 @@ export class Registry implements ToolRegistry {
     }
     return normalizeOutput(result);
   }
-}
-
-/** A known error as it is; a plain throw by its own words, masked and logged ("Something went wrong" leaves nothing to fix). */
-function thrownText(services: RuntimeServices, name: string, error: unknown): string {
-  const data = toErrorData(error), said = error instanceof Error ? safeRedact(services.secrets, error.message).slice(0, 300) : '';
-  if (data.code !== 'internal' || !said) return data.message;
-  services.log?.warn('tool threw', { tool: name, error: said });
-  return `The tool failed: ${said}`;
-}
-
-/**
- * B-080: for a call that could not reach a linked PC (unavailable, reachable false; not a refusal, never this PC): the
- * agent is noted for a wake when that PC is back (devices/back-wake.ts), and the sentence that says so; else ''.
- * `forwardedTo`: the PC a forwarded call went to. An error naming another PC came from that PC's own dial of a third
- * one (a devices.send_file there): this PC may well reach the third PC, so no online change and no wake would come –
- * the plain failure then.
- */
-function backLater(ctx: ToolContext, error: unknown, forwardedTo?: string): string {
-  if (!(error instanceof WorkforceError) || error.code !== 'unavailable' || error.details?.reachable !== false || error.details.refused) return '';
-  const named = typeof error.details.deviceId === 'string' ? error.details.deviceId : undefined;
-  if (forwardedTo !== undefined && named !== undefined && named !== forwardedTo) return '';
-  const id = named ?? forwardedTo;
-  if (!id || id === safeSelfId(ctx.services)) return '';
-  return missed(ctx.services, id, { agentId: ctx.agent.id, conversationId: ctx.conversationId, taskId: ctx.taskId }) ? ' I hear it here when it is back.' : '';
-}
-
-const PEER_REFUSALS: ReadonlySet<string> = new Set(['forbidden', 'bad_request']); // that PC's or company's checks and arguments (devices/tools.ts, builtin/companies.ts)
-
-/** Nothing ran there: the call never reached it (reachable: false) or it refused before its tool ran (PEER_REFUSALS). */
-const nothingRan = (error: unknown): error is WorkforceError => error instanceof WorkforceError && (error.details?.reachable === false || PEER_REFUSALS.has(error.code));
-
-/** B-075: runs a call in another company's runtime on this PC (its companies.tool); the result names that company. */
-async function forward(company: CompanyTarget, tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> {
-  let result: unknown;
-  try {
-    result = await callCompany(company.dir, 'companies.tool', {
-      name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, mode: ctx.mode, from: company.from,
-    }, { signal: ctx.signal });
-  } catch (error) {
-    if (!nothingRan(error)) throw error;
-    return failure(`${company.name}: ${error.message}`);
-  }
-  const output = normalizeOutput(result);
-  return { ...output, content: [{ type: 'text', text: `In ${company.name}:` }, ...output.content] };
-}
-
-/** Accepts plain strings or partial outputs from tools/devices and returns a valid ToolOutput. */
-function normalizeOutput(value: unknown): ToolOutput {
-  if (typeof value === 'string') return { content: [{ type: 'text', text: value }] };
-  if (value && typeof value === 'object' && Array.isArray((value as ToolOutput).content)) return value as ToolOutput;
-  return { content: [{ type: 'text', text: JSON.stringify(value ?? null) }], structured: value };
 }

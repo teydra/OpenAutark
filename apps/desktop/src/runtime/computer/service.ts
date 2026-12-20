@@ -254,10 +254,7 @@ export class ComputerService {
 
   act(input: ActInput): Promise<ActResult> {
     this.requireWindows('Element actions');
-    return elementAct({
-      helper: () => this.helper(), input: this.input, lease: this.lease, windows: this.windowMemory,
-      refs: (caller) => this.refsOf(caller),
-    }, input);
+    return elementAct({ helper: () => this.helper(), input: this.input, lease: this.lease, windows: this.windowMemory, refs: (caller) => this.refsOf(caller) }, input);
   }
 
   // ------------------------------------------------------------------ act (raw input, pointer-input.ts)
