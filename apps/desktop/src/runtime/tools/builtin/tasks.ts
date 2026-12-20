@@ -123,7 +123,7 @@ export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> 
   return { on: 'outside', why };
 }
 
-const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person gets one notice then and does it, an agent is woken for it then; work that starts now has none, and "" clears it. ${String(WHEN_PROPERTY.description)}` };
+const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person gets one notice then and does it, an agent is woken for it then; work that starts now has none, and "" clears it. A time I set on my own to-do comes back to me then as a note I wrote myself. ${String(WHEN_PROPERTY.description)}` };
 const REPEAT_PROPERTY = { type: 'string', maxLength: 20, description: `It comes again after at: ${REPEAT_HINT}. Done closes one round; "" ends the repeating.` };
 const ASK_TYPES_TEXT = '"choice" | "confirm" | "form" | "checklist" | "review" | "upload" | "record" | "app"';
 

@@ -3,13 +3,16 @@
 // the stamp goes on the row before the push, so a ring never fires twice and one that could not be stamped comes at the
 // next pass – never lost; a time set more than a minute in the past has passed already and does not ring; a PC that comes
 // back waits for the sync before it rings what came due while it was away. Two PCs: whose turn it is is in
-// devices/own-pcs-turn.test.ts; a time edited while they were apart is here.
+// devices/own-pcs-turn.test.ts; a time edited while they were apart is here. An agent's wake reads as its own note when it
+// set the time itself (ledger.timeSet), else "It is time for …".
 // Owns: these assertions only. Never: real timers, network or engines.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { SETTLE_MS, SOON_MS, TaskTimes } from '../../../src/runtime/tasks/due.ts';
+import { SETTLE_MS, SOON_MS, TaskTimes, wakeNote } from '../../../src/runtime/tasks/due.ts';
+import { dayZone } from '../../../src/runtime/day/clock.ts';
+import { clockText, dayName, dueText } from '../../../src/runtime/context/time.ts';
 import { CalendarRepo } from '../../../src/runtime/calendar/repo.ts';
 import { nextRepeat, repeatWord } from '../../../src/shared/model/repeat.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -200,8 +203,64 @@ test('an agent\'s task wakes its owner when its time comes: once, and a wait on 
   times.ring();
   times.ring();
   assert.equal(due().length, 1);
-  assert.match(due()[0].note!, /^It is time for "Check the reply"/);
+  assert.match(due()[0].note!, /^Today at \d\d:\d\d I noted for myself: "Check the reply"\. Now it is /);
   assert.equal(h.tasks.get(task.id)!.status, 'open');
+});
+
+test('the words of a wake: a time I set on my own task is my note to myself – when I wrote it, the note, the time now; one set by someone else is "It is time for"', () => {
+  const zone = 'Europe/Vienna';
+  const set = Date.parse('2026-12-20T17:00:00Z'); // Sun 20 Dec 18:00 in Vienna
+  const now = Date.parse('2026-12-21T08:00:00Z'); // Mon 21 Dec 09:00
+  const task = (extra: Partial<Task> = {}, ledger: Task['ledger'] = { timeSet: { by: 'ag_ida', at: set } }): Task => ({
+    id: 'task_apple', kind: 'todo', title: 'Check the Apple review', notes: 'Look at App Store Connect and answer the reviewer.', status: 'open',
+    assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', priority: 0, at: now, ledger, sort: 0, rev: 0, createdAt: set, updatedAt: set, ...extra,
+  });
+  assert.equal(wakeNote(task(), now, zone),
+    'Yesterday (Sun 20 Dec) at 18:00 I noted for myself: "Check the Apple review" – Look at App Store Connect and answer the reviewer. Now it is Mon 21 Dec 09:00.');
+  assert.equal(wakeNote(task({ notes: '' }, { timeSet: { by: 'ag_ida', at: now - 90 * M } }), now, zone),
+    'Today at 07:30 I noted for myself: "Check the Apple review". Now it is Mon 21 Dec 09:00.', 'set this morning, no notes');
+  assert.equal(wakeNote(task({}, { timeSet: { by: 'ag_ida', at: set - 7 * 24 * H } }), now, zone, ['Ran 2 h late: the PC was asleep.']),
+    'On Sun 13 Dec at 18:00 I noted for myself: "Check the Apple review" – Look at App Store Connect and answer the reviewer. Now it is Mon 21 Dec 09:00. Ran 2 h late: the PC was asleep.', 'a week ago, ran late');
+  assert.equal(wakeNote(task({}, { timeSet: { by: HUMAN_ID, at: set } }), now, zone), 'It is time for "Check the Apple review" (task_apple).', 'the person set it');
+  assert.equal(wakeNote(task({ createdBy: 'ag_max' }, { timeSet: { by: 'ag_max', at: set } }), now, zone), 'It is time for "Check the Apple review" (task_apple).', 'a colleague set it');
+  // a row from before the mark: its newest logged edit of the time, else its maker at its making
+  assert.match(wakeNote(task({}, {}), now, zone), /^Yesterday \(Sun 20 Dec\) at 18:00 I noted for myself/);
+  const edited = { changes: [{ id: 'chg_1', at: now - H, by: HUMAN_ID, kind: 'update' as const, before: { at: null }, after: { at: now } }] };
+  assert.match(wakeNote(task({}, edited), now, zone), /^It is time for /, 'the person moved it');
+});
+
+test('who set a task\'s time is kept on the row: its maker, whoever changes it later; my own sets wake me with my note, another\'s with "It is time for"', () => {
+  const h = harness();
+  h.org.add(agent('ag_ida', 'Ida'));
+  const times = watcherOf(h);
+  const t0 = h.clock.now();
+  const make = (title: string, createdBy: string, at?: number) => h.tasks.create({ title, notes: `${title}, notes`, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy, ...(at !== undefined ? { at } : {}) });
+  const mine = make('Mine', 'ag_ida', t0 + 24 * H);
+  const given = make('Given', HUMAN_ID, t0 + 24 * H);
+  const taken = make('Given, my time', HUMAN_ID);
+  const moved = make('Mine, moved by the person', 'ag_ida', t0 + 23 * H);
+  const cleared = make('Mine, no time', 'ag_ida', t0 + 2 * H);
+  assert.deepEqual(h.tasks.get(mine.id)!.ledger.timeSet, { by: 'ag_ida', at: t0 }, 'its maker, at its making');
+  assert.equal(h.tasks.get(taken.id)!.ledger.timeSet, undefined, 'no time, no mark');
+  h.clock.advance(H);
+  h.tasks.update(taken.id, { at: t0 + 24 * H }, 'ag_ida');
+  h.tasks.update(moved.id, { at: t0 + 24 * H }, HUMAN_ID);
+  h.tasks.update(cleared.id, { at: null }, 'ag_ida');
+  assert.deepEqual(h.tasks.get(taken.id)!.ledger.timeSet, { by: 'ag_ida', at: t0 + H }, 'I set the time on a task I was given');
+  assert.deepEqual(h.tasks.get(moved.id)!.ledger.timeSet, { by: HUMAN_ID, at: t0 + H }, 'the person moved my time');
+  assert.equal(h.tasks.get(cleared.id)!.ledger.timeSet, undefined, 'a cleared time leaves no mark');
+  h.tasks.update(mine.id, { notes: 'Mine, new notes' }, HUMAN_ID);
+  assert.deepEqual(h.tasks.get(mine.id)!.ledger.timeSet, { by: 'ag_ida', at: t0 }, 'an edit that leaves the time keeps whose it is');
+  h.clock.advance(23 * H);
+  times.ring();
+  const zone = dayZone(h.services as Parameters<typeof dayZone>[0]);
+  const now = h.clock.now();
+  const note = (id: string) => h.wakeRows().find((row) => row.task_id === id && row.reason === 'schedule')!.note!;
+  const since = (at: number) => `Yesterday (${dayName(at, zone, now)}) at ${clockText(at, zone)}`;
+  assert.equal(note(mine.id), `${since(t0)} I noted for myself: "Mine" – Mine, new notes. Now it is ${dueText(now, zone, now)}.`);
+  assert.equal(note(taken.id), `${since(t0 + H)} I noted for myself: "Given, my time" – Given, my time, notes. Now it is ${dueText(now, zone, now)}.`);
+  assert.equal(note(given.id), `It is time for "Given" (${given.id}).`);
+  assert.equal(note(moved.id), `It is time for "Mine, moved by the person" (${moved.id}).`);
 });
 
 test('work that runs late because the PC slept says so on the task and in the wake; on time it says nothing', () => {
