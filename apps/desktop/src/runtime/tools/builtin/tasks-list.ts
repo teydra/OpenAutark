@@ -8,7 +8,7 @@
 // "## My quests"; context/quest-text.ts givenWork), a quest as its line, a to-do with its owner and state.
 // 19.12.2026 (simpler tool set, Stanislaus #144): a task read whole also says what it has used so far and the company's
 // limit per task (settings ai.taskSpendUsd; tasks/ownership.ts spentCheck pauses past it), so spend.used is an old name
-// of this tool – its taskId is `id`, and an empty id is the task I work on. `search` is now `query` (oldFields).
+// of this tool – its taskId is `id`, and without one it reads the task I work on. `search` is now `query` (oldFields).
 // Owns: this tool and its line format for a lone to-do. Never: writes anything.
 
 import type { ToolContext } from '../types.ts';
@@ -32,6 +32,8 @@ const DONE_DAYS = 14;
 const DAY = 24 * 60 * 60_000;
 const THREAD_LINES = 30;
 const LONE_MAX = 30;
+/** spend.used without a taskId: the task I work on (a blank id of tasks.list itself lists my quests, as before 19.12.2026). */
+const MY_TASK = '\u0000my task';
 
 /** A lone to-do (or one found on its own) as a line: id · owner · state · title · its quest. */
 function todoLine(task: Task, me: string, names: NoteNames, now: number, includeAge = true): string {
@@ -124,12 +126,13 @@ export const listTool = defineTool<{ id?: string; who?: string; query?: string; 
   },
   category: 'read',
   needs: {},
-  replaces: { 'spend.used': (args) => ({ id: typeof args.taskId === 'string' ? args.taskId : '' }) },
+  replaces: { 'spend.used': (args) => ({ id: typeof args.taskId === 'string' && args.taskId.trim() ? args.taskId : MY_TASK }) },
   oldFields: { search: 'query' },
-  describe: (args) => internal(args.id ? `Read ${args.id}` : args.given ? 'List what I gave away' : 'List the work', args.id),
+  shape: ({ id, ...args }) => (typeof id === 'string' && !id.trim() ? args : { ...(id === undefined ? {} : { id }), ...args }), // a blank id lists, as before
+  describe: (args) => internal(args.id === MY_TASK ? 'Read the task I work on' : args.id ? `Read ${args.id}` : args.given ? 'List what I gave away' : 'List the work', args.id === MY_TASK ? undefined : args.id),
   async run(args, ctx) {
-    if (args.id !== undefined) { // "" (spend.used without taskId): the task I work on
-      const id = args.id.trim() || ctx.taskId || ctx.split?.parentTaskId;
+    if (args.id !== undefined) {
+      const id = args.id === MY_TASK ? ctx.taskId || ctx.split?.parentTaskId : args.id.trim();
       return id ? text(whole(ctx, id)) : failure('No task: name one with id.');
     }
     const s = ctx.services;

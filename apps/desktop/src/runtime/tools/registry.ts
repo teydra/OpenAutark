@@ -350,12 +350,12 @@ export class Registry implements ToolRegistry {
   private journalable(name: string, args: unknown, argsRefused: boolean): Record<string, unknown> {
     const target = name === CALL_TOOL ? callTarget(args) : { name, args };
     if ('error' in target) return {};
-    const tool = this.tools.get(target.name);
-    if (!tool || !isRecord(target.args)) return {};
+    const { tool, args: today } = this.today(target.name, target.args); // an old name and its old fields as today's
+    if (!tool || !isRecord(today)) return {};
     const hidden = hiddenArgs(tool);
     if (hidden && argsRefused) return {};
     const declared = isRecord(tool.inputSchema.properties) ? tool.inputSchema.properties : {};
-    return journalArgs(Object.fromEntries(Object.entries(target.args).filter(([key]) => Object.hasOwn(declared, key))), hidden);
+    return journalArgs(Object.fromEntries(Object.entries(today).filter(([key]) => Object.hasOwn(declared, key))), hidden);
   }
 
   /** run → journal, for a call id that has not started before. A guest's output is redacted, never cut (its caller cuts

@@ -354,7 +354,7 @@ test('tasks.save (19.12.2026): without id a new one, with id only what I name; a
   assert.deepEqual(h.tasks.get(id)!.result?.evidence.map((item) => item.kind), ['check', 'link', 'file'], 'a kind not named follows from passed, then a link, then a path');
 
   const schema = taskTools.find((tool) => tool.name === 'tasks.save')!.inputSchema;
-  assert.deepEqual(validate({ id, status: 'waiting' }, schema).length > 0, true, 'a wait is the waiting line, not a status');
+  assert.deepEqual(validate({ id, status: 'waiting' }, schema), [], 'an older call\'s status "waiting" passes; the tool answers what a wait needs (below)');
   assert.deepEqual(validate({ title: 'x', search: 'y' }, schema).length > 0, true);
 });
 
@@ -416,4 +416,24 @@ test('round 15: tasks.update fact appends one decision to the task\'s facts, new
   assert.equal(after.ledger.facts?.at(-1), 'Fact 20');
   assert.ok(!after.ledger.facts?.includes('Decided: sign with the EV certificate, not the OV one.'), 'the oldest went');
   assert.match(JSON.stringify(taskTools.find((tool) => tool.name === 'tasks.save')!.inputSchema), /instead of reopening/);
+});
+test('old calls keep their answer: status "waiting" without a wait line hears what a wait needs; tasks.list with a blank id lists my quests', async () => {
+  const h = setup();
+  const task = h.tasks.create({ title: 'Check the invoice', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const save = taskTools.find((tool) => tool.name === 'tasks.save')!;
+  const old = todaysCall((wanted) => taskTools.find((tool) => tool.name === wanted || Object.hasOwn(tool.replaces ?? {}, wanted)), 'tasks.update', { id: task.id, status: 'waiting' });
+  assert.deepEqual(validate(old.args, save.inputSchema), [], 'status "waiting" still passes the schema');
+  const bare = await h.run('tasks.update', { id: task.id, status: 'waiting' });
+  assert.deepEqual([bare.error, bare.text], [true, 'A wait names what it waits on, in one line (waiting).']);
+  const lined = await h.run('tasks.update', { id: task.id, status: 'waiting', waiting: 'the invoice from the bank' });
+  assert.equal(lined.error, false, lined.text);
+  assert.equal(h.tasks.get(task.id)!.status, 'waiting');
+
+  const whole = await h.run('tasks.list', { id: task.id }, h.ctx(task.id));
+  assert.match(whole.text, /^## To-do/);
+  for (const id of ['', ' ']) {
+    const list = await h.run('tasks.list', { id }, h.ctx(task.id));
+    assert.equal(list.error, false, list.text);
+    assert.doesNotMatch(list.text, /^## To-do/, `id ${JSON.stringify(id)} lists, as before 19.12.2026`);
+  }
 });

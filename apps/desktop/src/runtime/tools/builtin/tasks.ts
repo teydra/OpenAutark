@@ -361,7 +361,7 @@ const saveTool = defineTool<SaveArgs>({
       minutes: { ...FIELD_SCHEMA.minutes, description: 'How long a person needs for it; their calendar shows it.' },
       effort: { ...EFFORT_PROPERTY, description: 'With for a colleague: the effort their work runs at from its first turn.' },
       ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …} with that type's fields (ui.help shows them). It stands as my line in the task's thread, the notes above it, and their answer comes back there. With a deadline and one option marked recommended, that option is taken when no answer came by then; that suits a pick I can undo.` },
-      status: { type: 'string', enum: ['open', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; open brings it back.' },
+      status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; open brings it back. waiting needs its line (waiting), which alone marks it.' },
       result: { type: 'string', maxLength: 4000, description: 'Done: what came out, in a few lines the person reads. Dropped: why.' },
       evidence: { type: 'array', items: { type: 'object' }, maxItems: 30, description: "What shows the result, each {label, ref, passed}: ref is a path, a link or a check's output. passed says whether a check passed on exactly this build or target; only a passed check shows as Verified." },
       alsoHandled: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20, description: 'Side work and fixes done on the way that the team should know, one line each.' },

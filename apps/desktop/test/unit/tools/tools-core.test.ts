@@ -20,8 +20,6 @@ import { agent } from '../chat/harness.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolSpec } from '../../../src/runtime/tools/types.ts';
 
-/** Names a core set may carry before their tool exists (offered once it does). */
-const PENDING = new Set<string>([]);
 const CODEX = { ownTools: true, via: 'native' as const };
 const HUB = { ownTools: true, via: 'mcp' as const };
 const HTTP = { ownTools: false, via: 'native' as const };
@@ -49,7 +47,7 @@ test('every core name is a real tool; each mode offers a small core with the met
   for (const key of keys) {
     const mode = modes.get(key);
     for (const name of coreNames(mode, HTTP)) {
-      if (!PENDING.has(name)) assert.ok(registry.get(name), `${key}: core tool ${name} exists`);
+      assert.ok(registry.get(name), `${key}: core tool ${name} exists`);
     }
     const all = registry.specsFor(agentIn(key), mode);
     const offer = registry.offerFor(agentIn(key), mode, CODEX);
@@ -108,7 +106,7 @@ test('tools.find names no reachable tool, only their families; its registered te
   assert.doesNotMatch(findDescription(), /families:|two underscores/);
   assert.equal(find(), list, 'the same tools give the same text');
 });
-test('B-050 K10: chat.read and chat.open join the base core for less than 600 tokens of spec (chars / 4)', { skip: PENDING.has('chat.open') && 'chat.open comes later in step 4' }, () => {
+test('B-050 K10: chat.read and chat.open join the base core for less than 600 tokens of spec (chars / 4)', () => {
   const { registry } = rig();
   const specs = ['chat.read', 'chat.open'].map((name) => registry.get(name)!).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   for (const name of ['chat.read', 'chat.open']) assert.ok(BASE_CORE.includes(name), name);
