@@ -53,6 +53,19 @@ test('a voice message becomes its own text, marked as dictation; the agents read
   } finally { t.temp.cleanup(); }
 });
 
+test('audit 20.12.2026: a long voice message keeps all its words – no cut at 20,000 characters', async () => {
+  const said = `${'Wir planen den Launch im März und brauchen dafür noch Zeit. '.repeat(500)}Ende.`; // 30,005 characters
+  const t = sttSetup({ respond: () => transcriptResponse(said) });
+  try {
+    const file = await t.put(voicedWav(2000), 'long.wav', 'audio/wav');
+    const message = voice(t, file);
+    await until(() => Boolean(t.h.chats.message(message.id)?.body), 'the transcript arrives in the body');
+    const body = t.h.chats.message(message.id)!.body;
+    assert.ok(body.length > 29_000, `whole: ${body.length}`);
+    assert.match(body, /Ende\.$/);
+  } finally { t.temp.cleanup(); }
+});
+
 test('B-082: the heard text is a plain body, its unsure places meta.marks; the agent reads them written in', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('Book ⟦?Teydra|60%|Tedra 30%⟧ for Friday.') });
   try {

@@ -22,6 +22,7 @@ import { readFile } from 'node:fs/promises';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
+import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -35,7 +36,10 @@ import { realTimers } from '../flow/timers.ts';
 import { quickFiles } from '../tasks/quick.ts';
 import { HEAR_TRIES, hearAgainIn, mayPass, type Hearing } from '../voice/hear-file.ts';
 
-const MAX_BODY = 20_000;
+/** Audit 20.12.2026 (dictation never lost): a long recording's words go whole – up to what a chat line holds, as typed text. */
+const MAX_BODY = LINE_TEXT_MAX;
+/** A task's notes hold this much (tasks/fields.ts). */
+const TASK_NOTES_MAX = 50_000;
 /** Up to this size (25 min at 16 kHz mono) a recording's samples are measured: they are read into memory whole. */
 const MEASURE_BYTES = 50 * 1024 * 1024;
 
@@ -212,7 +216,7 @@ export class Dictation {
   /** The quick task's title and notes from the transcript – while it still carries the file's name. */
   private writeTitle(taskId: string, name: string, heard: MarkedText): void {
     const s = this.deps.services();
-    const text = heard.text.trim().slice(0, MAX_BODY); // B-082: a task's text is plain
+    const text = heard.text.trim().slice(0, TASK_NOTES_MAX); // B-082: a task's text is plain
     const task = s.tasks.get(taskId);
     if (!task || task.title !== excerpt(name, 120) || task.notes) return;
     const first = text.split(/(?<=[.!?])\s|\n/)[0] ?? text;
