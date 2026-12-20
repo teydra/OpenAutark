@@ -7,7 +7,7 @@
 
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
-import { MEMORY_MAX_GB, ONBOARDING_STEPS, type Settings } from '../../shared/model/system.ts';
+import { ONBOARDING_STEPS, type Settings } from '../../shared/model/system.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
@@ -115,7 +115,7 @@ export const SECTIONS: readonly SectionDef[] = [
     text('avatarFileId', 'Your picture: the id of a stored file', 'a file id, or null (none)', { maxLength: 80 }),
     text('logoFileId', 'Your company\'s logo: the id of a stored file (apart from your picture)', 'a file id, or null (none)', { maxLength: 80 }),
     // Owner 18.11.2026: nothing in the app defaults to German, on no PC – profile.language starts English.
-    text('language', 'The language the agents speak with you (starts English on every PC; the AI sets it when you speak another)', 'a language code such as "en" or "de"', { pattern: PATTERNS.language, default: 'en' }),
+    text('language', 'The language dictation, calls and the phone expect; agents answer in the language you write in (starts English on every PC; the AI sets it when you speak another)', 'a language code such as "en" or "de"', { pattern: PATTERNS.language, default: 'en' }),
     text('timezone', 'Your time zone', 'an IANA time zone such as "Europe/Berlin"', { maxLength: 64, default: (pc: PcDefaults) => pc.timezone }),
     text('notes', 'How you want to be spoken to, kept by the AI (a language per topic, a form of address) – every agent reads it', `text up to ${NOTES_MAX} characters`, { maxLength: NOTES_MAX, default: '' }),
   ] },
@@ -213,8 +213,6 @@ export const SECTIONS: readonly SectionDef[] = [
     int('partsAtOnce', 'How many parts of itself an agent runs at once (agents.split); more wait for one to end. Each part is an engine of its own: while this PC is low on memory, a part waits for it before it starts', PARTS_AT_ONCE.min, PARTS_AT_ONCE.max, PARTS_AT_ONCE.default),
     // 16.12.2026 (research: cost while it runs): past it the task brake pauses a task with one question (tasks/ownership.ts spentCheck)
     int('taskSpendUsd', 'USD one task may use – its own turns and its split parts, plan turns at list price – before Autark pauses it and asks; 0 = no limit', 0, 10000, 0),
-    // 18.12.2026 (owner: Autark takes all the memory it can): the budget of all companies on this PC (system/pc-memory.ts)
-    int('memoryGb', 'GB of memory all of Autark may use on this PC; over it, parts nobody waits for start later (never a person\'s line, never running work); 0 = automatic: half of the RAM; never less than 3 GB', 0, MEMORY_MAX_GB, 0),
   ] },
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [

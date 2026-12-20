@@ -190,6 +190,18 @@ test('the old day.keepAwake (before 0.3.21, below the update floor) is an unknow
   assert.equal(Object.hasOwn(h.json().day, 'keepAwake'), false, 'the file is written again without it');
 });
 
+test('19.12.2026: an old ai.memoryGb (the memory setting that is gone) is ignored: no notice, the rest of `ai` applies', (t) => {
+  const legacy = { ai: { memoryGb: 12, partsAtOnce: 3 } };
+  const { settings, problems, rejected, dropped } = settingsFrom(legacy, defaults, defaults);
+  assert.deepEqual([problems, rejected, dropped], [[], {}, ['ai.memoryGb']]);
+  assert.equal(settings.ai?.partsAtOnce, 3);
+  assert.equal(Object.hasOwn(settings.ai ?? {}, 'memoryGb'), false, 'nothing can read it: the limit is the automatic one (agents/pc-memory.test.ts)');
+  const h = setup((_db, file) => writeFileSync(file, JSON.stringify(legacy), 'utf8'));
+  t.after(h.done);
+  assert.equal(h.settings.get().ai?.partsAtOnce, 3);
+  assert.equal(Object.hasOwn(h.json().ai, 'memoryGb'), false, 'the file is written again without it');
+});
+
 test('the comments are regenerated: a file without or with stale comments gets the current ones; the values stay', (t) => {
   const h = setup();
   t.after(h.done);

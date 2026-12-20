@@ -169,7 +169,7 @@ public final class PhoneMixTest {
         check(manifest.contains("android:name=\".phoneuse.PhoneAudioAsk\" android:exported=\"false\""), "the question's activity is private");
         String keep = source(java + "KeepAlive.java");
         check(keep.contains("FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION") && keep.contains("public static boolean phoneAudio(Context context, Runnable end)"), "KeepAlive takes the type for a take");
-        check(keep.contains("if (\"call\".equals(kind) && audio != null)") && keep.contains("pageVoice ? pageKind : nativeCall ? \"call\" : on ? \"dictation\""), "a take with phone sound is a dictation: no audio focus, other apps play on");
+        check(keep.contains("if (\"call\".equals(kind) && audio != null)") && keep.contains("pageVoice ? pageKind : nativeCall || share ? \"call\" : on ? \"dictation\""), "a take with phone sound is a dictation: no audio focus, other apps play on");
         String ask = source(java + "phoneuse/PhoneAudioAsk.java");
         check(ask.contains("MediaProjectionConfig.createConfigForDefaultDisplay()"), "Android 14+ asks for the whole screen (a single app has no other apps' sound)");
         check(ask.indexOf("KeepAlive.phoneAudio(this, stop)") > 0 && ask.indexOf("KeepAlive.phoneAudio(this, stop)") < ask.indexOf("getMediaProjection(result, data)"), "the service's type comes before the projection");
@@ -177,7 +177,7 @@ public final class PhoneMixTest {
         String toggle = button.substring(button.indexOf("private void togglePhoneAudio()"));
         toggle = toggle.substring(0, toggle.indexOf("\n    }\n"));
         check(!toggle.contains("PhoneAudioAsk"), "switching it on asks nothing (Konrad 26.11.: the question comes at the take's start)");
-        check(button.contains("if (!PhoneAudio.on(service)) { startDictation(link, null, null); return; }") && button.contains("PhoneAudioAsk.ask(service, this::finishDictation,"), "the bubble's mic asks at the take's start only with the switch on");
+        check(button.contains("if (said != null || !PhoneAudio.on(service)) { startDictation(link, null, null, said); return; }") && button.contains("PhoneAudioAsk.ask(service, this::finishDictation,"), "the bubble's mic asks at the take's start only with the switch on");
         String port = source(java + "NativePort.java");
         check(port.contains("case \"mix.start\": mixStart(text(in, \"id\")); break;") && port.contains("if (PhoneAudio.on(activity)) PhoneAudioAsk.ask("), "the app's page asks at the take's start too");
         check(port.contains("if (id != null && !id.equals(mixId)) return;") && port.contains("mixStop(null);\n        if (port != null)"), "an older take's stop leaves the newer one; a page that goes ends it");

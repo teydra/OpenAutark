@@ -23,6 +23,8 @@ import { Group, Note, Row } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
+import { PcBehavior } from './PcBehavior.tsx';
+import { PLACE } from './place.ts';
 import { ModelSetup } from './ModelSetup.tsx';
 import { openInData, openInTab } from './open-file.ts';
 import { MeetingsPage } from './MeetingsPage.tsx';
@@ -76,10 +78,15 @@ function ModelsPage() {
 
 function TeamSettingsPage() { return <TeamNav query={settingsSearch.value} showAdd />; }
 
-// CEO 17.12.2026: this device, this user, this company (sections.ts SCOPES); the Audio Port and the speech models are this PC's,
-// so they sit in General, the models last (a removed one moves nothing below it).
+/** What is the PC's: its behavior, its Audio Port and its speech models, these last (a removed one moves nothing below it). */
+function PcPage() {
+  return <><PcBehavior />{can('calls.audioPort') && <AudioPortGroup />}<SpeechModelRows /></>;
+}
+
+// CEO 17.12.2026: this device, this user, this company (sections.ts). The PC's rows are General's in its own window, a page of their own elsewhere.
 const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
-  general: () => <><GeneralPage />{can('calls.audioPort') && <AudioPortGroup />}<SpeechModelRows /></>,
+  general: () => <><GeneralPage />{PLACE === 'pc' && <PcPage />}</>,
+  pc: PcPage,
   security: SecurityPage,
   devices: DevicesGroup,
   profile: ProfilePage,

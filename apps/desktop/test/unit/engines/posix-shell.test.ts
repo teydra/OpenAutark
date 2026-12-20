@@ -60,7 +60,7 @@ test('task_ss5jx8n6: blocked Git Bash and no WSL distribution – PowerShell onl
   assert.equal(sentence, 'Git Bash is blocked here by Smart App Control (exit 0xC0E90002) and WSL has no Linux distribution, so no bash runs on this PC – my commands are PowerShell.');
   assert.doesNotMatch(sentence, /\b(you|must|never|only if|allowed)\b/i, 'first person, facts');
   assert.deepEqual(bashRowView({ platform: 'win32', posixShell: { kind: 'none', gitBash: 'blocked' } }),
-    { label: 'No bash on this PC', hint: 'Smart App Control blocks Git Bash and WSL has no Linux – agents use PowerShell' });
+    { label: 'No bash on your PC', hint: 'Smart App Control blocks Git Bash and WSL has no Linux – agents use PowerShell' });
   assert.equal(bashRowView({ platform: 'win32', posixShell: { kind: 'none', gitBash: 'missing' } }), undefined, 'neither Git nor WSL: nothing broken, no line');
   assert.equal(bashRowView({ platform: 'darwin', posixShell: { kind: 'none', gitBash: 'missing' } }), undefined, 'only a Windows PC');
   assert.equal(bashRowView(null), undefined, 'not probed yet: nothing');

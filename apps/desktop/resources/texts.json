@@ -52,8 +52,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-talking.md": {
-   "v": 2,
-   "sha256": "947644c8e7478cca307dc2382170aae1a6abbda02e00b4cc53a365f01db6c88a",
+   "v": 4,
+   "sha256": "2dabec1165e0f0b4134a3f2cdcec4ff6c93d8b8bc6ba7a5ffeb1b289a0f4c57a",
    "minApp": "0.3.69"
   },
   "prompts/work-thinking.md": {
@@ -122,8 +122,8 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 10,
-   "sha256": "3c5b1481a4e0d1bd508243eb2f0018be3a6bb121f3d0f96d18f03f9c84b63515",
+   "v": 11,
+   "sha256": "920409cd1f2269bc9e94382af2041bcdac6fef36fe3db80424925434412ab9c9",
    "minApp": "0.3.69"
   },
   "skills/bookkeeping-basics/SKILL.md": {

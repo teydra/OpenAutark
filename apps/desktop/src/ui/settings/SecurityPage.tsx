@@ -25,7 +25,7 @@ import {
   type SecurityMode, type SecuritySettings, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
-import { useDevices } from '../lib/devices.ts';
+import { useThisPc } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
@@ -34,16 +34,12 @@ import { Group, useAsync } from './controls.tsx';
 import { FullAutarkRow } from './full-autark-row.tsx';
 import { ChangesGroup } from './security-changes.tsx';
 import { ModeRow, TopicField } from './security-fields.tsx';
+import { pcTitle, thePc } from './place.ts';
 import { plainNote } from './security-model.ts';
 import { RequestsGroup } from './security-requests.tsx';
 import { ScopeList, SwitchRow } from './security-switches.tsx';
 
 type Topics = Partial<Record<SecurityTopic, TopicText>>;
-
-/** This PC's name (the PC this app's runtime runs on), from the window's one device list (lib/devices.ts): a rename shows here at once. */
-function useThisPc(): string | undefined {
-  return useDevices().find((device) => device.self)?.name;
-}
 
 /** The shown mode's topic texts (null: this session may not read them); again after a settings change or a reconnect. */
 function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: TopicText) => void] {
@@ -114,11 +110,11 @@ function SecurityBody(props: { settings: Settings }) {
   const company = props.settings.profile.company || 'This company';
   return (
     <>
-      <Group title={pc ? `This PC – ${pc}` : 'This PC'} hint="These count for every company on this PC">
+      <Group title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}>
         <AgentsHere />
         <SwitchRow mode={security.mode} name="pcUse" settings={security} editable={editable} />
       </Group>
-      <Group title={`${company} on this PC`} hint="Each company keeps its own security mode and switches on each PC">
+      <Group title={`${company} on ${thePc}`} hint="Each company keeps its own security mode and switches on each PC">
         <ModeRow mode={security.mode} editable={editable} lockNote={note} />
         {security.mode === 'trust' && <FullAutarkRow editable={editable} />}
         {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={editable} />}
