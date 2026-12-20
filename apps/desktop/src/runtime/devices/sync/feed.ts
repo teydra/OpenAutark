@@ -103,14 +103,14 @@ export class Feed {
     this.db.run('UPDATE feed SET h = ? WHERE kind = ? AND id = ?', [h, kind, id]);
   }
 
-  /** Sends lines again (same version): the ids of `kinds` that are `id` or start with `id:`; without one, all. */
-  bump(kinds: readonly string[], id = ''): void {
+  /** Sends lines again (same version): the ids of `kinds` that are `id` or start with `id:`. */
+  bump(kinds: readonly string[], id: string): void {
     this.db.run(
       `UPDATE feed SET seq = n.s FROM (
          SELECT kind, id, (SELECT MAX(seq) FROM feed) + ROW_NUMBER() OVER (ORDER BY seq) AS s FROM feed
-          WHERE kind IN (${kinds.map(() => '?').join(', ')}) AND (? = '' OR id = ? OR substr(id, 1, ?) = ?)
+          WHERE kind IN (${kinds.map(() => '?').join(', ')}) AND (id = ? OR substr(id, 1, ?) = ?)
        ) n WHERE feed.kind = n.kind AND feed.id = n.id`,
-      [...kinds, id, id, id.length + 1, `${id}:`],
+      [...kinds, id, id.length + 1, `${id}:`],
     );
   }
 

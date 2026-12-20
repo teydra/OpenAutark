@@ -18,6 +18,6 @@
 export { PIECE, appendPiece, pieceOf, pull, pullBytes, pushPieces, readPiece, type Holder, type Piece, type Pushed, type Recover } from './engine.ts';
 export { Guard, MAX_FILES, hashFile, inside, look, rootId, walk, type Look, type Seen, type Tree } from './scan.ts';
 export { placeFile, placeFolder, putInPlace, putInPlaceSync, tempBeside, writeWhole, writeWholeSync } from './writer.ts';
-export { ROOTS, homePeers, isAgentId, portable, skipped } from './roots.ts';
+export { ROOTS, homePeers, isAgentId } from './roots.ts';
 export { bumpVv, copyName, decide, dominates, joinVv, newerToken, type Version, type Vv } from './hooks.ts';
 export { isState, joinRemoved, mergeStates, putIn, removals, without, type Removed, type SharedState } from './cookies.ts';

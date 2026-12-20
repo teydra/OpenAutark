@@ -26,7 +26,7 @@
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { PARTS_AT_ONCE, SPLIT_LIMITS, type SplitGroupView, type SplitPartInput } from '../../../shared/model/splits.ts';
+import { SPLIT_LIMITS, type SplitGroupView, type SplitPartInput } from '../../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../../contracts/splits.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { turnCwd } from '../../git/records.ts';
@@ -68,7 +68,7 @@ const DESCRIPTION = 'Splits my work into parts of me that run in parallel and co
   + 'They start when my turn ends, so I end it; I get their last words together unless I mark a part notify; a note from one wakes me for a whole turn. '
   + 'A part runs on my model unless I name one. '
   + 'With wait they start now and answer here; a new line or part question ends the wait. '
-  + `Up to ${SPLIT_LIMITS.partsPerCall} parts; as many run at once as the parts-at-once setting allows (${PARTS_AT_ONCE.default} unless set), more wait.`;
+  + `Up to ${SPLIT_LIMITS.partsPerCall} parts; all of them start at once.`;
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
 function cwdOf(ctx: ToolContext): string | undefined {

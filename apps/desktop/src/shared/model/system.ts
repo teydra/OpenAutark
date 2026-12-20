@@ -7,7 +7,6 @@ import type { MeetingAddress } from './meeting-addresses.ts';
 import type { ProviderEntry } from './provider-entries.ts';
 import type { RingtoneName } from './ringtone.ts';
 import { securityDefaults, type SecuritySettings } from './security-settings.ts';
-import { partsAtOnceOf } from './splits.ts';
 
 export interface Profile {
   name: string; // the person (CEO)
@@ -155,9 +154,8 @@ export interface Settings {
 }
 
 // CEO 14.12.2026: English only – the team-language choice (ai.language) is gone. 19.12.2026: no text tells an agent which language to use.
+// 20.12.2026 (2.1.40, the owner's word): the parts-at-once setting (ai.partsAtOnce) is gone – every part starts at once (shared/model/splits.ts PARTS_AT_ONCE).
 export interface AiSettings {
-  /** Owner 07.12.2026: how many of its parts an agent runs at once (shared/model/splits.ts PARTS_AT_ONCE). */
-  partsAtOnce?: number;
   /** 16.12.2026: USD one task may use (own turns + split parts, plan turns at list price) before the task brake asks; 0 = none. */
   taskSpendUsd?: number;
 }
@@ -165,11 +163,9 @@ export interface AiSettings {
 /** The least all of Autark may hold on a PC (runtime/system/pc-memory.ts budgetOf): five idle companies alone hold about 1.4 GB on Windows (18.12.2026); less would only ever hold parts back. */
 export const MEMORY_LEAST_GB = 3;
 
-/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once, no task spend limit). */
+/** Settings › AI with its defaults (no task spend limit). */
 export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
-  return {
-    partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce), taskSpendUsd: Math.max(0, settings?.ai?.taskSpendUsd ?? 0),
-  };
+  return { taskSpendUsd: Math.max(0, settings?.ai?.taskSpendUsd ?? 0) };
 }
 
 /** The company's security settings: the stored section, or Trust AI mode's defaults when a file has none yet. */
@@ -297,7 +293,7 @@ export interface ResourceState {
   freeMemoryMb: number;
   totalMemoryMb: number;
   cpuCount: number;
-  heavySlots: number; // B-080: the parts an agent runs at once (settings ai.partsAtOnce); no lane has a global limit
+  heavySlots: number; // B-080: the parts an agent runs at once (shared/model/splits.ts PARTS_AT_ONCE); no lane has a global limit
   heavyInUse: number; // running heavy processes (engine CLIs)
   queued: number; // due wakes not run yet
   processes: Array<{ kind: string; pid: number; accountId?: string; idleMs: number }>;

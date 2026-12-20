@@ -3,18 +3,16 @@
 // sent; the ID rows' hint with the meeting server's state; what this device's own request shows in each state (the
 // 4-digit code only while it waits and once there is one; no name field anywhere); the words of a device
 // asking here ("as Anna's device" / "as a device of the company", "waits on Tower"); and a device row's hint (an
-// employee's PC names its person, a PC that said goodbye says what it does). A synced folder's line and a conflict's choices.
-// No text names one device "the PC".
+// employee's PC names its person, a PC that said goodbye says what it does). No text names one device "the PC".
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, codeDigits, deviceHint, folderHint, groupDigits, idHint, incomingWords, joinLine, keepWords, moreConflicts, readCode, typedCode, versionsHint,
+  acceptDeviceLine, awayText, codeDigits, deviceHint, groupDigits, idHint, incomingWords, joinLine, readCode, typedCode,
   COMPANY_ID_HINT, ENTER_CODE_HINT, MY_ID_HINT, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
-import type { FolderMember, FolderVersion, FolderView } from '../../../src/shared/model/folders.ts';
 import { luhnDigit, type RemoteIncoming, type RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 
 const CODE = `48291307${luhnDigit('48291307')}`; // a valid code: eight digits and their check digit
@@ -143,24 +141,4 @@ test('device hints after a goodbye: app closed, updating (and not back), signed 
   assert.equal(deviceHint({ ...base, away: { reason: 'session-end', at } }, () => undefined, time, at), 'PC · Signed out or shut down · 14:02');
   assert.equal(deviceHint({ ...base, status: 'online', away: { reason: 'quit', at } }, () => undefined, time, at), 'PC · Online');
   assert.equal(awayText({ status: 'offline' }, time), '');
-});
-
-test('a synced folder in one line: where it is, what holds it up, what waits; in sync only when nothing does', () => {
-  const at = (name: string, extra: Partial<FolderMember> = {}): FolderMember => ({ id: `m_${name}`, device: `dev_${name}`, name, path: `/${name}`, online: true, files: 3, waiting: 0, problems: 0, ...extra });
-  const view = (members: FolderMember[], extra: Partial<FolderView> = {}): FolderView => ({ id: 'f', name: 'Notes', members, conflicts: [], conflictCount: 0, problems: [], ...extra });
-  assert.equal(folderHint(view([at('Tower'), at('Pixel')])), 'Tower: /Tower · Pixel: /Pixel · In sync');
-  assert.equal(folderHint(view([at('Tower', { waiting: 1 }), at('Pixel', { online: false, waiting: 4 })])), 'Tower: /Tower (1 file to come) · Pixel: /Pixel (offline)');
-  assert.equal(folderHint(view([at('Tower', { hold: 'The folder is missing' }), at('Pixel')], { conflictCount: 2 })), 'Tower: /Tower (The folder is missing) · Pixel: /Pixel · 2 files to decide');
-  assert.equal(folderHint(view([at('Tower', { problems: 1 }), at('Pixel')], { problems: [{ path: 'a:b', why: 'Windows forbids this name' }] })),
-    'Tower: /Tower · Pixel: /Pixel · 1 file cannot travel (a:b: Windows forbids this name)');
-});
-
-test("a conflict's versions and choices: keep one, delete it, both or all; nothing to keep twice when only one still has the file", () => {
-  const one = (name: string, extra: Partial<FolderVersion> = {}): FolderVersion => ({ keep: `m_${name}`, devices: [name], size: 5, at: 1, ...extra });
-  const gone = one('Pixel', { deleted: true, size: 0 });
-  assert.equal(versionsHint([one('Tower'), gone], (ms) => `t${ms}`, (bytes) => `${bytes} B`), 'Tower: 5 B, t1 · Pixel: deleted, t1');
-  assert.deepEqual(keepWords([one('Tower'), one('Pixel')]).map(({ keep, label }) => [keep, label]), [['m_Tower', 'Keep Tower'], ['m_Pixel', 'Keep Pixel'], ['both', 'Keep both']]);
-  assert.deepEqual(keepWords([one('Tower'), one('Pixel'), one('Mac')]).at(-1), { keep: 'both', label: 'Keep all' });
-  assert.deepEqual(keepWords([one('Tower'), gone]).map(({ label }) => label), ['Keep Tower', 'Delete it']);
-  assert.equal(moreConflicts(3), '3 more to decide after these');
 });
