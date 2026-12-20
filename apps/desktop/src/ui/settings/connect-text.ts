@@ -214,7 +214,9 @@ export function deviceHint(device: Device, personName: (id: string) => string | 
   const away = awayText(device, time, now);
   if (away) return line('PC', whose, away);
   const status = STATUS_TEXT[device.status] ?? device.status;
-  return line('PC', whose, status, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '', device.status === 'online' ? behind : '');
+  // 7-2.4: how the live link runs – straight between the PCs or through the meeting server (devices/mesh.ts via)
+  const via = device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : 'Direct link';
+  return line('PC', whose, status, via, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '', device.status === 'online' ? behind : '');
 }
 
 /** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */

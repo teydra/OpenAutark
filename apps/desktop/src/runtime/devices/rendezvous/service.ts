@@ -101,7 +101,7 @@ export class Meeting {
       this.pcRtc = new PcRtc({
         log: deps.log, stun,
         tunnel: (fp) => (this.relay.online(fp) ? this.relay.open(fp) : undefined),
-        accept: (socket, fp) => deps.mesh.accept(socket, fp),
+        accept: (socket, fp) => deps.mesh.accept(socket, fp, 'rtc'),
       });
     }
     this.repo = new DevicesRepo(deps.db);
@@ -248,7 +248,7 @@ export class Meeting {
       void phones.accept(tunnel as SocketLike, phone).catch(refused('phone tunnel'));
       return;
     }
-    const accept = (socket: SocketLike) => void this.deps.mesh.accept(socket).catch(refused('meeting tunnel'));
+    const accept = (socket: SocketLike) => void this.deps.mesh.accept(socket, undefined, 'tunnel').catch(refused('meeting tunnel'));
     // The first frame decides – 18.11.2026: an offer for a direct path (pc-rtc.ts); P5: a device unknown here goes where
     // its hello's row says (a phone to the bridge, which checks the row like the mesh does); else the PC handshake.
     const held = new HeldSocket(tunnel);

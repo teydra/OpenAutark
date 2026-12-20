@@ -121,6 +121,8 @@ export interface Device {
   outdated?: { version?: string };
   /** Round 16: its data is behind this PC's since then (runtime/devices/sync/health.ts behindSince). Read with the view, never stored. */
   behindSince?: number;
+  /** 7-2.4: the route of the live link – straight (direct, WebRTC) or through the meeting server (tunnel). Read with the view, never stored. */
+  via?: 'direct' | 'rtc' | 'tunnel';
 }
 
 export interface PwaState {

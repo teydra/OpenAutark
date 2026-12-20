@@ -63,7 +63,8 @@ const originOf = (address: string): string => new URL(address).origin;
  * `raced`: this link already closed one dial of the other PC in the race window (B-087: a second one replaces it).
  * `outdated`: the other PC is below the version floor – an update-only link (floor.ts).
  */
-interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; outdated?: true }
+type Via = NonNullable<Device['via']>;
+interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; outdated?: true; via?: Via } // via: 7-2.4, the route this link came over
 
 /** Nothing was sent: the device is unknown, revoked, or the mesh is closed. */
 const notLinked = (deviceId: string) => new WorkforceError('not_found', 'This device is not linked.', { details: { deviceId, reachable: false } });
@@ -272,13 +273,13 @@ export class DeviceMesh implements DeviceService {
   // ---------------------------------------------------------------- connections
 
   /** Server side of `/peer` (the HTTP server, the peer listener or a meeting-server tunnel); undefined: the other link stays (race). */
-  async accept(socket: SocketLike, expect?: string): Promise<string | undefined> { // expect: only this PC (pc-rtc.ts)
+  async accept(socket: SocketLike, expect?: string, via: Via = 'direct'): Promise<string | undefined> { // expect: only this PC (pc-rtc.ts); via: the route it came over (7-2.4)
     const channel = await acceptSecure(socket, this.signer(), async (peerPub, claimedId, rows) => {
       const known = () => { const record = this.repo.byFingerprint(fingerprintOf(peerPub)); return record && this.linkable(record) && record.publicKey === b64url(peerPub) && (!expect || record.fingerprint === expect) ? record.id : undefined; };
       return known() ?? (!expect && rows.length && await this.company?.admit(rows, b64url(peerPub), claimedId) ? known() : undefined); // P5: a PC unknown here, by its signed row
     }); (socket as { trusted?: () => void }).trusted?.(); // a data channel (rtc-socket.ts) lifts its pre-handshake caps
     const peer = this.peerOf(channel.peerId, channel);
-    return this.attach(channel.peerId, peer, channel.peerId) === peer ? channel.peerId : undefined;
+    return this.attach(channel.peerId, peer, channel.peerId, via) === peer ? channel.peerId : undefined;
   }
 
   /** Returns a live connection to a linked PC, dialing it if needed. */
@@ -332,7 +333,7 @@ export class DeviceMesh implements DeviceService {
     // mapped address would reach this PC itself first, and the real socket would close as the loser
     const own = new Set((this.repo.get(this.deps.identity.deviceId)?.addresses ?? []).filter(validAddress).map(originOf));
     const direct = [...new Set([...record.addresses, ...(this.meeting?.addresses(record) ?? [])])].filter((address) => validAddress(address) && !own.has(originOf(address)));
-    const routes: Array<() => Promise<SocketLike>> = []; let way = 'direct'; // way: the route opened last, the link's (its log line)
+    const routes: Array<() => Promise<SocketLike>> = []; let way: Via = 'direct'; // way: the route opened last, the link's (its log line)
     if (direct.length) routes.push(() => firstOpen(direct.map((address) => () => this.deps.dial(address, record.fingerprint))));
     routes.push(() => { way = 'rtc'; return this.meeting?.rtc?.(record) ?? Promise.reject(new Error('no direct path')); }, () => { way = 'tunnel'; return this.meeting?.tunnel(record) ?? Promise.reject(new Error('not at the meeting server')); });
     const result = await openChannel(routes, this.signer(), record.fingerprint, () => Boolean(this.live(deviceId)));
@@ -340,7 +341,7 @@ export class DeviceMesh implements DeviceService {
       const peer = this.live(deviceId);
       if (peer) return peer; // the link the other PC dialed meanwhile stays
     } else if ('channel' in result) {
-      const peer = this.attach(deviceId, this.peerOf(deviceId, result.channel), this.deps.identity.deviceId);
+      const peer = this.attach(deviceId, this.peerOf(deviceId, result.channel), this.deps.identity.deviceId, way);
       if (peer.channel === result.channel) this.deps.log.info('peer dialed', { deviceId, way }); // accepted links log 'peer connected' (http/peer.ts)
       return peer;
     }
@@ -365,7 +366,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   /** Makes `peer` the link to `deviceId` and returns the link that stays (see the tie-break). */
-  private attach(deviceId: string, peer: RpcPeer, dialer: string): RpcPeer {
+  private attach(deviceId: string, peer: RpcPeer, dialer: string, via?: Via): RpcPeer {
     const record = this.repo.get(deviceId);
     if (this.closed || !record || !this.linkable(record)) {
       peer.channel.close();
@@ -385,7 +386,7 @@ export class DeviceMesh implements DeviceService {
       current.peer.channel.close();
     }
     const outdated = belowFloor(peer.channel.peerVersion);
-    const link: Link = { peer, dialer, at: now, ...(outdated ? { outdated: true as const } : {}) };
+    const link: Link = { peer, dialer, at: now, ...(outdated ? { outdated: true as const } : {}), ...(via ? { via } : {}) };
     this.links.set(deviceId, link);
     this.unreachable.delete(deviceId);
     this.retries.cancel(deviceId);
@@ -444,7 +445,9 @@ export class DeviceMesh implements DeviceService {
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
     const userName = record.user === undefined ? undefined : this.deps.userName?.(record.user);
     const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
-    return this.updateOnly(record.id) ? { ...device, outdated: record.caps.version ? { version: record.caps.version } : {} } : device;
+    const link = this.links.get(record.id), via = link && !link.peer.channel.closed ? link.via : undefined; // 7-2.4: direct, WebRTC or the meeting tunnel
+    const shown = via ? { ...device, via } : device;
+    return this.updateOnly(record.id) ? { ...shown, outdated: record.caps.version ? { version: record.caps.version } : {} } : shown;
   }
 
   /** The link to `deviceId` is up and update-only (the other PC is below the floor). */
