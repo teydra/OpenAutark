@@ -593,7 +593,7 @@ public final class DraftSyncTest {
         check(close.contains("UseLink.onDraft(null);") && close.contains("syncWork.shutdownNow();") && close.contains("main.removeCallbacks(draftRound);"), "closing ends the rounds");
         check(button.contains("shared.news(null); // and the line meets the PC's\n            syncDraft();"), "a link starts a round");
         check(between(button, "private void open()", "private void collapse()").contains("shared.news(null);\n        syncDraft();"), "opening the bubble reads the PC's line");
-        check(between(button, "private void setBusy(", "\n    }").contains("if (!on) syncDraft();"), "what waited for a send meets after it");
+        check(between(button, "private void setBusy(", "\n    }").contains("if (!on) { joinLater(); syncDraft(); }"), "what waited for a send meets after it (the camera's shots too)");
         check(button.contains("return closed || busy || !BubbleLock.readable(locked());"), "a locked phone shows and sends nothing of it");
         String keep = between(button, "private void keepDraft()", "\n    }");
         check(keep.indexOf("shared.state()") > 0 && keep.indexOf("shared.state()") < keep.indexOf("syncDraftSoon();"), "every change is on the phone's disk before it goes out");

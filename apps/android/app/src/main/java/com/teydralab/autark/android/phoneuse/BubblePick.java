@@ -1,14 +1,16 @@
-// Owns: the bubble's way to the camera app and to the phone's file picker (owner 24.11.2026, task_r0y9wcex: "ein Foto
-// aufnehmen kann, also in die Kamera-App kommt" – "Dateien vom Handy anhängen"). The panel folds for the picker.
-// This invisible activity (one pixel, so phone use reads
-// the app under it; a task of its own, not in Recents) starts the camera app (ACTION_IMAGE_CAPTURE into a CaptureFiles
-// file; the camera right is asked first, as Android refuses the capture to an app that declares it without having it)
-// or Android's document picker (ACTION_OPEN_DOCUMENT, any type, several at once), and copies what came back into the
-// app's cache (cache/bubble/) while the read grant still holds – a photo turned upright and at most PHOTO_PX on its
-// longest side (JPEG 85), a file as it is, at most TodoPost.FILE_MAX_BYTES. Done hears once on the main thread: the
-// files with a small picture for images, and one line for the person when something did not come (null when the person
-// just went back). Files left in cache/bubble/ longer than KEEP_MS go at the next pick.
-// Never: shows anything itself, reads a file the person did not pick, or keeps a picked file outside cache/bubble/.
+// Owns: what the bubble needs a window of the app's own for (owner 24.11.2026, task_r0y9wcex: "Dateien vom Handy
+// anhängen"; Stanislaus 20.12.2026: the camera is the bubble's own preview – BubbleCamera –, never the camera app, and
+// the paperclip shows the clipboard's and the gallery's pictures inline). The panel folds for it.
+// This invisible activity (one pixel, so phone use reads the app under it; a task of its own, not in Recents) asks
+// Android once for the camera (and the microphone for a video's sound) or for the photos (the gallery row), reads the
+// clipboard's picture (only a focused window may), or starts Android's document picker (ACTION_OPEN_DOCUMENT, any type,
+// several at once) and copies what came back into the app's cache (cache/bubble/) while the read grant still holds – a
+// file as it is, at most TodoPost.FILE_MAX_BYTES. A photo from BubbleCamera is turned upright and at most PHOTO_PX on its
+// longest side (JPEG 85) here too. Done hears once on the main thread: the files with a small picture for images, and
+// one line for the person when something did not come (null when the person just went back or only answered Android).
+// Files left in cache/bubble/ longer than KEEP_MS go at the next pick.
+// Never: shows anything itself, starts the camera app, reads a file the person did not pick, or keeps a picked file
+// outside cache/bubble/.
 package com.teydralab.autark.android.phoneuse;
 
 import android.Manifest;
@@ -30,13 +32,11 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
 import com.teydralab.autark.android.ClipPicture;
-import com.teydralab.autark.android.CaptureFiles;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -73,19 +73,25 @@ public final class BubblePick extends Activity {
     /** A photo's longest side (enough for an agent to read a sign or a screen, a tenth of a camera's file). */
     private static final int PHOTO_PX = 2048;
     private static final long KEEP_MS = 3L * 24 * 60 * 60_000;
-    private static final int CAMERA = 61, FILES = 62, ASK = 63;
+    private static final int FILES = 62, ASK = 63;
     private static Done waiting;
-    private enum Action { CAMERA, FILES, CLIPBOARD }
+    private enum Action { CAMERA, FILES, CLIPBOARD, PHOTOS }
     private static Action wanted;
-    private static int thumbPx = 96;
+    private static volatile int thumbPx = 96; // also written from the bubble camera's worker
     private final Handler main = new Handler(Looper.getMainLooper());
     private Done done;
     private Action action;
     private boolean clipboardStarted;
-    private File captured;
 
-    /** The camera app; the photo comes back to `to`. `thumb`: the small picture's height in px. */
+    /** Android's question for the camera (and the microphone, for a video's sound); nothing comes back but a line when refused –
+     *  the bubble opens its own camera then (BubbleCamera). `thumb`: the small picture's height in px. */
     static void photo(Context context, int thumb, Done to) { start(context, thumb, to, Action.CAMERA); }
+
+    /** A photo from the bubble's own camera, turned upright and sized like every photo of the draft; the raw file goes. */
+    static Got photo(Context context, File shot, int thumb) {
+        thumbPx = Math.max(16, thumb);
+        return photoFrom(context, shot);
+    }
 
     /** The phone's file picker; the files come back to `to`. */
     static void files(Context context, int thumb, Done to) { start(context, thumb, to, Action.FILES); }
@@ -143,8 +149,35 @@ public final class BubblePick extends Activity {
                         "Clipboard not available.");
             }, 1_500);
         } else if (action == Action.FILES) openFiles();
-        else if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[] { Manifest.permission.CAMERA }, ASK);
-        else openCamera();
+        else if (action == Action.PHOTOS) {
+            String photos = BubbleGallery.permission(this);
+            if (photos == null || checkSelfPermission(photos) == PackageManager.PERMISSION_GRANTED) end(Collections.emptyList(), null);
+            else requestPermissions(new String[] { photos }, ASK);
+        } else askCamera();
+    }
+
+    /** The camera, and the microphone with it when it is missing (a video's sound); granted before: back at once. */
+    private void askCamera() {
+        List<String> ask = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) ask.add(Manifest.permission.CAMERA);
+        if (micToAsk(this) || (!ask.isEmpty() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)) {
+            ask.add(Manifest.permission.RECORD_AUDIO);
+            asked(this).edit().putBoolean(MIC_ASKED, true).apply();
+        }
+        if (ask.isEmpty()) { end(Collections.emptyList(), null); return; }
+        requestPermissions(ask.toArray(new String[0]), ASK);
+    }
+
+    private static final String MIC_ASKED = "camera_mic_asked";
+
+    private static android.content.SharedPreferences asked(Context context) {
+        return context.getSharedPreferences("todo_button", Context.MODE_PRIVATE);
+    }
+
+    /** A video's sound was never asked for (the camera came granted from before): the camera's first open asks once. */
+    static boolean micToAsk(Context context) {
+        return context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                && !asked(context).getBoolean(MIC_ASKED, false);
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -152,42 +185,41 @@ public final class BubblePick extends Activity {
         if (!focused || done == null || action != Action.CLIPBOARD || clipboardStarted) return;
         clipboardStarted = true;
         ClipPicture.readBytes(this, (name, mime, bytes, problem) -> {
-            File cached = null;
-            Got got = null;
-            if (bytes != null) {
-                try {
-                    cached = newFile(this, "paste", "bin");
-                    try (OutputStream out = new FileOutputStream(cached)) { out.write(bytes); }
-                    got = new Got(TodoPost.Item.FILE, cached, name, mime, imageThumb(cached));
-                } catch (IOException | RuntimeException error) {
-                    if (cached != null) cached.delete();
-                }
-            }
-            Got result = got;
+            Got result = pasted(this, name, mime, bytes);
             main.post(() -> {
                 if (done == null) { if (result != null) result.file.delete(); return; }
-                String line = "empty".equals(problem) || "type".equals(problem)
-                        ? ("No picture in the clipboard.")
-                        : "size".equals(problem) ? ("The picture is larger than 15 MB.")
-                        : ("Could not read the picture.");
-                end(result == null ? Collections.emptyList() : Collections.singletonList(result), result == null ? line : null);
+                end(result == null ? Collections.emptyList() : Collections.singletonList(result), result == null ? clipLine(problem) : null);
             });
         });
     }
 
-    private void openCamera() {
+    /** The clipboard's picture as a file in cache/bubble/, or null (any thread). Also the panel's own paste (TodoButton.pasteHere). */
+    static Got pasted(Context context, String name, String mime, byte[] bytes) {
+        if (bytes == null) return null;
+        File cached = null;
         try {
-            Uri out = CaptureFiles.create(this, "jpg");
-            captured = CaptureFiles.fileOf(this, out);
-            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-                    .putExtra(MediaStore.EXTRA_OUTPUT, out)
-                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            intent.setClipData(ClipData.newRawUri("capture", out)); // the grant covers EXTRA_OUTPUT on every Android version
-            startActivityForResult(intent, CAMERA);
-        } catch (IOException | ActivityNotFoundException | SecurityException error) {
-            end(Collections.emptyList(), "No camera app opened.");
+            cached = newFile(context, "paste", "bin");
+            try (OutputStream out = new FileOutputStream(cached)) { out.write(bytes); }
+            return new Got(TodoPost.Item.FILE, cached, name, mime, imageThumb(cached));
+        } catch (IOException | RuntimeException error) {
+            if (cached != null) cached.delete();
+            return null;
         }
     }
+
+    static String clipLine(String problem) {
+        return "empty".equals(problem) || "type".equals(problem) ? "No picture in the clipboard."
+                : "size".equals(problem) ? "The picture is larger than 15 MB." : "Could not read the picture.";
+    }
+
+    /** One picture the person tapped in the panel's own gallery row, copied like a picked file (a worker thread). */
+    static Got gallery(Context context, Uri uri, int thumb, String[] problem) {
+        thumbPx = Math.max(16, thumb);
+        return copy(context, uri, problem);
+    }
+
+    /** Android's question for the photos (the panel's gallery row); nothing is picked, the panel comes back. */
+    static void allowPhotos(Context context, int thumb, Done to) { start(context, thumb, to, Action.PHOTOS); }
 
     private void openFiles() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
@@ -200,37 +232,30 @@ public final class BubblePick extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         if (code != ASK) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) openCamera();
+        if (action == Action.PHOTOS) { end(Collections.emptyList(), null); return; } // the panel's row shows what Android allowed
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) end(Collections.emptyList(), null);
         else end(Collections.emptyList(), "Camera not allowed – allow it for Autark in the phone's settings.");
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code != CAMERA && code != FILES) return;
-        if (result != Activity.RESULT_OK) { if (captured != null) captured.delete(); end(Collections.emptyList(), null); return; } // back: nothing, no line
+        if (code != FILES) return;
+        if (result != Activity.RESULT_OK) { end(Collections.emptyList(), null); return; } // back: nothing, no line
         List<Uri> picked = new ArrayList<>();
-        if (code == FILES && data != null) {
+        if (data != null) {
             ClipData clip = data.getClipData();
             if (clip != null) for (int i = 0; i < clip.getItemCount(); i++) add(picked, clip.getItemAt(i).getUri());
             add(picked, data.getData());
         }
-        File shot = captured;
-        captured = null;
         Context app = getApplicationContext();
         Thread copy = new Thread(() -> {
             List<Got> got = new ArrayList<>();
             String[] problem = new String[1];
-            if (code == CAMERA) {
-                Got one = photoFrom(app, shot);
+            for (Uri uri : picked) {
+                if (got.size() >= TodoPost.FILES_MAX) break;
+                Got one = copy(app, uri, problem);
                 if (one != null) got.add(one);
-                else problem[0] = "The camera app gave no photo.";
-            } else {
-                for (Uri uri : picked) {
-                    if (got.size() >= TodoPost.FILES_MAX) break;
-                    Got one = copy(app, uri, problem);
-                    if (one != null) got.add(one);
-                }
-                if (got.isEmpty() && problem[0] == null) problem[0] = "No file came through.";
             }
+            if (got.isEmpty() && problem[0] == null) problem[0] = "No file came through.";
             main.post(() -> end(got, problem[0]));
         }, "autark-bubble-pick");
         copy.setDaemon(true);
@@ -241,7 +266,7 @@ public final class BubblePick extends Activity {
         if (uri != null && "content".equals(uri.getScheme()) && !into.contains(uri)) into.add(uri);
     }
 
-    /** The camera's file upright and at most PHOTO_PX, as JPEG 85 in cache/bubble/; the camera's own file goes. Null: nothing usable. */
+    /** The camera's JPEG upright (its EXIF turn) and at most PHOTO_PX, as JPEG 85 in cache/bubble/; the camera's own file goes. Null: nothing usable. */
     private static Got photoFrom(Context context, File shot) {
         if (shot == null || shot.length() == 0) { if (shot != null) shot.delete(); return null; }
         try {
@@ -276,7 +301,7 @@ public final class BubblePick extends Activity {
     }
 
     /** One picked file copied into cache/bubble/ (at most TodoPost.FILE_MAX_BYTES); null and a line in problem[0] when not. */
-    private Got copy(Context context, Uri uri, String[] problem) {
+    private static Got copy(Context context, Uri uri, String[] problem) {
         String name = null;
         long size = -1;
         try (Cursor row = context.getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE }, null, null, null)) {
@@ -345,7 +370,6 @@ public final class BubblePick extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
-        if (captured != null) captured.delete();
         Done to = done;
         done = null;
         if (to != null) to.picked(Collections.emptyList(), null); // Android closed it before a result: the bubble just comes back

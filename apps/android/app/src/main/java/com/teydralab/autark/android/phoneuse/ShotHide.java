@@ -4,7 +4,8 @@
 // after the view was set invisible, but a slow screen (the emulator's software GPU) needs longer from drawing to the screen,
 // so Android's screenshot got the frame before. Now the wait is for the frame commit (ViewTreeObserver.registerFrameCommitCallback,
 // Android 10+: the frame that no longer shows the view was rendered and handed on) plus SETTLE_MS for the composition; where
-// no commit comes (nothing to draw, an older Android) COMMIT_LIMIT_MS ends it. Never: waits on the main thread (the callers do).
+// no commit comes (nothing to draw, an older Android) COMMIT_LIMIT_MS ends it. A window picture (keep, Android 14+: the app's
+// window alone, 20.12.2026) hides nothing and waits for no frame. Never: waits on the main thread (the callers do).
 package com.teydralab.autark.android.phoneuse;
 
 import android.os.Build;
@@ -17,7 +18,10 @@ final class ShotHide implements View.OnAttachStateChangeListener {
     final BubbleCapture.Shot shot;
     private final ArrayList<View> watched = new ArrayList<>(2);
 
-    ShotHide(boolean explicit) { shot = new BubbleCapture.Shot(explicit); }
+    ShotHide(boolean explicit) { this(explicit, false); }
+
+    /** keep: a window picture, which leaves the overlays out by itself – they stay on the screen. */
+    ShotHide(boolean explicit, boolean keep) { shot = new BubbleCapture.Shot(explicit, keep); }
 
     @Override public void onViewAttachedToWindow(View view) {}
     @Override public void onViewDetachedFromWindow(View view) { shot.cancel(); }
@@ -44,6 +48,7 @@ final class ShotHide implements View.OnAttachStateChangeListener {
         if (!view.isAttachedToWindow()) { shot.cancel(); return; }
         watched.add(view);
         view.addOnAttachStateChangeListener(this);
+        if (shot.keep) { shot.confirmed(); return; } // nothing changed on the screen, no frame to wait for
         waitForFrame(view, main, shot::confirmed, shot::cancel);
     }
 

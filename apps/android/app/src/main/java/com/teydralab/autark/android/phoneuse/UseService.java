@@ -489,7 +489,7 @@ public final class UseService extends AccessibilityService {
         BubbleCapture.Session session = BubbleTyping.session();
         TypeTarget.Screenshot observation = new TypeTarget.Screenshot(screenshotField(null));
         Bitmap full;
-        try { full = capture(session, Long.MAX_VALUE, false, asSeen, observation); }
+        try { full = capture(session, Long.MAX_VALUE, false, asSeen, false, observation); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new UseError("conflict", "The step was interrupted on the phone."); }
         catch (ShotFail none) { android.util.Log.w("autark", "screenshot: " + none.log()); full = null; }
         if (full == null) throw new UseError("unavailable", BubbleTyping.session().exposed
@@ -516,7 +516,7 @@ public final class UseService extends AccessibilityService {
 
     /** One attempt per attachment, never null: no picture is a ShotFail with its reason. A delayed retry could capture a different page. */
     Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard) throws InterruptedException, ShotFail {
-        Bitmap full = capture(session, deadline, waitForKeyboard, false, null);
+        Bitmap full = capture(session, deadline, waitForKeyboard, false, true, null);
         int[] size = TodoPlace.shotSize(full.getWidth(), full.getHeight());
         Bitmap image = checkedImage(full, size[0], size[1]);
         if (session != BubbleTyping.session() || current != this) throw ShotFail.of(ShotFail.Why.CHANGED);
@@ -525,15 +525,18 @@ public final class UseService extends AccessibilityService {
         return image;
     }
 
-    /** One gate for both agent modes, manual attachment, Send and hold. Never on the main thread. */
+    /** One gate for both agent modes, manual attachment, Send and hold. Never on the main thread. windowFirst (the person's
+     *  own picture, 20.12.2026): on Android 14+ the app's window alone when it is alone on the screen, so the bubble
+     *  stays where it is instead of going off and flashing back; the agents keep the display picture with the keyboard. */
     private Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard, boolean asSeen,
-                           TypeTarget.Screenshot observation) throws InterruptedException, ShotFail {
+                           boolean windowFirst, TypeTarget.Screenshot observation) throws InterruptedException, ShotFail {
         if (Build.VERSION.SDK_INT < 30) throw session.denied(Build.VERSION.SDK_INT); // Both callers need the platform screenshot API, including attachments.
         BubbleCapture.Route route = session.route(Build.VERSION.SDK_INT, asSeen);
         if (route == BubbleCapture.Route.DENY) throw session.denied(Build.VERSION.SDK_INT);
         synchronized (shooting) {
             if (session != BubbleTyping.session() || current != this) throw ShotFail.of(ShotFail.Why.CHANGED);
-            BubbleCapture.Page page = route == BubbleCapture.Route.WINDOW ? capturePage(session) : null;
+            BubbleCapture.Page page = route == BubbleCapture.Route.WINDOW ? capturePage(session) : windowFirst ? alone(session) : null;
+            if (page != null) route = BubbleCapture.Route.WINDOW;
             if (waitForKeyboard) {
                 boolean waited = false;
                 // Give the page room to resize. IME visibility never authorizes display capture.
@@ -549,7 +552,8 @@ public final class UseService extends AccessibilityService {
             CountDownLatch done = new CountDownLatch(1);
             UseBubble shown = bubble;
             TodoButton button = todo;
-            ShotHide hide = new ShotHide(asSeen);
+            // the person's own window picture leaves the overlays out, so they stay; agents' pictures still hide them
+            ShotHide hide = new ShotHide(asSeen, windowFirst && page != null);
             BubbleCapture.Shot request = hide.shot;
             try {
                 if (asSeen) Thread.sleep(ShotHide.COMMIT_LIMIT_MS); // let the new bar appear
@@ -628,7 +632,10 @@ public final class UseService extends AccessibilityService {
             String id = root.getViewIdResourceName();
             return getPackageName().equals(pkg) && (getResources().getResourceName(R.id.autark_todo).equals(id)
                     || getResources().getResourceName(R.id.autark_ai_bar).equals(id)
-                    || getResources().getResourceName(R.id.autark_flash).equals(id));
+                    || getResources().getResourceName(R.id.autark_flash).equals(id)
+                    // our camera preview and the drop target (20.12.2026): own overlays, a window picture leaves them out
+                    || getResources().getResourceName(R.id.autark_camera).equals(id)
+                    || getResources().getResourceName(R.id.autark_drop_bin).equals(id));
         }
         if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
             android.view.inputmethod.InputMethodInfo ime = getSystemService(android.view.inputmethod.InputMethodManager.class)
@@ -643,6 +650,14 @@ public final class UseService extends AccessibilityService {
                 .getWindowInsets().getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars());
         return !bounds.isEmpty() && display.contains(bounds) && (bounds.bottom <= bars.top || bounds.right <= bars.left
                 || bounds.top >= display.bottom - bars.bottom || bounds.left >= display.right - bars.right);
+    }
+
+    /** The app's window when it alone fills the screen (Android 14+), else null: then the display picture, the bubble off
+     *  under the flash. */
+    private BubbleCapture.Page alone(BubbleCapture.Session session) {
+        if (Build.VERSION.SDK_INT < 34) return null;
+        try { return capturePage(session); }
+        catch (ShotFail notAlone) { return null; }
     }
 
     /** API 34+ only. A window image omits other windows, including keyboard, panel and system UI. Never

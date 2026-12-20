@@ -149,12 +149,12 @@ public final class BubbleTargetTest {
         String submit = method(button, "    private void submit(boolean omitPage) {");
         check(!submit.contains("headId") && !submit.contains("headProblem()"), "the last chat does not affect a task send");
         check(method(button, "private void renderHead()").contains("openRow == null ? BubbleChat.destination() : BubbleChat.destination(BubbleNow.name(openRow))"), "the visible send target is Tasks, or the row that is open");
-        check(method(button, "private boolean holdStart()").contains("if (!denied) Toast.makeText(service, BubbleChat.destination()"), "the hold shows the task destination unless it must warn about a missing screenshot");
+        check(!method(button, "private boolean holdStart()").contains("BubbleChat.destination()"), "the hold shows no destination toast – the red ring says it listens (20.12.2026)");
         String call = method(button, "private void call()");
         check(call.contains("PhoneRoutes.call(headId)") && call.contains("putExtra(PhoneRoutes.EXTRA, route)"), "the call opens the page call in the head's chat");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
         String render = method(button, "private void renderHead()");
-        check(render.contains("BubbleTarget.calls(headId, headGone, headTitle)") && render.contains("callIcon.setContentDescription(calls)") && render.contains("BubbleTarget.callLine(headId, headGone, headTitle)") && render.contains("rings == null ? View.GONE : View.VISIBLE") && render.contains("keepSend()"), "the call button and the line under it say whom it rings");
+        check(render.contains("BubbleTarget.calls(headId, headGone, headTitle)") && render.contains("callIcon.setContentDescription(calls)") && !render.contains("callLine"), "the call button says whom it rings to TalkBack; no line under it (20.12.2026)");
         check(!method(button, "private void loadPick()").contains("agents.get") && !button.contains("showNames"), "the chooser asks the PC once, the names come with the list");
         check(method(button, "private void callWhenChat(UseLink link)").contains("BubbleTarget.name(summary)"), "the first-tap call names its chat the same way");
         String head = method(button, "private void refreshHead()");
@@ -175,7 +175,26 @@ public final class BubbleTargetTest {
         check(call.contains("BubbleTarget.asksAuto(autoOn(link.deviceId()), currentText())") && call.indexOf("asksAuto") < call.indexOf("seekFirst"), "Call in Auto with words asks first");
         check(auto.contains("link.request(\"calls.auto\", Json.map(\"words\", words)") && auto.contains("autoOnce = true;") && auto.contains("call();") && auto.contains("headId = chat[0]"), "the pick becomes the call's chat, once, and no pick still calls the head's");
         check(method(button, "private void renderPick(List<String[]> rows, String problem)").contains("BubbleTarget.AUTO_ROW, this::chooseAuto"), "the chooser offers Auto");
-        check(method(button, "private void choose(String id, String title)").contains("putBoolean(BubbleTarget.autoKey(device), false)"), "a chosen chat turns Auto off");
+        String chose = method(button, "private void choose(String id, String title)");
+        check(chose.contains("putBoolean(BubbleTarget.autoKey(device), now && autoOn(device))"), "a chosen chat turns Auto off – unless it was tapped while Call listened (a one-off)");
+        check(chose.contains("if (now) { leaveCallTake(); autoOnce = true; call(); }"), "a chat tapped while Call listens is called at once");
+
+        // Call listens first (Stanislaus, 20.12.2026): a tap on Call with nothing written takes the words that say whom.
+        check(BubbleTarget.listensFirst(true, null, false) && BubbleTarget.listensFirst(true, "  ", false), "Auto with an empty draft listens");
+        check(!BubbleTarget.listensFirst(false, "", false) && !BubbleTarget.listensFirst(true, "Paula", false) && !BubbleTarget.listensFirst(true, "", true), "no Auto, words written or the mic busy: no listening");
+        check(!BubbleTarget.callHeard(1_000, 0, 1_000 + BubbleTarget.CALL_SILENT_MS - 1) && BubbleTarget.callHeard(1_000, 0, 1_000 + BubbleTarget.CALL_SILENT_MS), "nothing said: it gives up after the silent time");
+        check(!BubbleTarget.callHeard(1_000, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS - 1) && BubbleTarget.callHeard(1_000, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS), "a short quiet after the words ends the take");
+        check(BubbleTarget.callHeard(1_000, 1_000 + BubbleTarget.CALL_LONGEST_MS, 1_000 + BubbleTarget.CALL_LONGEST_MS), "a long talk ends at the longest time");
+        check(call.contains("if (callTake != null && callTake == dictation) { finishDictation(); return; }") && call.indexOf("listensFirst") < call.indexOf("asksAuto"), "a second tap ends the words; listening comes before the Auto ask");
+        String listen = method(button, "private void listenForCall(UseLink link)");
+        check(listen.contains("startDictation(link, null, null, null);") && listen.contains("callTake = dictation;") && listen.contains("callCompact(true);") && listen.contains("togglePick();"), "it listens with the chooser open and the panel small");
+        String compact = method(button, "private void callCompact(boolean on)");
+        check(compact.contains("field.setMaxLines(on ? 1 : 4)") && compact.contains("on && currentText().trim().isEmpty() ? View.GONE : View.VISIBLE"), "one line with words, none without");
+        check(button.contains("BubbleTarget.callHeard(callSince, take.spokeAt(), SystemClock.elapsedRealtime())"), "quiet after the words ends the take on its own");
+        String heard = method(button, "private void dictated(Dictation take, String text, String problem)");
+        check(heard.contains("if (take == callTake) {") && heard.contains("autoOnce = currentText().trim().isEmpty(); call();"), "the heard words go to Auto; none: the head's chat");
+        check(method(button, "private void collapse()").contains("leaveCallTake();") && method(button, "private void dropDictation()").contains("endCallTake();"), "closing the panel ends the listening");
+        check(!auto.contains("Finding whom") && !method(button, "private void callWhenChat(UseLink link)").contains("Finding the chat"), "no line while the PC picks");
 
         // The use bubble's line (owner 08.12.2026, exact holder 10.12.2026): with an agent on the phone, Send goes to the exact run
         // the bubble showed (its job), as one phoneUse.line – never a task, never a chat line, no dependency on the step's `chat`.
