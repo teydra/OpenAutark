@@ -69,21 +69,30 @@ export function quietUnlessPerson(silent: boolean | undefined, mentions: readonl
  * haben, was Agenten ihnen sagen sollen"): an agent's normal line that @mentions colleagues and no person is meant for
  * them – it stays in the chat's history and reaches whom it names (chat/delivery.ts: a quiet line reaches its mentions),
  * but gives the person no unread mark or notification. `push` stays push.
+ * Review 861: only in a group chat (a 1:1 with the person is their answer, never hidden) and only when the line has no address
+ * to the person – it does not reply to one of their lines. The line is stored quiet in history, not removed.
  */
-export function forColleaguesOnly(mentions: readonly string[], priority: string | undefined): boolean {
-  return priority !== 'important' && mentions.length > 0 && !mentions.some(isPersonMention);
+export function forColleaguesOnly(mentions: readonly string[], priority: string | undefined, where: { group?: boolean; repliesToPerson?: boolean } = {}): boolean {
+  const { group = true, repliesToPerson = false } = where;
+  return group && !repliesToPerson && priority !== 'important' && mentions.length > 0 && !mentions.some(isPersonMention);
+}
+
+/** A group chat: more than two active members (the person and one agent make a 1:1). */
+export function isGroupChat(members: readonly { leftAt?: number | null }[]): boolean {
+  return members.filter((member) => !member.leftAt).length > 2;
 }
 
 /** Posts a run's answer at the end of the chat; only an active member may. `mentions`: who its body @mentions. */
 export function postAgentMessage(core: ChatCore, conversationId: string, agentId: string, runId: string, final: AnswerFinal, mentions: string[]): Message {
-  if (!core.convs.members(conversationId).some(m => m.memberId === agentId && !m.leftAt)) {
+  const members = core.convs.members(conversationId);
+  if (!members.some(m => m.memberId === agentId && !m.leftAt)) {
     throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId } });
   }
   const now = core.s.clock.now();
   const state = final.state ?? 'final';
   const message: Message = {
     id: newId('msg', now), conversationId, seq: 0, authorId: agentId, authorKind: 'agent', kind: 'text', body: agentBody(completeWrittenPaths(core.s.db, runId, final.body)), // 11.12.2026 (task 23.1.106): a file the run wrote is a chip
-    attachments: [], mentions, priority: final.priority ?? 'normal', runId, state, silent: quietUnlessPerson(final.silent, mentions), meta: final.meta ?? {}, createdAt: now,
+    attachments: [], mentions, priority: final.priority ?? 'normal', runId, state, silent: quietUnlessPerson(final.silent || forColleaguesOnly(mentions, final.priority, { group: isGroupChat(members) }), mentions), meta: final.meta ?? {}, createdAt: now,
   };
   const deliver = state === 'final' && Boolean(message.body.trim());
   core.s.db.tx(() => {

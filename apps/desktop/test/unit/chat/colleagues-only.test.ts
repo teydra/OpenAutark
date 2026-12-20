@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { forColleaguesOnly } from '../../../src/runtime/chat/publish-message.ts';
+import { forColleaguesOnly, isGroupChat } from '../../../src/runtime/chat/publish-message.ts';
 import { agent, harness } from './harness.ts';
 
 function office() {
@@ -34,4 +34,24 @@ test('a line to everyone, one naming the person and a push line stay normal', ()
   assert.equal(forColleaguesOnly([], undefined), false);
   assert.equal(forColleaguesOnly([HUMAN_ID], 'normal'), false);
   assert.equal(forColleaguesOnly(['ag_konrad'], 'normal'), true);
+});
+
+test('review 861: not in a chat with the person alone, and not as a reply to one of their lines', () => {
+  assert.equal(forColleaguesOnly(['ag_konrad'], 'normal', { group: false }), false, 'a 1:1 answer is never hidden');
+  assert.equal(forColleaguesOnly(['ag_konrad'], 'normal', { group: true, repliesToPerson: true }), false, 'an address to the person');
+  assert.equal(forColleaguesOnly(['ag_konrad'], 'normal', { group: true }), true);
+  assert.equal(isGroupChat([{}, {}]), false);
+  assert.equal(isGroupChat([{}, {}, {}]), true);
+  assert.equal(isGroupChat([{}, {}, { leftAt: 5 }]), false, 'a member who left does not count');
+});
+
+test('review 861: a reply to the person\'s line stays normal; a run answer in a group is quiet too (postAgentMessage path)', () => {
+  const o = office();
+  const asked = o.chats.send({ conversationId: o.group.id, authorId: HUMAN_ID, body: 'Who takes the build?' });
+  assert.equal(o.say('@Konrad please take it.', { replyTo: asked.id }).silent, false, 'a reply to the person is an address to them');
+  const answer = o.chats.postAgentMessage(o.group.id, 'ag_lukas', 'run_1', { body: '@Konrad please take the build check.', state: 'final' });
+  assert.equal(answer.silent, true, 'quiet in history, reaches Konrad');
+  assert.deepEqual(answer.mentions, ['ag_konrad']);
+  const normal = o.chats.postAgentMessage(o.group.id, 'ag_lukas', 'run_2', { body: 'The release is out.', state: 'final' });
+  assert.equal(normal.silent, false);
 });
