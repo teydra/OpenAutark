@@ -216,7 +216,7 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
 
   // Owner 20.12.2026: with agents only a take sent at once is a voice message too (an agent hears it or gets it heard again)
   const own = await rpc.call('chats.create', { title: 'Plan', agentIds: [manager.id] });
-  const voices = page.locator('.message-scroller .message audio');
+  const voices = page.locator('.message-scroller .message .voice-player'); // the player shows; its <audio> is hidden
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, own.id);
   await voices.first().waitFor({ state: 'detached', timeout: 15_000 });
   await mic.waitFor();
