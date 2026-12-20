@@ -8,7 +8,7 @@ import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { isPaused } from '../../../src/shared/model/tasks.ts';
 import type { WakeReason } from '../../../src/shared/model/runs.ts';
-import { BRAKE_SAME, BRAKE_TURNS, NUDGES } from '../../../src/runtime/tasks/ownership.ts';
+import { BRAKE_SAME, BRAKE_TURNS, NUDGES, QUIET_MS } from '../../../src/runtime/tasks/ownership.ts';
 import { setup } from './fixture.ts';
 
 function world() {
@@ -112,4 +112,34 @@ test('the brake: BRAKE_TURNS automatic turns in a row pause even honest work; a 
   await h.turn('retry', 'One more.', true);
   assert.ok(isPaused(h.tasks.get(h.task.id)!));
   assert.ok(h.chats.messages(h.task.id).some((message) => (message.body ?? '').includes(`${BRAKE_TURNS} automatic turns in a row`)));
+});
+
+test('2#91 + 2#13 the quiet pass: an open task quiet for QUIET_MS with nothing to wake it nudges its owner once per quiet stretch; a time, a wake or a fresh sign keeps it quiet', async () => {
+  const h = world();
+  const quiet = () => h.wakes.list(h.tom.id).filter((w) => w.taskId === h.task.id && w.claimedAt === undefined && /quiet for/.test(w.note ?? ''));
+  h.wakes.claim(h.tom.id);
+  assert.equal(h.ownership.quietPass(), 0, 'just made: not quiet yet');
+  h.clock.advance(QUIET_MS - 60_000);
+  assert.equal(h.ownership.quietPass(), 0, 'not long enough');
+
+  h.clock.advance(2 * 60_000);
+  assert.equal(h.ownership.quietPass(), 1);
+  assert.equal(quiet().length, 1);
+  assert.equal(quiet()[0].reason, 'retry', 'an automatic turn: the brake counts it');
+  assert.match(quiet()[0].note ?? '', /^"Write the notes" has been open and quiet for 31 min and nothing will wake me for it/);
+  h.wakes.claim(h.tom.id);
+  h.clock.advance(QUIET_MS);
+  assert.equal(h.ownership.quietPass(), 0, 'once per quiet stretch, not every pass');
+
+  h.tasks.update(h.task.id, { at: h.clock.now() + 3_600_000 }, 'human'); // a new sign and a time ahead
+  h.clock.advance(QUIET_MS + 60_000);
+  assert.equal(h.ownership.quietPass(), 0, 'its time wakes it');
+  h.tasks.update(h.task.id, { at: null } as never, 'human');
+  h.wakes.wake({ agentId: h.tom.id, reason: 'message', taskId: h.task.id, conversationId: h.chat.id });
+  h.clock.advance(QUIET_MS + 60_000);
+  assert.equal(h.ownership.quietPass(), 0, 'a queued wake');
+  h.wakes.claim(h.tom.id);
+  assert.equal(h.ownership.quietPass(), 0, 'a wake just claimed: its turn may still run');
+  h.clock.advance(QUIET_MS);
+  assert.equal(h.ownership.quietPass(), 1, 'a claim long ago is a lost turn: the next quiet stretch nudges again');
 });

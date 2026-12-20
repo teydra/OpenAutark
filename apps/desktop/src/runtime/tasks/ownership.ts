@@ -16,7 +16,9 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
 import { aiOf } from '../../shared/model/system.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
+import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { OwnershipService, RuntimeServices } from '../contracts.ts';
+import type { Wake } from '../contracts/wakes.ts';
 import { homeElsewhere, isSeat } from '../devices/sync/home.ts';
 import { installReceipt, wakeInstaller } from '../system/install-record.ts';
 import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.ts';
@@ -31,6 +33,7 @@ import { stoodStill } from './givers.ts';
 import { postAsk } from './human.ts';
 import { handOver } from './owners.ts';
 import type { TaskServiceImpl } from './service.ts';
+import { roomOf } from './thread.ts';
 
 export type TurnInput = Parameters<OwnershipService['afterTurn']>[0];
 
@@ -41,6 +44,10 @@ export const NUDGES = 3;
 const BRAKE_NS = 'task_brake';
 const SPENT_NS = 'task_spent_usd'; // per task: up to which dollar multiple of the spend limit it has been asked (spentCheck)
 type Brake = { turns: number; same: number; last: string; nudges: number };
+/** The quiet pass (2#91): how long an open agent task may stay without a sign of work, and how often it is looked at. */
+export const QUIET_MS = 30 * 60_000;
+export const QUIET_PASS_MS = 5 * 60_000;
+const QUIET_NS = 'task_quiet';
 
 /** Why a run the start found cut off was cut: a restart unless its error says another cause (a stall, a limit). */
 function cutCause(error: string | undefined): RestartCause {
@@ -49,11 +56,12 @@ function cutCause(error: string | undefined): RestartCause {
 }
 
 export type OwnershipDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'chats' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
-  & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'paths' | 'notifications' | 'people' | 'devices' | 'dispatcher'>>;
+  & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'paths' | 'notifications' | 'people' | 'devices' | 'dispatcher' | 'scheduler'>>;
 
 export class TaskOwnership implements OwnershipService {
   private readonly s: OwnershipDeps;
   private off: (() => void) | undefined;
+  private quiet: (() => void) | undefined; // the quiet pass on the runtime's clock (start)
   /** The 'team' rows being placed now, each with its one running placing (place). */
   private readonly placing = new Map<string, Promise<void>>();
 
@@ -106,11 +114,7 @@ export class TaskOwnership implements OwnershipService {
     }
     const agentId = task.assigneeId!;
     const now = this.s.clock.now();
-    const woken = task.status !== 'open' || task.ledger.watch !== undefined || (task.at !== undefined && task.at > now)
-      || this.s.wakes.list(agentId).some((w) => w.taskId === id && w.claimedAt === undefined)
-      || this.t.repo.children(id).some((step) => !isFinished(step.status))
-      || (this.s.dispatcher?.activity() ?? []).some((run) => run.agentId === agentId && run.split !== undefined)
-      || backgroundRunning(agentId, id);
+    const woken = this.willWake(task, now, (w) => w.claimedAt === undefined, (run) => run.split !== undefined);
     if (input.outcome === 'done' && !woken && brake.nudges < NUDGES) {
       brake.nudges++;
       tell(this.s, agentId, { reason: 'retry', taskId: id, note: `"${excerpt(task.title, 80)}" is still open and nothing will wake me for it: I finish it, set a wait or a time on it, or close it.` });
@@ -123,6 +127,55 @@ export class TaskOwnership implements OwnershipService {
       return;
     }
     kv.set(BRAKE_NS, id, brake, now);
+  }
+
+  /** Something will wake the owner of an agent's task: a wait, a time ahead, a watch, a wake (as `wake` takes it), an open to-do, a run (as `run` takes it), a background command. */
+  private willWake(task: Task, now: number, wake: (w: Wake) => boolean, run: (activity: AgentActivity) => boolean): boolean {
+    const agentId = task.assigneeId!;
+    return task.status !== 'open' || task.ledger.watch !== undefined || (task.at !== undefined && task.at > now)
+      || this.s.wakes.list(agentId).some((w) => w.taskId === task.id && wake(w))
+      || this.t.repo.children(task.id).some((step) => !isFinished(step.status))
+      || (this.s.dispatcher?.activity() ?? []).some((activity) => activity.agentId === agentId && run(activity))
+      || backgroundRunning(agentId, task.id);
+  }
+
+  /**
+   * Build list 2#91 + 2#13 ("agents must keep working – Autark should remind"): the done check above meets only a turn
+   * that ended done; a task whose turn failed, whose wake was lost or that came from another PC stayed open in silence.
+   * Each pass (compose/services.ts, every QUIET_PASS_MS) wakes the owner of every open agent task on this PC that nothing
+   * will wake and that saw no change, step or line for QUIET_MS – once per quiet stretch (QUIET_NS holds the moment it
+   * reminded about); the nudge is an automatic turn, so the brake still counts it. Returns how many it woke.
+   */
+  quietPass(now = this.s.clock.now()): number {
+    const kv = new KvRepo(this.s.db);
+    let woke = 0;
+    let rows: Array<{ id: string }> = [];
+    try {
+      rows = this.s.db.all<{ id: string }>(`SELECT id FROM tasks WHERE assignee_kind = 'agent' AND status = 'open' AND assignee_id IS NOT NULL AND updated_at <= ?`, [now - QUIET_MS]);
+    } catch (error) { this.s.log?.warn('quiet pass failed', { error: String(error) }); return 0; }
+    for (const { id } of rows) {
+      try {
+        const task = this.t.repo.get(id);
+        if (!task || isFinished(task.status) || isPaused(task) || task.assigneeKind !== 'agent' || !task.assigneeId) continue;
+        if (!this.active(task.assigneeId) || !this.here(task)) continue;
+        const last = this.lastSign(task);
+        if (now - last < QUIET_MS || (kv.get<number>(QUIET_NS, id) ?? 0) >= last) continue;
+        // a queued wake, or one claimed within the quiet span (its turn may still run); one claimed long ago is a lost turn
+        if (this.willWake(task, now, (w) => w.claimedAt === undefined || now - w.claimedAt < QUIET_MS, (activity) => activity.taskId === id || activity.split !== undefined)) continue;
+        kv.set(QUIET_NS, id, last, now);
+        const minutes = Math.round((now - last) / 60_000);
+        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, key: `quiet:${id}`, note: `"${excerpt(task.title, 80)}" has been open and quiet for ${minutes} min and nothing will wake me for it: I go on with it, set a wait or a time on it, or close it.` });
+        this.s.log?.info('quiet pass: woke the owner', { taskId: id, agentId: task.assigneeId, minutes });
+        woke++;
+      } catch (error) { this.s.log?.warn('quiet pass: a task was skipped', { taskId: id, error: String(error) }); }
+    }
+    return woke;
+  }
+
+  /** The newest sign of work on a task: its change, its last step, the last line in its room. */
+  private lastSign(task: Task): number {
+    const line = this.s.db.get<{ at: number | null }>('SELECT MAX(created_at) AS at FROM messages WHERE conversation_id = ?', [roomOf(task)])?.at ?? 0;
+    return Math.max(task.updatedAt ?? 0, task.ledger.movedAt ?? 0, line);
   }
 
   /**
@@ -178,7 +231,8 @@ export class TaskOwnership implements OwnershipService {
     return continued;
   }
 
-  /** Rows that arrive or change (from here or another PC) with an archived owner go to its successor; returns the stop. */
+  /** Rows that arrive or change (from here or another PC) with an archived owner go to its successor; the quiet pass every
+   *  QUIET_PASS_MS on the runtime's clock; returns the stop. */
   start(): () => void {
     this.off ??= this.s.bus.on('task.upserted', (task) => {
       // Round 18: the person's Stop (a pause) or a drop ends the task's background commands; they wake nobody then
@@ -186,12 +240,15 @@ export class TaskOwnership implements OwnershipService {
       if (isFinished(task.status)) return;
       if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);
     });
+    this.quiet ??= this.s.scheduler?.every(QUIET_PASS_MS, this.s.clock.now() + QUIET_PASS_MS, async () => this.quietPass());
     return () => this.stop();
   }
 
   stop(): void {
     this.off?.();
     this.off = undefined;
+    this.quiet?.();
+    this.quiet = undefined;
   }
 
   /** Work of archived agents goes to their successors. Returns how many of them had some. */
