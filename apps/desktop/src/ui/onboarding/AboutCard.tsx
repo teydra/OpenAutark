@@ -27,6 +27,8 @@
 // saved-passwords card after it is gone; it saves these choices and opens the Manager's chat (first-run.ts finishFirstRun).
 // 08.12.2026 (Stanislaus, task 3.4.14): Start with Secure preselected and untouched says once, in one line above the
 // buttons, what Secure means for the team, with a one-tap switch to Trust AI; Start then starts with Secure.
+// CEO 20.12.2026: a company made with "New company" (first-run.ts newCompany) has its name and person from that dialog –
+// the card then shows no name, company or picture fields (first-run-model.ts asksNames).
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company), security and library.publish, or
 // draws the tour.
 
@@ -44,8 +46,8 @@ import { Button } from '../lib/ui.tsx';
 import { firstRunSecurity, MODE_ROWS, SECURE_WEAKER } from '../settings/security-model.ts';
 import { USAGE_LINE } from '../settings/usage-count.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
-import { aboutDefaults, cannotUseTools, libraryPatch, noToolsLine, secureAsks, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
-import { finishFirstRun, goStep } from './first-run.ts';
+import { aboutDefaults, asksNames, cannotUseTools, libraryPatch, noToolsLine, secureAsks, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
+import { finishFirstRun, goStep, newCompany } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
@@ -68,8 +70,11 @@ export const SECURE_START = 'Start with Secure';
 
 export function AboutCard() {
   const profile = settings.value?.profile;
-  const [name, setNameState] = useState(draft.name ?? profile?.name ?? '');
-  const [company, setCompanyState] = useState(draft.company ?? profile?.company ?? '');
+  const [typedName, setNameState] = useState(draft.name ?? profile?.name ?? '');
+  const [typedCompany, setCompanyState] = useState(draft.company ?? profile?.company ?? '');
+  const names = asksNames(newCompany.value, profile); // "New company" asked both already
+  const name = names ? typedName : profile!.name;
+  const company = names ? typedCompany : profile!.company;
   const defaults = aboutDefaults(settings.value, conversations.value); // read each render: the chats may arrive after the card
   const [chosenMode, setModeState] = useState<SecurityMode | undefined>(draft.mode);
   const mode = chosenMode ?? defaults.mode;
@@ -140,7 +145,7 @@ export function AboutCard() {
         <input type="checkbox" checked={share} onChange={(event) => setShare(event.currentTarget.checked)} />
         <span class="first-run-access-text"><span class="first-run-access-title">{SHARE_TITLE}</span> – {SHARE_TEXT}</span>
       </label>
-      <div class="first-run-fields">
+      {names && <div class="first-run-fields">
         <label class="first-run-field">
           <span class="field-label">Your name</span>
           <input class="input" required autocomplete="name" maxLength={120} value={name} onInput={(event) => setName(value(event))} />
@@ -150,8 +155,8 @@ export function AboutCard() {
           <input id="first-run-company" required class="input" aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
           <small id="first-run-company-help" class="first-run-access-note">Your agents use this name to know who they work for.</small>
         </div>
-      </div>
-      {account && <Photo name={name} photo={photo === null ? account.photo : photo} change={setPhoto} />}
+      </div>}
+      {names && account && <Photo name={name} photo={photo === null ? account.photo : photo} change={setPhoto} />}
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
       {secureNote && (
         <p class="first-run-note first-run-secure-note" role="status" ref={noteLine}>

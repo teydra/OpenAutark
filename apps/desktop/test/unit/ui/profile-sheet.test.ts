@@ -450,3 +450,20 @@ test('Join another profile: only the others here are offered, and one is joined 
   assert.deepEqual(two.joined(), [['profiles.join', { profileId: 'other' }]]);
   assert.equal(two.closed(), 1);
 });
+
+test('New company by a user with a name asks only the company name and takes that user (CEO 20.12.2026)', async () => {
+  const { page, root, fire } = open(false);
+  const calls: unknown[][] = [];
+  page.rpc.call = (method: string, params: unknown) => { if (/^profiles\./.test(method)) calls.push([method, params]); return Promise.resolve({ ok: true, id: 'company-5' }); };
+  const entries = ['own', 'other'].map((id) => ({ current: id === 'own', profile: { id, name: id, username: id } }));
+  page.act(() => page.render(page.h(page.ProfileForm, { mode: 'new', entries, close() {} }), root));
+  const form = root.byClass('local-profile')[0]!;
+  assert.equal(form.byClass('user-pick-row').length, 0, 'no user to pick again');
+  assert.doesNotMatch(form.textContent, /New user/);
+  const inputs = form.byClass('input');
+  assert.equal(inputs.length, 1, 'only the company name');
+  fire(Object.assign(inputs[0]!, { value: 'Acme' }), 'input');
+  fire(form, 'submit');
+  await settle(5);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['profiles.createCompany', { company: 'Acme', profileId: 'own' }]]);
+});

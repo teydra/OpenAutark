@@ -12,7 +12,7 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 import type { Task } from '../../../src/shared/model/tasks.ts';
 import { ORIGIN } from '../../../src/runtime/old-data/consent.ts';
 import {
-  CARDS, TOUR_STEP, asksPaidUse, firstRunShown, libraryPatch, nextStep, noUsableModel, continueWithoutAi, oldDataChoices, previousStep, profilePatch, stepText,
+  CARDS, TOUR_STEP, asksNames, asksPaidUse, firstRunShown, libraryPatch, nextStep, noUsableModel, continueWithoutAi, oldDataChoices, previousStep, profilePatch, stepText,
 } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const account = (extra: Partial<Account> = {}): Account => ({ id: 'acc', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', ...extra }) as Account;
@@ -192,4 +192,13 @@ test('the Welcome card draws them with the Tasks page\'s own tool, one answer pa
   assert.match(src('OldDataChoices.tsx'), /import \{ TodoWidget \} from '\.\.\/tasks\/TodoWidget\.tsx'/);
   assert.doesNotMatch(src('OldDataChoices.tsx'), /rpc\.call/, 'no second answer mechanism');
   assert.match(src('FirstRun.tsx'), /step === TOUR_STEP && !connecting\.value && <OldDataChoices \/>/);
+});
+
+test('a company made with "New company" asks neither its name nor the person again on the About card (CEO 20.12.2026)', () => {
+  assert.equal(asksNames(true, { name: 'Stanislaus', company: 'Teydra Lab' }), false);
+  assert.equal(asksNames(true, { name: 'Stanislaus', company: '' }), true, 'one still missing is asked');
+  assert.equal(asksNames(true, undefined), true);
+  assert.equal(asksNames(false, { name: 'Stanislaus', company: 'Teydra Lab' }), true, 'a first company or Set up again shows both, as before');
+  const card = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AboutCard.tsx'), 'utf8');
+  assert.match(card, /\{names && <div class="first-run-fields">/);
 });
