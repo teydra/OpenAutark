@@ -60,7 +60,7 @@ interface Turn { turn: number; name: string; at: number; done?: true; text?: str
 type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string } | { kept: true } | { failed: true };
 interface Recording {
   start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number; who?: string }; posted?: string;
-  /** Its media tags and the media folder's copy are made (keep). */
+  /** Its media tags and the media folder's copy were tried (keep); one that failed is in the log, and the message has it all. */
   kept?: true;
   /** How often it could not be finished. */
   failed: number;
@@ -311,7 +311,7 @@ export class Recordings {
       const said = this.said(rec);
       if (this.s.chats.get(conversationId) && (rec.bytes || rec.turns.size || BROKE_OFF[rec.end!.why])) {
         if (!rec.posted) await this.post(rec, said);
-        if (!rec.kept) await this.keep(rec, said);
+        if (!rec.kept) await this.keep(rec);
         await summarise({ s: this.s, open: this.options.open, stopped: () => this.stopped }, rec, said);
         if (this.stopped) return;
       }
@@ -378,22 +378,17 @@ export class Recordings {
     return out.sort((a, b) => a.at - b.at);
   }
 
-  /** Its name, length and transcript, the same each time: a step done again after a restart makes the same files. */
-  private made(rec: Recording, said: Said[]) {
-    const { startedAt, title } = rec.start;
+  private async post(rec: Recording, said: Said[]): Promise<void> {
+    const { conversationId, startedAt, title, id } = rec.start;
     const long = Math.max(0, rec.end!.at - startedAt);
     const when = new Date(startedAt);
     const name = `${title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim() || 'Meeting'} ${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())} ${two(when.getHours())}.${two(when.getMinutes())}`;
     const names = [...new Set(said.map((line) => line.name))];
     const lost = [...rec.turns.values()].filter((turn) => turn.lost).length;
+    const words = said.length > lost;
     const transcript = [`# ${title}: transcript`, `${day(startedAt)}, ${lasted(long)}. Spoke: ${names.join(', ')}.`, ...said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`)].join('\n\n') + '\n'; // Markdown joins single lines: each is a paragraph, here and in the message
-    return { long, name, names, lost, words: said.length > lost, transcript, named: path.join(rec.dir, `${name}.webm`) };
-  }
-
-  private async post(rec: Recording, said: Said[]): Promise<void> {
-    const { conversationId, startedAt, id } = rec.start;
-    const { long, name, names, lost, words, transcript, named } = this.made(rec, said);
     const attachments: Attachment[] = [];
+    const named = path.join(rec.dir, `${name}.webm`);
     if (rec.bytes) {
       if (!(await writeWithDuration(path.join(rec.dir, SOUND), named, long))) await copyFile(path.join(rec.dir, SOUND), named);
       const sound = await this.s.files.putPath(named, 'audio/webm');
@@ -417,14 +412,12 @@ export class Recordings {
   }
 
   /**
-   * The media tags and the media folder's copy of what the message brought (recording-media.ts). Its own line in the log: a
-   * crash after the message makes them at the next start, and a copy made before the crash is not made twice (keepCopy).
+   * The media tags and the media folder's copy of the very files the message brought (recording-media.ts). Its own line in
+   * the log: a crash after the message makes them at the next start, and a copy made before the crash is not made twice (keepCopy).
    */
-  private async keep(rec: Recording, said: Said[]): Promise<void> {
+  private async keep(rec: Recording): Promise<void> {
     const files = this.s.chats.message(rec.posted!)?.attachments ?? [];
-    const sound = files.find((file) => file.name.endsWith('.webm')), notes = files.find((file) => file.name.endsWith(' transcript.md'));
-    const { name, transcript, named } = this.made(rec, said);
-    await keepRecording(this.s, rec.start.id, { name, named: sound ? named : undefined, transcript: notes ? transcript : undefined, soundId: sound?.fileId, transcriptId: notes?.fileId });
+    await keepRecording(this.s, rec.start.id, { sound: files.find((file) => file.name.endsWith('.webm')), transcript: files.find((file) => file.name.endsWith(' transcript.md')) });
     await this.jot(rec, { kept: true });
   }
 }

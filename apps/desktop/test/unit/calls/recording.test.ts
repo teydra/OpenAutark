@@ -478,10 +478,16 @@ test('a crash after the message still brings the recording into the media folder
   const lines = readFileSync(log, 'utf8').split('\n');
   const posted = lines.findIndex((line) => line.startsWith('{"posted"'));
   assert.ok(posted >= 0 && lines.indexOf('{"kept":true}') > posted, 'its own line, after the message');
-  // as if the app had crashed between the message and the copy: the line is not there, nor is the transcript's copy
-  writeFileSync(log, lines.filter((line) => line !== '{"kept":true}').join('\n'));
+  // as if the app had crashed between the message and the copy: the line is not there, nor the transcript's copy and tags;
+  // and the words in the log read differently now, which the copy does not take in: it is the message's own file
+  const heard = lines.filter((line) => line.startsWith('{"heard"') && line.includes('"text":"')).length;
+  assert.ok(heard > 0);
+  writeFileSync(log, lines.filter((line) => line !== '{"kept":true}').map((line) => line.startsWith('{"heard"') ? line.replace('"text":"', '"text":"changed ') : line).join('\n'));
   const transcript = readdirSync(folder).find((name) => name.endsWith(' transcript.md'))!;
   rmSync(path.join(folder, transcript));
+  const notes = h.posted()[0]!.attachments.find((file) => /transcript\.md$/.test(file.name))!.fileId;
+  new MediaRepo(h.db).describe(notes, { tags: [] }, h.clock.now());
+  assert.deepEqual(new MediaRepo(h.db).get(notes)?.tags ?? [], []);
   h.state.summary = async () => 'Written later.';
   h.recordings = h.make();
   assert.equal(await h.recordings.finishLeftOver(), 1);

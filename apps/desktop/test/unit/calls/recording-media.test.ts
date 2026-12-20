@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { keepCopy, recordingsFolder } from '../../../src/runtime/calls/recording-media.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -51,5 +51,21 @@ test('another recording of the same name and the same size is not taken for the 
     assert.notEqual(await keepCopy(folder, 'Sales transcript.md', Buffer.from('# Ben\n')), notes, 'bytes too');
     assert.equal(await keepCopy(folder, 'Sales transcript.md', Buffer.from('# Ann\n')), notes);
     assert.equal(readdirSync(folder).length, 4);
+  } finally { temp.cleanup(); }
+});
+
+test('a copy a crash cut short is no file under the real name: the next try writes over its part and leaves none', async () => {
+  const temp = tempDir();
+  try {
+    const folder = path.join(temp.dir, 'media', 'recordings');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, '.Sales.webm.part'), Buffer.alloc(40, 9)); // what a crash in the middle left
+    const source = path.join(temp.dir, 'sound.webm');
+    writeFileSync(source, Buffer.alloc(100, 1));
+    const kept = await keepCopy(folder, 'Sales.webm', source);
+    assert.equal(path.basename(kept), 'Sales.webm', 'the part took no name');
+    assert.deepEqual(readFileSync(kept), Buffer.alloc(100, 1));
+    assert.equal(await keepCopy(folder, 'Sales transcript.md', Buffer.from('# Ann\n')), path.join(folder, 'Sales transcript.md'));
+    assert.deepEqual(readdirSync(folder).sort(), ['Sales transcript.md', 'Sales.webm']);
   } finally { temp.cleanup(); }
 });
