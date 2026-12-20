@@ -30,17 +30,25 @@ function Text({ text }: { text: string }) {
   return <div class="ctx-text">{pieces.map((entry, i) => <div key={i} class="ctx-piece" style={{ '--rows': entry.rows }}>{entry.piece}</div>)}</div>;
 }
 
+/** Expand all's state: every fold open or closed, and how often it was pressed – a press outranks what was opened by hand before it. */
+interface Folding { all: boolean; round: number }
+
 /**
- * A tool, a call, a result or thinking: one row with its name and line; opened, its whole text. `all`: Expand all's state –
- * Block keys a Fold by it, so a change starts every one afresh open or closed in the same render as the button's label
- * (20.12.2026: an effect that copied `all` into the state opened them a frame later, after the label had changed).
+ * A tool, a call, a result or thinking: one row with its name and line; opened, its whole text. Open is worked out in the
+ * render, so Expand all opens every one in the same render as its label (20.12.2026: an effect that copied it into the state
+ * opened them a frame later) and keeps the nodes the rail marks (a remount left it on stale ones).
  */
-function Fold({ block, area, all }: { block: ContextBlock; area?: ContextArea; all: boolean }) {
-  const [open, setOpen] = useState(all);
+function Fold({ block, area, folding }: { block: ContextBlock; area?: ContextArea; folding: Folding }) {
+  const [hand, setHand] = useState<{ round: number; open: boolean } | null>(null);
+  const open = hand?.round === folding.round ? hand.open : folding.all;
   const rows = useMemo(() => (open ? textRows(block.text) + 1 : 1), [open, block.text]);
   return (
     <details class={`ctx-block ctx-fold ${block.kind}`} data-area={area} open={open} style={{ '--rows': rows }}
-      onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
+      onToggle={(event) => {
+        // The toggle the open attribute itself caused changes nothing; only a click keeps its own state.
+        const now = (event.currentTarget as HTMLDetailsElement).open;
+        if (now !== open) setHand({ round: folding.round, open: now });
+      }}>
       <summary class={`ctx-title${block.ok === false ? ' failed' : ''}`}><span class="ctx-name">{block.title}</span><span class="ctx-line">{block.line}</span></summary>
       {open && <Text text={block.text} />}
     </details>
@@ -48,10 +56,11 @@ function Fold({ block, area, all }: { block: ContextBlock; area?: ContextArea; a
 }
 
 /** One part under its name, as it stands in the text. `area`: the first part of an area, `stop`: a message – where the rail jumps to. */
-function Block({ block, area, stop, all }: { block: ContextBlock; area?: ContextArea; stop?: number; all: boolean }) {
+function Block({ block, area, stop, folding }: { block: ContextBlock; area?: ContextArea; stop?: number; folding: Folding }) {
   const { kind, text } = block;
-  const rows = useMemo(() => textRows(text) + (kind === 'note' ? 0 : 1), [text, kind]);
-  if (block.line !== undefined) return <Fold key={all ? 'all' : 'each'} block={block} area={area} all={all} />;
+  const folded = block.line !== undefined;
+  const rows = useMemo(() => (folded ? 0 : textRows(text) + (kind === 'note' ? 0 : 1)), [folded, text, kind]);
+  if (folded) return <Fold block={block} area={area} folding={folding} />;
   return (
     <div class={`ctx-block ${kind}`} data-area={area} data-stop={stop} style={{ '--rows': rows }}>
       {kind !== 'note' && <div class={`ctx-title${block.ok === false ? ' failed' : ''}`}>{block.title}</div>}
@@ -63,7 +72,7 @@ function Block({ block, area, stop, all }: { block: ContextBlock; area?: Context
 function Context({ part }: { part: ContextPart }) {
   const root = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState<ContextFileType | null>(null);
-  const [all, setAll] = useState(false);
+  const [folding, setFolding] = useState<Folding>({ all: false, round: 0 });
   const blocks = useMemo(() => contextBlocks(part.text), [part.text]);
   const folds = useMemo(() => blocks.some((block) => block.line !== undefined), [blocks]);
   const messages = useMemo(() => blocks.filter(isMessage), [blocks]);
@@ -83,14 +92,18 @@ function Context({ part }: { part: ContextPart }) {
     const keys = blockKeys(blocks);
     let stop = 0;
     return blocks.map((block, i) => (
-      <Block key={keys[i]} block={block} area={block.area === blocks[i - 1]?.area ? undefined : block.area} stop={isMessage(block) ? stop++ : undefined} all={all} />
+      <Block key={keys[i]} block={block} area={block.area === blocks[i - 1]?.area ? undefined : block.area} stop={isMessage(block) ? stop++ : undefined} folding={folding} />
     ));
-  }, [blocks, all]);
+  }, [blocks, folding]);
   return (
     <section class="activity-context" ref={root}>
       <header class="ctx-head">
         <div><strong>{head}</strong><small>{size} · secrets masked{part.cut && ' · shortened, it is too long to keep whole'}</small></div>
-        {folds && <Button aria-pressed={all} onClick={() => setAll(!all)}>{all ? 'Collapse all' : 'Expand all'}</Button>}
+        {folds && (
+          <Button aria-pressed={folding.all} onClick={() => setFolding({ all: !folding.all, round: folding.round + 1 })}>
+            {folding.all ? 'Collapse all' : 'Expand all'}
+          </Button>
+        )}
         <Button icon="copy" busy={busy === 'txt'} disabled={busy !== null} onClick={() => void copy('txt')}>Copy as file</Button>
         <Button icon="copy" busy={busy === 'json'} disabled={busy !== null} onClick={() => void copy('json')}>Copy as JSON</Button>
       </header>

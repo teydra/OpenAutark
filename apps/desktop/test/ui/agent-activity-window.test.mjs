@@ -96,8 +96,21 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   await context.getByRole('button', { name: 'Expand all' }).click();
   await context.getByRole('button', { name: 'Collapse all' }).waitFor();
   assert.equal(await context.locator('details.ctx-fold[open]').count(), folds, 'Expand all opens every tool, call and result');
+  // The rail still marks what is on screen: Expand all keeps the very blocks it marks.
+  await context.locator('.ctx-stop', { hasText: 'Chat' }).click();
+  await context.locator('.ctx-stop[aria-current]', { hasText: 'Chat' }).waitFor({ timeout: 5_000 });
+  await context.locator('.ctx-stop', { hasText: 'System prompt' }).click();
+  await context.locator('.ctx-stop[aria-current]', { hasText: 'System prompt' }).waitFor({ timeout: 5_000 });
+  await context.locator('.ctx-block.tool > summary').first().click();
   await context.getByRole('button', { name: 'Collapse all' }).click();
+  await context.getByRole('button', { name: 'Expand all' }).waitFor();
   assert.equal(await context.locator('details.ctx-fold[open]').count(), 0, 'Collapse all closes them');
+  await context.getByRole('button', { name: 'Expand all' }).click();
+  await context.getByRole('button', { name: 'Collapse all' }).waitFor();
+  assert.equal(await context.locator('details.ctx-fold[open]').count(), folds, 'a fold closed by hand opens again with the next Expand all');
+  await context.getByRole('button', { name: 'Collapse all' }).click();
+  await context.getByRole('button', { name: 'Expand all' }).waitFor();
+  assert.equal(await context.locator('details.ctx-fold[open]').count(), 0, 'and closes with the next Collapse all');
   await context.locator('.ctx-stop', { hasText: 'Chat' }).click();
   await context.locator('.ctx-stop[aria-current]', { hasText: 'Chat' }).waitFor();
   assert.ok(await context.getByRole('button', { name: 'Copy as file' }).isEnabled());
