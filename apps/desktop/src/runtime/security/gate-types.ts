@@ -28,6 +28,8 @@ export interface GateRequest {
   /** Same tool + same arguments → same fingerprint ("once" lets one later identical call through). */
   fingerprint: string;
   noLateGrant?: boolean;
+  /** Asks even where the switch is open (a browser step the app recognises as paying, browser/commit-gate.ts); closed stays closed. */
+  confirm?: true;
   chatId?: string;
   /** The agent's task, when the call belongs to one (the wake after a late answer goes there). */
   taskId?: string;

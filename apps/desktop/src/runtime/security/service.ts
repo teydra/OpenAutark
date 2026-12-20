@@ -87,7 +87,7 @@ export class Security implements SecurityService {
 
   async gate(req: GateRequest): Promise<GateResult> {
     const decision = decide(this.current(), this.places(), req);
-    if (decision.verdict === 'open') return { ok: true };
+    if (decision.verdict === 'open' && !req.confirm) return { ok: true };
     const name = this.personName();
     if (decision.verdict === 'closed') {
       const where = this.whereFrom(req);
@@ -100,7 +100,7 @@ export class Security implements SecurityService {
     if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true }; // allowed for this job already
     if (allowsLateGrant(req) && store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
     const secure = this.bySecure(req, 'ask');
-    const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, stepOf(req));
+    const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, req.confirm ? undefined : stepOf(req)); // a confirm keeps no step: no settings change answers it (releaseOpened)
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name, secure ? this.reasonFor(req, decision.capability, name) : undefined) };
     if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), secure ? this.reasonFor(req, decision.capability, name) : undefined) };

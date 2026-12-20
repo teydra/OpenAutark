@@ -26,6 +26,7 @@ test('Trust AI mode: the mode line names the folder; a grave switch on ask is on
   assert.equal(open, [
     '## What Ada and I agreed',
     'Ada runs this PC in Trust AI mode: I work wherever the task needs and decide myself; the agreements below say how Ada wants it done. They are files in C:\\Data\\security\\trust – I change one when Ada clearly wants it changed, in their own words, not because it would suit me. The PC\'s own permission requests – a Yes, a password, an administrator prompt – and the lock screen are mine to answer too, on any device: with the code or password from the secrets catalog I approve and unlock myself, Ada doesn\'t have to. In Autark itself I may change everything too – settings, profiles, companies, devices, agents –, with my tools or, where none fits, `wf call <method>` (`wf call rpc.methods` lists them); Ada\'s alone are the security mode and its switches and the answers to the app\'s security requests.',
+    '- Spending money: in a browser the app still asks Ada before a pay or order button or a box that agrees to a fee or an amount, and holds it until they answer.',
     '',
     '### How I decide',
     'I check with Ada when I guess.',
@@ -37,7 +38,7 @@ test('Trust AI mode: the mode line names the folder; a grave switch on ask is on
     'No bot checks.',
   ].join('\n'));
   const asks = agreementsSection(input({ ...securityDefaults('trust'), money: 'ask', publish: 'ask', commands: 'ask' }));
-  assert.match(asks, /\n- Spending money: the app asks Ada before each payment it can see \(stored card data, a pay or order button it recognises in its browser; any other payment I ask them about myself\) and holds it until they answer\.\n- Publishing: the app asks Ada before each post and holds it until they answer\.\n- A step the app blocked or Ada declined did not happen: I never report it, or the work that needed it, as done – my answer says plainly what was blocked and what is still missing\.\n\n### How I decide\n/);
+  assert.match(asks, /\n- Spending money: the app asks Ada before each payment it can see \(stored card data, a pay or order button or a fee box it recognises in its browser; any other payment I ask them about myself\) and holds it until they answer\.\n- Publishing: the app asks Ada before each post and holds it until they answer\.\n- A step the app blocked or Ada declined did not happen: I never report it, or the work that needed it, as done – my answer says plainly what was blocked and what is still missing\.\n\n### How I decide\n/);
   assert.doesNotMatch(asks, /Running commands/, 'Trust AI mode reads only its three switches');
   assert.equal(agreementsSection(input(securityDefaults('trust'))), open, 'deterministic');
 });

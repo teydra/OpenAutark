@@ -63,6 +63,8 @@ import { quotedTags, type InlineSeen } from './chat-quoted.ts';
 import { idleMarks, markedAt, stripIdle, tidy } from './idle-mark.ts';
 import { heldNote, heldWakeNote, linesSince, type NewLine } from './pre-send.ts';
 import { refusalText } from './declined.ts';
+import { notMineText } from './not-mine.ts';
+import { addressedSeqs, personLine } from '../chat/addressed.ts';
 
 /** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
 export interface ChatBlock { to: string[]; level: ChatLevel; files: string[]; body: string }
@@ -377,6 +379,15 @@ export class ChatOutbox {
     return true;
   }
 
+  /** A chat with two or more agents whose newest person's line did not reach me as my own (an @mention, the picked responder…): a "not me" there is noise. A failing read: posts. */
+  private groupNotAsked(conversationId: string): boolean {
+    try {
+      if (this.services.chats.members(conversationId).filter((m) => m.kind === 'agent' && m.leftAt === undefined).length < 2) return false;
+      const last = this.services.chats.messages(conversationId, { limit: 30 }).filter((m) => m.kind === 'text' && personLine(m)).at(-1);
+      return !last || !addressedSeqs(this.services, this.agentId, conversationId).has(last.seq);
+    } catch { return false; }
+  }
+
   /** A refusal before delivery must also stop the fallback in the task part's room. */
   private refuseTarget(to: string): void {
     this.refused.add(to);
@@ -399,6 +410,12 @@ export class ChatOutbox {
           continue;
         }
         chatId = where.conversationId;
+        // Audit 20.12.2026 (agents/not-mine.ts): "not me" into a chat with other agents is noise – the run log keeps it.
+        if (notMineText(block.body) && this.groupNotAsked(where.conversationId)) {
+          this.delivered.add(target);
+          this.record(`My <chat to="${to}"> block only said it is not mine and was not posted: in a group the one whose matter it is answers, the others stay silent.`, 'chat block not posted');
+          continue;
+        }
         // 06.12.2026: the pre-send look – once per chat and run.
         if (!this.holds.includes(where.conversationId)) {
           const news = this.newLines(where.conversationId);

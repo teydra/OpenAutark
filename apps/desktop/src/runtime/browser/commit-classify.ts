@@ -28,6 +28,10 @@ const norm = (text = '') => text.normalize('NFC').toLowerCase().replace(/[​-�
   .replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 const PAY = words('bezahlen|zahlen|pay|kaufen|buy|purchase|kauf abschließen|bestellen|bestellung (?:aufgeben|abschicken|abschließen|bestätigen)|(?:place|complete|submit|confirm) order|order now|spenden|donate|buchen|book now');
+/** A box's label that agrees to pay (20.12.2026 audit: "Ich zahle die Gebühr", 500 € + 1.000 €/Jahr, ticked without his word). German compounds count ("Teilnahmegebühr"). */
+const FEE = /gebühr|kostenpflichtig|zahlungspflichtig/u;
+const FEE_WORDS = words('zahle|bezahle|zahlen|bezahlen|pay|fee|fees|charge|charged|paid|kaufe|buy|purchase|abonniere|subscribe');
+const BOXES = new Set(['checkbox', 'radio', 'switch', 'menuitemcheckbox', 'menuitemradio']);
 const CHECKOUT = words('checkout|check out|zur kasse');
 const SUBSCRIBE = words('abonnieren|subscribe|upgrade|upgraden|abo abschließen');
 const PRICE = /[€$£]\s?\d|\d\s?(?:[€$£]|eur\b|chf\b)|(?:pro|per|im|\/)\s?(?:monat|month|jahr|year|mo)\b/i;
@@ -55,6 +59,11 @@ const hostOf = (url?: string) => { try { return url ? new URL(url).hostname.toLo
 
 function click(d: BrowserTargetDescription): CommitClass {
   const role = (d.role ?? '').toLowerCase();
+  if (BOXES.has(role) || d.inputType === 'checkbox' || d.inputType === 'radio') {
+    const label = norm(d.name);
+    const free = /gebührenfrei|kostenfrei|kostenlos|free of charge|no fee/u.test(label) && !PRICE.test(d.name ?? '');
+    if (!free && (FEE.test(label) || FEE_WORDS.test(label) || PRICE.test(d.name ?? ''))) return out('money', `the box "${label.slice(0, 80)}" agrees to pay`);
+  }
   if (FIELD_ROLES.has(role) && !d.inputType) return out('none', `a ${role} does not submit`);
   const name = norm(d.name);
   const n = name.split(' ').length > LONG ? '' : name;
@@ -109,7 +118,7 @@ function enterOf(key = ''): 'plain' | 'shift' | 'modified' | undefined {
 }
 
 function decide(d: BrowserTargetDescription): CommitClass {
-  if (d.action === 'click' || d.action === 'double_click') return click(d);
+  if (d.action === 'click' || d.action === 'double_click' || d.action === 'check') return click(d);
   const key = d.action === 'press' ? enterOf(d.key) : d.action === 'type' && d.typesNewline ? 'plain' : undefined;
   if (key === 'shift') return out('none', 'Shift+Enter makes a new line');
   if (key) return enter(d);

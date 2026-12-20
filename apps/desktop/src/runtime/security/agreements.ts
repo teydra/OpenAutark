@@ -43,7 +43,7 @@ const EACH: Readonly<Record<SecuritySwitch, string>> = {
   computer: 'each app I operate', phone: 'each use of it', message: 'each message', publish: 'each post',
   accounts: 'each sign-in, new account or use of a stored password',
   setup: 'each change to the settings, other agents\' instructions, shared skills, modes, prompts or the theme',
-  team: 'each hire, change or archive of an agent', money: 'each payment it can see (stored card data, a pay or order button it recognises in its browser; any other payment I ask them about myself)', feedback: 'each report to Autark\'s maker',
+  team: 'each hire, change or archive of an agent', money: 'each payment it can see (stored card data, a pay or order button or a fee box it recognises in its browser; any other payment I ask them about myself)', feedback: 'each report to Autark\'s maker',
 };
 
 /** The company's own folders as policy.ts ownFolders() has them (FX1 M4: what is open, truthfully). */
@@ -102,6 +102,7 @@ export function agreementsSection(input: AgreementsInput): string {
     for (const key of TRUST_SWITCHES) {
       if (security[key] === 'ask') lines.push(`- ${what(key, name)}: the app asks ${name} before ${EACH[key]} and holds it until they answer.`);
     }
+    if (security.money !== 'ask') lines.push(`- ${what('money', name)}: in a browser the app still asks ${name} before a pay or order button or a box that agrees to a fee or an amount, and holds it until they answer.`);
     if (TRUST_SWITCHES.some((key) => security[key] === 'ask')) lines.push(`- ${blockedRule(name)}`);
     const feedback = feedbackOf(security);
     if (feedback === 'ask') lines.push(`- ${SECURITY_LABELS.feedback}: the app asks ${name} before ${EACH.feedback}.`);

@@ -51,6 +51,7 @@ import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { FailedCalls } from './failed-calls.ts';
 import { prepareWait, withWaitArg } from '../waits/step.ts';
 import { WAIT_ARG } from '../waits/condition.ts';
+import { noteDriven } from '../chat/driven-input.ts';
 
 export interface ToolRegistryOptions {
   /** Late-bound: the registry is itself part of RuntimeServices. */
@@ -364,6 +365,7 @@ export class Registry implements ToolRegistry {
   private async execute(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, action: ActionDescription): Promise<ToolOutput> {
     const remote = ctx.deviceId !== undefined && tool.remote && ctx.deviceId !== safeSelfId(ctx.services);
     if (!remote) {
+      noteDriven(tool.name, input, ctx.agent?.id, Date.now()); // audit 20.12.2026: a line the person's window sends now is this agent's (chat/driven-input.ts)
       const wait = prepareWait(tool, input, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
       if (!wait) return normalizeOutput(await tool.run(input, ctx));
       if ('refused' in wait) return failure(wait.refused);

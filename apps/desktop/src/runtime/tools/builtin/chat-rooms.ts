@@ -45,6 +45,9 @@ function membersOf(ctx: ToolContext, ids: string[]) {
   };
 }
 
+/** A title that names the chat a test: "Test by Sara", "Test_by_Sara_layout", "Test: echo", "Testchat …". */
+export const testTitle = (title: string | undefined): boolean => /^\s*test(?:[\s_:\-–]|chat|lauf|$)/iu.test(title ?? '');
+
 const createChat = defineTool<{ title?: string; members?: string[]; hidden?: boolean; parent?: string; room?: boolean }>({
   name: 'chat.create',
   description: 'Opens a group chat that I lead and returns its id. With "human" it includes the person; without, it is a room of us agents the person can look into. For two of us I use chat.direct.',
@@ -69,8 +72,9 @@ const createChat = defineTool<{ title?: string; members?: string[]; hidden?: boo
     if (ids.length === 1 && !args.title?.trim() && !args.hidden && !args.parent && !args.room) return openDirect(ctx, ids[0]); // K1: one member, no topic – the pair's default 1:1, as the UI's new chat
     const why = scopeRefusal(ctx, [], [ctx.agent.id, ...ids]);
     if (why) return failure(`Nothing was created. ${why}`);
+    const hidden = args.hidden || testTitle(args.title); // audit 20.12.2026: an agent's test chat ("Test by Sara …") stays out of the person's list
     const conversation = ctx.services.chats.create({
-      title: args.title, ...membersOf(ctx, ids), createdBy: ctx.agent.id, lead: ctx.agent.id, settings: args.hidden || args.room ? { ...(args.hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}) } : undefined,
+      title: args.title, ...membersOf(ctx, ids), createdBy: ctx.agent.id, lead: ctx.agent.id, settings: hidden || args.room ? { ...(hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}) } : undefined,
     });
     if (args.parent) {
       try { setParent(ctx.services, conversation.id, args.parent, ctx.agent.id); } catch (error) {
@@ -101,7 +105,7 @@ const directChat = defineTool<{ with: string; topic?: string }>({
     if (!topic) return openDirect(ctx, other);
     const why = scopeRefusal(ctx, [], [ctx.agent.id, other]);
     if (why) return failure(`Nothing was opened. ${why}`);
-    const conversation = ctx.services.chats.create({ title: topic, ...membersOf(ctx, [other]), createdBy: ctx.agent.id, lead: ctx.agent.id });
+    const conversation = ctx.services.chats.create({ title: topic, ...membersOf(ctx, [other]), createdBy: ctx.agent.id, lead: ctx.agent.id, ...(testTitle(topic) ? { settings: { hiddenFromList: true } } : {}) });
     return answer(ctx, conversation.id);
   },
 });
