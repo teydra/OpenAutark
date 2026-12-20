@@ -1,6 +1,7 @@
 // "## Read by" of the live part, Beta only (the chat as a tool call, agents/chat-tool.ts – CEO 20.12.2026: the agent sees
 // who read its message): my own lines of the last WINDOW_MS that a person in their chat has read, one line each –
-// "- ch_… #232 read by Stanislaus Hees". A person has read a line once their cursor in that chat (members.read_seq) reached
+// "- 1.1.2 #232 read by Stanislaus Hees", the line named as every chat line names it (context/message-ref.ts messageRef, never
+// the store's id). A person has read a line once their cursor in that chat (members.read_seq) reached
 // it. As a section of the live part it reaches me only at my next wake, never inside a running call, and a resumed session
 // gets it only when it changed (agents/volatile-delta.ts).
 // Owns: that section and its caps. Never: an agent's reading, a line of someone else, or a chat without a person.
@@ -8,6 +9,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { memberName } from '../chat/titles.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
+import { messageRef } from './message-ref.ts';
 
 /** How far back my lines are looked at. */
 export const RECEIPT_WINDOW_MS = 24 * 60 * 60_000;
@@ -33,7 +35,7 @@ export function readReceiptsSection(services: Services, agentId: string): string
   );
   const readers = new Map<string, string[]>();
   for (const row of rows) {
-    const key = `${row.conversation_id} #${row.seq}`;
+    const key = messageRef({ conversationId: row.conversation_id, seq: row.seq });
     if (!readers.has(key) && readers.size >= RECEIPT_LINES) break;
     readers.set(key, [...(readers.get(key) ?? []), memberName(services, row.member_id) ?? 'a person']);
   }
