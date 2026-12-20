@@ -51,6 +51,8 @@ export interface Routed {
   /** Unsure: who decides and by which rule – the lead of the task's space, else the personal manager. */
   rule?: 'space' | 'personal';
   second?: { id: string; why?: string };
+  /** 4B1/4A7: the other agents the person's line names – they hear of the task with its owner (placeTask). */
+  also?: string[];
 }
 
 /** Who receives work: an agent, the owner (no id) or a colleague (per_…), or "team" before the pick; `routed` when the router placed it. */
@@ -65,6 +67,28 @@ const PICK_QUESTION = `Who gets this work? I pick the target that gets it done b
 const KEEP_QUESTION = `Who gets this line, or is it only to be kept? I pick the target that gets it done best and fastest, and keeping it only when it asks nobody to do anything. ${STEPS_ARE_WORK}`;
 /** The router's "none" because it saw no request (router.md: "no clear request"). */
 const NO_REQUEST = /\bno (?:clear |real |explicit )?(?:request|ask|task)\b/i;
+
+/** A capitalised name as a whole word ("Paula", "Paula," – not "Paulas" or "paula"). */
+const wordOf = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'u');
+
+/**
+ * Build list 4B1 + 4A7 ("…Könntest du das irgendwie halten? Paula" went through the router to Lukas; "only Leo got it"):
+ * the agents among `targets` a line names – by their full name or first name (capitalised, three letters or more) – in the
+ * order the line names them.
+ */
+export function namedIn(text: string, targets: readonly Target[], nameOf: (id: string) => string | undefined): string[] {
+  const hits: Array<{ id: string; at: number }> = [];
+  for (const target of targets) {
+    if (target.kind !== 'agent') continue;
+    const name = nameOf(target.id)?.trim();
+    if (!name) continue;
+    const first = name.split(/\s+/)[0];
+    const at = [name, first].filter((word) => word.length >= 3 && /^\p{Lu}/u.test(word))
+      .map((word) => text.match(wordOf(word))?.index).filter((index): index is number => index !== undefined);
+    if (at.length) hits.push({ id: target.id, at: Math.min(...at) });
+  }
+  return hits.sort((a, b) => a.at - b.at).map((hit) => hit.id);
+}
 
 /** The steps a line lists – parts between commas, semicolons, line breaks or bullets of at least two words each (7-11.2). */
 export function stepsOf(text: string): string[] {
@@ -167,6 +191,16 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
     return { ...to, routed: { ...routed, ...(rule ? { rule } : {}) } };
   };
   if (team && targets.length === 1) return receiverOf(targets[0].id, by);
+  // 4B1/4A7: a person's line that names agents is theirs before any routing – the first named owns it, the others hear of it
+  if (isHumanActor(by)) {
+    const named = namedIn(`${task.title}\n${task.notes ?? ''}`, targets, (id) => s.org?.get(id)?.name);
+    if (named.length) {
+      const [owner, ...also] = named;
+      const others = also.length ? ` (with ${also.map((id) => nameOf(s, id)).join(', ')})` : '';
+      s.log?.info('router: the line names its owner', { taskId: task.id, to: owner, also });
+      return { ...receiverOf(owner, by), routed: { why: `${nameOf(s, owner)} – named in the line${others}.`, by: 'names', ...(also.length ? { also } : {}) } } as Receiver;
+    }
+  }
   let ready = false;
   try { ready = Boolean(s.decisions?.available()); } catch { ready = false; }
   const lone = targets.length < 2;
@@ -366,11 +400,28 @@ export async function placeTask(t: TaskServiceImpl, id: string): Promise<TaskVie
   if (!fresh || fresh.assigneeKind !== 'team' || isFinished(fresh.status)) return undefined; // placed or ended meanwhile
   if (to.kind === 'team' || to.kind === 'keep') throw new WorkforceError('internal', 'The router returned no owner.');
   try {
-    return giveTask(t, id, to, by);
+    const view = giveTask(t, id, to, by);
+    if (to.kind === 'agent') tellNamed(t, id, to.id, to.routed?.also);
+    return view;
   } catch (error) {
     t.s.log?.warn('placing a task failed – its giver keeps it', { taskId: id, error: String(error) });
     const back: Receiver = by === SYSTEM_ID || (!isHumanActor(by) && !t.s.org?.get(by)) ? { kind: 'human' } : receiverOf(by, by);
     return giveTask(t, id, back, by);
+  }
+}
+
+/** 4A7 ("only Leo got it"): every other agent the person's line named hears of the task its owner now has – one wake each, with the task. */
+function tellNamed(t: TaskServiceImpl, taskId: string, ownerId: string, also: readonly string[] | undefined): void {
+  for (const agentId of also ?? []) {
+    if (agentId === ownerId) continue;
+    try {
+      t.s.wakes.wake({
+        agentId, reason: 'task', taskId, coalesceKey: `named:${taskId}`,
+        note: `The person named me in this task too; ${nameOf(t.s, ownerId)} owns it. I read it and add or take what is mine there.`,
+      });
+    } catch (error) {
+      t.s.log?.warn('a named agent was not told of its task', { taskId, agentId, error: String(error) });
+    }
   }
 }
 

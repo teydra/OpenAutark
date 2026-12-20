@@ -171,6 +171,38 @@ test('7-11.2: a person\'s dictated steps without a verb of asking are work – a
   assert.deepEqual(stepsOf('- Mail an Lisa\n- Rechnung prüfen\nok'), ['Mail an Lisa', 'Rechnung prüfen']);
 });
 
+test('4B1 + 4A7: a person\'s line that names agents goes to the first named without asking the router; the others named get a wake on it', async () => {
+  const h = company((request) => ({ choice: h.label('Lukas')(request), confidence: 0.9, reason: 'Lukas – the person\'s contact.' }));
+  h.org.add(agent('ag_paula', 'Paula Berg', { role: 'Assistant', managerId: 'ag_lukas', instructions: SYSTEM_MD('Paula', 'I keep the person\'s day.') }));
+  const one = await h.route({ title: 'Könntest du das irgendwie halten? Paula' });
+  assert.deepEqual([one.assigneeKind, one.assigneeId], ['agent', 'ag_paula']);
+  assert.equal(h.asked.length, 0, 'no model is asked');
+  assert.match(h.lines(one.id)[0]!.text, /→ Paula Berg · Paula Berg – named in the line\.$/);
+
+  const two = await h.route({ title: 'Leo und Jonas: sucht die alte Spezifikation und baut sie nach' });
+  assert.equal(two.assigneeId, 'ag_leo', 'the first named owns it');
+  assert.match(h.lines(two.id)[0]!.text, /Leo – named in the line \(with Jonas\)\.$/);
+  const told = h.wakeRows().filter((row) => row.task_id === two.id && row.agent_id === 'ag_jonas');
+  assert.equal(told.length, 1, 'Jonas hears of it');
+  assert.match(String(told[0]!.note), /The person named me in this task too; Leo owns it\./);
+
+  const fromAgent = await h.route({ title: 'Paula should hold this' }, 'ag_leo');
+  assert.equal(h.asked.length, 1, 'an agent\'s line still goes through the router');
+  assert.equal(fromAgent.assigneeId, 'ag_lukas');
+});
+
+test('namedIn: whole capitalised names or first names, in the order the line names them', async () => {
+  const { namedIn } = await import('../../../src/runtime/tasks/give.ts');
+  const names: Record<string, string> = { a: 'Paula Berg', b: 'Leo', c: 'Al' };
+  const targets = Object.keys(names).map((id) => ({ kind: 'agent' as const, id, label: names[id]! }));
+  const of = (text: string) => namedIn(text, targets, (id) => names[id]);
+  assert.deepEqual(of('Leo, then Paula'), ['b', 'a']);
+  assert.deepEqual(of('Paulas Kalender'), [], 'not a longer word');
+  assert.deepEqual(of('paula, leo'), [], 'not lower case');
+  assert.deepEqual(of('Al fragt Paula Berg'), ['a'], 'a name under three letters is never matched');
+  assert.deepEqual(of('Leopard und Leon'), []);
+});
+
 test('a named target is the pick however low its confidence – no number decides "unsure" (replay 08.12.2026)', async () => {
   const h = company((request) => ({ choice: h.label('Leo')(request), confidence: 0.2, reason: 'Leo – finding the person\'s own words is his archive.', second: { choice: h.label('Lukas')(request), reason: 'Lukas – the person\'s contact.' } }));
   const task = await h.route({ title: 'Find the person\'s original words for the interview answers' });
