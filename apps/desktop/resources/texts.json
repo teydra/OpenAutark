@@ -491,6 +491,7 @@
     "phone.open",
     "phone.record_input",
     "phone.say",
+    "phone.screen_dark",
     "phone.screenshot",
     "phone.status",
     "phone.ui_tree",
