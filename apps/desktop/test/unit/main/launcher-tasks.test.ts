@@ -278,7 +278,8 @@ test('b5 G2 a PC with no screen at all: the systemd service starts the app on Xv
   const line = linuxUnits({ name: 'Autark', executable: '/opt/a' }).service.split('\n').find((l) => l.startsWith('ExecStart='))!;
   const script = /^ExecStart=\/bin\/sh -c '(.*)' sh "\/opt\/a" --background --launcher$/.exec(line)![1]!;
   assert.doesNotMatch(script.replace(/\$\$/g, ''), /\$/, 'every $ doubled, so systemd leaves the variables to sh');
-  assert.equal(script.replace(/\$\$/g, '$'), HEADLESS_DISPLAY);
+  assert.equal(script.replace(/\$\$/g, '$'), `a="\${XDG_CONFIG_HOME:-\$HOME/.config}/autostart/autark.desktop"; ${HEADLESS_DISPLAY}`);
+  assert.match(HEADLESS_DISPLAY, /while \[ -e "\$a" \] && \[ \$i -lt 90 \] && \[ -z "\$DISPLAY"/, 'a sign-in start waits for the graphical session before choosing Xvfb');
   assert.doesNotMatch(HEADLESS_DISPLAY, /'/, 'no single quote inside the quoted script');
   assert.match(HEADLESS_DISPLAY, /-z "\$DISPLAY" \] && \[ -z "\$WAYLAND_DISPLAY"/);
   assert.match(HEADLESS_DISPLAY, /! ls \/tmp\/\.X11-unix\/X\*/, 'an X server of anyone counts as a screen');

@@ -73,8 +73,12 @@ function quoteUnit(value: string): string {
  * no TCP, so the app and computer.* run there. A real screen is never covered; without Xvfb it starts as before.
  * Xvfb lives in the service's cgroup and ends with it. POSIX sh; `$1` is the app (systemd: `$` and `%` doubled).
  */
+const NO_SCREEN = '[ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && ! ls /tmp/.X11-unix/X* "${XDG_RUNTIME_DIR:-/nonexistent}"/wayland-* >/dev/null 2>&1';
 export const HEADLESS_DISPLAY = [
-  'if [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && ! ls /tmp/.X11-unix/X* "${XDG_RUNTIME_DIR:-/nonexistent}"/wayland-* >/dev/null 2>&1 && command -v Xvfb >/dev/null 2>&1; then',
+  // A sign-in start (our XDG autostart entry, `$a`, exists) means a graphical login is expected: give it up to 90 s to bring its screen
+  // before deciding, so Xvfb is not chosen (and kept for the whole run) just because the service came up ahead of the desktop.
+  `i=0; while [ -e "$a" ] && [ $i -lt 90 ] && ${NO_SCREEN}; do sleep 1; i=$((i+1)); done;`,
+  `if ${NO_SCREEN} && command -v Xvfb >/dev/null 2>&1; then`,
   'n=99; while [ -e /tmp/.X$n-lock ]; do n=$((n+1)); done;',
   'Xvfb :$n -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 & export DISPLAY=:$n;',
   'i=0; while [ ! -e /tmp/.X11-unix/X$n ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done;',
@@ -84,7 +88,7 @@ export const HEADLESS_DISPLAY = [
 export function linuxUnits(input: { name: string; executable: string; company?: string | null }): { service: string; timer: string; serviceName: string; timerName: string } {
   const base = `${slug(input.name)}-launcher`;
   const name = input.name.replace(/[\r\n]/g, ' ');
-  const script = HEADLESS_DISPLAY.replace(/\$/g, '$$$$').replace(/%/g, '%%');
+  const script = `a="\${XDG_CONFIG_HOME:-$HOME/.config}/autostart/${slug(input.name)}.desktop"; ${HEADLESS_DISPLAY}`.replace(/\$/g, '$$$$').replace(/%/g, '%%');
   return {
     serviceName: `${base}.service`,
     timerName: `${base}.timer`,
