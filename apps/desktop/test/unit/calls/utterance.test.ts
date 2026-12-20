@@ -29,6 +29,14 @@ test('7-1.4: words of one utterance a few hundred ms apart grow one line, its ed
   assert.equal(h.chats.messages(first.conversationId, { limit: 5 }).find((m) => m.id === first.id)?.editedAt, undefined, 'no "edited" mark, no notice');
 });
 
+test('a volume word stands alone and is never merged into the line before', () => {
+  const { say, lines } = room();
+  say('Erzähl mir etwas');
+  say('leiser');
+  say('bitte lauter', 'device:pc', 200);
+  assert.deepEqual(lines(), ['Erzähl mir etwas', 'leiser', 'bitte lauter']);
+});
+
 test('7-1.4: an ended sentence, a pause over the window or another speaker starts a new line', () => {
   const { say, lines } = room();
   say('Hallo.');

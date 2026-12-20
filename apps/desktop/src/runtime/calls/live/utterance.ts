@@ -6,6 +6,7 @@
 
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { volumeWord } from '../../../shared/model/volume-word.ts';
 import { quiet } from '../call-row.ts';
 
 /** Words of one utterance arrive within this of the line before (the audit's came 150–550 ms apart). */
@@ -36,7 +37,8 @@ export function writeHeard(s: Pick<RuntimeServices, 'chats' | 'clock'>, conversa
   const amend = s.chats.amendCallLine?.bind(s.chats);
   const last = amend ? quiet(() => s.chats.messages(conversationId, { limit: 1 }).at(-1), undefined) : undefined;
   const now = quiet(() => s.clock.now(), Date.now());
-  const open = amend && utteranceOf(last, row, now);
+  // "leiser" / "lauter" stands alone: a command, not a word of the sentence before.
+  const open = amend && volumeWord(row.body) === 0 && utteranceOf(last, row, now);
   if (open) {
     try { const line = amend(open.id, `${open.body.trimEnd()} ${row.body.trim()}`); wrote(line.id, now); return line; } catch { /* a new line below */ }
   }

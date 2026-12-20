@@ -4,6 +4,7 @@
 // the end of a stop sends it again, rebuilt whole (live-wiring.ts). Named sections let the log say what went out by name and
 // size. Owns: that text and its budget. Never: sends it.
 
+import { SHORT_CALL_WHY } from '../../../shared/model/call.ts';
 import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
@@ -101,7 +102,7 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
 export function callPurpose(hub: Pick<CallLive, 'recordOf' | 'nameOf'>, entry: LiveEntry): string {
   const ring = quiet(() => hub.recordOf(entry)?.ring, undefined);
   const why = ring?.why?.trim();
-  if (!why || why === 'a short call') return '';
+  if (!why || why === SHORT_CALL_WHY) return '';
   return `This call is for: "${why.slice(0, 200)}" (${quiet(() => hub.nameOf(entry, ring!.by), 'an agent')} rang with it).`;
 }
 
