@@ -263,7 +263,7 @@ test('B-047 D6 / B-048 E8: How I work names another model as another way in ever
   const standard = standardFile('agent');
   assert.ok(standard.includes('I try another tool, source, model or colleague'), 'a model is another way');
   // CEO 14.12.2026: one line on why not to switch often – a switch re-reads the whole context.
-  assert.ok(standard.includes('\n- My model stays as it is unless the work outgrows it'), 'the model line says the model stays');
+  assert.ok(standard.includes('\n- My model stays unless the work outgrows it'), 'the model line says the model stays');
   assert.doesNotMatch(offered, /## Models\n/);
 });
 
