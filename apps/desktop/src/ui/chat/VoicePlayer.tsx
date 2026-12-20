@@ -18,8 +18,8 @@ const EVEN = new Array<number>(PEAK_BARS).fill(0.3);
 const PITCH = 3;
 const HEIGHT = 24;
 
-export function VoicePlayer(props: { attachment: Attachment; url: string }) {
-  const { attachment, url } = props;
+export function VoicePlayer(props: { attachment: Attachment; url: string; bytes?: Blob }) {
+  const { attachment, url, bytes } = props;
   const audio = useRef<HTMLAudioElement>(null);
   const [levels, setLevels] = useState<number[] | null>(null);
   const [on, setOn] = useState(false);
@@ -29,9 +29,9 @@ export function VoicePlayer(props: { attachment: Attachment; url: string }) {
 
   useEffect(() => {
     let live = true;
-    void loadPeaks(attachment.fileId, url, attachment.size).then((found) => { if (live) setLevels(found); });
+    void loadPeaks(attachment.fileId, bytes, attachment.size).then((found) => { if (live) setLevels(found); });
     return () => { live = false; };
-  }, [attachment.fileId, url]);
+  }, [attachment.fileId, bytes]);
   // While it plays the playhead follows each frame (timeupdate alone moves it four times a second).
   useEffect(() => {
     if (!on) return;

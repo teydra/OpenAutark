@@ -45,9 +45,19 @@ plain('seeking: a tap maps to its share, clamped; keys move 5 s (a tenth of a sh
 });
 
 plain('a recording too big to decode in the page gets no levels (even bars), once per file', async () => {
-  const first = loadPeaks('f_big', 'blob:x', PEAKS_MAX_BYTES + 1);
+  const bytes = new Blob(['x']);
+  const first = loadPeaks('f_big', bytes, PEAKS_MAX_BYTES + 1);
   assert.equal(await first, null);
-  assert.equal(loadPeaks('f_big', 'blob:x', 1), first, 'kept per file');
+  assert.equal(loadPeaks('f_big', bytes, 1), first, 'kept per file');
+});
+
+plain('CI 20.12.2026: the bars come from the loaded bytes, never a fetch of the blob: URL (the desktop CSP refuses it)', async () => {
+  const later = loadPeaks('f_later', undefined, 1000);
+  assert.equal(await later, null, 'not loaded yet: even bars');
+  assert.notEqual(loadPeaks('f_later', new Blob(['x']), 1000), later, 'not kept: the draw with the bytes decodes');
+  const source = readFileSync(resolve(src, 'ui/chat/voice-peaks.ts'), 'utf8');
+  assert.doesNotMatch(source, /\bfetch\(/);
+  assert.match(readFileSync(resolve(src, 'ui/lib/files.ts'), 'utf8'), /export function fileBlob\(fileId: string\): Blob \| undefined/);
 });
 
 // The player as virtual nodes
@@ -131,7 +141,7 @@ test('one voice message plays at a time; a recording without its length in the h
 
 plain('a voice message gets this player; other recordings keep the plain one', () => {
   const read = (file: string) => readFileSync(resolve(src, file), 'utf8');
-  assert.match(read('ui/chat/Attachments.tsx'), /if \(url && props\.voice\) return <VoicePlayer attachment=\{props\.attachment\} url=\{url\} \/>;/);
+  assert.match(read('ui/chat/Attachments.tsx'), /if \(url && props\.voice\) return <VoicePlayer attachment=\{props\.attachment\} url=\{url\} bytes=\{fileBlob\(props\.attachment\.fileId\)\} \/>;/);
   assert.match(read('ui/chat/Attachments.tsx'), /voice=\{attachment\.fileId === props\.spoken\}/);
   assert.match(read('ui/chat/MessageItem.tsx'), /spoken=\{recording\?\.fileId\}/);
 });

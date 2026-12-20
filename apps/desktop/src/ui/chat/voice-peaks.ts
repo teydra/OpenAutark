@@ -2,7 +2,7 @@
 // decoded once at a low rate (OfflineAudioContext, 3 kHz mono is plenty for bar heights) and folded into PEAK_BARS levels,
 // kept per file for the page's life. A file that cannot be read or decoded here (or is too big to decode in the page)
 // gets no levels: the player then draws even bars and still seeks. The seek and time helpers are plain, for the tests.
-// Owns: the levels, their cache and the seek arithmetic. Never: plays, renders or reads the DOM beyond fetch.
+// Owns: the levels, their cache and the seek arithmetic. Never: plays, renders, reads the DOM or fetches.
 
 /** Bars across a voice message's player. */
 export const PEAK_BARS = 48;
@@ -52,19 +52,23 @@ export function clock(seconds: number): string {
 
 const known = new Map<string, Promise<number[] | null>>();
 
-/** The levels of a file (once per file id); null when this page cannot decode it. */
-export function loadPeaks(fileId: string, url: string, size: number): Promise<number[] | null> {
+/**
+ * The levels of a file (once per file id); null when this page cannot decode it. `bytes`: the loaded file itself
+ * (lib/files.ts fileBlob) – never a fetch of its blob: URL, which the desktop page's CSP refuses (connect-src).
+ * Without bytes yet: null, not kept, so the next draw with them decodes.
+ */
+export function loadPeaks(fileId: string, bytes: Blob | undefined, size: number): Promise<number[] | null> {
   let levels = known.get(fileId);
-  if (!levels) {
-    levels = size > PEAKS_MAX_BYTES || typeof OfflineAudioContext === 'undefined' ? Promise.resolve(null) : decodePeaks(url);
-    known.set(fileId, levels);
-  }
+  if (levels) return levels;
+  if (!bytes && size <= PEAKS_MAX_BYTES) return Promise.resolve(null);
+  levels = !bytes || size > PEAKS_MAX_BYTES || typeof OfflineAudioContext === 'undefined' ? Promise.resolve(null) : decodePeaks(bytes);
+  known.set(fileId, levels);
   return levels;
 }
 
-async function decodePeaks(url: string): Promise<number[] | null> {
+async function decodePeaks(file: Blob): Promise<number[] | null> {
   try {
-    const bytes = await (await fetch(url)).arrayBuffer();
+    const bytes = await file.arrayBuffer();
     const decoded = await new OfflineAudioContext(1, 1, DECODE_RATE).decodeAudioData(bytes);
     return peaksOf(decoded.getChannelData(0));
   } catch {

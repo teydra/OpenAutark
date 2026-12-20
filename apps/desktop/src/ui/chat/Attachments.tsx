@@ -17,7 +17,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
-import { fileUrlReady, notShownWhy, PREVIEW_MAX, useFileUrl } from '../lib/files.ts';
+import { fileBlob, fileUrlReady, notShownWhy, PREVIEW_MAX, useFileUrl } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
 import { playerGuard } from '../lib/media-stream.ts';
 import { platform } from '../lib/platform.ts';
@@ -104,7 +104,7 @@ function ImageThumb(props: { attachment: Attachment; conversationId?: string }) 
 function AudioPlayer(props: { attachment: Attachment; voice?: boolean }) {
   const url = useFileUrl(props.attachment.fileId);
   const big = props.attachment.size > PREVIEW_MAX; // 7-8.1: a recording too large to play here says so
-  if (url && props.voice) return <VoicePlayer attachment={props.attachment} url={url} />;
+  if (url && props.voice) return <VoicePlayer attachment={props.attachment} url={url} bytes={fileBlob(props.attachment.fileId)} />;
   return url ? <audio class="attachment-audio" controls src={url} preload="metadata" {...playerGuard(url)} /> : <FileChip attachment={props.attachment} why={big ? notShownWhy(props.attachment.size) : undefined} />;
 }
 
