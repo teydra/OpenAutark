@@ -70,6 +70,16 @@ function openAsk(ctx: ToolContext, title: string, at: { owner: string; parentId?
   return row ? ctx.services.tasks.get(row.id) : undefined;
 }
 
+/** Audit 20.12.2026 (one question asked up to 11 times): an ask with the same words that any agent put to this person in
+ * the last 7 days – answered, dropped or open in another quest. Words only: case, punctuation and spacing do not count. */
+function askedBefore(ctx: ToolContext, title: string, owner: string) {
+  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
+  const rows = ctx.services.db.all<{ id: string; title: string; status: string }>(
+    `SELECT id, title, status FROM tasks WHERE assignee_kind = 'human' AND widget IS NOT NULL AND COALESCE(assignee_id, 'human') = ? AND created_at >= ?
+     ORDER BY created_at DESC`, [owner, ctx.services.clock.now() - 7 * 86_400_000]);
+  return rows.find((row) => words(row.title) === words(title));
+}
+
 /**
  * The ask block as stored, carrying the title as its question where it has none – the person reads it where the block
  * stands (its room line, its card; 04.12.2026: a block without a question field gets the title as its title); a string
@@ -215,6 +225,8 @@ const addTool = defineTool<AddArgs>({
     if (isPerson(to) && !quest) { // the same ask again: the one that stands (its time included)
       const same = openAsk(ctx, args.title, { owner: to, parentId, type: widget?.type });
       if (same) return json(answer(ctx, same, { already: true }));
+      const before = widget ? askedBefore(ctx, args.title, to) : undefined;
+      if (before) return failure(`Already asked: ${before.id} "${clip(before.title, 120)}" (${before.status}) – its answer or its open line there stands; I read it (tasks.list {id: "${before.id}"}) instead of asking again.`);
     }
     if (typeof time.at === 'number' && isPerson(to)) {
       const refused = personTimeRefused(ctx, to, time.at, { quest: parentId });
