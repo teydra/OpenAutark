@@ -9,7 +9,7 @@
 // (agents/chat-out.ts; turn.ts hands it the final text before this phase). What posts here: a call turn's answer – the blocks
 // to the call's chat (the outbox held them, mid-turn ones too), else the final text unless the call's voice answered the person
 // already (net-repeat.ts) – spoken and posted in the call's chat (a call that ended during the
-// turn, or a turn that did not end done: those blocks as a normal line there); and engine files (generated
+// turn: that answer as a normal line there; a turn that did not end done: those blocks); and engine files (generated
 // images) beside it or into the wake's chat. CEO 19.12.2026: nothing else – a turn's text outside blocks is never posted
 // for it (the safety net that sent it to the person who woke the turn is gone): a turn may end without a post, and a line
 // reaches someone only as a block. Every final text (and a failed or stopped turn's partial text) is journaled as the run
@@ -189,14 +189,15 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       // blocks – unless the call's voice answered the person already (net-repeat.ts): then it stays in the run log and is not sent to the voice.
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
-      // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out) is a normal line there.
-      const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
+      const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
+      // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out), else the text
+      // it wrote to be spoken (a call turn's answer by design, unless the voice answered already), is a normal line there.
+      const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) || closing(conversationId) : '';
       // CEO 19.12.2026: a turn may end without a post – its text outside blocks stays in the run log. Only a written call the
       // person waits on (no answer of this run there yet, no held or refused block) leaves them a failed line with Retry.
       const waiting = call || !mimicked ? undefined : personChat(services, plan, request, had);
       const person = waiting && !(late && waiting === conversationId) && !out?.blocksClosing(waiting) ? waiting : undefined;
       const failedCall = person && !answeredAlready(services, { runId: request.runId, agentId, chatId: person }) ? person : undefined;
-      const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
       const toRead = call ? toCallChat(blocks, call, out, 'quiet') : '';
       const body = call ? toCallChat(blocks, call, out, 'aloud') || (toRead ? '' : closing(call)) : ''; // a quiet block is for reading: it stands in the chat, unsaid
       const where = call ?? (files.length && member ? conversationId : undefined);

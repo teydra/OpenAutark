@@ -277,7 +277,6 @@ test('a finished turn: the final message gets its fileId; ask-block and file not
     const bytes = png(20, 20);
     writeFileSync(path.join(workspace, 'out', 'a.png'), bytes);
     h.services.paths = { workspace, accounts: path.join(temp.dir, 'accounts'), temp: path.join(temp.dir, 'tmp') } as Paths;
-    h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Show me the chart' }); // the person's line: the final text answers it (the safety net)
     const request = h.request();
     const plan = (await planTurn(h.services, request))!;
     const body = [
@@ -285,8 +284,13 @@ test('a finished turn: the final message gets its fileId; ask-block and file not
       `${F}ui\n{"type":"choice","question":"Pick one"}\n${F}`,
       `${F}ui\n{"type":"file","path":"out/gone.txt"}\n${F}`,
     ].join('\n');
+    // CEO 19.12.2026: only a <chat> block reaches the chat – its outbox posts it (as turn.ts hands it the final text), then the turn finishes.
+    const text = `<chat to="${h.chat.id}">${body}</chat>`;
     const done = new Promise<Message>((resolve) => { const off = h.bus.on('message.created', (m) => { if (m.runId === request.runId) { off(); resolve(m); } }); });
-    finishTurn(h.services, plan, h.routed(), request, h.attempt({ text: body, stop: 'done' }));
+    const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: request.runId });
+    out.segment(text, true);
+    await out.done();
+    finishTurn(h.services, plan, h.routed(), request, h.attempt({ text, stop: 'done' }), out);
     const final = await done;
     assert.equal(final.state, 'final');
     assert.equal(uiBlocksOf(final.body)[0].block.fileId, sha(bytes));
@@ -294,6 +298,7 @@ test('a finished turn: the final message gets its fileId; ask-block and file not
     const notes = takeRepairNotes(h.services, h.tom.id, 'main');
     assert.ok(notes.some((line) => line.startsWith('[ui-error block "Pick one" (2nd block): ')), notes.join('\n')); // B-076: named, counted from 1
     assert.ok(notes.includes('[file-error block 3: "out/gone.txt" was not found] I check the path and send the block again.'), notes.join('\n'));
+    assert.equal(new Set(notes).size, notes.length, `each note once: ${notes.join('\n')}`);
     await media.idle();
   } finally { temp.cleanup(); }
 });
