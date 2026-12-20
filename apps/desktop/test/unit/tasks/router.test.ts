@@ -155,7 +155,7 @@ test('unsure is the router\'s own choice: the hub\'s "none" sends it to the pers
 });
 
 test('7-11.2: a person\'s dictated steps without a verb of asking are work – a "no clear request" goes to the closest target, not Unsure', async () => {
-  const noRequest = (request: DecisionRequest) => ({ none: true, confidence: 0.6, reason: 'No clear request – only a list of phrases.', second: { choice: request.options!.find((option) => option.startsWith('Konrad –'))!, reason: 'Konrad – the application form is his.' } });
+  const noRequest = (request: DecisionRequest) => ({ none: true as const, confidence: 0.6, reason: 'No clear request – only a list of phrases.', second: { choice: request.options!.find((option) => option.startsWith('Konrad –'))!, reason: 'Konrad – the application form is his.' } });
   const h = company(noRequest);
   const dictated = 'Antrag schicken, unten Zusatz dazuschreiben, in den Kalender eintragen, Termine für Podcast/Livestream schicken';
   const task = await h.route({ title: dictated });
@@ -194,13 +194,43 @@ test('4B1 + 4A7: a person\'s line that names agents goes to the first named with
 test('namedIn: whole capitalised names or first names, in the order the line names them', async () => {
   const { namedIn } = await import('../../../src/runtime/tasks/give.ts');
   const names: Record<string, string> = { a: 'Paula Berg', b: 'Leo', c: 'Al' };
-  const targets = Object.keys(names).map((id) => ({ kind: 'agent' as const, id, label: names[id]! }));
+  const targets = Object.keys(names).map((id) => ({ kind: 'agent' as const, id, label: names[id]!, description: '' }));
   const of = (text: string) => namedIn(text, targets, (id) => names[id]);
   assert.deepEqual(of('Leo, then Paula'), ['b', 'a']);
   assert.deepEqual(of('Paulas Kalender'), [], 'not a longer word');
   assert.deepEqual(of('paula, leo'), [], 'not lower case');
   assert.deepEqual(of('Al fragt Paula Berg'), ['a'], 'a name under three letters is never matched');
   assert.deepEqual(of('Leopard und Leon'), []);
+});
+
+test('2#38 e2e: a dictated three-step line is a quest with three to-dos, each placed; prose stays one task', async () => {
+  const pick = (text: string) => (/Kalender/.test(text) ? 'Leo' : /Podcast/.test(text) ? 'Lukas' : 'Konrad');
+  const h = company((request) => ({ choice: h.label(pick(String(request.context)))(request), confidence: 0.9, reason: 'fits' }));
+  const dictated = 'Antrag schicken, in den Kalender eintragen, Termine für Podcast schicken';
+  const { task } = await quickCreate(h.services as never, { text: dictated }, HUMAN_ID);
+  const kids = h.db.all<{ id: string }>('SELECT id FROM tasks WHERE parent_id = ? ORDER BY created_at, rowid', [task.id]);
+  assert.equal(kids.length, 3, 'one to-do per ask');
+  const placed = await Promise.all(kids.map((kid) => h.tasks.placed(kid.id)));
+  assert.deepEqual(placed.map((kid) => kid!.title), ['Antrag schicken', 'in den Kalender eintragen', 'Termine für Podcast schicken']);
+  assert.ok(placed.every((kid) => kid!.assigneeKind === 'agent'), 'each ask has an owner');
+  assert.equal((await h.tasks.placed(task.id))!.kind, 'quest', 'the line itself holds them');
+  assert.match(placed[0]!.notes, /^Ask 1 of 3 in the person's line: Antrag schicken/);
+
+  const prose = await quickCreate(h.services as never, { text: 'Kannst du mir sagen, ob der Antrag raus ist, und wann, bitte?' }, HUMAN_ID);
+  assert.equal(h.db.all('SELECT id FROM tasks WHERE parent_id = ?', [prose.task.id]).length, 0, 'a question is no list');
+});
+
+test('asksOf: bullets or three short dictated steps are asks; prose, a question or two parts are none', async () => {
+  const { asksOf } = await import('../../../src/runtime/tasks/asks.ts');
+  assert.deepEqual(asksOf('- Mail an Lisa\n- Rechnung prüfen\nok'), ['Mail an Lisa', 'Rechnung prüfen']);
+  assert.deepEqual(asksOf('Antrag schicken, Zusatz dazuschreiben und dann in den Kalender eintragen'), []);
+  assert.deepEqual(asksOf('Antrag schicken, Zusatz dazuschreiben, und in den Kalender eintragen.'), ['Antrag schicken', 'Zusatz dazuschreiben', 'in den Kalender eintragen']);
+  assert.deepEqual(asksOf('Mail an Lisa, Rechnung prüfen'), [], 'two parts may be one sentence');
+  assert.deepEqual(asksOf('Ich habe das gesehen. Danach bitte die Mail, die Rechnung, den Kalender'), [], 'sentences end inside it');
+  assert.deepEqual(asksOf('Wer macht das, du oder Leo, oder Konrad?'), []);
+  assert.deepEqual(asksOf('Hallo, ja, gut'), [], 'one-word parts are no asks');
+  assert.deepEqual(asksOf('Get signing done: buy a certificate, sign the build, test the installer'), [], 'a goal with its steps is one piece of work');
+  assert.deepEqual(asksOf('Für den Release:\n- Build bauen\n- Notes schreiben'), []);
 });
 
 test('a named target is the pick however low its confidence – no number decides "unsure" (replay 08.12.2026)', async () => {
