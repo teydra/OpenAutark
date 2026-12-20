@@ -127,14 +127,23 @@ test('only a key the app holds signs, as PEM or as the one line a secrets catalo
   assert.equal(openFeed(readFileSync(path.join(out, 'feed.json')), keys).key, keyId(keys[0]));
 });
 
-test('the app ships the production key, and no private key lies in the repository', () => {
+test('the app ships the production key, and the private half of a key it trusts lies nowhere in the repository', () => {
   assert.ok(FEED_KEYS.length > 0, 'without one the feed is off');
-  // an Ed25519 private key in PKCS8, as PEM or as base64 DER; built here so that this file does not match itself
+  // an Ed25519 private key in PKCS8, as PEM or as base64 DER; built here so that this file does not match itself.
+  // Other tests hold made-up keys (Android, iOS): each key found must be none the app trusts.
+  const label = ['PRIVATE', 'KEY'].join(' ');
   const der = Buffer.from('302e020100300506032b657004220420', 'hex').toString('base64').slice(0, 20);
-  const found = spawnSync('git', ['grep', '-l', '-I', '-e', ['BEGIN', 'PRIVATE KEY'].join(' '), '-e', der], { cwd: path.resolve(DESKTOP, '../..'), encoding: 'utf8', windowsHide: true });
+  const root = path.resolve(DESKTOP, '../..');
+  const found = spawnSync('git', ['grep', '-l', '-I', '-e', `BEGIN ${label}`, '-e', der], { cwd: root, encoding: 'utf8', windowsHide: true });
   assert.ok(found.status === 0 || found.status === 1, found.stderr);
-  const made = 'apps/android/test/RemotePairTest.java'; // a made-up key of 0xC1 bytes
-  assert.deepEqual(found.stdout.split('\n').filter((name) => name && name !== made), []);
+  const shape = new RegExp(`-----BEGIN ${label}-----[\\s\\S]*?-----END ${label}-----|${der.replace(/[+/]/g, '\\$&')}[A-Za-z0-9+/]{44}`, 'g');
+  const trusted = found.stdout.split('\n').filter(Boolean).flatMap((name) => [...readFileSync(path.join(root, name), 'utf8').matchAll(shape)].map(([key]) => {
+    try { return FEED_KEYS.includes(publicOf(script.pemOf(key))) ? name : ''; } catch { return ''; }
+  })).filter(Boolean);
+  assert.deepEqual(trusted, []);
+  // the check itself finds a trusted key in either form
+  const line = createPrivateKey(KEY).export({ format: 'der', type: 'pkcs8' }).toString('base64');
+  assert.deepEqual([`x"${line}"`, KEY].map((text) => [...text.matchAll(shape)].map(([key]) => publicOf(script.pemOf(key)))), [[publicOf(KEY)], [publicOf(KEY)]]);
 });
 
 test('a security text is never signed, and a signed file that names one is refused before it is published', (t) => {
