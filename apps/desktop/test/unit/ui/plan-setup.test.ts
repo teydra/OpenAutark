@@ -9,9 +9,9 @@ import path from 'node:path';
 import { signal } from '@preact/signals';
 import { signInStopped, type Account, type DetectionReport } from '../../../src/shared/model/providers.ts';
 import { accounts } from '../../../src/ui/lib/store.ts';
-import { clearPlanSignInError, planFlow, rowRefusal } from '../../../src/ui/onboarding/plan-status.ts';
+import { clearPlanSignInError, planFlow, planTileBusy, rowRefusal } from '../../../src/ui/onboarding/plan-status.ts';
 import {
-  GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_TEXT, START_WAIT_MS, cliMissing, installTooLong, notFinishedText, startPlanSetup, startTooLong,
+  GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_TEXT, START_WAIT_MS, cliMissing, installTooLong, startPlanSetup, startTooLong,
   type PlanEnv, type PlanProvider, type PlanRpc, type PlanView,
 } from '../../../src/ui/onboarding/plan-setup.ts';
 
@@ -100,6 +100,25 @@ test('both plan buttons add a new account in every existing account state, then 
   }
 });
 
+test('while the sign-in waits for the browser the plan tile is clickable again; install and start keep it busy (Stanislaus 20.12.2026)', async () => {
+  let answer: (() => void) | undefined;
+  const h = harness({ report: missing('codex'), rpc: { add: (provider) => new Promise((resolve) => { answer = () => resolve({ ...account('acc_new', provider, { state: 'needs_login' }), signInUrl: SIGN_IN_URL }); }) } });
+  const flow = startPlanSetup('codex', h.env);
+  assert.equal(h.views[0].browser, undefined, 'installing: not yet in the browser');
+  assert.equal(planTileBusy({ running: 'codex', view: h.views[0] }, 'codex'), true, 'a click during the install stays disabled');
+  answer!();
+  await until(() => h.focus.size === 1, 'waiting for the browser');
+  const waiting = h.views.at(-1)!;
+  assert.equal(waiting.browser, true);
+  assert.equal(planTileBusy({ running: 'codex', view: waiting }, 'codex'), false, 'a closed browser: the button opens a fresh sign-in');
+  assert.equal(planTileBusy({ running: 'codex', view: waiting }, 'claude'), false);
+  assert.equal(planTileBusy({ running: 'codex', view: { ...waiting, provider: 'claude' } }, 'codex'), true, 'another plan\'s wait frees only its own tile');
+  assert.equal(planTileBusy({ running: null, view: undefined }, 'codex'), false);
+  flow.cancel();
+  await flow.done;
+  assert.ok(readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'ModelSetup.tsx'), 'utf8').includes('planTileBusy(flow, tile)'), 'the tile asks planTileBusy');
+});
+
 test('a sign-in without a printed page keeps the inert link cell', async () => {
   const h = harness({ rpc: { add: async () => account('acc_new', 'codex', { state: 'needs_login' }) } });
   const flow = startPlanSetup('codex', h.env);
@@ -181,47 +200,6 @@ test('opening the sign-in page again asks the runtime and opens the page it hand
   assert.equal(h.focus.size, 1, 'still waiting');
   h.accounts.value = [account('acc_new', 'codex')];
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
-});
-
-test('the browser closed mid sign-in: back in the window and still signed out, the line stops claiming the browser finishes it and offers the page again (Stanislaus 20.12.2026)', async () => {
-  const h = harness({ accounts: [account('acc_new', 'codex', { state: 'needs_login' })] });
-  const flow = startPlanSetup('codex', h.env);
-  await until(() => h.focus.size === 1, 'waiting');
-  assert.equal(h.views.at(-1)!.text, SIGN_IN_TEXT);
-  [...h.focus][0](); // the browser was closed: the window gets focus back
-  await until(() => h.views.at(-1)!.text !== SIGN_IN_TEXT, 'the line changed after the re-check');
-  const back = h.views.at(-1)!;
-  assert.deepEqual([back.step, back.text, back.url, back.tone, back.retry], ['sign-in', notFinishedText(true), SIGN_IN_URL, undefined, undefined]);
-  assert.doesNotMatch(back.text, /in your browser/, 'no browser is claimed to finish it');
-  assert.equal(h.focus.size, 1, 'the sign-in still runs: opening its page continues it');
-  assert.equal(await flow.again(), RENEWED_URL);
-  const reopened = h.views.at(-1)!;
-  assert.deepEqual([reopened.text, reopened.url], [SIGN_IN_TEXT, RENEWED_URL], 'the page is open again: the line says so');
-  h.accounts.value = [account('acc_new', 'codex')];
-  assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
-});
-
-test('the browser closed and no page was printed: back in the window, the line offers "Start again" while the wait still runs', async () => {
-  const h = harness({ rpc: { add: async () => account('acc_new', 'claude', { state: 'needs_login' }) } });
-  const flow = startPlanSetup('claude', h.env);
-  await until(() => h.focus.size === 1, 'waiting');
-  [...h.focus][0]();
-  await until(() => h.views.at(-1)!.retry === true, '"Start again" offered');
-  assert.deepEqual([h.views.at(-1)!.text, h.views.at(-1)!.url], [notFinishedText(false), undefined]);
-  flow.cancel();
-  assert.deepEqual(await flow.done, { ok: false, reason: 'cancelled', message: '' });
-});
-
-test('back in the window after signing in: the re-check brings the account and no "Not signed in yet" shows', async () => {
-  const h = harness();
-  h.env.rpc.recheck = async () => { h.accounts.value = [account('acc_new', 'codex')]; return {}; };
-  const flow = startPlanSetup('codex', h.env);
-  await until(() => h.focus.size === 1, 'waiting');
-  [...h.focus][0]();
-  assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
-  await flush();
-  assert.ok(!h.views.some((view) => view.text.startsWith('Not signed in yet')));
-  assert.equal(h.views.at(-1)!.text, 'ChatGPT account signed in');
 });
 
 test('"Start again" on the same entry drops the old reason its row shows; a new one still ends the flow', async () => {

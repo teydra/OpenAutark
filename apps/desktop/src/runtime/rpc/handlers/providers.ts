@@ -218,7 +218,9 @@ export function register(table: HandlerTable): void {
       ...(envVar ? { envVar } : {}),
       ...(detected ? { detected } : {}),
       ...(planAccountId ? { planAccountId } : {}),
-    }, { away: ctx.scope.kind === 'device', ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
+      // Stanislaus 20.12.2026: the person's click on a plan's sign-in button always opens a new browser – a sign-in of
+      // that entry still running ends and starts again; an agent's add never ends the person's sign-in
+    }, { away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {
     type: 'object',

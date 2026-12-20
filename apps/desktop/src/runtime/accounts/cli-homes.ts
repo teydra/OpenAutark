@@ -231,7 +231,7 @@ export interface CliHomeDeps {
   /** A new account row with the service's defaults (label, priority, id). */
   blank(provider: ProviderId, patch: Partial<Account>): Account;
   /** The service's sign-in; `url`: the sign-in page it printed. */
-  login(id: string, away: boolean): Promise<{ started: boolean; url?: string } & AwaySignIn>;
+  login(id: string, away: boolean, fresh?: boolean): Promise<{ started: boolean; url?: string } & AwaySignIn>;
   require(id: string): Account;
   mkdir?: (dir: string) => Promise<void>;
 }
@@ -246,12 +246,15 @@ export class CliHomes {
   /** One add at a time picks or makes its entry: a second click while the first one waits (its install, its home) finds that entry. */
   private picking: Promise<unknown> = Promise.resolve();
 
-  /** Its own home, then its sign-in – or the sign-in of the entry that never signed in (`chosenLabel` renames it); `signInUrl`: the page the sign-in printed. */
-  async add(provider: ProviderId, chosenLabel: string | undefined, label: string, away = false): Promise<Account & { signInUrl?: string } & AwaySignIn> {
+  /**
+   * Its own home, then its sign-in – or the sign-in of the entry that never signed in (`chosenLabel` renames it); `signInUrl`: the page the sign-in printed.
+   * `fresh`: the person's own click – a sign-in of that entry still running ends and a new one opens the browser again (sign-in.ts).
+   */
+  async add(provider: ProviderId, chosenLabel: string | undefined, label: string, away = false, fresh = false): Promise<Account & { signInUrl?: string } & AwaySignIn> {
     const picked = this.picking.then(() => this.entry(provider, chosenLabel, label));
     this.picking = picked.catch(() => undefined);
     const account = await picked;
-    const { url, code, paste } = await this.deps.login(account.id, away);
+    const { url, code, paste } = await this.deps.login(account.id, away, fresh);
     const added = this.deps.require(account.id);
     return url ? { ...added, signInUrl: url, ...(code ? { code } : {}), ...(paste ? { paste } : {}) } : added;
   }

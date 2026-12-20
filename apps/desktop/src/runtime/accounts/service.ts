@@ -112,7 +112,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     const store = {
       repo: this.repo, dismissed: this.dismissed, save: (account: Account) => this.save(account), blank: (provider: ProviderId, patch: Partial<Account>) => this.blank(provider, patch),
     };
-    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
+    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh) => this.login(id, { page: true, away, fresh }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => ownsDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
@@ -217,7 +217,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** `signInUrl` (Codex, Claude Code): the sign-in page the CLI printed within a few seconds – handed back, never stored; `away`: see login(). */
-  async add(input: AddAccountInput, options: { away?: boolean; as?: string } = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
+  async add(input: AddAccountInput, options: { away?: boolean; as?: string; fresh?: boolean } = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
     const provider = input.provider;
     if (!PROVIDER_NAMES[provider]) throw new WorkforceError('bad_request', 'Choose a supported provider.');
     if (input.detected) return this.adoption.addAgain(provider, PROVIDER_NAMES[provider]!);
@@ -226,11 +226,11 @@ export class AccountServiceImpl implements AccountServiceContract {
     // Kimi Code and Grok Build have a home variable: each added account gets its own home like Codex (cli-homes.ts).
     if (AcpPlans.handles(provider) && !acpProvider(provider)?.home && input.envVar === undefined) {
       if (provider === 'antigravity') await this.installs.ensure(provider); // the Google plan: one click installs it too
-      return this.acp.add(provider, label);
+      return this.acp.add(provider, label, options.fresh === true);
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
       if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
-      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true);
+      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true);
     }
     const plan = input.planAccountId ? this.repo.get(input.planAccountId) : undefined;
     // 15.12.2026: a key shown under one plan login – checked before its key reaches the vault; display only, no routing.
@@ -270,9 +270,9 @@ export class AccountServiceImpl implements AccountServiceContract {
    * never ask for it: their output is stored with the run, and the page must stay in memory.
    * B-091 `away`: the person started it on their phone and finishes it there (Codex: `code`, Claude Code: `paste` → loginCode).
    */
-  async login(id: string, options: { page?: boolean; away?: boolean } = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
+  async login(id: string, options: { page?: boolean; away?: boolean; fresh?: boolean } = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
     const account = await this.homes.forSignIn(this.require(id));
-    return AcpPlans.handles(account.provider) ? await this.acp.login(account) : await this.signIns.login(account, options.page === true, options.away === true);
+    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options.fresh === true) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true);
   }
 
   /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */

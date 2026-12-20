@@ -75,6 +75,30 @@ test('the person asking for the page again starts the 5-minute stop over; an age
   await h.service.dispose();
 });
 
+test('the person\'s plan button starts a fresh sign-in: the old CLI ends silently, a new one opens the browser (Stanislaus 20.12.2026)', async () => {
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await tick(); };
+  const { spawn, calls } = fakeSpawn();
+  const failed: Array<[string, string]> = [];
+  const service = new SignIns({
+    finder: fakeFinder({ codex: '/bin/codex' }), supervisor: testSupervisor(spawn), env: {}, now: () => 0, urlWaitMs: 0,
+    label: (provider) => provider, check: async () => {}, state: () => 'needs_login', failed: (id, message) => { failed.push([id, message]); },
+  });
+  const codex = account({ id: 'acc_closed' });
+  await service.login(codex); // the browser this opened was closed by accident
+  await service.login(codex, true, false, true);
+  await settle();
+  assert.equal(calls.length, 2, 'a new CLI starts, which opens a new browser window');
+  assert.equal(calls[0].child.killed, true, 'the old sign-in ends');
+  assert.equal(calls[1].child.killed, false);
+  assert.deepEqual(failed, [], 'the replaced sign-in reports no failure into the new one');
+  await service.login(codex, false, false, true); // an agent's call never restarts the person's sign-in
+  assert.equal(calls.length, 2);
+  calls[1].child.exit(1);
+  await settle();
+  assert.deepEqual(failed, [['acc_closed', SIGN_IN_ENDED]], 'the new sign-in still reports its own end');
+  await service.dispose();
+});
+
 test('the runtime is the sign-in\'s one clock: a stop or a CLI that quit says why; one that worked says nothing (Vera 08.12.2026)', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   t.after(() => mock.timers.reset());
