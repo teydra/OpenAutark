@@ -3,10 +3,12 @@
 `node scripts/model-priors/table.mts --recorded scripts/model-priors/table-fixture --out <dir>` builds a table from these
 files without network. They are small excerpts for `apps/desktop/test/unit/models/model-table.test.ts`, not current facts.
 
-- `arena.json`, `votes.json`: rows and columns picked from the release of 2026-12-18 of the agent and the text leaderboard in
-  the Hugging Face dataset [lmarena-ai/leaderboard-dataset](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset) by
-  Arena, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: shortened, `num_rows_total` is the
-  number of rows here.
+- `arena.json`, `votes.json`, `arena-firsts.json`: rows and columns picked from the release of 2026-12-18 of the agent and
+  the text leaderboard and from the first places (`rank` 1) of the boards table.mts names (`ARENA_BOARDS`) in the Hugging
+  Face dataset [lmarena-ai/leaderboard-dataset](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset) by Arena,
+  licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: shortened, `num_rows_total` is the number of
+  rows here. `votes.json` comes from the text leaderboard without style control; the table reads the one with it
+  (`text_style_control`), which has the same columns.
 - `epoch.csv`: rows picked from Epoch AI, "Epoch Capabilities Index", <https://epoch.ai/data/eci_scores.csv>, free to use with
   credit under the Creative Commons Attribution license. Changed: shortened.
 - `llmbenchmark.html`: rows picked from <https://llmbenchmark.ai/cost-per-task>. Source: LLMBenchmark.ai, licensed

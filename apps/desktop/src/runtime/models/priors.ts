@@ -313,10 +313,10 @@ function scoresRow(value: unknown): ModelScores | undefined {
     const at = normalizeEffort(item.effort), score = scoreValue(item.overall), smart = scoreValue(item.intelligence);
     return at && at !== effort && score !== undefined && score > 0 ? [{ effort: at, overall: score, ...(smart !== undefined ? { intelligence: smart } : {}) }] : [];
   });
-  const note = noteText(row.note);
+  const note = noteText(row.note), firsts = noteText(row.firsts);
   return {
     overall, ...(intelligence !== undefined ? { intelligence } : {}), ...(effort ? { effort } : {}), ...(efforts.length ? { efforts } : {}), ...(note ? { note } : {}),
-    by, costs, solved, ...(votes !== undefined ? { votes } : {}),
+    by, costs, solved, ...(votes !== undefined ? { votes } : {}), ...(firsts ? { firsts } : {}),
   };
 }
 

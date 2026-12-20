@@ -124,7 +124,7 @@ const solvedText = (solved: ModelScores['solved']) => solved.map((entry) => `${t
  */
 export const CREDITS = 'Sources (credited as their licences ask): Artificial Analysis (https://artificialanalysis.ai); '
   + "Epoch AI, 'Epoch Capabilities Index' (https://epoch.ai/eci), CC BY; "
-  + 'Arena (lmarena-ai), agent and text leaderboards (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), CC BY 4.0; '
+  + 'Arena (lmarena-ai), agent leaderboard (field score), text leaderboard with style control (field rating) and the first places on its boards (field rank) (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), CC BY 4.0; '
   + 'SWE-rebench (https://swe-rebench.com), dataset CC BY 4.0; '
   + 'DeepSWE (https://deepswe.datacurve.ai, as collected by Epoch AI, https://epoch.ai/benchmarks); '
   + 'LLMBenchmark.ai (https://llmbenchmark.ai), CC BY 4.0.';
@@ -134,7 +134,8 @@ const AA_CREDIT = 'Source: Artificial Analysis (https://artificialanalysis.ai).'
 /** What the model table's three values are, in the prompt table's legend and above models.list. */
 const VALUES = "Overall: agent work (Arena's agent sessions), coding (SWE-rebench, DeepSWE) and general tests (Artificial Analysis, Epoch) together, each skill one vote, on AA's 0–100 scale, at the effort in brackets, the model's other efforts after it. "
   + 'Intelligence: the general tests with exact answers alone. '
-  + "Arena (people's votes): people vote blind for the better of two real answers, thousands of votes per model – the best signal for how an answer feels in practice; style and length can sway it; 100 points apart, the higher one wins about 64 of 100 votes. "
+  + "Arena (people's votes): people vote blind for the better of two real answers, thousands of votes per model – the best signal for how an answer feels in practice; arena.ai's default text board with style control, so style and length sway it less; 100 points apart, the higher one wins about 64 of 100 votes. "
+  + "Arena rank 1 on: the Arena boards (agent sessions, text, webdev, vision) and their categories where Arena ranks the model first of all models; \"–\": first on none. "
   + 'Effort note: a step up in effort that a test finds clearly better or worse value than usual, the other tests that measured it beside it; "(one test)": no other did.';
 
 /** "64 (max), 60 (high)": a score at the rated effort, then at the other efforts the model takes; `named`: the effort stands also alone. */
@@ -171,7 +172,7 @@ export function scoresText({ scores, efforts }: Pick<ModelInfo, 'scores' | 'effo
   const note = effortNote(scores.note, efforts);
   return [
     `overall ${byEffort(scores, scores.overall, (entry) => entry.overall, efforts, true)}`, `intelligence ${byEffort(scores, scores.intelligence, (entry) => entry.intelligence, efforts, false)}`,
-    `Arena (people's votes) ${scores.votes ?? '–'}`, `Epoch ${scoreCell(by.epoch)}`, `Arena agent ${scoreCell(by.arena)}`, `coding ${coding.join(', ') || '–'}`,
+    `Arena (people's votes) ${scores.votes ?? '–'}`, `Arena rank 1 on ${scores.firsts ?? '–'}`, `Epoch ${scoreCell(by.epoch)}`, `Arena agent ${scoreCell(by.arena)}`, `coding ${coding.join(', ') || '–'}`,
     `$/task ${costsText(scores.costs, efforts) || '–'}`, `$/solved ${solvedText(scores.solved) || '–'}`, ...(note ? [`effort note ${note}`] : []),
   ].join(' · ');
 }
@@ -209,7 +210,7 @@ const NOT_MEASURED = '–';
 /** The figures' source and how to read them, then the columns. */
 const TABLE_HEAD = [
   `${VALUES} "AA n" in overall: AA's index alone. Cost per task: one Arena agent task, solved or not ("AA": one of AA's test); per solved task: in the coding test named. Benchmarks compare models, not our price. "–" means not measured, never zero. Plan: included up to quota. Autark's notes are its own; every source's figure: models.list.`,
-  "model | overall | intelligence | Arena (people's votes) | $ per 1M tokens in / out | cost per task | cost per solved task | paid by | effort note | Autark's note",
+  "model | overall | intelligence | Arena (people's votes) | Arena rank 1 on | $ per 1M tokens in / out | cost per task | cost per solved task | paid by | effort note | Autark's note",
 ];
 
 /** "4 / 20" */
@@ -264,7 +265,7 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
       // the overall score first: AA's index stands only where the model table has no row
       scores ? byEffort(scores, scores.overall, (entry) => entry.overall, model.efforts, true) : ratings.aaIndex === undefined ? NOT_MEASURED : `AA ${ratings.aaIndex}`,
       scores ? byEffort(scores, scores.intelligence, (entry) => entry.intelligence, model.efforts, false) : NOT_MEASURED,
-      scores?.votes ?? NOT_MEASURED,
+      scores?.votes ?? NOT_MEASURED, scores?.firsts ?? NOT_MEASURED,
       rates(price), taskCost(ratings, model.efforts), (scores && solvedText(scores.solved)) || NOT_MEASURED, SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED,
       effortNote(scores?.note, model.efforts) ?? NOT_MEASURED, note ?? NOT_MEASURED,
     ].join(' | ');

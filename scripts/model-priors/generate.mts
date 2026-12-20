@@ -153,7 +153,7 @@ export function scoresTable(json: unknown): Record<string, ModelScores> {
       const at = normalizeEffort(entry.effort), score = num(entry.overall), smart = num(entry.intelligence);
       return at && at !== effort && score !== undefined ? [{ effort: at, overall: tenth(score), ...(smart !== undefined ? { intelligence: tenth(smart) } : {}) }] : [];
     });
-    const note = noteText(row.note);
+    const note = noteText(row.note), firsts = noteText(row.firsts);
     table[row.key] = {
       overall,
       ...(intelligence !== undefined ? { intelligence } : {}),
@@ -171,6 +171,7 @@ export function scoresTable(json: unknown): Record<string, ModelScores> {
         return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars: cents(dollars) }];
       }),
       ...(votes !== undefined ? { votes: Math.round(votes) } : {}),
+      ...(firsts ? { firsts } : {}),
     };
   }
   return Object.fromEntries(Object.entries(table).sort(([a], [b]) => a.localeCompare(b)));

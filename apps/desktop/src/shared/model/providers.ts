@@ -75,8 +75,10 @@ export interface ModelScores {
   costs: Array<{ effort?: Effort; dollars: number; derived?: true }>;
   /** USD per solved task, in the named test's own dollars: compare only inside one test. */
   solved: Array<{ test: ScoreSource; effort?: Effort; dollars: number }>;
-  /** Arena (people's votes): the rating people's blind votes between two answers give it (Arena text leaderboard). */
+  /** Arena (people's votes): the rating people's blind votes between two answers give it (Arena text leaderboard with style control). */
   votes?: number;
+  /** Where Arena ranks it first of all models, board by board ("agent; text with style control: french"); one table cell. */
+  firsts?: string;
 }
 
 /** 'env' (PR5): a provider key read from this PC's environment variable `Account.envVar`, never stored. */

@@ -10,11 +10,12 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { buildTable, chooseAnswers, costScales, currentRows, effortNotes, effortSteps, fitLine, guideText, main, notedSteps, rowsWithoutAa, shortText, tableText } from '../../../../../scripts/model-priors/table.mts';
+import { buildTable, chooseAnswers, costScales, currentRows, effortNotes, effortSteps, firstsText, fitLine, guideText, main, notedSteps, rowsWithoutAa, shortText, tableText } from '../../../../../scripts/model-priors/table.mts';
 import type { Got, Row, Table, Used } from '../../../../../scripts/model-priors/table.mts';
-import { FETCH, matchModels, readAa, readArena, readDeepswe, readEpoch, readLlmbenchmark, readSwerebench, readVotes, SOURCE_IDS, SOURCES, statedEffort, unzipped, versionOf } from '../../../../../scripts/model-priors/sources.mts';
+import { FETCH, FIRSTS, keyOf, matchModels, readAa, readArena, readDeepswe, readEpoch, readLlmbenchmark, readSwerebench, readVotes, SOURCE_IDS, SOURCES, statedEffort, unzipped, versionOf } from '../../../../../scripts/model-priors/sources.mts';
+import { compare, main as check } from '../../../../../scripts/model-priors/check.mts';
 import { CREDITS } from '../../../src/runtime/routing/model-facts.ts';
-import type { Answer, Answers, Figure, Matched, SourceId } from '../../../../../scripts/model-priors/sources.mts';
+import type { Answer, Answers, First, Figure, Matched, SourceId } from '../../../../../scripts/model-priors/sources.mts';
 import { tempDir } from '../store/helpers.ts';
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/table.mts');
@@ -56,7 +57,7 @@ test('one command builds the table from recorded answers without network', () =>
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(readdirSync(dir).sort(), ['lines.md', 'report.md', 'table-all.md', 'table-without-aa.md', 'table.json', 'table.md']);
     const text = readFileSync(path.join(dir, 'table.md'), 'utf8');
-    assert.match(text, /^\| Claude Opus 5\.5 \| \d+ \(max\), \d+ \(high\), \d+ \(medium\), \d+ \(low\) \| \d+ \(max\), \d+ \(high\) \| 4 \(AA, Epoch, Arena, DeepSWE\) \| low ~\$\S+ · medium ~\$\S+ · high \$\S+ · max \$\S+ \| SWE-rebench high \$2\.27 · DeepSWE max \$23\.08 \| 1511 \(high\) \| high → max: \+6 points for 3\.2× the cost in Arena, better value than usual; \+10 points for 2\.8× the cost in AA, better value than usual \(DeepSWE: usual\) \|$/m, 'each effort its own scores; Arena and AA both clear, each by name');
+    assert.match(text, /^\| Claude Opus 5\.5 \| \d+ \(max\), \d+ \(high\), \d+ \(medium\), \d+ \(low\) \| \d+ \(max\), \d+ \(high\) \| 4 \(AA, Epoch, Arena, DeepSWE\) \| low ~\$\S+ · medium ~\$\S+ · high \$\S+ · max \$\S+ \| SWE-rebench high \$2\.27 · DeepSWE max \$23\.08 \| 1511 \(high\) \| – \| high → max: \+6 points for 3\.2× the cost in Arena, better value than usual; \+10 points for 2\.8× the cost in AA, better value than usual \(DeepSWE: usual\) \|$/m, 'each effort its own scores; Arena and AA both clear, each by name');
     assert.doesNotMatch(text, /^\| Claude Opus 4\.8 \|/m, 'one test and no cost: not in the short table');
     const all = readFileSync(path.join(dir, 'table-all.md'), 'utf8');
     const built = JSON.parse(readFileSync(path.join(dir, 'table.json'), 'utf8')) as { rows: Row[]; sources: Record<string, unknown> };
@@ -67,7 +68,9 @@ test('one command builds the table from recorded answers without network', () =>
     assert.equal(text.match(/^\| .* \(.*, .*\) \|/gm)?.length, Math.min(current, 25));
     assert.match(text, new RegExp(`^The ${Math.min(current, 25)} best of the ${current} models that have two tests or more and a measured cost, each in its newest version; ${built.rows.length} in all: table-all\\.md\\.$`, 'm'));
     assert.ok(text.includes('it says nothing about coding; there the nearest figure is its cost per solved task in SWE-rebench or DeepSWE'), 'lead 1 in the header');
-    assert.match(all, /^\| Claude Opus 4\.8 \| \d+ \| \d+ \| 1 \(Epoch only\) \| – \| LLMBenchmark \$2\.17 \| – \|  \|$/m, 'what nobody measured stays empty');
+    assert.match(all, /^\| Claude Opus 4\.8 \| \d+ \| \d+ \| 1 \(Epoch only\) \| – \| LLMBenchmark \$2\.17 \| – \| – \|  \|$/m, 'what nobody measured stays empty');
+    assert.match(text, /^\| Claude Fable 5\.2 \| .* \| agent; agent capability \(overall and all 3 categories\); .*; text with style control: french \| /m, 'where Arena ranks it first');
+    assert.match(text, /^- Arena rank 1: Arena \(lmarena-ai\), first places \(field rank\) .*, 2026-12-18, licence: CC BY 4\.0$/m);
     assert.match(readFileSync(path.join(dir, 'lines.md'), 'utf8'), /usual for twice the cost: \d+ points in Arena/);
     const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
     assert.match(report, /^- Only in Arena: DeepSeek-V4\.1-Flash-20261214, MiMo-V2\.6-Flash$/m);
@@ -79,6 +82,68 @@ test('one command builds the table from recorded answers without network', () =>
   } finally {
     cleanup();
   }
+});
+
+test("Arena's first places: board by board, its categories counted, only the board's own release", () => {
+  const first = (board: First['board'], category: string, name: string): First => ({ board, category, name, date: '2026-12-18' });
+  const firsts = [
+    first('agent', 'overall', 'Claude Fable 5.2 (Max)'),
+    first('agent_capability', 'overall', 'Claude Fable 5.2 (Max)'), first('agent_capability', 'coding', 'Claude Fable 5.2 (Max)'),
+    first('text_style_control', 'overall', 'GPT-6.3 Astra (Max)'), first('text_style_control', 'mathematical', 'Gemini 4 Neon (xHigh)'),
+    first('webdev', 'overall', 'GPT-6.3 Astra (Max)'), first('webdev', 'webdev-html', 'GPT-6.3 Astra (Max)'), first('webdev', 'webdev-react', 'Claude Fable 5.2 (Max)'),
+    first('vision_style_control', 'overall', 'Claude Fable 5 (High)'),
+  ];
+  assert.equal(firstsText(firsts, keyOf('Claude Fable 5.2')), 'agent; agent capability (overall and its one category); webdev: webdev-react', 'another version keeps its own first place');
+  assert.equal(firstsText(firsts, keyOf('GPT-6.3 Astra')), 'text with style control; webdev (overall and 1 of 2 categories: webdev-html)');
+  assert.equal(firstsText(firsts, keyOf('Gemini 4 Neon')), 'text with style control: mathematical');
+  assert.equal(firstsText(firsts, keyOf('Claude Fable 5')), 'vision with style control');
+  assert.equal(firstsText(firsts, keyOf('Claude Opus 5.5')), undefined, 'first on none');
+  assert.equal(firstsText([...firsts, ...['a', 'b', 'c', 'd'].map((category) => first('agent', category, 'Claude Fable 5.2 (Max)'))], keyOf('Claude Fable 5.2'))?.split('; ')[0], 'agent (overall and all 4 categories)');
+  assert.equal(firstsText([first('webdev', 'overall', 'X 1'), ...['a', 'b', 'c', 'd'].map((category) => first('webdev', category, 'Y 1'))], keyOf('Y 1')), 'webdev: a, b, c, …', 'three named, the rest in "…"');
+
+  const recorded = readFileSync(path.join(FIXTURE, FIRSTS.file), 'utf8');
+  const read = FIRSTS.read(recorded);
+  const releases = Object.fromEntries(Object.keys(JSON.parse(recorded)).map((board) => [board, [...new Set(read.filter((entry) => entry.board === board).map((entry) => entry.date))]]));
+  assert.deepEqual(releases.webdev, ['2026-12-18'], 'each board as of its own release');
+  assert.deepEqual(releases.vision_style_control, ['2026-11-25'], 'a board Arena released earlier still counts');
+  assert.equal(read.some((entry) => entry.category === 'image_to_webdev'), false, 'a category Arena last ranked in an earlier release is left out');
+  const boards = JSON.parse(recorded) as Record<string, unknown>;
+  assert.throws(() => FIRSTS.read(JSON.stringify({ ...boards, webdev: undefined })), /no board webdev/);
+  const withoutOverall = (page: unknown) => ({ ...(page as object), rows: ((page as { rows: { row: { category: string } }[] }).rows).filter((item) => item.row.category !== 'overall') });
+  assert.throws(() => FIRSTS.read(JSON.stringify({ ...boards, agent: (boards.agent as unknown[]).map(withoutOverall) })), /agent has no first place overall/);
+  assert.throws(() => FIRSTS.read(JSON.stringify({ ...boards, agent: (boards.agent as object[]).map((page) => ({ ...page, partial: true })) })), /agent is cut/);
+});
+
+test('the check: each stored raw figure beside the source now, with its link; any change, gap or unread source fails it', async () => {
+  const { dir, cleanup } = tempDir('model-table-check-');
+  try {
+    assert.equal(await main(['--recorded', FIXTURE, '--out', dir], { ARTIFICIAL_ANALYSIS_API_KEY: '' }, () => {}), 0);
+    const table = path.join(dir, 'table.json');
+    const printed: string[] = [];
+    assert.equal(await check(['--table', table, '--aa', path.join(FIXTURE, 'aa.json'), '--live', FIXTURE, '--model', 'Claude Fable 5.2'], {}, (line) => printed.push(line)), 0, printed.join('\n'));
+    const text = printed.join('\n');
+    assert.match(text, /^ {2}✔ Arena "Claude Fable 5\.2 \(Max\)": [\d.]+(, \$[\d.]+ per task)? – https:\/\/datasets-server\.huggingface\.co\/rows\?dataset=lmarena-ai%2Fleaderboard-dataset&config=agent&split=latest$/m);
+    assert.match(text, /^ {2}✔ Arena rank 1 on: agent; agent capability \(overall and all 3 categories\); .* – https:\/\/huggingface\.co\/datasets\/lmarena-ai\/leaderboard-dataset$/m);
+    assert.match(text, /^ {2}✔ Artificial Analysis ".*": .* – https:\/\/artificialanalysis\.ai\/$/m);
+    assert.match(text, /✔ Every raw value matches the sources now\.$/);
+
+    const unchecked: string[] = [];
+    assert.equal(await check(['--table', table, '--live', FIXTURE, '--model', 'Claude Fable 5.2'], {}, (line) => unchecked.push(line)), 1, 'without the AA answer AA is not checked, and that fails');
+    assert.match(unchecked.join('\n'), /✖ Artificial Analysis: not read now \(no --aa/);
+  } finally {
+    cleanup();
+  }
+
+  const answer = (score: number, cost?: number): Answer => ({ date: '2026-12-20', figures: [{ name: 'Claude Fable 5.2 (Max)', effort: 'max', score, ...(cost ? { cost } : {}) }, { name: 'Other 1', score: 1 }] });
+  const rows = [{ name: 'Claude Fable 5.2', firsts: 'agent' }] as Row[];
+  const firsts: First[] = [{ board: 'agent', category: 'overall', name: 'Claude Fable 5.2 (Max)', date: '2026-12-18' }];
+  assert.deepEqual(compare({ arena: answer(1, 2) }, { arena: answer(1, 2) }, ['Claude Fable 5.2'], rows, firsts).differ, 0);
+  const changed = compare({ arena: answer(1, 2), epoch: answer(150) }, { arena: answer(1, 3), epoch: { error: 'HTTP 503' } }, ['Claude Fable 5.2', 'Claude Opus 5.5'], rows, []);
+  assert.equal(changed.differ, 5, 'a changed cost, an unread source, a first place gone, a model not in the table – and its unread source');
+  assert.ok(changed.lines.includes('  ✖ Arena "Claude Fable 5.2 (Max)": 1, $2 per task → now 1, $3 per task – https://datasets-server.huggingface.co/rows?dataset=lmarena-ai%2Fleaderboard-dataset&config=agent&split=latest'), changed.lines.join('\n'));
+  assert.ok(changed.lines.includes('  ✖ Epoch: not read now (HTTP 503) – https://epoch.ai/data/eci_scores.csv'));
+  assert.ok(changed.lines.includes('  ✖ Arena rank 1 on: agent → now – – https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset'));
+  assert.ok(changed.lines.includes('Claude Opus 5.5 – not in the table'));
 });
 
 test('names meet only on the same model, version and effort', () => {
@@ -283,7 +348,7 @@ test("scores are on AA's scale, with and without AA; a single source says so", (
   assert.equal(table.rows.some((entry) => entry.name === 'Ancient'), false, 'an old model of Epoch alone stays out');
   const used = usedOf(input, 'epoch');
   const text = tableText(table.rows, used);
-  assert.match(text, /^\| Solo \| 44 \(high\) \| 44 \| 1 \(AA only\) \| – \| – \| – \|  \|$/m);
+  assert.match(text, /^\| Solo \| 44 \(high\) \| 44 \| 1 \(AA only\) \| – \| – \| – \| – \|  \|$/m);
   assert.match(text, /^\| Recent \| 40 \| 40 \| 1 \(Epoch only\) \|/m);
   assert.match(text, /^\| Far \| ~6[01] \|/m, 'beyond the models its source was compared on');
   assert.match(text, /^\| Nova 11 \| 41 \| 41 \| 3 \(AA, Epoch, Arena\) \|/m);

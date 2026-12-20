@@ -275,6 +275,57 @@ async function boardPages(url: string, get: Get): Promise<unknown[]> {
   return pages;
 }
 
+/**
+ * Arena's boards whose first places the table names, by their config in Arena's dataset; each ranks by its own field
+ * (20.12.2026: the agent boards by score or index_score, text, webdev and vision by rating). Boards Arena last released
+ * weeks earlier (tool hallucination, bash) are left out.
+ */
+export const ARENA_BOARDS = {
+  agent: 'agent', agent_capability: 'agent capability', agent_task_outcome: 'agent task outcome', agent_task_outcome_explicit: 'agent explicit task outcome',
+  agent_tool_efficiency: 'agent tool efficiency', agent_steerability: 'agent steerability', agent_praise_complaint: 'agent praise vs complaint',
+  text_style_control: 'text with style control', webdev: 'webdev', vision_style_control: 'vision with style control',
+} as const;
+export type ArenaBoard = keyof typeof ARENA_BOARDS;
+/** One first place on one of Arena's boards: rank 1 (Arena's field `rank`; models it cannot tell apart share it) in one category. */
+export interface First { board: ArenaBoard; category: string; name: string; date: string }
+const firstsUrl = (board: ArenaBoard) => `${HUGGING}/filter?dataset=lmarena-ai%2Fleaderboard-dataset&config=${board}&split=latest&where=${encodeURIComponent('"rank"=1')}`;
+
+/**
+ * The first places of every board in ARENA_BOARDS (`{ board: pages }`) as of the release of its overall ranking; a category
+ * Arena last ranked in an earlier release is left out. A board without a first place overall throws.
+ */
+export function readFirsts(text: string): First[] {
+  const boards = record(JSON.parse(text));
+  return (Object.keys(ARENA_BOARDS) as ArenaBoard[]).flatMap((board) => {
+    const pages = boards[board];
+    if (!Array.isArray(pages)) throw new Error(`Arena firsts: no board ${board}`);
+    const rows = pages.flatMap((page) => {
+      const list = record(page).rows;
+      if (!Array.isArray(list) || record(page).partial === true) throw new Error(`Arena firsts: ${board} is cut`);
+      return list.map((item) => record(record(item).row));
+    });
+    const firsts = rows.flatMap((row): First[] => {
+      const name = plainName(row.model_name), category = typeof row.category === 'string' && /^[a-z0-9_-]{1,80}$/.test(row.category) ? row.category : undefined;
+      const date = typeof row.leaderboard_publish_date === 'string' ? row.leaderboard_publish_date.slice(0, 10) : undefined;
+      return name && category && isDay(date) && row.rank === 1 ? [{ board, category, name, date: date! }] : [];
+    });
+    const release = firsts.find((first) => first.category === 'overall')?.date;
+    if (!release) throw new Error(`Arena firsts: ${board} has no first place overall`);
+    // 20.12.2026: webdev's image_to_webdev stood at the release of 30.11., before the newest models: only the board's own release counts
+    return firsts.filter((first) => first.date === release);
+  });
+}
+/** Arena's first places as one text (table.mts --recorded, --save: arena-firsts.json), how they are fetched and read. */
+export const FIRSTS = {
+  file: 'arena-firsts.json',
+  text: async (get: Get = getFile) => {
+    const boards: Record<string, unknown[]> = {};
+    for (const board of Object.keys(ARENA_BOARDS) as ArenaBoard[]) boards[board] = await boardPages(firstsUrl(board), get);
+    return JSON.stringify(boards);
+  },
+  read: readFirsts,
+};
+
 /** The sources that need no account; AA's list comes from generate.mts fetchAa. */
 export type OpenId = Exclude<SourceId, 'aa'>;
 /** Each open source as one text: its file in a recorded folder (table.mts --recorded, --save), how it is fetched, how it is read. */
@@ -310,6 +361,12 @@ export function versionOf(name: string): string {
   const tail: string[] = [];
   while (outside.length > 1 && dropped(outside[outside.length - 1])) tail.push(outside.pop() ?? '');
   return [...inside, ...tail].map((word) => (/^20\d{6}$/.test(word) ? word.slice(4) : word)).sort().join(' ');
+}
+
+/** The key matchModels gives a name that no other source names with its maker: its base, and its version where it has one. */
+export function keyOf(name: string): string {
+  const base = baseOf(name), version = versionOf(name);
+  return version ? `${base} ${version}` : base;
 }
 
 /** One model as the sources name it: every figure stands under exactly the model, version and effort its source states. */

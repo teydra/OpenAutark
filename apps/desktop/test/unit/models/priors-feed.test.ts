@@ -174,13 +174,13 @@ test('20.12.2026: the model table\'s scores reach the model by its base; odd val
   const model = () => buildModel({ provider: 'claude', engine: 'claude', listed: { model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['high', 'max'] }, priors });
   assert.equal(model().scores, undefined, 'no table: nothing, never zero');
   const scores = {
-    claudeopus55: { overall: 56.74, intelligence: 'x', effort: 'max', by: { epoch: 51.6, arena: 61.4, aa: 59, deepswe: 400 }, costs: [{ effort: 'high', dollars: 2.41 }, { dollars: -1 }, { effort: 'max', dollars: 7.6, derived: true }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.92 }, { test: 'nope', dollars: 1 }], votes: 1511,
+    claudeopus55: { overall: 56.74, intelligence: 'x', effort: 'max', by: { epoch: 51.6, arena: 61.4, aa: 59, deepswe: 400 }, costs: [{ effort: 'high', dollars: 2.41 }, { dollars: -1 }, { effort: 'max', dollars: 7.6, derived: true }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.92 }, { test: 'nope', dollars: 1 }], votes: 1511, firsts: 'agent; webdev',
       efforts: [{ effort: 'high', overall: 52.8, intelligence: 50.4 }, { effort: 'low', overall: -2 }, { effort: 'max', overall: 50 }, 'x'], note: `low → max: ${'x'.repeat(400)}` },
-    claudefable52: { overall: 0, by: {}, costs: [], solved: [] },
+    claudefable52: { overall: 0, by: {}, costs: [], solved: [], firsts: 'agent' },
   };
   adoptCopy(priors, feedCopy({ ...copy('2026-12-20'), scores }));
   assert.deepEqual(model().scores, {
-    overall: 56.7, effort: 'max', by: { epoch: 51.6, arena: 61.4 }, costs: [{ effort: 'high', dollars: 2.41 }, { effort: 'max', dollars: 7.6, derived: true }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.92 }], votes: 1511,
+    overall: 56.7, effort: 'max', by: { epoch: 51.6, arena: 61.4 }, costs: [{ effort: 'high', dollars: 2.41 }, { effort: 'max', dollars: 7.6, derived: true }], solved: [{ test: 'swerebench', effort: 'high', dollars: 1.92 }], votes: 1511, firsts: 'agent; webdev',
     efforts: [{ effort: 'high', overall: 52.8, intelligence: 50.4 }], note: `low → max: ${'x'.repeat(288)}…`,
   }, 'another effort at or below 0, the rated one or no entry is none; a note longer than one cell is cut');
   assert.equal(priors.scoresOf('claude-fable-5-2'), undefined);
