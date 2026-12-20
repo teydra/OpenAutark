@@ -58,7 +58,9 @@ test('one command builds the table from recorded answers without network', () =>
     assert.match(text, /^\| Claude Opus 5\.5 \| \d+ \(max\) \| \d+ \| 4 \(AA, Epoch, Arena, DeepSWE\) \| low ~\$\S+ · medium ~\$\S+ · high \$\S+ · max \$\S+ \| SWE-rebench high \$2\.27 · DeepSWE max \$23\.08 \| 1511 \(high\) \| high → max: \+6 points for 3\.2× the cost in Arena, better value than usual \|$/m);
     assert.doesNotMatch(text, /^\| Claude Opus 4\.8 \|/m, 'one test and no cost: not in the short table');
     const all = readFileSync(path.join(dir, 'table-all.md'), 'utf8');
-    const built = JSON.parse(readFileSync(path.join(dir, 'table.json'), 'utf8')) as { rows: Row[] };
+    const built = JSON.parse(readFileSync(path.join(dir, 'table.json'), 'utf8')) as { rows: Row[]; sources: Record<string, unknown> };
+    assert.equal('aa' in built.sources, false, "AA's free access allows no redistribution: its answer is not kept");
+    assert.ok(built.rows.some((row) => row.scaled?.arena !== undefined) && built.rows.every((row) => !row.scaled || !('aa' in row.scaled)), 'each open source on AA\'s scale, AA itself not');
     const current = currentRows(built.rows).length;
     assert.ok(current < built.rows.length, 'the fixture has rows the short table leaves out');
     assert.equal(text.match(/^\| .* \(.*, .*\) \|/gm)?.length, Math.min(current, 25));

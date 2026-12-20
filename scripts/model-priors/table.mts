@@ -1,6 +1,8 @@
 // Builds the model table an AI picks models by, from the open sources in sources.mts: an overall score, intelligence alone,
-// cost per task and cost per solved task as separate figures, people's votes beside them. Not in the app or in a workflow
-// yet (19.12.2026).
+// cost per task and cost per solved task as separate figures, people's votes beside them. The daily workflow
+// (.github/workflows/model-priors.yml) builds it, generate.mts puts its scores into the feed the app reads (20.12.2026);
+// model-table.json beside this file is the last good table, without AA's raw figures (its free access allows no
+// redistribution).
 //   node scripts/model-priors/table.mts --out <dir>                  live: no account needed; AA with
 //                                                                    ARTIFICIAL_ANALYSIS_API_KEY, or --aa <recorded file>
 //   node scripts/model-priors/table.mts --recorded <dir> --out <dir> no network: the files of RECORDED and aa.json in <dir>
@@ -223,6 +225,8 @@ export interface Row {
   note?: string;
   /** Sources whose score lies outside the models they were compared on: their line is drawn on. */
   extended?: SourceId[];
+  /** Each open source's score of the model on AA's scale (AA's own figure is not repeated: its free access allows no redistribution). */
+  scaled?: Partial<Record<SourceId, number>>;
 }
 
 /** How far a hidden value of one source is missed by the model's other sources (mean, points). */
@@ -356,6 +360,7 @@ export function buildTable(answers: Answers): Table {
       ...(votes ? { votes: { rating: Math.round(votes.score), ...(votes.effort ? { effort: votes.effort } : {}) } } : {}),
       ...(notes.length ? { note: notes.join('; ') } : {}),
       ...(extended.length ? { extended } : {}),
+      ...(values.some(open) ? { scaled: Object.fromEntries(values.filter(open).map(([id, value]) => [id, round(value)])) } : {}),
     }];
   }).sort(byOverall);
   if (left.low.length) report.push(`at or below 0 on AA's scale, left out: ${left.low.join(', ')}`);
@@ -515,6 +520,9 @@ export function reportText(table: Table, used: Record<SourceId, Used>): string {
   ].join('\n');
 }
 
+/** The answers without AA's own figures: table.json is committed as scripts/model-priors/model-table.json, and AA's free access allows no redistribution. */
+const withoutAa = ({ aa: _, ...open }: Answers): Answers => open;
+
 /** The answers the table of an earlier run was built from. */
 export function readLast(file: string): Answers {
   const { sources = {} } = JSON.parse(readFileSync(file, 'utf8')) as { sources?: Answers };
@@ -584,7 +592,7 @@ export async function main(args: readonly string[], env: Record<string, string |
   if (!RATING.some((id) => id !== 'aa' && answers[id])) throw new Error('no open source has a usable answer: no table');
   const table = buildTable(answers);
   const files = {
-    'table.json': `${JSON.stringify({ $source: `${listed(used).map((id) => `${SOURCES[id].credit}, ${dated(id, used)}, licence: ${SOURCES[id].licence}`).join('; ')}. Rescaled and averaged.`, built: now, usualStep: table.usual, rows: table.rows, sources: answers })}\n`,
+    'table.json': `${JSON.stringify({ $source: `${listed(used).map((id) => `${SOURCES[id].credit}, ${dated(id, used)}, licence: ${SOURCES[id].licence}`).join('; ')}. Rescaled and averaged.`, built: now, usualStep: table.usual, rows: table.rows, sources: withoutAa(answers) })}\n`,
     'table.md': shortText(table.rows, used),
     'table-all.md': tableText(table.rows, used),
     'table-without-aa.md': tableText(rowsWithoutAa(table.rows), { ...used, aa: { lastGood: false } }),

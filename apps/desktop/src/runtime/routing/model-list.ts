@@ -15,7 +15,7 @@ import { headroom } from '../accounts/candidates.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import { effectivePolicy } from './policies.ts';
 import { modelAccess, newestOnly, runnableEntries, tierRank } from './pool.ts';
-import { aaText, effortRange, modelLegend, priceText, sourceOf, temperatureTag } from './model-facts.ts';
+import { aaText, effortRange, modelLegend, priceText, scoresLegend, scoresText, sourceOf, temperatureTag } from './model-facts.ts';
 
 export const MAX_MODELS = 30;
 export const NO_MODELS_TEXT = 'No model is connected yet. The person adds a plan, an API key or a local server in Settings → Models.';
@@ -49,6 +49,7 @@ export function modelList(input: ModelListInput): string {
   return [
     'Models that run now, best first:',
     `${modelLegend(models)} · smarts = our estimate 0…100 · ours = our experience`,
+    ...[scoresLegend(models)].filter(Boolean),
     ...lines.slice(0, MAX_MODELS),
     ...(lines.length > MAX_MODELS ? [`… ${lines.length - MAX_MODELS} more not shown.`] : []),
     ...(!input.includeUnavailable && others.length ? [`${others.length} more cannot run now (includeUnavailable: true lists them).`] : []),
@@ -61,7 +62,7 @@ function lineOf(model: ModelInfo, account?: Account): string {
   const named = model.name && model.name.toLowerCase() !== model.model.toLowerCase();
   return `- ${[
     named ? `${model.id} (${model.name})` : model.id, model.tier, sourceOf(model, account), effortRange(model.efforts), priceText(model),
-    model.smarts !== undefined ? `smarts ${model.smarts}` : undefined, aaText(model),
+    model.smarts !== undefined ? `smarts ${model.smarts}` : undefined, aaText(model), scoresText(model),
     model.note ? `ours: ${model.note}` : undefined, temperatureTag(model),
   ].filter(Boolean).join(' · ')}`;
 }
