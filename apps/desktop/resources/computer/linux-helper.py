@@ -19,6 +19,8 @@
 # pointer (X11) with the idle times. B-081: when the person's input is newer than ours, 'cursor' also names
 # `window`, the title of the window under the pointer as far as AT-SPI tells (it knows no stacking order: the
 # active window when it holds the point, else the only shown window that does).
+# 'monitor' (gap b5 G2): an X11 session whose monitors are all unplugged gets one monitor in software, removed
+# again when a real one is back (linux_monitor.py); the runtime asks before it captures the screen.
 # Element ids: rid = the index path inside its window ("0.3.1"); an act re-resolves it and checks the
 # observed name and role first (expectName/expectRole) – a moved element is a 'conflict', nothing runs.
 # Window ids: small numbers per (pid, window index), stable while this process runs.
@@ -34,6 +36,7 @@ import time
 from linux_atspi import (APP, MAX_DEPTH, SESSION, Atspi, Fail, center, do_action, extents, foreground, gi, has, node, resolve,
                          role_of, states, tree, walk, window_by_id, windows_list, windows_raw, mapped_rect, window_transform, remember_bus)
 from linux_guard import guard_element, guard_keyboard, guard_point, idle_ms, pointer_now, pointer_zone
+import linux_monitor
 import linux_path
 
 PROTOCOL = 4
@@ -321,6 +324,8 @@ def handle(op, a):
         return {}
     if op == 'release':
         return {'released': []}
+    if op == 'monitor':
+        return linux_monitor.ensure()
     if op in ('screenshot', 'screens', 'ocr'):
         raise Fail('unavailable', 'Not available from the Linux helper; the desktop app captures the screen.')
     raise Fail('bad_request', 'Unknown op %s.' % op)
