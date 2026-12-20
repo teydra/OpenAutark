@@ -95,8 +95,8 @@ test('B-091: the phone\'s Codex/Claude Code sign-in is away – finished on the 
   await call('accounts.add', { provider: 'claude' }, OWNER);
   await call('accounts.add', { provider: 'claude' }, { kind: 'owner', agentId: 'agt_1' });
   assert.deepEqual(asked, [
-    ['login', 'acc_1', { page: true, away: true }], ['add', { provider: 'claude', label: undefined, apiKey: undefined, baseUrl: undefined }, { away: true, fresh: true }],
-    ['login', 'acc_1', { page: true, away: false }], ['add', { provider: 'claude', label: undefined, apiKey: undefined, baseUrl: undefined }, { away: false, fresh: true }],
+    ['login', 'acc_1', { page: true, away: true, fresh: true }], ['add', { provider: 'claude', label: undefined, apiKey: undefined, baseUrl: undefined }, { away: true, fresh: true }],
+    ['login', 'acc_1', { page: true, away: false, fresh: true }], ['add', { provider: 'claude', label: undefined, apiKey: undefined, baseUrl: undefined }, { away: false, fresh: true }],
     ['add', { provider: 'claude', label: undefined, apiKey: undefined, baseUrl: undefined }, { away: false, as: 'agt_1' }],
   ], 'the PC window signs in at the PC; the person\'s add starts a fresh sign-in, an agent\'s never ends theirs (Stanislaus 20.12.2026)');
 
