@@ -11,6 +11,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { MEETING_NAMES, meetingLink, type MeetingPicture } from '../../../shared/model/outside-meeting.ts';
 import { outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
+import { INTERPRET_MAX, interpretOf } from '../../calls/live/interpreter.ts';
 import { closedBy } from '../../calls/outside/rights.ts';
 import { bridgesOf, outsideSeatsOf } from '../../calls/outside/wiring.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
@@ -21,6 +22,7 @@ import { defineTool, internal } from './util.ts';
 interface Args {
   action: 'join' | 'share' | 'stop_sharing' | 'leave' | 'state'; link?: string; call?: string;
   screen?: number; window?: string; area?: { x: number; y: number; width: number; height: number }; audio?: Array<'pc' | 'mic'>;
+  interpret?: string;
 }
 
 /** The Autark call a step belongs to. */
@@ -90,6 +92,7 @@ const outside = defineTool<Args>({
         required: ['x', 'y', 'width', 'height'], additionalProperties: false,
       },
       audio: { type: 'array', items: { type: 'string', enum: ['pc', 'mic'] }, maxItems: 2, description: 'share: the sound that goes with it. pc is everything this PC plays, which echoes while this PC itself plays the same meeting; mic is its microphone. Default none.' },
+      interpret: { type: 'string', maxLength: INTERPRET_MAX, description: "join: I am the interpreter there between these languages, e.g. 'German and English' – my voice says each line again in the other one. It stays the setting of the meeting's chat." },
     },
     required: ['action'], additionalProperties: false,
   },
@@ -143,9 +146,11 @@ const outside = defineTool<Args>({
     const closed = closedBy(ctx.services.chats.list({ includeHidden: true }), meeting.url, me); // b2 G6: the person chose who joins it
     if (closed) return failure(`The settings of the meeting "${closed.title || closed.id}" let only other agents join its ${name} link; the person can add me there.`);
     const face = await faceOf(ctx);
+    const interpret = interpretOf(args.interpret); // b6 G1: the voice of the call's chat, else of my seat's chat, interprets
+    if (interpret && call) ctx.services.chats.update(call.conversationId, { settings: { interpret } }, me);
     const state = await seats.join({
       agentId: me, name: `${ctx.agent.name} (AI)`, meeting, ...(face ? { face } : {}), ...(call ? { within: call.callId } : {}),
-      chat: () => ctx.services.chats.create({ title: `${name} meeting`, agentIds: [me], humans: true, people: [], createdBy: me, lead: me }).id,
+      chat: () => ctx.services.chats.create({ title: `${name} meeting`, agentIds: [me], humans: true, people: [], createdBy: me, lead: me, ...(interpret ? { settings: { interpret } } : {}) }).id,
       later: (body) => { if (ctx.conversationId) ctx.services.chats.send({ conversationId: ctx.conversationId, body, authorId: SYSTEM_ID, authorKind: 'system', mentions: [me] }); },
     });
     return ['joining', 'waiting', 'in'].includes(state.phase) ? json({ ok: true, ...state }) : failure(state.text);
