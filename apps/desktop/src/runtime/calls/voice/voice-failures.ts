@@ -33,5 +33,15 @@ export function voiceFailed(s: RuntimeServices, event: string, call: FailedCall,
 export const lastFailure = (s: RuntimeServices, call: FailedCall, engine: VoiceEngineId): CallVoiceFailure | undefined =>
   callRecordOf(s, call.conversationId, call.callId)?.voiceFailures?.filter((failure) => failure.engine === engine).pop();
 
+/** How long a voice line in a chat stands for the same line again (5A13), and how many of the chat's newest rows are read for it. */
+export const REPEAT_MS = 30 * 60_000;
+export const REPEAT_SCAN = 40;
+
+/** Whether `text` already stands as a status line among `messages` (a chat's newest) since REPEAT_MS. */
+export function repeatsRecent(messages: ReadonlyArray<{ kind: string; body: string; createdAt: number }>, text: string, now: number): boolean {
+  const same = text.trim();
+  return messages.some((message) => message.kind === 'status' && message.body.trim() === same && now - message.createdAt < REPEAT_MS);
+}
+
 /** What the screen's line may say about it: the reason, if the person can act on it. */
 export const shownWhy = (failure: CallVoiceFailure | undefined): string | undefined => (failure?.act ? failure.why : undefined);

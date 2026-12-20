@@ -45,7 +45,8 @@ import { autoEngine, expectedLive, firstThatOpens, mouthOrder, tryOrder, type En
 import { liveVoice } from './live-voices.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, logSend, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
-import { voiceFailed } from './voice-failures.ts';
+import { REPEAT_SCAN, repeatsRecent, voiceFailed } from './voice-failures.ts';
+import { quiet } from '../call-row.ts';
 import { FRESH, NO_SINK, addTo, type Held, type OpenedSocket, type Session, type SocketCall, type VoiceCallsDeps } from './voice-held.ts';
 import { MUTE_RENEWS, RENEW_MS, answered, renewable, swapIn, unwatch, watchMute } from './voice-renew.ts';
 
@@ -405,6 +406,12 @@ export class VoiceCalls {
   /** The one writer of a call's voice line (a fallback; calls.voiceMiss – 3.1.100): from the voice's agent, else the chat's. */
   note(held: Pick<Held, 'callId' | 'conversationId'> & { agentId?: string }, text: string): void {
     const agentId = held.agentId ?? (() => { try { return voiceAgentOf(this.s, held.conversationId); } catch { return undefined; } })(); // a group: the chat's line
+    // 5A13 (company-6 1.1.2 #125–#131: "ChatGPT Live didn't connect" seven times in a row): the same line stands once per
+    // chat while it is recent – a new call that fails the same way adds nothing the person does not already read.
+    if (repeatsRecent(quiet(() => this.s.chats.messages(held.conversationId, { limit: REPEAT_SCAN }), []), text, this.s.clock.now())) {
+      quiet(() => this.s.log.info('call voice line not repeated', { callId: held.callId, conversationId: held.conversationId }), undefined);
+      return;
+    }
     try { this.s.chats.status(held.conversationId, { type: 'note', text, details: { callId: held.callId } }, agentId ? { authorId: agentId } : {}); } catch { /* the chat is gone */ }
   }
 }

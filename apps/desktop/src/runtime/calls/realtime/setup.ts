@@ -23,6 +23,18 @@ import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { chatAgents, isRoomChat, joinCallsChat, systemLead, voiceLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
 import { paidAllowed, paidOffError, withinPlan } from '../../accounts/paid-lock.ts';
+import { fullDateTime, profileZone } from '../../context/time.ts';
+
+/**
+ * 8-1.16/8-1.17 (company-6 1.1.2: the voice did not know the day and the time): when the voice opened, in the person's
+ * zone – "It is Sun 20 Dec 2026, 14:05 (Europe/Berlin) as this call's voice opens." A short fact like this is said at once.
+ */
+export function voiceNowLine(s: Pick<RuntimeServices, 'settings'> & Partial<Pick<RuntimeServices, 'clock'>>): string {
+  const zone = profileZone(s);
+  let now = Date.now();
+  try { if (s.clock) now = s.clock.now(); } catch { /* the process clock */ }
+  return `It is ${fullDateTime(now, zone)} (${zone}) as this call's voice opens; a question about the date or time I answer at once from this.`;
+}
 
 const HISTORY_LINES = 16;
 /** Why no realtime session can open: no account with a realtime model. */
@@ -115,7 +127,7 @@ export function voiceSelf(s: Pick<RuntimeServices, 'org'> & Partial<Pick<Runtime
 }
 
 /** How the realtime model speaks in this chat. `others`: the other agents in the call, named by the one voice. */
-export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 'settings'> & Partial<Pick<RuntimeServices, 'prompts'>>, agentId: string, conversationId: string, others: ReadonlyArray<{ name: string; role?: string }> = []): string {
+export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 'settings'> & Partial<Pick<RuntimeServices, 'prompts' | 'clock'>>, agentId: string, conversationId: string, others: ReadonlyArray<{ name: string; role?: string }> = []): string {
   const agent = s.org.get(agentId);
   const name = agent?.name ?? 'the agent';
   let person = '';
@@ -126,6 +138,9 @@ export function realtimeInstructions(s: Pick<RuntimeServices, 'org' | 'chats' | 
     `I am ${name}, speaking live in a voice call in the chat "${title.slice(0, 120)}" with ${person || 'the person'}. I speak as ${name}, in the first person.`,
     role,
     'I talk naturally: at most two short spoken sentences, plain speech without my name in front, lists, markdown or code, in the language the person speaks. I promise no result or time and say only facts the chat or a tool gave me. A line that is only noise, a filler like "Mhm" or a broken fragment gets no answer from me.',
+    // 7-1.6 (company-6 1.1.2: "Hanna hier." before every answer, a question after it)
+    'I never open a turn with my name or a greeting ("Hanna hier.") after the first one, and I end without a question unless I need the answer to go on.',
+    voiceNowLine(s),
     ...voiceSelf(s, agent, person),
     others.length ? `This call has more agents: ${others.map((other) => (other.role ? `${other.name} (${other.role.replace(/[.\s]+$/, '')})` : other.name)).join('; ')}. One voice speaks for all of us. When a colleague's answer or work is the point, I say who speaks – "${others[0].name} here: …" – and I name the speaker again whenever it changes; otherwise I speak as ${name}.` : '',
     'My full turns do the real work with tools, files, the web, apps and the computer; in this call I am the voice. When the person asks for something that needs real work, I call hand_over with a short request and tell them I am on it; the result appears in the chat and I am told it.',
