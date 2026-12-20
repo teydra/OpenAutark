@@ -7,19 +7,35 @@
 // in a chat with a person in it, lines others wrote since the agent last saw that chat (what its turn has seen –
 // agents/pre-send.ts seenOf –, else its read cursor there) hold the line: nothing is posted there, the result is held: true
 // with those lines, short. `force: true` skips the look. Agent-only rooms and task threads post without it.
+// Beta, the chat as a tool call (agents/chat-tool.ts, CEO 20.12.2026): it is an agent's only way to a chat, offered directly
+// and described as Autark's own company chat (CHAT_TOOL_TEXT). `done: true` on a send that went out asks the turn to end
+// with it and answers only "sent"; a held or failed send ends nothing. A call turn's line into its running call's chat
+// carries the call, as a call's answer does (agents/turn-finish.ts callMeta): the voice speaks it, the transcript has it.
 // Owns: this tool definition. Never: posts into a chat the agent is no member of, or as anyone but the calling agent.
 
 import type { ToolContext, ToolDef } from '../types.ts';
-import { failure, json } from '../types.ts';
+import { failure, json, text } from '../types.ts';
 import { stripIdle } from '../../agents/idle-mark.ts';
 import { lineTarget, postLine, type ChatLevel } from '../../agents/chat-line.ts';
 import { lineList, linesSince, seenOf, withPerson, type NewLine } from '../../agents/pre-send.ts';
+import { askEnd, chatRunOf } from '../../agents/chat-tool.ts';
+import { callRunning } from '../../calls/call-log.ts';
 import { defineTool, internal } from './util.ts';
 
 const MAX_TARGETS = 10;
 const HELD_NEXT = 'Read them; send again with force: true if your line still adds something.';
 
-type SendArgs = { to?: string | string[]; text: string; push?: boolean; quiet?: boolean; files?: string[]; force?: boolean };
+/** Beta: what chat.send says of itself while the chat runs as a tool call (calm, positive – CEO 20.12.2026). */
+const CHAT_TOOL_TEXT = 'Autark\'s own company chat: posts my message into chats and task threads here, to the people and colleagues of this company – nothing leaves the company through it. It is how my words reach anyone; what I write outside tool calls stays in my run log. It answers with each message\'s number. In a chat with a person where others wrote since I last looked, it posts nothing and answers held: true with their lines, so that I read them first. When a send is my last step, done: true ends my turn with it.';
+
+type SendArgs = { to?: string | string[]; text: string; push?: boolean; quiet?: boolean; files?: string[]; force?: boolean; done?: boolean };
+
+/** Beta: the call's meta for a line of a call turn into its call's chat while that call runs (none otherwise). */
+function callMetaOf(ctx: ToolContext, conversationId: string): Record<string, unknown> | undefined {
+  const call = chatRunOf(ctx.runId)?.call;
+  if (!call || call.chatId !== conversationId) return undefined;
+  try { return callRunning(ctx.services, conversationId, call.id) ? { call: { id: call.id, participant: `agent:${ctx.agent.id}`, name: call.name } } : undefined; } catch { return undefined; }
+}
 
 /** What `level` said until 19.12.2026, in today's two words; another value stays as it is and the schema refuses it. */
 const LEVELS: Readonly<Record<string, Pick<SendArgs, 'push' | 'quiet'>>> = { push: { push: true }, quiet: { quiet: true }, normal: {} };
@@ -66,10 +82,12 @@ const sendMessage = defineTool<SendArgs>({
       quiet: { type: 'boolean', description: 'true: history only, it wakes nobody.' },
       files: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 1000 }, maxItems: 20, description: 'Workspace paths or stored files to attach.' },
       force: { type: 'boolean', description: 'true: post although others wrote since I last saw the chat, once I have read their lines and mine still adds something.' },
+      done: { type: 'boolean', description: 'true: this send is my last step – once it went out, my turn ends with it.' },
     },
     required: ['text'],
     additionalProperties: false,
   },
+  chatTool: { description: CHAT_TOOL_TEXT, fields: ['done'] },
   category: 'think', waitsOn: 'none',
   needs: {},
   describe: (args, ctx) => internal('Send a message', Array.isArray(args.to) ? args.to.join(', ') : args.to ?? ctx.conversationId),
@@ -95,7 +113,8 @@ const sendMessage = defineTool<SendArgs>({
         if (news.length) { heldIn.push({ chatId: where.conversationId, newLines: lineList(news) }); continue; }
       }
       try {
-        const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level, body, files: args.files ?? [] });
+        const meta = callMetaOf(ctx, where.conversationId);
+        const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level, body, files: args.files ?? [], ...(meta ? { meta } : {}) });
         fileErrors.forEach((line) => fileNotes.add(line));
         sent.push({ chatId: message.conversationId, seq: message.seq, ...(where.taskRoom ? { task: to } : {}) });
       } catch (error) {
@@ -107,6 +126,7 @@ const sendMessage = defineTool<SendArgs>({
     const rest = { ...(failed.length ? { failed } : {}), ...files };
     if (heldIn.length) return json({ ok: false, held: true, heldIn, next: HELD_NEXT, ...(sent.length ? { sent } : {}), ...rest });
     if (!sent.length) return { ...failure(`Nothing was sent. ${failed.map((item) => `${item.to}: ${item.why}`).join(' ')}`), structured: { ok: false, sent, failed } };
+    if (args.done && !failed.length && askEnd(ctx.runId)) return { ...text('sent'), structured: { ok: true, sent, ...files } }; // Beta: the turn ends here
     return json({ ok: failed.length === 0, sent, ...rest });
   },
 });

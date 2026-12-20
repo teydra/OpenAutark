@@ -226,6 +226,9 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   /** Its description where an engine is offered it directly (registry offerFor): `more` is what can work here beyond that
    *  offer, `engine` the engine's id (tools.find names their families and how the engine writes a tool's name). */
   offered?(more: readonly ToolSpec[], engine?: string): string;
+  /** Beta, the chat as a tool call (agents/chat-tool.ts): its description while that is on, in every offer and list; `fields`
+   *  only it knows – without Beta they stay out of the schema an offer or list shows (a call may still give one; it does nothing). */
+  chatTool?: { description: string; fields?: readonly string[] };
   /** This call as a linked PC of any version knows it: the name and fields it had before they changed. `since`: the first
    *  Autark that can do it at all – an older PC gets no call. */
   wire?(args: A): { name: string; args: Record<string, unknown>; since?: string };

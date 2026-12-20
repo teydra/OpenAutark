@@ -8,6 +8,9 @@
 // is the app's own record of the session (EngineContext): its parts have plain names ("tool call", "tool result"), no
 // provider's, since their names in the request aren't known, and one line says whose record it is before the first turn.
 // The same pure function on PC and phone, and for the file a person copies.
+// Beta, the chat as a tool call (CEO 20.12.2026): a chat.send call – direct or through tools.call, in any engine's name for it –
+// carries the message it posts (`chat`); the view shows that call as the agent's line to its chat (chatShown), as a <chat>
+// block read before, while the file and the JSON keep the call as it was sent.
 // Owns: the blocks, their plain-text file, the snapshot as JSON and the token estimate. Never: changes, redacts or fetches the snapshot.
 
 /** A tool as the engine names it to its model; its schema under the engine's own field (`input_schema`: Claude Code's). */
@@ -39,7 +42,9 @@ export type ContextArea = 'system' | 'tools' | 'chat';
  * `line`: a tool, a call, a result or thinking in one line (a call's name and arguments, a result's first words), cut at
  * LINE characters – what a folded part shows; its `text` is still the whole of it.
  */
-export interface ContextBlock { area: ContextArea; kind: 'system' | 'tool' | 'user' | 'agent' | 'call' | 'result' | 'work' | 'note'; title: string; text: string; ok?: false; size?: number; line?: string }
+export interface ContextBlock { area: ContextArea; kind: 'system' | 'tool' | 'user' | 'agent' | 'call' | 'result' | 'work' | 'note'; title: string; text: string; ok?: false; size?: number; line?: string; chat?: ChatSend }
+/** What a chat.send call posts: to whom (its `to` as written, none: the turn's chat), the text, and how it arrives. */
+export interface ChatSend { to: string; text: string; how?: 'push' | 'quiet'; files?: number }
 
 type Rec = Record<string, unknown>;
 const isRec = (value: unknown): value is Rec => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -105,6 +110,34 @@ function gist(part: Rec): string {
 /** The kinds that stand folded to their line. */
 const FOLDS = new Set<ContextBlock['kind']>(['tool', 'call', 'result', 'work']);
 
+/** Our dotted name for a tool's name in any engine's request ("mcp__workforce__chat__send", "chat__send", "chat.send"). */
+const ourName = (name: string): string => name.replace(/^mcp__workforce__|^workforce[.:_]+/, '').replace(/__/g, '.');
+/** The message of a chat.send call by its name and arguments (JSON text or an object) – also one tools.call runs; undefined: no such call. */
+function chatSendOf(name: unknown, given: unknown): ChatSend | undefined {
+  let input = given;
+  if (typeof input === 'string') try { input = JSON.parse(input); } catch { return undefined; }
+  if (typeof name !== 'string' || !isRec(input)) return undefined;
+  let own = ourName(name);
+  if (own === 'tools.call' && typeof input.name === 'string') { own = ourName(input.name); input = input.args; }
+  if (own !== 'chat.send' || !isRec(input) || typeof input.text !== 'string') return undefined;
+  const files = list(input.files).length;
+  return { to: list(input.to).map(String).join(', '), text: input.text, ...(input.push === true ? { how: 'push' as const } : input.quiet === true ? { how: 'quiet' as const } : {}), ...(files ? { files } : {}) };
+}
+/** A call part's chat.send message, wherever its provider keeps name and arguments (tool_use, function_call, a tool_calls entry). */
+function chatPart(part: Rec): { chat?: ChatSend } {
+  const fn = isRec(part.function) ? part.function : isRec(part.functionCall) ? part.functionCall : part;
+  const chat = chatSendOf(fn.name, fn.input ?? fn.arguments ?? fn.args);
+  return chat ? { chat } : {};
+}
+
+/** Beta: a chat.send call as the view shows it – the agent's line to its chat, under whom it went to, open like one; any other block as it is. */
+export function chatShown(block: ContextBlock): ContextBlock {
+  const { chat, line: _folded, ...rest } = block;
+  if (!chat) return block;
+  const how = [chat.to ? `chat to ${chat.to}` : 'chat', chat.how, chat.files ? `${chat.files} ${chat.files === 1 ? 'file' : 'files'}` : ''].filter(Boolean).join(' · ');
+  return { ...rest, kind: 'agent', title: `assistant · ${how}`, text: chat.text };
+}
+
 const note = (text: string): ContextBlock => ({ area: 'chat', kind: 'note', title: 'note', text });
 const leftOut = (count: unknown): ContextBlock[] => (typeof count === 'number' && count > 0
   ? [note(`${count.toLocaleString('en')} older ${count === 1 ? 'item is' : 'items are'} left out here: the context is too long to keep whole. The model had ${count === 1 ? 'it' : 'them'}.`)] : []);
@@ -138,7 +171,7 @@ function messageBlocks(items: unknown[], area: ContextArea = 'chat'): ContextBlo
       const title = /^(input_|output_)?text$/.test(type) ? sender ?? 'text' : sender ? `${sender} · ${type}` : type;
       const kind = kindOf(type) ?? (role ? ROLE[role] ?? 'user' : 'work');
       out.push({
-        area, kind, title, text, ...(part?.is_error === true ? { ok: false } : {}), ...(part && kind === 'call' ? { size: sentSize(part) } : {}),
+        area, kind, title, text, ...(part?.is_error === true ? { ok: false } : {}), ...(part && kind === 'call' ? { size: sentSize(part), ...chatPart(part) } : {}),
         ...(FOLDS.has(kind) ? { line: part ? gist(part) : oneLine(text) } : {}),
       });
       sender = undefined;
@@ -171,7 +204,8 @@ function workBlocks(work: ContextWork): ContextBlock[] {
   try { input = JSON.parse(work.args ?? ''); } catch { /* cut or no JSON: shown as it is kept */ }
   const title = `assistant · tool call${work.cut ? ' · shortened here' : ''}${work.script ? ' · inside a script' : ''}`;
   const sent = { name: work.name, arguments: input };
-  const call: ContextBlock = { area: 'chat', kind: 'call', title, text: fields(sent), size: sentSize(sent), line: oneLine(`${work.name} ${work.args ?? ''}`) };
+  const chat = work.cut ? undefined : chatSendOf(work.name, input); // a shortened call's text is not whole
+  const call: ContextBlock = { area: 'chat', kind: 'call', title, text: fields(sent), size: sentSize(sent), line: oneLine(`${work.name} ${work.args ?? ''}`), ...(chat ? { chat } : {}) };
   if (work.result === undefined) return [call];
   const failed = work.ok === false;
   const result: ContextBlock = { area: 'chat', kind: 'result', title: 'tool result', text: fields({ error: failed || undefined, output: work.result }), line: oneLine(work.result) };

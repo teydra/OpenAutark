@@ -45,7 +45,8 @@ import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
 import type { OfferEngine } from './core-sets.ts';
-import { CALL_TOOL, beyondOffer, coreNames } from './core-sets.ts';
+import { CALL_TOOL, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
+import { chatToolOn } from '../agents/chat-tool.ts';
 import { callRefusal, callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
 import { nowLine, todaysCall, type TodaysCall } from './old-names.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
@@ -163,19 +164,25 @@ export class Registry implements ToolRegistry {
     try { return when.here(this.options.services()); } catch { return false; }
   }
 
+  /** Whether the chat runs as a tool call here (Beta); services that are not up yet say no. */
+  private chatTool(): boolean {
+    try { return chatToolOn(this.options.services()); } catch { return false; }
+  }
+
   /** B-080: the same tools for every engine (an engine's direct offer is offerFor's core set). */
   specsFor(agent: Agent, mode: ModeInfo): ToolSpec[] {
     const read = new Map<WorksWhen, boolean>(); // one read per condition for the whole offer, however many tools share it
     const works = (when: WorksWhen) => { let holds = read.get(when); if (holds === undefined) read.set(when, holds = this.works(when)); return holds; };
+    const chat = this.chatTool(); // Beta: the chat as a tool call (agents/chat-tool.ts)
     return this.all()
       .filter((tool) => !tool.hidden && this.allowed(tool, agent, mode, works))
-      .map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
+      .map((tool) => (tool.chatTool ? chatToolSpec(tool, chat) : { name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   }
 
   /** The engine's direct offer – the mode's core names and the meta tools, out of specsFor (same order); a tool with
    *  `offered` describes itself by what lies beyond the offer (tools.find: the families it reaches). */
   offerFor(agent: Agent, mode: ModeInfo, engine: OfferEngine): ToolSpec[] {
-    const direct = coreNames(mode, engine);
+    const direct = coreNames(mode, engine, this.chatTool());
     const usable = this.specsFor(agent, mode);
     let more: ToolSpec[] | undefined;
     return usable.filter((spec) => direct.has(spec.name)).map((spec) => {

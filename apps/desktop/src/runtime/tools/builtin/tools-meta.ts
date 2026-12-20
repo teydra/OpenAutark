@@ -20,6 +20,7 @@ import { companyTools } from './companies.ts';
 import { PHONE_LINKED } from '../../phone/linked.ts';
 import { shownName, todaysCall } from '../old-names.ts';
 import { clip, defineTool, internal } from './util.ts';
+import { chatToolOn } from '../../agents/chat-tool.ts';
 
 const DEFAULT_LIMIT = 6;
 const MAX_LIMIT = 12;
@@ -221,7 +222,7 @@ export function rankTools(specs: readonly ToolSpec[], query: string, limit: numb
 }
 
 /** The names this agent is offered directly here (its core set). */
-const directNames = (ctx: ToolContext, mode: ModeInfo): Set<string> => coreNames(mode, engineOf(ctx));
+const directNames = (ctx: ToolContext, mode: ModeInfo): Set<string> => coreNames(mode, engineOf(ctx), chatToolOn(ctx.services));
 
 /** B-080 (live 06.–08.11.: mail queries found chat and device tools while no mailbox was connected): a mail query names where my mail tools come from. */
 const MAIL = /\b(e-?mails?|mail|mailbox|smtp|imap|inbox|bounces?|postfach)\b/i;
