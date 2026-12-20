@@ -60,6 +60,17 @@ export function startPreset(start: CompanyStart | undefined, step: OnboardingSte
   return start === 'join' ? 'connect' : start === 'new' ? 'setup' : undefined;
 }
 
+/**
+ * CEO 20.12.2026 ("obwohl ich schon meine Nutzer habe … die Namensgebung bei der Firmenerstellung, alles raus"): this company
+ * was made for a user who is already here – started with "New company" (`start` 'new'), or its profile is one another company
+ * on this PC uses too. The second holds after a restart mid-setup, when the `--start` flag is gone. A first install: false.
+ */
+export function madeForKnownUser(companies: readonly { current?: boolean; start?: CompanyStart; profile?: { id: string; name?: string } }[]): boolean {
+  const own = companies.find((company) => company.current);
+  if (own?.start === 'new') return true;
+  return Boolean(own?.profile?.name?.trim()) && companies.some((company) => !company.current && company.profile?.id === own!.profile!.id);
+}
+
 /** "Step 2 of 2" ('' for the choice, which is no numbered card). */
 export function stepText(step: OnboardingStep): string {
   if (step === TOUR_STEP) return '';
