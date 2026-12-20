@@ -1,6 +1,6 @@
 // What a turn without a session knows from before, as turns in front of what is new: first the handover the agent wrote when it
-// compacted, then the chat messages by time – each once, the person's and everyone else's as a user turn under its id and
-// label, the agent's own as an assistant turn in the <chat> block it was sent in –, then a record of what is no message: its
+// compacted, then the chat messages by time – each once, the person's and everyone else's as a user turn under its label
+// (chat and number, message-ref.ts), the agent's own as an assistant turn in the <chat> block it was sent in –, then a record of what is no message: its
 // latest answers that stayed in its run log, its tool calls and what it folded (context/items.ts), and a few older lines the
 // words of this turn find in its chats (never one a newer line replaced). The person's open lines stand whole (context/orders.ts),
 // the rest within a budget, kept and newest first. A message this turn brings as new is left out here. Ordered for prompt
@@ -15,7 +15,8 @@ import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { byItem, readFold, type Fold } from '../agents/compact.ts';
 import { renderContext } from './delta.ts';
 import { attachmentLines, bodyText, lineLabel, liveVoiceLine, renderMessages, stateNote, type RenderContext } from './render.ts';
-import { contextItems, itemText, type ContextItem } from './items.ts';
+import { contextItems, itemRef, itemText, type ContextItem } from './items.ts';
+import { messageRef } from './message-ref.ts';
 import { openOrders, orderRefs, ORDERS_RULE, replacedLines, type OpenOrders } from './orders.ts';
 import { stampText } from './time.ts';
 
@@ -30,7 +31,7 @@ const HIT_CHARS = 300;
 
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 // CEO 19.12.2026: these labels name what follows, never the compaction behind it – agents told the person about it.
-const marker = (id: string, what = 'taken out') => `[${what} – restore: ${id}]`;
+const marker = (ref: string, what = 'taken out') => `[${what} – restore: ${ref}]`;
 
 export interface FreshStart {
   agentId: string;
@@ -73,7 +74,7 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
     !open ? ORDERS_UNREAD : (open.whole.length || open.refs.length) && [ORDERS_RULE, orderRefs(open, before.shown)].filter(Boolean).join('\n'),
     marked && MARKS_LEGEND,
     input.answers,
-    before.record && `My earlier items, oldest first (each starts with its id; originals: context.restore):\n${before.record}`,
+    before.record && `My earlier items, oldest first (each starts with its id, a message with its chat and number; originals: context.restore):\n${before.record}`,
     hitLines(services, input, before.shown),
   ].filter(Boolean).join('\n\n');
   if (!fold?.handover && !before.turns.length && !record) return [];
@@ -100,8 +101,8 @@ const isOwnText = (agentId: string, message: Message) =>
 /** The agent's own message as it sent it. Notes about it stand behind the block: what a model reads in a role it repeats, and a note inside would be posted. */
 function ownTurn(ctx: RenderContext, message: Message): EarlierTurn {
   const body = bodyText(message, Infinity);
-  const notes = [stateNote(message), ...attachmentLines(ctx, message.attachments, undefined, false).lines, body.length > ITEM_CHARS && marker(message.id, 'shortened')];
-  return { role: 'assistant', text: [`<chat to="${message.conversationId}">${clip(body, ITEM_CHARS)}</chat>`, ...notes].filter(Boolean).join('\n'), label: `${message.id} ${lineLabel(ctx, message)}` };
+  const notes = [stateNote(message), ...attachmentLines(ctx, message.attachments, undefined, false).lines, body.length > ITEM_CHARS && marker(messageRef(message), 'shortened')];
+  return { role: 'assistant', text: [`<chat to="${message.conversationId}">${clip(body, ITEM_CHARS)}</chat>`, ...notes].filter(Boolean).join('\n'), label: lineLabel(ctx, message) };
 }
 
 interface Earlier { turns: EarlierTurn[]; record: string; shown: Set<string> }
@@ -126,14 +127,16 @@ function earlierItems(services: RuntimeServices, input: FreshStart, fold: Fold |
     const lines = new Map(rendered.ids.map((id, index) => [id, rendered.lines[index].replace(`\n${MARKS_LEGEND}`, '')]));
     const read = (item: ContextItem): { turn?: EarlierTurn; line?: string } => {
       const { id, message } = item;
+      const ref = itemRef(item);
       if (whole.has(id)) return { turn: { role: 'user', text: whole.get(id)!.text } };
-      if (fold?.hidden.includes(id)) return { line: marker(id) };
+      if (fold?.hidden.includes(id)) return { line: marker(ref) };
       const rewritten = fold?.rewritten[id];
-      if (rewritten !== undefined) return { line: `${id} ${rewritten} ${marker(id)}` };
+      if (rewritten !== undefined) return { line: `${ref} ${rewritten} ${marker(ref)}` };
       if (message && !lines.has(id)) return {};
       if (message && !input.asText && isOwnText(input.agentId, message)) return { turn: ownTurn(ctx, message) };
-      const text = message ? lines.get(id)! : `${stampText(item.at, ctx.zone, ctx.now)} ${itemText(services, input.agentId, item)}`;
-      const line = text.length <= ITEM_CHARS ? `${id} ${text}` : `${id} ${clip(text, ITEM_CHARS)} ${marker(id, 'shortened')}`;
+      // A message's label names its chat and number already; a call goes by its id.
+      const text = message ? lines.get(id)! : `${id} ${stampText(item.at, ctx.zone, ctx.now)} ${itemText(services, input.agentId, item)}`;
+      const line = text.length <= ITEM_CHARS ? text : `${clip(text, ITEM_CHARS)} ${marker(ref, 'shortened')}`;
       return message ? { turn: { role: 'user', text: line } } : { line };
     };
     // The budget goes to what I asked to keep first, then to the newest; an open line counts as any other, so the reach stays.

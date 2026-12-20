@@ -54,8 +54,11 @@ export const PHONE_PROPERTY: JsonSchema = Object.freeze({
 
 /** Shared argument schemas: one text per meaning, used by every tool that takes that argument. */
 export const CHAT_ID_PROPERTY: JsonSchema = Object.freeze({ type: 'string', description: 'Default this chat.' });
-/** A chat message by its number; tools taking it also take messageId. */
-export const SEQ_PROPERTY: JsonSchema = Object.freeze({ type: 'integer', minimum: 1, description: "The message's number as chat.read shows it, or messageId." });
+/** A chat message as chat lines show it (context/message-ref.ts; builtin/util.ts namedMessage reads it). */
+export const SEQ_PROPERTY: JsonSchema = Object.freeze({
+  anyOf: [{ type: 'integer', minimum: 1 }, { type: 'string', minLength: 1, maxLength: 200 }],
+  description: 'The message, as chat lines show it: its number in this chat (232), or with its chat ("1.1.2 #232").',
+});
 /** A stored file (media/): its 64-character hash, or a media: reference. */
 export const FILE_ID_PROPERTY: JsonSchema = Object.freeze({ type: 'string', minLength: 64, maxLength: 1000, description: 'The 64-character name at the end of the file\'s "stored at" path.' });
 /** A time as the task tools read it (tools/builtin/util.ts parseWhen – words through the app's one finder, shared/text/when.ts). */

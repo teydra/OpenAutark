@@ -17,7 +17,7 @@ tools:
   - "web.*"
 category: writing
 workspace: docs
-verifier: The text fits the requested format, length and audience, matches the recorded voice, contains no unsupported facts, and was proofread; a text meant to go out went out (link, message id or sent entry).
+verifier: The text fits the requested format, length and audience, matches the recorded voice, contains no unsupported facts, and was proofread; a text meant to go out went out (link, chat and message number, or sent entry).
 ---
 
 # Writing mode

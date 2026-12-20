@@ -33,8 +33,9 @@ import { registrableDomain, secretHostRank, secretWebHost } from '../../secrets/
 import { newEntryId } from '../../secrets/entry-id.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
-import { CHAT_ID_PROPERTY, failure, json } from '../types.ts';
-import { clip, defineTool, internal, iso, resolveChat } from './util.ts';
+import { CHAT_ID_PROPERTY, failure, json, SEQ_PROPERTY } from '../types.ts';
+import { clip, defineTool, internal, iso, namedMessage } from './util.ts';
+import { messageRef, parseMessageRef } from '../../context/message-ref.ts';
 import { showHandleIn } from '../../secrets/text-capture.ts';
 import { rankSecrets, SECRET_WHERE, type SecretHit } from '../../secrets/metadata.ts';
 import { ROOT_SECRETS } from '../../root/layout.ts';
@@ -145,15 +146,19 @@ const list = defineTool<{ query?: string; route?: string; host?: string; kind?: 
   },
 });
 
-interface SaveArgs { name: string; description: string; value: string; kind?: 'api_key' | 'token' | 'password' | 'card' | 'note' | 'totp'; username?: string; route?: string; id?: string; tags?: string[]; source?: string; seq?: number; chat?: string }
+interface SaveArgs { name: string; description: string; value: string; kind?: 'api_key' | 'token' | 'password' | 'card' | 'note' | 'totp'; username?: string; route?: string; id?: string; tags?: string[]; source?: string; seq?: number | string; chat?: string }
 
 /** With `seq`: the chat message that showed the value shows `secretId`'s handle instead – what happened, as a line. */
 function shownIn(ctx: ToolContext, args: Pick<SaveArgs, 'seq' | 'chat'>, value: string, secretId: string): string | undefined {
   if (args.seq === undefined) return undefined;
   try {
-    const message = ctx.services.chats.messages(resolveChat(ctx, args.chat), { afterSeq: args.seq - 1, limit: 1 }).find((item) => item.seq === args.seq);
-    if (!message) return `No message #${args.seq} in that chat.`;
-    return showHandleIn(ctx.services, message, value, secretId) ? `Message #${args.seq} shows the handle now.` : `Message #${args.seq} does not hold the value as a whole.`;
+    const message = namedMessage(ctx, args.seq, args.chat);
+    if (!message) {
+      const asked = parseMessageRef(args.seq);
+      return asked ? `No message ${asked.chat ? `${asked.chat} ` : ''}#${asked.seq} in that chat.` : 'No such message in that chat.';
+    }
+    const ref = messageRef(message);
+    return showHandleIn(ctx.services, message, value, secretId) ? `Message ${ref} shows the handle now.` : `Message ${ref} does not hold the value as a whole.`;
   } catch (error) { return (error as Error).message; }
 }
 
@@ -173,7 +178,7 @@ const save = defineTool<SaveArgs>({
       id: { type: 'string', maxLength: 60, description: 'A suggested id, e.g. "github-ci-token".' },
       tags: TAGS,
       source: { type: 'string', maxLength: 200, description: 'Where it came from.' },
-      seq: { type: 'integer', minimum: 1, description: 'A chat message that shows the value: from then on it shows the handle there.' },
+      seq: { ...SEQ_PROPERTY, description: 'A chat message that shows the value ("#232" in this chat, or "1.1.2 #232"): from then on it shows the handle there.' },
       chat: { ...CHAT_ID_PROPERTY, description: 'With seq; default this chat.' },
     },
     required: ['name', 'description', 'value'], additionalProperties: false,
