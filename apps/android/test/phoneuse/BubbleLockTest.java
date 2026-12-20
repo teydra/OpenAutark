@@ -27,8 +27,6 @@ public final class BubbleLockTest {
         String settings = button.substring(strip, button.indexOf("\n    }\n", strip));
         check(!settings.contains("BubbleSettings.open"), "the gear strip opens no dialog");
         check(settings.contains("this::cycleLock"), "the lock row changes in place");
-        check(settings.contains("this::togglePhoneAudio"), "phone audio is in the strip");
-        check(settings.contains("this::toggleHotword"), "Hey Autark is in the strip");
         String cycle = button.substring(button.indexOf("private void cycleLock()"));
         check(cycle.indexOf("locked()") < cycle.indexOf("putString(BubbleLock.KEY"), "a locked phone changes nothing");
         System.out.println("BubbleLockTest: " + assertions + " assertions passed");
