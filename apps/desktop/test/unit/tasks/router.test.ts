@@ -12,7 +12,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { DecisionRequest, DecisionResult, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { myRole, routeContext, uniqueLabels, ROUTE_CONTEXT_CHARS } from '../../../src/runtime/router/context.ts';
 import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
-import { routeLine } from '../../../src/runtime/tasks/give.ts';
+import { routeLine, stepsOf } from '../../../src/runtime/tasks/give.ts';
 import { NONE_OPTION } from '../../../src/runtime/decision/types.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { schemaFor, systemFor, LlmDecisionBackend } from '../../../src/runtime/decision/llm-fallback.ts';
@@ -152,6 +152,23 @@ test('unsure is the router\'s own choice: the hub\'s "none" sends it to the pers
   assert.ok(!task.ledger.facts?.some((fact) => fact.startsWith('Unsure')), 'no second copy in the facts');
   assert.deepEqual(seen[0], ['Lukas – Personal manager · head of staff', 'Konrad – Head of Software & Product', 'Jonas – Main builder', 'Leo – The person\'s twin', NONE_OPTION], 'one "no target" option, the hub\'s');
   assert.ok(readFileSync(new URL('../../../resources/prompts/router.md', import.meta.url), 'utf8').includes(`I choose "${NONE_OPTION}"`), 'the prompt names that option');
+});
+
+test('7-11.2: a person\'s dictated steps without a verb of asking are work – a "no clear request" goes to the closest target, not Unsure', async () => {
+  const noRequest = (request: DecisionRequest) => ({ none: true, confidence: 0.6, reason: 'No clear request – only a list of phrases.', second: { choice: request.options!.find((option) => option.startsWith('Konrad –'))!, reason: 'Konrad – the application form is his.' } });
+  const h = company(noRequest);
+  const dictated = 'Antrag schicken, unten Zusatz dazuschreiben, in den Kalender eintragen, Termine für Podcast/Livestream schicken';
+  const task = await h.route({ title: dictated });
+  assert.deepEqual([task.assigneeKind, task.assigneeId, task.ledger.routed?.unsure], ['agent', 'ag_konrad', undefined]);
+  assert.match(h.lines(task.id)[0]!.text, /→ Konrad · Konrad – the application form is his\.$/);
+  assert.match(h.asked[0].question, /Steps without a verb of asking .* are a request: each step is work for the target\./, 'the router is told so');
+
+  const fragment = await h.route({ title: 'and hold it and then you can speak into this' });
+  assert.deepEqual([fragment.assigneeId, fragment.ledger.routed?.unsure], ['ag_lukas', true], 'a fragment without steps stays unsure');
+  const fromAgent = await h.route({ title: dictated }, 'ag_leo');
+  assert.equal(fromAgent.ledger.routed?.unsure, true, 'only a person\'s own line');
+  assert.deepEqual(stepsOf(dictated), ['Antrag schicken', 'unten Zusatz dazuschreiben', 'in den Kalender eintragen', 'Termine für Podcast/Livestream schicken']);
+  assert.deepEqual(stepsOf('- Mail an Lisa\n- Rechnung prüfen\nok'), ['Mail an Lisa', 'Rechnung prüfen']);
 });
 
 test('a named target is the pick however low its confidence – no number decides "unsure" (replay 08.12.2026)', async () => {

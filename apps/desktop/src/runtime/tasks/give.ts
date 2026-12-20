@@ -59,8 +59,17 @@ export type Receiver = { kind: 'agent'; id: string; routed?: Routed } | { kind: 
 const SELF = new Set(['me', 'self', 'myself']);
 /** One routing call: a few seconds; past this it counts as no answer. */
 const PICK_TIMEOUT_MS = 30_000;
-const PICK_QUESTION = 'Who gets this work? I pick the target that gets it done best and fastest.';
-const KEEP_QUESTION = 'Who gets this line, or is it only to be kept? I pick the target that gets it done best and fastest, and keeping it only when it asks nobody to do anything.';
+/** Build list 7-11.2 (a dictated "Antrag schicken, unten Zusatz dazuschreiben, in den Kalender eintragen" came back "Unsure – no clear request"). */
+const STEPS_ARE_WORK = 'Steps without a verb of asking – often dictated, like "Antrag schicken, Zusatz dazuschreiben, in den Kalender eintragen" – are a request: each step is work for the target.';
+const PICK_QUESTION = `Who gets this work? I pick the target that gets it done best and fastest. ${STEPS_ARE_WORK}`;
+const KEEP_QUESTION = `Who gets this line, or is it only to be kept? I pick the target that gets it done best and fastest, and keeping it only when it asks nobody to do anything. ${STEPS_ARE_WORK}`;
+/** The router's "none" because it saw no request (router.md: "no clear request"). */
+const NO_REQUEST = /\bno (?:clear |real |explicit )?(?:request|ask|task)\b/i;
+
+/** The steps a line lists – parts between commas, semicolons, line breaks or bullets of at least two words each (7-11.2). */
+export function stepsOf(text: string): string[] {
+  return text.split(/[,;\n]/).map((part) => part.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter((part) => part.split(/\s+/).length >= 2);
+}
 
 /** The receiver an id names ("me" is the giver; HUMAN_ID the person; per_… a colleague; else an agent). */
 export function receiverOf(id: string, by: string): Receiver {
@@ -190,6 +199,12 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
       // never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
       if (lone && (pick || result.none)) return fallback();
       if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
+      // 7-11.2: a person's line of steps the router read as "no clear request" is still work – its closest target gets it
+      // (a fragment without steps stays unsure: the manager asks)
+      if (result.none && second && isHumanActor(by) && NO_REQUEST.test(result.reason ?? '') && stepsOf(`${task.title}\n${task.notes ?? ''}`).length >= 2) {
+        s.log?.info('router: a person\'s line read as no request goes to the closest target', { taskId: task.id, to: second.id });
+        return { ...receiverOf(second.id, by), routed: { why: result.second?.reason?.trim() || `${nameOf(s, second.id)} – the closest target for these steps.`, by: result.by } } as Receiver;
+      }
       if (result.none) return fallback({
         why: result.reason?.trim() ?? '', by: result.by, unsure: true,
         ...(second ? { second: { id: second.id, ...(result.second?.reason ? { why: result.second.reason } : {}) } } : {}),
