@@ -39,6 +39,7 @@ import { actTool } from './act-tool.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
+import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen } from './dark.ts';
 
 type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
 
@@ -185,6 +186,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
     needs: { gate: 'phone', job: 'look' },
     describe: (_args, ctx) => phone('Screenshot of the phone', ctx, true),
     async run(args, ctx) {
+      const dark = await darkTarget(adb, args.serial, ctx);
+      if (dark) return failure(DARK_REFUSAL(dark, 'A screenshot'));
       ctx.status('looking at the phone');
       const shot = await adb.screenshot(args.serial, withBubble(ctx, args.bubble));
       return imageOutput(shot, `Phone ${shot.serial} screen ${shot.screen.width}×${shot.screen.height}; image ${shot.width}×${shot.height} (1 image pixel = ${Math.round(shot.scale * 1000) / 1000} phone pixels). Tap with phone pixels.`);
@@ -202,7 +205,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
       ctx.status('reading the phone screen');
       const sample = await adb.state(args.serial, step(ctx)).catch(() => undefined);
       const blocked = sample && lockLine(sample);
-      if (blocked) return text(blocked);
+      // 8-1.2: a phone kept dark is read with its screen off (the tree is all an agent gets of it); a lock still stops the read.
+      const darkRead = sample && !sample.locked && !sample.interactive && await darkTarget(adb, sample.serial ?? args.serial, ctx);
+      if (blocked && !darkRead) return text(blocked);
       const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble));
       const head = `Phone ${tree.serial}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. Format: class "text" (description) #id (actions) @x,y`;
       return text(`${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
@@ -275,12 +280,30 @@ export function phoneTools(adb: Phone): ToolDef[] {
     needs: { gate: 'phone', job: (args) => (leavingKey(String(args.key)) ? 'look' : movingKey(String(args.key)) ? 'use' : undefined), scope: inFront }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Press ${short(args.key)} on the phone`, ctx, movingKey(args.key)),
     async run(args, ctx) {
+      const dark = lightsScreen(args.key) ? await darkTarget(adb, args.serial, ctx) : undefined;
+      if (dark) return failure(DARK_REFUSAL(dark, `The key ${short(args.key)}`));
       const code = await adb.key(args.serial, args.key, step(ctx));
       return text(`Pressed ${code}. ${VERIFY}`);
     },
   });
 
   const act = actTool({ tap, swipe, type, key });
+
+  const dark = defineTool<{ on: boolean; serial?: string }>({
+    name: 'phone.screen_dark',
+    description: "Keeps a phone's screen dark (on: true) – for a broken display or when the person wants it off: no wake or power key and no screenshot reach it then, and I read it with phone.ui_tree. phone.status shows screenDark. Only when the person asks.",
+    inputSchema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'], additionalProperties: false },
+    category: 'device', remote: true, onPhone: true,
+    needs: { gate: 'phone' },
+    describe: (args, ctx) => phone(args.on ? 'Keep the phone screen dark' : 'Let the phone screen light again', ctx, true),
+    async run(args, ctx) {
+      const listed = await adb.devices().catch(() => []);
+      const serial = args.serial ?? (listed.length === 1 ? listed[0].serial : undefined);
+      if (!serial) return failure(listed.length ? 'Several phones are here: pass the one as device (phone.status lists them).' : 'No phone is connected here: phone.status lists them.');
+      darkOf(ctx.services.paths.data).set(serial, args.on);
+      return text(args.on ? `${serial} keeps its screen dark: no wake or power key and no screenshot; I read it with phone.ui_tree.` : `${serial} may light its screen again (wake key and screenshots work).`);
+    },
+  });
 
   const open = defineTool<{ url?: string; package?: string; app?: string; serial?: string }>({
     name: 'phone.open',
@@ -380,6 +403,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
   return [
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
-    ...[pair, connect, disconnect, screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[pair, connect, disconnect, screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, dark].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }
