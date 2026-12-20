@@ -84,9 +84,10 @@ export const MAX_PEER_ADDRESSES = 8;
 
 const isLinkLocal = (ip: string): boolean => ip.startsWith('169.254.');
 /** At most this many global IPv6 addresses go into the peer addresses (privacy addresses come and go). */
-const MAX_IPV6 = 2;
+export const MAX_IPV6 = 2;
 
-/** B-078: this PC's global unicast IPv6 addresses (2000::/3 – not loopback, link-local fe80::/10 or ULA fc00::/7): reachable from outside without the router. */
+/** B-078: this PC's global unicast IPv6 addresses (2000::/3 – not loopback, link-local fe80::/10 or ULA fc00::/7): no NAT
+ *  between them and the outside, only the router's firewall, which http/pinhole.ts opens for the peer port (b7 G1). */
 export function globalIpv6(interfaces: InterfacesFn = os.networkInterfaces): string[] {
   const out: string[] = [];
   for (const entries of Object.values(interfaces())) {

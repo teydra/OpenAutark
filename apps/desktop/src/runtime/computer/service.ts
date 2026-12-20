@@ -3,7 +3,7 @@
 // Windows: everything goes through the persistent PowerShell helper (helper.ts); Linux (23.10.2026):
 // the AT-SPI helper (computer/drivers.ts – element actions, input on X11 only); macOS (24.11.2026): the AX helper
 // (apps/mac-steuerung, same protocol; control needs the person's Accessibility permission, without it it reports "unavailable"
-// with the way to grant it); screenshots come from the host's capture there.
+// with the way to grant it); screenshots come from the host's capture there (Linux, every monitor unplugged: linux-monitor.ts first).
 // Owns: coordinate validation (Number.isFinite, screenshot→screen mapping), element refs (one table
 // per agent), observation, and the live screen preview (also for linked PCs via DeviceService); the
 // human-priority gate before every input action is pointer-input.ts (the judgement: presence.ts), an
@@ -44,6 +44,7 @@ import { PointerInput, type PointerResult } from './pointer-input.ts';
 import { elementAct, type ActInput, type ActResult } from './element-act.ts';
 import { recordingWait, type ComputerInputDeps } from './input-record.ts';
 import { PcPrograms } from './programs.ts';
+import { MonitorCheck } from './linux-monitor.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 
 export interface ComputerDeps {
@@ -95,6 +96,7 @@ export class ComputerService {
   private readonly refCounter: RefCounter = { next: 1 };
   private readonly refTables = new Map<string, RefTable>();
   private readonly shots = new Map<string, ShotGeometry>();
+  private readonly monitor = new MonitorCheck({ active: () => this.platform === 'linux' && this.canControl(), helper: () => this.helper(), now: () => this.now(), log: () => this.deps.log });
   private recording = false; // 06.12.2026: the person records a private input (computer.record_input) – screenshots, ui_tree and find wait
 
   constructor(deps: ComputerDeps) {
@@ -158,7 +160,7 @@ export class ComputerService {
     } else if (input.window !== undefined || input.region || input.ocr) {
       throw new WorkforceError('unavailable', `Window, region and text-recognition screenshots are only available on Windows for now (this PC runs ${platformName(this.platform)}).`);
     }
-    shot ??= await hostShot(this.deps.host, input.display, maxEdge, this.now());
+    shot ??= await this.monitor.ensure().then<Screenshot>(() => hostShot(this.deps.host, input.display, maxEdge, this.now())); // Linux, every monitor unplugged: gap b5 G2
     if (shot.source === 'host' && this.usesSecureWindowsHelper()) throw new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL);
     if (input.agentId) this.remember(input.agentId, shot);
     return shot;
@@ -352,7 +354,6 @@ export class ComputerService {
     return this.guarded;
   }
 
-
   /** Time: injected (tests), else the runtime clock, else the system clock (before wiring). */
   private now(): number {
     if (this.deps.now) return this.deps.now();
@@ -397,7 +398,7 @@ export class ComputerService {
     if (this.deps.host.capture && !this.usesSecureWindowsHelper()) {
       // JPEG straight from the host: native encoding, no pixel work in the runtime (the UI scales it).
       try {
-        const shot = await hostShot(this.deps.host, display, 1280, this.now(), 'jpeg');
+        const shot = await this.monitor.ensure().then(() => hostShot(this.deps.host, display, 1280, this.now(), 'jpeg'));
         if (!this.usesSecureWindowsHelper()) return shot;
       } catch (error) {
         if (!this.helperShots()) throw error;

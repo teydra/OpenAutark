@@ -138,6 +138,25 @@ test('macOS: screenshots through the host (downscaled PNG), window shots only on
   await assert.rejects(headless.computer.screenshot({}), /no screen to capture/);
 });
 
+test('Linux, gap b5 G2: before the host captures, the helper is asked about unplugged monitors – at most every 10 s, a failure only logs', async () => {
+  let now = 50_000;
+  const image = { width: 400, height: 300, channels: 3 as const, pixels: new Uint8Array(400 * 300 * 3).fill(9) };
+  const h = host({ capture: { screenshot: async () => ({ data: encodePng(image), width: 400, height: 300, mime: 'image/png' }), displays: async () => [] } });
+  const { computer, helper } = service({ platform: 'linux', host: h, now: () => now });
+  helper.answers.monitor = () => ({ virtual: true, action: 'add', monitors: 0, size: [1920, 1080] });
+  assert.equal((await computer.screenshot({})).source, 'host');
+  await computer.screenshot({});
+  assert.deepEqual(helper.ops(), ['monitor'], 'asked once, then trusted for 10 s');
+  now += 10_000;
+  helper.answers.monitor = () => { throw new WorkforceError('unavailable', 'helper gone'); };
+  assert.equal((await computer.screenshot({})).source, 'host', 'a failed check never blocks the screenshot');
+  assert.deepEqual(helper.ops(), ['monitor', 'monitor']);
+  const windows = service({ host: h });
+  windows.helper.answers.screenshot = () => ({ data: '', mime: 'image/jpeg', width: 1, height: 1, x: 0, y: 0, srcWidth: 1, srcHeight: 1 });
+  await windows.computer.screenshot({});
+  assert.deepEqual(windows.helper.ops(), ['screenshot'], 'Windows and macOS never ask');
+});
+
 test('element actions pass the observed identity as a hard precondition and verify expectations', async () => {
   const { computer, helper } = service();
   helper.answers.tree = () => ({

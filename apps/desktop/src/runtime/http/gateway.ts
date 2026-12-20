@@ -1,6 +1,7 @@
 // The system's default IPv4 gateway – where the home router really is (08.12.2026, task 3.1.115: an A1 Zyxel at
 // 10.0.0.138 was never asked by port mapping, which only guessed x.x.x.1 of each subnet, WSL and Hyper-V ones too).
-// Read from the routing table: Linux /proc/net/route, Windows `route print -4 0.0.0.0`, macOS/BSD `route -n get default`.
+// Read from the routing table: Linux /proc/net/route, Windows `route print -4 0.0.0.0`, macOS/BSD `route -n get default`;
+// the default IPv6 gateway likewise (http/pinhole.ts asks it for a firewall pinhole).
 // Owns: reading and parsing that table, and which address of this PC faces a router.
 // Never: changes a route, or asks the router anything (http/portmap.ts does).
 
@@ -53,6 +54,43 @@ export async function defaultGateways(platform: NodeJS.Platform = process.platfo
       execFile(file, args, { timeout: TIMEOUT_MS, windowsHide: true, encoding: 'latin1' }, (error, stdout) => resolve(error ? '' : String(stdout)));
     });
     return parseGateways(platform, text);
+  } catch { return []; }
+}
+
+/**
+ * The default IPv6 gateways (b7 G1, 20.12.2026: where the router's PCP server listens), each with its scope as dgram
+ * needs it for a link-local address (fe80::1%12 on Windows, fe80::1%wlan0 elsewhere): Linux `/proc/net/ipv6_route`,
+ * Windows `route print -6 ::/0` (its "If" column is the scope), macOS/BSD `route -n get -inet6 default`.
+ */
+export function parseGateways6(platform: NodeJS.Platform, text: string): string[] {
+  const found: string[] = [];
+  if (platform === 'linux' || platform === 'android') {
+    for (const line of text.split('\n')) {
+      // destination length source length next-hop metric refcnt use flags interface (hex, no colons)
+      const [destination, length, , , hop, , , , , name] = line.trim().split(/\s+/);
+      if (destination !== '0'.repeat(32) || length !== '00' || !hop || /^0+$/.test(hop) || !name) continue;
+      found.push(`${hop.match(/.{4}/g)!.map((group) => group.replace(/^0+(?=.)/, '')).join(':')}%${name}`);
+    }
+  } else if (platform === 'win32') {
+    for (const match of text.matchAll(/^\s*(\d+)\s+\d+\s+::\/0\s+([0-9a-f:]+)\s*$/gim)) found.push(match[2].toLowerCase().startsWith('fe80:') ? `${match[2]}%${match[1]}` : match[2]);
+  } else {
+    const match = /^\s*gateway:\s*([0-9a-f:]+(?:%\S+)?)\s*$/im.exec(text);
+    if (match) found.push(match[1]);
+  }
+  return [...new Set(found)];
+}
+
+/** The system's default IPv6 gateways; [] when its routing table can't be read. */
+export async function defaultGateways6(platform: NodeJS.Platform = process.platform): Promise<string[]> {
+  try {
+    if (platform === 'linux' || platform === 'android') return parseGateways6(platform, await readFile('/proc/net/ipv6_route', 'utf8'));
+    const [file, args] = platform === 'win32'
+      ? [`${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\route.exe`, ['print', '-6', '::/0']]
+      : ['/sbin/route', ['-n', 'get', '-inet6', 'default']];
+    const text = await new Promise<string>((resolve) => {
+      execFile(file, args, { timeout: TIMEOUT_MS, windowsHide: true, encoding: 'latin1' }, (error, stdout) => resolve(error ? '' : String(stdout)));
+    });
+    return parseGateways6(platform, text);
   } catch { return []; }
 }
 
