@@ -31,6 +31,11 @@ export const VOICE_MIN_MS = 160;
 
 /** The voiced milliseconds of mono samples in [-1, 1] at `rate` (see the header). */
 export function voicedMs(samples: ArrayLike<number>, rate: number): number {
+  return voiceFrames(samples, rate).ms;
+}
+
+/** The same detector also supplies the first and last frame for Android's recognition window. */
+function voiceFrames(samples: ArrayLike<number>, rate: number) {
   const frame = Math.max(1, Math.round(rate * VOICE_FRAME_MS / 1000));
   const filtered = highPass(samples, rate);
   const levels: number[] = [];
@@ -42,12 +47,25 @@ export function voicedMs(samples: ArrayLike<number>, rate: number): number {
     levels.push(Math.sqrt(sum / frame));
     raw.push(Math.sqrt(rawSum / frame));
   }
-  if (!levels.length) return 0;
+  if (!levels.length) return { ms: 0, start: 0, end: 0 };
   const floor = [...levels].sort((a, b) => a - b)[Math.floor((levels.length - 1) * 0.2)];
   const bar = Math.max(VOICE_MIN_LEVEL, floor * VOICE_FLOOR_RATIO);
   // loud audio is heard whatever it is (never lose a word to the filter); the ratio is measured above the rumble
-  const voiced = levels.filter((level, index) => raw[index] >= VOICE_LOUD || level >= bar).length;
-  return voiced * frame * 1000 / rate;
+  let voiced = 0, start = 0, end = 0;
+  for (let i = 0; i < levels.length; i++) {
+    if (!(raw[i] >= VOICE_LOUD || levels[i] >= bar)) continue;
+    if (!voiced) start = i * frame;
+    end = (i + 1) * frame;
+    voiced++;
+  }
+  return { ms: voiced * frame * 1000 / rate, start, end };
+}
+
+/** SpokenAudio.voicedSpan: retain 500 ms around voice, including soft word edges. */
+export function androidVoiceSpan(pcm: Uint8Array): Uint8Array | null {
+  const { ms, start, end } = voiceFrames(pcm16Samples(pcm), 16_000);
+  if (ms < VOICE_MIN_MS) return null;
+  return pcm.subarray(Math.max(0, start - 8_000) * 2, (end + 8_000) * 2);
 }
 
 /** Rumble below speech (traffic, a desk, wind) rises and falls by itself: two one-pole high-passes at VOICE_HIGH_PASS_HZ take it out. */

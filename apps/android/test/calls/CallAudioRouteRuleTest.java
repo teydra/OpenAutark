@@ -50,6 +50,11 @@ public final class CallAudioRouteRuleTest {
         CallAudioRouteRule.CallVolume loud = new CallAudioRouteRule.CallVolume(5);
         check(loud.arrive("speaker", 5, 5) == -1 && loud.before() == 5, "already loud: nothing to set, the same level comes back");
         check(new CallAudioRouteRule.CallVolume(3).arrive(null, 3, 5) == -1, "no route known: nothing to set");
+        // 6S3: where a call starts when nobody chose – the loudspeaker, unless the person wears something
+        check("speaker".equals(CallAudioRouteRule.startRoute(List.of(1, 2))), "earpiece and speaker only: the call starts on the loudspeaker");
+        check(CallAudioRouteRule.startRoute(List.of(1, 2, 7)) == null && CallAudioRouteRule.startRoute(List.of(1, 2, 26)) == null, "Bluetooth connected: Android's choice stays");
+        check(CallAudioRouteRule.startRoute(List.of(1, 2, 3)) == null && CallAudioRouteRule.startRoute(List.of(2, 4)) == null && CallAudioRouteRule.startRoute(List.of(1, 2, 22)) == null, "a wired or USB headset: stays in the ear");
+        check(CallAudioRouteRule.startRoute(List.of(1)) == null && CallAudioRouteRule.startRoute(List.of()) == null, "no speaker listed: nothing to switch");
         System.out.println(assertions + " call audio route assertions passed.");
     }
 }

@@ -38,6 +38,8 @@ export interface HearOptions {
   live?: boolean;
   /** Dictation: the words only – the model that hears writes no alternatives and no stamps (a meeting's transcript). */
   wordsOnly?: boolean;
+  /** Use the padded voice span of a dictation WAV for recognition only. */
+  voicedWindow?: boolean;
 }
 
 /** The text, plain, with whatever else the way that heard it gave. Keys are present only when they have a value. */

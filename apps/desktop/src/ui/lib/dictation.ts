@@ -1,14 +1,13 @@
-// Dictation, one path on the desktop and the phone: the microphone (microphone.ts, 16 kHz through the
-// worklet tap) → pieces of the take as 16 kHz mono WAVs → files.upload → voice.transcribe → editable text. The
+// Dictation uses native Mic blocks on Android (phone-audio.ts, android-pieces.ts) and the Web Audio
+// tap elsewhere (microphone.ts, take-pieces.ts). Both produce 16 kHz mono WAVs for editable text. The
 // runtime decides who hears it: the Codex plan, this PC's speech model, a transcription service or a listening
 // model (runtime/voice/transcribe.ts). While this PC's speech model still downloads and nothing else can
 // hear, dictationNote() says "Speech model downloading NN %" (the mic shows it). STIMME 21.11.2026: in the Android app a
 // piece is first heard by the phone itself at the person's plan (dictation-direct.ts; counts as the plan's), uploaded only after.
-// Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts → shared/voice/wav.ts), WAV only, silence checked once.
 // Every piece goes up as a 16 kHz mono PCM16 WAV – the one format every hearing stage reads (the plan, this PC's model, a
 // service, a listening model, the phone), none needs a decoder, a device without a window hears it too. (The compact Ogg Opus
 // pieces of 10.11.2026, switched by a remembered flag, are gone.) Whether a piece holds voice is asked once, when it is
-// cut (shared/voice/voiced.ts pcmHasVoice), before anything is uploaded or heard.
+// cut (shared/voice/voiced.ts), before anything is uploaded or heard.
 // B-082: a long take is cut at pauses while it is recorded (take-pieces.ts); each piece is uploaded at once and heard
 // right away, one after the other, with the text heard before as context – after Stop only the last piece is left.
 // finish() joins the pieces' texts (marks moved along). Nothing is lost: a piece whose hearing failed comes back in
@@ -26,40 +25,38 @@
 // a Dictation of its own on the recorder's stream, with its short `cutter`). Owner 19.11.2026: `dictationLive` says whether any
 // take of this page holds the microphone – part of the page's "voice live" (boot/voice-live.ts), so it goes on hidden. 28.11.2026: with "Include phone audio" the Android app's mix of microphone and other apps' sound is the take's one source (phone-audio.ts).
 // Owns: the take's microphone lifetime, its pieces and their format, the "can this page dictate" note and the take's
-// notices. Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
+// notices (its notes and the "can this page dictate" line: dictation-notes.ts). Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
 // app's port (dictation-direct.ts) or this page's held pieces, a mic left open after finish/keep/cancel, a voiceless piece to a recognizer.
 
-import { iosStoreTextOnly } from './store-text-only.ts';
 import { signal } from '@preact/signals';
 import type { ResultOf } from '../../shared/api/methods.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
-import { localSpeechModel } from '../../shared/model/local-speech-models.ts';
-import { functionCandidates } from '../../shared/model/providers.ts';
-import { useValue } from '../../shared/model/models-uses.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { languageHint } from '../../shared/voice/conversation.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
 import type { SpokenPiece, TakeSound } from '../../shared/voice/stamps.ts';
-import { pcmHasVoice } from '../../shared/voice/voiced.ts';
+import { androidVoiceSpan, pcmHasVoice } from '../../shared/voice/voiced.ts';
 import { pcm16Wav, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
-import { pullPercent, running } from '../settings/speech-models-text.ts';
-import { speechPulls, watchSpeechPulls } from '../settings/speech-models.ts';
+import { AndroidPieces } from './android-pieces.ts';
 import { directHearing, type DirectHearing } from './dictation-direct.ts';
+import { dictationProblem, fallbackNote, SMALL_MODEL_NOTE, TOO_LONG_NOTE } from './dictation-notes.ts';
 import { MAX_FILE_BYTES, uploadRef } from './files.ts';
 import { liveMicrophone } from './live-microphone.ts';
 import { openMicrophone } from './microphone.ts';
-import type { Microphone, SampleListener } from './microphone.ts';
+import type { Microphone } from './microphone.ts';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
-import { withPhoneAudio } from './phone-audio.ts';
+import { withPhoneAudio, type DictationSamples } from './phone-audio.ts';
 import { RpcError, rpc } from './rpc.ts';
-import { blockedNote } from './session.ts';
-import { accounts, models, settings } from './store.ts';
+import { supportsVoicedWindow } from './session.ts';
+import { accounts } from './store.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore, type HeldTake } from './take-store.ts';
 import { markedOf, stamped } from './take-text.ts';
 import { pushToast } from './toasts.ts';
+
+export { dictationNote, fallbackNote, recordingProblem, SMALL_MODEL_NOTE, TOO_LONG_NOTE } from './dictation-notes.ts';
 
 /** A piece at least this long is kept when it was not heard (B-082: from 1 s on). */
 export const KEEP_TAKE_MS = 1000;
@@ -104,9 +101,9 @@ export class DictationCancelled extends Error {
 export interface DictationDeps {
   /** Why this page cannot record (no microphone API, plain http), or undefined. */
   problem(): string | undefined;
-  openMicrophone(onSamples: SampleListener): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
+  openMicrophone(onSamples: DictationSamples, signal: AbortSignal, onLost: () => void): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
   upload(blob: Blob, name: string): Promise<FileRef>;
-  transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string }): Promise<ResultOf<'voice.transcribe'>>;
+  transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: true }): Promise<ResultOf<'voice.transcribe'>>;
   now(): number;
   /** The transcription call was lost with the connection, not answered (absent: never). */
   lost?(error: unknown): boolean;
@@ -130,18 +127,6 @@ export type Cutter = Pick<PieceCutter, 'push' | 'flush'>;
 /** F23: one piece of the latest take once heard, in order – its words, or why it was not heard; `ms`: its length. */
 export interface HeardPiece { ms: number; text?: string; error?: string }
 
-/** F27: what finish() says once per take when the ChatGPT plan's dictation gave no text and `by` heard the take. */
-export function fallbackNote(by: Exclude<HeardBy, 'plan'>): { title: string; body: string } {
-  const who = by === 'local' ? 'This PC\'s speech model wrote it' : by === 'service' ? 'The transcription service wrote it' : 'A listening model wrote it';
-  return { title: 'ChatGPT dictation was not reachable', body: by === 'service' ? `${who}.` : `${who}; unsure words are highlighted.` };
-}
-
-/** Said once per take when this PC's small model wrote it because no better way could (voice.transcribe `fallback`). */
-export const SMALL_MODEL_NOTE = { title: 'Only the small local model wrote this', body: 'No better speech to text could run; unsure words are highlighted.' } as const;
-
-/** Said when a voice message was asked for and the take is larger than a file of a message may be. */
-export const TOO_LONG_NOTE = { title: 'Too long for a voice message', body: 'The recording is over 20 MB, so only its words go out.' } as const;
-
 /** How a take is heard: the language hint, the chat as context, the draft its held pieces belong to. */
 export interface HearOptions {
   language?: string;
@@ -157,15 +142,17 @@ type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 export interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). */
-interface TakePiece { file: TakeFile; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
+interface TakePiece { file: TakeFile; recognition?: Uint8Array; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
 
 interface Take {
   mic: Pick<Microphone, 'close'> | null;
   encoder: Pcm16Encoder | null;
   cutter: Cutter;
+  abort: AbortController;
   pieces: TakePiece[];
   chain: Promise<void>;
   options: HearOptions;
+  lost?: boolean;
   cancelled: boolean;
   startedAt: number;
   onEnded?: () => void;
@@ -190,10 +177,10 @@ export class Dictation {
 
   get heardSource(): Readonly<HearOptions> | undefined { return this.heardTake?.options; }
   /** A take holds the microphone. */
-  get active(): boolean { return this.take !== null; }
+  get active(): boolean { return this.take !== null && !this.take.lost; }
 
-  /** Opens the microphone and records. `onEnded` fires when a newer start takes the microphone. */
-  async start(onEnded?: () => void, options: HearOptions = {}): Promise<void> {
+  /** Opens the microphone and records. `onEnded` fires when a newer start takes the microphone. On loss, onLost can finish or keep the take. */
+  async start(onEnded?: () => void, options: HearOptions = {}, onLost?: () => void): Promise<void> {
     const previous = this.take;
     if (previous) {
       this.cancel(); // one microphone at a time: the other caller is told its take ended
@@ -202,15 +189,22 @@ export class Dictation {
     const ticket = ++this.starts;
     const problem = this.deps.problem();
     if (problem) throw new Error(problem);
-    const take: Take = { mic: null, encoder: null, cutter: this.deps.cutter?.() ?? new PieceCutter(), pieces: [], chain: Promise.resolve(), options: { ...options }, cancelled: false, startedAt: this.deps.now(), onEnded };
+    const take: Take = { mic: null, abort: new AbortController(), encoder: null, cutter: this.deps.cutter?.() ?? new PieceCutter(), pieces: [], chain: Promise.resolve(), options: { ...options }, cancelled: false, startedAt: this.deps.now(), onEnded };
     this.own(take);
     this.heardTake = take;
     this.heardPieces.value = [];
     dictationLevels.clear();
     let mic: Pick<Microphone, 'close'>;
     try {
-      mic = await this.deps.openMicrophone((samples, rate) => this.heard(take, samples, rate));
+      mic = await this.deps.openMicrophone((samples, rate, pcm) => this.heard(take, samples, rate, pcm), take.abort.signal, () => {
+        if (this.take !== take || take.lost) return;
+        // Release the live indicator, but let the owner finish or keep the buffered audio.
+        take.lost = true;
+        this.own(take);
+        onLost?.();
+      });
     } catch (error) {
+      if (take.abort.signal.aborted) throw new DictationCancelled();
       if (this.take === take) this.own(null);
       throw error;
     }
@@ -263,10 +257,15 @@ export class Dictation {
     return { kept: stored.flatMap(({ entry }) => (entry ? [entry] : [])), lost: stored.filter(({ entry, voiced }) => !entry && voiced).length };
   }
 
+  // A queued request may reach a different runtime after reconnect.
+  private windowParams(): { voicedWindow?: true } {
+    return supportsVoicedWindow() && !this.deps.offline?.() ? { voicedWindow: true } : {};
+  }
+
   /** Hears one stored file again ("Transcribe again" on a kept piece). */
   async hear(fileId: string, options: { language?: string; chatId?: string } = {}): Promise<MarkedText> {
     const language = languageHint(options.language);
-    const heard = await this.deps.transcribe({ fileId, ...(language ? { language } : {}), ...(options.chatId ? { chatId: options.chatId } : {}) });
+    const heard = await this.deps.transcribe({ fileId, ...this.windowParams(), ...(language ? { language } : {}), ...(options.chatId ? { chatId: options.chatId } : {}) });
     return markedOf(heard);
   }
 
@@ -277,22 +276,38 @@ export class Dictation {
     this.own(null);
     if (!take) return;
     take.cancelled = true;
-    take.mic?.close();
+    if (take.mic) take.mic.close();
+    else take.abort.abort();
     for (const piece of take.pieces) void piece.stored?.then((stored) => { if ('held' in stored) this.deps.drop?.(stored.held.key); });
   }
 
-  private heard(take: Take, samples: Float32Array, rate: number): void {
-    if (this.take !== take) return;
+  private heard(take: Take, samples: Float32Array, rate: number, nativePcm?: Uint8Array): void {
+    if (this.take !== take || take.lost) return;
     dictationLevels.push(meterLevel(rms(samples)));
-    take.encoder ??= new Pcm16Encoder(rate, PCM_RATE, { lowPass: true }); // at 16 kHz already: no resampling
-    const piece = take.cutter.push(take.encoder.push(samples));
+    let pcm: Uint8Array;
+    if (nativePcm) {
+      if (!(take.cutter instanceof AndroidPieces)) take.cutter = new AndroidPieces();
+      pcm = nativePcm;
+    } else {
+      take.encoder ??= new Pcm16Encoder(rate, PCM_RATE, { lowPass: true });
+      pcm = take.encoder.push(samples);
+    }
+    const piece = take.cutter.push(pcm);
     if (piece) this.addPiece(take, piece, take.options.hear !== false);
   }
 
   private addPiece(take: Take, piece: Piece, hear: boolean): void {
+    // The one silence check of a piece (voiced.ts), before anything is uploaded or heard. The app's native pieces
+    // (AndroidPieces) go up trimmed to their voice like the Bubble's, unless word stamps need the piece's own timeline.
+    const native = take.cutter instanceof AndroidPieces && take.options.hear !== false;
+    const span = native ? androidVoiceSpan(piece.pcm[0]) : null;
+    const voiced = native ? span !== null : pcmHasVoice(piece.pcm);
+    // Keep the full WAV for recovery. The PC derives the same window from that WAV.
     const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
-    // The one silence check of a piece (voiced.ts), before anything is uploaded or heard.
-    const entry: TakePiece = { file, lengthMs: piece.ms, sound: piece.sound, owner: take.options.owner, tried: false, ...(pcmHasVoice(piece.pcm) ? {} : { voiceless: true as const }) };
+    const entry: TakePiece = { file, lengthMs: piece.ms, sound: piece.sound, owner: take.options.owner, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
+    if (span && span.length < piece.pcm[0].length) {
+      entry.recognition = span;
+    }
     if (!this.deps.direct?.ready() && !entry.voiceless) void this.storedOf(entry); // keep() still stores a voiceless piece
     take.pieces.push(entry);
     if (hear) this.queue(take, entry);
@@ -328,8 +343,11 @@ export class Dictation {
     piece.tried = true;
     if (piece.voiceless) { piece.heard = { text: '' }; this.tell(take, { ms: piece.lengthMs, text: '' }); return; } // 24.11.2026: no recognizer hears a piece without voice (voiced.ts)
     const language = languageHint(take.options.language);
+    const span = piece.recognition;
+    delete piece.recognition;
     if (this.deps.direct?.ready()) {
-      const said = await this.deps.direct.hear(piece.file.blob, language).catch(() => undefined);
+      const recognition = span ? new Blob([pcm16Wav([span], PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' }) : piece.file.blob;
+      const said = await this.deps.direct.hear(recognition, language).catch(() => undefined);
       if (take.cancelled) return;
       if (said !== undefined) {
         const text = isOnlyAccountName(said, accountTerms(accounts.value)) ? '' : said; // 08.12.2026: the plan's made-up login name (hint.ts)
@@ -349,7 +367,7 @@ export class Dictation {
     const before = joinPieces(earlier).text.slice(-BEFORE_CHARS);
     const chatId = take.options.chatId;
     try {
-      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
+      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(span ? this.windowParams() : {}), ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
       piece.heard = markedOf(heard);
       if (heard?.words?.length) piece.words = heard.words;
       if (heard?.planMissed && heard.by && heard.by !== 'plan') piece.missedBy = heard.by;
@@ -369,7 +387,7 @@ export class Dictation {
   /** The take holding the microphone (or none) – and `dictationLive` with it. */
   private own(take: Take | null): void {
     this.take = take;
-    if (take) holding.add(this);
+    if (take && !take.lost) holding.add(this);
     else holding.delete(this);
     dictationLive.value = holding.size > 0;
   }
@@ -384,7 +402,8 @@ export class Dictation {
     const take = this.take;
     this.own(null);
     if (!take) return null;
-    take.mic?.close();
+    if (take.mic) take.mic.close();
+    else take.abort.abort();
     const tail = take.encoder ? take.cutter.push(take.encoder.flush()) : null; // the resampler's delayed tail
     if (tail) this.addPiece(take, tail, false);
     const last = take.cutter.flush();
@@ -402,35 +421,10 @@ function keptOf(stored: Stored, piece: TakePiece): KeptPiece | null {
 
 // ------------------------------------------------------------------ this page
 
-/** Why this browser cannot record, or undefined. */
-export function recordingProblem(): string | undefined {
-  if (iosStoreTextOnly()) return 'Dictation is unavailable in this app.';
-  const supported = typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof AudioContext !== 'undefined';
-  if (supported) return undefined;
-  if (typeof isSecureContext === 'boolean' && !isSecureContext) return 'Open the HTTPS address to dictate: browsers allow the microphone only there.';
-  return 'This browser cannot record audio.';
-}
-
-/** "Speech model downloading NN %" while this PC's first speech model downloads and no transcription service could hear meanwhile. */
-function downloadNote(): string | undefined {
-  watchSpeechPulls();
-  const current = settings.value;
-  if (current?.voice?.localStt) return undefined;
-  if (functionCandidates('stt', useValue(current?.routing, 'stt'), models.value).length) return undefined; // a service hears meanwhile
-  const pull = Object.values(speechPulls.value).find((entry) => running(entry) && localSpeechModel(entry.id)?.purpose === 'stt');
-  if (!pull) return undefined;
-  return pull.state === 'unpacking' ? 'Speech model unpacking…' : `Speech model downloading ${pullPercent(pull)} %`;
-}
-
-/** Why the mic gives no text on this page right now (reactive), or undefined when it can dictate. */
-export function dictationNote(): string | undefined {
-  return blockedNote('voice.transcribe') ?? blockedNote('files.upload') ?? recordingProblem() ?? downloadNote();
-}
-
-/** This page's dictation: the browser's microphone (kept live: live-microphone.ts), the app's rpc, held pieces in this page's IndexedDB. */
+/** This page's dictation: the browser's microphone (kept live: live-microphone.ts) or the app's native one (phone-audio.ts), the app's rpc, held pieces in this page's IndexedDB. */
 export const dictation = new Dictation({
-  problem: recordingProblem,
-  openMicrophone: (onSamples) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true }))),
+  problem: dictationProblem,
+  openMicrophone: (onSamples, signal, onLost) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true })), signal, onLost),
   upload: (blob, name) => uploadRef(blob, name),
   transcribe: (params) => rpc.call('voice.transcribe', params),
   now: () => Date.now(),

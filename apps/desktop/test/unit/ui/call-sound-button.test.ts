@@ -1,6 +1,6 @@
-// Phone check 09.12.2026 (owner, first call with an agent: "I could not just tap speaker – I had to open a menu"): in the Android app
-// the in-call screen has a sound button that shows where the call sounds and one tap sends it to the next route
-// (phone ⇄ speaker, Bluetooth when connected) – no menu. Without the app's routes (a PC, an older app) there is no such button.
+// Phone check 09.12.2026 (owner: "I could not just tap speaker – I had to open a menu") gave the in-call screen a sound button;
+// 20.12.2026 (6S3, owner #25 "the speaker button is still there") it went again: an Android call starts on the loudspeaker
+// (CallAudioRoute.begin, host-tested in Java) and the routes are in the Audio menu, whose word is the route now.
 // The real InCall.tsx and phone-route.ts run here (bundled with esbuild, in node:vm over a small DOM stand-in); the screen's
 // children, stores and the native port are stubbed – the port records what the page sends the app.
 // Owns: these assertions. Never: lays anything out or routes real audio (the app's CallAudioRoute does, host-tested in Java).
@@ -112,29 +112,15 @@ function screen(routes: { routes: string[]; current?: string } | null, call: { v
   };
 }
 
-test('on the phone: one tap on the sound button sends the call to the speaker – no menu', () => {
-  const one = screen({ routes: ['earpiece', 'speaker'], current: 'earpiece' });
-  assert.ok(one.button, 'the sound button is on the call screen');
-  assert.equal(one.label, 'icon-phone Phone');
-  assert.equal(one.button!.attributes['aria-pressed'], 'false');
-  assert.deepEqual(one.tap(), [{ t: 'call.audioRoute', route: 'speaker' }]);
+test('6S3 (owner #25 "the speaker button is still there"): no separate sound button, also with the app\'s routes', () => {
+  for (const routes of [{ routes: ['earpiece', 'speaker'], current: 'speaker' }, { routes: ['earpiece', 'speaker', 'bluetooth'], current: 'earpiece' }, null]) {
+    assert.equal(screen(routes).button, undefined);
+  }
 });
 
-test('on the speaker the same button shows it, and a tap goes back to the phone', () => {
-  const one = screen({ routes: ['earpiece', 'speaker'], current: 'speaker' });
-  assert.equal(one.label, 'icon-speaker-high Speaker');
-  assert.equal(one.button!.attributes['aria-pressed'], 'true');
-  assert.deepEqual(one.tap(), [{ t: 'call.audioRoute', route: 'earpiece' }]);
-});
-
-test('with Bluetooth connected the taps go phone → speaker → Bluetooth → phone', () => {
-  assert.deepEqual(screen({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'speaker' }).tap(), [{ t: 'call.audioRoute', route: 'bluetooth' }]);
-  assert.deepEqual(screen({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'bluetooth' }).tap(), [{ t: 'call.audioRoute', route: 'earpiece' }]);
-});
-
-test('without the app\'s routes (a PC, an older app) or with one route there is no sound button', () => {
-  assert.equal(screen(null).button, undefined);
-  assert.equal(screen({ routes: ['speaker'], current: 'speaker' }).button, undefined);
+test('the Audio control says where the call sounds now (the route itself is in its menu)', () => {
+  assert.match(screen({ routes: ['earpiece', 'speaker'], current: 'speaker' }).text, /Speaker/);
+  assert.match(screen(null).text, /Audio/, 'a PC or an older app: Audio');
 });
 
 test('the title says Connecting… instead of a clock until someone can hear the person', () => {

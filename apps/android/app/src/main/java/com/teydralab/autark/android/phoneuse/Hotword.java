@@ -66,6 +66,19 @@ public final class Hotword {
         follow(activity);
     }
 
+    /** The bubble's gear strip (R27, a service, not in front): the switch flipped and kept. True when it is now on but the
+     *  microphone is not allowed – the caller opens the app, which asks for it and follows on resume. Android 14+ may refuse
+     *  the microphone type from the background: the listener then waits for the app's next resume. */
+    public static boolean toggle(Context context) {
+        boolean on = !on(context);
+        place(context).edit().putBoolean(KEY, on).apply();
+        try { follow(context); } catch (RuntimeException refused) { /* the front sets it (MainActivity.onResume) */ }
+        return on && !Mic.allowed(context);
+    }
+
+    /** The gear strip's row: the switch in a few words. */
+    static String row(Context context) { return "Hey Autark: " + (on(context) ? "On" : "Off"); }
+
     /** The notice's Off (any context). */
     public static void off(Context context) {
         place(context).edit().putBoolean(KEY, false).apply();

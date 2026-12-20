@@ -90,6 +90,13 @@ final class BubbleLock {
         return "No bubble while the phone is locked.";
     }
 
+    /** The gear strip's tap (R27, #83: the settings open in the bubble, no dialog): the next choice in ORDER, Off after the last. */
+    static String next(String stored) {
+        String now = mode(stored);
+        for (int i = 0; i < ORDER.length; i++) if (ORDER[i].equals(now)) return ORDER[(i + 1) % ORDER.length];
+        return ON;
+    }
+
     /** The question's title. */
     static String title() {
         return "Bubble on the lock screen";

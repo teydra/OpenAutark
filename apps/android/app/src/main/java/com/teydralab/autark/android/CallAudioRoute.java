@@ -8,6 +8,9 @@
 // KeepAlive's call hold) the phone is in MODE_IN_COMMUNICATION and the call stream (the one the volume keys then change) is lifted to
 // its route's floor (CallAudioRouteRule.volumeFor) on the call's first arrival on each route. The call stream is the phone's own call
 // volume: the level before the call comes back in reset (CallAudioRouteRule.CallVolume), so his normal phone calls stay as he set them.
+// 20.12.2026 (6S3, owner #25 "the speaker button is still there"): a call's first begin with no route chosen yet goes to the
+// loudspeaker unless a Bluetooth device or a wired/USB headset is there (CallAudioRouteRule.startRoute); the in-call screen has no
+// separate speaker button any more – the route stays in its Audio menu.
 // Never: records or opens a microphone, or lowers the volume during a call.
 package com.teydralab.autark.android;
 
@@ -41,10 +44,14 @@ final class CallAudioRoute {
         return out;
     }
 
-    private static List<String> available(AudioManager audio) {
+    private static List<Integer> types(AudioManager audio) {
         List<Integer> types = new ArrayList<>();
         for (AudioDeviceInfo device : devices(audio)) types.add(device.getType());
-        List<String> routes = CallAudioRouteRule.routes(types);
+        return types;
+    }
+
+    private static List<String> available(AudioManager audio) {
+        List<String> routes = CallAudioRouteRule.routes(types(audio));
         if (routes.isEmpty()) { routes.add(CallAudioRouteRule.SPEAKER); } // every phone has a speaker, even when Android lists nothing
         return routes;
     }
@@ -108,8 +115,11 @@ final class CallAudioRoute {
         AudioManager audio = context.getSystemService(AudioManager.class);
         if (audio == null) return;
         try {
+            boolean first = !started && !changed;
             audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
             started = true;
+            String start = first ? CallAudioRouteRule.startRoute(types(audio)) : null;
+            if (start != null && !start.equals(current(audio, available(audio)))) { set(context, start); return; } // set lifts the volume too
             arrive(audio, current(audio, available(audio)));
         } catch (RuntimeException ignored) { /* the audio service went */ }
     }

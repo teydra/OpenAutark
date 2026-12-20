@@ -1,20 +1,15 @@
-// "Include phone audio" (28.11.2026, task_ce8270pp: "Transkribieren nimmt alles auf – Mikrofon plus Ton anderer Apps,
-// z. B. YouTube, auch wenn man die App wechselt; kein Anrufmodus"): inside the Android app a dictation take may hear the
-// microphone together with other apps' sound. The app mixes both itself (apps/android phoneuse/MixedMic, after Android's
-// question for this take – asked at the take's start, never when the switch goes on) and hands the mix here as ONE
-// source, so lib/dictation.ts cuts, hears and keeps it like any take. The app owns the switch ({t:'phoneAudio', on?} →
-// {t:'phoneAudio', on, available, title, text}; Settings › General shows it). A take: {t:'mix.start', id} →
-// {t:'mix.started', id, phone, problem?}, then {t:'mix.pcm', id, data} blocks (16 kHz mono PCM16 little-endian, base64)
-// until close() sends {t:'mix.stop', id}. {t:'mix.failed', id} (the app's microphone did not open) falls back to this
-// page's own microphone; {t:'mix.alone', id, problem} says once that the phone's sound stopped; {t:'mix.lost', id} ends
-// the blocks (the take finishes with what came). A line for the person (problem) goes to the status line.
+// Ordinary Android dictation uses mic.start (dictationMic capability), the Bubble microphone alone.
+// The separate "Include phone audio" switch requests mix.start and Android's per-take question.
+// Both use mix.started, mix.pcm (base64 PCM16 LE, 16 kHz mono) and mix.stop, scoped to one id.
+// Only the existing opt-in mix has a browser microphone callback. Never retry a mic.start.
 // Owns: the switch's signal and the native source's lifetime. Never: mixes, encodes or sends audio itself, asks
 // Android, or listens to another take's messages.
 
 import { signal } from '@preact/signals';
+import { pcm16Samples } from '../../shared/voice/voiced.ts';
 import { isAndroidApp } from '../pwa/native.ts';
-import { hasNativePort, onNative, sendNative } from '../pwa/native-port.ts';
-import type { Microphone, SampleListener } from './microphone.ts';
+import { hasNativePort, nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
+import type { Microphone } from './microphone.ts';
 import { PCM_RATE } from './pcm.ts';
 import { pushToast } from './toasts.ts';
 
@@ -55,9 +50,19 @@ export function phoneAudioWanted(): boolean {
   return state?.on === true && state.available;
 }
 
-/** This page's dictation source: the app's mix when the switch is on, else `own` (the browser's microphone). */
-export function withPhoneAudio(onSamples: SampleListener, own: () => Promise<Pick<Microphone, 'close'>>): Promise<Pick<Microphone, 'close'>> {
-  return phoneAudioWanted() ? openPhoneMix(onSamples, own) : own();
+// mic.start is a separate, microphone-only request. A failed native open ends the attempt.
+export function nativeDictationMic(): boolean {
+  return isAndroidApp() && nativeCan('dictationMic');
+}
+
+export type DictationSamples = (samples: Float32Array, rate: number, nativePcm?: Uint8Array) => void;
+
+export function withPhoneAudio(onSamples: DictationSamples, own: () => Promise<Pick<Microphone, 'close'>>, signal: AbortSignal, onLost?: () => void): Promise<Pick<Microphone, 'close'>> {
+  if (signal.aborted) return Promise.reject(new Error('Dictation was cancelled.'));
+  if (phoneAudioWanted()) return openPhoneMix(onSamples, own, appPort, signal, onLost);
+  // Older shells can load this UI without supporting mic.start. Choose once, before asking permission.
+  if (!nativeDictationMic()) return own();
+  return openPhoneMix(onSamples, undefined, appPort, signal, onLost);
 }
 
 /** The app's port as the source uses it (tests: a fake). */
@@ -77,23 +82,28 @@ let ids = 0;
 
 /** PCM16 little-endian in base64 as samples in -1..1. */
 export function pcmSamples(data: string): Float32Array {
+  return pcm16Samples(decodeBlock(data));
+}
+
+function decodeBlock(data: string): Uint8Array {
   const bytes = atob(data);
-  const out = new Float32Array(bytes.length >> 1);
-  for (let i = 0; i < out.length; i++) {
-    const value = bytes.charCodeAt(2 * i) | (bytes.charCodeAt(2 * i + 1) << 8);
-    out[i] = (value >= 0x8000 ? value - 0x10000 : value) / 32768;
-  }
+  const out = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) out[i] = bytes.charCodeAt(i);
   return out;
 }
 
 /** The app's mixed source for one take; `own` opens this page's microphone where the app's could not open. */
-export function openPhoneMix(onSamples: SampleListener, own: () => Promise<Pick<Microphone, 'close'>>, port: MixPort = appPort): Promise<Pick<Microphone, 'close'>> {
+export function openPhoneMix(onSamples: DictationSamples, own: (() => Promise<Pick<Microphone, 'close'>>) | undefined, port: MixPort = appPort, signal?: AbortSignal, onLost?: () => void): Promise<Pick<Microphone, 'close'>> {
   const id = `mix-${Date.now().toString(36)}-${++ids}`;
   return new Promise((resolve, reject) => {
     let answered = false;
     let open = true;
     const offs: Array<() => void> = [];
-    const quiet = () => { for (const off of offs.splice(0)) off(); };
+    const abort = () => {
+      close();
+      reject(new Error('Dictation was cancelled.'));
+    };
+    const quiet = () => { signal?.removeEventListener('abort', abort); for (const off of offs.splice(0)) off(); };
     const close = () => {
       if (!open) return;
       open = false;
@@ -101,11 +111,12 @@ export function openPhoneMix(onSamples: SampleListener, own: () => Promise<Pick<
       port.send({ t: 'mix.stop', id });
     };
     const mine = (type: string, fn: (msg: Record<string, unknown>) => void) => offs.push(port.on(type, (msg) => { if (msg.id === id) fn(msg); }));
-    const fallBack = () => {
+    const failed = () => {
       answered = true;
       open = false;
       quiet();
-      own().then(resolve, reject);
+      if (own) own().then(resolve, reject);
+      else reject(new Error('The microphone did not open. Check microphone permission.'));
     };
     mine('mix.started', (msg) => {
       if (answered) return;
@@ -113,13 +124,21 @@ export function openPhoneMix(onSamples: SampleListener, own: () => Promise<Pick<
       if (typeof msg.problem === 'string' && msg.problem) port.notice(msg.problem);
       resolve({ close });
     });
-    mine('mix.failed', () => { if (!answered) fallBack(); });
+    mine('mix.failed', () => { if (!answered) failed(); });
     mine('mix.pcm', (msg) => {
       if (!answered || !open || typeof msg.data !== 'string') return;
-      onSamples(pcmSamples(msg.data), PCM_RATE);
+      const bytes = decodeBlock(msg.data);
+      onSamples(pcm16Samples(bytes), PCM_RATE, own ? undefined : bytes);
     });
     mine('mix.alone', (msg) => { if (typeof msg.problem === 'string' && msg.problem) port.notice(msg.problem); });
-    mine('mix.lost', () => { open = false; quiet(); });
-    if (!port.send({ t: 'mix.start', id })) fallBack();
+    mine('mix.lost', () => {
+      if (!answered) { failed(); return; }
+      open = false;
+      quiet();
+      onLost?.();
+      port.notice('Microphone stopped.');
+    });
+    signal?.addEventListener('abort', abort);
+    if (!port.send({ t: own ? 'mix.start' : 'mic.start', id })) failed();
   });
 }

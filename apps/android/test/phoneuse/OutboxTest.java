@@ -95,6 +95,7 @@ public final class OutboxTest {
             holdRecovery(new File(root, "hold"));
             lift(new File(root, "lift"));
             lostAnswer(new File(root, "lost"));
+            offlineTask(new File(root, "offline"));
             refusals(new File(root, "refused"));
             refusedAfterUpload(new File(root, "refused-upload"));
             order(new File(root, "order"));
@@ -351,6 +352,24 @@ public final class OutboxTest {
         check(!again.round(link, HERE).waiting && again.isEmpty(), "the resend went");
         check(link.calls.equals(List.of("files.uploadChunk", "tasks.addLine", "tasks.addLine")), "the file went up once: " + link.calls);
         check(link.clientIds.equals(List.of(entry.clientId, entry.clientId)) && link.tasks == 1, "the same client id: the PC answers the first task, one task");
+    }
+
+    /** 2#19 (#56 "where are the tasks I gave via the bubble?"): a task sent with no link waits on the disk, survives the
+     *  process, and becomes exactly one to-do from the phone once the link stands again. */
+    private static void offlineTask(File folder) throws Exception {
+        Outbox outbox = new Outbox(folder);
+        Outbox.Entry entry = outbox.put(HERE, "Book the dentist", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {1, 2})), 1);
+        Link link = new Link();
+        link.up = false;
+        check(outbox.round(link, HERE).waiting && outbox.size() == 1 && link.calls.isEmpty(), "offline: the task waits, nothing went");
+        check(outbox.round(link, HERE).waiting && outbox.size() == 1, "a second offline round keeps it");
+        Outbox restarted = new Outbox(folder); // Android ended the service meanwhile
+        check(restarted.size() == 1 && "Book the dentist".equals(restarted.entries().get(0).text), "the task is still on the disk after a restart");
+        link.up = true;
+        Outbox.Round round = restarted.round(link, HERE);
+        check(!round.waiting && round.sent.size() == 1 && restarted.isEmpty(), "reconnected: it went and left the outbox");
+        check(link.tasks == 1 && link.clientIds.equals(List.of(entry.clientId)), "one to-do with the entry's client id");
+        check(link.calls.equals(List.of("files.uploadChunk", "tasks.addLine")), "the picture first, then the line: " + link.calls);
     }
 
     /** A refusal for good (bad request, not allowed) ends the entry; a passing one (rate limited, no code) waits. */

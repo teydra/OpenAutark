@@ -41,6 +41,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CallRingPlan.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/IncomingCalls.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CallAudioRouteRule.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/InstallHint.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/FileTransfer.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/Again.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ScreenTree.java') +
@@ -127,6 +128,11 @@ $classpath = "$out;$libs"
 # (frames-v1.json) through PeerChannel and PageLink.
 foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairTest', 'relay.PairCancelTest', 'relay.LinkVectorsTest', 'relay.FrameVectorsTest', 'relay.CompanyVectorsTest', 'relay.EnrolTest', 'relay.MoreCompaniesTest', 'relay.CompanyRelayTest', 'phoneuse.FileTransferTest', 'phoneuse.ScreenTreeTest', 'phoneuse.DisclosureTest', 'phoneuse.ConsentVersionTest', 'phoneuse.UseLinkThreadTest', 'phoneuse.TypedTextTest', 'phoneuse.UseStateTest', 'phoneuse.UseLineTest', 'phoneuse.SayChoicesTest', 'phoneuse.TypeTargetTest', 'phoneuse.TodoTest', 'phoneuse.HoldWordsTest', 'phoneuse.BubbleTargetTest', 'phoneuse.BubbleWaitTest', 'phoneuse.BubbleCaretTest', 'phoneuse.BubbleCallHeadTest', 'phoneuse.BubbleCallLanguageTest', 'phoneuse.AgainTest', 'phoneuse.AppNamesTest', 'phoneuse.StepDeadlineTest', 'phoneuse.RecordRuleTest', 'phoneuse.RecordSessionTest', 'phoneuse.EndSignalTest', 'phoneuse.DotDodgeTest', 'phoneuse.WakeWordTest', 'phoneuse.WakeEarTest', 'phoneuse.WakeCheckTest', 'phoneuse.WakePaceTest', 'phoneuse.WordEarTest', 'phoneuse.TakeSoundTest', 'phoneuse.DotCallTest', 'phoneuse.ShotWaitTest', 'phoneuse.SentPageTest', 'phoneuse.BubbleFoldTest', 'phoneuse.ShotFailTest', 'phoneuse.SpokenAudioTest', 'phoneuse.PlanHearingTest', 'phoneuse.HeldAudioTest', 'phoneuse.BubbleSoundTest', 'phoneuse.OutboxTest', 'phoneuse.BubbleDraftTest', 'phoneuse.BubbleNowTest', 'phoneuse.DraftMergeTest', 'phoneuse.DraftSyncTest', 'phoneuse.PanelDragTest', 'phoneuse.LiveMicTest', 'phoneuse.PhoneMixTest', 'phoneuse.ScreenShareTest', 'phoneuse.ShareWaitTest', 'phoneuse.LogTailTest', 'phoneuse.PhoneFactsTest', 'phoneuse.NoticeBufferTest', 'UpdateReleaseTest', 'UpdateFetchTest', 'UpdateIdleTest', 'pair.QrDecodeTest', 'CompaniesTest', 'CssColorTest', 'relay.ReconnectTest', 'relay.LinkDownTest', 'relay.FloorTest', 'relay.LinksTest', 'relay.OwnUiTest', 'relay.UiUpdateTest', 'relay.DirectRouteTest', 'relay.DirectAgainTest', 'relay.WakeTest', 'PhoneRoutesTest', 'CallRingPlanTest', 'IncomingCallsTest', 'CallAudioRouteRuleTest', 'ShellWiringTest', 'VolumePairTest', 'FeedbackKeysTest', 'FeedbackLeftTest', 'PhoneUseAskRuleTest', 'usage.UsageCounterTest', 'feedback.FeedbackRedactTest', 'feedback.FeedbackOutboxTest', 'KeyboardContentTest', 'ClipPictureTest', 'ForgetWipeTest', 'ForgetJournalTest', 'ForgetTargetsTest', 'ForgetEndTest', 'ForgetRetryTest', 'ForgetBeginTest', 'PartFilesTest', 'OpenTypesTest') {
     # autark.android: UpdateReleaseTest and UpdateFetchTest read UpdateCheck/SelfUpdate's wiring from the sources.
+    & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
+    if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
+}
+# Build A1: the bubble's gear strip (R27) and the other A1 checks.
+foreach ($test in 'phoneuse.BubbleLockTest', 'InstallHintTest') {
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
