@@ -184,7 +184,8 @@
       ],
       "recommends": [
         "libayatana-appindicator3-1 | libappindicator3-1",
-        "gnome-keyring"
+        "gnome-keyring",
+        "xvfb"
       ],
       "fpm": [
         "resources/linux/com.teydralab.workforce.metainfo.xml=/usr/share/metainfo/com.teydralab.workforce.metainfo.xml",

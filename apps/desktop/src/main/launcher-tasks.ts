@@ -4,7 +4,8 @@
 //    after a deliberate quit (launcher-windows.ts);
 //  * macOS: the login item plus a LaunchAgent (KeepAlive {SuccessfulExit: false}: started at sign-in,
 //    restarted when it exits with an error); Linux: an XDG autostart entry plus a systemd --user service
-//    (Restart=on-failure) and a timer that starts it once after sign-in. Both start `--background --launcher`
+//    (Restart=on-failure) and a timer that starts it once after sign-in. Both start `--background --launcher`;
+//    a PC with no screen at all gets Xvfb from the service first (HEADLESS_DISPLAY, gap b5 G2)
 //    (launcher.ts decides at once).
 // Only in packaged builds outside test mode (it would register electron.exe); turning the preference off
 // removes all of it; an unchanged registration is not written again. Never throws (logged). B-072: another company
@@ -65,14 +66,30 @@ function quoteUnit(value: string): string {
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;
 }
 
+/**
+ * Gap b5 G2 (20.12.2026; owner: computer use on a PC "ohne Bildschirm"): a PC with no screen at all – no DISPLAY,
+ * no WAYLAND_DISPLAY, no X server or Wayland socket of anyone (a server, monitors unplugged before boot, a lingering
+ * user session) – gets a virtual one: Xvfb (the package recommends xvfb) on the first free display from :99, 1920x1080,
+ * no TCP, so the app and computer.* run there. A real screen is never covered; without Xvfb it starts as before.
+ * Xvfb lives in the service's cgroup and ends with it. POSIX sh; `$1` is the app (systemd: `$` and `%` doubled).
+ */
+export const HEADLESS_DISPLAY = [
+  'if [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && ! ls /tmp/.X11-unix/X* "${XDG_RUNTIME_DIR:-/nonexistent}"/wayland-* >/dev/null 2>&1 && command -v Xvfb >/dev/null 2>&1; then',
+  'n=99; while [ -e /tmp/.X$n-lock ]; do n=$((n+1)); done;',
+  'Xvfb :$n -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 & export DISPLAY=:$n;',
+  'i=0; while [ ! -e /tmp/.X11-unix/X$n ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done;',
+  'fi; exec "$@"',
+].join(' ');
+
 export function linuxUnits(input: { name: string; executable: string; company?: string | null }): { service: string; timer: string; serviceName: string; timerName: string } {
   const base = `${slug(input.name)}-launcher`;
   const name = input.name.replace(/[\r\n]/g, ' ');
+  const script = HEADLESS_DISPLAY.replace(/\$/g, '$$$$').replace(/%/g, '%%');
   return {
     serviceName: `${base}.service`,
     timerName: `${base}.timer`,
     service: ['[Unit]', `Description=${name}: keep agents running`, '', '[Service]', 'Type=simple',
-      `ExecStart=${quoteUnit(input.executable)} ${launcherArgs(input.company).join(' ')}`, 'Restart=on-failure', 'RestartSec=30', ''].join('\n'),
+      `ExecStart=/bin/sh -c '${script}' sh ${quoteUnit(input.executable)} ${launcherArgs(input.company).join(' ')}`, 'Restart=on-failure', 'RestartSec=30', ''].join('\n'),
     timer: ['[Unit]', `Description=${name}: start after sign-in`, '', '[Timer]', 'OnStartupSec=2min',
       `Unit=${base}.service`, '', '[Install]', 'WantedBy=timers.target', ''].join('\n'),
   };

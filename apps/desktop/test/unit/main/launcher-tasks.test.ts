@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyLauncher, autostartFile, linuxAutostartEntry, linuxUnits, macLaunchAgent, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
+import { HEADLESS_DISPLAY, applyLauncher, autostartFile, linuxAutostartEntry, linuxUnits, macLaunchAgent, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
 import { CRASH_DELAY, armDueStart, crashQuery, windowsTaskName, windowsTaskXml } from '../../../src/main/launcher-windows.ts';
 
 const MIN = 60_000;
@@ -227,7 +227,7 @@ test('macOS: the login item plus a LaunchAgent (KeepAlive on a failed exit, no p
 
 test('Linux: the autostart entry plus a systemd user service (restart on failure) and a timer that starts it once after sign-in', async () => {
   const units = linuxUnits({ name: 'Autark', executable: '/opt/a b/app%1' });
-  assert.match(units.service, /^ExecStart="\/opt\/a b\/app%%1" --background --launcher$/m);
+  assert.match(units.service, /^ExecStart=\/bin\/sh -c .* sh "\/opt\/a b\/app%%1" --background --launcher$/m);
   assert.match(units.service, /^Restart=on-failure$/m);
   assert.match(units.timer, /^OnStartupSec=2min$/m);
   assert.doesNotMatch(units.timer, /OnUnitInactiveSec|OnCalendar/, 'no periodic start');
@@ -269,7 +269,19 @@ test('B-072: another company keeps its own task, LaunchAgent, units and entry, s
 
   const units = linuxUnits({ name: 'Autark company-2', executable: '/opt/a', company: 'company-2' });
   assert.equal(units.timerName, 'autark-company-2-launcher.timer');
-  assert.match(units.service, /^ExecStart="\/opt\/a" --background --launcher --company=company-2$/m);
+  assert.match(units.service, /^ExecStart=\/bin\/sh -c .* sh "\/opt\/a" --background --launcher --company=company-2$/m);
   assert.match(linuxAutostartEntry({ name: 'Autark company-2', executable: '/opt/a', company: 'company-2' }), /^Exec="\/opt\/a" --background --company=company-2$/m);
   assert.equal(path.basename(autostartFile('/cfg', 'Autark company-2')), 'autark-company-2.desktop');
+});
+
+test('b5 G2 a PC with no screen at all: the systemd service starts the app on Xvfb, escaped for systemd, never over a real screen', () => {
+  const line = linuxUnits({ name: 'Autark', executable: '/opt/a' }).service.split('\n').find((l) => l.startsWith('ExecStart='))!;
+  const script = /^ExecStart=\/bin\/sh -c '(.*)' sh "\/opt\/a" --background --launcher$/.exec(line)![1]!;
+  assert.doesNotMatch(script.replace(/\$\$/g, ''), /\$/, 'every $ doubled, so systemd leaves the variables to sh');
+  assert.equal(script.replace(/\$\$/g, '$'), HEADLESS_DISPLAY);
+  assert.doesNotMatch(HEADLESS_DISPLAY, /'/, 'no single quote inside the quoted script');
+  assert.match(HEADLESS_DISPLAY, /-z "\$DISPLAY" \] && \[ -z "\$WAYLAND_DISPLAY"/);
+  assert.match(HEADLESS_DISPLAY, /! ls \/tmp\/\.X11-unix\/X\*/, 'an X server of anyone counts as a screen');
+  assert.match(HEADLESS_DISPLAY, /-nolisten tcp/);
+  assert.match(HEADLESS_DISPLAY, /exec "\$@"$/);
 });
