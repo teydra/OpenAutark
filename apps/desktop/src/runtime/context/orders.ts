@@ -15,7 +15,7 @@ import type { Row } from '../db/database.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import { KvRepo } from '../store/kv.ts';
 import { renderContext } from './delta.ts';
-import { lineLabel } from './render.ts';
+import { bodyText, lineLabel } from './render.ts';
 import { itemText } from './items.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 
@@ -100,12 +100,14 @@ export function revisionsOf(s: RuntimeServices, ids: readonly string[]): string[
   return ids.flatMap((id) => { const m = s.chats.message(id); return m && isPersons(m) ? [revision(m)] : []; });
 }
 
-/** The revisions of the person's lines in a chat after seq `after` up to `upTo`. */
-export function personLines(s: RuntimeServices, conversationId: string, after: number, upTo: number): string[] {
+/** The revisions of the person's lines in a chat after seq `after` up to `upTo`; `uncut`: only those a page of chat.read shows
+ *  whole – one past BODY_CAP it shows cut, so it comes once more, whole, in the block. */
+export function personLines(s: RuntimeServices, conversationId: string, after: number, upTo: number, uncut = false): string[] {
   if (upTo <= after) return [];
-  return s.db.all<{ key: string }>(
-    `SELECT id || ifnull('@' || edited_at, '') AS key FROM messages WHERE conversation_id = ? AND seq > ? AND seq <= ?
-       AND author_kind = 'human' AND kind IN ('text', 'answer') AND state <> 'streaming'`, [conversationId, after, upTo]).map((row) => row.key);
+  return s.db.all<Row>(
+    `SELECT * FROM messages WHERE conversation_id = ? AND seq > ? AND seq <= ?
+       AND author_kind = 'human' AND kind IN ('text', 'answer') AND state <> 'streaming'`, [conversationId, after, upTo]).map(toMessage)
+    .filter((m) => !uncut || bodyText(m) === bodyText(m, Infinity)).map(revision);
 }
 
 /** What did not fit, under its heading and without the lines `shown` elsewhere; '' when all of it did. */

@@ -203,6 +203,22 @@ for (const kind of SESSIONS) {
     h.anywhere([SHORT, CAPTIONS]);
   });
 
+  test(`${kind}: a line chat.read showed cut at BODY_CAP comes once more, whole, and then no more`, async () => {
+    const h = rig(kind);
+    h.say(LOGO);
+    await h.turn(LOGO_DONE);
+    const end = 'and end on the lighthouse.';
+    h.say(TITLE);
+    await h.turn(TITLE_DONE, { during: async () => { h.say(`Open with the pier. ${'Then the boats leave one by one. '.repeat(200)}${end}`); await h.read(); } });
+    assert.equal(h.count(end), 0, 'the page showed it cut');
+    h.say(CAPTIONS);
+    await h.turn('They are larger now.');
+    assert.equal(h.count(end), 1, 'whole in the next block');
+    h.say(MUSIC);
+    await h.turn(MUSIC_DONE);
+    assert.equal(h.count(end), 1);
+  });
+
   test(`${kind}: a session from before this change, marked without ids, gets the open lines once more and then no more`, async () => {
     const h = rig(kind);
     h.say(LOGO);

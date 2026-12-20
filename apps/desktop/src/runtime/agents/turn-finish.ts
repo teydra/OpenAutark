@@ -112,7 +112,7 @@ function gotLines(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, r
   if (turn.session && turn.session.ref !== ref) return { sections: given.sections }; // a new session under a resumed turn: none certain
   const own = plan.conversationId;
   const cursor = (chatId: string) => services.chats.members(chatId).find((m) => m.memberId === plan.agent.id && !m.leftAt)?.readSeq ?? 0;
-  const orders = [...given.orders, ...(own ? [...personLines(services, own, turn.lastSeq, had), ...personLines(services, own, plan.memberCursor, readTo)] : [])];
+  const orders = [...given.orders, ...(own ? [...personLines(services, own, turn.lastSeq, had), ...personLines(services, own, plan.memberCursor, readTo, true)] : [])]; // read: as chat.read showed them
   for (const chatId of request.control.others?.keys() ?? []) if (chatId !== own) orders.push(...personLines(services, chatId, cursor(chatId), hadTo(request.control, chatId, own)));
   return { sections: given.sections, orders: [...new Set(orders)] };
 }
