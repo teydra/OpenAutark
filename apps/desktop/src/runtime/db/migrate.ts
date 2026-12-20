@@ -41,6 +41,8 @@ import { sql as pendingDeliveries } from './migrations/144-pending-deliveries.ts
 import { sql as taskPlanGone } from './migrations/145-task-plan-gone.ts';
 import { sql as bridgesGone } from './migrations/146-bridges-gone.ts';
 import { sql as searchHistory } from './migrations/147-search-history.ts';
+import { sql as folderFiles } from './migrations/148-folder-files.ts';
+import { sql as folderFilesGone } from './migrations/149-folder-files-gone.ts';
 import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
@@ -112,6 +114,8 @@ const AFTER_BASELINE: Migration[] = [
   { version: 145, name: 'task-plan-gone', sql: taskPlanGone },
   { version: 146, name: 'bridges-gone', sql: bridgesGone },
   { version: 147, name: 'search-history', sql: searchHistory },
+  { version: 148, name: 'folder-files', sql: folderFiles },
+  { version: 149, name: 'folder-files-gone', sql: folderFilesGone }, // 20.12.2026: synced folders never shipped and are removed
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;
