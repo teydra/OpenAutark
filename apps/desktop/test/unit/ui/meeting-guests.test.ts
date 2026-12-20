@@ -19,7 +19,7 @@ const STUBS: Record<string, string> = {
   'lib/store.ts': `import { computed, signal } from '@preact/signals';
     lab.chat = signal({ id: 'c1', title: 'Standup', settings: { room: true, guests: 'direct' } });
     export const conversationMap = computed(() => new Map([['c1', lab.chat.value]]));
-    export const settings = signal({ profile: {} }); export const ensureConversation = async () => undefined;`,
+    export const settings = signal({ profile: {} }); export const ensureConversation = async () => undefined; export const agentName = (id) => id;`,
   'lib/self-identity.ts': `export const selfIdentity = () => ({ name: 'Ada' });`,
   'lib/avatar.tsx': 'export const Avatar = () => null;',
   'lib/panel.tsx': 'export const Panel = (props) => props.children;',
@@ -38,8 +38,8 @@ const STUBS: Record<string, string> = {
   'chat/call/people-call.ts': `export const onMemberLines = () => {}; export const peopleCalls = (calls) => calls;
     export const peopleCircle = () => ({ audio: { update() {}, receive() {} }, stop() {} });`,
   'chat/chat-actions.ts': `export const setGuests = async (chat, guests) => { lab.saved.push(guests); lab.chat.value = { ...chat, settings: { ...chat.settings, guests } }; };
-    export const archive = () => {}; export const changeImage = () => {}; export const remove = () => {}; export const rename = () => {}; export const setMuted = () => {}; export const setOutsideLink = () => {};`,
-  'chat/details/Members.tsx': 'export const Members = () => null; export const visibleMemberRows = () => [];',
+    export const archive = () => {}; export const changeImage = () => {}; export const remove = () => {}; export const rename = () => {}; export const setMuted = () => {}; export const setOutsideAgents = () => {}; export const setOutsideLink = () => {};`,
+  'chat/details/Members.tsx': 'export const Members = () => null; export const visibleMemberRows = () => Object.assign([], { members: [] });',
   'meeting/open-meeting.ts': `export const meetingName = (chat) => chat.title; export const canInvite = () => true; export const inviteTo = () => {};
     export const joinMeeting = async () => undefined; export const openMeeting = () => {}; export const runningMeeting = () => undefined;`,
   'meeting/guest-link.ts': `let ids = 0;

@@ -9,7 +9,7 @@
 // Owns: that folder's place, which notes go there and the copying. Never: reads another company's folder, deletes a
 // note of a company, or copies anything outside those two memory folders.
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 
@@ -48,7 +48,7 @@ function personNotes(root: string): string[] {
   return out;
 }
 
-const mtime = (file: string): number => { try { return statSync(file).mtimeMs; } catch { return -1; } };
+const mtime = (file: string): number => { try { return Math.floor(statSync(file).mtimeMs); } catch { return -1; } }; // whole ms: a copy's time is set to the ms
 
 /** Copies `rel` from one tree to the other when it is missing there or older there (`onlyMissing`: only when missing). */
 function copy(fromRoot: string, toRoot: string, rel: string, onlyMissing = false): boolean {
@@ -58,6 +58,8 @@ function copy(fromRoot: string, toRoot: string, rel: string, onlyMissing = false
   if (there >= 0 && (onlyMissing || there >= mtime(from))) return false;
   mkdirSync(path.dirname(to), { recursive: true });
   copyFileSync(from, to);
+  const { atime, mtime: changed } = statSync(from);
+  utimesSync(to, atime, changed); // the copy is as new as its note (Linux's copy would be newer and go back on the next sync)
   return true;
 }
 

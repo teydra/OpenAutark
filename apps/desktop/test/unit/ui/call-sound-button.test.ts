@@ -29,6 +29,7 @@ const STUBS: Record<string, string> = {
   'chat/call/call-link.ts': `import { signal } from '@preact/signals'; export const callLinkLost = signal(globalThis.linkIsLost === true);`,
   'calls/AddSheet.tsx': part('AddSheet'),
   'calls/AudioPicker.tsx': part('AudioPicker'),
+  'calls/CallVolume.tsx': part('CallVolume'),
   'calls/EngineLine.tsx': part('VoiceSwitch'),
   'calls/KnockChip.tsx': part('KnockChip'),
   'calls/Roster.tsx': part('Roster'),

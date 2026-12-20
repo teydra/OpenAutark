@@ -57,7 +57,7 @@ public final class FileTransferTest {
             }
             test(Arrays.equals(data, Files.readAllBytes(root.resolve("target"))));
             // 6A1: only the finished push goes to the media scan – not the pull, not the push with a wrong hash.
-            test(landed.equals(List.of(root.resolve("target"))));
+            test(landed.size() == 1 && Files.isSameFile(landed.get(0), root.resolve("target"))); // the same file, whichever spelling of the temp path
             files.call(peer, Json.map("action", "push", "path", "expired", "id", ID, "size", 0), root, staging, allowed::get, () -> true);
             clock.set(FileTransfer.IDLE_MS);
             files.sweep();

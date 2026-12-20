@@ -27,7 +27,7 @@ export function problemText(problem: StartProblem, linux = false): ProblemText {
     case 'keyring_unavailable':
       return {
         title: 'Autark can’t open your computer’s password store',
-        body: ['Autark keeps your saved logins and keys there, so it needs one to start. It hasn’t opened your data.', 'If you’ve used Autark before, unlock the same keyring. For a new setup, enable GNOME Keyring or KWallet, then open Autark again.'],
+        body: ['Autark keeps your saved logins and keys there, so it needs one to start. It hasn’t opened your data.', 'If you’ve used Autark before, unlock the same password store. For a new setup, turn one on (Help shows how), then open Autark again.'],
       };
     case 'keyring_locked':
       return { title: 'Autark is waiting for your password', body: ['Follow the instructions in your computer’s password window.', 'Autark opens on its own once your password store is ready.'] };
