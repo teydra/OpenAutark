@@ -50,12 +50,14 @@
   --media-mark-bg: #0009; --media-mark-fg: #fff; /* R41: a mark lying on a picture (the Media list's play mark) – the same in every theme */ --media-backdrop: #000; /* a video's backdrop behind its picture and controls, as on a phone player – the same in every theme */
 
   /* provider colors (B-078: the rail shows a plan's provider by colour only – Claude, Codex, and a small fixed palette
-     for any other provider, picked per provider id in shell/QuotaRail.tsx providerClass) */
+     for any other provider; since 20.12.2026 also its bars in Settings › Models. Which plan takes which: ui/lib/plan-ink.ts;
+     other-4, teal, so Gemini CLI, Antigravity, Copilot CLI, Kimi Code and Grok Build each have one of their own) */
   --provider-claude: #a4472c;
   --provider-claude-bar: #b5593d;
   --provider-codex: #2b62b8;
   --provider-codex-bar: #3a74cc;
   --provider-other-0: #6b4fb0; --provider-other-1: #2f7d57; --provider-other-2: #9a6a10; --provider-other-3: #b0406e;
+  --provider-other-4: #0e6a74;
 
   /* agent avatar palette: 0 = default violet, 1..5 */
   --av-0-bg: #ded8ef; --av-0-fg: #5b448c;
@@ -188,6 +190,7 @@
   --tooltip-bg: #0b0b0b; --backdrop: #0009;
   --provider-claude: #e6a186; --provider-claude-bar: #c8714f; --provider-codex: #8fb6f2; --provider-codex-bar: #6d9ce6;
   --provider-other-0: #b9a6ec; --provider-other-1: #8fd0ab; --provider-other-2: #e0bd73; --provider-other-3: #e59ab9;
+  --provider-other-4: #7fd0d8;
   --av-0-bg: #3b3352; --av-0-fg: #cfc2f2;
   --av-1-bg: #2c4136; --av-1-fg: #b5dcc6;
   --av-2-bg: #4a372a; --av-2-fg: #ecc9ad;
@@ -229,6 +232,7 @@
     --tooltip-bg: #0b0b0b; --backdrop: #0009;
     --provider-claude: #e6a186; --provider-claude-bar: #c8714f; --provider-codex: #8fb6f2; --provider-codex-bar: #6d9ce6;
     --provider-other-0: #b9a6ec; --provider-other-1: #8fd0ab; --provider-other-2: #e0bd73; --provider-other-3: #e59ab9;
+    --provider-other-4: #7fd0d8;
     --av-0-bg: #3b3352; --av-0-fg: #cfc2f2;
     --av-1-bg: #2c4136; --av-1-fg: #b5dcc6;
     --av-2-bg: #4a372a; --av-2-fg: #ecc9ad;
