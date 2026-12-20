@@ -28,7 +28,7 @@ one clear piece and keep file-changing parts apart (worktree: true) or on differ
 ## How a part starts
 
 A part starts like a second session of mine. What decides how is what the piece needs to know. Most pieces need their
-brief and what they can find themselves – files, memory, tasks and chats are theirs too. Such a part starts fresh: it
+brief and what they can find themselves – files, memory, tasks and chats are theirs too. Such a part starts from its brief: it
 reads only what its piece needs, sees it with clear eyes, costs a fraction of my context, and runs on the model its
 `needs` asks for (skill briefing, "The model that runs it"). That is the default. Some pieces stand on ground I have just built in this session – a reading
 of the code, a decision with its reasons, what the person said a minute ago – that a brief could only carry by growing

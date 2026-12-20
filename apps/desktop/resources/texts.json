@@ -32,8 +32,8 @@
    "minApp": "0.3.57"
   },
   "prompts/standard.md": {
-   "v": 72,
-   "sha256": "15fbd191fc5c10dc454765fd7530e6ee51492949de3375a53b8b228e0d81492b",
+   "v": 73,
+   "sha256": "a50f6df343cf42e22b827c7b7bde25289e5553730f61781f374b6c12a0c23a1d",
    "minApp": "0.3.60"
   },
   "security/secure/accounts.md": {
@@ -207,14 +207,14 @@
    "minApp": "0.3.27"
   },
   "skills/chats/SKILL.md": {
-   "v": 9,
-   "sha256": "b734aa9b44416c3c41fd6d4eac0c552cce772af00bd3214302e5816812d7c5a1",
-   "minApp": "0.3.57"
+   "v": 10,
+   "sha256": "5b985ca72f27842b286a8cd5b3c5b548f4d10d59d9acc6a81b7855e68269c9cb",
+   "minApp": "0.3.69"
   },
   "skills/competing-attempts/SKILL.md": {
-   "v": 2,
-   "sha256": "eab25f686dab5544d7e5dafd4db0f8e824cb63060aa26c1e069f89aaaa2b2025",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "459c7b2c27831631828e9d963fb413684577ac830717146ab3a706d00179c377",
+   "minApp": "0.3.69"
   },
   "skills/computer-use-windows/SKILL.md": {
    "v": 5,
@@ -357,8 +357,8 @@
    "minApp": "0.3.27"
   },
   "skills/splitting/SKILL.md": {
-   "v": 5,
-   "sha256": "b084b50e3afa071fe58eab7aec7eea07904de96cdfb5b6a260cb2991a3afb024",
+   "v": 6,
+   "sha256": "16db77257e5c3ce8564199995816c204bbd63e0240df1a529b014e933aae5b83",
    "minApp": "0.3.69"
   },
   "skills/system-doctor/SKILL.md": {

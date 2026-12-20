@@ -46,7 +46,7 @@ test('one report, one voice, a quiet way: the task\'s result reports, a block an
   const chats = skill('chats');
   assert.doesNotMatch(chats, /Everything I write is my thinking|not saved up for the end|`quiet` is for the record/);
   // CEO 19.12.2026: nothing posts a turn's last words – a chat gets only what I address to it, and a turn may end without a line.
-  assert.match(chats, /it gets only what I address to it\. A turn may end without a line: when whoever wrote to me would\s+probably want an answer, I write it before I end/);
+  assert.match(chats, /it gets only what I address to it\. A turn may end without a line: when whoever wrote to me would\s+probably want an answer, I send it to them before I end/);
   assert.doesNotMatch(chats, /closing words/);
   assert.match(chats, /the next round is the maker's/);
   assert.doesNotMatch(chats, /my subconscious or I set it/);
