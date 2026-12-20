@@ -38,6 +38,8 @@ const newKey = () => generateKeyPairSync('ed25519').privateKey.export({ format: 
 const KEY = newKey();
 const keys = [publicOf(KEY)];
 const HOW = 'prompts/standard.md';
+/** The app version both the manifest and the app below use: a changed prompt gets minApp = the build's version, so a fixed one keeps the test true across version bumps. */
+const APP = '0.3.69';
 const skip = (() => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'texts-probe-'));
   try {
@@ -71,7 +73,7 @@ function repository(t: TestContext) {
         writeFileSync(full, text);
       }
       const file = path.join(resources, 'texts.json');
-      writeFileSync(file, `${JSON.stringify(build(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined, { root: resources }), null, 1)}\n`);
+      writeFileSync(file, `${JSON.stringify(build(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined, { root: resources, app: APP }), null, 1)}\n`);
       git('add', '-A');
       git('commit', '-q', '-m', 'texts');
       return git('rev-parse', 'HEAD');
@@ -102,7 +104,7 @@ test('approved texts reach an app: signed, published, taken by the app that trus
 
   const f = fixture();
   const app = new Texts({
-    resources: shipped, data: path.join(h.dir, 'data'), app: '0.3.69', kv: new KvRepo(f.db), now: () => f.clock.now(), log: f.services.log, knows: () => true, keys, url: 'feed/',
+    resources: shipped, data: path.join(h.dir, 'data'), app: APP, kv: new KvRepo(f.db), now: () => f.clock.now(), log: f.services.log, knows: () => true, keys, url: 'feed/',
     fetch: async (url) => {
       const result = spawnSync('git', ['show', `${done.commit}:${url.slice('feed/'.length)}`], { cwd: h.repo, windowsHide: true });
       return new Response(new Uint8Array(result.stdout), { status: result.status === 0 ? 200 : 404 });
