@@ -135,7 +135,7 @@
   "secrets.generate": {"gate":["accounts fp=a43077d1f4061f8f46684bea0d576d97:accounts"],"gateEmpty":["accounts fp=7a06dee1a75e612b346545e08596e340:accounts"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "secrets.import": {"gate":["accounts fp=effbac0c5da08ff6d00e317d9d7474b8:accounts","read path=/data/path fp=effbac0c5da08ff6d00e317d9d7474b8:read"],"gateEmpty":["accounts fp=6564237d903aecbe41d90bc694be36ec:accounts"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "secrets.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "secrets.save": {"gate":["accounts fp=7813921838cde11a4615f23526a49485:accounts"],"gateEmpty":["accounts fp=d91487c8f1fe78904a6bb499121af401:accounts"],"hidden":["value"],"vault":["value"],"core":[],"notOffered":[]},
+  "secrets.save": {"gate":["accounts fp=37ff2a124b70775450f511b8a2ff020d:accounts"],"gateEmpty":["accounts fp=d91487c8f1fe78904a6bb499121af401:accounts"],"hidden":["value"],"vault":["value"],"core":[],"notOffered":[]},
   "settings.change": {"gate":[],"gateEmpty":[],"hidden":["set","call"],"vault":[],"core":[],"notOffered":[]},
   "settings.open": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "shell.exec": {"gate":["commands fp=12f585cc54f8b84c1c7dafe1a93436dd:commands","write path=/data/cwd fp=79f563f562cf23195f526e8d71d3ecf6:write"],"gateEmpty":["commands fp=044f02d69f1e14bb2ccd955720449912:commands"],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},

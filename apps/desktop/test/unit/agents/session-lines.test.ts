@@ -241,7 +241,7 @@ for (const kind of SESSIONS) {
     assert.equal(h.count(end), 1);
   });
 
-  test(`${kind}: lines shown only by id stay marked, and the block promises no more than context.restore`, async () => {
+  test(`${kind}: lines shown only by their first words stay marked, and the block promises no more than context.restore`, async () => {
     const h = rig(kind);
     h.say(LOGO);
     await h.turn(LOGO_DONE);
@@ -258,7 +258,8 @@ for (const kind of SESSIONS) {
     const first = ends.map(h.count);
     assert.ok(first.includes(0) && first.some((n) => n > 0), `some whole, some only by id: ${first}`);
     const shown = h.held().map((turn) => turn.text).join('\n');
-    assert.match(shown, /Only by id, for space \(context\.restore reads one whole\):/);
+    assert.match(shown, /Only their first words, for space \(context\.restore with the chat and number reads one whole\):/);
+    assert.doesNotMatch(shown, /msg_[0-9a-z]{10,}/, 'each line by its chat and number, never the store id');
     assert.doesNotMatch(shown, /brings the rest back whole/, 'taking lines out brings nothing back in this session');
     h.say(CAPTIONS);
     await h.turn('They are larger now.', { during: () => h.compact({ done: said.filter((_, n) => first[n] > 0) }) });

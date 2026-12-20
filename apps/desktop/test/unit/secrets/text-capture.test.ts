@@ -127,7 +127,8 @@ test("an agent's secrets.save with a message's seq puts the handle in that messa
   const ctx = { agent: { id: 'ag_ava', name: 'Ava' }, runId: 'run_1', mode: 'general', services: f.services, signal: new AbortController().signal, status() {}, conversationId: f.chat.id } as unknown as ToolContext;
   const save = secretTools.find((entry) => entry.name === 'secrets.save')!;
   const out = JSON.stringify(await save.run({ name: 'Stripe key', description: 'Stripe API', value: SK, seq: line.seq }, ctx));
-  assert.match(out, new RegExp(`Message #${line.seq} shows the handle now`));
+  assert.match(out, new RegExp(`Message ${f.chat.id} #${line.seq} shows the handle now`));
+  assert.doesNotMatch(out, /msg_/, 'the agent reads the line by its chat and number only');
   const id = f.vault.list()[0].id;
   assert.equal(f.chats.message(line.id)!.body, `Found the Stripe key secret://${id} on the page.`);
   const again = JSON.stringify(await save.run({ name: 'Stripe key', description: 'Stripe API', value: SK, seq: 999 }, ctx));
