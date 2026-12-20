@@ -8,7 +8,8 @@ export interface RetentionSettings {
   traceDays: number;
 }
 
-export const DEFAULT_RETENTION: Readonly<RetentionSettings> = { traceDays: 0 };
+/** R9 (20.12.2026): traces are trimmed by default; 0 keeps the whole history. */
+export const DEFAULT_RETENTION: Readonly<RetentionSettings> = { traceDays: 90 };
 export const MAX_RETENTION_DAYS = 3650;
 
 /** Settings › lifecycle (absent in settings stored before it – read with the defaults). */
@@ -19,17 +20,19 @@ export interface LifecycleSettings {
 export interface RetentionResult {
   traces: number;
   episodes: number;
+  /** Rows of the old context ledger (context_items) deleted in this pass. */
+  ledger: number;
   at: number;
 }
 
 declare module './system.ts' {
   interface Settings {
-    /** LIFECYCLE: retention of derived data (absent = keep). */
+    /** LIFECYCLE: retention of derived data (absent = DEFAULT_RETENTION). */
     lifecycle?: LifecycleSettings;
   }
 }
 
-/** The retention in force (missing parts: keep). */
+/** The retention in force (missing parts: the defaults). */
 export function retentionOf(settings: { lifecycle?: LifecycleSettings } | undefined): RetentionSettings {
   return { ...DEFAULT_RETENTION, ...(settings?.lifecycle?.retention ?? {}) };
 }

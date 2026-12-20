@@ -1,5 +1,6 @@
 // Retention (privacy/retention.ts via PrivacyService): old tool traces go – never open effects or run summaries; a pass
-// runs on request, on a settings change and at most daily on a finished run (no timer).
+// runs on request, on a settings change and at most daily on a finished run (no timer). R9: 90 days by default, and the
+// old context ledger (context_items) empties in batches.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +27,7 @@ function world(lifecycle: LifecycleSettings = {}) {
 }
 
 test('retention off: nothing is deleted; traceDays deletes old traces but keeps open effects and the run', () => {
-  const f = world();
+  const f = world({ retention: { traceDays: 0 } });
   const now = f.clock.now();
   f.run('run_old', now - 40 * DAY_MS);
   f.run('run_open', now - 40 * DAY_MS, 'unknown');
@@ -44,7 +45,7 @@ test('retention off: nothing is deleted; traceDays deletes old traces but keeps 
 });
 
 test('passes run on a settings change and at most daily on a finished run – never on a timer', () => {
-  const f = world();
+  const f = world({ retention: { traceDays: 0 } });
   f.privacy.start();
   const now = f.clock.now();
   f.run('run_a', now - 40 * DAY_MS);
@@ -61,5 +62,27 @@ test('passes run on a settings change and at most daily on a finished run – ne
   assert.equal(f.items('run_b').length, 3, 'a running run is no trigger');
   f.bus.emit('run.upserted', { id: 'run_z', agentId: 'ag_tom', status: 'done', endedAt: f.clock.now(), trigger: 'message' } as Run);
   assert.equal(f.items('run_b').length, 0);
+  f.privacy.stop();
+});
+
+test('R9: by default traces older than 90 days go, newer stay; the old context ledger empties in batches', () => {
+  const f = world();
+  const now = f.clock.now();
+  f.run('run_old', now - 100 * DAY_MS);
+  f.run('run_mid', now - 40 * DAY_MS);
+  const row = `INSERT INTO context_items (agent_id, conversation_id, item_id, kind, "order", created_at) VALUES ('ag_tom', 'ch_1', ?, 'message', ?, 1)`;
+  f.db.exec('BEGIN');
+  for (let i = 0; i < 25_000; i++) f.db.run(row, [`ci_${i}`, i]);
+  f.db.exec('COMMIT');
+  const first = f.privacy.applyRetention();
+  assert.equal(first.traces, 3);
+  assert.deepEqual(f.items('run_old'), []);
+  assert.equal(f.items('run_mid').length, 3, 'within 90 days: kept');
+  assert.equal(first.ledger, 20_000, 'one bounded batch per pass');
+  f.privacy.start();
+  f.clock.advance(DAY_MS);
+  f.bus.emit('run.upserted', { id: 'run_x', agentId: 'ag_tom', status: 'done', endedAt: f.clock.now(), trigger: 'message' } as Run);
+  assert.equal(f.db.get<{ n: number }>('SELECT count(*) AS n FROM context_items')?.n, 0, 'the next daily pass takes the rest');
+  assert.equal(f.db.get<{ n: number }>('SELECT count(*) AS n FROM messages')?.n, 0, 'messages are never touched (none here, none made)');
   f.privacy.stop();
 });
