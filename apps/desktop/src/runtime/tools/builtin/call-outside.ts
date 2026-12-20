@@ -10,6 +10,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { MEETING_NAMES, meetingLink, type MeetingPicture } from '../../../shared/model/outside-meeting.ts';
 import { outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
+import { closedBy } from '../../calls/outside/rights.ts';
 import { bridgesOf, outsideSeatsOf } from '../../calls/outside/wiring.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
@@ -126,6 +127,8 @@ const outside = defineTool<Args>({
     const ours = whole?.bridges.state(whole.callId, meeting.url, true);
     if (ours) return ['joining', 'waiting', 'in'].includes(ours.phase) ? json({ ok: true, ...ours, note: 'The whole call goes there, me included: I need no seat of my own.' }) : failure(ours.text);
     const name = MEETING_NAMES[meeting.service];
+    const closed = closedBy(ctx.services.chats.list({ includeHidden: true }), meeting.url, me); // b2 G6: the person chose who joins it
+    if (closed) return failure(`The settings of the meeting "${closed.title || closed.id}" let only other agents join its ${name} link; the person can add me there.`);
     const state = await seats.join({
       agentId: me, name: `${ctx.agent.name} (AI)`, meeting, ...(call ? { within: call.callId } : {}),
       chat: () => ctx.services.chats.create({ title: `${name} meeting`, agentIds: [me], humans: true, people: [], createdBy: me, lead: me }).id,
