@@ -41,7 +41,7 @@ test('what the runtime relies on: <chat> blocks, <idle/>, secret fields', () => 
 // receiver of closing words, no talk of a context that is cut or reset – one plain sentence on when to write.
 test('CEO 19.12.2026: a turn may end without a post; no text leads an agent to talk about its own context', () => {
   for (const [kind, text] of BOTH) {
-    assert.ok(text.includes('When whoever wrote to me probably wants an answer, I send it as a `<chat>` block before I end, or during the work when that helps; otherwise I send nothing.'), `${kind}: when to write`);
+    assert.ok(text.includes('When whoever wrote to me would probably want an answer, I send it to them as a `<chat>` block before I end, or during the work when that helps them; otherwise I send nothing.'), `${kind}: when to write`);
     for (const gone of ['closing words', '→ My closing', 'my context can be reset', 'when my context is big', 'Autark asks', 'starts fresh', 'without context']) {
       assert.ok(!text.includes(gone), `${kind}: ${gone}`);
     }
