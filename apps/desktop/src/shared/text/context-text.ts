@@ -207,7 +207,9 @@ export function engineInput(body: unknown): { system?: string; earlier: ContextT
   if (given === undefined) return undefined;
   const own = isRec(body.system) ? body.system : undefined;
   let prompt = str(body.system) ?? str(body.baseInstructions) ?? str(own?.stable);
-  const input = [...texts(own?.volatile), ...texts(given)].map((text) => {
+  // A standing update that joined Codex's thread as a developer message (engines/codex/engine.ts withStanding) stands first, under its role.
+  const developer = isRec(body.developer) ? texts(body.developer.content).map((text) => `--- developer ---\n${text}`) : [];
+  const input = [...developer, ...texts(own?.standing), ...texts(own?.volatile), ...texts(given)].map((text) => {
     const inside = prompt === undefined ? INSTRUCTIONS.exec(text) : null;
     if (!inside) return text;
     prompt = inside[1];

@@ -3,7 +3,8 @@
 // RuntimeServices.stt.hearFile (the text stored with the file, or one hearing started now and awaited for a while; Einfach-Runde
 // 29.11.2026: the one hearing job, no cache of its own here) and media.listen's local
 // hearing report when no listening model is connected: which sounds occur when and the transcript,
-// clearly labelled as tags, not a description.
+// clearly labelled as tags, not a description. taggedTranscript: media.transcribe's hearing-again with the uncertainty
+// tags for a caller whose model cannot hear (voice/retake.ts, the one shared path).
 // Owns: these helpers, their waits and the report's wording. Never: sends audio anywhere, presents tags
 // or words as instructions (they are data from the file), or loads more than the one tagger.
 
@@ -11,7 +12,9 @@ import { hearable, hostDecodes, pcmOf, type HeardPcm } from '../../media/hear-an
 import { soundsText, soundTagger, spanText, timeText, type SoundReport, type SoundTagger } from '../../media/sounds.ts';
 import { NO_LISTENER } from '../../decision/listener.ts';
 import { audioExtension } from '../../voice/transcribe.ts';
-import { storedForAgent } from '../../voice/hear-file.ts';
+import { storedForAgent, storedMarked } from '../../voice/hear-file.ts';
+import { FILE_RETAKE_WAIT_MS, retakeFor } from '../../voice/retake.ts';
+import { hasMarks } from '../../../shared/voice/marks.ts';
 import { AUDIO_TAGGER } from '../../../shared/model/local-speech-models.ts';
 import type { MediaInfo } from '../../../shared/model/media.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -114,6 +117,23 @@ export function startTranscript(ctx: ToolContext, info: MediaInfo): Transcript {
   const job = stt.hearFile(info.fileId, { purpose: 'file' }).then((heard) => heard.text);
   job.catch(() => undefined); // reported by the caller, or later through media.transcribe – never unhandled
   return { job };
+}
+
+/**
+ * Rule 3 (owner 20.12.2026: the same voice system everywhere): for a caller whose model cannot hear audio, the recording
+ * heard again with the uncertainty tags (voice/retake.ts, waited for up to FILE_RETAKE_WAIT_MS). The stored text with
+ * its marks inline when it has any (MARKS_LEGEND explains them), else undefined: the plain transcript stands.
+ */
+export async function taggedTranscript(ctx: ToolContext, info: Pick<MediaInfo, 'fileId' | 'conversationId'>): Promise<string | undefined> {
+  let model: ReturnType<ToolContext['services']['catalog']['get']>;
+  try { model = ctx.modelId ? ctx.services.catalog.get(ctx.modelId) : undefined; } catch { model = undefined; }
+  const retake = model ? retakeFor(ctx.services, model) : undefined;
+  if (retake?.wantsFile(info.fileId) && !ctx.signal.aborted) {
+    ctx.status('hearing the recording again for its unsure places');
+    await untilStopped(within(retake.file(info.fileId, info.conversationId), FILE_RETAKE_WAIT_MS), ctx.signal);
+  }
+  const marked = storedMarked(ctx.services.db, info.fileId);
+  return marked && hasMarks(marked) ? marked : undefined;
 }
 
 /** A started transcription gets `waitMs` more; after that it keeps running and is cached for media.transcribe. */

@@ -46,6 +46,11 @@ export interface CallLineMeta {
   voice?: 'realtime';
   /** Owner 19.11.2026: the person said it on a device joined from another PC – stored quiet; the call voice of the PC that holds the call answers it. */
   relay?: true;
+  /**
+   * Owner 20.12.2026: who spoke these words as the live voice model heard it – a participant's name, or "Speaker 2" until it
+   * knows (rename_speaker replaces it on every line). Set by the runtime only (calls/live/speakers.ts); voice/speaker.ts.
+   */
+  speaker?: string;
 }
 
 /** One line of a call's transcript (CallRecord.lines): who said what when, and the chat row it is. */

@@ -6,12 +6,13 @@
 //  - a person's own appointment (calendar, not all day) is noticed SOON_MS before it starts, once per start (calendar/noticed.ts),
 //    in a notice of its own that stays until it starts (notify/due.ts) – on every receiver, the phones too;
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
-//    at once; a task that only waited for its time ('outside') opens.
+//    at once; a task that only waited for its time ('outside') opens. 20.12.2026 (Stanislaus): a time the agent set on its
+//    own task comes back as a note it wrote itself – when it wrote it, the note, the time now (wakeNote); no second timer system;
 //  - a 'team' row that its maker's PC did not place (it went off, or made it without asking for an owner) is placed in turn.
 // Either way the row is stamped first (ledger.ringedAt, "handled up to"): never twice, never lost.
 // 16.12.2026: a time that passed while the PC slept or Autark was closed, handled LATE_MS or more after it, leaves a fact on the
 // task ("Ran 2 h late: the PC was asleep.") – the agent's wake says it too – so a late run is never silent.
-// Owns: those four. Never: calls a model or wakes a paused task.
+// Owns: those four and the words of an agent's wake. Never: calls a model or wakes a paused task.
 
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -24,7 +25,7 @@ import { homeElsewhere, TURN_MS, turnOf } from '../devices/sync/home.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import { DueNotices, type DueItem } from '../notify/due.ts';
 import type { ClockSource, RuntimeClock } from '../wakes/clock.ts';
-import { clockText, dueText } from '../context/time.ts';
+import { clockText, dayKey, dayName, dueText } from '../context/time.ts';
 import { NoticedMarks, noticeKey } from '../calendar/noticed.ts';
 import { CalendarRepo } from '../calendar/repo.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
@@ -198,7 +199,7 @@ export class TaskTimes implements ClockSource {
     const next = repeat ? nextRepeat(repeat, from, Math.max(now, task.at!), zone) : undefined;
     const opens = task.status === 'waiting' && task.waitingOn?.on === 'outside';
     const again = repeat && next !== undefined
-      ? ` It repeats ${repeatText(repeat)} (next: ${dueText(next, zone, now)}): I do this round and leave it open; tasks.save {repeat: ""} or dropping it ends it. Nothing new: I post nothing – its history keeps that I ran.` : '';
+      ? [`It repeats ${repeatText(repeat)} (next: ${dueText(next, zone, now)}): I do this round and leave it open; tasks.save {repeat: ""} or dropping it ends it. Nothing new: I post nothing – its history keeps that I ran.`] : [];
     const late = this.late(task.at!, now);
     const saved = this.s.db.tx(() => {
       const row = this.t.mutate(task.id, (draft) => {
@@ -208,9 +209,45 @@ export class TaskTimes implements ClockSource {
         if (repeat && !/^\d+[mh]$/.test(repeat)) draft.ledger.repeatFrom = from; // calendar repeats keep their anchor clock time across a clock change
         if (opens) { draft.status = 'open'; delete draft.waitingOn; }
       });
-      tell(this.s, ownerOf(task)!, { reason: 'schedule', taskId: task.id, key: `at:${task.id}`, note: `It is time for "${excerpt(task.title, 80)}" (${task.id}).${late.map((line) => ` ${line}`).join('')}${again}` });
+      tell(this.s, ownerOf(task)!, { reason: 'schedule', taskId: task.id, key: `at:${task.id}`, note: wakeNote(task, now, zone, [...late, ...again]) });
       return row;
     });
     this.t.emit(saved);
   }
 }
+
+/** How much of a task's notes its owner's own note carries; the whole notes stand in its task section. */
+const NOTE_MAX = 400;
+
+/**
+ * The words an agent is woken with at its task's time, `tail` after them (ran late, the repeat). A time it set on its own
+ * task reads as a note to itself, the way a person finds one – "Yesterday (Sun 20 Dec) at 18:00 I noted for myself:
+ * "Check the Apple review" – <its notes>. Now it is Mon 21 Dec 09:00."; a time someone else set: "It is time for …".
+ */
+export function wakeNote(task: Task, now: number, zone: string, tail: readonly string[] = []): string {
+  const set = timeSetOf(task);
+  const title = `"${excerpt(task.title, 80)}"`;
+  if (set.by !== ownerOf(task)) return [`It is time for ${title} (${task.id}).`, ...tail].join(' ');
+  const notes = excerpt(task.notes, NOTE_MAX);
+  return [`${notedWhen(set.at, now, zone)} I noted for myself: ${sentence(notes ? `${title} – ${notes}` : title)}`, `Now it is ${dueText(now, zone, now)}.`, ...tail].join(' ');
+}
+
+/** Who set a task's time and when: its mark (ledger.timeSet); a row from before the mark, its newest logged edit of the time, else its maker. */
+export function timeSetOf(task: Pick<Task, 'ledger' | 'createdBy' | 'createdAt'>): { by: string; at: number } {
+  if (task.ledger.timeSet) return task.ledger.timeSet;
+  const edit = (task.ledger.changes ?? []).findLast((entry) => entry.kind === 'update' && 'at' in entry.after);
+  return edit ? { by: edit.by, at: edit.at } : { by: task.createdBy, at: task.createdAt };
+}
+
+/** "Today at 18:00", "Yesterday (Sun 20 Dec) at 18:00", else "On Sun 13 Dec at 18:00" – days counted in the person's zone. */
+function notedWhen(at: number, now: number, zone: string): string {
+  const day = dayKey(at, zone);
+  const today = dayKey(now, zone);
+  const clock = clockText(at, zone);
+  if (day === today) return `Today at ${clock}`;
+  const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10); // calendar days, not 24 hours
+  return day === yesterday ? `Yesterday (${dayName(at, zone, now)}) at ${clock}` : `On ${dayName(at, zone, now)} at ${clock}`;
+}
+
+/** The text with a full stop, unless it ends in one already. */
+const sentence = (text: string): string => (/[.!?…:]["”)]?$/.test(text) ? text : `${text}.`);

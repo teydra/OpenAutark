@@ -7,7 +7,10 @@
 // gives no text right now (lib/dictation.ts dictationNote); while this device's speech model still downloads ("Speech model
 // downloading NN %") every cell stays disabled with that title. `hideWithoutText`: a field that has no place for the reason
 // shows no mic where dictation gives no text at all. useDictationField puts the caret after the inserted words.
-// Owns: the cell and the caret hand-over. Never: dictation itself (chat/composer/voice.ts).
+// `onHoldEnd` (the chat composer with an empty field, owner's wish 20.12.2026 "press and hold records, release sends"):
+// the take starts at the press; let go after HOLD_MS and it goes out (a voice message); a short tap leaves it recording
+// (Stop or Send end it), and so do a finger slid away or a cancelled touch. Keyboard activation still toggles.
+// Owns: the cell, its hold gesture and the caret hand-over. Never: dictation itself (chat/composer/voice.ts).
 
 import { iosStoreTextOnly } from '../store-text-only.ts';
 import type { RefObject } from 'preact';
@@ -28,16 +31,50 @@ export function waitsForSpeechModel(note: string | undefined): boolean {
   return note?.startsWith('Speech model') === true;
 }
 
+/** Held at least this long, letting go sends the take; shorter is a tap (the take keeps recording). */
+export const HOLD_MS = 350;
+/** A finger slid this far from the mic before letting go keeps the take (it is not sent). */
+export const HOLD_SLIDE_PX = 48;
+
 export interface MicCellProps {
   /** The draft or field key dictation runs under (a chat id, 'tasks:main', the feedback form's). */
   draftKey: string;
-  /** Starts, or stops – the caller knows where the words go. */
-  onToggle: () => void;
+  /** Starts, or stops – the caller knows where the words go (a start may return its promise). */
+  onToggle: () => unknown;
   size?: 'small';
   disabled?: boolean;
   hideWithoutText?: boolean;
   /** The chat composer with nothing to send: the mic stands in Send's place, in its filled round look. */
   inSendPlace?: boolean;
+  /** Press and hold records, letting go calls this (the composer's Send); without it the cell only toggles. */
+  onHoldEnd?: (() => void) | undefined;
+}
+
+/** The click that follows a press the cell already handled (it started the take) does nothing more. */
+let handledPress: { key: string; until: number } | null = null;
+
+/** Whether a press held `heldMs` and let go `slidPx` from where it began sends the take. */
+export function holdSends(heldMs: number, slidPx: number, cancelled = false): boolean {
+  return !cancelled && heldMs >= HOLD_MS && slidPx < HOLD_SLIDE_PX;
+}
+
+function startHold(event: PointerEvent, key: string, start: () => unknown, end: () => void): void {
+  if (event.button !== 0 || !event.isPrimary) return;
+  const down = { at: Date.now(), x: event.clientX, y: event.clientY };
+  const started = Promise.resolve(start());
+  handledPress = { key, until: Number.POSITIVE_INFINITY };
+  // On the window: while the microphone opens the cell is a spinner, and a finger may slide off the button.
+  const release = (up: PointerEvent) => {
+    if (up.pointerId !== event.pointerId) return;
+    window.removeEventListener('pointerup', release);
+    window.removeEventListener('pointercancel', release);
+    handledPress = { key, until: Date.now() + 500 };
+    const slid = Math.hypot(up.clientX - down.x, up.clientY - down.y);
+    if (!holdSends(Date.now() - down.at, slid, up.type === 'pointercancel')) return;
+    void started.then(() => { if (dictating.peek() === key) end(); });
+  };
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
 }
 
 export function MicCell(props: MicCellProps) {
@@ -52,11 +89,22 @@ export function MicCell(props: MicCellProps) {
   const loading = waitsForSpeechModel(note);
   if (props.hideWithoutText && note && !loading) return null;
   const label = active ? 'Stop dictation' : 'Dictate';
+  const end = props.onHoldEnd;
+  // While held the composer re-renders without onHoldEnd (the field is no longer empty): the press keeps its look.
+  const held = handledPress?.key === key && Date.now() < handledPress.until;
   return (
-    <IconButton icon={active ? 'stop' : 'microphone'} {...(small ? { size: 'small' as const } : {})} label={label} pressed={active} class={place.trim()}
+    <IconButton icon={active ? 'stop' : 'microphone'} {...(small ? { size: 'small' as const } : {})} label={label} pressed={active}
+      class={`${place.trim()}${end || held ? ' mic-hold' : ''}`.trim()}
       title={note ?? label} disabled={props.disabled || loading}
       onMouseDown={(event) => event.preventDefault()} // the field keeps its focus and caret
-      onClick={props.onToggle} />
+      onPointerDown={end && !active ? (event) => startHold(event, key, props.onToggle, end) : undefined}
+      onContextMenu={end || held ? (event) => event.preventDefault() : undefined} // a long press is the hold, not a menu
+      onClick={() => {
+        const press = handledPress;
+        handledPress = null;
+        if (press?.key === key && Date.now() < press.until) return; // the press already started the take
+        void props.onToggle();
+      }} />
   );
 }
 

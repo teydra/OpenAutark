@@ -1018,10 +1018,20 @@ rewords every scheduled message – an agent's too, still posted under its name 
   **start record** (`agents/stable-delta.ts`, kv `standing-start`, key `<agentId>|<thread>|<engine>`; the texts once each in
   `standing-text`) holds what the session began with, written where the binding is saved (`turn-finish.ts`, and
   `turn-attempt.ts` when the engine names a new session mid-turn), and the next turn brings the changed lines, was / now under
-  the part's own name, in front of the live sections – always the whole difference to the start, once per version, recorded
-  only after a done turn (a part whose lines pass `CHANGED_MAX`, 6,000 characters, comes whole). A session that starts anew,
-  after a fold too, reads the current text and hears nothing of the old one. A native fork part takes over its parent
-  session's record; a session without a record hears nothing until it starts anew.
+  the part's own name – always the whole difference to the start, once per version, recorded only after a done turn (a part
+  whose lines pass `CHANGED_MAX`, 6,000 characters, comes whole). A session that starts anew, after a fold too, reads the
+  current text and hears nothing of the old one. A native fork part takes over its parent session's record; a session without
+  a record hears nothing until it starts anew.
+  **Delivery: one path, the system's voice per engine** (owner 20.12.2026: the system prompt is never swapped mid-session, the
+  update is a new system part at the bottom, never as if a person said it). `turn-prepare.ts` hands the news apart from the
+  live block (`PromptParts.standing` → `EngineTurnInput.system.standing`); each engine sends it as far as its protocol lets it:
+  Codex as a developer message appended to the thread before the turn (`codex/engine.ts withStanding`, `thread/inject_items`,
+  app-server `ThreadInjectItemsParams`, codex-cli 0.177.4 – the cached prefix stays); Claude Code's stream-json input takes only
+  role `user` (2.1.352: "Expected message role 'user', got 'system'"; its hooks are off, `claude/lean.ts`) and ACP takes a
+  system prompt only at session/new · load · resume, prompt blocks have no role – there it is its own block
+  `<system-reminder>…</system-reminder>` (`engines/shared.ts standingText`, the tag Claude Code uses for its own notes) before
+  the live block; the ACP system prompt says whose block that is. Codex falls back to that block when the server refuses the item.
+  The HTTP engines keep no session and never get one.
 * **The AI texts come from GitHub, signed** (`runtime/texts/*`, `docs/TEXT-FEED.md`; owner 19.12.2026): the branch
   `texts-feed` holds `feed.json` – the manifest of `resources/texts.json` with an Ed25519 signature over it – and one file per
   text. An app takes it only when a key built into it (`texts/feed-keys.ts`) signed it and its serial is not lower than the one
@@ -2536,6 +2546,24 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   TurnModels), 300 ms pre-roll WAV per line, `live: true` (no local model, no merge); an unheard line goes as its
   recording and the conversation goes on. The correction and listener prompts (`voice/correct-dictation.ts`,
   `shared/voice/marks.ts`) are English and first person since 16.11.
+* **Voice messages and recordings for every receiver** (owner 20.12.2026; one path, three rules). The composer's mic in
+  an empty field sends a voice message (`meta.dictation`, the take as attachment, its fast transcript as body) in every
+  chat, agents-only chats included (`composer/voice.ts`); press and hold records and letting go sends, a tap leaves it
+  recording (`lib/field/MicCell.tsx` HOLD_MS, a slide away keeps it). It plays in its own player with bars and seeking
+  (`chat/VoicePlayer.tsx`, levels from `chat/voice-peaks.ts`; one plays at a time); other recordings keep `<audio controls>`.
+  Rule 1: every recording is heard plainly first and the text stored with the file (`voice/hear-file.ts`), so any later
+  model has words. Rule 2: a turn model that hears (`decision/listener.ts hearsInTurn`, the one capability check) gets
+  the recordings of the new lines themselves beside that text (`context/voice-input.ts`, at most 4 per turn). Rule 3: a
+  model that cannot hear gets the recording heard again once in the background (`voice/retake.ts`) by a hearing model on a
+  free or plan account, low effort, with the chat's recent lines, the people's names, the learned words and the fast
+  transcript as context; background voices are left out, speakers tagged `⟦@Name⟧`, unsure places `⟦?reading|pct|alts|note⟧`
+  (the note: what was heard / the tone). A voice message's body is replaced (plain body, tags as `meta.marks`) and its
+  delivery waits up to 60 s (`chat/delivery.ts`); for an attachment the tagged text replaces the stored transcript
+  (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; not on a $20
+  plan, `SMALL_PLANS`), `on`, `off`; never a pay-per-use key. In a mixed message each take keeps its own
+  `⟦Diktat⟧…⟦/Diktat⟧` pair, so the typed text stands between the cuts. The same holds for to-do and answer recordings,
+  the float bar's takes, call recordings (their webm keeps the fast transcript with speakers) and guests' dictation;
+  the feedback report and live call audio stay outside.
 * **Recording into a message** (16.11.2026, F23; `ui/chat/composer/RecordBar.tsx`, `record-take.ts`): Plus › Record
   audio opens one bar of fixed cells above the field ([status] [Retake] [primary] [×], 36 px, 40 px on phones) that
   records at once; Stop uploads the take (`uploadMedia`, chunked, ≤ 300 MB) as a chip, a failed upload keeps it with
@@ -2570,6 +2598,14 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   next turn. **No silent call** (`calls/no-lane.ts`): when no model can run, the call gets one spoken system line. **One
   log line per call turn**: the page measures end of speech → heard → first word → first audio (`ui/chat/call/turn-meter.ts`)
   and sends `calls.turn`; the runtime logs 'call turn' with numbers only.
+* **Who spoke** (owner 20.12.2026; `calls/live/speakers.ts`, `shared/voice/speaker.ts`): the live voice itself names the
+  speaker of each heard turn, no extra model – on gpt-realtime one out-of-band text response per turn over the last turns'
+  audio with their labels (`realtime/openai.ts` `speakerAsk`, `evt_spk_`), stored as `meta.call.speaker`
+  (`chats.setCallSpeaker`). An unknown voice is "Speaker N" until the voice's `rename_speaker` (only for the person's own
+  sound) renames it on every line of the call. The voice brief has its own section `## Who is in this call`
+  (`voice-context.ts` 'people'); a change of people comes as the inform 'participants'. Agents read such a line as
+  `⟦@Name⟧ words` (`context/render.ts`, marks.ts `SPEAKER_OPEN`); a one-connection recording names its turns by the labels
+  (`calls/recording.ts` `said`). GPT-Live has no function tools or out-of-band responses: there only the section.
 * **A call is one row in its chat** (B-075; `runtime/calls/call-log.ts`, `shared/model/call.ts`; owner 04.11.: a call
   log as a bubble): the PC of the device the person calls from writes one quiet status row per call whose `meta.call`
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,

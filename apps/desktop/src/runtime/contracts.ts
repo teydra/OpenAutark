@@ -133,6 +133,8 @@ export interface ChatService {
   edit(messageId: string, body: string, by: string): Message;
   /** 7-1.4: a call's transcript line grows in place as the same utterance (no edit mark, no notice). */
   amendCallLine?(messageId: string, body: string): Message;
+  /** Owner 20.12.2026: who spoke a call's transcript line (meta.call.speaker; calls/live/speakers.ts) – no edit mark, no notice. */
+  setCallSpeaker?(messageId: string, speaker: string): Message;
   removeMessage(messageId: string, by: string): void;
   /** B-050 K4: an important message past the important brake becomes normal (stored; no seq move) – chat/delivery.ts. */
   demote?(messageId: string): void;
@@ -286,6 +288,9 @@ export interface PromptParts {
    *  the agent's or its company's (a change begins a new session, agents/session-key.ts) and `standard` Autark's text (a
    *  running session hears its changed lines, agents/stable-delta.ts). */
   stableSections?: Array<{ name: string; text: string; own?: string; standard?: string }>;
+  /** A resumed session only: what changed of the standing text since it began (agents/stable-delta.ts standingNews) – the engine
+   *  sends it as the system's (engines/types.ts EngineTurnInput.system.standing), apart from `volatile`. */
+  standing?: string;
 }
 
 export interface ContextService {
@@ -297,8 +302,9 @@ export interface ContextService {
   checkpoint(input: { agentId: string; taskId?: string; conversationId?: string }): Handoff;
   /** Compaction: summarize old segments into observations (session renewal then starts fresh). */
   /** Addition (R3-C): extracts text of unseen text/PDF attachments so the next delta() can
-   * include it (delta() is synchronous; a PDF never extracted before is otherwise only named). */
-  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number }): Promise<void>;
+   * include it (delta() is synchronous; a PDF never extracted before is otherwise only named). `model`: the turn's model –
+   * one that cannot hear audio waits for a recording's tagged hearing-again (voice/retake.ts file()); absent: no wait. */
+  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number; model?: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'> }): Promise<void>;
 }
 
 /** Everything a tool or module may reach. Filled by the composition root. */

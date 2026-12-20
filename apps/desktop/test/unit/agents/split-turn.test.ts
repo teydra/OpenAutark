@@ -290,7 +290,9 @@ test('a native fork hears what changed in the standing text since its parent\'s 
   new SessionStore(h.s.db).save({ ...parent, accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, updatedAt: 0 });
   recordStart(h.s.db, parent, 'parent_sess', { identity: '# Autark\nWe write Latin.' }, 0);
   await h.runSplit('run_s2', h.splitTurn({ context: 'fork' }));
-  assert.ok(h.inputs[0].system.volatile.startsWith(STANDING_CHANGED) && h.inputs[0].system.volatile.includes('was: We write Latin.'));
+  const { standing = '', volatile } = h.inputs[0].system;
+  assert.ok(standing.startsWith(STANDING_CHANGED) && standing.includes('was: We write Latin.'));
+  assert.ok(!volatile.includes(STANDING_CHANGED), 'apart from the live block: the engine sends it as the system\'s own message');
 });
 
 test('FIXES-3 B1: a native fork carries its parent\'s running cost total (Claude Code, measured 18.11.2026) – the part\'s first turn stores only its own cost', async () => {

@@ -217,7 +217,7 @@ export const CALL_DELTA_TOKENS = 600;
 
 // ------------------------------------------------------------------ the voice engine seam (runtime/calls/voice)
 
-export type VoiceToolName = 'pass_on' | 'resume' | 'agent_status' | 'bring_in';
+export type VoiceToolName = 'pass_on' | 'resume' | 'agent_status' | 'bring_in' | 'rename_speaker';
 
 export interface LiveVoiceConfig {
   engine: VoiceEngineId;
@@ -235,12 +235,16 @@ export interface LiveVoiceConfig {
   quiet?: boolean;
   /** Offer the voice tools where the engine has function tools. */
   tools: boolean;
+  /** Owner 20.12.2026: the voice itself names who spoke each heard turn and offers rename_speaker, where its engine can. */
+  speakers?: boolean;
+  participants?: string; // who is in the call, the brief's 'people' section (live/voice-context.ts), for the speaker asks
 }
 
 /** What a session reports; the hub (runtime/calls/live/hub.ts) is the sink. */
 export interface LiveVoiceEvents {
   heardPartial(text: string, source: AudioSource): void;
   heard(text: string, source: AudioSource): void;
+  speaker?(label: string, heard: string, was?: string): void; // who spoke the turn heard (config.speakers); was: the placeholder it replaces
   /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – heard, never kept (voice/live-webrtc.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;
   speechStarted(): void;

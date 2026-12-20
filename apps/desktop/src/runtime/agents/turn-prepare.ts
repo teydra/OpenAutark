@@ -53,6 +53,7 @@ import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a 
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 import { planSplit, splitResults } from './split-turn.ts'; // B-057
 import { visionInputs } from '../media/vision-image.ts'; // B-058 G10 (T4): image inputs normalized for every engine
+import { voiceInputs } from '../context/voice-input.ts'; // owner 20.12.2026: a voice message as audio for a model that hears
 import { interruptionNote } from './interruption-context.ts';
 import { reminderSnapshot } from '../context/quest-text.ts'; // FIXREAL 5: a reminder's note carries its quest as it stands
 import { displayZone } from '../context/time.ts';
@@ -242,8 +243,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const prompt = !session && built.sections ? freshPrompt(built) : built;
   let delta: DeltaResult = { text: '', images: [], lastSeq: 0 };
   if (plan.conversationId) {
-    // Freshly attached PDFs/text files are extracted first, so the delta carries their text.
-    try { await services.context.prepare?.({ agentId: plan.agent.id, conversationId: plan.conversationId, sinceSeq: plan.memberCursor }); } catch (error) {
+    // Freshly attached PDFs/text files are extracted first, so the delta carries their text (a model that cannot hear: a recording's tagged one; not on a call).
+    try { await services.context.prepare?.({ agentId: plan.agent.id, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, ...(info && !plan.callId ? { model: info } : {}) }); } catch (error) {
       services.log.warn('attachment extraction failed; the delta only names the files', { agentId: plan.agent.id, error: String(error) });
     }
     const query: DeltaInput = { agent: plan.agent, conversationId: plan.conversationId, sinceSeq: plan.memberCursor };
@@ -300,9 +301,11 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   else if (before.length) lines.unshift(...(earlier ? [] : [freshText(before)]), PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
-  const volatile = [news, shown ? shown.text : prompt.volatile, block].filter(Boolean).join('\n\n');
+  input.push(...await voiceInputs(services, delta.voice, info)); // a model that hears gets the recording beside its stored words, never heard twice
+  const volatile = [shown ? shown.text : prompt.volatile, block].filter(Boolean).join('\n\n');
+  // The standing news goes apart from the live block: the engine sends it as the system's own message (owner 20.12.2026: never as a person's words).
   return {
-    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
+    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile, ...(news ? { standing: news } : {}) }, tools: offer.native, hubTools: offer.hub, promptKey: key,
     ...(foldPending(fold) ? { foldAt: fold!.at } : {}),
     ...(earlier ? { earlier } : {}), input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor),
     ...(shown || given || told ? { volatileSent: { sections: shown?.sections ?? {}, ...(given ? { orders: given } : {}), ...(told ? { told } : {}) } } : {}),

@@ -151,6 +151,42 @@ test('a stopped recording comes into the chat once: sound with its length, trans
   assert.equal(h.files(), 2, 'the single turns are not kept');
 }));
 
+/** A line the live voice heard in the call, with the speaker it named (Owner 20.12.2026, meta.call.speaker). */
+const heardLine = (h: Setup, callId: string, text: string, speaker: string) => h.chats.send({ conversationId: h.chat.id, body: text, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], meta: { call: { id: callId, participant: 'device:pc', name: 'Anna', speaker } } as never });
+
+test('one microphone, several voices: each turn takes the name the live voice gave the line said then', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(id, 'pc', webm());
+  h.clock.advance(3_000);
+  heardLine(h, callId, 'Guten Morgen', 'Klaus');
+  await h.recordings.speech(id, 'pc', part(1, 'Anna', 2_000));
+  h.clock.advance(60_000);
+  heardLine(h, callId, 'Hallo zusammen', 'Anna');
+  await h.recordings.speech(id, 'pc', part(2, 'Anna', 62_000));
+  h.clock.advance(60_000);
+  await h.recordings.speech(id, 'pc', part(3, 'Anna', 122_000)); // no label near it: the connection's name
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  const transcript = h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8');
+  assert.match(transcript, /\[00:00:02\] Klaus: words 1\n\n\[00:01:02\] Anna: words 2\n\n\[00:02:02\] Anna: words 3\n/);
+}));
+
+test('turns of several connections keep their own names; a label does not move a turn to another person', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(id, 'pc', webm());
+  h.clock.advance(3_000);
+  heardLine(h, callId, 'Guten Morgen', 'Klaus');
+  await h.recordings.speech(id, 'pc', part(1, 'Anna', 2_000));
+  await h.recordings.speech(id, 'pc', part(2, 'Ben', 2_500));
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  const transcript = h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8');
+  assert.match(transcript, /\] Anna: words \d\n\n\[00:00:0\d\] Ben: words \d\n/);
+  assert.doesNotMatch(transcript, /Klaus/);
+}));
+
 test('who may read the chat may read the recording, nobody else, and deleting the message deletes it', () => within(async (h) => {
   const { id } = await recorded(h);
   await h.recordings.stop(id, 'pc');

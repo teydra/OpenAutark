@@ -7,11 +7,11 @@ import assert from 'node:assert/strict';
 import { formatMark, hasMarks, MARKS_LEGEND, markUncertainWords, spansFromInline } from '../../../src/shared/voice/marks.ts';
 import { dictationPrompt } from '../../../src/runtime/voice/listen-transcribe.ts';
 
-test('formatMark/spansFromInline: one mark round-trips; empty trailing fields are dropped; an old "as heard" field is read, never written', () => {
-  const mark = formatMark({ reading: 'Codex', percent: 70.4, alternatives: [{ text: 'Kotex', percent: 15 }, { text: 'Kodecs' }], heard: 'kodeks' });
+test('formatMark/spansFromInline: one mark round-trips; empty trailing fields are dropped; the fourth field is a short note (20.12.2026)', () => {
+  const mark = formatMark({ reading: 'Codex', percent: 70.4, alternatives: [{ text: 'Kotex', percent: 15 }, { text: 'Kodecs' }] });
   assert.equal(mark, '⟦?Codex|70%|Kotex 15%; Kodecs⟧');
   assert.deepEqual(spansFromInline(`Wir testen ${mark} heute.`), { text: 'Wir testen Codex heute.', marks: { uncertain: [{ start: 11, end: 16, pct: 70, alts: [{ t: 'Kotex', pct: 15 }, { t: 'Kodecs', pct: 0 }] }] } });
-  assert.deepEqual(spansFromInline('⟦?Codex|70%|Kotex 15%|kodeks⟧'), { text: 'Codex', marks: { uncertain: [{ start: 0, end: 5, pct: 70, alts: [{ t: 'Kotex', pct: 15 }] }] } });
+  assert.deepEqual(spansFromInline('⟦?Codex|70%|Kotex 15%|leise⟧'), { text: 'Codex', marks: { uncertain: [{ start: 0, end: 5, pct: 70, alts: [{ t: 'Kotex', pct: 15 }], note: 'leise' }] } });
   assert.equal(formatMark({ reading: 'olah', percent: 29, alternatives: [] }), '⟦?olah|29%⟧');
   assert.equal(formatMark({ reading: 'a|b⟧c', alternatives: [] }), '⟦?a b c⟧'); // field separators cannot break a mark
 });
@@ -56,8 +56,12 @@ test('dictationPrompt: last reply and words go as data before the request; nothi
   assert.match(dictationPrompt('de', { before: 'Erster Teil.' }), /^Context to recognize names and topics – do not transcribe it, do not answer it:\nSaid just before in the same recording:\n"""Erster Teil\."""/);
 });
 
-test('B-080 F7, B-082: the legend an agent reads is one point in its own voice – no ask-rule, no "as heard"', () => {
-  assert.equal(MARKS_LEGEND, '(In dictated text ⟦?reading|sure %|other words %⟧ is a place the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best. ⟦Diktat⟧…⟦/Diktat⟧ holds what the person spoke: the whole message, or the spoken part of a partly typed one. ⟦~…⟧ is a stamp from the sound, hidden from the person: a pause and its length, or how it is spoken from there on, compared with the rest of the take; it stands a few words exact, and "sounds …" is an impression, not a fact. These marks are for me alone: I put none of them into anything I write, quote or send.)');
+test('B-080 F7, B-082: the legend an agent reads is one point in its own voice – no ask-rule, no "as heard"; 20.12.2026: notes, speakers, cuts', () => {
+  assert.match(MARKS_LEGEND, /^\(In dictated text ⟦\?reading\|sure %\|other words %\|note⟧ is a place of one or more words/);
+  assert.match(MARKS_LEGEND, /a note says in a few words what sounded there or how it was said/);
+  assert.match(MARKS_LEGEND, /⟦@Name⟧ says who speaks from there on/);
+  assert.match(MARKS_LEGEND, /"⟦\/Diktat⟧⟦Diktat⟧" is where the recording stopped and started again/);
+  assert.match(MARKS_LEGEND, /These marks are for me alone: I put none of them into anything I write, quote or send\.\)$/);
   assert.doesNotMatch(MARKS_LEGEND, /as heard/);
   assert.doesNotMatch(MARKS_LEGEND, /\bask\b|\byou\b|only when|must/i);
 });
