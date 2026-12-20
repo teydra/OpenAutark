@@ -8,9 +8,23 @@ import { HOW_FILES } from '../../../src/runtime/context/templates.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { shippedHow, shippedPrompt } from './standard-file.ts';
 
-test('the marks the code reads: a <chat> block with its attributes, <idle/>, where closing words go', () => {
+test('the marks the code reads: a <chat> block with its attributes, <idle/>', () => {
   const how = shippedHow();
-  for (const mark of ['`<chat to="ID">text</chat>`', '`push`', '`quiet`', '`files="…"`', '`<idle/>`', 'the last line of my input']) assert.ok(how.includes(mark), mark);
+  for (const mark of ['A line reaches someone only as a `<chat to="ID">text</chat>` block', '`push`', '`quiet`', '`files="…"`', '`<idle/>`']) assert.ok(how.includes(mark), mark);
+});
+
+// CEO 19.12.2026 (1.1.2 #165–#169): agents wrote "I compacted my context …" and "I'm starting without context" to him, and
+// a turn's last words were posted for them. The fix takes the triggers out instead of adding a rule against them: no
+// receiver of closing words, no talk of a context that is cut or reset – one plain sentence on when to write.
+test('CEO 19.12.2026: a turn may end without a post; no shipped text leads an agent to talk about its own context', () => {
+  const texts = ['identity', ...HOW_FILES, 'models', 'system', 'after-compaction'].map((name) => [name, shippedPrompt(name)] as const);
+  assert.ok(shippedHow().includes('When whoever wrote to me would probably want an answer, I send it to them as a `<chat>` block before I end, or during the work when that helps them; otherwise I send nothing.'), 'when to write');
+  for (const [name, text] of texts) {
+    for (const gone of ['closing words', '→ My closing', 'can be reset', 'can be cut', 'compacted myself', 'next compaction', 'when my context is big', 'Autark asks', 'starts fresh', 'without context', 'outside my context']) {
+      assert.ok(!text.includes(gone), `${name}: ${gone}`);
+    }
+    assert.doesNotMatch(text, /don't (tell|mention)|never (tell|mention)|not (tell|mention) .*(context|compact)/i, `${name}: no topic rule in its place`);
+  }
 });
 
 test('every tool the shipped texts name exists', () => {

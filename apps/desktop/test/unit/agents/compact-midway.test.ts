@@ -147,8 +147,9 @@ async function run(lines: Lines) {
   const text = next.input.map((item) => (item.type === 'text' ? item.text : '')).join('\n');
   const [before, since, ...more] = text.split(PROJECTION.fresh);
   assert.equal(more.length, 0);
-  assert.ok(before.startsWith(PROJECTION.compacted), `it says first that I compacted myself: ${text}`);
-  assert.ok(before.includes(`My handover:\n${HANDOVER.trim()}`), 'the handover comes first');
+  assert.ok(before.startsWith(PROJECTION.compacted), `the shipped after-compaction text opens it: ${text}`);
+  assert.doesNotMatch(before.split('\n\n')[0], /compact/i, 'CEO 19.12.2026: it says what follows, not that I compacted');
+  assert.ok(before.includes(`Where I stand:\n${HANDOVER.trim()}`), 'the handover comes first');
   assert.equal(count(since, RESULT), 1, `the part's result waits after it, once: ${text}`);
   return { text, before, since, volatile: next.system.volatile, offered: offered.join('\n'), waiting };
 }

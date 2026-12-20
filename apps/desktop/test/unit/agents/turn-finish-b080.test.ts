@@ -1,7 +1,7 @@
 // The finish of a turn in the one-context model (13.11.2026, agents/turn-finish.ts): lines folded in from another chat
-// are seen once the turn ends done (its queued wake there is stale); a failed turn moves nothing. The safety net: a
-// person's line woke the turn and it still awaits an answer – its final text goes there, unless that would bypass an outbox
-// hold or refusal. A shutdown cut posts nothing; the person's
+// are seen once the turn ends done (its queued wake there is stale); a failed turn moves nothing. CEO 19.12.2026: a turn's
+// text outside blocks is never posted – only its blocks reach chats; a written call leaves the person who waits one failed
+// line, unless that would bypass an outbox hold or refusal. A shutdown cut posts nothing; the person's
 // Stop posts what was written as a 'stopped' message.
 // Owns: these assertions only. Never: real engines, accounts, timers or sleeps.
 
@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { finishTurn, takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
+import { WRITTEN_CALL_LINE } from '../../../src/runtime/agents/net-repeat.ts';
 import { isStaleMessageGroup, type WakeGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
 import type { StopKind, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
@@ -47,22 +48,23 @@ test('a folded line is seen once the turn ends done – its queued message wake 
   await h.finish({ text: '', stop: 'error', error: { code: 'internal', message: 'boom' } });
   assert.ok(h.cursor() < h.folded.seq, 'a failed turn is delivered again');
   await h.finish({ text: 'Done here.', stop: 'done' });
-  assert.ok(h.cursor() >= h.folded.seq, 'seen (its own answer there moves it on)');
+  assert.ok(h.cursor() >= h.folded.seq, 'seen');
   assert.equal(isStaleMessageGroup(h.chats, h.tom.id, h.group()), true, 'one context saw it: no second turn');
 });
 
-test('safety net: nothing addressed – the final text goes to the chat of the newest person line, counted in the log', async () => {
+test('CEO 19.12.2026: nothing addressed – the final text stays in the run log, no chat gets it', async () => {
   const h = rig();
   await h.finish({ text: 'Thinking aloud.\n\nFriday still holds.', stop: 'done' });
-  assert.deepEqual(h.tomLines(h.other.id).map((message) => message.body), ['Thinking aloud.\n\nFriday still holds.'], 'the folded line is the newest');
+  assert.deepEqual(h.tomLines(h.other.id), [], 'not the chat of the newest person line');
   assert.deepEqual(h.tomLines(h.chat.id), []);
-  assert.equal(h.logged.filter((entry) => entry.message === 'unaddressed answer posted').length, 1);
+  const answer = h.items.find((item) => item.kind === 'note' && (item.data as { answer?: boolean }).answer);
+  assert.equal((answer?.data as { visibility?: string } | undefined)?.visibility, 'internal', 'the run log keeps it');
   const own = rig();
   await own.finish({ text: 'Here is the intro.', stop: 'done' }, { noFold: true });
-  assert.deepEqual(own.tomLines(own.chat.id).map((message) => message.body), ['Here is the intro.'], 'without a fold: the wake chat');
+  assert.deepEqual(own.tomLines(own.chat.id), [], 'without a fold: not the wake chat either');
 });
 
-test('safety net: a block to the asking chat posts alone – the text outside blocks stays in the run log', async () => {
+test('a block to the asking chat posts alone – the text outside blocks stays in the run log', async () => {
   const h = rig();
   const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
   const text = `Checking the plan.\n<chat to="${h.other.id}">Yes, Friday 10:00.</chat>`;
@@ -83,25 +85,23 @@ async function withBlocks(h: ReturnType<typeof rig>, text: string) {
   return out;
 }
 
-test('a quiet block in the asking chat does not replace the closing answer', async () => {
+test('a quiet block in the asking chat posts quiet; the text after it stays in the run log', async () => {
   const h = rig();
   await withBlocks(h, `<chat to="${h.other.id}" quiet>I am checking.</chat>\n\nFriday still holds.`);
-  assert.deepEqual(h.tomLines(h.other.id).map((message) => [message.body, message.silent]), [
-    ['I am checking.', true], ['Friday still holds.', false],
-  ]);
+  assert.deepEqual(h.tomLines(h.other.id).map((message) => [message.body, message.silent]), [['I am checking.', true]]);
 });
 
-test('a new person line folded into the same chat after a block gets its own closing answer', async () => {
+test('a new person line folded into the same chat after a block: only the blocks post', async () => {
   const h = rig();
   const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1', seenSeq: () => h.folded.seq });
   out.segment(`<chat to="${h.other.id}">Yes, Friday at 10:00.</chat>`);
   await out.done();
   const next = h.chats.send({ conversationId: h.other.id, authorId: HUMAN_ID, body: 'Which room?' });
   await h.finish({ text: 'Room 4.', stop: 'done' }, { out, foldedSeq: next.seq });
-  assert.deepEqual(h.tomLines(h.other.id).map((message) => message.body), ['Yes, Friday at 10:00.', 'Room 4.']);
+  assert.deepEqual(h.tomLines(h.other.id).map((message) => message.body), ['Yes, Friday at 10:00.']);
 });
 
-test('a block held for unseen lines does not go out as closing words instead', async () => {
+test('a block held for unseen lines: a wake brings it, nothing posts in its place', async () => {
   const h = rig();
   const out = new ChatOutbox(h.services, {
     agentId: h.tom.id, runId: 'run_1', seenSeq: () => h.folded.seq, wakeOnHold: true,
@@ -113,14 +113,13 @@ test('a block held for unseen lines does not go out as closing words instead', a
   out.segment(text, true);
   await out.done();
   assert.ok(h.wakes.list(h.tom.id).some((wake) => wake.conversationId === h.other.id && wake.note?.includes('was held')));
-  const outcome = await h.finish({ text, stop: 'done' }, { out });
+  await h.finish({ text, stop: 'done' }, { out });
   assert.deepEqual(h.tomLines(h.other.id), []);
-  assert.equal(outcome.unanswered, undefined, 'the hold already has its own recovery');
 });
 
-test('a failed block allows closing only if nothing landed and it was not refused', async () => {
+test('a failed block: what landed stands, nothing posts in its place', async () => {
   for (const [code, landed, expected] of [
-    ['unavailable', false, ['Friday still holds.']],
+    ['unavailable', false, []],
     ['unavailable', true, ['Yes.']], // a failure reported after the row was stored is still not a reason to double-post
     ['forbidden', false, []],
   ] as const) {
@@ -137,32 +136,29 @@ test('a failed block allows closing only if nothing landed and it was not refuse
   }
 });
 
-test('no closing words: a quiet block leaves the person waiting, a normal block answers', async () => {
+test('a quiet block and a normal one each post as written; the turn needs no other line', async () => {
   for (const quiet of [true, false]) {
     const h = rig();
     const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
     const text = `<chat to="${h.other.id}"${quiet ? ' quiet' : ''}>Friday at 10:00.</chat><idle/>`;
     out.segment(text, true);
     await out.done();
-    const outcome = await h.finish({ text, stop: 'done' }, { out });
-    assert.equal(outcome.unanswered, quiet ? h.other.id : undefined);
+    await h.finish({ text, stop: 'done' }, { out });
+    assert.deepEqual(h.tomLines(h.other.id).map((message) => [message.body, message.silent]), [['Friday at 10:00.', quiet]]);
   }
 });
 
-// 08.12.2026 (Sara's S3 run): asked in one chat, the agent corrected itself with a block in an older one and wrote the answer
-// as its closing words – "any block" had silenced them, so the person's question stayed without an answer.
-test('08.12.2026: a block to another chat does not silence the closing words – they answer the asking chat', async () => {
+test('a block to another chat posts there; the asking chat gets nothing else', async () => {
   const h = rig(); // asked in the newest chat (h.other); the block goes to the older one
   await withBlocks(h, `<chat to="${h.chat.id}">Correction: the intro is due Monday.</chat>\n\nFriday still holds.`);
-  assert.deepEqual(h.tomLines(h.other.id).map((message) => message.body), ['Friday still holds.']);
+  assert.deepEqual(h.tomLines(h.other.id), []);
   assert.deepEqual(h.tomLines(h.chat.id).map((message) => message.body), ['Correction: the intro is due Monday.']);
-  assert.equal(h.logged.filter((entry) => entry.message === 'unaddressed answer posted').length, 1);
 });
 
-test('a refusal elsewhere silences nothing; a rejected tool imitation in the asking chat does', async () => {
+test('a refused block and a rejected tool imitation post nothing in their place', async () => {
   const refused = rig();
   await withBlocks(refused, '<chat to="ch_nowhere">To a colleague.</chat>\n\nFriday still holds.');
-  assert.deepEqual(refused.tomLines(refused.other.id).map((message) => message.body), ['Friday still holds.']);
+  assert.deepEqual(refused.tomLines(refused.other.id), []);
 
   const failed = rig(); // meant for the asking chat: the repair note covers it, no stand-in posts
   const out = await withBlocks(failed, `<chat to="${failed.other.id}">[ran Bash: {"command":"ls"}]</chat>\n\nSent.`);
@@ -198,15 +194,15 @@ for (const [mode, title] of [
   assert.deepEqual(mine.map((line) => [line.taskId, line.body, line.silent]), mode === 'normal' ? [[part.id, 'The numbers are in.', true]] : []);
 });
 
-test('08.12.2026: only a block elsewhere and then <idle/> – the asking chat still waits, and the next turn is told', async () => {
+test('08.12.2026: only a block elsewhere and then <idle/> – the block stands, the asking chat gets nothing else', async () => {
   const h = rig();
   Object.assign(h.services.runs, { updateItem: () => {} });
   const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
   out.segment(`<chat to="${h.chat.id}">Passed on.</chat>`); // before a tool call
   await out.done();
-  const outcome = await h.finish({ text: '<idle/>', stop: 'done' }, { out });
-  assert.equal(outcome.unanswered, h.other.id);
+  await h.finish({ text: '<idle/>', stop: 'done' }, { out });
   assert.deepEqual(h.tomLines(h.other.id), []);
+  assert.deepEqual(h.tomLines(h.chat.id).map((message) => message.body), ['Passed on.']);
 });
 
 test('a shutdown cut posts nothing (the partial text is the journal\'s Answer); the person\'s Stop posts a stopped message', async () => {
@@ -222,27 +218,28 @@ test('a shutdown cut posts nothing (the partial text is the journal\'s Answer); 
   assert.deepEqual(h.tomLines(h.chat.id).map((message) => [message.state, message.body]), [['stopped', 'The intro starts with']]);
 });
 
-// 15.11.2026 privacy fix (found at the installed 0.3.6, chat/addressed.ts): the net answers only a person's line delivery gave
-// this agent as its own. A colleague given a task in the person's chat had posted its closing text there – the person's line
-// to the manager stood unseen in its input. Negative: a line to someone else (before or after the join, in the same
-// millisecond, by @mention or because another agent is the top agent); positive: a direct line and one addressed into a running task turn.
+// 15.11.2026 privacy fix (found at the installed 0.3.6, chat/addressed.ts): only a person's line delivery gave this agent as its
+// own makes it the one they wait on. A colleague given a task in the person's chat had posted there – the person's line to the
+// manager stood unseen in its input. Since CEO 19.12.2026 the one post left is a written call's failed line (personChat).
+// Negative: a line to someone else (before or after the join, in the same millisecond, by @mention or because another agent is
+// the top agent); positive: a direct line and one addressed into a running task turn.
+const WRITTEN = '[ran Bash: {"command":"ls"}]';
 function room(agents: 'ida' | 'ida+tom', options: { sameTick?: boolean } = {}) {
   const h = setup();
-  const logged: string[] = [];
-  h.services.log = { ...h.services.log, info: (message: string) => { logged.push(message); } } as typeof h.services.log;
   const ida = h.org.add(agent('ag_ida', 'Ida'));
   if (agents === 'ida+tom') h.tom.managerId = ida.id; // Ida is the chat's one top agent: a line without @ is hers
   const chat = h.chats.create({ title: 'Report', agentIds: agents === 'ida' ? [ida.id] : [ida.id, h.tom.id], createdBy: HUMAN_ID });
-  const finish = async (reason: TurnRequest['reason'], options: { lastSeq?: number; steeredSeq?: number } = {}) => {
+  const finish = async (reason: TurnRequest['reason'], options: { lastSeq?: number; steeredSeq?: number; text?: string } = {}) => {
     const request = h.request({ conversationId: chat.id, reason, control: { lastSeq: options.lastSeq ?? 0, steeredSeq: options.steeredSeq ?? 0 } });
     const plan = (await planTurn(h.services, request))!;
     const seen = h.chats.messages(chat.id, { limit: 50 }).at(-1)!.seq;
-    return finishTurn(h.services, plan, { ...h.routed(), lastSeq: options.lastSeq ?? seen }, request, h.attempt({ text: 'Done with the task.', stop: 'done' }));
+    return finishTurn(h.services, plan, { ...h.routed(), lastSeq: options.lastSeq ?? seen }, request, h.attempt({ text: options.text ?? WRITTEN, stop: 'done' }));
   };
   const join = () => { if (!options.sameTick) h.clock.advance(1_000); h.chats.setMembers(chat.id, { add: [h.tom.id] }, ida.id); };
-  const tomLines = () => h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.authorId === h.tom.id && message.kind === 'text').map((message) => message.body);
-  const net = () => logged.filter((message) => message === 'unaddressed answer posted').length;
-  return { ...h, ida, chat, finish, join, tomLines, net };
+  const mine = () => h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.authorId === h.tom.id && message.kind === 'text');
+  const tomLines = () => mine().map((message) => message.body);
+  const failed = () => mine().filter((message) => message.state === 'failed' && (message.meta as { error?: string } | undefined)?.error === WRITTEN_CALL_LINE).length;
+  return { ...h, ida, chat, finish, join, tomLines, failed };
 }
 
 test('privacy: a colleague given a task in the person\'s chat posts nothing – the person\'s line was the manager\'s (+1 s and the same tick)', async () => {
@@ -251,11 +248,15 @@ test('privacy: a colleague given a task in the person\'s chat posts nothing – 
     h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Please have Tom collect three facts and tell me.' });
     h.join();
     await h.finish('task');
-    assert.deepEqual(h.tomLines(), [], `the closing text stays in the run log (same tick: ${sameTick})`);
-    assert.equal(h.net(), 0);
-    const answer = h.items.find((item) => item.kind === 'note' && (item.data as { answer?: boolean }).answer);
-    assert.equal((answer?.data as { visibility?: string } | undefined)?.visibility, 'internal');
+    assert.deepEqual(h.tomLines(), [], `not even a failed line (same tick: ${sameTick})`);
   }
+  const h = room('ida');
+  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Please have Tom collect three facts and tell me.' });
+  h.join();
+  await h.finish('task', { text: 'Done with the task.' });
+  assert.deepEqual(h.tomLines(), [], 'the final text stays in the run log');
+  const answer = h.items.find((item) => item.kind === 'note' && (item.data as { answer?: boolean }).answer);
+  assert.equal((answer?.data as { visibility?: string } | undefined)?.visibility, 'internal');
 });
 
 test('privacy: a member woken by a colleague posts nothing – the person\'s unseen line was to someone else (@mention, top agent)', async () => {
@@ -264,21 +265,18 @@ test('privacy: a member woken by a colleague posts nothing – the person\'s uns
   mentioned.chats.send({ conversationId: mentioned.chat.id, authorId: 'ag_ida', body: '@Tom please start', mentions: [mentioned.tom.id] });
   await mentioned.finish('message');
   assert.deepEqual(mentioned.tomLines(), [], 'an @mention of Ida is never Tom\'s');
-  assert.equal(mentioned.net(), 0);
 
   const picked = room('ida+tom'); // Tom reports to Ida: she is the top agent and takes a line without @
   picked.chats.send({ conversationId: picked.chat.id, authorId: HUMAN_ID, body: 'Who writes the report?' });
   await picked.finish('task');
   assert.deepEqual(picked.tomLines(), [], 'the top agent is Ida, not Tom');
-  assert.equal(picked.net(), 0);
 });
 
-test('privacy fix keeps the net: a person\'s line to the agent, and one addressed into its running task turn', async () => {
+test('privacy: a written call leaves one failed line for a person\'s line to the agent, and one addressed into its running task turn', async () => {
   const direct = room('ida+tom');
   direct.chats.send({ conversationId: direct.chat.id, authorId: HUMAN_ID, body: '@Tom how far are you?', mentions: [direct.tom.id] });
   await direct.finish('message');
-  assert.deepEqual(direct.tomLines(), ['Done with the task.'], 'the line woke Tom');
-  assert.equal(direct.net(), 1);
+  assert.equal(direct.failed(), 1, 'the line woke Tom');
 
   const during = room('ida');
   during.join();
@@ -286,8 +284,12 @@ test('privacy fix keeps the net: a person\'s line to the agent, and one addresse
   during.clock.advance(1_000);
   const asked = during.chats.send({ conversationId: during.chat.id, authorId: HUMAN_ID, body: '@Tom are you done?', mentions: [during.tom.id] });
   await during.finish('task', { lastSeq: input, steeredSeq: asked.seq });
-  assert.deepEqual(during.tomLines(), ['Done with the task.'], 'the line addressed into the running task turn');
-  assert.equal(during.net(), 1);
+  assert.equal(during.failed(), 1, 'the line addressed into the running task turn');
+
+  const plain = room('ida+tom'); // the same line, a plain final text: nothing posts
+  plain.chats.send({ conversationId: plain.chat.id, authorId: HUMAN_ID, body: '@Tom how far are you?', mentions: [plain.tom.id] });
+  await plain.finish('message', { text: 'Done with the task.' });
+  assert.deepEqual(plain.tomLines(), []);
 });
 
 test('30.11.2026: a turn that did not end done tells the agent next time what did not arrive – the cut block and a refused one', async () => {
@@ -305,24 +307,14 @@ test('30.11.2026: a turn that did not end done tells the agent next time what di
   }
 });
 
-test('30.11.2026: a done turn without any text while a person\'s line awaited it leaves one note – none once it said something there', async () => {
-  const silent = rig();
+test('CEO 19.12.2026: a done turn that wrote nothing while a person\'s line awaited it leaves no note and posts nothing', async () => {
   const notesOf = async (h: ReturnType<typeof rig>) => takeRepairNotes(h.services, h.tom.id, (await planTurn(h.services, h.request()))!.thread);
-  await silent.finish({ text: '  \n', stop: 'done' });
-  const notes = await notesOf(silent);
-  assert.equal(notes.length, 1, notes.join(' | '));
-  assert.match(notes[0], /unanswered/);
-  assert.ok(notes[0].includes(`<chat to="${silent.other.id}">`), 'it names the chat that waits');
-  assert.deepEqual(silent.tomLines(silent.other.id), [], 'nothing is posted for it');
-
-  const tool = rig(); // wf send or a tool posted there under this run
-  tool.chats.send({ conversationId: tool.other.id, authorId: tool.tom.id, authorKind: 'agent', runId: tool.request().runId, body: 'Friday.' });
-  await tool.finish({ text: '', stop: 'done' });
-  assert.deepEqual(await notesOf(tool), []);
-
-  const spoke = rig(); // the safety net posts the final text: nothing is missing
-  await spoke.finish({ text: 'Friday still holds.', stop: 'done' });
-  assert.deepEqual(await notesOf(spoke), []);
+  for (const text of ['  \n', 'Friday still holds.']) {
+    const h = rig();
+    await h.finish({ text, stop: 'done' });
+    assert.deepEqual(await notesOf(h), [], JSON.stringify(text));
+    assert.deepEqual(h.tomLines(h.other.id), []);
+  }
 });
 
 test('30.11.2026: a failed turn without an open or refused block leaves no delivery note', async () => {

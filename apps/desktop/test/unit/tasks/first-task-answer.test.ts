@@ -2,6 +2,8 @@
 // page ended "Done" in 26 s, its checklist only in the run log). The person's words stand in the task's room without a
 // delivery (tasks/quick.ts firstLine), so no addressed mark named them (chat/addressed.ts) and the safety net kept the
 // closing words internal – unless the agent happened to write a <chat> block itself (the soup task of the same test did).
+// CEO 19.12.2026: closing words are never posted; what personChat still routes is a written call's failed line (turn-finish.ts),
+// so these cases end with one and check that it stands where the person looks.
 // agents/turn-finish.ts personChat now reads it from the task row and the line (taskRequest): the request of the person who
 // made or gave the task is its current agent owner's own – no stored mark, so an owner change and a turn on another PC
 // (lines arrive there by sync, undelivered) hold too. Other lines stay as they were.
@@ -22,11 +24,11 @@ import { agent } from '../chat/harness.ts';
 import { setup } from '../agents/fixture.ts';
 
 const ASK = 'Mach mir bitte eine Checkliste für morgen früh in der Bäckerei, mit drei Punkten.';
-const LIST = 'Checkliste für morgen früh:\n\n1. Öfen vorheizen\n2. Teig aus der Kühlung\n3. Kasse vorbereiten';
+const LIST = '[ran Bash: {"command":"echo checklist"}]'; // a written call: ran nothing, so the person who waits gets one failed line
 
 function rig() {
   const h = setup();
-  /** Ends `agentId`'s turn in the task's room with closing words `text` and no <chat> block; `during`: what its tools did. */
+  /** Ends `agentId`'s turn in the task's room with final text `text` and no <chat> block; `during`: what its tools did. */
   const turn = async (agentId: string, taskId: string, text: string, options: { runId?: string; reason?: TurnRequest['reason']; during?: () => void } = {}) => {
     const request = h.request({ runId: options.runId ?? 'run_1', agentId, conversationId: taskId, taskId, reason: options.reason ?? 'task', control: { lastSeq: 0, steeredSeq: 0 } });
     const plan = (await planTurn(h.services, request))!;
@@ -38,53 +40,53 @@ function rig() {
   return { ...h, turn, lines };
 }
 
-test('the failing case: a Tasks-page task closed quietly – the closing words stand as one visible line in its room, the request once', async () => {
+test('the failing case: a Tasks-page task closed quietly – the person who waits sees its one failed line in its room, the request once', async () => {
   const h = rig();
   const { task } = await quickCreate(h.services, { text: ASK }, HUMAN_ID); // the router places it with the only agent, Tom
   assert.equal(h.tasks.get(task.id)!.assigneeId, h.tom.id);
   const asked = h.lines(task.id, HUMAN_ID);
   assert.deepEqual(asked.map((message) => message.body), [ASK], 'the request is stored once');
   assert.equal(addressedSeqs(h.services, h.tom.id, task.id).size, 0, 'no stored mark: the rule is read at the turn\'s end');
-  // what Opus did on 0.3.35: the checklist only as closing words, the task closed quiet in that turn, its result pointing at "the chat"
+  // as on 0.3.35 the task closed quiet in that turn, its result pointing at "the chat" – here the turn's text was a written call
   await h.turn(h.tom.id, task.id, LIST, { during: () => h.tasks.finish(task.id, { status: 'done', summary: 'Checkliste im Chat geschickt.', quiet: true }, h.tom.id) });
   assert.equal(h.tasks.get(task.id)!.status, 'done');
-  assert.deepEqual(h.lines(task.id, h.tom.id).map((message) => [message.body, message.silent]), [[LIST, false]], 'one visible line of the owner with the closing words');
+  assert.deepEqual(h.lines(task.id, h.tom.id).map((message) => [message.body, message.state, message.silent ?? false]), [['', 'failed', false]], 'one visible failed line of the owner');
   assert.deepEqual(h.lines(task.id, HUMAN_ID).map((message) => message.body), [ASK], 'still once');
   // the UI draws no second bubble of the same words (TaskStart): the stored line holds them
   assert.equal(startOf(h.tasks.get(task.id)!, task.id, h.chats.messages(task.id, { limit: 50 })), null);
   assert.notEqual(startOf(h.tasks.get(task.id)!, task.id), null, 'a room without that line still starts with the task');
 });
 
-test('owner change: after Tom hands the person\'s task to Ida, Ida owes the answer in its room; Tom\'s closing words there stay in his run log', async () => {
+test('owner change: after Tom hands the person\'s task to Ida, Ida owes the answer in its room; Tom\'s text there stays in his run log', async () => {
   const h = rig();
   const { task } = await quickCreate(h.services, { text: ASK }, HUMAN_ID); // Tom, the only agent so far
   const ida = h.org.add(agent('ag_ida', 'Ida'));
   await h.tasks.give(task.id, ida.id, h.tom.id);
-  await h.turn(h.tom.id, task.id, 'Gave it to Ida.', { reason: 'message' });
+  await h.turn(h.tom.id, task.id, LIST, { reason: 'message' });
   assert.deepEqual(h.lines(task.id, h.tom.id), [], 'no longer its owner: not his to answer');
   await h.turn(ida.id, task.id, LIST, { runId: 'run_2' });
-  assert.deepEqual(h.lines(task.id, ida.id).map((message) => message.body), [LIST]);
+  assert.deepEqual(h.lines(task.id, ida.id).map((message) => message.state), ['failed']);
   // the person's own to-do given to an agent after its words stand: the same rule, whichever came first
   const own = rig();
   const { task: todo } = await quickCreate(own.services, { text: ASK, at: Date.parse('2026-12-09T07:00:00Z') }, HUMAN_ID); // a time: the person's own
   await own.tasks.give(todo.id, own.tom.id, HUMAN_ID);
   await own.turn(own.tom.id, todo.id, LIST);
-  assert.deepEqual(own.lines(todo.id, own.tom.id).map((message) => message.body), [LIST]);
+  assert.deepEqual(own.lines(todo.id, own.tom.id).map((message) => message.state), ['failed']);
 });
 
-test('a turn on another PC: the request arrived by sync, undelivered, with no local mark – the answer still stands in the room', async () => {
+test('a turn on another PC: the request arrived by sync, undelivered, with no local mark – the failed line still stands in the room', async () => {
   const h = rig();
   const task = h.tasks.create({ title: ASK, notes: '', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: HUMAN_ID });
   const room = threadOf(h.services, task.id, h.tom.id).id;
   h.chats.send({ conversationId: room, body: ASK, authorId: HUMAN_ID, authorKind: 'human', taskId: task.id, deliver: false }); // as sync writes it
   assert.equal(addressedSeqs(h.services, h.tom.id, room).size, 0);
   await h.turn(h.tom.id, task.id, LIST);
-  assert.deepEqual(h.lines(task.id, h.tom.id).map((message) => message.body), [LIST]);
+  assert.deepEqual(h.lines(task.id, h.tom.id).map((message) => message.state), ['failed']);
   // a person's line of another task, or an agent's line, in the same room is no request of this one
   const other = rig();
   const t2 = other.tasks.create({ title: 'Other', notes: '', assigneeKind: 'agent', assigneeId: other.tom.id, createdBy: HUMAN_ID });
   const room2 = threadOf(other.services, t2.id, other.tom.id).id;
   other.chats.send({ conversationId: room2, body: 'Not this task.', authorId: HUMAN_ID, authorKind: 'human', taskId: 'tk_elsewhere', deliver: false });
   await other.turn(other.tom.id, t2.id, LIST);
-  assert.deepEqual(other.lines(t2.id, other.tom.id), [], 'no request of this task: the closing words stay internal');
+  assert.deepEqual(other.lines(t2.id, other.tom.id), [], 'no request of this task: nobody waits there, nothing posts');
 });

@@ -8,8 +8,7 @@
 // FIXES-3 C1: the turn's 'model' event comes when a request runs on the new model, so a run names the model of its requests); a fresh
 // --session-id is announced at its system/init ('session'). A session Claude Code cannot find any more is reported as ended
 // (details.rebase): the executor renews it (compaction + new session with the full projection).
-// Claude Code keeps a session per working folder, so a session this process ran in another folder
-// (e.g. before a task worktree) is renewed before the CLI starts, quietly (details.folder, like Codex).
+// Claude Code keeps a session per working folder: one this process ran in another folder (e.g. before a task worktree) is renewed before the CLI starts, quietly (details.folder, like Codex).
 // Models: the CLI's own list from the status probe (`initialize`, cached 5 min per account, see
 // models.ts) with the context windows `result.modelUsage` reported in this account's turns; the
 // last good list when a probe does not answer (and an error, so the catalog keeps its listing,
@@ -73,7 +72,8 @@ import { withOwnTemp } from '../temp-env.ts';
 import { ClaudeKept, KEPT_GONE } from './kept.ts';
 import { ClaudeTurns, type Attempt } from './turns.ts';
 import { secureTurn } from './permissions.ts';
-import { gateSteer, secureService, type SecurityLookup } from '../codex/native-gate.ts';
+import { gateNote, secureService, type SecurityLookup } from '../codex/native-gate.ts';
+import { addAppNote } from '../../agents/app-notes.ts';
 
 export { CLAUDE_MODELS } from './models.ts';
 
@@ -191,7 +191,7 @@ export class ClaudeEngine implements Engine {
     const bodies = input.onRequest ? new RequestBodies(this.files, `${base}.bodies`, agentTurn, input.onRequest) : undefined;
     // Sicher-Runde 19.11.2026: an agent turn in Secure mode asks the gate (permissions.ts); Trust mode keeps bypassPermissions.
     const security = input.mcp ? secureService(this.deps.security) : undefined;
-    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { void this.turns.steer(input.runId, gateSteer(note)).catch(() => undefined); }) : undefined; // 11.12.2026: the agent is told a step waited too
+    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { addAppNote(input.runId, gateNote(note)); }) : undefined; // 11.12.2026: a step that waited too, told as an app note (CEO 19.12.2026)
     let ran: Attempt;
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.

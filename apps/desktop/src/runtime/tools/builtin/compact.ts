@@ -5,7 +5,7 @@
 import type { ToolDef } from '../types.ts';
 import { text } from '../types.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
-import { applyFold, byItem, HANDOVER_CHARS, HANDOVER_CHECK, hardLimit, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
+import { applyFold, byItem, HANDOVER_CHARS, hardLimit, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { contextItems, itemText, originalItem } from '../../context/items.ts';
 import { settleOrders, type OrdersChange } from '../../context/orders.ts';
@@ -64,9 +64,10 @@ const compact = defineTool<FoldChange & OrdersChange>({
       changed = fold.changed;
       return [...wrong, ...fold.unknown];
     });
-    const next = changed ? ' My next turn starts fresh with these changes; I finish this one as usual.' : folds ? ' Nothing new to fold.' : '';
-    const check = change.handover?.trim() ? ` ${HANDOVER_CHECK}` : '';
-    return text(`Done.${next}${check}${unknown.length ? ` No item or line of the person of mine: ${unknown.join(', ')}.` : ''}`);
+    // A plain receipt (CEO 19.12.2026): a hint about "starting fresh" or a check of the handover gave the agent a topic of its own,
+    // which its next line to the person then carried ("I compacted my context. The handover lists …").
+    const next = changed ? ' The changes apply from my next turn.' : folds ? ' Nothing new to fold.' : '';
+    return text(`Done.${next}${unknown.length ? ` No item or line of the person of mine: ${unknown.join(', ')}.` : ''}`);
   },
 });
 

@@ -11,6 +11,8 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { STALL_IDLE_MS } from '../../../src/runtime/agents/stall-watch.ts';
+import { takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
+import { contextText } from '../../../src/runtime/agents/compact.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { pendingRoute, setNextRoute } from '../../../src/runtime/agents/next-route.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
@@ -104,19 +106,21 @@ test('a fresh session the engine announces is bound at once with the start curso
   assert.equal(bound?.model, 'claude:claude-opus-5-5');
 });
 
-test('a turn whose context grows past the compact size is told once while it runs (research 16.12.2026)', async () => {
+test('a turn whose context grows past the compact size notes it once while it runs, never in the person\'s channel (CEO 19.12.2026)', async () => {
   const h = setup();
   journal(h);
   const steered: string[] = [];
   const routed = h.routed();
   Object.assign(routed.engine, { steer: async (_runId: string, text: string) => { steered.push(text); return true; } });
+  let noted: string[] = [];
   h.state.script = async (input) => {
     for (const contextTokens of [30_000, 55_000, 70_000]) input.onEvent({ type: 'usage', inputTokens: 0, outputTokens: 0, contextTokens });
+    noted = takeAppNotes(input.runId); // what the next Autark tool result would carry
     return { text: 'ok', stop: 'done' };
   };
   await runAttempt(h.services, planOf(h), routed, h.request(), undefined);
-  assert.equal(steered.length, 1, 'once, at the crossing');
-  assert.match(steered[0], /compact now/);
+  assert.deepEqual(noted, [contextText(55_000, true)], 'once, at the crossing, in my own words');
+  assert.deepEqual(steered, [], 'no user message');
 });
 
 test('an engine without sessions binds nothing', async () => {

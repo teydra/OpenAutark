@@ -24,6 +24,7 @@ import { errorResult, toCallResult, toMcpTool } from './convert.ts';
 import { McpToolNames } from './names.ts';
 import { engineOffer } from '../tools/core-sets.ts';
 import { normalizeName } from '../tools/builtin/tools-meta.ts';
+import { withAppNotes } from '../agents/app-notes.ts';
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'] as const;
 export const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
@@ -260,7 +261,10 @@ export class Mcp implements McpHub {
     try {
       const signal = AbortSignal.any([lease.controller.signal, call.signal]);
       const output = await services.tools.call(name, args, { ...lease.ctx, signal, status: () => {} }, this.callId(params));
-      return rpcResult(id, toCallResult(output));
+      // What the app tells the running turn comes with this result (agents/app-notes.ts), never as a person's line.
+      const runId = lease.ctx.runId;
+      const taken = (line: string) => { if (runId) try { services.runs.item(runId, { kind: 'note', data: { appNote: line }, effectStatus: 'none' }); } catch { /* the run log only */ } };
+      return rpcResult(id, toCallResult(withAppNotes(runId, output, taken)));
     } catch (error) {
       // Tool failures are results the model can read, not protocol errors.
       services.log.warn('mcp tool call failed', { tool: name, runId: lease.ctx.runId, error: clip(error instanceof Error ? error.message : String(error), 300) });

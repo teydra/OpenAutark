@@ -62,25 +62,29 @@ test('3.4.46: chat.send, then 7 tool calls, then closing words – nothing more 
   assert.deepEqual(mine(h.chat.id), ['Passwort ist eingetragen, Stripe lädt gerade die Anmeldung.']);
 });
 
-test('3.4.46 kept: a quiet post is no answer – the closing words still post', async () => {
+// CEO 19.12.2026: a final text outside blocks is never posted; what is left of the net is a written call's failed line, and
+// answeredAlready still decides whether the person who waits gets it.
+const CALL = '[ran WebSearch: best text to speech API price quality comparison November 2026]';
+
+test('3.4.46 kept: a quiet post is no answer – a written call still leaves the failed line', async () => {
   const { h, wfSend, finish, mine } = await turn();
   wfSend(h.chat.id, 'Ich suche gerade.', true);
-  finish('Gefunden: Stripe ist eingetragen.');
-  assert.deepEqual(mine(h.chat.id), ['Ich suche gerade.', 'Gefunden: Stripe ist eingetragen.']);
+  finish(CALL);
+  assert.deepEqual(mine(h.chat.id), ['Ich suche gerade.', '']);
 });
 
-test('3.4.46 kept: a person\'s line folded in after my post re-opens the answer – the closing words post', async () => {
+test('3.4.46 kept: a person\'s line folded in after my post re-opens the answer – a written call leaves the failed line', async () => {
   const { h, wfSend, finish, mine } = await turn();
   wfSend(h.chat.id, 'Stripe ist eingetragen.');
   h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Und der Discord-Server?' });
-  finish('Der Discord-Server bleibt beim Firmenkonto.');
-  assert.deepEqual(mine(h.chat.id), ['Stripe ist eingetragen.', 'Der Discord-Server bleibt beim Firmenkonto.']);
+  finish(CALL);
+  assert.deepEqual(mine(h.chat.id), ['Stripe ist eingetragen.', '']);
 });
 
-test('3.4.46 kept: a chat.send that was held posted nothing – the closing words post', async () => {
+test('CEO 19.12.2026: a chat.send that was held posted nothing – the final text is not posted in its place', async () => {
   const { h, finish, mine } = await turn(); // a held send leaves no message (chat-send.ts held: true)
   finish('Stripe ist eingetragen.');
-  assert.deepEqual(mine(h.chat.id), ['Stripe ist eingetragen.']);
+  assert.deepEqual(mine(h.chat.id), []);
 });
 
 // 09.12.2026 (Felix, #502): a task's room stores a normal line silent (chat-line.ts); it is still an answer – only a line asked quiet is not.
@@ -93,19 +97,21 @@ test('3.4.46: in a task\'s room a normal line (stored silent) is the answer – 
   assert.deepEqual(mine(h.chat.id), ['Stripe ist eingetragen.']);
 });
 
-test('3.4.46 kept: in a task\'s room a line asked quiet is no answer – the closing words post', async () => {
+test('3.4.46 kept: in a task\'s room a line asked quiet is no answer – a written call leaves the failed line', async () => {
   const { h, request, finish, mine } = await turn();
   await postLine(h.services, { agentId: h.tom.id, runId: request.runId, to: 'task_1', target: { conversationId: h.chat.id, taskRoom: true }, level: 'quiet', body: 'Ich suche gerade.', files: [] });
-  finish('Gefunden: Stripe ist eingetragen.');
-  assert.deepEqual(mine(h.chat.id), ['Ich suche gerade.', 'Gefunden: Stripe ist eingetragen.']);
+  finish(CALL);
+  assert.deepEqual(mine(h.chat.id), ['Ich suche gerade.', '']);
 });
 
-test('§2 kept: a send only into another chat leaves the person\'s chat its answer', async () => {
-  const { h, wfSend, finish, mine } = await turn();
-  const other = h.chats.create({ agentIds: [h.tom.id], createdBy: HUMAN_ID });
-  wfSend(other.id, 'Noah, bitte übernimm die Suche.');
-  finish('Die Suche übernimmt Noah, Ergebnis bis Freitag.');
-  assert.deepEqual(mine(h.chat.id), ['Die Suche übernimmt Noah, Ergebnis bis Freitag.']);
+test('§2 kept: a send only into another chat answers nobody here – a written call leaves the failed line, a final text nothing', async () => {
+  for (const [text, expected] of [[CALL, ['']], ['Die Suche übernimmt Noah, Ergebnis bis Freitag.', []]] as const) {
+    const { h, wfSend, finish, mine } = await turn();
+    const other = h.chats.create({ agentIds: [h.tom.id], createdBy: HUMAN_ID });
+    wfSend(other.id, 'Noah, bitte übernimm die Suche.');
+    finish(text);
+    assert.deepEqual(mine(h.chat.id), expected);
+  }
 });
 
 test('§3 (Clara 17.11 18:58): a final text that only imitates a call is never posted; the person gets the failed line, the next turn reads why', async () => {
@@ -136,7 +142,7 @@ test('3.4.32: the JSON shape of a call (also in a fence) is the same; a tool nam
   assert.equal(json.h.chats.messages(json.h.chat.id, { limit: 50 }).filter((message) => message.authorId === json.h.tom.id && message.state === 'failed').length, 1);
   const other = await turn();
   other.finish('<made.up>{"path":"/x"}</made.up>');
-  assert.deepEqual(other.mine(other.h.chat.id), ['<made.up>{"path":"/x"}</made.up>']);
+  assert.deepEqual(other.mine(other.h.chat.id), [], 'no call: no failed line (and a final text is not posted)');
 });
 
 // 10.12.2026 (3.4.32, Sara on 0.3.44, llama3.2:3b under load): the answer was a broken chat block with child tags and no to=,
@@ -151,7 +157,7 @@ test('3.4.32: a final text that starts with a broken chat block posts the failed
   assert.equal(line[0]!.meta.error, WRITTEN_CALL_LINE);
   const prose = await turn();
   prose.finish('Gespeichert. Der Tag <chat> allein reicht nicht.');
-  assert.deepEqual(prose.mine(prose.h.chat.id), ['Gespeichert. Der Tag <chat> allein reicht nicht.'], 'a text that names the tag later is an answer');
+  assert.deepEqual(prose.mine(prose.h.chat.id), [], 'a text that names the tag later is no call: no failed line');
 });
 
 test('3.4.32 (Felix): the Qwen/Hermes wrapper, our own trace shape and the Llama array are calls too; the run keeps the text', async () => {
@@ -170,8 +176,7 @@ test('3.4.32 (Felix): the Qwen/Hermes wrapper, our own trace shape and the Llama
   }
   const other = await turn();
   other.finish('<tool_call>{"name": "made.up", "arguments": {}}</tool_call>');
-  assert.equal(other.mine(other.h.chat.id).length, 1);
-  assert.notEqual(other.h.chats.messages(other.h.chat.id, { limit: 50 }).find((message) => message.authorId === other.h.tom.id)!.state, 'failed');
+  assert.deepEqual(other.mine(other.h.chat.id), [], 'a tool the registry does not have: no call, no failed line');
 });
 
 // 11.12.2026 (task 23.1.107, Sara on 0.3.52, llama3.2:3b): the whole answer was a Python dict, posted as the Manager's message.
@@ -205,11 +210,10 @@ test('23.1.107: a written call in any quoting is a call (Python dict, double quo
   for (const answer of answers) assert.equal(writtenCall(answer, isTool), undefined, answer);
 });
 
-test('3.4.32 kept: a normal answer that names a tool in a sentence still posts', async () => {
+test('3.4.32 kept: a normal answer that names a tool in a sentence is no call – no failed line', async () => {
   const { h, finish, mine } = await turn();
   finish('Ich habe files.delete nicht benutzt – <files.delete> wäre nur der Name des Werkzeugs, es wurde nichts gelöscht.');
-  assert.equal(mine(h.chat.id).length, 1);
-  assert.ok(h.chats.messages(h.chat.id, { limit: 50 }).every((message) => message.state !== 'failed'));
+  assert.deepEqual(mine(h.chat.id), []);
 });
 
 test('net-repeat: answeredAlready is true only once the run posted into that chat', async () => {

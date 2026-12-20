@@ -3,8 +3,7 @@
 // fallback, the chat lead. No model call: the same rule for every author – chat/delivery-route.ts asks without the author,
 // so a manager's own line reaches the agents right under it.
 // 06.12.2026 (owner: "hier schreiben jetzt irgendwie alle … das ist halt Überfüllung für mich"): such a line is nobody's
-// own (chat/delivery-route.ts marks no one addressed), so a woken agent's closing words stay in its run log – only a
-// <chat> block reaches the group; "not me" is noise. Should no agent answer a person's such line, the chat's lead gets one
+// own (chat/delivery-route.ts marks no one addressed); only a <chat> block reaches the group, and "not me" is noise. Should no agent answer a person's such line, the chat's lead gets one
 // nudge after NUDGE_MS (nudgeNote), withdrawn by the first agent line in that chat. One per chat (reminderHolder).
 // Owns: that selection, who holds the nudge and the notes a woken agent reads. Never: wakes anyone, or looks at the author.
 
@@ -16,7 +15,7 @@ import { replyModeOf } from './reply-modes.ts';
  * The wake note of an un-addressed group line (read by the agent in its own voice). The dispatcher treats a wake with
  * it like a plain line wake (agents/dispatch-groups.ts plainNote).
  */
-export const GROUP_NOTE = 'A line here that names no one is for the one whose matter it is. If it is mine, I answer it with a <chat> block – my closing words do not reach it –, otherwise I stay silent on it: "not me" is noise. If no one claims it, the lead checks once.';
+export const GROUP_NOTE = 'A line here that names no one is for the one whose matter it is. If it is mine, I answer it with a <chat> block, otherwise I stay silent on it: "not me" is noise. If no one claims it, the lead checks once.';
 
 /** How long a person's un-addressed group line may stand without any agent's line before the lead is nudged. */
 export const NUDGE_MS = 5 * 60_000;

@@ -13,6 +13,9 @@ import { renderMessages } from './render.ts';
 import { contextItems, itemText, type ContextItem } from './items.ts';
 import { replacedLines } from './orders.ts';
 
+/** The header of the handover I wrote with `compact`. */
+export const WHERE_I_STAND = 'Where I stand:';
+
 /** The most the items take together, and one of them. */
 export const ITEMS_CHARS = 40_000;
 const ITEM_CHARS = 1_500;
@@ -20,7 +23,8 @@ const HITS = 3;
 const HIT_CHARS = 300;
 
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
-const marker = (id: string, what = 'compacted') => `[${what} – restore: ${id}]`;
+// CEO 19.12.2026: these labels name what follows, never the compaction behind it – agents told the person about it.
+const marker = (id: string, what = 'taken out') => `[${what} – restore: ${id}]`;
 
 export interface FreshStart {
   agentId: string;
@@ -40,9 +44,9 @@ export function freshStart(services: RuntimeServices, input: FreshStart): string
   fold = byItem(fold, all);
   const earlier = itemLines(services, input, fold, all);
   const parts = [
-    fold?.handover && `My handover:\n${fold.handover}`,
+    fold?.handover && `${WHERE_I_STAND}\n${fold.handover}`,
     input.answers,
-    earlier.text && `My earlier context, oldest first (each starts with its id; originals: context.restore):\n${earlier.text}`,
+    earlier.text && `My earlier items, oldest first (each starts with its id; originals: context.restore):\n${earlier.text}`,
     hitLines(services, input, earlier.shown),
   ].filter((part): part is string => Boolean(part));
   return parts.length ? parts.join('\n\n') : undefined;
@@ -75,7 +79,7 @@ function itemLines(services: RuntimeServices, input: FreshStart, fold: Fold | un
     }
     const out = visible.flatMap((item) => lines.get(item.id) ?? []);
     const older = all.length - out.length;
-    if (older) out.unshift(`[${older} older items compacted – restore: chat.read with query, or context.restore by id]`);
+    if (older) out.unshift(`[${older} older items left out – restore: chat.read with query, or context.restore by id]`);
     return { text: out.join('\n'), shown };
   } catch (error) {
     services.log.warn('the context items could not be read', { agentId: input.agentId, error: String(error) });
