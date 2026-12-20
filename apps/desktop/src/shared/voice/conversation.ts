@@ -26,7 +26,8 @@
 // quiet until it hears one itself – so two devices in one room never speak at once.
 // Owner 21.11.2026 (people in one call): only my own lines ('human' on every device of mine) move the reading; another
 // person's line leaves it, so each person's devices read the replies to everybody. While another device reads, a take
-// here that repeats what others just said in the call (echoOf) is that device's voice and goes nowhere.
+// here that repeats what others just said in the call (echoOf) is that device's voice and goes nowhere. Audit 20.12.2026:
+// so is a take of three words or more that repeats this device's own reading after the echo tail (ownEcho).
 // Meetings v2: while the call's live voice arrives here from another person's PC (voicedElsewhere), agent lines are not
 // read here – they are heard already – and count as said for echoOf.
 // Owns: the chats, the reading queue and the microphone's view (publish's first argument; every chat is its
@@ -36,7 +37,7 @@ import { HUMAN_ID } from '../ids.ts';
 import { callRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -158,7 +159,8 @@ export class VoiceSessions {
       this.transcribing = false;
       if (!this.chats.includes(chat)) { this.publish(); return; }
       if (!text) { this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again
-      if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) && echoOf(text, chat.lately?.values() ?? [])) { this.publish(); return; } // another device of the call speaking
+      const lately = chat.lately?.values() ?? [];
+      if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) ? echoOf(text, lately) : ownEcho(text, lately)) { this.publish(); return; } // another device of the call speaking, or this one's reading heard back
       this.submit(chat, text);
     } catch {
       if (micId !== this.micId) return;
