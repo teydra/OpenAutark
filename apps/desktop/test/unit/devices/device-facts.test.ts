@@ -113,7 +113,7 @@ test('devices.list: each PC\'s agents (they run there), the agents at home there
   assert.deepEqual(by.get('Attic')!.homeFor, [`${n(manager.id)} Manager`]);
   assert.equal('agents' in by.get('Attic')!, false);
   assert.deepEqual(out.phones?.map((phone) => [phone.n, phone.agentsOff]), [[5, true]]);
-  assert.match(devicesList().description, /agents running there, homeFor \(at home there\), agentsOff \(the person switched agents off there/);
+  assert.match(devicesList().description, /Each line also says [^.]*\bthe agents running there\./);
 
   db.run("UPDATE devices SET comm_only = 1 WHERE id = 'dev_a'");
   const after = (await devicesList().run({}, ctxOf(services, manager.id))).structured as { devices: Array<{ name: string; agentsOff?: true }> };

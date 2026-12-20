@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 
-const add = taskTools.find((tool) => tool.name === 'tasks.add')!;
+const add = taskTools.find((tool) => tool.name === 'tasks.save')!;
 
 /** How many to-dos tasks.add creates for `title` while one open row of `kind` and title `stored` stands for the person. */
 async function creates(stored: string, kind: string, title: string): Promise<number> {

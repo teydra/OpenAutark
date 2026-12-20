@@ -1,6 +1,6 @@
 // B-057 – agents.split over the real shipped modes and tool groups: allowed in every mode, and since KI-Runde
-// 17.11.2026 a core tool with split_tell (measured: they were the tools agents looked up by name again and again),
-// while its results tool stays reachable through tools.find / tools.call on every engine kind;
+// 17.11.2026 a core tool with split_tell (measured: they were the tools agents looked up by name again and again), and since
+// the simpler tool set (19.12.2026) its results tool too – the fifth most used tool, which had to be found first;
 // what parts are stands once in How I work (resources/prompts/work-handing-over.md);
 // tools.find ranks it first for parallel work, and a reviewer agent – which only reads and reports – is not offered it.
 // Owns: these assertions only. Never: runs a tool.
@@ -21,22 +21,21 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
 const ENGINES = [{ ownTools: true, via: 'native' as const }, { ownTools: true, via: 'mcp' as const }, { ownTools: false, via: 'native' as const }];
 
-test('agents.split and split_tell are direct in every shipped mode; split_results is reachable there', () => {
+test('agents.split, split_tell and split_results are direct in every shipped mode', () => {
   const tools = builtinTools();
   const services = { org: { list: () => [], get: () => undefined }, log: { debug() {}, info() {}, warn() {}, error() {} } } as unknown as RuntimeServices;
   const registry = new Registry({ services: () => services });
   for (const tool of tools) registry.register(tool);
   const modes = new ModeLibrary({ resources: path.resolve('resources'), clock: new ManualClock() });
   // KI-Runde 17.11.2026 (32 calls of agents.split and 209 of split_tell through tools.call, 49 lookups by name): both direct.
-  for (const name of ['agents.split', 'agents.split_tell']) assert.equal(BASE_CORE.includes(name), true, name);
-  assert.equal(BASE_CORE.includes('agents.split_results'), false, 'the results come back by themselves');
+  // 17–19.12.2026: 141 calls of split_results, each found first – direct now too.
+  for (const name of ['agents.split', 'agents.split_tell', 'agents.split_results']) assert.equal(BASE_CORE.includes(name), true, name);
   for (const mode of modes.list()) {
     const info = modes.get(mode.key);
     const tom = agent(`ag_${mode.key}`, 'X', { mode: mode.key });
     for (const engine of ENGINES) {
       const offer = registry.offerFor(tom, info, engine).map((spec) => spec.name);
-      for (const name of ['agents.split', 'agents.split_tell']) assert.ok(offer.includes(name), `${mode.key}: ${name} direct on ${JSON.stringify(engine)}`);
-      assert.ok(!offer.includes('agents.split_results'), `${mode.key}: split_results through tools.call on ${JSON.stringify(engine)}`);
+      for (const name of ['agents.split', 'agents.split_tell', 'agents.split_results']) assert.ok(offer.includes(name), `${mode.key}: ${name} direct on ${JSON.stringify(engine)}`);
       assert.ok(offer.includes('tools.find') && offer.includes('tools.call'), `${mode.key}: reachable through the meta tools on ${JSON.stringify(engine)}`);
     }
     const all = registry.specsFor(tom, info).map((spec) => spec.name);

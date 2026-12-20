@@ -65,7 +65,7 @@ hints with its first words.
 - `memory.forget {path}` - deletes a file for good.
 - A folder itself I read with the file tools at `<data>/memory/<folder>`.
 
-Memory and skills are one knowledge system, the public library (`library.find`) its shared shelf: Markdown with a little front matter. What is small and
+Memory and skills are one knowledge system, the public library (`knowledge.find` with `public`) its shared shelf: Markdown with a little front matter. What is small and
 factual goes to memory as a pointer; a way of working I read before a kind of work is a skill (skill writing-skills); what helps
 everyone outside this company can go public (`library.publish`).
 

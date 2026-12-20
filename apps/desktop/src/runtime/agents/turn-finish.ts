@@ -77,6 +77,7 @@ import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { goOn } from './go-on.ts'; // 19.12.2026: Full Autark
 import { inFullAutark } from '../security/full-autark.ts';
 import { threadEvent } from '../tasks/thread.ts';
+import { madeInRun } from '../tasks/made-in-run.ts';
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { appendContext } from '../context/context-file.ts'; // CEO 15.12.2026
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
@@ -102,6 +103,11 @@ export function saveRepairNotes(services: RuntimeServices, agentId: string, thre
   const held = kv.get<string[]>(REPAIR_NS, key);
   const waiting = Array.isArray(held) ? held : [];
   kv.set(REPAIR_NS, key, [...new Set([...waiting.filter((note) => !notes.includes(note)), ...notes])].slice(-6), services.clock.now());
+}
+
+/** Whether this turn made a task by its own calls (tasks/made-in-run.ts); a journal that cannot be read says no. */
+function madeAny(services: RuntimeServices, agentId: string, runId: string): boolean {
+  try { return madeInRun(services, agentId, runId).length > 0; } catch { return false; }
 }
 
 /** The mark a done turn leaves: what prepare gave, and the person's lines that reached the session while it ran (steered, read, folded in from other chats). */
@@ -310,7 +316,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const used = attempt.tools ?? [];
     const moved = task !== undefined && (task.status !== plan.task.status || JSON.stringify(task.result ?? null) !== JSON.stringify(plan.task.result ?? null));
     // 16.12.2026: a time or watch run that posted nothing and moved nothing leaves one quiet line in the task's history, no more
-    if (request.reason === 'schedule' && stop === 'done' && !plan.split && task && !moved && !used.some((use) => use.name.endsWith('tasks.add'))
+    if (request.reason === 'schedule' && stop === 'done' && !plan.split && task && !moved && !used.some((use) => use.name.endsWith('tasks.add')) && !madeAny(services, agentId, request.runId)
       && !services.db.get("SELECT 1 FROM messages WHERE run_id = ? AND kind = 'text'", [request.runId])) threadEvent(services, task.id, 'Ran · nothing new', agentId);
     const names = [...new Set(used.filter(effectful).map((use) => use.name))];
     const approach = [summaryOf(finalMessage?.body ?? said)?.trim(), names.length ? `used ${names.join(', ')}` : ''].filter(Boolean).join(' · ') || undefined;

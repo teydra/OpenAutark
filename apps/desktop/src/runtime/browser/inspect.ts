@@ -1,4 +1,4 @@
-// browser.find, browser.console, browser.network, browser.eval and browser.wait in an agent's own browser:
+// A snapshot's matching lines, browser.console, browser.network, browser.eval and waits in an agent's own browser:
 // find returns the snapshot lines that match (with their refs) instead of the whole page; console and network read
 // devtools.ts buffers; eval runs an expression in the page (result capped at EVAL_MAX); wait is event-driven (a
 // MutationObserver in the page, navigation events or Playwright's network-idle signal – never a polling loop of ours)
@@ -122,7 +122,7 @@ function unlessStopped(signal: AbortSignal, work: Promise<boolean>): Promise<boo
   return Promise.race([work, stopped]).finally(() => signal.removeEventListener('abort', onAbort));
 }
 
-/** One condition, event-driven, for browser.wait and a page step's `waitFor` (the caller bounds the time); answers whether it came and the change list. */
+/** One condition, event-driven, for a `waitFor` on the page and browser.wait (the caller bounds the time); answers whether it came and the change list. */
 export async function wait(browser: BrowserService, key: string, input: { tab?: string; for: WaitFor; full?: boolean; use?: UseContext; signal?: AbortSignal }): Promise<Reviewed & { met: boolean; waitedMs: number }> {
   const conditions = [input.for.text, input.for.gone, input.for.url, input.for.change, input.for.idle].filter((value) => value !== undefined && value !== false && value !== '');
   if (conditions.length !== 1) throw new WorkforceError('bad_request', 'Wait for exactly one of text, gone, url, change or idle.');

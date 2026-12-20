@@ -12,7 +12,7 @@ import '../../contracts/agent-core.ts';
 
 export const HOME_ARG = {
   type: 'string', maxLength: HOME_MAX_CHARS,
-  description: "Project folder its turns start in, whose skills it then sees; work elsewhere stays open; '' = none.",
+  description: 'The project folder its turns start in, whose skills it then sees; work elsewhere stays open. "" is none.',
 } as const;
 
 function core(ctx: Pick<ToolContext, 'services'>) {

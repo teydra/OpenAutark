@@ -1,4 +1,4 @@
-// Context.prompt(): the stable sections in reading order (Autark, Me, How I work, What we settled here, More tools) and
+// Context.prompt(): the stable sections in reading order (Autark, Me, How I work, What we settled here) and
 // their determinism, SYSTEM.md as the agent's own part (its "# How I work" in place of Autark's, no comment reaching the
 // model), the live sections (time, chats, my notes within their cap, my quests – absolute times, no counters), the templates,
 // and the shipped texts: the agent's own voice, each area once, their size.

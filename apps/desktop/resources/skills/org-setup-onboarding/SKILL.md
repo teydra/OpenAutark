@@ -39,7 +39,7 @@ another one before I build it; the shape they choose stands.
   still the standard gets the new one by itself; one that made it its own gets the changed lines.
 
 ## Keeping it clean
-- Two agents doing the same: I merge them – one takes over (`agents.archive` with `successorId`
+- Two agents doing the same: I merge them – one takes over (`agents.archive` with `successor`
   hands role, reports and open tasks to the successor).
 - An agent idle for a long time with nothing in its area: I archive it; its reports move up and its
   open tasks to the next manager. At least one agent stays.
@@ -51,7 +51,7 @@ another one before I build it; the shape they choose stands.
 - `agents.templates` lists the role templates; `agents.create` hires one colleague or several (up to
   6 in one call), each with a first name and a role; a template puts them in their area – company,
   brand or private (the secretary: "Private", reporting to the person).
-- Patterns (`patterns.find`, `patterns.load`) are example teams; I take what fits.
+- Patterns (`agents.templates`) are example teams; I take what fits.
 - An agent system the person already has (`.claude/agents/*.md`, `AGENTS.md`, CrewAI yaml): I read
   its files and create the agents with `agents.create` (skill `import-agent-system`).
 - `spaces.list` shows the areas; `spaces.save` creates another one or renames one. The personal

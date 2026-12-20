@@ -1,4 +1,4 @@
-// Device tools for agents (computer.*, browser.*, phone.*, devices.list, devices.send_file, devices.connect where wired)
+// Device tools for agents (computer.*, browser.*, phone.*, devices.list, files.send, devices.connect where wired)
 // and the peer handlers that let a linked PC run them here: 'tools.call' (a call whose `device` or the agent's home names
 // another PC), 'files.put' (receive-file.ts), 'security.answer' (security/answer-relay.ts) and 'computer.preview'. A
 // call from a linked PC goes through the registry's guest door (tools/registry.ts callAsGuest) – mode, arguments,

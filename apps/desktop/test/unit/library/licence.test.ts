@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { libraryTools } from '../../../src/runtime/tools/builtin/library.ts';
+import { findTools } from '../../../src/runtime/tools/builtin/find.ts';
 import { publishEntry, type PublishDeps } from '../../../src/runtime/library/publish.ts';
 import { textHash } from '../../../src/runtime/library/hub.ts';
 import { SkillLibrary } from '../../../src/runtime/skills/service.ts';
@@ -21,7 +21,7 @@ test('openLicense: the open ids are open, words, none and empty are not', () => 
   for (const words of ['none', '', 'GPL-3.0', 'Proprietary. Complete terms in LICENSE.txt', 'mit']) assert.equal(openLicense(words), false, words);
 });
 
-test('library.open: a not-open licence adds the line I read, an open one adds nothing', async () => {
+test('knowledge.open of a library entry: a not-open licence adds the line I read, an open one adds nothing', async () => {
   const w = world();
   const net = fakeNet();
   try {
@@ -29,7 +29,7 @@ test('library.open: a not-open licence adds the line I read, an open one adds no
     for (const id of ['free', 'locked']) net.state.files.set(`${RAW}acme/skills/${COMMIT}/skills/${id}/SKILL.md`, SKILL);
     const skills = new SkillLibrary({ paths: { workspace: path.join(w.dir, 'ws'), resources: path.join(w.dir, 'res') }, clock: w.clock, home: '' });
     const ctx = { services: { ...w.raw, skills }, agent: { id: 'ag_a' } } as never;
-    const open = (id: string) => (libraryTools.find((tool) => tool.name === 'library.open')!.run({ id } as never, ctx) as Promise<{ content: Array<{ text: string }> }>).then((out) => out.content[0].text);
+    const open = (id: string) => (findTools.find((tool) => tool.name === 'knowledge.open')!.run({ id: `library:${id}` } as never, ctx) as Promise<{ content: Array<{ text: string }> }>).then((out) => out.content[0].text);
     assert.match(await open('locked'), /\nLicence: none – I may use it here; I do not pass its text on\.$/);
     assert.doesNotMatch(await open('free'), /I do not pass its text on/);
   } finally { net.restore(); w.done(); }

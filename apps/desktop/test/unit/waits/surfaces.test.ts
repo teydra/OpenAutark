@@ -50,10 +50,10 @@ function pc(find: (args: Record<string, unknown>) => unknown) {
   return registryOf(computerTools(computer));
 }
 
-test('computer.key waitFor.text: the element\'s line with its ref comes back with the step', BOUNDED, async () => {
+test('computer.act waitFor.text: the element\'s line with its ref comes back with the step', BOUNDED, async () => {
   let looks = 0;
   const r = pc(() => ({ hwnd: 7, nodes: ++looks < 2 ? [] : [SAVED] }));
-  const out = await r.call('computer.key', { keys: 'ctrl+s', waitFor: { text: 'Gespeichert', timeoutMs: 5_000 } });
+  const out = await r.call('computer.act', { action: 'press', key: 'ctrl+s', waitFor: { text: 'Gespeichert', timeoutMs: 5_000 } });
   assert.match(out, /^Pressed ctrl\+s\.[\s\S]*\nWaited \d+(\.\d)? s: it came\.\n.*"Gespeichert".*\[ref=/);
 });
 
@@ -81,7 +81,7 @@ test('computer.key waitFor.gone: stays in the window that was in front, and a cl
 test('computer.key waitFor.window and computer.batch waitFor after all its steps', BOUNDED, async () => {
   const r = pc(() => ({ hwnd: 7, nodes: [SAVED] }));
   assert.match(await r.call('computer.key', { keys: 'enter', waitFor: { window: 'edit' } }), /it came – window 7 "Editor" · editor\.$/);
-  assert.match(await r.call('computer.batch', { steps: [{ tool: 'key', args: { keys: 'enter' } }], waitFor: { text: 'Gespeichert' } }), /^Ran 1 of 1 steps\.[\s\S]*\nWaited \d+(\.\d)? s: it came\./);
+  assert.match(await r.call('computer.batch', { steps: [{ tool: 'key', args: { keys: 'enter' } }], waitFor: { text: 'Gespeichert' } }), /^computer\.batch is now computer\.act\.\nRan 1 of 1 steps\.[\s\S]*\nWaited \d+(\.\d)? s: it came\./);
 });
 
 function phone(answer?: string) {
@@ -98,7 +98,9 @@ function phone(answer?: string) {
 test('phone.tap waitFor.text: back the moment the phone shows it', BOUNDED, async () => {
   const r = phone();
   const out = await r.call('phone.tap', { x: 1, y: 2, waitFor: { text: 'gespeichert', timeoutMs: 5_000 } });
-  assert.match(out, /^Tapped 1,2\.[\s\S]*\nWaited \d+(\.\d)? s: it came\.$/);
+  assert.match(out, /^phone\.tap is now phone\.act\.\nTapped 1,2\.[\s\S]*\nWaited \d+(\.\d)? s: it came\.$/);
+  const now = await r.call('phone.act', { action: 'tap', x: 1, y: 2, waitFor: { text: 'gespeichert', timeoutMs: 5_000 } });
+  assert.match(now, /^Tapped 1,2\.[\s\S]*\nWaited \d+(\.\d)? s: it came\.$/, 'the new form waits the same');
 });
 
 test('phone.say waits like any step: text, and window as the app in front of the phone', BOUNDED, async () => {

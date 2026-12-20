@@ -87,7 +87,7 @@ test('agents.update {homes}: a PC that is not one of the person\'s own, or no PC
 
 test('agents.update {device, homes} in one call: at home on the PC I move to and the ones I name; a later move keeps the list', async () => {
   const { org, manager, update, ctx } = rig();
-  await update.run({ agentId: manager.id, device: 2, homes: [1] } as never, { ...ctx(), agent: { ...ctx().agent, id: 'ag_other' } } as ToolContext);
+  await update.run({ agent: manager.id, device: 2, homes: [1] } as never, { ...ctx(), agent: { ...ctx().agent, id: 'ag_other' } } as ToolContext);
   assert.equal(org.get(manager.id)?.deviceId, 'dev_n');
   assert.deepEqual(org.get(manager.id)?.homes, ['dev_n', 'dev_t']);
   org.update(manager.id, { deviceId: undefined });

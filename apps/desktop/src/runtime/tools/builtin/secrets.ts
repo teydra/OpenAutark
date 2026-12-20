@@ -51,7 +51,7 @@ const LIST_DESCRIPTION = 600;
 export const NOTE = `Values stay hidden. ${SECRET_WHERE} Every secret works everywhere, any length – any site, any command, any host, cards and CVCs included; savedFrom only says where it came from, tags are notes. A login or card has one handle per field; a 2FA field fills the current one-time code. What a command or request returns has the values it received masked, and values stay out of my notes, memory, rules, files and messages. Each route is a file <route>.md in the folder named here – I edit a name, description or tags there.`;
 
 const TAGS = { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 12, description: 'Usage notes.' } as const;
-const ROUTE = { type: 'string', maxLength: 40, description: `${SECRET_ROUTES.join(', ')} or my own; default chosen.` } as const;
+const ROUTE = { type: 'string', maxLength: 40, description: `${SECRET_ROUTES.join(', ')} or one of my own; default chosen.` } as const;
 const NAME = { type: 'string', minLength: 1, maxLength: 120 } as const;
 const DESCRIPTION = { type: 'string', minLength: 1, maxLength: 4000, description: 'What it opens and when it is used.' } as const;
 
@@ -86,11 +86,11 @@ const FIELD_KINDS = ['api_key', 'password', 'card', 'token', 'note', 'totp', 'te
 
 const list = defineTool<{ query?: string; route?: string; host?: string; kind?: SecretInfo['kind'] }>({
   name: 'secrets.list',
-  description: `Lists the secrets catalog with id, name, description, kind, route, handle and how often each was used – the ones in use first, at most ${LIST_MAX}. ${SECRET_WHERE} Find a site’s one-time code handle with host and kind: "totp". Logins and cards have a handle per field.`,
+  description: `Lists the secrets catalog: each entry's id, name, description, kind, route and handle. Those in use come first with how often they were used, at most ${LIST_MAX}. ${SECRET_WHERE} Logins and cards have a handle per field; a site's one-time code is the handle I find with host and kind: "totp".`,
   inputSchema: { type: 'object', properties: {
     query: { type: 'string', maxLength: 100, description: 'Words of name, id, description, tags or source; the best fit first.' }, route: { type: 'string', maxLength: 40 },
-    host: { type: 'string', minLength: 1, maxLength: 512, description: 'Filter by saved web host or site (not a permission). Use the host of the verified sign-in page.' },
-    kind: { type: 'string', enum: [...FIELD_KINDS, 'input-sequence'], description: 'Only entries or fields of this kind. Use totp for an authenticator code, input-sequence for a recorded pattern or keypad input.' },
+    host: { type: 'string', minLength: 1, maxLength: 512, description: 'Only what is saved for this web host or site (a filter, not a permission). I take the host from the sign-in page I have checked.' },
+    kind: { type: 'string', enum: [...FIELD_KINDS, 'input-sequence'], description: 'Only entries or fields of this kind: totp for an authenticator code, input-sequence for a recorded pattern or keypad input.' },
   }, additionalProperties: false },
   category: 'read',
   needs: {},
@@ -145,13 +145,13 @@ const list = defineTool<{ query?: string; route?: string; host?: string; kind?: 
   },
 });
 
-interface SaveArgs { name: string; description: string; value: string; kind?: 'api_key' | 'token' | 'password' | 'card' | 'note' | 'totp'; username?: string; route?: string; id?: string; tags?: string[]; source?: string; seq?: number; chatId?: string }
+interface SaveArgs { name: string; description: string; value: string; kind?: 'api_key' | 'token' | 'password' | 'card' | 'note' | 'totp'; username?: string; route?: string; id?: string; tags?: string[]; source?: string; seq?: number; chat?: string }
 
 /** With `seq`: the chat message that showed the value shows `secretId`'s handle instead – what happened, as a line. */
-function shownIn(ctx: ToolContext, args: Pick<SaveArgs, 'seq' | 'chatId'>, value: string, secretId: string): string | undefined {
+function shownIn(ctx: ToolContext, args: Pick<SaveArgs, 'seq' | 'chat'>, value: string, secretId: string): string | undefined {
   if (args.seq === undefined) return undefined;
   try {
-    const message = ctx.services.chats.messages(resolveChat(ctx, args.chatId), { afterSeq: args.seq - 1, limit: 1 }).find((item) => item.seq === args.seq);
+    const message = ctx.services.chats.messages(resolveChat(ctx, args.chat), { afterSeq: args.seq - 1, limit: 1 }).find((item) => item.seq === args.seq);
     if (!message) return `No message #${args.seq} in that chat.`;
     return showHandleIn(ctx.services, message, value, secretId) ? `Message #${args.seq} shows the handle now.` : `Message #${args.seq} does not hold the value as a whole.`;
   } catch (error) { return (error as Error).message; }
@@ -159,21 +159,22 @@ function shownIn(ctx: ToolContext, args: Pick<SaveArgs, 'seq' | 'chatId'>, value
 
 const save = defineTool<SaveArgs>({
   name: 'secrets.save',
-  description: 'Stores a secret in the encrypted catalog the moment I get one and returns its handle. Every agent can use it, the route and id are chosen for me, and I keep the value here, nowhere else; a value already stored returns its handle.',
+  oldFields: { chatId: 'chat' },
+  description: 'Stores a secret in the encrypted catalog and returns its handle. I store one the moment I get it and keep the value nowhere else: from then on the handle does the work, and every agent can use it. Route and id are chosen for me; a value already stored returns its handle.',
   inputSchema: {
     type: 'object',
     properties: {
       name: NAME,
       description: DESCRIPTION,
       value: { type: 'string', minLength: 1, maxLength: 16_384 },
-      kind: { type: 'string', enum: ['api_key', 'token', 'password', 'card', 'note', 'totp'], description: 'Default api_key; totp: a 2FA setup key whose handle fills the current code.' },
-      username: { type: 'string', minLength: 1, maxLength: 320, description: 'With a password: a login.' },
+      kind: { type: 'string', enum: ['api_key', 'token', 'password', 'card', 'note', 'totp'], description: 'Default api_key; totp is a 2FA setup key whose handle fills in the current code.' },
+      username: { type: 'string', minLength: 1, maxLength: 320, description: 'With a password: together they are a login.' },
       route: ROUTE,
       id: { type: 'string', maxLength: 60, description: 'A suggested id, e.g. "github-ci-token".' },
       tags: TAGS,
       source: { type: 'string', maxLength: 200, description: 'Where it came from.' },
-      seq: { type: 'integer', minimum: 1, description: 'A chat message (#seq) that shows the value: it shows the handle there from then on.' },
-      chatId: CHAT_ID_PROPERTY,
+      seq: { type: 'integer', minimum: 1, description: 'A chat message that shows the value: from then on it shows the handle there.' },
+      chat: { ...CHAT_ID_PROPERTY, description: 'With seq; default this chat.' },
     },
     required: ['name', 'description', 'value'], additionalProperties: false,
   },
@@ -218,17 +219,17 @@ interface GenerateArgs { source?: string; name?: string; description?: string; l
 
 const generate = defineTool<GenerateArgs>({
   name: 'secrets.generate',
-  description: 'Creates a strong random password in the catalog and returns only its handle. I fill the password fields with that handle in browser.act.',
+  description: 'Creates a strong random password in the catalog and returns only its handle. It is the way to a password for a new account or a reset: I fill the password fields with the handle, and the password itself never reaches me.',
   inputSchema: {
     type: 'object',
     properties: {
-      source: { type: 'string', minLength: 3, maxLength: 300, description: 'The site or system it is for; noted as its source.' },
+      source: { type: 'string', minLength: 3, maxLength: 300, description: 'The site or system it is for.' },
       name: NAME, description: DESCRIPTION,
       length: { type: 'integer', minimum: 12, maximum: 64 },
       symbols: { type: 'boolean', description: 'false for sites that refuse them.' },
       username: { type: 'string', minLength: 1, maxLength: 320, description: 'Makes a login of username and password.' },
       group: { type: 'string', maxLength: 64, description: 'A stored login to put it into.' },
-      replace: { type: 'boolean', description: "true: replaces that login's password (and username, when given)." },
+      replace: { type: 'boolean', description: "true: it replaces that login's password, and its username when given." },
     },
     additionalProperties: false,
   },
@@ -278,7 +279,7 @@ function notImportedNote(entries: NonNullable<Parameters<typeof settleFile>[1]['
 
 const importFile = defineTool<{ path: string }>({
   name: 'secrets.import',
-  description: 'Imports a password export or key/value file from this PC into the catalog. The app reads it, so no value reaches me (reading it myself would); a browser or manager export is deleted once all is stored, and then I name, describe and check the new entries. A browser\'s saved logins (any browser on this PC) I bring in myself when a task needs them: I export them in its password settings (chrome://password-manager/settings for Chrome, Brave, Opera, Vivaldi; edge://settings/autofill/passwords; about:logins in Firefox) and import that file.',
+  description: "Imports a password export or a key/value file on this PC into the catalog. The app reads the file, so no value reaches me, as it would if I read it myself. A browser's or password manager's export is deleted once everything is stored; then I name, describe and check the new entries. A browser's saved logins I bring in when a task needs them: I export them in its password settings (chrome://password-manager/settings for Chrome, Brave, Opera, Vivaldi; edge://settings/autofill/passwords; about:logins in Firefox) and import that file.",
   inputSchema: {
     type: 'object',
     properties: { path: { type: 'string', minLength: 1, maxLength: 1000, description: 'A browser or password-manager CSV, a secrets.export file, Bitwarden JSON, .env or flat JSON.' } },
@@ -307,7 +308,7 @@ const IDS = { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems
 
 const exportFile = defineTool<{ path?: string; ids?: string[]; route?: string }>({
   name: 'secrets.export',
-  description: "Writes catalog entries with their values into a CSV file on this PC. It is for secrets.import elsewhere, which deletes it after a complete import; the file holds every value in plain text, so I hand its path on rather than read it. The app's own working credentials stay out unless named.",
+  description: "Writes catalog entries with their values into a CSV file on this PC, for secrets.import. The file holds every value in plain text, so I hand its path on and do not read it; a complete import deletes it. The app's own working credentials stay out unless named.",
   inputSchema: {
     type: 'object', properties: {
       path: { type: 'string', minLength: 1, maxLength: 1000, description: 'Default ~/Downloads/autark-secrets-<date>.csv.' },
@@ -340,10 +341,10 @@ function secureMode(ctx: ToolContext): boolean {
 
 const removeEntries = defineTool<{ ids?: string[]; route?: string; all?: boolean }>({
   name: 'secrets.delete',
-  description: "Deletes catalog entries by id, by route, or all of them, on linked PCs too. The app's own working credentials go only when named by id.",
+  description: "Deletes catalog entries by id, by route, or all of them, on the linked PCs too. The app's own working credentials go only when named by id.",
   inputSchema: {
     type: 'object', properties: {
-      ids: { ...IDS, description: "A login or card id: all its fields; a field handle's id: that field." }, route: { type: 'string', maxLength: 40 }, all: { type: 'boolean', enum: [true] },
+      ids: { ...IDS, description: "A login's or card's id takes all its fields; a field handle's id takes that field." }, route: { type: 'string', maxLength: 40 }, all: { type: 'boolean', enum: [true] },
     }, additionalProperties: false,
   },
   category: 'delete',

@@ -5,7 +5,7 @@
 // side browser's tab: a WebContentsView the page's own capture leaves out), copied into the page's
 // bitmap at their bounds (blit, windowLayers).
 // Owns: display listing, source ↔ display matching, PNG/JPEG encoding, compositing the window shot,
-// and where each screen lies in the pixels computer.click takes (screens()). A screen's number is the
+// and where each screen lies in the pixels computer.act takes (screens()). A screen's number is the
 // computer-use helpers' (primary first, then left to right, top to bottom). 08.12.2026: a screen picture
 // names the rectangle it shows – one of three screens read as if at 0,0, so every click landed elsewhere.
 // Never: records video, keeps images, or imports electron (objects injected).

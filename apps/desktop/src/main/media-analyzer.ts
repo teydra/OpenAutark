@@ -1,4 +1,4 @@
-// MM4: keyframes of stored videos for agents (host op media.analyze → tool media.look). An
+// MM4: keyframes of stored videos for agents (host op media.analyze → tool media.view). An
 // on-demand hidden window (sandboxed, no preload, strict CSP, a private in-memory session that
 // reaches nothing but the analyzer's routes; media-analyzer-window.ts, media-analyzer-routes.ts)
 // reads the job's blob, samples small grey signatures across its time, and draws the moments

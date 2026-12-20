@@ -158,13 +158,14 @@ test('skills.save over a shared skill is setup; my own skill, a new one or a mai
 
 test('files the map did not know: send_file and secrets.import read, secrets.export writes, file: URLs read, other path arguments by category', () => {
   const file = path.join(root, 'elsewhere', 'a.pdf');
-  assert.deepEqual(caps(needsOf(realTool('devices.send_file'), { to: 'Tower', path: file }, action(), ctx())), [['read', file]]);
+  assert.deepEqual(caps(needsOf(realTool('files.send'), { to: 'Tower', path: file }, action(), ctx())), [['read', file]]);
   assert.deepEqual(caps(needsOf(realTool('secrets.import'), { path: file }, action(), ctx())), [['accounts', null], ['read', file]]);
   assert.deepEqual(caps(needsOf(realTool('secrets.export'), { path: file }, action(), ctx())), [['accounts', null], ['write', file]]);
   const url = pathToFileURL(file).href;
   assert.deepEqual(caps(needsOf(realTool('browser.open'), { url }, action(), ctx())), [['web', null], ['read', file]]);
   assert.deepEqual(caps(needsOf(realTool('web.fetch'), { url }, action(), ctx())), [['web', null], ['read', file]]);
-  assert.deepEqual(caps(needsOf(realTool('browser.batch'), { steps: [{ action: 'open', url }] }, action(), ctx())), [['web', null], ['read', file]], 'nested too');
+  assert.deepEqual(caps(needsOf(realTool('browser.act'), { steps: [{ action: 'fill', ref: 'e1', value: url }] }, action(), ctx())), [['web', null], ['read', file]], 'nested too');
+  assert.deepEqual(caps(needsOf(realTool('browser.act'), { steps: [{ action: 'click', ref: 'e1' }, { action: 'upload', ref: 'e2', files: [file, url] }] }, action(), ctx())), [['web', null], ['read', file]], 'an upload among several steps reads the file as well');
   assert.deepEqual(caps(needsOf(realTool('browser.act'), { files: [file] }, action(), ctx())), [['web', null], ['read', file]], 'an upload reads the file');
   assert.deepEqual(caps(needsOf(realTool('media.view'), { path: file }, action(), ctx())), [['read', file]]);
   assert.deepEqual(caps(needsOf({ category: 'write_local' }, { path: file }, action(), ctx())), [['write', file]]);
@@ -189,6 +190,7 @@ test('fingerprints hold what a step does, not its free text', () => {
 /** Tools of a changing category that need no switch: they change only the company's own data. */
 const INTERNAL: ReadonlySet<string> = new Set([
   'agents.split_merge', // merges an agent's own parts
+  'calendar.save', // a new entry nobody is invited to stays the person's own; everything else needs message (tested below)
   'call.phone', // its default action only reads; set needs setup (calls/phone-policy.test.ts)
   'media.describe', 'media.image', 'media.music', 'media.segments', 'media.sound', 'media.speak', 'media.video', // into the company's file store
   'skills.save', // my own skill (a shared one: setup, tested above)
@@ -203,16 +205,24 @@ test('every built-in and device tool of a changing category maps to a switch, or
   const devices = deviceTools({ computer: { activity: fake, platform: 'win32', canControl: () => false } as never, browser: fake, phone: fake, link: fake });
   const unmapped = [...builtinTools(), ...devices]
     .filter((tool) => CHANGING.has(tool.category) && !INTERNAL.has(tool.name))
-    .filter((tool) => needsOf(tool, { ...required(tool), agentId: 'ag_other' }, action(), { agentId: 'ag_a' }).length === 0)
+    .filter((tool) => needsOf(tool, { ...required(tool), agent: 'ag_other' }, action(), { agentId: 'ag_a' }).length === 0)
     .map((tool) => `${tool.name} (${tool.category})`);
   assert.deepEqual(unmapped, []);
 });
 
-test('calendar.meeting needs message unless it creates an entry nobody is invited to (invitations, changes, cancellations and answers reach people)', () => {
-  const tool = realTool('calendar.meeting');
+test('calendar.save needs message unless it creates an entry nobody is invited to (invitations, changes, cancellations and answers reach people)', () => {
+  const tool = realTool('calendar.save');
   const need = (args: Record<string, unknown>) => caps(needsOf(tool, args, action(), ctx()));
-  assert.deepEqual(need({ action: 'create', title: 'Focus', start: '2026-12-01T09:00' }), []);
-  assert.deepEqual(need({ action: 'create', title: 'Focus', start: '2026-12-01T09:00', with: [] }), [], 'an empty list invites nobody');
-  assert.deepEqual(need({ action: 'create', title: 'Sync', start: '2026-12-01T09:00', with: ['a@example.com'] }), [['message', null]]);
-  for (const kind of ['change', 'cancel', 'answer']) assert.deepEqual(need({ action: kind, id: 'cev_1' }), [['message', null]], kind);
+  assert.deepEqual(need({ title: 'Focus', start: '2026-12-01T09:00' }), []);
+  assert.deepEqual(need({ title: 'Focus', start: '2026-12-01T09:00', with: [] }), [], 'an empty list invites nobody');
+  assert.deepEqual(need({ title: 'Sync', start: '2026-12-01T09:00', with: ['a@example.com'] }), [['message', null]]);
+  for (const args of [{ id: 'cev_1' }, { id: '' }, { id: 'cev_1', cancel: true }, { id: 'cev_1', answer: 'accepted' }, { cancel: true }, { answer: 'declined' }]) assert.deepEqual(need(args), [['message', null]], JSON.stringify(args));
+  // calendar.meeting (until 0.3.70): its `action` goes through shape first, as in the registry, and needs the same.
+  const old = (args: Record<string, unknown>) => need(tool.shape!(args));
+  assert.deepEqual(old({ action: 'create', title: 'Focus', start: '2026-12-01T09:00', id: 'cev_1', answer: 'accepted' }), [], 'create never read id or answer');
+  assert.deepEqual(old({ action: 'create', title: 'Sync', start: '2026-12-01T09:00', with: ['a@example.com'] }), [['message', null]]);
+  for (const kind of ['change', 'cancel', 'answer']) {
+    assert.deepEqual(old({ action: kind, id: 'cev_1' }), [['message', null]], kind);
+    assert.deepEqual(old({ action: kind }), [['message', null]], `${kind} without id`);
+  }
 });

@@ -309,7 +309,7 @@ export class AppPhones implements PhoneDriver {
     if (serial) return serial;
     const all = this.serials();
     if (all.length === 1) return all[0];
-    if (all.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${all.join(', ')}); pass serial.`);
+    if (all.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${all.join(', ')}); pass one as device.`);
     throw new WorkforceError('unavailable', `No phone is connected through the Autark app right now. ${NOT_SENT}`);
   }
 

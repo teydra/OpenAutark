@@ -1,4 +1,4 @@
-// Owns: what an address condition matches (browser.wait, `waitFor.url`, the side browser's wait). Never: parses or opens a URL.
+// Owns: what an address condition matches (`waitFor.url`, the side browser's wait). Never: parses or opens a URL.
 // Matching runs synchronously, so a timeout or a stop cannot interrupt it: no regex (a `*` pattern would backtrack), a
 // two-pointer wildcard walk instead, and a longest pattern and address it will look at.
 

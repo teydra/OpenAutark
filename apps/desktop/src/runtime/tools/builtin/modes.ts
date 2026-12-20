@@ -19,15 +19,16 @@ import { knownMode, specialistsFor } from '../../modes/strategy.ts';
 const KEY = { type: 'string', minLength: 1, maxLength: 64 } as const;
 const NAMES = { type: 'array', items: KEY, maxItems: LIMITS.items } as const;
 
-const listModes = defineTool<{ key?: string }>({
+const listModes = defineTool<{ mode?: string }>({
   name: 'modes.list',
+  oldFields: { key: 'mode' },
   description: 'Lists the modes, or shows one whole with its instructions, skills and tools.',
-  inputSchema: { type: 'object', properties: { key: { ...KEY, description: 'One mode to show whole.' } }, additionalProperties: false },
+  inputSchema: { type: 'object', properties: { mode: { ...KEY, description: 'One mode to show whole, by its key.' } }, additionalProperties: false },
   category: 'read',
   needs: {},
-  describe: (args) => internal(args.key ? `Read mode ${args.key}` : 'List modes'),
+  describe: (args) => internal(args.mode ? `Read mode ${args.mode}` : 'List modes'),
   async run(args, ctx) {
-    if (!args.key) {
+    if (!args.mode) {
       return json(ctx.services.modes.list().map((mode) => {
         const specialists = specialistsFor(ctx.services, mode.key, ctx.agent.id);
         return {
@@ -36,39 +37,41 @@ const listModes = defineTool<{ key?: string }>({
         };
       }));
     }
-    const found = knownMode(ctx.services, args.key);
+    const found = knownMode(ctx.services, args.mode);
     return 'mode' in found ? json(found.mode) : failure(found.error);
   },
 });
 
-const saveMode = defineTool<ModeSaveInput>({
+const saveMode = defineTool<Omit<ModeSaveInput, 'key'> & { mode: string }>({
   name: 'modes.save',
-  description: 'Creates or changes a mode: instructions, skills, tools and routing for one kind of work. Left-out fields keep their values; a built-in key replaces that mode company-wide.',
+  oldFields: { key: 'mode' },
+  description: 'Creates or changes a mode: instructions, skills, tools and routing for one kind of work. What I leave out keeps its value. The key of a built-in mode replaces that mode for the whole company.',
   inputSchema: {
     type: 'object',
     properties: {
-      key: { ...KEY, description: 'lowercase-hyphen.' }, from: { ...KEY, description: 'A mode to copy first.' },
+      mode: { ...KEY, description: 'Its key, lowercase-hyphen.' }, from: { ...KEY, description: 'A mode to copy first.' },
       name: { type: 'string', minLength: 1, maxLength: LIMITS.name },
       description: { type: 'string', minLength: 1, maxLength: LIMITS.description, description: 'The kind of work.' },
-      instructions: { type: 'string', minLength: 1, maxLength: LIMITS.instructions, description: 'Its prompt section.' },
-      skills: { ...NAMES, description: 'Missing ones are saved and reported.' }, tools: { ...NAMES, description: 'Name patterns: "*" all, "!shell.*" leaves out.' },
+      instructions: { type: 'string', minLength: 1, maxLength: LIMITS.instructions, description: 'Its section of the prompt.' },
+      skills: { ...NAMES, description: 'Missing ones are saved and reported.' }, tools: { ...NAMES, description: 'Name patterns: "*" is all, "!shell.*" leaves out.' },
       category: { type: 'string', enum: [...MODE_CATEGORIES], description: 'For model routing.' },
       workspace: { type: 'string', enum: ['', ...MODE_WORKSPACES] },
-      verifier: { type: 'string', maxLength: LIMITS.verifier, description: 'Rubric a finished task is checked against.' },
+      verifier: { type: 'string', maxLength: LIMITS.verifier, description: 'The rubric a finished task is checked against.' },
     },
-    required: ['key'], additionalProperties: false,
+    required: ['mode'], additionalProperties: false,
   },
   category: 'agents',
   needs: { gate: 'setup' },
   describe: (args, ctx) => {
-    const key = args.key.trim().toLowerCase();
+    const key = args.mode.trim().toLowerCase();
     const current = ctx.services.modes.list().find((mode) => mode.key === key);
     const what = !current ? `Create mode "${args.name ?? key}"` : current.source === 'user' ? `Change mode "${current.name}"` : `Replace the built-in mode "${current.name}"`;
     return { summary: args.from ? `${what} from a copy of "${args.from}"` : what, resource: `modes/${key}.md`, reversible: true, external: false };
   },
   async run(args, ctx) {
     try {
-      const { mode, unknownSkills } = ctx.services.modes.save(args);
+      const { mode: key, ...rest } = args;
+      const { mode, unknownSkills } = ctx.services.modes.save({ ...rest, key });
       return json({
         ok: true, key: mode.key, name: mode.name,
         ...(mode.overrides ? { replacesBuiltin: true, note: `Deleting <data>/modes/${mode.key}.md brings the built-in mode back.` } : {}),

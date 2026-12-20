@@ -16,7 +16,7 @@ import { FakeHub } from '../calls/live/fake-hub.ts';
 import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 
 const timers = { set: () => 0, clear: () => undefined };
-const tool = callTools.find((one) => one.name === 'chat.call')!;
+const tool = callTools.find((one) => one.name === 'call.ring')!;
 
 function setup() {
   const h = harness();

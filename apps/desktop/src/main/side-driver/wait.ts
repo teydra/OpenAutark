@@ -1,4 +1,4 @@
-// browser.wait in a side tab without a polling loop – the condition is checked once, then
+// Waiting for a page (`waitFor`) in a side tab without a polling loop – the condition is checked once, then
 // again only when the page reports something: a navigation or load, a dialog, network activity, or a
 // document change from the isolated world's MutationObserver (switched on only while someone waits).
 // text = the page's visible text contains it; gone = it no longer does; url = the address contains it (or matches a *

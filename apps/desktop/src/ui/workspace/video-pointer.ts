@@ -1,4 +1,4 @@
-// "Comment at 0:12.4": the pointer to a moment of a video that goes into a chat's draft, in media.look's clock so agents
+// "Comment at 0:12.4": the pointer to a moment of a video that goes into a chat's draft, in media.view's clock so agents
 // read it back. "[intro_v2.mp4 @ 0:12.4] " – with the id's start when another clip has the same name or the name was cut.
 // Owns: that text. Never: the DOM, a player or a draft.
 

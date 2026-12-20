@@ -134,7 +134,7 @@ function ringSetup() {
   createCalls(services, { timers: { set: () => 0, clear: () => undefined }, fetch });
   // calls v3: without to, chat.call rings in a 1:1 and joins in a group – these rings go through the person's 1:1
   const chat = h.chats.get(findOrCreateDirect(services, HUMAN_ID, 'ag_ava'))!;
-  const tool = callTools.find((one) => one.name === 'chat.call')!;
+  const tool = callTools.find((one) => one.name === 'call.ring')!;
   const ctx: ToolContext = { agent: ava, runId: 'run_1', mode: 'general', services, signal: new AbortController().signal, status: () => undefined, conversationId: chat.id };
   const call = async (args: Record<string, unknown>) => (await tool.run(args, ctx)).structured as Record<string, any>;
   const row = (callId: string) => h.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((one) => one?.id === callId)!;

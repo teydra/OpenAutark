@@ -68,7 +68,7 @@ test('proof (c): an agent in a running call pulls another agent in; one already 
   assert.deepEqual(f.hub.roles.filter((one) => one.agentId === 'ag_mia'), [{ callId, agentId: 'ag_mia', role: 'in', by: 'agent:ag_ava', why: 'Mia knows the server logs' }], 'who brought it and why');
   const again = await f.run(invite, 'ag_ava', { agents: ['Mia', 'Nobody'], why: 'again' });
   assert.deepEqual(again.result?.refused, [{ name: 'Mia', why: 'already in the call' }, { name: 'Nobody', why: 'no active agent by this id or name' }]);
-  const knock = await f.run(invite, 'ag_theo', { callId, agents: ['Ben'], why: 'I wrote that chapter' }, 'ch_elsewhere');
+  const knock = await f.run(invite, 'ag_theo', { call: callId, agents: ['Ben'], why: 'I wrote that chapter' }, 'ch_elsewhere');
   assert.deepEqual([knock.result?.knocked, knock.result?.added], [['Theo'], []], 'outside the call: I knock, I bring nobody');
   assert.equal(f.hub.role(callId, 'ag_theo'), 'knocking');
   const none = await f.run(invite, 'ag_theo', { why: 'x' }, 'ch_elsewhere');
@@ -112,7 +112,7 @@ test('call.leave: an agent steps back to the background or out, with its note; o
 test('the person\'s calls.role and calls.invite: let a knocking agent in, send one to the background, add agents', async (t) => {
   const f = setup(t);
   const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: f.chat.id });
-  await f.run(invite, 'ag_theo', { callId, why: 'I wrote that chapter' }, 'ch_elsewhere');
+  await f.run(invite, 'ag_theo', { call: callId, why: 'I wrote that chapter' }, 'ch_elsewhere');
   const letIn = await f.owner.call<CallLiveState>('calls.role', { callId, agentId: 'ag_theo', role: 'in' });
   assert.equal(letIn.agents.find((one) => one.agentId === 'ag_theo')?.role, 'in');
   assert.deepEqual(f.hub.roles.at(-1), { callId, agentId: 'ag_theo', role: 'in', by: 'person' });
@@ -167,8 +167,8 @@ test('who may join a group\'s call: its members; an agent cannot bring in anothe
   const refused = await f.run(invite, 'ag_ava', { agents: ['Theo'], why: 'he knows' });
   assert.deepEqual([refused.result?.added, refused.result?.refused], [[], [{ name: 'Theo', why: 'not in this chat – ask the person to add it' }]]);
   assert.equal(f.hub.role(callId, 'ag_theo'), undefined);
-  await f.run(invite, 'ag_theo', { callId, why: 'I wrote that' }, 'ch_elsewhere');
-  const asListener = await f.run(leave, 'ag_theo', { callId, to: 'listening' }, 'ch_elsewhere');
+  await f.run(invite, 'ag_theo', { call: callId, why: 'I wrote that' }, 'ch_elsewhere');
+  const asListener = await f.run(leave, 'ag_theo', { call: callId, to: 'listening' }, 'ch_elsewhere');
   assert.match(asListener.error ?? '', /only knock/, 'a knock is no way to the background, where the call is read');
   assert.equal(f.hub.role(callId, 'ag_theo'), 'knocking');
   assert.match(await bringIn(f, callId, 'Theo'), /cannot come in: not in this chat/, 'a yes the voice heard is not the person\'s tap');
@@ -189,7 +189,7 @@ test('who may join a 1:1\'s call: nobody else – not by an agent, not by the pe
   const added = await f.owner.call<CallInviteResult>('calls.invite', { callId, agents: ['ag_theo'] });
   assert.deepEqual([added.added, added.refused], [[], [{ name: 'Theo', why }]]);
   for (const role of ['in', 'listening'] as const) await assert.rejects(f.owner.call('calls.role', { callId, agentId: 'ag_theo', role }), /private 1:1/);
-  const knock = await f.run(invite, 'ag_theo', { callId, why: 'let me in' }, 'ch_elsewhere');
+  const knock = await f.run(invite, 'ag_theo', { call: callId, why: 'let me in' }, 'ch_elsewhere');
   assert.match(knock.error ?? '', /private 1:1/);
   assert.match(await bringIn(f, callId, 'Theo'), /private 1:1|Only an agent of this chat/);
   assert.equal(f.hub.roles.some((one) => one.agentId === 'ag_theo'), false);

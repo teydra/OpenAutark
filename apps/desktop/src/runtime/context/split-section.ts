@@ -71,7 +71,7 @@ export function splitSection(facts: SplitFacts): string {
 
 export const ACTIVE_HEADER = '## My parts';
 export const ACTIVE_TAIL = 'Questions reach me right away. Parts marked notify, and parts that did not finish, return early, the rest together. '
-  + 'agents.split_tell talks to them, agents.split_results {steps} shows more of what one does.';
+  + 'agents.split_tell talks to them, agents.split_results {lastSteps} shows more of what one does.';
 const LINE_CHARS = 640;
 /** A working part's newest steps shown here (owner 13.11.2026: "was die gerade sagen … nicht Kontext überfüllt"). */
 export const RECENT_STEPS = 3;
@@ -183,7 +183,7 @@ export function shownParts(parts: readonly SplitView[]): { full: SplitView[]; fo
   for (const part of parts) if (!picked.has(part.id)) counts.set(foldedState(part), (counts.get(foldedState(part)) ?? 0) + 1);
   if (!counts.size) return { full };
   const rest = parts.length - full.length;
-  return { full, folded: `- ${rest} more: ${[...counts].map(([state, count]) => `${count} ${state}`).join(', ')} – agents.split_results {"groupId", "idx"} shows one.` };
+  return { full, folded: `- ${rest} more: ${[...counts].map(([state, count]) => `${count} ${state}`).join(', ')} – agents.split_results {"group", "part"} shows one.` };
 }
 
 /**

@@ -9,11 +9,14 @@ import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { searchChats } from '../../../src/runtime/tools/builtin/chat-search.ts';
+import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import { guestContext } from '../../../src/runtime/tools/guest.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { localAgentTurn, text, type ToolContext } from '../../../src/runtime/tools/types.ts';
 
+// chat.read with a query searches (chat.search before 19.12.2026, still its old name: the single-chat calls below use it).
+const searchChats = chatTools.find(tool => tool.name === 'chat.read')!;
+const OLD_NAME = 'chat.search';
 const agent = { id: 'ag_ada', name: 'Ada' } as Agent;
 const runId = 'run_search';
 const chatId = 'ch_garden';
@@ -149,7 +152,7 @@ test('a concurrent resend under another tool cannot join a running search or exe
 });
 
 for (const rankedSearch of [false, true]) {
-  test(`chat.search (ranked=${rankedSearch}) rejects an agent archived after the turn started`, async t => {
+  test(`chat.read with a query (ranked=${rankedSearch}) rejects an agent archived after the turn started`, async t => {
     const { services, registry } = runtime(rankedSearch);
     const turn = { ...base, ...localAgentTurn(services, agent, runId) };
     t.mock.method(services.org, 'get', () => ({ ...agent, archivedAt: 0 }));
@@ -162,7 +165,7 @@ for (const rankedSearch of [false, true]) {
     assert.equal(run.mock.callCount(), 0);
   });
 
-  test(`chat.search (ranked=${rankedSearch}) searches across chats and in one chat without replay after membership ends`, async t => {
+  test(`chat.read with a query (ranked=${rankedSearch}) searches across chats and in one chat without replay after membership ends`, async t => {
     const { services, registry } = runtime(rankedSearch);
     const db = new Db(':memory:');
     services.db = db;
@@ -192,7 +195,7 @@ for (const rankedSearch of [false, true]) {
     const query = rankedSearch ? 'orchid river' : 'orch gard';
     const searches = [{ query }, { query, chatId }];
     for (const args of searches) {
-      const output = await registry.call(searchChats.name, args, turn, args.chatId ?? 'all');
+      const output = await registry.call(args.chatId ? OLD_NAME : searchChats.name, args, turn, args.chatId ?? 'all');
       assert.match(JSON.stringify(output), /orchid garden/);
     }
 
@@ -203,7 +206,7 @@ for (const rankedSearch of [false, true]) {
     const batches = t.mock.method(db, 'all');
     const search = t.mock.method(services.chats, 'search');
     for (const args of searches) {
-      const replay = await registry.call(searchChats.name, args, turn, args.chatId ?? 'all');
+      const replay = await registry.call(args.chatId ? OLD_NAME : searchChats.name, args, turn, args.chatId ?? 'all');
       assert.equal(replay.isError, true);
       assert.match(JSON.stringify(replay), /withheld/);
       assert.doesNotMatch(JSON.stringify(replay), /orchid garden/);
@@ -219,12 +222,12 @@ for (const rankedSearch of [false, true]) {
     conversations.upsertMember({ ...member, joinedAt: 3 });
     const retry = await registry.call(searchChats.name, { query }, turn, 'all');
     assert.match(JSON.stringify(retry), /withheld/, 'even a current member needs a fresh call id');
-    const fresh = await registry.call(searchChats.name, { query, chatId }, turn, 'fresh');
+    const fresh = await registry.call(OLD_NAME, { query, chatId }, turn, 'fresh');
     assert.match(JSON.stringify(fresh), /orchid garden/);
     assert.equal(search.mock.callCount(), 2);
   });
 
-  test(`chat.search (ranked=${rankedSearch}) denies guests, foreign turns and unverified callers before readers`, async () => {
+  test(`chat.read with a query (ranked=${rankedSearch}) denies guests, foreign turns and unverified callers before readers`, async () => {
     const { services, registry } = runtime(rankedSearch);
     const foreign = runtime(rankedSearch).services;
     const local = { ...base, ...localAgentTurn(services, agent, runId) };
@@ -245,9 +248,11 @@ for (const rankedSearch of [false, true]) {
       for (const args of [{ query: 'orchid' }, { query: 'orchid', chatId, limit: 1 }]) {
         await assert.rejects(searchChats.run(args, { ...caller, services }), { code: 'forbidden' });
         // No call id, so even the refusal needs no journal lookup.
-        const output = await registry.call(searchChats.name, args, caller, '');
-        assert.equal(output.isError, true);
-        assert.match(JSON.stringify(output), /verified agent/);
+        for (const name of [searchChats.name, OLD_NAME]) {
+          const output = await registry.call(name, args, caller, '');
+          assert.equal(output.isError, true);
+          assert.match(JSON.stringify(output), /verified agent/);
+        }
       }
     }
     assert.deepEqual(reads, []);

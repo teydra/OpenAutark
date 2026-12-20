@@ -16,17 +16,19 @@ import { clip, defineTool, internal } from './util.ts';
 const TEXT_MAX = 600;
 type How = 'say' | 'know' | 'correct';
 
-export const callSay = defineTool<{ text: string; how?: How; callId?: string }>({
+export const callSay = defineTool<{ text: string; how?: How; call?: string }>({
   name: 'call.say',
-  description: "Gives the live call's voice something from anywhere: say (it says it in its words), know (a quiet fact for it) or correct (it corrects what it said wrongly). For work outside the call's chat; a post in the call's chat is the same as say.",
+  oldFields: { callId: 'call' },
+  description: "Gives the live call's voice something to say, know or correct, from anywhere. It is for work outside the call's chat; a post in the call's chat does the same as say.",
   inputSchema: {
     type: 'object',
     properties: {
-      text: { type: 'string', maxLength: TEXT_MAX, description: 'What the voice should say, know or correct – plain words, ≤ 600 characters.' },
-      how: { type: 'string', enum: ['say', 'know', 'correct'], description: "say (default): it says it in its words; know: a quiet fact for it, not spoken; correct: replaces what it said wrongly." },
-      callId: { type: 'string', description: 'The call; default the live call I am in.' },
+      text: { type: 'string', maxLength: TEXT_MAX, description: 'Plain words.' },
+      how: { type: 'string', enum: ['say', 'know', 'correct'], description: 'say (default): it says it in its own words; know: a quiet fact, not spoken; correct: it replaces what it said wrongly.' },
+      call: { type: 'string', description: 'Default the call in this chat, else the one I am part of.' },
     },
     required: ['text'],
+    additionalProperties: false,
   },
   category: 'think',
   needs: {},
@@ -37,11 +39,13 @@ export const callSay = defineTool<{ text: string; how?: How; callId?: string }>(
     const how: How = args.how === 'know' || args.how === 'correct' ? args.how : 'say';
     const live = liveOf(ctx.services);
     const hub = live?.hub;
-    const entry = args.callId ? hub?.entry(args.callId) : hub?.callsOf(ctx.agent.id)[0];
+    // the call named (by its own id or its chat's), else the one in this chat, else the one I am part of
+    const inChat = (chat: string | undefined) => (chat ? hub?.entry(hub.byChat(chat)?.callId ?? '') : undefined);
+    const entry = args.call ? hub?.entry(args.call) ?? inChat(args.call) : inChat(ctx.conversationId) ?? hub?.callsOf(ctx.agent.id)[0];
     // a call is as private as its chat (calls-chat.ts mayJoin, as call.invite): naming one I am not in is no way into it
     const closed = entry && !hub?.callsOf(ctx.agent.id).includes(entry) ? mayJoin(ctx.services, entry.state, ctx.agent.id, `agent:${ctx.agent.id}`, 'listening') : undefined;
     if (closed) return failure(`I cannot speak into this call: ${closed}. I write in the chat instead.`);
-    if (!hub || !entry) return failure(args.callId ? `No live call ${args.callId} on this PC.` : 'I am in no live call on this PC.');
+    if (!hub || !entry) return failure(args.call ? `No live call ${args.call} on this PC.` : 'I am in no live call on this PC.');
     const spoken = how === 'correct' ? `Correction: ${text}` : text;
     const s = ctx.services;
     const session = voiceFor(entry, ctx.agent.id); // my own mouth in the call, else its shared voice

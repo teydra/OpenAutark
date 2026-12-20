@@ -38,7 +38,7 @@ keeping when I would use it again here; what only fits their tooling stays behin
    report to, and one line of what they do. Entries that are not agents (install notes, READMEs) I skip.
 2. I map each one: `name` = their name as it is (else a first name I pick), `role` = the job in a
    few words, `instructions` = goal + backstory or the prompt body, rewritten for this team (without
-   framework details such as `llm`, `tools`, `allow_delegation`, output files). `managerId`: the agent
+   framework details such as `llm`, `tools`, `allow_delegation`, output files). `manager`: the agent
    they report to once it exists, else myself. `mode`: a matching mode (`modes.list`), else I leave it out.
 3. API keys, tokens and passwords in the files stay out of instructions and memory: a key the team needs
    goes into the vault (`secrets.*`), and I refer to it by its ID.

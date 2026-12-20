@@ -1,4 +1,4 @@
-// Browser-Ask in the person's browser (Konrad 05.12.2026): browser.batch's steps go to main as one act call, so a batch with a
+// Browser-Ask in the person's browser (Konrad 05.12.2026): the steps of browser.act go to main as one act call, so a run with a
 // step that could send, post or pay is cut here: the steps before it run, then the driver describes that step (action
 // 'describe', runs nothing), the gate asks (commit-gate.ts), and the step goes out with `expect` – the role and name the
 // driver must still find at the click. A declined or timed-out step stops the batch: it and everything after never start.

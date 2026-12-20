@@ -8,6 +8,6 @@ import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 
 test('chat.list says it lists only my chats, and that a colleague\'s 1:1 with the person is real and not listed', () => {
   const list = chatTools.find((tool) => tool.name === 'chat.list')!;
-  assert.match(list.description, /only mine/);
-  assert.match(list.description, /colleague's chats, also each colleague's own 1:1 with the person, are real and not listed/);
+  assert.match(list.description, /Only mine: /);
+  assert.match(list.description, /a colleague's chats, also their own 1:1 with the person, exist without being listed here/);
 });

@@ -23,11 +23,14 @@ const OLD_APP = (what: string) => `This Autark app version cannot ${what} yet �
 
 /** Says in one line what is true for a tool with no link route: it works over ADB, not yet over the Autark link. */
 export const noLinkRoute = (kind: Maintenance['kind']) => new WorkforceError('unavailable',
-  `phone.${kind} works over ADB, not yet over the Autark link. This phone is linked through the Autark app, and this tool needs its ADB serial: pass it from phone.devices or set ADB up (skill phone-adb). No command was sent.`);
+  `phone.${kind} works over ADB, not yet over the Autark link. This phone is linked through the Autark app, and no ADB phone here is surely the same one: pass its ADB serial from phone.status as device or set ADB up (skill phone-adb). No command was sent.`);
+
+/** What the link itself can answer; everything else needs ADB. */
+export const overLink = (kind: Maintenance['kind']): boolean => kind === 'status' || kind === 'logcat';
 
 const noTarget = (serial: string | undefined, phones: PhoneDevice[]) => new WorkforceError(serial ? 'not_found' : 'conflict', serial
-  ? `Phone ${serial} is not connected through the Autark app right now (app phones: ${phones.map((phone) => phone.serial).join(', ') || 'none'}); pass one of those as serial. No command was sent.`
-  : phones.length ? `Several phones are connected through the Autark app (${phones.map((phone) => phone.serial).join(', ')}); pass serial, one of those. No command was sent.`
+  ? `Phone ${serial} is not connected through the Autark app right now (app phones: ${phones.map((phone) => phone.serial).join(', ') || 'none'}); pass one of those as device. No command was sent.`
+  : phones.length ? `Several phones are connected through the Autark app (${phones.map((phone) => phone.serial).join(', ')}); pass one of those as device. No command was sent.`
     : 'No phone is connected through the Autark app right now. No command was sent.');
 
 export const LOG_SCOPE = `Autark’s own log on this phone only (the Autark app’s process), not the whole phone’s log: other apps and the system need ADB. Tokens, keys, passwords, e-mail addresses and phone numbers show as [redacted]; at most the newest ${LOG_LINES_MAX} lines within ${LOG_CHARS_MAX} characters.`;
@@ -66,7 +69,7 @@ export function logOf(serial: string, raw: unknown, count: number): Record<strin
 
 /** One maintenance call on an app phone (drivers.ts calls it when the app phone is the target). */
 export async function appMaintenance(app: LinkPhones, serial: string | undefined, op: Maintenance, signal: AbortSignal, job?: string): Promise<unknown> {
-  if (op.kind !== 'status' && op.kind !== 'logcat') throw noLinkRoute(op.kind);
+  if (op.kind !== 'status' && op.kind !== 'logcat') throw noLinkRoute(op.kind); // overLink, spelled out for the types
   if (op.kind === 'logcat' && op.package !== undefined) throw new WorkforceError('bad_request', 'Over the Autark link phone.logcat reads Autark’s own log only, so it takes no package. Other apps’ logs need ADB. No command was sent.');
   const ask = op.kind === 'logcat' ? logAsk(op) : undefined;
   const phones = await app.devices();

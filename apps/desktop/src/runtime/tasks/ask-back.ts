@@ -25,7 +25,7 @@ export function askBackLine(s: Parameters<typeof nameOf>[0], task: Task, by: str
   const dropper = by === task.createdBy ? '' : ` by ${nameOf(s, by)}`;
   const why = task.result?.summary?.trim();
   return `My ask to ${person} "${excerpt(task.title, 120)}" was dropped${dropper} without their answer${why ? ` (${excerpt(why, 200)})` : ''}. `
-    + 'A question to the person never just disappears: does the work still need it? Then ask again (tasks.add for the person) or set the wait anew; '
+    + 'A question to the person never just disappears: does the work still need it? Then ask again (tasks.save for the person) or set the wait anew; '
     + 'otherwise close what waited on it with a line why.';
 }
 

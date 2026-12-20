@@ -110,7 +110,7 @@ test('computer.act takes no expect.window: a window that should open is waitFor.
   const act = computerTools(rig().computer).find((tool) => tool.name === 'computer.act')!;
   const errors = validate({ ref: 'e2', action: 'invoke', expect: { window: 'speichern' } }, act.inputSchema);
   assert.match(errors.join('\n'), /^expect\.window: unknown property/);
-  assert.match(JSON.stringify(act.inputSchema), /waitFor\.window/);
+  assert.match(JSON.stringify(act.inputSchema), /A window that should open goes into waitFor/);
 });
 
 test('inFront: a window start holds my pointer lease while it runs; another agent holding the lease is refused', async () => {

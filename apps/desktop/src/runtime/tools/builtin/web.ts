@@ -214,12 +214,12 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
 
   const webFetch = defineTool<FetchArgs>({
     name: 'web.fetch',
-    description: 'Fetches a web page or API response as plain text, up to about 2 MB. A stored secret goes into a header by its handle.',
+    description: 'Fetches a web page or an API response as plain text, up to about 2 MB. It reads an address I already have; web.search finds addresses. A stored secret goes into a header by its handle.',
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', minLength: 8, maxLength: 4000 }, maxChars: { type: 'integer', minimum: 200, maximum: 200_000 },
-        headers: { type: 'object', additionalProperties: { type: 'string', maxLength: 4000 }, description: 'A value can hold "secret://<id>", e.g. "Bearer secret://<id>", replaced when sent (then no redirect).' },
+        url: { type: 'string', minLength: 8, maxLength: 4000 }, maxChars: { type: 'integer', minimum: 200, maximum: 200_000, description: 'How much of the text I want back.' },
+        headers: { type: 'object', additionalProperties: { type: 'string', maxLength: 4000 }, description: 'A value can hold "secret://<id>", e.g. "Bearer secret://<id>", filled in when sent; then no redirect is followed.' },
       },
       required: ['url'], additionalProperties: false,
     },

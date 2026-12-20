@@ -481,7 +481,7 @@ watcher's ring and morning-pass timers §4.3).
   the app snapshot with the task details, and each chat's newest 60 lines (never a line on its way), and gives the
   snapshot and the 40 chats written last back at start, so a chat opens at once without its PC.
 * **What an agent reads** (13.11.2026, `context/render.ts` lineLabel): every chat line it receives – delta, fold,
-  chat.read, chat.search, the ledger – carries `[ch_… "Title" · Author · HH:MM #seq]` (the owner "Name (CEO)", a quiet
+  chat.read (also with `query`), the ledger – carries `[ch_… "Title" · Author · HH:MM #seq]` (the owner "Name (CEO)", a quiet
   author "(quiet)", a system line without author); its volatile prompt has "## My chats" (`context/chat-overview.ts`:
   up to 40 chats, newest activity first, `ch_… · title · last author: last line…`, archived marked; B-092: a chat a person
   is in carries " · <Name> reads here"; task threads are left out – they stand in "## My quests") instead of the former
@@ -603,12 +603,14 @@ watcher's ring and morning-pass timers §4.3).
   `day.add`, `todos.add` and the old quick routing are gone.
 * **The agent's four task commands** (`tools/builtin/tasks.ts`, `tasks-list.ts`, `tasks-remind.ts`, `tasks-util.ts`; all
   four in the base core set; they replace twenty – `tasks.create/give/finish/get`, `todos.prepare`, `schedules.*` and the
-  calendar's to-do tools): `tasks.add {title, for?, quest? ("new" with doneWhen), at?, minutes?, notes?, ask?, after?,
-  doneWhen?, effort?, priority?}` – a to-do in a quest for me, a colleague, the person or "team", or a new quest (default:
-  the quest of this turn's work); `tasks.update {id?, title?, notes?, doneWhen?, for? (= give), at? ("" clears),
-  minutes?, quest?, after?, status? (open · waiting · done · dropped), waiting? (one line), result?, evidence?, effort?,
-  priority?, quiet?, alsoHandled?}` – done needs a result and runs the one verification; the follow-ups of a close are what
-  this turn set up (new to-dos and reminders), listed by themselves; `tasks.list {id?, who?, search?, done?}` – my quests,
+  calendar's to-do tools; since 19.12.2026 `tasks.save` is what `tasks.add` and `tasks.update` were, both old names
+  aliases of it): `tasks.save` without `id` and with `{title, for?, quest? ("new" with doneWhen), at?, minutes?, notes?,
+  ask?, after?, doneWhen?, effort?, priority?}` – a to-do in a quest for me, a colleague, the person or "team", or a new
+  quest (default: the quest of this turn's work); with `id` (or neither id nor title: this turn's task) only what it names
+  changes – `title?, notes?, doneWhen?, for? (= give), at? ("" clears), minutes?, quest?, after?, status? (open · done ·
+  dropped), waiting? (one line; "" ends it), result?, evidence?, effort?, priority?, quiet?, alsoHandled?` – done needs a
+  result and runs the one verification; the follow-ups of a close are what this turn set up (new to-dos and reminders),
+  listed by themselves; `tasks.list {id?, who?, query?, done?}` – my quests,
   or one quest or to-do whole with every owner's to-dos, waits, the ended ones and its thread; `tasks.remind` – my own note
   (§4.6). Times go through `parseWhen(value, now, profile zone)` (`tools/builtin/util.ts`, §4.7). A preparation for the
   person is a notes paragraph ("Prepared by <name>: …").
@@ -634,7 +636,7 @@ watcher's ring and morning-pass timers §4.3).
   task's last wait line in its thread instead of adding one. A line of the one a task waits on, a person or a colleague,
   does not reopen it – it wakes the owner with the task, and the owner moves it (`chat/delivery-route.ts`). Progress goes
   into the thread.
-* **To-dos with widgets**: an agent's ask block in a message, or `tasks.add` with `ask` for the person, becomes the
+* **To-dos with widgets**: an agent's ask block in a message, or `tasks.save` with `ask` for the person, becomes the
   person's to-do with a widget (confirm, choice, form, approve, checklist, timer, record, upload, review, or an
   agent-programmed ```app mini-tool; `tasks/block-todo.ts`, `tasks/widgets.ts`). `approve` is a plain question; its
   answer `{approved, note?}` binds nothing. "Later" moves its `at` (`todos.snooze`, undoable); "Repeat" is a timer widget
@@ -710,7 +712,7 @@ condensed record or the text); a native fork's binding starts its own cost count
 Claude Code's fork carries (`agents/split-turn.ts seedSplit`).
 A part is the agent: its section opens "I am <name> – this part of me takes …" (`context/split-section.ts`); it writes in
 chats, switches its model inside its turn
-(`model.set` → `dispatcher.continueNow` on its lane; it stores no next-step request) and a part's `agents.split` adds parts
+(`models.set` → `dispatcher.continueNow` on its lane; it stores no next-step request) and a part's `agents.split` adds parts
 to its own group (they start at once; depth 1, ≤ 12 parts). `agents.split_tell` (`tools/builtin/agents-split-tell.ts`):
 a part's note folds into the origin's running turn on the group's thread or wakes it there (`Dispatcher.tell` with
 `onLost` → wake, never lost); the origin's note, model/effort/temperature change or stop reaches a working part
@@ -833,7 +835,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   signed in, then `add_ics` (`GOOGLE_ICS_WAY`, 16.11.). The Google mirror writes the person's to-dos with a time (a
   day-only one as an all-day event) from the same to-do rows (`sources/google-mirror.ts`). Agents read the person's days
   with `calendar.list {from?, to?, who?, minutes?}` – appointments, to-dos with a time and free gaps
-  (`tools/builtin/calendar.ts`); an appointment an agent sets for the person is their to-do with a time (`tasks.add`).
+  (`tools/builtin/calendar.ts`); an appointment an agent sets for the person is their to-do with a time (`tasks.save`).
 * **Time in words – one parser, one zone math** (`shared/text/when.ts`): `findTimes(text, now, zone)` returns every
   time phrase of a German or English text with its span and moment (`/15:00`, `in 2 h`, `heute`, `morgen um 10`,
   `übermorgen`, weekdays – a bare one that is today means next week –, `Fr 9`, `24.12.`, `24. Dezember`, `15 Uhr`, `9am`
@@ -904,7 +906,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   name, carry over model pin, effort, voice, team and home with `agents.update`, optionally copy memory notes, tell the
   person. The team menu's "Duplicate…" (shown only when `can('agents.create')`) opens the Manager's 1:1 with "Duplicate
   <name>" in the composer (`duplicateRequest` in `team/set-up-with-ai.ts`). Export writes one redacted JSON file. Team patterns (`patterns/*`, `resources/patterns`) are example teams a
-  manager reads (`patterns.find/load`) and hires from with `agents.create`; importing an agent system from elsewhere is the skill
+  manager reads (`agents.templates`) and hires from with `agents.create`; importing an agent system from elsewhere is the skill
   `import-agent-system` (the AI reads CrewAI, Claude subagents, AGENTS.md or role lists and calls `agents.create`).
 * **The agent's folder** (`agent-core/*`): `<data>/agents/<id>/SYSTEM.md` is the one place its instructions live
   (Schlank 26.11.2026: no table, list, event or synced row carries a copy; the old `agents.instructions` column stays
@@ -1069,11 +1071,18 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **Lean tool offer** (`tools/core-sets.ts`): each mode offers a small core set directly; everything else is reached
   through the two meta tools `tools.find` and `tools.call` – since B-092 every registered tool that can work here, from
   every mode (§7.1); a tool an agent used becomes direct whenever its session starts anew, a rebuilt one included
-  (`tools/learned.ts`, promoted inside the rebuild). The base core set (`BASE_CORE`): the four task commands
-  `tasks.add`, `tasks.update`, `tasks.list`, `tasks.remind` (Quests-Runde 20.11.2026, §4.3), `chat.read`, `chat.direct`,
-  `web.fetch`, `knowledge.find`/`knowledge.open`, and since B-092 `shell.exec`, `memory.write`, `agents.split` and
-  `agents.split_tell` (224 of 278 lookups measured 15.–17.11. were for a tool the agent knew by name); `model.set` is no
-  longer in it – it stands in the one-line tool list and is reached through `tools.call`. The core set holds the main AI's
+  (`tools/learned.ts`, promoted inside the rebuild). The base core set (`BASE_CORE`, 14, with the two meta tools 16;
+  since 19.12.2026): `compact`, `context.restore`, `chat.read`, `chat.open`, `tasks.save`, `tasks.list`,
+  `knowledge.find`/`knowledge.open`, `memory.write`, `agents.split`/`split_tell`/`split_results`, `web.fetch` and
+  `shell.exec`; manager mode adds `agents.create` (224 of 278 lookups measured 15.–17.11. were for a tool the agent knew
+  by name). `tools.find`'s own description names the families beyond the offer (`tools-meta.ts findDescription`, through
+  `ToolDef.offered`), and a family name as query lists that family whole; the prompt has no "More tools" section any
+  more. **Fewer tools** (owner 19.12.2026, `prompt-rewrite/tools-new.md`): about 156 became about 130, each explained at
+  the tool itself. An old name stays callable – as a row of `ToolDef.replaces` (old name → the tool, with a mapping of its
+  arguments; `oldFields` reads a renamed field under its old spelling) or as a hidden old tool (`ToolDef.hidden`: the
+  computer and phone actions under `computer.act`/`phone.act`, `browser.wait`, `computer.wait`, `phone.disconnect`), in
+  no list, its answer naming the current tool. A call to a linked PC keeps the old name and fields (`ToolDef.wire`),
+  only what an older PC cannot do carries `since` and fails there plainly. The core set holds the main AI's
   call of the subconscious (`subconscious`, a spec of about 110 tokens, §5.4); the `memory.*` tools, `context.restore`,
   `vector.embed` and `vector.search` are found through `tools.find` (every mode, with or without an embedding model, §5.3). `how-i-work.md` names `knowledge.find` for what was saved
   (the former `rules.md` line named the vector tools: "By meaning, vector.search finds what vector.embed made searchable
@@ -1133,7 +1142,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   their message, `references.remember`) are memory files of scope `reference` (folder `references/<person>/`); agents use `references.find` and
   `references.capture`. No rights matrix: every agent reads them.
 * **Find** (`find/service.ts`): one ranked path over the knowledge catalog (skills of every root, the home project's files), memory notes, references and – kind `secret` since 16.11. (`find/secrets.ts`) – the secrets catalog: at most 3 entries the text names by id or by a word of their name, id or tags; opening one (`secret:<id>`) gives its catalog line, the full purpose and each field's handle, never a value, and counts as no use. The routing call's prompt names the secrets catalog as a reason to open (§5.4).
-* **Public library** (`library/hub.ts`, `library/key.ts`, `library/catalog.ts`, `library/publish.ts`, `tools/builtin/library.ts`): no server of ours. The index is the branch `library-index` of the GitHub repository (`catalog-meta.json`, `notes/`, `shared/`, `state/`) and its catalogue `catalog.json.gz`, an asset of the release `library-catalog` (release assets have no bandwidth limit; at most 20,000 entries, best first), written once a day by the Action `.github/workflows/library.yml` with the run's own token (`services/library`: `intake.mjs`, `crawl.mjs`, `build.mjs`). What an Autark sends are create-only Firestore rows, `libsig` (a rating or a use) and `libshare` (a shared entry), each signed with this installation's own Ed25519 key (`libraryKey`, kv `library/key`; its first 16 hex of sha256 name who rated or owns); the Action verifies the signatures and applies the daily limits. The app reads `catalog-meta.json` at most once in 24 h and downloads the catalogue into a local catalogue only when the meta's sha256 is new (the gz is checked against it); `library.find` searches only that, `library.open` reads the text at its pinned commit and checks its hash. `library.publish` (checks first, CC0, one `libshare` row) / `library.rate` (one `libsig` row, counted with the next daily run); `skills.save` with `from: <id>` writes the entry's files beside my own text and records `derived-from: library:<id>@<rev>`. The owner deploys the Firestore rules once. It is not part of the knowledge catalog, and no query's words leave the PC.
+* **Public library** (`library/hub.ts`, `library/key.ts`, `library/catalog.ts`, `library/publish.ts`, `tools/builtin/library.ts`): no server of ours. The index is the branch `library-index` of the GitHub repository (`catalog-meta.json`, `notes/`, `shared/`, `state/`) and its catalogue `catalog.json.gz`, an asset of the release `library-catalog` (release assets have no bandwidth limit; at most 20,000 entries, best first), written once a day by the Action `.github/workflows/library.yml` with the run's own token (`services/library`: `intake.mjs`, `crawl.mjs`, `build.mjs`). What an Autark sends are create-only Firestore rows, `libsig` (a rating or a use) and `libshare` (a shared entry), each signed with this installation's own Ed25519 key (`libraryKey`, kv `library/key`; its first 16 hex of sha256 name who rated or owns); the Action verifies the signatures and applies the daily limits. The app reads `catalog-meta.json` at most once in 24 h and downloads the catalogue into a local catalogue only when the meta's sha256 is new (the gz is checked against it); `knowledge.find` with `public` (formerly `library.find`) searches only that, `knowledge.open` with `library:<id>` (formerly `library.open`) reads the text at its pinned commit and checks its hash. `library.publish` (checks first, CC0, one `libshare` row) / `library.rate` (one `libsig` row, counted with the next daily run); `skills.save` with `from: <id>` writes the entry's files beside my own text and records `derived-from: library:<id>@<rev>`. The owner deploys the Firestore rules once. It is not part of the knowledge catalog, and no query's words leave the PC.
   - **The word index** (`knowledge/words.ts`) ranks them all: one in-memory SQLite FTS5 table per corpus.
   - Indexed: title, description and text, folded (ä→ae …), bm25 weights 10/4/1.
   - Query: up to 48 salient words of the query, long ones stemmed by the app's one stem (`shared/text/normalize.ts stem`, Quests-Runde 20.11.2026: also `-ieren/-ierung/-ation` to their root, so "Signierung" finds "signieren" and "Signatur"; the person's own search boxes use the same stem), a long compound also by its two parts where the index holds both, and the small DE/EN vocabulary, joined by OR.
@@ -1310,16 +1319,16 @@ switch line, that is the state before 17.11.
 * **Where a switch shows**: the subconscious's choice, the router's rules and the return after a request leave no chat line – the
   live bar's title shows model · effort · temperature and the run's route (the agent's log) says why. A quiet line
   "<Agent> → <model> · <effort>[ · temperature T] – <why>" (`agents/route-line.ts`, wording in `switch-line.ts`; the agent reads
-  it in its delta) marks only a switch someone asked for: the agent's own request (`model.set` or its task's – a route by request
+  it in its delta) marks only a switch someone asked for: the agent's own request (`models.set` or its task's – a route by request
   without "my subconscious" in its reason), its own temperature, or a start model set since the chat's last turn began
-  (`ModelPolicy.pinBy.at`) that the turn runs on. Failover and the in-turn `model.set` keep their lines.
+  (`ModelPolicy.pinBy.at`) that the turn runs on. Failover and the in-turn `models.set` keep their lines.
 * **What holds and what it returns to**: first on every turn (`route-turn.ts requestHolds`, review 14.11.) a step the call set
   for an earlier message ends (a turn that never reached its engine leaves it stored), and while a request of the agent's own
-  (`model.set`) or of its task is in force the call sets no route (v2: it still opens hits and condenses, when it has any) – that request holds the turn's effort and temperature. The
+  (`models.set`) or of its task is in force the call sets no route (v2: it still opens hits and condenses, when it has any) – that request holds the turn's effort and temperature. The
   return rule (B-092, `next-route.ts returnChoice`, replacing `returnRun`'s three cases) is the model I am on: the model of my
   thread's newest session (`agents/boundary.ts`); my settled effort is the effort of my newest done run on that model that
   nobody asked for (a lifted or requested effort – `effortBy 'request'` – does not carry over); the run's `standIn` mark goes
-  with it, so the router knows the model only stands in. `model.set`'s preview (`tools/builtin/models.ts baseOf`) uses the same rule.
+  with it, so the router knows the model only stands in. `models.set`'s preview (`tools/builtin/models.ts baseOf`) uses the same rule.
   No turn escalates a stuck task's model any more: RT1 went with the give-up ladder (B-061), and its last parameters (`stalled`)
   left `next-route.ts` on 14.11.
 * **Nothing after a turn, the transcript lean by code**: the after-turn runs (wake rules, queue, marks, memory notes) are gone –
@@ -1598,14 +1607,14 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   keyword table for generic modes) → candidates (connected, not excluded, capability needs, the agent's policy band; the
   mode's tier as a preference) → **off a boundary** (`RouteRequest.boundary` false – `agents/boundary.ts boundaryOf`: the
   agent's thread has a live session) the turn runs on the model that session is on, whoever asks for another (a start model
-  set since, the Work model, my own `model.set` – they wait, and the reason names what waits); only that model cannot run
-  now (no usable account, a need such as images it cannot meet) or my own `model.set` with `now: true` (a part: a fresh
+  set since, the Work model, my own `models.set` – they wait, and the reason names what waits); only that model cannot run
+  now (no usable account, a need such as images it cannot meet) or my own `models.set` with `now: true` (a part: a fresh
   part's first turn) moves it → **at a boundary** (`boundaryOf`: no session, a session rested past `CACHE_COLD_MS` 60 min, or
   a fold waiting to be replayed; `at: false` while that thread's rebuilds are blocked; also a preview and a part's first turn)
-  my own `model.set` (a named model or a need – stronger, cheaper, faster, vision, long context) → the agent's start model
-  (`ModelPolicy.pin` with `pinBy`: the person's, a lead's or since B-092 the agent's own – `model.set` with a model or need
+  my own `models.set` (a named model or a need – stronger, cheaper, faster, vision, long context) → the agent's start model
+  (`ModelPolicy.pin` with `pinBy`: the person's, a lead's or since B-092 the agent's own – `models.set` with a model or need
   writes `pinBy.self`, it stands until I, my lead or the person names another, inside the tier band the person or a lead set
-  and on the accounts Auto uses; `model.set` with `auto` clears only my own) → the Settings **use** (below: agent turns the
+  and on the accounts Auto uses; `models.set` with `auto` clears only my own) → the Settings **use** (below: agent turns the
   Work model, the runtime's helper calls the Decisions model, `routing/pins.ts`; for a helper call on `auto` the helper
   default on its qualifying plan accounts, `helper-default.ts`) → a pin that cannot run now gets a stand-in from the
   strongest tier at most at its list price → **Auto by kind** (`routing/kind.ts`): the model I am on while its tier is my
@@ -1619,7 +1628,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   (`previous.ts startEffortBy`), clamped to the model's efforts; a person's new line raises it to high or above
   (`person-turn.ts`) → the healthy accounts of that model (plans keep rotating; a provider whose plans are all used up is
   "cannot run"). Since 13.11. the person's suggestion in a chat (the composer chip) never routes; it stands on their line.
-  `CACHE_WARM_MS` is 60 min; `model.set`'s description says only that another model re-reads the context, and the one name
+  `CACHE_WARM_MS` is 60 min; `models.set`'s description says only that another model re-reads the context, and the one name
   for the boundary in every text is "my next context". Read-only check on company-2 (18.11.): at the first boundary four
   leads go to Opus 5.5, four agents move to Sonnet 5.5, eight stay on Sonnet; no agent is marked a stand-in. The newest version of a family stands for the older ones
   (`routing/pool.ts` `newestOnly`, 16.11.): an entry leaves the pool while a newer version of its family can run, and a
@@ -1635,7 +1644,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   models it runs without thinking anyway (`http/anthropic.ts` `anthropicTemperature`). Claude takes a temperature only
   without thinking – on the plan and the API alike, the newest models not at all (live-checked 09.11.) – so Claude Code
   sends none, nor do Codex (no field) and the ACP CLIs; there the live line "Now: …" names the value as the agent's stance and the UI
-  marks it "≈". The model list tags models that take one beside their thinking ("takes temperature"). The principle the agent and its subconscious choose by stands at the tool `model.set`
+  marks it "≈". The model list tags models that take one beside their thinking ("takes temperature"). The principle the agent and its subconscious choose by stands at the tool `models.set`
   ("Before a step I ask how settled its result is …"). An HTTP 402
   (a key's credit used up) cools that account for 6 h like a limit, so decisions move to another model
   (`engines/http/common.ts`). Cost mode:
@@ -1773,9 +1782,9 @@ descriptions, errors and result notes speak as the agent (B-075: "I end my turn 
 
 Families (`tools/builtin/*` and the owning folders): `agents.*` (list, create, update, archive, split …), `chat.*`
 (`chat.update` is one tool for what eight did – title, add, lead, remove, parentId, replyMode, archive, leave, run in
-that order, `tools/builtin/chat-update.ts`), `tasks.add`/`update`/`list`/`remind` (§4.3), `calendar.list`/`connect`,
+that order, `tools/builtin/chat-update.ts`), `tasks.save`/`list`/`remind` (§4.3), `calendar.list`/`connect`,
 `knowledge.*`,
-`references.*`, `skills.*`, `modes.*`, `models.list`/`model.set`, `decide`, `files.*` and `shell.exec` (any absolute
+`references.*`, `skills.*`, `modes.*`, `models.list`/`models.set`, `decide`, `files.*` and `shell.exec` (any absolute
 path on the PC), `web.search`/`web.fetch`, `secrets.*`, `media.*`, `people.list`, `spaces.*`, `app.status`,
 `accounts.sign_in`, `feedback.report`, `computer.*`, `browser.*`, `phone.*`, `devices.list`/`devices.connect`,
 `companies.list`, `app.<connector>.<tool>`, `tools.find`/`tools.call`.
@@ -1832,7 +1841,7 @@ secretary modes list none of them. Shipped skills include
 `app-settings`, `app-look`, `agent-duplicate`, `connect-apps`, `phone-access`, `phone-adb`, `app-guide` ("How this
 app works"), `org-setup-onboarding` (hiring and shaping a team, tool facts only), `task-ownership`, `human-minimal-handoff`, `representation`, `reference-curator`, `design-together` (B-081:
 shaping a look live with the person – their pins from the browser's Pin button, their pointer line, the page in this
-chat's area, one change at a time, variants as tabs, a call with `chat.call` when talking is quicker; modes web and
+chat's area, one change at a time, variants as tabs, a call with `call.ring` when talking is quicker; modes web and
 browser, the ones that offer its browser tools; `web-dev-workflow` §4 offers it when a look comes down to taste) and
 work skills (video, web, research, writing, social, bookkeeping …).
 
@@ -2301,7 +2310,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     the folder is not write-open to the agent (`security.check`) – that device's word (unit `home:<agent>@<n>`) reaches
     the agent once on the device it runs on. Lines of different kinds (arrival, back,
     branch) stand together, a newer one of the same kind replaces the older (`noteMove`, repair notes of the main thread).
-  * **Files and folders**: `devices.send_file` (`send-file.ts`, receiver `receive-file.ts`, names and place
+  * **Files and folders**: `files.send` (formerly `devices.send_file`; `send-file.ts`, receiver `receive-file.ts`, names and place
     `landing.ts`) sends a file or a whole folder (layout and empty folders kept, links to folders not followed) in 1 MiB
     pieces after a `begin` that announces the total size (free space checked); to `at` (an absolute folder there), else
     the same folder path when it exists there, else `inbox/<PC>/`. Never overwrites (" (2)", exclusive create); a
@@ -2455,13 +2464,13 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
 * **Android control** (`runtime/phone`): `phone.*` tools – pair, connect, disconnect, devices, screenshot, ui_tree, tap,
   swipe, type, key, open, say – on the person's paired Autark app first (`phone/app-driver.ts`, `phoneUse.request`/`reply`
   over the app's link, 20 s a step) and over adb (USB or wireless debugging, on any linked PC that has the phone) only
-  when no app phone is attached or the serial names an ADB device (`phone/drivers.ts`; `phone.devices` marks each
+  when no app phone is attached or the serial names an ADB device (`phone/drivers.ts`; `phone.status` without a serial marks each
   "Autark app" or "ADB"). Each app step carries `by`, the agent's name, which the app's bubble shows; `phone.say {text ≤
   120, ask?, buttons?}` puts a status line in that bubble or asks yes/no (75 s; app 0.3.15, ADB has no bubble; B-092, Android source
   only, not compiled: the ask vibrates once and becomes a notification with ✓/✕ when the screen is off or the app is not
   in front); since 19.11.2026 `buttons` (≤ 8 labels ≤ 40) are the AI's own answers – short ones beside the line, longer
   ones as bubbles under it (`phoneuse/SayChoices.java`), the answer is the tapped label – and a run that used a phone
-  sends it op `done` when it ends (`run.upserted`), so the bubble goes at once (else 2 min after the last step); `phone.type`
+  sends it op `done` when it ends (`run.upserted`), so the bubble goes at once (else 2 min after the last step); `phone.act` `type`
   answers what the field reads afterwards (masked; a password field is not read back). A line the person types into the
   bubble (3.4.13) is the reverse of `phone.say`: the app sends `phoneUse.line {job, id, text}` for the exact run the bubble
   showed (paired phone only; refused `not_found` when phone use is off or that run no longer holds this phone; `id` is the
@@ -2473,8 +2482,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   through the shell, pairing, `adb tcpip`) is the skill `phone-adb`; the app phone's facts are the skill `phone-access`.
 * **Computer use** (`runtime/computer`): a persistent Windows helper (PowerShell with UI Automation,
   `resources/computer/windows-helper.ps1`) and a Linux AT-SPI helper. Tools: screenshot, windows, ui_tree, act (by
-  element ref), click, type, key, scroll, drag; since B-092 also `computer.wait` and `computer.batch` (on the model of the
-  browser's), and `ui_tree` passes its max through. One pointer lease per PC (`lease.ts`), named pointers for each agent
+  element ref), click, type, key, scroll, drag – since 19.12.2026 all as actions of one `computer.act` (`steps` for several;
+  the old tools hidden under it), with `computer.wait` hidden under `computer.ui_tree`, and `ui_tree` passes its max through. One pointer lease per PC (`lease.ts`), named pointers for each agent
   (`pointers/hub.ts`), human priority while the person uses the PC (`presence.ts`), human-like motion. A simple
   Stop/Resume (`computer.stop`/`resume`, a latch in kv) and the emergency stop cut computer input. Each helper op's
   deadline is one table (`protocol.ts` `DEADLINE_MS`; a call adds only the input it plans); a hang restarts the helper and
@@ -2620,7 +2629,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   from <agent>" with ringing, missed or declined; open while the call
   runs; the rows its lines name fold into it and show there in full (`message-rows.ts` `callEntries`), every other row –
   a late answer too – stays a row.
-* **An agent rings the person** (B-081; tool `chat.call {why, say?, with?, chatId?}`, `tools/builtin/call-tool.ts`;
+* **An agent rings the person** (B-081; tool `call.ring {why, to?, say?, room?, devices?, alert?}`, formerly `chat.call`, `tools/builtin/call-tool.ts`;
   `runtime/calls/ring.ts`): the call row is born ringing – participant `agent:<id>`, `meta.call.ring {by, why, say?,
   until}` – in the run's chat when the person is in it, else `chatId`, else the agent's default 1:1 with them, written
   on the PC the agent's turn runs on; `with` brings up to 5 agents of that chat in from the start, and a call that
@@ -2642,7 +2651,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   `until: 0`), which the Android app shows as an incoming call notice with Accept and Decline (`CallNotice.java`, Decline
   sends `calls.decline` over the app's own socket, the notice ends when the ring ends anywhere – source only, not compiled).
   The environment's "Calling:" line names
-  the option where `chat.call` is offered; `team-coordination` ("Reaching the person") and `design-together` name it
+  the option where `call.ring` is offered; `team-coordination` ("Reaching the person") and `design-together` name it
   too. An employee's seat PC neither rings nor lists the owner's calls; ringing an employee is not built yet.
 * **Calls rebuilt – Gate, ringing, agent tools** (P3, DESIGN 07.12.2026 §5.6–5.7; `runtime/calls/live/`): a call starts
   with `calls.start {scope}` – `chat` (lead in, the chat's other agents listening), `pick` (the picked agents in, nobody
@@ -2656,7 +2665,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   09.12.2026), devices `auto` (phones + a PC in use, `presence.ts`) or named, loudness per device (its setting, the
   night: display only unless urgent phone rings are allowed). `ring-person.ts` acts on it; `ring.ts` rings exactly the
   planned devices – the row's `ring.alert/devices/urgent`, the PC's notice silent for display, pushes per loudness, the
-  `notify` event's `call.devices` for the Android app. Agent tools: `chat.call {devices?, alert?, urgent?}` returns
+  `notify` event's `call.devices` for the Android app. Agent tools: `call.ring {devices?, alert?}` returns
   what rang where (`ChatCallResult`), `call.invite` brings agents in (or knocks), rings people, `call.leave` steps back.
   The person's RPCs: `calls.role`, `calls.invite`, `calls.recent` (`rpc/handlers/calls-ring.ts`).
 * **Media** (`runtime/media`): a library row (+FTS over name, description, tags) for every stored file, one probe lane
@@ -3114,7 +3123,7 @@ tabs, people, references, the phone, Android control, linked PCs, the week calen
 Send later – now the composer's schedule mode –, splits, the emergency stop, the live view and takeover, schedules, crash
 repair). What only held back, judged,
 guarded, undid or duplicated is gone, and where a settings screen went, the AI does it through a file, a skill or
-`wf call`. Agents may do everything; the person is asked with a to-do of theirs (`tasks.add` for the person, with an
+`wf call`. Agents may do everything; the person is asked with a to-do of theirs (`tasks.save` for the person, with an
 `ask`) or a chat message.
 
 * **Gate and judgment**: the guardian, the permission service and modes (Standard/Full autonomy), grants, rules, hard
@@ -3335,7 +3344,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
-| Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`chat.call`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
+| Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
 | Shell, header, menus, settings | `ui/shell/*`, `ui/lib/{header,header-model,context-menu,dialog}.tsx`, `ui/lib/backdrop-dim.ts`, `ui/settings/*` (`SecurityPage.tsx`, `search-marks.ts`, `settings-words.ts`), `ui/styles/*`, `main/title-bar.ts` |
 | First run, repair | `ui/onboarding/*`, `ui/tour/*` (the spotlight tour), `runtime/onboarding/*`, `runtime/repair/*`, `ui/repair/*` |

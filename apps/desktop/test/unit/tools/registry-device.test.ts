@@ -18,7 +18,7 @@ import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import { sendFile } from '../../../src/runtime/devices/send-file.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { DEVICE_PROPERTY, type ToolContext, type ToolDef } from '../../../src/runtime/tools/types.ts';
+import { DEVICE_PROPERTY, PHONE_PROPERTY, type ToolContext, type ToolDef } from '../../../src/runtime/tools/types.ts';
 import { deviceTools, runRemoteTool } from '../../../src/runtime/devices/tools.ts';
 import { PROBE_MS } from '../../../src/runtime/devices/mesh.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
@@ -118,13 +118,19 @@ test('MCP tools/list: remote tools get the optional device argument, other tools
   const listed = registry.specsFor(mira, MODE).map(toMcpTool);
   const remote = listed.filter((tool) => registry.get(tool.title)?.remote);
   assert.ok(remote.length >= 20, 'computer.*, browser.* and phone.* are offered');
+  const ownText = new Map([
+    ['files.send', 'The PC the file is on; default the one I work on.'],
+    ['phone.status', 'The phone, by its number in my device list or the ADB serial phone.status shows; needed only when several are linked. Without it: the list.'],
+  ]);
   for (const tool of listed) {
     const device = props(tool.inputSchema).device;
-    if (registry.get(tool.title)?.remote) {
-      assert.deepEqual(device, DEVICE_PROPERTY, tool.title);
+    const def = registry.get(tool.title);
+    if (def?.remote) {
+      const shared = def.onPhone ? PHONE_PROPERTY : DEVICE_PROPERTY;
+      assert.deepEqual(device, ownText.has(tool.title) ? { ...shared, description: ownText.get(tool.title) } : shared, tool.title);
       assert.ok(!((tool.inputSchema.required as string[] | undefined) ?? []).includes('device'), `${tool.title}: device is optional`);
     } else if (tool.title === 'agents.update') {
-      assert.match(String(device?.description), /^The number of the PC it works on: on one of the person's own PCs its turns run there too/, 'agents.update keeps its own device field');
+      assert.match(String(device?.description), /^The number of the PC it works on\. On one of the person's own PCs its turns run there too/, 'agents.update keeps its own device field');
     } else {
       assert.equal(device, undefined, `${tool.title} runs here and takes no device`);
     }
@@ -132,8 +138,9 @@ test('MCP tools/list: remote tools get the optional device argument, other tools
   const windows = listed.find((tool) => tool.title === 'computer.windows')!;
   assert.equal(windows.inputSchema.additionalProperties, false, 'the schema stays strict');
   assert.equal(props(defs.find((tool) => tool.name === 'computer.windows')!.inputSchema).device, undefined, 'the definition itself is not changed');
-  assert.match(registry.get('devices.list')!.description, /Tools with device: <number> run on any of the PCs/);
+  assert.match(registry.get('devices.list')!.description, /A tool that takes device works on the device with that number; without it, on the PC I work on\./);
   assert.throws(() => registry.register({ ...recorder([]), name: 'screen.own', inputSchema: { type: 'object', properties: { device: { type: 'string' } } } }), /must not define its own "device"/);
+  assert.throws(() => registry.register({ ...recorder([]), name: 'screen.both', inputSchema: { type: 'object', properties: { device: { type: 'string', description: 'A window.' } } } }), /must not define its own "device"/, 'its own words, never its own shape');
 });
 
 test('a fresh journal executes local and forwarded calls once; an unreadable journal authorizes neither', async t => {
@@ -305,7 +312,7 @@ test('B-080: on the PC that receives it, files.read, files.list and devices.send
     const call = (name: string, args: Record<string, unknown>) => runRemoteTool(services, { name, args, agentId: 'ag_1', runId: 'run_1' }, 'dev_self', new AbortController().signal);
     assert.equal(textOf(await call('files.read', { path: outside })), 'from the notebook', 'read, not refused – and outside the workspace');
     assert.equal(textOf(await call('files.list', { path: path.dirname(outside) })), 'file note.txt');
-    const sent = await call('devices.send_file', { to: 1, path: outside });
+    const sent = await call('devices.send_file', { to: 1, path: outside }); // as a PC of any version asks for files.send
     assert.equal(sent.isError, undefined, textOf(sent));
     assert.deepEqual(forwarded.map((item) => [item.deviceId, item.method]), [['dev_self', 'files.put'], ['dev_self', 'files.put']], 'Umzug 21.11.: begin, then the piece');
     const begin = (forwarded[0].params as unknown as { begin: { name: string; folder: boolean; from: string; agentId: string } }).begin;
@@ -343,7 +350,7 @@ test('agents.update sets the PC an agent works on (any agent); its next device c
   assert.equal(h.org.require('ag_tom').deviceId, undefined, 'this PC is the default (no deviceId)');
 
   h.org.add(agent('ag_ann', 'Ann'));
-  const other = await update.run({ agentId: 'ag_ann', device: 2 }, ctxFor(h));
+  const other = await update.run({ agent: 'ag_ann', device: 2 }, ctxFor(h));
   assert.equal(other.isError, undefined, textOf(other));
   assert.equal(h.org.require('ag_ann').deviceId, 'dev_tower', 'any agent may move another');
 });

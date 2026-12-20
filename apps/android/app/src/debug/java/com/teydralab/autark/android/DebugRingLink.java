@@ -20,7 +20,7 @@ public final class DebugRingLink extends Activity {
         if (result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED) ring(); else finish();
     }
 
-    /** Opened from the launcher (no link): one button per way an agent may ring – chat.call's volume and vibrate, a display ring, and the time-up that stops one. */
+    /** Opened from the launcher (no link): one button per way an agent may ring – call.ring's volume and vibrate, a display ring, and the time-up that stops one. */
     private void buttons() {
         android.widget.LinearLayout root = new android.widget.LinearLayout(this);
         root.setOrientation(android.widget.LinearLayout.VERTICAL);

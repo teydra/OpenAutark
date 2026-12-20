@@ -11,11 +11,13 @@ import { fullResults } from '../../../src/runtime/splits/results.ts';
 import { Spend } from '../../../src/runtime/spend/ledger.ts';
 import { combineCosts } from '../../../src/runtime/models/pricing.ts';
 import { spendTools } from '../../../src/runtime/tools/builtin/spend.ts';
+import { listTool } from '../../../src/runtime/tools/builtin/tasks-list.ts';
+import { runToday } from './today.ts';
 import { runCostText } from '../../../src/shared/text/run-cost.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
-const [note, used] = spendTools;
+const [note] = spendTools;
 
 function world() {
   const h = harness();
@@ -33,24 +35,27 @@ function world() {
      VALUES (?, ?, ?, ?, 'task', 'done', ?, ?, ?, ?, ?)`,
     [`run_${++n}`, ava.id, split ? null : task.id, split ?? null, h.clock.now() + n, h.clock.now() + n, basis, usd, plan]);
   const ctx = { agent: ava, runId: 'run_x', services: h.services, taskId: task.id } as unknown as ToolContext;
-  const say = async (tool: typeof used, args: object) => {
+  const say = async (tool: typeof note, args: object) => {
     const out = await tool.run(args as never, ctx);
     return { error: !!out.isError, text: out.content[0].type === 'text' ? out.content[0].text : '' };
   };
-  return { ...h, task, run, say };
+  /** The task read whole, as spend.used (an old name of tasks.list since 19.12.2026) reads it; used: its "Used so far". */
+  const read = async () => { const out = await runToday([listTool], 'spend.used', {}, ctx); return out.content[0].type === 'text' ? out.content[0].text : ''; };
+  const used = async () => /^Used so far: (.*) \(its turns and its parts'\)$/m.exec(await read())?.[1];
+  return { ...h, task, run, say, read, used };
 }
 
-const LIMIT = 'limit $1 per task, then Autark pauses it and asks';
 
 test('I: a paid turn without a price is not "no charge" – the known amount stays, the unknown rest is named', async () => {
   const h = world();
   h.run('plan', null, 0.5);
-  assert.equal((await h.say(used, {})).text, `${h.task.id}: $0.500 used · plan, no charge · ${LIMIT}`, 'a priced plan run still says no charge');
+  assert.equal(await h.used(), '$0.500 used · plan, no charge', 'a priced plan run still says no charge');
+  assert.match(await h.read(), /^Limit per task: \$1, then Autark pauses it and asks\.$/m);
   h.run('unpriced', 0, null);
-  assert.equal((await h.say(used, {})).text, `${h.task.id}: $0.500 used · plan, no charge · plus unpriced turns · ${LIMIT}`);
+  assert.equal(await h.used(), '$0.500 used · plan, no charge · plus unpriced turns');
   assert.equal(h.tasks.get(h.task.id)!.spent!.usd, 0.5, 'the known total is what the limit counts');
   h.run('provider', 0.25, null);
-  assert.match((await h.say(used, {})).text, /: \$0\.750 used · \$0\.250 charged · plus unpriced turns · /);
+  assert.equal(await h.used(), '$0.750 used · $0.250 charged · plus unpriced turns');
 });
 
 test('I: the pause question and a split part\'s unpriced turn say it too', () => {

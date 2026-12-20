@@ -33,7 +33,7 @@ import { clip, defineTool, internal } from './util.ts';
 
 const NOTE_CHARS = 2000;
 
-type Args = { to: string | number; groupId?: string; text?: string; stop?: boolean; model?: string; effort?: Effort; temperature?: number };
+type Args = { to: string | number; group?: string; text?: string; stop?: boolean; model?: string; effort?: Effort; temperature?: number };
 type Tune = { model?: string; effort?: Effort; temperature?: number };
 
 /** The thread a split call belongs to: the turn's (the plan's threadKey); a part's own call – its origin's. */
@@ -51,7 +51,7 @@ export function myGroup(ctx: ToolContext, groupId?: string): SplitGroupView | un
   return mine.find((group) => group.thread === thread) ?? mine[0];
 }
 
-const DESCRIPTION = 'Talks with my split parts while they work, steers or stops them. From a part, a note wakes my origin for a whole turn – or ends its wait with my note – so I send one when I need its answer to go on; what I found goes in my last words.';
+const DESCRIPTION = 'Writes to my split parts while they work, steers or stops them. From inside a part, to: "origin" reaches the one who split me and wakes it for a whole turn, or ends its wait; I write there when I need its answer to go on. What I found belongs in my last words, which return to it anyway.';
 
 /**
  * A note for my origin: it rides in the result of the call that waits for me (decision 10) – else the origin's running
@@ -124,15 +124,16 @@ async function toPart(ctx: ToolContext, part: SplitView, args: Args, from: strin
 
 export const tellTool = defineTool<Args>({
   name: 'agents.split_tell',
+  oldFields: { groupId: 'group' },
   description: DESCRIPTION,
   inputSchema: {
     type: 'object',
     properties: {
-      to: { anyOf: [{ type: 'string', enum: ['origin', 'all'] }, { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall }], description: 'origin (from a part), a part number, or all.' },
-      groupId: { type: 'string', minLength: 1, maxLength: 80, description: "Default this thread's newest; a part: its own." },
+      to: { anyOf: [{ type: 'string', enum: ['origin', 'all'] }, { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall }], description: '"origin" (from a part), a part\'s number, or "all".' },
+      group: { type: 'string', minLength: 1, maxLength: 80, description: "Default this thread's newest group; from a part, its own." },
       text: { type: 'string', minLength: 1, maxLength: NOTE_CHARS, description: 'Read at its next step, or at its start.' },
-      stop: { type: 'boolean', description: 'true ends it; to "all" without groupId ends every group of this thread.' },
-      model: { type: 'string', minLength: 1, maxLength: 200, description: 'From its next start; a working part switches inside its turn where its engine allows.' },
+      stop: { type: 'boolean', description: 'true ends it; to: "all" without group ends every group of this thread.' },
+      model: { type: 'string', minLength: 1, maxLength: 200, description: 'From its next start; a part at work switches inside its turn where its engine allows.' },
       effort: { type: 'string', enum: [...EFFORT_ORDER] },
       temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
     },
@@ -158,14 +159,14 @@ export const tellTool = defineTool<Args>({
       try { ctx.services.runs.item(ctx.runId, { kind: 'note', name: TOLD_ITEM, effectStatus: 'none', data: { text: ctx.services.secrets.redact(text) } }); } catch { /* the note still goes */ }
       return json({ ok: true, to: 'origin', note: await toOrigin(ctx, own, `${from} (group ${own.id}) tells me: ${text}`) });
     }
-    if (!self && args.to === 'all' && args.stop && !args.groupId) { // every active group of this thread
+    if (!self && args.to === 'all' && args.stop && !args.group) { // every active group of this thread
       if (text || tuned) return failure('Stopping every group takes stop alone.');
       const thread = ownThread(ctx);
       const groups = ctx.services.splits.list({ agentId: ctx.agent.id, active: true }).filter((group) => group.agentId === ctx.agent.id && group.thread === thread);
       return json({ ok: true, stopped: groups.reduce((sum, group) => sum + ctx.services.splits!.stop({ groupId: group.id }, ctx.agent.id), 0) });
     }
-    const group = myGroup(ctx, args.groupId);
-    if (!group) return failure(args.groupId ? `I have no split group ${clip(args.groupId, 80)}.` : 'I have no parts to talk with.');
+    const group = myGroup(ctx, args.group);
+    if (!group) return failure(args.group ? `I have no split group ${clip(args.group, 80)}.` : 'I have no parts to talk with.');
     const idx = args.to === 'all' ? undefined : Number(args.to);
     const mine = (part: SplitView) => part.id === self?.splitId;
     if (idx !== undefined && group.splits.some((part) => part.idx === idx && mine(part))) return failure('That part is me.');

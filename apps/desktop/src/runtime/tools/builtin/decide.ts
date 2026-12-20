@@ -26,6 +26,7 @@ import { MAX_OPTIONS, NONE_OPTION } from '../../decision/types.ts';
 import { MCP_SERVER_NAME } from '../../mcp/names.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { cannotWork } from './tools-meta.ts';
+import { todaysCall } from '../old-names.ts';
 
 const DECIDE_TOOL = 'decide';
 /** The agent's own context; the rest of the hub's 12k characters is left for the source's output. */
@@ -42,15 +43,15 @@ type Checked = { name: string; args: Record<string, unknown> };
 
 const decide = defineTool<DecideArgs>({
   name: DECIDE_TOOL,
-  description: 'Hands a bounded choice to the decision model and returns its pick. It answers choice, none_fit or unsure (then I decide myself); it judges, it does not count, compute or copy exact text – for that I search or read myself.',
+  description: 'Hands a bounded choice to the decision model and returns its pick. The answer is one of the options, none_fit or unsure, and then I decide myself. It judges; it does not count, compute or copy exact text, which I get by searching or reading.',
   inputSchema: {
     type: 'object',
     properties: {
       question: { type: 'string', minLength: 1, maxLength: 1000 },
-      options: { type: 'array', minItems: 2, maxItems: MAX_OPTIONS, items: { anyOf: [{ type: 'string', minLength: 1, maxLength: 500 }, { type: 'number' }] }, description: `2–${MAX_OPTIONS} texts or numbers; none_fit is always possible.` },
+      options: { type: 'array', minItems: 2, maxItems: MAX_OPTIONS, items: { anyOf: [{ type: 'string', minLength: 1, maxLength: 500 }, { type: 'number' }] }, description: 'The texts or numbers to choose from; none_fit is always possible.' },
       context: { type: 'string', maxLength: MAX_DECIDE_CONTEXT, description: 'The facts it needs.' },
       source: {
-        type: 'object', description: 'A read tool run first, {tool, args}, when I need the pick, not the content; only the decision model sees its output.',
+        type: 'object', description: '{tool, args}: a read tool run first, when I need the pick and not the content. Only the decision model sees its output, so it stays out of my context.',
         properties: { tool: { type: 'string', minLength: 1, maxLength: 100 }, args: { type: 'object' } },
         required: ['tool'],
         additionalProperties: false,
@@ -101,12 +102,11 @@ function distinctOptions(given: Array<string | number>): { list: string[] } | { 
 
 /** The source as the registry names it, or why it cannot be one – judged without running it. */
 function checkSource(ctx: ToolContext, source: Source): Checked | { error: string } {
-  const name = registryName(ctx, source.tool);
-  const tool = ctx.services.tools.get(name);
+  const { name, args: given, tool } = todaysCall((asked) => ctx.services.tools.get(asked), registryName(ctx, source.tool), source.args ?? {});
   if (!tool) return { error: `Unknown source tool "${clip(source.tool, 100)}". Name a read tool I can use, e.g. files.list.` };
   if (tool.category !== 'read') return { error: `${name} cannot be a source: a source only reads (its category is ${tool.category}). I call it myself if I need it.` };
   if (!offered(ctx, name)) return { error: `${cannotWork(name, tool)} So it cannot be a source.` };
-  const args = source.args ?? {};
+  const args = given as Record<string, unknown>;
   const errors = validate(args, tool.inputSchema);
   if (errors.length) return { error: `Invalid arguments for the source ${name}:\n${errors.join('\n')}` };
   try { tool.describe?.(args, ctx); } catch (error) { return { error: `Invalid arguments for the source ${name}: ${toErrorData(error).message}` }; }
@@ -117,7 +117,8 @@ function checkSource(ctx: ToolContext, source: Source): Checked | { error: strin
 function offered(ctx: ToolContext, name: string): boolean {
   let mode: ModeInfo | undefined;
   try { mode = ctx.services.modes.get(ctx.mode); } catch { return true; }
-  return !mode || ctx.services.tools.specsFor(ctx.agent, mode).some((spec) => spec.name === name);
+  if (!mode || ctx.services.tools.get(name)?.hidden) return true; // an old tool is in no list; the registry judges it
+  return ctx.services.tools.specsFor(ctx.agent, mode).some((spec) => spec.name === name);
 }
 
 /** Runs the checked source through the registry (offer, journal); its text, or why not. */

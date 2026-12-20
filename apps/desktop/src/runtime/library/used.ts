@@ -1,4 +1,4 @@
-// "Used, not rated" (DESIGN 04.12.2026 C2): the app asks for a rating at the moment the answer exists. library.open and
+// "Used, not rated" (DESIGN 04.12.2026 C2): the app asks for a rating at the moment the answer exists. knowledge.open of a library entry and
 // skills.save {from} record that an agent used a public entry; library.rate clears it; when the agent closes a task the answer
 // carries one line per entry, once. A kv record per agent and entry (namespace library-used, key <agent>/<entry>).
 // 04.12.2026 (DESIGN-2 §4): a new record also sends one signed 'use' row (library/hub.ts sendSignal), fire and forget – the index

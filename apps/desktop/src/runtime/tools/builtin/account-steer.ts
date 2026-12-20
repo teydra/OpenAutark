@@ -18,7 +18,7 @@ import { defineTool } from './util.ts';
 import { cleanLabel } from '../../context/setup-facts.ts';
 import { billingHoldText } from '../../accounts/plan-hold.ts';
 
-type SteerArgs = { accountId?: string; priority?: number; enabled?: boolean };
+type SteerArgs = { account?: string; priority?: number; enabled?: boolean };
 
 const label = (account: Account) => cleanLabel(account.label, account.email);
 
@@ -55,28 +55,29 @@ const running = (ctx: ToolContext) => { try { return ctx.services.dispatcher.acc
 
 const steer = defineTool<SteerArgs>({
   name: 'accounts.update',
-  description: 'Shows the model accounts in the order routing uses them, with what runs on each now; with accountId it pauses or resumes one (enabled) or prefers it (lower priority runs first among plans whose week resets at the same time). Both hold in this company only: other companies on this PC keep their own switch for the same login, so a login meant for one company is paused in the others. Never touches sign-ins or keys.',
+  oldFields: { accountId: 'account' },
+  description: 'Pauses, resumes or prefers one of the model accounts in this company. Without account it shows them in the order routing uses, with what runs on each now. Both switches hold in this company only: other companies on this PC keep their own for the same login, so a login meant for one company is paused in the others. Sign-ins and keys stay untouched.',
   inputSchema: {
     type: 'object',
     properties: {
-      accountId: { type: 'string', minLength: 1, maxLength: 80, description: 'Without it: only the order.' },
-      priority: { type: 'integer', minimum: -10000, maximum: 10000 },
-      enabled: { type: 'boolean', description: 'false pauses it in this company until switched on again.' },
+      account: { type: 'string', minLength: 1, maxLength: 80, description: 'Without it: only the order.' },
+      priority: { type: 'integer', minimum: -10000, maximum: 10000, description: 'Lower runs first, among plans whose week resets at the same time.' },
+      enabled: { type: 'boolean', description: 'false pauses it in this company until it is switched on again.' },
     },
     additionalProperties: false,
   },
   category: 'account',
   needs: { gate: 'accounts' },
   describe: (args) => ({
-    summary: !args.accountId ? 'Show the order of the model accounts' : args.enabled === false ? `Pause account ${args.accountId}` : `Change account ${args.accountId}`,
+    summary: !args.account ? 'Show the order of the model accounts' : args.enabled === false ? `Pause account ${args.account}` : `Change account ${args.account}`,
     resource: 'accounts', reversible: true, external: false,
   }),
   async run(args, ctx) {
     const now = ctx.services.clock.now();
-    if (args.accountId) {
-      const account = ctx.services.accounts.get(args.accountId);
-      if (!account) return failure(`No account "${args.accountId}". The accounts:\n${orderText(ctx.services.accounts.list(), running(ctx), now)}`);
-      if (args.priority === undefined && args.enabled === undefined) return failure('Name priority or enabled to change; without accountId I only show the order.');
+    if (args.account) {
+      const account = ctx.services.accounts.get(args.account);
+      if (!account) return failure(`No account "${args.account}". The accounts:\n${orderText(ctx.services.accounts.list(), running(ctx), now)}`);
+      if (args.priority === undefined && args.enabled === undefined) return failure('Name priority or enabled to change; without account I only show the order.');
       try {
         ctx.services.accounts.update(account.id, { ...(args.priority !== undefined ? { priority: args.priority } : {}), ...(args.enabled !== undefined ? { enabled: args.enabled } : {}) });
       } catch (error) {
@@ -85,7 +86,7 @@ const steer = defineTool<SteerArgs>({
     }
     const order = orderText(ctx.services.accounts.list(), running(ctx), now);
     const scope = args.enabled === false ? ' Paused in this company only; other companies on this PC keep their own switch.' : '';
-    return text(args.accountId ? `Changed.${scope} The order routing uses now:\n${order}` : `The order routing uses (first runs first):\n${order}`);
+    return text(args.account ? `Changed.${scope} The order routing uses now:\n${order}` : `The order routing uses (first runs first):\n${order}`);
   },
 });
 

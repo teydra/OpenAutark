@@ -20,12 +20,20 @@ const CLEANUP = new Map([
   ['call.outside', new Set(['stop_sharing', 'leave', 'state'])],
 ]);
 
+/** Whether a call only cleans up: its one action, or every one of its steps (a step may only wait). */
+function cleansUp(allowed: ReadonlySet<string>, input: unknown): boolean {
+  const { action, steps } = (input ?? {}) as { action?: unknown; steps?: unknown };
+  if (!Array.isArray(steps)) return allowed.has(String(action ?? ''));
+  const actions = steps.map((step) => (step as { action?: unknown } | null)?.action).filter((each) => each !== undefined);
+  return actions.length > 0 && actions.every((each) => allowed.has(String(each)));
+}
+
 /** Whether `tool` may still run in a turn whose task was taken (see the header). */
 function wrapsUp(tool: Pick<ToolDef, 'name' | 'category'>, input: unknown): boolean {
   const name = tool.name;
   if (name.startsWith('tasks.') || name.startsWith('chat.') || name === 'browser.tabs') return true;
   const cleanup = CLEANUP.get(name);
-  if (cleanup) return cleanup.has(String((input as { action?: unknown } | undefined)?.action ?? ''));
+  if (cleanup) return cleansUp(cleanup, input);
   if (OUTSIDE_READS.has(name)) return false;
   return tool.category === 'read' || tool.category === 'think';
 }

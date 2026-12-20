@@ -41,7 +41,7 @@ test('media.transcribe: members only, transcribes once and returns the cached tr
     const { brand, ops, loose, shared, picture } = await library(t);
     const ada = ctxFor(t, 'ag_ada');
 
-    const out = await tool.run({ fileId: brand.id }, ada);
+    const out = await tool.run({ file: brand.id }, ada);
     assert.equal(out.isError, undefined, textOf(out));
     const result = out.structured as { note: string; transcript: string; transcriptNote?: string; media: { fileId: string; name: string; durationMs: number } };
     assert.equal(result.transcript, 'Transcript number 1, code secret://sec_pw');
@@ -52,21 +52,21 @@ test('media.transcribe: members only, transcribes once and returns the cached tr
 
     // The blob path form works; the cached transcript needs no second request.
     const blobPath = `C:\\Users\\x\\blobs\\${brand.id.slice(0, 2)}\\${brand.id.slice(2, 4)}\\${brand.id}`;
-    assert.equal((((await tool.run({ fileId: blobPath }, ada)).structured) as { transcript: string }).transcript, result.transcript);
+    assert.equal((((await tool.run({ file: blobPath }, ada)).structured) as { transcript: string }).transcript, result.transcript);
     assert.equal(t.calls.count, 1);
     assert.equal(result.transcriptNote, undefined);
     // B-058: a recording longer than this PC hears (20 min) says so once – in the transcript's first line, written only
     // when just a part was heard (voice/transcribe-long.test.ts). This one the service heard whole: no second note.
     t.h.db.run('UPDATE media SET duration_ms = ? WHERE file_id = ?', [45 * 60_000, brand.id]);
-    const long = (await tool.run({ fileId: brand.id }, ada)).structured as { transcriptNote?: string };
+    const long = (await tool.run({ file: brand.id }, ada)).structured as { transcriptNote?: string };
     assert.equal(long.transcriptNote, undefined);
     t.h.db.run('UPDATE media SET duration_ms = ? WHERE file_id = ?', [1000, brand.id]);
 
     const refused = {
-      other: await tool.run({ fileId: ops.id }, ada),
-      picture: await tool.run({ fileId: picture.id }, ada),
-      unknown: await tool.run({ fileId: 'a'.repeat(64) }, ada),
-      invalid: await tool.run({ fileId: 'not-an-id-'.repeat(7) }, ada),
+      other: await tool.run({ file: ops.id }, ada),
+      picture: await tool.run({ file: picture.id }, ada),
+      unknown: await tool.run({ file: 'a'.repeat(64) }, ada),
+      invalid: await tool.run({ file: 'not-an-id-'.repeat(7) }, ada),
     };
     for (const out of Object.values(refused)) assert.equal(out.isError, true);
     assert.match(textOf(refused.other), /only transcribe media of chats I am a member of/);
@@ -75,11 +75,11 @@ test('media.transcribe: members only, transcribes once and returns the cached tr
     assert.equal(t.calls.count, 1, 'refused calls send nothing');
 
     // Bo may transcribe his own chat's recording and global media the person shared.
-    assert.equal((await tool.run({ fileId: ops.id }, ctxFor(t, 'ag_bo'))).isError, undefined);
-    assert.equal((await tool.run({ fileId: shared.id }, ctxFor(t, 'ag_bo'))).isError, undefined);
+    assert.equal((await tool.run({ file: ops.id }, ctxFor(t, 'ag_bo'))).isError, undefined);
+    assert.equal((await tool.run({ file: shared.id }, ctxFor(t, 'ag_bo'))).isError, undefined);
     assert.equal(t.calls.count, 3);
     // B-080: a recording without a chat is transcribed by its exact id (my own recording, an output).
-    assert.equal((await tool.run({ fileId: loose.id }, ada)).isError, undefined);
+    assert.equal((await tool.run({ file: loose.id }, ada)).isError, undefined);
     assert.equal(t.calls.count, 4);
   } finally { t.temp.cleanup(); }
 });
@@ -89,11 +89,11 @@ test('media.transcribe: clear failures; a saved transcript still works without s
   try {
     const { brand, ops } = await library(missing);
     const ada = ctxFor(missing, 'ag_ada');
-    const out = await tool.run({ fileId: brand.id }, ada);
+    const out = await tool.run({ file: brand.id }, ada);
     assert.equal(out.isError, true);
     assert.match(textOf(out), /^Speech to text is not set up yet: .*connect an OpenAI or OpenAI-compatible account/);
     new FileRepo(missing.h.db).setText(ops.id, 'Saved earlier');
-    assert.equal(((await tool.run({ fileId: ops.id }, ctxFor(missing, 'ag_bo'))).structured as { transcript: string }).transcript, 'Saved earlier');
+    assert.equal(((await tool.run({ file: ops.id }, ctxFor(missing, 'ag_bo'))).structured as { transcript: string }).transcript, 'Saved earlier');
     assert.equal(missing.calls.count, 0);
   } finally { missing.temp.cleanup(); }
 
@@ -101,17 +101,17 @@ test('media.transcribe: clear failures; a saved transcript still works without s
   try {
     const { brand } = await library(t);
     const ada = ctxFor(t, 'ag_ada');
-    assert.match(textOf(await tool.run({ fileId: brand.id }, ada)), /provider limit was reached/);
+    assert.match(textOf(await tool.run({ file: brand.id }, ada)), /provider limit was reached/);
 
     const stopped = new AbortController();
     stopped.abort();
-    assert.match(textOf(await tool.run({ fileId: brand.id }, ctxFor(t, 'ag_ada', stopped.signal))), /^Stopped before the transcript was ready/);
+    assert.match(textOf(await tool.run({ file: brand.id }, ctxFor(t, 'ag_ada', stopped.signal))), /^Stopped before the transcript was ready/);
     assert.equal(t.calls.count, 1, 'a stopped call sends nothing');
 
     // B-058 G9: no container-size gate in the tool any more – the speech-to-text service keeps its own limits: a WAV
     // over 25 MB goes up as its decoded 16 kHz WAV (voice/transcribe-endpoint.ts), so it is sent (this provider answers 429).
     t.h.db.run('UPDATE files SET size = ? WHERE id = ?', [26 * 1024 * 1024, brand.id]);
-    const large = await tool.run({ fileId: brand.id }, ada);
+    const large = await tool.run({ file: brand.id }, ada);
     assert.equal(large.isError, true);
     assert.doesNotMatch(textOf(large), /Ask the person for a shorter take/);
     assert.match(textOf(large), /provider limit was reached/);
@@ -121,9 +121,9 @@ test('media.transcribe: clear failures; a saved transcript still works without s
     const memo = await t.put(new Uint8Array([0x23, 0x21, 0x41, 0x4d, 0x52, 0x0a, 0x00, 0xff, 0x3c]), 'memo.amr', 'audio/amr'); // "#!AMR\n" + frames
     t.attach(t.chat.id, memo);
     await t.media.idle();
-    assert.match(textOf(await tool.run({ fileId: memo.id }, ada)), /^This file type \(audio\/amr\) cannot be played here/);
+    assert.match(textOf(await tool.run({ file: memo.id }, ada)), /^This file type \(audio\/amr\) cannot be played here/);
     new FileRepo(t.h.db).setText(memo.id, 'Saved before');
-    assert.equal(((await tool.run({ fileId: memo.id }, ada)).structured as { transcript: string }).transcript, 'Saved before');
+    assert.equal(((await tool.run({ file: memo.id }, ada)).structured as { transcript: string }).transcript, 'Saved before');
     assert.equal(t.calls.count, 2);
   } finally { t.temp.cleanup(); }
 });
@@ -132,5 +132,5 @@ test('media.transcribe is a read built-in', () => {
   assert.ok(builtinTools().some((entry) => entry.name === 'media.transcribe'));
   assert.equal(tool.category, 'read');
   assert.match(tool.description, /^Returns the transcript of a stored recording or video, made now if none is saved\./);
-  assert.deepEqual((tool.inputSchema as { required: string[] }).required, ['fileId']);
+  assert.deepEqual((tool.inputSchema as { required: string[] }).required, ['file']);
 });

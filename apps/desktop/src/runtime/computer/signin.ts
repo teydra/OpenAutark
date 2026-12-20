@@ -286,13 +286,13 @@ function statusLines(status: SignInStatus, config: SignInConfig | undefined): st
 export function signInTool(signIn: RestartSignIn): ToolDef {
   return defineTool<{ secret?: string; off?: boolean; lockAfter?: boolean }>({
     name: 'computer.sign_in_after_restart',
-    description: 'Lets this Windows PC sign in by itself after a restart, so Autark and its agents keep working without anyone typing the password: the desktop broker types the stored Windows password at the sign-in screen (never Windows autologon). Optional for the person. Without arguments it tells whether it is on.',
+    description: "Lets this Windows PC sign in by itself after a restart, so its agents keep working. Nobody has to type the password: the desktop broker types the stored Windows password at the sign-in screen (it is not Windows autologon). It is the person's choice. Without arguments it tells whether it is on.",
     inputSchema: {
       type: 'object',
       properties: {
-        secret: { type: 'string', maxLength: 140, description: 'The catalog secret holding the Windows password of this PC\'s user, e.g. secret://<id>. Windows checks it before it is kept; the broker keeps its own copy, bound to this PC.' },
-        off: { type: 'boolean', description: 'true: turn it off; the broker forgets the password.' },
-        lockAfter: { type: 'boolean', description: 'Lock the screen right after such a sign-in, once Autark runs (default true).' },
+        secret: { type: 'string', maxLength: 140, description: "The catalog secret that holds the Windows password of this PC's user, as secret://<id>. Windows checks it before it is kept; the broker keeps its own copy, bound to this PC." },
+        off: { type: 'boolean', description: 'true: turns it off; the broker forgets the password.' },
+        lockAfter: { type: 'boolean', description: 'Locks the screen right after such a sign-in, once Autark runs; default true.' },
       },
       additionalProperties: false,
     },

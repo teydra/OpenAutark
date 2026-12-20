@@ -149,17 +149,17 @@ test('an older Autark app that does not know the request is told to update, not 
   await assert.rejects(log, /cannot read its log yet – update the Autark app/);
 });
 
-test('several app phones and no serial: the call names the problem and sends nothing', async () => {
+test('several app phones and none named: the call names the problem and sends nothing', async () => {
   const { merged, requests } = rig([...ONE, { id: S9, model: 'samsung SM-G960U', ready: true }]);
-  await assert.rejects(merged.maintenance!(undefined, { kind: 'status' }, signal()), /Several phones are connected.*pass serial/);
+  await assert.rejects(merged.maintenance!(undefined, { kind: 'status' }, signal()), /Several phones are connected.*pass one of those as device/);
   assert.equal(requests.length, 0);
 });
 
 test('the tool texts say which route each tool has', () => {
   const tools = new Map(maintenanceTools({ maintenance: async () => ({}) }).map((tool) => [tool.name, tool.description]));
-  assert.match(tools.get('phone.status')!, /Autark link/);
-  assert.match(tools.get('phone.logcat')!, /Autark’s own log only/);
-  for (const name of ['phone.install', 'phone.setting', 'phone.apps']) assert.match(tools.get(name)!, /not yet over the Autark link/);
+  assert.match(tools.get('phone.status')!, /the person's phone with the Autark app, phones over ADB/);
+  assert.match(tools.get('phone.logcat')!, /Over the Autark app \(Phone use on\) it reads Autark's own log only/);
+  for (const name of ['phone.install', 'phone.setting', 'phone.apps']) assert.match(tools.get(name)!, /not yet over the Autark app/);
 });
 
 test('the tool passes its run as job: the read carries it, the person’s ✕ for that job refuses it, and the run’s end reaches the phone', async () => {
@@ -191,14 +191,14 @@ test('the phone that is asked is the phone that is named in the answer, even whe
 
 test('one app phone is picked once: the read goes to it, and several phones or an unknown serial are refused, sending nothing', async () => {
   const { merged, app, requests } = rig([...ONE, { id: S9, model: 'samsung SM-G960U', ready: true }]);
-  await assert.rejects(merged.maintenance!(undefined, { kind: 'status' }, signal()), (error: Error) => /Several phones are connected through the Autark app/.test(error.message) && error.message.includes(S23) && error.message.includes(S9) && /pass serial.*No command was sent\.$/.test(error.message));
+  await assert.rejects(merged.maintenance!(undefined, { kind: 'status' }, signal()), (error: Error) => /Several phones are connected through the Autark app/.test(error.message) && error.message.includes(S23) && error.message.includes(S9) && /pass one of those as device\. No command was sent\.$/.test(error.message));
   const devices = app.devices.bind(app);
   app.devices = async () => (await devices()).filter((phone) => phone.serial !== S9); // S9 detaches after the route was chosen
-  await assert.rejects(merged.maintenance!(S9, { kind: 'logcat' }, signal()), (error: Error) => error.message.includes(S9) && error.message.includes(S23) && /pass one of those as serial\. No command was sent\.$/.test(error.message));
+  await assert.rejects(merged.maintenance!(S9, { kind: 'logcat' }, signal()), (error: Error) => error.message.includes(S9) && error.message.includes(S23) && /pass one of those as device\. No command was sent\.$/.test(error.message));
   assert.equal(requests.length, 0);
 });
 
 test('the old-app and no-route lines say what is true: no read ran; the phone is linked through the app and the tool needs its ADB serial', async () => {
   const { merged } = rig(ONE);
-  await assert.rejects(merged.maintenance!(S23, { kind: 'install', apk: '/w/a.apk' }, signal()), (error: Error) => /linked through the Autark app, and this tool needs its ADB serial/.test(error.message) && !/only/.test(error.message));
+  await assert.rejects(merged.maintenance!(S23, { kind: 'install', apk: '/w/a.apk' }, signal()), (error: Error) => /linked through the Autark app, and no ADB phone here is surely the same one: pass its ADB serial from phone\.status as device/.test(error.message) && !/only/.test(error.message));
 });

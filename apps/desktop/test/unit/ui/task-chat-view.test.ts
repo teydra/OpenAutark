@@ -54,7 +54,7 @@ const names = { nameOf: (id: string) => f.org.get(id)?.name ?? id, titleOf: (id:
 /** Tom asks the person through the tool (tasks.add {ask}): its line stands in its room. */
 async function toolAsk(args: Record<string, unknown> = {}): Promise<string> {
   const ctx = { agent: f.org.get('ag_tom')!, runId: 'run_tom', mode: 'general', services: f.services, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
-  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: QUESTION, for: 'person', notes: NOTES, ask: { type: 'choice', options: ['Sectigo OV', 'DigiCert EV'] }, ...args } as never, ctx);
+  const out = await taskTools.find((tool) => tool.name === 'tasks.save')!.run({ title: QUESTION, for: 'person', notes: NOTES, ask: { type: 'choice', options: ['Sectigo OV', 'DigiCert EV'] }, ...args } as never, ctx);
   const text = (out.content[0] as { text: string }).text;
   assert.notEqual(out.isError, true, text);
   return String((JSON.parse(text) as { taskId: string }).taskId);

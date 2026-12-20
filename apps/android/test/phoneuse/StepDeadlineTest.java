@@ -60,7 +60,7 @@ public final class StepDeadlineTest {
         check(StepDeadline.limitMs("say", true, 60_000, 0) == 65_000 && StepDeadline.limitMs("say", false, 60_000, 0) == StepDeadline.STEP_MS, "a question waits for the person (the PC waits 75 s)");
         check(StepDeadline.limitMs("swipe", false, 60_000, 400) == StepDeadline.STEP_MS && StepDeadline.limitMs("swipe", false, 60_000, 30_000) == 19_000, "a long swipe: its length, still under 20 s");
         String said = StepDeadline.lateMessage("open", 15_000);
-        check(said.contains("open did not finish on the phone within 15 s") && said.contains("nothing else waits behind it") && said.contains("phone.key home"), said);
+        check(said.contains("open did not finish on the phone within 15 s") && said.contains("nothing else waits behind it") && said.contains("phone.act press home"), said);
         // p22: the worker is only interrupted, so the words never claim it was stopped before it acted
         check(!said.contains("I stopped it") && said.contains("it does nothing more, but what it already did may have taken effect"), said);
         deadline.stop();

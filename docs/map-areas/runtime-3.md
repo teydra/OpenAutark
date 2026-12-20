@@ -7,7 +7,7 @@
 - `runtime/main.ts` - runtime composition root: builds services, network, starts timers, monitors and peer listener
 - `runtime/day` - person's day settings/timezone, personal-assistant lookup, helper model runner, one keep-awake hold | worth a look: keep-awake.ts:1 plus main/power-source.ts and host-*.ts all touch power holds
 - `runtime/flow` - runtime timers and ordered "ways" fallback chain with staggered starts | worth a look: ways.ts and stagger.ts both describe themselves as "the one chain"; shared/flow also has timers
-- `runtime/patterns` - read-only team pattern library (built-in md files and old saved rows) with patterns.find/load tools | worth a look: library.ts says the Team > Patterns page that wrote rows is gone; only readers remain – likely leftover
+- `runtime/patterns` - read-only team pattern library (built-in md files and old saved rows) read by agents.templates | worth a look: library.ts says the Team > Patterns page that wrote rows is gone; only readers remain – likely leftover
 - `runtime/pointers` - in-memory last pointer per person/agent per surface, with rate-limited change events and RPC
 - `runtime/notify` - single path for "human should know": toast/OS push/web push, per-chat levels, merged "due" notice
 - `runtime/privacy` - data retention passes (old tool traces) and deleting a Claude Code account's native histories

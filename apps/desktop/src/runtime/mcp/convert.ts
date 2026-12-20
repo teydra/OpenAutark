@@ -2,7 +2,7 @@
 // input schema) and ToolOutput → MCP CallToolResult (text and image content, isError). The agent reads the text and
 // the images; `structured` stays inside the runtime (registry hints, the journal and device forwarding read
 // ToolOutput.structured, never the MCP result). B-080: no structuredContent – Claude Code hands an agent only that JSON
-// when it is there and drops the text (live: browser.extract came back as {"url","tab"}, a UI tree as {"window","app"}).
+// when it is there and drops the text (live: a page's text came back as {"url","tab"}, a UI tree as {"window","app"}).
 // Owns: those mappings. Never: calls tools or decides what is offered.
 
 import type { ToolOutput, ToolSpec } from '../tools/types.ts';

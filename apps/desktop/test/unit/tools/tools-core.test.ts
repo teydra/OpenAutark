@@ -3,7 +3,8 @@
 //   (where the mode allows it) plus tools.find / tools.call;
 // - offerFor keeps specsFor's order and adds the execution core for engines without own tools;
 // - the prompt names the kinds of reachable tools in one line;
-// - B-050 K10: chat.read and chat.direct are direct in every mode that allows them, together under 600 tokens of spec.
+// - B-050 K10: chat.read and chat.open (chat.direct before the simpler tool set) are direct in every mode that allows
+//   them, together under 600 tokens of spec.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,19 +13,17 @@ import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { BASE_CORE, CALL_TOOL, FIND_TOOL, coreNames } from '../../../src/runtime/tools/core-sets.ts';
-import { MORE_TOOLS_HEADER, moreToolsSection, rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { findDescription, rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
 import { agent } from '../chat/harness.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolSpec } from '../../../src/runtime/tools/types.ts';
 
-/** Names a core set may carry before their tool exists (offered once it does). */
-const PENDING = new Set<string>();
 const CODEX = { ownTools: true, via: 'native' as const };
 const HUB = { ownTools: true, via: 'mcp' as const };
 const HTTP = { ownTools: false, via: 'native' as const };
-const ALWAYS = ['tasks.add', 'tasks.update', 'tasks.list', 'compact', 'chat.read', 'chat.direct', 'web.fetch', 'knowledge.find', 'knowledge.open'];
+const ALWAYS = ['tasks.save', 'tasks.list', 'compact', 'chat.read', 'chat.open', 'web.fetch', 'knowledge.find', 'knowledge.open'];
 /** Direct only for an engine without its own file and web tools (Claude Code and Codex bring theirs). */
 const OWN_ENGINE_HAS = ['files.read', 'files.search', 'web.search'];
 
@@ -48,7 +47,7 @@ test('every core name is a real tool; each mode offers a small core with the met
   for (const key of keys) {
     const mode = modes.get(key);
     for (const name of coreNames(mode, HTTP)) {
-      if (!PENDING.has(name)) assert.ok(registry.get(name), `${key}: core tool ${name} exists`);
+      assert.ok(registry.get(name), `${key}: core tool ${name} exists`);
     }
     const all = registry.specsFor(agentIn(key), mode);
     const offer = registry.offerFor(agentIn(key), mode, CODEX);
@@ -90,7 +89,7 @@ test('offerFor: the engine decides the execution core (every engine reaches the 
 });
 
 
-test('the prompt names no reachable tool, only their kinds, in one line; none without tools.call', () => {
+test('tools.find names no reachable tool, only their families; its registered text names none', () => {
   const { registry, modes, agentIn, services } = rig();
   Object.assign(services, { tools: registry, paths: { workspace: 'C:/ws' }, permissions: { settings: () => ({ quarantine: 'never' }) } });
   const tom = agentIn('general');
@@ -98,18 +97,18 @@ test('the prompt names no reachable tool, only their kinds, in one line; none wi
   const usable = registry.specsFor(tom, general);
   const offered = new Set(names(usable));
   assert.ok(offered.has('calendar.connect'), 'calendar.connect is reachable (not direct)');
-  const direct = new Set(names(registry.offerFor(tom, general, CODEX)));
-  const list = moreToolsSection(usable, direct, 'codex');
-  assert.ok(list.startsWith(`${MORE_TOOLS_HEADER}\n`), list.slice(0, 100));
-  assert.equal(list.split('\n').length, 3, list);
-  assert.ok(list.includes('calendar') && list.includes('browser') && !list.includes('calendar.connect'), 'kinds, not names');
-  assert.ok(list.length < 800, `${list.length} characters`);
-  assert.equal(moreToolsSection(usable, new Set(['chat.read'])), '', 'no list without tools.call');
-  assert.equal(moreToolsSection(usable, direct, 'codex'), list, 'the same tools give the same text');
+  const find = () => registry.offerFor(tom, general, { ...CODEX, id: 'codex' }).find((spec) => spec.name === FIND_TOOL)!.description;
+  const list = find();
+  assert.ok(list.includes('calendar') && list.includes('browser (web pages)') && !list.includes('calendar.connect'), list);
+  assert.match(list, /is web__fetch\b/, 'how this engine writes a name');
+  assert.ok(list.length < 1400, `${list.length} characters`);
+  assert.equal(registry.get(FIND_TOOL)!.description, findDescription(), 'its registered text names no family');
+  assert.doesNotMatch(findDescription(), /families:|two underscores/);
+  assert.equal(find(), list, 'the same tools give the same text');
 });
-test('B-050 K10: chat.read and chat.direct join the base core for less than 600 tokens of spec (chars / 4)', () => {
+test('B-050 K10: chat.read and chat.open join the base core for less than 600 tokens of spec (chars / 4)', () => {
   const { registry } = rig();
-  const specs = ['chat.read', 'chat.direct'].map((name) => registry.get(name)!).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
-  for (const name of ['chat.read', 'chat.direct']) assert.ok(BASE_CORE.includes(name), name);
+  const specs = ['chat.read', 'chat.open'].map((name) => registry.get(name)!).map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
+  for (const name of ['chat.read', 'chat.open']) assert.ok(BASE_CORE.includes(name), name);
   assert.ok(chars(specs) / 4 < 600, `${chars(specs)} characters`);
 });

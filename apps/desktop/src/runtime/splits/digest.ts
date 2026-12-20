@@ -1,6 +1,6 @@
 // What a part did, for its origin (owner 13.11.2026: "dass das Unterbewusstsein sich so ein paar Dinge raussucht … dass es
 // wirklich wieder verschmelzen kann"): the run journal of the runs the part worked in, oldest first – each tool call as
-// agents.split_results {steps} shows it (results.ts stepLine: one rule for both, also for what stays hidden), each closed
+// agents.split_results {lastSteps} shows it (results.ts stepLine: one rule for both, also for what stays hidden), each closed
 // reasoning block's headline and each working note between steps (note 'Update'). Its last words are not repeated here.
 // Newest steps win when it is long. Nothing new is asked of a model.
 // 08.12.2026: the journal, not the context ledger – a part's run is never captured there (agents/turn-attempt.ts), so a
@@ -40,7 +40,7 @@ function runLines(items: readonly RunItem[], run: Pick<Run, 'engine'>): string[]
 function newest(lines: readonly string[], room: number): string {
   const whole = lines.join('\n');
   if (whole.length <= room) return whole;
-  const earlier = (count: number) => `- … ${count} earlier steps (agents.split_results {steps})`;
+  const earlier = (count: number) => `- … ${count} earlier steps (agents.split_results {lastSteps})`;
   let from = lines.length;
   let size = earlier(lines.length).length;
   while (from > 0 && size + lines[from - 1].length + 1 <= room) size += lines[--from].length + 1;

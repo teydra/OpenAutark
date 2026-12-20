@@ -107,5 +107,5 @@ test('background log: its output goes, masked, to the log file the start result 
 });
 
 test('shell.exec says the agent ends only processes it started, by PID', () => {
-  assert.match(tool(fakeShell().shell).description, /I end only processes I started, by PID\./);
+  assert.match(tool(fakeShell().shell).description, /A process I did not start may be someone's work, so I end only my own, by PID\./);
 });

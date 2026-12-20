@@ -14,7 +14,7 @@ import { defineTool, internal } from './util.ts';
 
 const appStatus = defineTool<Record<string, never>>({
   name: 'app.status',
-  description: "Shows this app's state: agents, accounts, models, linked PCs, and phones. It is the one-call overview; devices.list, models.list and spaces.list hold the detail.",
+  description: "Shows this app's state in one call: agents, accounts, models, linked PCs and phones. devices.list, models.list and spaces.list hold the detail.",
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   category: 'read',
   needs: {},

@@ -29,5 +29,5 @@ export function inputLogOf(value: InputValue): SecretInputLog {
 /** An input recording is entered on its device only – never typed, sent or put into a command – and only it goes there. */
 export function refuseSink(kind: string, input: boolean, id: string): void {
   if (kind === INPUT_KIND && !input) throw new WorkforceError('bad_request', `secret://${id} is an input recording: phone.enter_input or computer.enter_input enters it on its device. It is never typed or sent as text.`);
-  if (kind !== INPUT_KIND && input) throw new WorkforceError('bad_request', `secret://${id} is not an input recording (phone.type or computer.type types a text secret).`);
+  if (kind !== INPUT_KIND && input) throw new WorkforceError('bad_request', `secret://${id} is not an input recording (phone.act or computer.act, action type, types a text secret).`);
 }

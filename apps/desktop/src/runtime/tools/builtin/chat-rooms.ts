@@ -1,14 +1,15 @@
-// Making chats (B-050 K1/K3): every member counts the same – agent ids, "human" (the person) and people of the
-// organisation (per_…, checked like chat/members-change.ts does: active, not revoked), named by id or by name
-// (chat-joins.ts). A colleague is seated only with agents they may work with (chat-joins.ts scopeRefusal).
-//  - chat.create: a chat (work group) of the calling agent and its members; the agent leads it. `hidden` keeps the room out of the person's list from its
-//    creation on. One member without a title (and not hidden) opens the pair's default 1:1 instead, as chat.direct
-//    and the person's New chat do (K1: no second chat of the pair); no other member, but a title: a work room of the
-//    agent alone, which others join later. B-078: `parent` places the new chat under one of my chats (chat/children.ts).
-//  - chat.direct: the agent's 1:1 with one member – without a topic the one default 1:1 of the pair
-//    (chat/direct.ts findOrCreateDirect: found, adopted or made now), with a topic a new chat of just the two named
-//    after it. Both answer the chat id and the title the agent sees (shared/text/chat-names.ts displayTitle).
-// Owns: these tool definitions. Never: adds a member the org or the people register does not know, or finds the
+// Opening chats (B-050 K1/K3; CEO 19.12.2026: one tool for one act): chat.open took over chat.direct and chat.create.
+// Every member counts the same – agent ids, "human" (the person) and people of the organisation (per_…, checked like
+// chat/members-change.ts does: active, not revoked), named by id or by name (chat-joins.ts). A colleague is seated only
+// with agents they may work with (chat-joins.ts scopeRefusal).
+//  - One name (`with` a string): the agent's one default 1:1 with them (chat/direct.ts findOrCreateDirect: found, adopted
+//    or made now, K1: no second chat of the pair). A title, `hidden`, `parent` or `room` asks for a new chat of just the two.
+//  - A list: a chat (work group) of the agent and those named, even of two; the agent leads it. `hidden` keeps it out of
+//    the person's list from its creation on. No one else, but a title: a work room of the agent alone, which others join
+//    later. B-078: `parent` places the new chat under one of my chats (chat/children.ts).
+//  An old chat.create call with one member and nothing else still opens the pair's 1:1, as it did (fromCreate).
+//  Both answer the chat id and the title the agent sees (shared/text/chat-names.ts displayTitle).
+// Owns: this tool definition. Never: adds a member the org or the people register does not know, or finds the
 // default 1:1 itself (direct.ts is the one place).
 
 import type { ToolContext, ToolDef } from '../types.ts';
@@ -20,7 +21,9 @@ import { setParent } from '../../chat/children.ts';
 import { namedMembers, scopeRefusal } from './chat-joins.ts';
 import { defineTool, internal, memberIds, viewTitle } from './util.ts';
 
-const MEMBERS = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, maxItems: 30 };
+const MEMBER = { type: 'string', minLength: 1, maxLength: 200 };
+
+interface OpenArgs { with: string | string[]; title?: string; hidden?: boolean; parent?: string; room?: boolean }
 
 /** The chat's id with the title the agent sees. */
 function answer(ctx: ToolContext, chatId: string): ReturnType<typeof json> {
@@ -45,65 +48,73 @@ function membersOf(ctx: ToolContext, ids: string[]) {
   };
 }
 
-const createChat = defineTool<{ title?: string; members?: string[]; hidden?: boolean; parent?: string; room?: boolean }>({
-  name: 'chat.create',
-  description: 'Opens a group chat that I lead and returns its id. With "human" it includes the person; without, it is a room of us agents the person can look into. For two of us I use chat.direct.',
+/** Asks for more than the pair's default 1:1: a title, hidden, a parent or a voice room. */
+const more = (args: { title?: unknown; hidden?: unknown; parent?: unknown; room?: unknown }): boolean =>
+  (typeof args.title === 'string' && args.title.trim() !== '') || !!args.hidden || !!args.parent || !!args.room;
+
+/** A new chat of the agent and `ids`, which the agent leads; `nothing` starts a refusal. */
+function newChat(ctx: ToolContext, ids: string[], args: OpenArgs, nothing: string): ReturnType<typeof json> | ReturnType<typeof failure> {
+  const why = scopeRefusal(ctx, [], [ctx.agent.id, ...ids]);
+  if (why) return failure(`${nothing} ${why}`);
+  const settings = args.hidden || args.room ? { ...(args.hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}) } : undefined;
+  const conversation = ctx.services.chats.create({ title: args.title?.trim() || undefined, ...membersOf(ctx, ids), createdBy: ctx.agent.id, lead: ctx.agent.id, settings });
+  if (args.parent) {
+    try { setParent(ctx.services, conversation.id, args.parent, ctx.agent.id); } catch (error) {
+      return json({ ok: true, chatId: conversation.id, note: `The chat is open on top: ${error instanceof Error ? error.message : String(error)}` });
+    }
+  }
+  return answer(ctx, conversation.id);
+}
+
+/** A chat.create call as chat.open reads it: `members` is `with`, none is `[]`. One member and nothing more was the
+ *  pair's default 1:1 there (K1), so it stays one name. */
+function fromCreate(args: Record<string, unknown>): Record<string, unknown> {
+  if (Object.hasOwn(args, 'with')) return args;
+  const { members, ...rest } = args;
+  if (members === undefined) return { ...rest, with: [] };
+  const named = Array.isArray(members) && members.every((id) => typeof id === 'string') ? memberIds({ members }) : [];
+  return { ...rest, with: named.length === 1 && !more(rest) ? named[0] : members };
+}
+
+const openChat = defineTool<OpenArgs>({
+  name: 'chat.open',
+  replaces: { 'chat.direct': true, 'chat.create': fromCreate },
+  oldFields: { topic: 'title', members: 'with' },
+  description: 'Opens a chat with one or several others and returns its id. With one name it is my 1:1 with them, the same one each time unless a title asks for a new chat of us two. With a list it is a group that I lead: "human" brings the person in, and without them it is a room of us agents that the person can look into. The id is what a <chat to="…"> block takes.',
   inputSchema: {
     type: 'object',
     properties: {
-      title: { type: 'string', maxLength: 120 }, members: { ...MEMBERS, description: 'Agent ids, "human", colleagues\' per_… ids, or names.' },
-      room: { type: 'boolean', description: 'Create a standalone voice room, shown on Calls instead of the chat list.' },
-      hidden: { type: 'boolean', description: "true: not in the person's chat list." }, parent: { type: 'string', minLength: 1, maxLength: 64, description: 'A chat of mine to put it under.' },
+      with: {
+        anyOf: [MEMBER, { type: 'array', items: MEMBER, maxItems: 30 }],
+        description: 'An agent id, "human", a person\'s per_… id or a name. A list of up to 30 makes a group, even of two.',
+      },
+      title: { type: 'string', maxLength: 120, description: "A group's name, or the subject of a new 1:1." },
+      parent: { type: 'string', minLength: 1, maxLength: 64, description: 'A chat of mine it sits under.' },
+      hidden: { type: 'boolean', description: "true: not in the person's chat list." },
+      room: { type: 'boolean', description: 'true: a voice room of its own, shown under Calls instead of the chat list.' },
     },
+    required: ['with'],
     additionalProperties: false,
   },
   category: 'think',
   needs: {},
-  describe: (args) => internal(`Create chat ${args.title ?? ''}`.trim()),
+  describe: (args) => Array.isArray(args.with)
+    ? internal(`Create chat ${args.title ?? ''}`.trim())
+    : internal(`1:1 chat with ${args.with}${args.title?.trim() ? ` about "${args.title.trim()}"` : ''}`),
   async run(args, ctx) {
-    const named = namedMembers(ctx, memberIds(args));
+    const list = Array.isArray(args.with);
+    const named = namedMembers(ctx, list ? memberIds({ members: args.with as string[] }) : [args.with as string]);
     if (typeof named === 'string') return failure(named);
+    if (!list) {
+      const [other] = named;
+      if (!other || other === ctx.agent.id) return failure('Choose someone else: a 1:1 is with another member.');
+      return more(args) ? newChat(ctx, [other], args, 'Nothing was opened.') : openDirect(ctx, other);
+    }
     const ids = named.filter((id) => id !== ctx.agent.id);
     // A work room of the agent alone (others join later, chat.update add) needs a title – as before B-050.
-    if (!ids.length && !args.title?.trim()) return failure('Nothing was created: name at least one member besides myself, or a title for a room of my own.');
-    if (ids.length === 1 && !args.title?.trim() && !args.hidden && !args.parent && !args.room) return openDirect(ctx, ids[0]); // K1: one member, no topic – the pair's default 1:1, as the UI's new chat
-    const why = scopeRefusal(ctx, [], [ctx.agent.id, ...ids]);
-    if (why) return failure(`Nothing was created. ${why}`);
-    const conversation = ctx.services.chats.create({
-      title: args.title, ...membersOf(ctx, ids), createdBy: ctx.agent.id, lead: ctx.agent.id, settings: args.hidden || args.room ? { ...(args.hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}) } : undefined,
-    });
-    if (args.parent) {
-      try { setParent(ctx.services, conversation.id, args.parent, ctx.agent.id); } catch (error) {
-        return json({ ok: true, chatId: conversation.id, note: `The chat is open on top: ${error instanceof Error ? error.message : String(error)}` });
-      }
-    }
-    return answer(ctx, conversation.id);
+    if (!ids.length && !args.title?.trim()) return failure('Nothing was created: name at least one other in with, or a title for a room of my own.');
+    return newChat(ctx, ids, args, 'Nothing was created.');
   },
 });
 
-const directChat = defineTool<{ with: string; topic?: string }>({
-  name: 'chat.direct',
-  description: 'Opens my 1:1 chat with an agent, the person or a colleague and returns its id. Without topic I get our one default 1:1; it stays two.',
-  inputSchema: {
-    type: 'object',
-    properties: { with: { type: 'string', minLength: 1, maxLength: 200, description: 'Agent id, "human", per_… id or a name.' }, topic: { type: 'string', minLength: 1, maxLength: 120, description: 'A new chat of us two about this.' } },
-    required: ['with'], additionalProperties: false,
-  },
-  category: 'think',
-  needs: {},
-  describe: (args) => internal(`1:1 chat with ${args.with}${args.topic ? ` about "${args.topic}"` : ''}`),
-  async run(args, ctx) {
-    const named = namedMembers(ctx, [args.with]);
-    if (typeof named === 'string') return failure(named);
-    const [other] = named;
-    if (!other || other === ctx.agent.id) return failure('Choose someone else: a 1:1 is with another member.');
-    const topic = args.topic?.trim();
-    if (!topic) return openDirect(ctx, other);
-    const why = scopeRefusal(ctx, [], [ctx.agent.id, other]);
-    if (why) return failure(`Nothing was opened. ${why}`);
-    const conversation = ctx.services.chats.create({ title: topic, ...membersOf(ctx, [other]), createdBy: ctx.agent.id, lead: ctx.agent.id });
-    return answer(ctx, conversation.id);
-  },
-});
-
-export const chatRoomTools: ToolDef[] = [createChat, directChat];
+export const chatRoomTools: ToolDef[] = [openChat];

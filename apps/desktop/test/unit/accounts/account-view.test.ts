@@ -111,16 +111,16 @@ test('accounts.update: shows the order with what runs now, pauses or prefers one
   assert.match(first, /Claude Code 2 \(acc_cc2\) – waits, free again in 24 h, 0 % left, week resets in 24 h/);
   assert.deepEqual(patches, [], 'only shown');
 
-  await tool.run({ accountId: 'acc_hello', enabled: false }, ctx);
-  await tool.run({ accountId: 'acc_team', priority: -1 }, ctx);
+  await tool.run({ account: 'acc_hello', enabled: false }, ctx);
+  await tool.run({ account: 'acc_team', priority: -1 }, ctx);
   assert.deepEqual(patches, [['acc_hello', { enabled: false }], ['acc_team', { priority: -1 }]]);
-  const missing = JSON.stringify(await tool.run({ accountId: 'acc_nope', enabled: false }, ctx));
+  const missing = JSON.stringify(await tool.run({ account: 'acc_nope', enabled: false }, ctx));
   assert.match(missing, /No account \\"acc_nope\\"/);
-  const nothing = JSON.stringify(await tool.run({ accountId: 'acc_hello' }, ctx));
+  const nothing = JSON.stringify(await tool.run({ account: 'acc_hello' }, ctx));
   assert.match(nothing, /Name priority or enabled/);
   assert.equal(patches.length, 2);
   const schema = tool.inputSchema as { properties: Record<string, unknown> };
-  assert.deepEqual(Object.keys(schema.properties).sort(), ['accountId', 'enabled', 'priority'], 'never credentials, extra usage or credits');
+  assert.deepEqual(Object.keys(schema.properties).sort(), ['account', 'enabled', 'priority'], 'never credentials, extra usage or credits');
 });
 
 test('the order text in plain words', () => {

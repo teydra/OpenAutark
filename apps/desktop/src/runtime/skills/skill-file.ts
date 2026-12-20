@@ -1,7 +1,7 @@
 // SKILL.md front matter as the skill library reads and writes it: the agentskills.io fields (name,
 // description) plus `modes` (top level or under `metadata`) – the modes whose index lists the skill – and `always`
 // (name and description in every prompt, for the few skills that must not be missed). B-085: `derived-from` – the public
-// library entries a skill was written from ("library:<id>@<rev>"), so library.find can name an upstream change.
+// library entries a skill was written from ("library:<id>@<rev>"), so knowledge.find with public can name an upstream change.
 // Owns: reading those fields and building a SKILL.md text. Never: touches files (skills/service.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';

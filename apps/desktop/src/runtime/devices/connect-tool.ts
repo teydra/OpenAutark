@@ -25,11 +25,11 @@ export function connectText(name: string): string {
 export function devicesConnect(link: DeviceLink): ToolDef {
   return defineTool<{ code: string }>({
     name: 'devices.connect',
-    description: "Asks to add this device to a company, by its 9-digit Company ID or a person's My ID. A Company ID makes it a device of a person of that company, a My ID one of that person's devices; either way it holds the company's key and joins its sync. The person here says yes in Settings › Devices first; then a person there accepts the same 4-digit code.",
+    description: "Asks to add this device to a company, by its 9-digit Company ID or a person's My ID. With a Company ID it becomes a device of a person of that company, with a My ID one of that person's devices; either way it holds the company's key and joins its sync. The person here says yes in Settings › Devices first, then a person there accepts the same 4-digit code.",
     inputSchema: {
       type: 'object',
       properties: {
-        code: { type: 'string', minLength: 9, maxLength: 200, description: '9-digit Company ID or My ID.' },
+        code: { type: 'string', minLength: 9, maxLength: 200, description: 'The 9-digit Company ID or My ID.' },
       },
       required: ['code'],
       additionalProperties: false,

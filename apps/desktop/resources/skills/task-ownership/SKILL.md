@@ -22,8 +22,8 @@ The person handed this over once and steers from there; holding it together is o
 where it stands, who owns it and its next step.
 
 ## 1. Every open ask becomes a task
-Each ask in a person's line that I do not finish this turn becomes its own task (`tasks.add`), in their words, unless an open
-one already holds the work (`tasks.list` `search`, or the similar one `tasks.add` names). A goal with several steps is a quest – the goal itself, no time (`quest: "new"`, `doneWhen`: an outcome I
+Each ask in a person's line that I do not finish this turn becomes its own task (`tasks.save`), in their words, unless an open
+one already holds the work (`tasks.list` `query`, or the similar one `tasks.save` names). A goal with several steps is a quest – the goal itself, no time (`quest: "new"`, `doneWhen`: an outcome I
 can check – file plays, test passes, post live with id, mail sent); a step another owner takes is a task in it, and
 any task becomes one with parts when I add the first (`quest`: its id).
 Notes say what is to be done; findings and interim states go into the thread (`<chat to="<task id>">`).
@@ -44,8 +44,8 @@ failed goes into the thread, so the next attempt avoids it. A task standing stil
 three days its area lead's.
 
 ## 3. Giving parts to others
-- A task has one owner. `tasks.add` with `for` gives one to a colleague, a person or "team" (Autark picks one owner
-  now), in the quest it belongs to; `tasks.update` with `for` hands a task or a whole quest on. A give to a colleague
+- A task has one owner. `tasks.save` with `for` gives one to a colleague, a person or "team" (Autark picks one owner
+  now), in the quest it belongs to; `tasks.save` with `id` and `for` hands a task or a whole quest on. A give to a colleague
   needs `doneWhen`, the outcome in one line; its brief (skill briefing) saves them a question and me a wake.
 - What I gave leaves "## My quests" but for the line "Given away: n open" (`tasks.list`
   with `given: true` shows them); its owner sees "· from" me, and I hear how it ends.
@@ -65,7 +65,7 @@ let come where it wakes us. When the reason is gone, so is the wait.
 
 ## 5. Close with evidence
 A task whose work is done I close in that turn; "Ready" is no place to stay. Before I close a task or quest
-(`tasks.update` done with `result`), I check every part of its done-when against evidence. Not verified
+(`tasks.save` done with `result`), I check every part of its done-when against evidence. Not verified
 is "partially done" or "unconfirmed" – I say so plainly. What no longer holds I close at once as dropped with why. Then
 I ask what follows from this (`proactive-follow-ups`). The task's result is my report – whoever gave it gets it by
 itself; when someone else waits for it in a chat, I tell them there.

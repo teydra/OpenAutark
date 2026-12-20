@@ -83,7 +83,7 @@ const drawsSign = new WeakSet<AbortSignal>();
  * its paired devices are theirs). An agent's own `wf` and the launch token of runtime.json name nobody: no call leg.
  */
 export function callDevice(ctx: Pick<HandlerContext, 'scope' | 'services'> & { signal?: AbortSignal }): CallDevice {
-  if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Calls are open to the person\'s own window and devices; an agent joins a call with chat.call.');
+  if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Calls are open to the person\'s own window and devices; an agent joins a call with call.ring.');
   const personId = ownerPersonId(ctx.services), signs = ctx.signal && drawsSign.has(ctx.signal) ? { signs: true as const } : {};
   if (ctx.scope.kind === 'device') return { key: ctx.scope.deviceId, name: callerDeviceName(ctx) ?? 'a phone', personId, ...signs };
   let name = '';

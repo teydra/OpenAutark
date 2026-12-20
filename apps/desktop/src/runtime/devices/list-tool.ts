@@ -40,9 +40,9 @@ function meetingOf(link: DeviceLink): { meetingServer: 'connected' | 'connecting
   return { meetingServer: 'connecting', ...(state.error ? { meetingServerError: state.error } : {}) };
 }
 
-const DESCRIPTION = "Lists this PC and the linked PCs: state, capabilities, load (free memory, agent turns at work), security (each PC's own mode), link (round trip, slow, clock offset), agents running there, homeFor (at home there), agentsOff (the person switched agents off there: nothing runs there for me); the linked phones. Tools with device: <number> run on any of the PCs; without it on my home device, else this PC.";
+const DESCRIPTION = 'Lists this PC, the linked PCs and the linked phones, each with its number and state. Each line also says what the device can do, its load, security mode, link and the agents running there. A tool that takes device works on the device with that number; without it, on the PC I work on.';
 /** Said only where devices.connect is registered. */
-const LINK_HINT = " The company's ID, my own ID and the meeting server come with it; a new PC types one of the two IDs to link (devices.connect).";
+const LINK_HINT = ' The Company ID, my ID and the meeting server stand there too.';
 
 export function devicesList(link?: DeviceLink): ToolDef {
   return defineTool<Record<string, never>>({
@@ -99,7 +99,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
             ...(!thisPc && device.lastSeenAt ? { lastSeen: new Date(device.lastSeenAt).toISOString() } : {}),
           };
         }),
-        ...(phones.length ? { phones, phoneNote: `phone.* works on these phones: without serial on the Autark app phone, another one with its serial; a phone on a PC other than ${self.name} with device: that PC.` } : {}),
+        ...(phones.length ? { phones, phoneNote: `phone.* works on these phones: device takes one by its number or ADB serial, also one on a PC other than ${self.name}; without it, the Autark app phone.` } : {}),
       });
     },
   });

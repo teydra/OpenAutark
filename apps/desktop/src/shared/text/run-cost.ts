@@ -2,7 +2,7 @@
 // a real charge "$0.012" (an estimate from list prices "≈ $0.012"), a plan turn
 // "$0.40 · plan, no charge" (its notional list-price cost), a paid turn without a known price
 // "unpriced" (after what is known of it: "≈ $3.00 · partly unpriced"), nothing for local models. Runs from before PR9 (no basis) show their cost as stored.
-// 16.12.2026: a task's or split group's used so far (spentText) – the task's facts, the agent's task text, split results, spend.used.
+// 16.12.2026: a task's or split group's used so far (spentText) – the task's facts, the agent's task text, split results, tasks.list with an id (spend.used before 19.12.2026).
 // Owns: the wording. Never: prices anything (runtime/models/pricing.ts does).
 
 import type { Run } from '../model/runs.ts';

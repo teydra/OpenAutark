@@ -66,7 +66,7 @@ function capital(value: string): string {
 
 export const ask = defineTool<AskArgs>({
   name: 'models.ask',
-  description: 'Asks another AI – Grok, Gemini, GPT, a cheap or local model – a question; its answer is the output. For a second opinion or what only that AI knows. Only the question leaves the PC, and only the named model answers.',
+  description: 'Asks another AI a question and returns its answer. It is for a second opinion, or for what only that AI knows: Grok, Gemini, GPT, a cheap or a local model. Only the question leaves this PC and only the named model answers. It knows nothing of my context, so the question carries what it needs.',
   inputSchema: {
     type: 'object',
     properties: {

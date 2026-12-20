@@ -1,10 +1,10 @@
 // F-51 local team pattern library, read-only: built-in patterns (resources/patterns/*.md, read once) and the patterns a
 // person saved or imported earlier (rows in team_patterns – the Team › Patterns page that wrote them is gone, round
-// Schlank 26.11.2026). Agents read the library through patterns.find / patterns.load (tools.ts) and build a team with
+// Schlank 26.11.2026). Agents read the library through agents.templates (tools.ts) and build a team with
 // their own hiring tools. A pattern's text is never trusted as an instruction and grants nothing (a stored row was
 // scrubbed of secrets when it was saved; the built-ins are the app's own files).
 // Stored rows are parsed once per version (id + updated_at) and only the requested row is read for text – list,
-// patterns.find and patterns.load do not re-parse.
+// agents.templates does not re-parse.
 // Owns: reading the library. Never: writes, fetches or removes patterns.
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -41,7 +41,7 @@ export class PatternLibrary {
     return this.entries().map((entry) => summary(entry));
   }
 
-  /** The pattern's text for an agent (patterns.load), bounded. */
+  /** The pattern's text for an agent (agents.templates with its id), bounded. */
   text(id: string): { entry: PatternSummary; text: string; truncated: boolean } {
     const entry = this.entry(id);
     const body = entry.text ?? this.deps.services().db.get<{ body: string }>('SELECT body FROM team_patterns WHERE id = ?', [id])?.body ?? '';

@@ -1,4 +1,4 @@
-// media.look (MM4): an agent watches a stored video through Host.media (a fake host here; the
+// media.view on a video (MM4; media.look until 0.3.70): an agent watches a stored video through Host.media (a fake host here; the
 // real one is main's media analyzer). Keyframes come back as image content, each after a caption
 // with its timestamp, then a JSON summary with the transcript excerpt (the saved transcript, or one
 // started with the frames that gets 15 s more and is cached afterwards). Clear failures: headless,
@@ -25,7 +25,7 @@ const FILE = { purpose: 'file' as const };
 /** How long the slow-transcription test waits for the recognizer's first call before it fails. */
 const START_LIMIT_MS = 10_000;
 
-const tool = mediaTools.find((entry) => entry.name === 'media.look')!;
+const tool = mediaTools.find((entry) => entry.name === 'media.view')!;
 type Setup = ReturnType<typeof sttSetup>;
 type Summary = { note: string; media: { fileId: string; kind: string }; durationMs: number; video: { width: number; height: number }; frames: Array<{ frame: number; at: string; atMs: number; scene: boolean; width: number; height: number }>; transcript?: string; transcriptNote?: string };
 
@@ -64,7 +64,7 @@ async function library(t: Setup) {
   return { clip, ops, call, picture };
 }
 
-test('media.look: each frame as an image after its timestamp, then the summary with the saved transcript as an excerpt', async () => {
+test('media.view on a video: each frame as an image after its timestamp, then the summary with the saved transcript as an excerpt', async () => {
   const t = sttSetup();
   try {
     const { clip } = await library(t);
@@ -73,7 +73,7 @@ test('media.look: each frame as an image after its timestamp, then the summary w
     new FileRepo(t.h.db).setText(clip.id, said);
     const ctx = ctxFor(t, 'ag_ada');
 
-    const out = await tool.run({ fileId: clip.id }, ctx);
+    const out = await tool.run({ file: clip.id }, ctx);
     assert.equal(out.isError, undefined, textOf(out));
     assert.deepEqual(asked, [{ fileId: clip.id, mime: 'video/webm', frames: 6 }], 'six frames unless the agent asks for others');
     assert.deepEqual(ctx.notes, ['watching the video']);
@@ -93,17 +93,17 @@ test('media.look: each frame as an image after its timestamp, then the summary w
     assert.equal(summary.transcriptNote, `The first ${EXCERPT_CHARS} of ${said.length} characters; media.transcribe with from: ${EXCERPT_CHARS} reads on.`);
     assert.equal(t.calls.count, 0, 'the saved transcript needs no transcription');
 
-    await tool.run({ fileId: `C:\\data\\blobs\\${clip.id.slice(0, 2)}\\${clip.id.slice(2, 4)}\\${clip.id}`, frames: 12 }, ctx);
+    await tool.run({ file: `C:\\data\\blobs\\${clip.id.slice(0, 2)}\\${clip.id.slice(2, 4)}\\${clip.id}`, frames: 12 }, ctx);
     assert.deepEqual(asked.at(-1), { fileId: clip.id, mime: 'video/webm', frames: 12 }, 'the blob path form works; the frame count is passed on');
   } finally { t.temp.cleanup(); }
 });
 
-test('media.look: a video without a transcript is transcribed while the frames are taken; without speech to text it says so', async () => {
+test('media.view on a video: a video without a transcript is transcribed while the frames are taken; without speech to text it says so', async () => {
   const t = sttSetup({ respond: () => transcriptResponse('We ship on Friday, hunter2.') });
   try {
     const { clip } = await library(t);
     watchingHost(t);
-    const summary = (await tool.run({ fileId: clip.id }, ctxFor(t, 'ag_ada'))).structured as Summary;
+    const summary = (await tool.run({ file: clip.id }, ctxFor(t, 'ag_ada'))).structured as Summary;
     assert.equal(summary.transcript, 'We ship on Friday, secret://sec_pw.', 'transcribed and redacted');
     assert.equal(summary.transcriptNote, undefined);
     assert.equal(new FileRepo(t.h.db).cachedText(clip.id), summary.transcript, 'cached for media.transcribe');
@@ -114,7 +114,7 @@ test('media.look: a video without a transcript is transcribed while the frames a
   try {
     const { clip } = await library(missing);
     watchingHost(missing);
-    const out = await tool.run({ fileId: clip.id }, ctxFor(missing, 'ag_ada'));
+    const out = await tool.run({ file: clip.id }, ctxFor(missing, 'ag_ada'));
     assert.equal(out.content.filter((part) => part.type === 'image').length, 3, 'the frames come anyway');
     assert.equal((out.structured as Summary).transcriptNote, 'No transcript is saved, and speech to text is not set up.');
     assert.equal(missing.calls.count, 0);
@@ -124,13 +124,13 @@ test('media.look: a video without a transcript is transcribed while the frames a
   try {
     const { clip } = await library(limited);
     watchingHost(limited);
-    const summary = (await tool.run({ fileId: clip.id }, ctxFor(limited, 'ag_ada'))).structured as Summary;
+    const summary = (await tool.run({ file: clip.id }, ctxFor(limited, 'ag_ada'))).structured as Summary;
     assert.equal(summary.frames.length, 3);
     assert.match(summary.transcriptNote!, /^No transcript: .*limit/);
   } finally { limited.temp.cleanup(); }
 });
 
-test('media.look: a slow transcription gets 15 s after the frames, then keeps running and is cached', async (t) => {
+test('media.view on a video: a slow transcription gets 15 s after the frames, then keeps running and is cached', async (t) => {
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const s = sttSetup({ respond: async () => { await gate; return transcriptResponse('Late but complete.'); } });
@@ -138,7 +138,7 @@ test('media.look: a slow transcription gets 15 s after the frames, then keeps ru
     const { clip } = await library(s);
     watchingHost(s);
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const running = tool.run({ fileId: clip.id }, ctxFor(s, 'ag_ada'));
+    const running = tool.run({ file: clip.id }, ctxFor(s, 'ag_ada'));
     // the start waits on a real file read: real time bounds it (performance.now is not mocked), not a number of event loop rounds
     const asked = performance.now();
     while (s.calls.count === 0 && performance.now() - asked < START_LIMIT_MS) await new Promise((resolve) => setImmediate(resolve));
@@ -158,12 +158,12 @@ test('media.look: a slow transcription gets 15 s after the frames, then keeps ru
   }
 });
 
-test('media.look: headless, a model that cannot see, other chats, not a video, host errors and a stop fail clearly', async () => {
+test('media.view on a video: headless, a model that cannot see, other chats, not a video, host errors and a stop fail clearly', async () => {
   const t = sttSetup({ stt: 'missing' });
   try {
     const { clip, ops, call, picture } = await library(t);
     const ada = ctxFor(t, 'ag_ada');
-    const headless = await tool.run({ fileId: clip.id }, ada);
+    const headless = await tool.run({ file: clip.id }, ada);
     assert.equal(headless.isError, true);
     assert.match(textOf(headless), /^Watching videos needs the desktop app: .*headless\)\. Use media\.transcribe/);
 
@@ -171,50 +171,49 @@ test('media.look: headless, a model that cannot see, other chats, not a video, h
     const services = t.services as RuntimeServices;
     const models: Record<string, unknown> = { 'x:text': { id: 'x:text', name: 'Text Only', caps: { vision: false } }, 'x:eyes': { id: 'x:eyes', name: 'Eyes', caps: { vision: true } } };
     services.catalog = { ...services.catalog, get: (id: string) => models[id] } as RuntimeServices['catalog'];
-    assert.match(textOf(await tool.run({ fileId: clip.id }, ctxFor(t, 'ag_ada', { modelId: 'x:text' }))), /my model \(Text Only\) cannot see images\. Use media\.transcribe/);
-    assert.equal((await tool.run({ fileId: clip.id }, ctxFor(t, 'ag_ada', { modelId: 'x:eyes' }))).isError, undefined);
-    assert.equal((await tool.run({ fileId: clip.id }, ctxFor(t, 'ag_ada', { modelId: 'x:unknown' }))).isError, undefined, 'an unknown model is not refused');
+    assert.match(textOf(await tool.run({ file: clip.id }, ctxFor(t, 'ag_ada', { modelId: 'x:text' }))), /my model \(Text Only\) cannot see images\. Use media\.transcribe/);
+    assert.equal((await tool.run({ file: clip.id }, ctxFor(t, 'ag_ada', { modelId: 'x:eyes' }))).isError, undefined);
+    assert.equal((await tool.run({ file: clip.id }, ctxFor(t, 'ag_ada', { modelId: 'x:unknown' }))).isError, undefined, 'an unknown model is not refused');
     assert.equal(asked.length, 2);
 
     const refused = {
-      other: await tool.run({ fileId: ops.id }, ada),
-      call: await tool.run({ fileId: call.id }, ada),
-      picture: await tool.run({ fileId: picture.id }, ada),
-      unknown: await tool.run({ fileId: 'e'.repeat(64) }, ada),
-      invalid: await tool.run({ fileId: 'no-id-'.repeat(12) }, ada),
+      other: await tool.run({ file: ops.id }, ada),
+      call: await tool.run({ file: call.id }, ada),
+      unknown: await tool.run({ file: 'e'.repeat(64) }, ada),
+      invalid: await tool.run({ file: 'no-id-'.repeat(12) }, ada),
     };
     for (const out of Object.values(refused)) assert.equal(out.isError, true);
-    assert.match(textOf(refused.other), /only watch media of chats I am a member of/);
-    assert.match(textOf(refused.call), /recording without a picture\. Use media\.transcribe/);
-    assert.match(textOf(refused.picture), /Only videos can be watched/);
+    assert.match(textOf(refused.other), /only view media of chats I am a member of/);
+    assert.match(textOf(refused.call), /^This is a recording: media\.listen hears it, media\.transcribe gives what is said/);
     assert.match(textOf(refused.unknown), /not in the media library/);
     assert.match(textOf(refused.invalid), /64 hexadecimal characters/);
-    assert.equal(asked.length, 2, 'refused calls never reach the host');
-    assert.equal((await tool.run({ fileId: ops.id }, ctxFor(t, 'ag_bo', { conversationId: t.other.id }))).isError, undefined, 'Bo watches his own chat\'s video');
+    await tool.run({ file: picture.id }, ada);
+    assert.equal(asked.length, 2, 'refused calls never reach the host, and a picture is shown as an image, not as keyframes');
+    assert.equal((await tool.run({ file: ops.id }, ctxFor(t, 'ag_bo', { conversationId: t.other.id }))).isError, undefined, 'Bo watches his own chat\'s video');
 
     watchingHost(t, async () => { throw new WorkforceError('unavailable', 'This video cannot be read here: the format or codec is not supported, or the file is damaged.'); });
-    assert.match(textOf(await tool.run({ fileId: clip.id }, ada)), /^This video cannot be read here/);
+    assert.match(textOf(await tool.run({ file: clip.id }, ada)), /^This video cannot be read here/);
     watchingHost(t, async () => { throw new Error('socket hang up'); });
-    assert.equal(textOf(await tool.run({ fileId: clip.id }, ada)), 'The video could not be read.');
+    assert.equal(textOf(await tool.run({ file: clip.id }, ada)), 'The video could not be read.');
 
     const stopped = new AbortController();
     stopped.abort();
     const before = watchingHost(t);
-    assert.match(textOf(await tool.run({ fileId: clip.id }, ctxFor(t, 'ag_ada', { signal: stopped.signal }))), /^Stopped before the frames were ready/);
+    assert.match(textOf(await tool.run({ file: clip.id }, ctxFor(t, 'ag_ada', { signal: stopped.signal }))), /^Stopped before the frames were ready/);
     assert.equal(before.length, 0, 'a stopped call asks nothing');
     const stopping = new AbortController();
     watchingHost(t, () => new Promise(() => { stopping.abort(); }));
-    assert.match(textOf(await tool.run({ fileId: clip.id }, ctxFor(t, 'ag_ada', { signal: stopping.signal }))), /^Stopped before the frames were ready/);
+    assert.match(textOf(await tool.run({ file: clip.id }, ctxFor(t, 'ag_ada', { signal: stopping.signal }))), /^Stopped before the frames were ready/);
   } finally { t.temp.cleanup(); }
 });
 
-test('media.look is a read built-in with a 1–12 frame count; clock() timestamps', () => {
-  assert.ok(builtinTools().some((entry) => entry.name === 'media.look'));
+test('media.view is a read built-in with a 1–12 frame count for a video; clock() timestamps', () => {
+  assert.ok(builtinTools().some((entry) => entry.name === 'media.view'));
   assert.equal(tool.category, 'read');
-  assert.match(tool.description, /^Watches a stored video as keyframes with timestamps, transcript and sounds\./);
-  assert.match((tool.inputSchema as { properties: { frames: { description: string } } }).properties.frames.description, /^Up to 12; default /);
-  const schema = tool.inputSchema as { required: string[]; properties: { frames: { minimum: number; maximum: number } } };
-  assert.deepEqual(schema.required, ['fileId']);
+  assert.match(tool.description, / A stored video comes as keyframes with timestamps, its transcript and its sounds: /);
+  assert.match((tool.inputSchema as { properties: { frames: { description: string } } }).properties.frames.description, /^For a video; default /);
+  const schema = tool.inputSchema as { required?: string[]; properties: { frames: { minimum: number; maximum: number } } };
+  assert.equal(schema.required, undefined, 'file or path, checked by run');
   assert.deepEqual([schema.properties.frames.minimum, schema.properties.frames.maximum], [1, 12]);
   assert.deepEqual([0, 3_249, 59_960, 61_250, 3_723_400].map(clock), ['0:00.0', '0:03.2', '1:00.0', '1:01.3', '1:02:03.4']);
 });

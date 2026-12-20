@@ -79,7 +79,7 @@ test('devices.connect passes the refusal through: the agent reads why', async ()
   await assert.rejects(tools.get('devices.connect')!.run({ code: '482913071' }, ctx), (error: unknown) => error instanceof WorkforceError && /Settings › Devices shows its Company ID/.test(error.message));
 });
 
-test('devices.list: the company ID, my own ID and the meeting server in one word, with the hint to devices.connect', async () => {
+test('devices.list: the company ID, my own ID and the meeting server in one word, and its description says so', async () => {
   const read = async (relay: RelayState) => {
     const { tools, ctx } = rig(relay);
     return (await tools.get('devices.list')!.run({}, ctx)).structured as Record<string, unknown>;
@@ -94,10 +94,10 @@ test('devices.list: the company ID, my own ID and the meeting server in one word
   assert.deepEqual([failing.meetingServer, failing.meetingServerError], ['connecting', 'The meeting server is not reachable (ECONNREFUSED)']);
   assert.equal((await read({ status: 'connecting', peersOnline: 0, relayed: [] })).meetingServer, 'connecting');
   const { tools } = rig();
-  assert.match(tools.get('devices.list')!.description, /The company's ID, my own ID and the meeting server come with it; a new PC types one of the two IDs to link \(devices\.connect\)\./);
+  assert.match(tools.get('devices.list')!.description, /The Company ID, my ID and the meeting server stand there too\.$/);
   assert.ok(tools.get('devices.list')!.description.length < 600); // with agentsOff (5addbbbdd) and the link hint
   const plain = new Map(deviceTools(stubs).map((tool) => [tool.name, tool]));
   const { ctx } = rig();
   assert.equal('companyId' in ((await plain.get('devices.list')!.run({}, ctx)).structured as object), false, 'without the pairing flow: nothing claimed');
-  assert.doesNotMatch(plain.get('devices.list')!.description, /devices\.connect|Remote ID|meeting server/, 'and its description points at nothing missing');
+  assert.doesNotMatch(plain.get('devices.list')!.description, /devices\.connect|Company ID|meeting server/, 'and its description points at nothing missing');
 });

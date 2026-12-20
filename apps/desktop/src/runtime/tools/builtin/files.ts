@@ -45,6 +45,7 @@ import os from 'node:os';
 import { isInside } from '../../system/paths.ts';
 
 const MAX_READ = 256 * 1024;
+const NO_COMMAND = 'Nothing ran: command says what to run, or stop names a background command of mine to end.';
 const PATH = { type: 'string', minLength: 1, maxLength: 1024 };
 /** Entries one files.list answer shows; the rest is counted in its last line. */
 export const LIST_ENTRIES = 500;
@@ -238,7 +239,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const readFileTool = defineTool<{ path: string; maxBytes?: number; fromLine?: number; lines?: number }>({
     name: 'files.read',
-    description: 'Reads a text file anywhere on the PC in windows of whole lines. The last line says which lines came and where I go on.',
+    description: 'Reads a text file anywhere on the PC in windows of whole lines. The last line says which lines came and where I go on. With device it reads on a linked PC.',
     inputSchema: {
       type: 'object',
       properties: { path: PATH, maxBytes: { type: 'integer', minimum: 1, maximum: MAX_READ, description: 'Default 256 KB.' }, fromLine: { type: 'integer', minimum: 1 }, lines: { type: 'integer', minimum: 1 } },
@@ -268,7 +269,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
   // A command line ends at 32,767 characters (os error 206), so files.write takes bytes too – base64 or a whole data: URL.
   const writeFileTool = defineTool<{ path: string; content: string; append?: boolean; base64?: boolean }>({
     name: 'files.write',
-    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies. A .pdf path with Markdown or a whole HTML page as content is printed to an A4 PDF (letters, forms). Nothing is loaded from outside: styles inline, pictures and fonts as data: URLs; <link> and <iframe> are left out. A fragment without <html> is read as Markdown.',
+    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies, so it is also the way to save a long script. What it overwrites, files.undo puts back for 7 days. It writes on the PC I work on; files.send takes a file on to a linked one. A .pdf path with Markdown or a whole HTML page as content is printed to an A4 PDF (letters, forms): nothing is loaded from outside, so styles go inline and pictures and fonts as data: URLs, and <link> and <iframe> are left out; a fragment without <html> is read as Markdown.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', minLength: 1 }, content: { type: 'string', maxLength: 20_000_000, description: 'With base64: base64 or a whole data: URL.' }, append: { type: 'boolean' }, base64: { type: 'boolean' } },
@@ -305,13 +306,13 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   // 16.12.2026: one exact text changed in place, so an engine without its own edit tool need not rewrite a whole file.
   type Change = { old: string; new: string; all?: boolean };
-  const CHANGE = { old: { type: 'string', minLength: 1 }, new: { type: 'string' }, all: { type: 'boolean', description: 'Replace every occurrence.' } };
+  const CHANGE = { old: { type: 'string', minLength: 1 }, new: { type: 'string' }, all: { type: 'boolean' } };
   const editFileTool = defineTool<{ path: string; old?: string; new?: string; all?: boolean; edits?: Change[] }>({
     name: 'files.edit',
-    description: 'Replaces an exact text in a file anywhere on this PC. old must appear exactly once, else nothing changes and the answer says how often it was found; with all every occurrence is replaced. Several changes go as edits, applied in order; if one fails, nothing is written. The file keeps its line endings.',
+    description: 'Replaces an exact text in a file on this PC. old must stand there exactly once, else nothing changes and the answer says how often it was found; with all, every occurrence is replaced. Several changes go as edits, applied in order; if one fails, nothing is written. The file keeps its line endings, and files.undo puts the old state back for 7 days. It changes files on the PC I work on; on a linked one, a command through shell.exec with device does it.',
     inputSchema: {
       type: 'object',
-      properties: { path: PATH, ...CHANGE, edits: { type: 'array', minItems: 1, maxItems: 100, description: 'Instead of old/new: several changes, in order.', items: { type: 'object', properties: CHANGE, required: ['old', 'new'], additionalProperties: false } } },
+      properties: { path: PATH, ...CHANGE, all: { ...CHANGE.all, description: 'true: every occurrence.' }, edits: { type: 'array', minItems: 1, maxItems: 100, description: 'In place of old and new: several changes, in order.', items: { type: 'object', properties: CHANGE, required: ['old', 'new'], additionalProperties: false } } },
       required: ['path'], additionalProperties: false,
     },
     category: 'write_local',
@@ -351,7 +352,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const listDir = defineTool<{ path?: string }>({
     name: 'files.list',
-    description: 'Lists a folder anywhere on the PC; past 500 entries the rest is counted.',
+    description: 'Lists a folder anywhere on the PC; past 500 entries the rest is counted. With device it lists on a linked PC.',
     inputSchema: { type: 'object', properties: { path: { type: 'string', maxLength: 1024, description: 'Default the workspace.' } }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'read', files: ['path'] },
@@ -367,38 +368,45 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
-  const shellExec = defineTool<{ command: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string>; background?: boolean; stop?: string }>({
+  const shellExec = defineTool<{ command?: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string>; background?: boolean; stop?: string }>({
     name: 'shell.exec',
-    description: 'Runs a shell command on this PC or a linked PC, with stored secrets in its env if needed. With a shell of my own I use it for a linked PC or a stored secret. On Windows it runs in PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1) – after ";" an earlier failure still ends as exit 0; cmd syntax goes as cmd /c "…"; output is capped. I end only processes I started, by PID.',
+    shape: (args) => { // an empty command beside stop is none
+      if (args.command !== '' || !args.stop) return args;
+      const { command: _none, ...rest } = args;
+      return rest;
+    },
+    description: 'Runs a shell command on this PC or a linked one and returns its output. On Windows it is PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1), because after ";" an earlier failure still ends as exit 0; cmd syntax runs as cmd /c "…". Output is capped, so I send long output to a file and read the part I need. What a command deletes is gone for good; files.delete can use the Recycle Bin and shows first what would go. A process I did not start may be someone\'s work, so I end only my own, by PID. With a shell of my own, this one is for a linked PC or a stored secret.',
     inputSchema: {
       type: 'object',
       properties: {
-        command: { type: 'string', minLength: 1, maxLength: 8000 },
-        why: { type: 'string', maxLength: 200, description: 'What it does, one sentence in the first person and the person\'s language ("Ich möchte Chrome nach deinem Lebenslauf durchsuchen.") – shown to them when the app asks first.' },
-        cwd: { type: 'string', description: 'Default the workspace; a split part: its own folder.' },
-        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The app stops the command after this many seconds; default ${DEFAULT_COMMAND_SECONDS}.` }, env: { ...ENV_SCHEMA },
-        background: { type: 'boolean', description: 'true: returns at once with an id and a log file; when the command ends I am woken on this task with its exit code and last lines.' },
-        stop: { type: 'string', maxLength: 40, description: 'The id of a background command of mine: ends it (command is then ignored).' },
+        command: { type: 'string', minLength: 1, maxLength: 8000, description: 'Up to 8,000 characters; a longer script I save as a file and run that. Not needed with stop.' },
+        why: { type: 'string', maxLength: 200, description: 'What it does, in one sentence for the person in their language; they see it when the app asks them first.' },
+        cwd: { type: 'string', description: 'Default the workspace; in a split part, its own folder.' },
+        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The command is stopped after this long; default ${DEFAULT_COMMAND_SECONDS}. What runs longer starts with background.` }, env: { ...ENV_SCHEMA },
+        background: { type: 'boolean', description: 'true: it returns at once with an id and a log file, and I am woken with the exit code and last lines when it ends. The way for servers, builds and whatever outlasts the time limit.' },
+        stop: { type: 'string', maxLength: 40, description: 'The id of a background command of mine, to end it.' },
       },
-      required: ['command'], additionalProperties: false,
+      additionalProperties: false,
     },
     category: 'write_system', remote: true, waitsOn: 'screen',
     // commands, and write for the folder it runs in (as given); the step is its command and folder
-    refusedNow: (_ctx, args) => shellPhoneRefusal(args.command), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
+    refusedNow: (_ctx, args) => (args.command || args.stop ? shellPhoneRefusal(args.command ?? '') : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
     needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
-    describe: (args, ctx) => commandAction(ctx, { summary: args.stop ? `Stop background command ${clip(args.stop, 40)}` : `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false, ask: { detail: args.command, ...(args.why ? { why: args.why } : {}) } }, args.env),
+    describe: (args, ctx) => commandAction(ctx, { summary: args.stop ? `Stop background command ${clip(args.stop, 40)}` : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? `stop ${args.stop ?? ''}`, ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
       if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '') ? text(`Stopped ${args.stop}.`) : failure(`No background command ${args.stop} of mine runs now.`);
-      const phone = shellPhoneRefusal(args.command);
+      const { command } = args;
+      if (!command) return failure(NO_COMMAND);
+      const phone = shellPhoneRefusal(command);
       if (phone) return failure(phone);
       const cwd = commandCwd(ctx, args.cwd);
       // task_7ja3mcr6: a recognizable recursive delete that reaches a kept folder does not start (files/shell-deletes.ts)
       // task 3.4.8: a recognizable recursive search that would walk into a browser profile does not start either (files/shell-searches.ts)
       let refused: string | undefined;
       const scope = { platform: process.platform, cwd, env: { ...process.env, ...args.env }, home: os.homedir() };
-      try { refused = shellDeleteRefusal(args.command, scope, zonesFor(ctx)) ?? searchRefusal(recursiveSearches(args.command, scope), scope); } catch { refused = undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
+      try { refused = shellDeleteRefusal(command, scope, zonesFor(ctx)) ?? searchRefusal(recursiveSearches(command, scope), scope); } catch { refused = undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
       if (refused) return failure(refused);
-      const input = { command: args.command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env };
+      const input = { command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env };
       if (!args.background) return runCommand(shell, ctx, input);
       if (ctx.fromPc || !ctx.agent?.id) return failure('A background command runs on its agent\'s own PC; run it there or without background.');
       return runInBackground(shell, ctx, input);
@@ -407,7 +415,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const undoTool = defineTool<{ task?: string }>({
     name: 'files.undo',
-    description: 'Puts back the files a task overwrote, edited or appended to through files.write or files.edit, as they were before the task first changed them (kept 7 days). Edits by my engine\'s own file tools are not kept.',
+    description: "Puts back the files a task changed through files.write or files.edit. They return as they were before the task first touched them; that state is kept 7 days. It knows only those two tools: what a shell command, git or my engine's own file tools changed is not kept here.",
     inputSchema: { type: 'object', properties: { task: { type: 'string', maxLength: 128, description: 'Default this task.' } }, additionalProperties: false },
     category: 'write_local',
     needs: { gate: 'write' },

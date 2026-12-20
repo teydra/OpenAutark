@@ -1,4 +1,4 @@
-// B-083 (Ultra as one being) – agents.split_tell and agents.split_results {steps} over the real split service (the split
+// B-083 (Ultra as one being) – agents.split_tell and agents.split_results {lastSteps} over the real split service (the split
 // test world) with a dispatcher that records tell / continueNow:
 // - a part → its origin: folded into the origin's running turn on the group's thread, else a 'child' wake there with the
 //   note (notes not yet read survive gathering the results);
@@ -8,7 +8,7 @@
 // - review 08.11.: a note the origin's turn never took wakes it (onLost); a chat-free group's note reaches only its own
 //   thread; effort alone switches a working part on the model its turn runs on now (its activity row), a model word,
 //   a temperature or a part still routing waits for its next start – and the part is told so;
-// - agents.split_results {steps: n}: a working part's last n commands, a failed one marked.
+// - agents.split_results {lastSteps: n}: a working part's last n commands, a failed one marked.
 // Owns: these assertions only. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
@@ -189,7 +189,7 @@ test('a part tells "all": its other parts only; itself it cannot address', async
   assert.ok(self.failed && /That part is me/.test(self.text));
 });
 
-test('agents.split_results {steps}: a working part\'s last commands, a failed one marked', async () => {
+test('agents.split_results {lastSteps}: a working part\'s last commands, a failed one marked', async () => {
   const w = world();
   const groupId = splitAndEnd(w, [part('A'), part('B')]);
   const [a] = w.lanes.started;
@@ -199,18 +199,18 @@ test('agents.split_results {steps}: a working part\'s last commands, a failed on
   w.runs.item(runId, { kind: 'tool_call', name: 'shell.exec', data: { callId: 'c2', summary: 'npm test' }, effectStatus: 'none' });
   w.runs.item(runId, { kind: 'tool_result', name: 'shell.exec', data: { callId: 'c2', ok: false }, effectStatus: 'none' });
   const results = splitTools.find((tool) => tool.name === 'agents.split_results')!;
-  const all = await r.call(results, { steps: 5 });
+  const all = await r.call(results, { lastSteps: 5 });
   assert.equal(all.text, [
     '### #1 A – still running', '- files.read: Read src/api.ts', '- shell.exec: npm test (failed)',
     '### #2 B – still running', '(no steps yet)',
   ].join('\n'));
-  assert.equal((await r.call(results, { groupId, idx: 1, steps: 1 })).text, '### #1 A – still running\n- shell.exec: npm test (failed)');
-  assert.ok((await r.call(results, { groupId: 'sgr_none', steps: 1 })).failed);
+  assert.equal((await r.call(results, { group: groupId, part: 1, lastSteps: 1 })).text, '### #1 A – still running\n- shell.exec: npm test (failed)');
+  assert.ok((await r.call(results, { group: 'sgr_none', lastSteps: 1 })).failed);
 });
 
-test('agents.split_results {steps}: the schema and its text agree – a number from 1 to 30', () => {
+test('agents.split_results {lastSteps}: the schema and its text agree – a number from 1 to 30', () => {
   const results = splitTools.find((tool) => tool.name === 'agents.split_results')!;
-  const steps = (results.inputSchema.properties as Record<string, { type: string; minimum: number; maximum: number; description: string }>).steps!;
+  const steps = (results.inputSchema.properties as Record<string, { type: string; minimum: number; maximum: number; description: string }>).lastSteps!;
   assert.deepEqual([steps.type, steps.minimum, steps.maximum], ['integer', 1, 30]);
   assert.match(steps.description, /number/);
   assert.match(steps.description, /\b30\b/);

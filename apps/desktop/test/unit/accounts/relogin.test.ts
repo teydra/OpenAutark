@@ -90,7 +90,7 @@ test('another usable account: ONE task for the origin Manager with the way throu
   const [task] = r.tasks.list({}).filter((item) => item.title.startsWith('Sign in'));
   assert.equal(task.assigneeKind, 'agent');
   assert.equal(task.assigneeId, 'ag_boss');
-  assert.match(task.notes, /accounts\.sign_in with accountId "acc_a" starts the official Codex sign-in/);
+  assert.match(task.notes, /accounts\.sign_in with account "acc_a" starts the official Codex sign-in/);
   assert.match(task.notes, /I sign it in myself/);
   assert.match(task.notes, /secrets catalog/);
   assert.match(task.notes, /what I already tried/);
@@ -178,7 +178,7 @@ test('accounts.sign_in: the named or only signed-out account, the official sign-
   assert.match(text, /secrets catalog goes in by its handle/);
   assert.ok(!text.includes('alex@example.com') && !text.includes('.codex'));
   assert.equal(tool.describe!({}, ctx).summary, 'Start the sign-in to Codex');
-  const already = await tool.run({ accountId: 'acc_b' }, ctx);
+  const already = await tool.run({ account: 'acc_b' }, ctx);
   assert.match(already.content[0].type === 'text' ? already.content[0].text : '', /signed in already/);
   assert.equal(r.logins.length, 1);
   assert.equal(pickAccount(r.service.list().map((item) => ({ ...item, state: 'ok' as const }))), 'No account needs a sign-in right now.');

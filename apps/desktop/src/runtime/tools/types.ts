@@ -13,14 +13,15 @@ import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import type { ToolNeeds } from '../security/needs.ts';
 import type { WaitKind, WaitSurface, WaitsOn } from '../waits/condition.ts';
+import type { StepWait } from '../waits/step.ts';
 import type { Probe } from '../waits/engine.ts';
 
 /** JSON Schema subset used for tool inputs. */
 export type JsonSchema = Record<string, unknown>;
 
 export interface ToolSpec {
-  name: string; // dotted lowercase, e.g. "tasks.add", "computer.click"
-  description: string; // first sentence verb-first, standing alone (≤ 90 chars, the More tools line); then first person
+  name: string; // dotted lowercase, e.g. "tasks.save", "computer.act"
+  description: string; // first sentence verb-first, standing alone (≤ 90 chars, tools.find's hit line); then first person
   inputSchema: JsonSchema;
 }
 
@@ -43,7 +44,12 @@ export interface ToolOutput {
 export const DEVICE_ARG = 'device';
 export const DEVICE_PROPERTY: JsonSchema = Object.freeze({
   type: 'integer', minimum: 1,
-  description: "A PC's number (legend, devices.list); default the PC I work on.",
+  description: 'The PC it runs on, by its number in my device list; default the one I work on.',
+});
+/** The same argument on a phone tool (`onPhone`): it names the phone, and the call runs on the PC that holds it. */
+export const PHONE_PROPERTY: JsonSchema = Object.freeze({
+  anyOf: [{ type: 'integer', minimum: 1 }, { type: 'string', minLength: 1, maxLength: 120 }],
+  description: 'The phone, by its number in my device list or the ADB serial phone.status shows; needed only when several are linked.',
 });
 
 /** Shared argument schemas: one text per meaning, used by every tool that takes that argument. */
@@ -55,7 +61,7 @@ export const FILE_ID_PROPERTY: JsonSchema = Object.freeze({ type: 'string', minL
 /** A time as the task tools read it (tools/builtin/util.ts parseWhen – words through the app's one finder, shared/text/when.ts). */
 export const WHEN_PROPERTY: JsonSchema = Object.freeze({
   type: 'string',
-  description: 'An ISO time ("2026-11-16T07:00", this PC\'s zone without one), a date ("2026-11-16", 00:00 here), a duration ("PT2H"), "+3h" / "in 2d" or one time in words ("tomorrow 9:00", "Fr 15 Uhr"); "" clears it.',
+  description: 'An ISO time ("2026-11-16T07:00", this PC\'s zone without one), a date ("2026-11-16", 00:00 here), a duration ("PT2H", "+3h", "in 2d") or a time in words ("tomorrow 9:00", "Fr 15 Uhr").',
 });
 /**
  * The model of work whose context starts here (agents.create – a new colleague). 17.11.2026 (measured: described as "cheaper
@@ -98,6 +104,9 @@ export interface ToolContext {
   wakeNote?: string;
   /** B-057: set on a split's call – no conversationId; reads use split.parentConversationId/parentTaskId. */
   split?: SplitTurn;
+  /** Makes the `waitFor` in these arguments ready, undefined without one: set on a local call of a tool with `waitsOn`,
+   *  for one that waits first (waitsFirst) or between its own steps (waits/steps.ts). */
+  stepWait?(args: Record<string, unknown>): StepWait | undefined;
 }
 
 /** Only the runtime starting a turn has the local plan's agent and its run. */
@@ -174,7 +183,7 @@ export interface WorksWhen {
   named?: true;
 }
 
-/** How one surface is watched, said once by the tool that waits on it (phone.wait, computer.wait, browser.wait): the
+/** How one surface is watched, said once by one tool of that surface (phone.wait, and the hidden computer.wait and browser.wait): the
  *  probe for a `waitFor` after `step` on that surface. */
 export interface SurfaceWatch {
   surface: WaitSurface;
@@ -183,8 +192,9 @@ export interface SurfaceWatch {
 
 export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   category: ActionCategory;
-  /** Requires this company's own agent turn, including for result replay. */
-  localAgentOnly?: true;
+  /** Requires this company's own agent turn, including for result replay – always, or for the calls whose arguments (in
+   *  today's form) say so (chat.read with a query: what it finds spans chats). */
+  localAgentOnly?: true | ((args: Record<string, unknown>) => boolean);
   /** What a call needs from the security gate (security/needs.ts); every Autark tool declares it, a connector's gets appNeeds. */
   needs?: ToolNeeds;
   /** Arguments the journal never shows (a pairing code, private facts); a vault argument is hidden as well (journal.ts hiddenArgs). */
@@ -197,11 +207,33 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   modes?: string[];
   /** Can run on a linked PC (forwarded by DeviceService); the registry adds the `device` argument. */
   remote?: boolean;
+  /** Its `device` names a phone, not a PC: the registry finds the PC that holds it, and the tool reads the phone as
+   *  `serial` (placement.ts) – the field every older PC and every older call knows. */
+  onPhone?: true;
+  /** Old names of this tool: a call under one runs here, its arguments through the function first where their shape changed,
+   *  and its answer starts with the current name (old-names.ts). */
+  replaces?: Readonly<Record<string, true | ((args: Record<string, unknown>) => Record<string, unknown>)>>;
+  /** Old field name → today's: still read where the schema knows only today's and the call does not give it. */
+  oldFields?: Readonly<Record<string, string>>;
+  /** Arguments of another shape it also takes, as its code reads them: an older field with another value, one item for a
+   *  list. Read before the schema, the gate and the journal see the call (old-names.ts). */
+  shape?(args: Record<string, unknown>): Record<string, unknown>;
+  /** An old tool kept callable with its own code and shown in no list: the name of the tool that stands for it today. */
+  hidden?: string;
+  /** Its description where an engine is offered it directly (registry offerFor): `more` is what can work here beyond that
+   *  offer, `engine` the engine's id (tools.find names their families and how the engine writes a tool's name). */
+  offered?(more: readonly ToolSpec[], engine?: string): string;
+  /** This call as a linked PC of any version knows it: the name and fields it had before they changed. `since`: the first
+   *  Autark that can do it at all – an older PC gets no call. */
+  wire?(args: A): { name: string; args: Record<string, unknown>; since?: string };
   /** It only waits and has no outside effect: a call's "now" may cut it (McpHub.cutWaits, DESIGN calls §5.3). */
   waits?: true;
   /** It acts, so a call may wait in itself for what comes of it: the registry adds `waitFor` (waits/step.ts). The value
    *  is where its step shows, for `text` and `gone` ('none': it has no screen). */
   waitsOn?: WaitsOn;
+  /** It reads, so `waitFor` comes before its answer: the call reaches it with `waitFor` still in it, and it waits itself
+   *  (ToolContext.stepWait). */
+  waitsFirst?: true;
   /** This tool's surface probe (registry.ts finds it for every `waitFor` on that surface). */
   watches?: SurfaceWatch;
   /** Withhold a prior result that may have been recorded before the current output policy. Never re-run it. */
