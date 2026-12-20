@@ -121,6 +121,8 @@ export interface SideBrowserResult {
   tabs?: SideTabInfo[];
   /** The page asks for a human check (captcha). */
   humanCheck?: boolean;
+  /** open: whether the person sees the tab now (its pane shows it and the window is on screen); missing: unknown. 6A2/8-1.13 */
+  shown?: boolean;
   /** Refused because the person used this tab within the last 2 s. */
   personActive?: boolean;
   /** describe: what the step's element is (null: nothing there to read, e.g. no focused element). */

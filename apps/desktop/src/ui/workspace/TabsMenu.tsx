@@ -1,6 +1,7 @@
 // A tab's icon, its right-click menu and the list of all tabs. The list (All tabs in the surface's menu, PaneMenu.tsx) is
 // a popover at the menu cell: one row per tab (TabIcon, name, ×), the shown tab marked, in reserved columns so a closed tab
-// moves nothing else; up and down move through the rows, the list closes with a choice. A tab's menu (the strip and the
+// moves nothing else; up and down move through the rows, the list closes with a choice. The person's pane lists below its
+// own tabs the websites in chats' and agents' areas, under the chat's name; a choice opens that area (6A2). A tab's menu (the strip and the
 // list use the same): Keep tab for an agent's preview tab, Close, Close others, Mute, Copy address, Open in system
 // browser, Show download (lib/context-menu.tsx).
 // Owns: the icon, the menu and the list. Never: which tabs exist (pages.ts, tab-list.ts).
@@ -12,8 +13,10 @@ import { agentName } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { AgentAvatar, Icon, IconButton, Popover, Spinner, type IconName, type MenuSection } from '../lib/ui.tsx';
 import { tabName, type TabInfo, type TabKind } from './browser-model.ts';
-import { closeOthers, closePage, command, selectPage } from './pages.ts';
+import { closeOthers, closePage, command, otherSpaces, selectPage, switchToTab } from './pages.ts';
 import { useSpace } from './space.ts';
+import { websitesElsewhere } from './tab-list.ts';
+import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
 
 const KIND_ICON: Record<TabKind, IconName> = { new: 'globe', website: 'globe', tasks: 'list-checks', agent: 'browsers', notes: 'file-text', media: 'image', video: 'play', screen: 'monitor', file: 'file', folder: 'folder', page: 'app-window', remote: 'globe' };
 
@@ -94,6 +97,13 @@ export function AllTabs(props: { anchor: HTMLElement | null; onClose: () => void
     <Popover anchor={anchor} open={anchor !== null} onClose={props.onClose} placement="bottom-end" role="menu" label="Tabs" class="menu browser-tabs-menu" width={300}>
       <div ref={list} onKeyDown={onKeyDown}>
         {tabs.map((tab) => <Row key={tab.id} tab={tab} count={tabs.length} space={space} selected={tab.id === props.shown} onChoose={() => { props.onClose(); selectPage(tab.id, space); }} />)}
+        {/* 6A2: the person's pane also lists the pages in chats' and agents' areas; a choice goes there */}
+        {space === GLOBAL_SPACE && websitesElsewhere(otherSpaces()).map((group) => (
+          <div key={group.space} class="browser-tabs-elsewhere" role="group" aria-label={`In ${group.title}`}>
+            <div class="browser-tabs-heading">In {group.title}</div>
+            {group.tabs.map((tab) => <Row key={tab.id} tab={tab} count={group.tabs.length} space={group.space} selected={false} onChoose={() => { props.onClose(); switchToTab(tab.id); }} />)}
+          </div>
+        ))}
       </div>
     </Popover>
   );
