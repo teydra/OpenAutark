@@ -13,6 +13,11 @@ test('isPauseLine: only stop or pause and whom it is for', () => {
   for (const line of ['Stop the build', 'Kannst du stoppen?', 'Der Stopp-Button ist kaputt', 'pause the video', '', 'Team']) assert.ok(!isPauseLine(line), line);
 });
 
+test('6A3 isPauseLine: the ways dictation spells it pause too; a stop word inside an ordinary line still does not', () => {
+  for (const line of ['Pauseier mal dein Team', 'pausier mal', 'Pause mal', 'pausir alle', 'Stopt bitte', 'Pausiehren']) assert.ok(isPauseLine(line), line);
+  for (const line of ['Stop the build', 'Pauseier mal das Video', 'Pauschale prüfen', 'Stoppuhr', 'Pausenbrot', 'Stopfen']) assert.ok(!isPauseLine(line), line);
+});
+
 test('"Pausier dein Team": the lead and its report pause at once, their queued wakes and running turn end', async () => {
   const h = setup();
   h.org.add(agent('ag_clara', 'Clara'));
