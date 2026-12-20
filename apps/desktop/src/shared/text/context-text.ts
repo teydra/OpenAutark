@@ -1,7 +1,9 @@
 // The Context view's content (CEO 15.12., 17.12. + 18.12.2026: what the model really has, the same on every device): the last
 // request an agent's model was sent (runtime/context/model-request.ts, the one source, synced as it is), read as one text in
 // the order the model reads it – system prompt, tools, then the messages as they stand in the request, each part under its own
-// name ("tool_use", "function_call") with the fields it has there. Nothing is sorted, merged, renamed or summed up (only Claude Code's own two system blocks stand as one note); request
+// name ("tool_use", "function_call") with the fields it has there. Nothing is sorted, merged, renamed, summed up or left out
+// (CEO 20.12.2026: "jeden Kontext drin … keine ausgelassen" – Claude Code's own billing header and identity line too); a tool,
+// a call, a result and thinking also get one line that says what they are, for the view to stand them folded. Request
 // settings (model, limits, cache marks) are no context and stay out. Where an engine doesn't hand out its request the snapshot
 // is the app's own record of the session (EngineContext): its parts have plain names ("tool call", "tool result"), no
 // provider's, since their names in the request aren't known, and one line says whose record it is before the first turn.
@@ -34,8 +36,10 @@ export type ContextArea = 'system' | 'tools' | 'chat';
 /**
  * One part of the text. `area` only lets the rail find it; `title`: its role and type in the request; `ok` false: a failed result.
  * `size`: the characters of a tool or call as it is sent, compact JSON – its text here is indented to be read.
+ * `line`: a tool, a call, a result or thinking in one line (a call's name and arguments, a result's first words), cut at
+ * LINE characters – what a folded part shows; its `text` is still the whole of it.
  */
-export interface ContextBlock { area: ContextArea; kind: 'system' | 'tool' | 'user' | 'agent' | 'call' | 'result' | 'work' | 'note'; title: string; text: string; ok?: false; size?: number }
+export interface ContextBlock { area: ContextArea; kind: 'system' | 'tool' | 'user' | 'agent' | 'call' | 'result' | 'work' | 'note'; title: string; text: string; ok?: false; size?: number; line?: string }
 
 type Rec = Record<string, unknown>;
 const isRec = (value: unknown): value is Rec => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -79,6 +83,28 @@ function fields(part: Rec, skip?: string): string {
 /** A part's length as it is sent, without its cache mark. */
 const sentSize = ({ cache_control: _mark, ...part }: Rec): number => JSON.stringify(part).length;
 
+/** The most characters of a folded part's line. */
+export const LINE = 300;
+/** A text as one line of at most LINE characters, never cut inside a character. */
+export function oneLine(text: string): string {
+  const flat = text.slice(0, LINE * 8).replace(/\s+/g, ' ').trim();
+  if (flat.length <= LINE) return flat;
+  const end = /[\uD800-\uDBFF]/.test(flat[LINE - 2]!) ? LINE - 2 : LINE - 1;
+  return `${flat.slice(0, end)}…`;
+}
+/** The field that says what a part does or holds, before its ids: a call's arguments, a result's content, thinking's text. */
+const GIST = ['input', 'arguments', 'action', 'content', 'output', 'thinking', 'summary', 'text', 'refusal', 'data', 'description'];
+const compact = (key: string, value: unknown): string =>
+  (typeof value === 'string' ? value : PARTS.has(key) && Array.isArray(value) ? value.map(innerPart).join(' ') : JSON.stringify(value) ?? String(value));
+/** A part in one line: its name, then what it does or holds. */
+function gist(part: Rec): string {
+  const own = isRec(part.function) ? part.function : part;
+  const key = GIST.find((name) => !empty(own[name]));
+  return oneLine([str(own.name), key ? compact(key, own[key]) : fields(own, 'name')].filter(Boolean).join(' '));
+}
+/** The kinds that stand folded to their line. */
+const FOLDS = new Set<ContextBlock['kind']>(['tool', 'call', 'result', 'work']);
+
 const note = (text: string): ContextBlock => ({ area: 'chat', kind: 'note', title: 'note', text });
 const leftOut = (count: unknown): ContextBlock[] => (typeof count === 'number' && count > 0
   ? [note(`${count.toLocaleString('en')} older ${count === 1 ? 'item is' : 'items are'} left out here: the context is too long to keep whole. The model had ${count === 1 ? 'it' : 'them'}.`)] : []);
@@ -87,7 +113,7 @@ const leftOut = (count: unknown): ContextBlock[] => (typeof count === 'number' &
 function toolBlock(raw: unknown): ContextBlock {
   const tool = isRec(raw) ? raw : {};
   const type = str(tool.type);
-  return { area: 'tools', kind: 'tool', title: type && type !== 'function' ? `tool · ${type}` : 'tool', text: fields(tool), size: sentSize(tool) };
+  return { area: 'tools', kind: 'tool', title: type && type !== 'function' ? `tool · ${type}` : 'tool', text: fields(tool), size: sentSize(tool), line: gist(tool) };
 }
 
 /** A typed part's kind, for its tint; undefined: its role says it. */
@@ -111,11 +137,14 @@ function messageBlocks(items: unknown[], area: ContextArea = 'chat'): ContextBlo
       if (!text.trim()) return;
       const title = /^(input_|output_)?text$/.test(type) ? sender ?? 'text' : sender ? `${sender} · ${type}` : type;
       const kind = kindOf(type) ?? (role ? ROLE[role] ?? 'user' : 'work');
-      out.push({ area, kind, title, text, ...(part?.is_error === true ? { ok: false } : {}), ...(part && kind === 'call' ? { size: sentSize(part) } : {}) });
+      out.push({
+        area, kind, title, text, ...(part?.is_error === true ? { ok: false } : {}), ...(part && kind === 'call' ? { size: sentSize(part) } : {}),
+        ...(FOLDS.has(kind) ? { line: part ? gist(part) : oneLine(text) } : {}),
+      });
       sender = undefined;
     };
     if (!role) { add(str(item.type) ?? 'item', fields(item), item); continue; }
-    if (role === 'tool') { add('text', fields(item, 'role')); continue; }
+    if (role === 'tool') { add('text', fields(item, 'role'), item); continue; }
     for (const [key, value] of Object.entries(item)) {
       if (ENVELOPE.has(key) || empty(value)) continue;
       if (key !== 'content' && key !== 'tool_calls') { add(key, valueText(key, value)); continue; }
@@ -130,7 +159,7 @@ function messageBlocks(items: unknown[], area: ContextArea = 'chat'): ContextBlo
 
 /** What one sender handed over, in the parts it came in. */
 const said = (parts: string[]): ContextBlock[] => parts.map((text, i) => ({ area: 'chat', kind: 'user', title: i ? 'text' : 'user', text }));
-const made = (kind: 'agent' | 'work', title: string) => (text: string): ContextBlock => ({ area: 'chat', kind, title, text });
+const made = (kind: 'agent' | 'work', title: string) => (text: string): ContextBlock => ({ area: 'chat', kind, title, text, ...(kind === 'work' ? { line: oneLine(text) } : {}) });
 const WORK: Record<Exclude<ContextWork['kind'], 'call'>, (text: string) => ContextBlock> = {
   update: made('agent', 'assistant'), answer: made('agent', 'assistant'),
   thought: made('work', 'assistant · reasoning, summarized'), plan: made('work', 'assistant · plan'),
@@ -142,10 +171,11 @@ function workBlocks(work: ContextWork): ContextBlock[] {
   try { input = JSON.parse(work.args ?? ''); } catch { /* cut or no JSON: shown as it is kept */ }
   const title = `assistant · tool call${work.cut ? ' · shortened here' : ''}${work.script ? ' · inside a script' : ''}`;
   const sent = { name: work.name, arguments: input };
-  const call: ContextBlock = { area: 'chat', kind: 'call', title, text: fields(sent), size: sentSize(sent) };
+  const call: ContextBlock = { area: 'chat', kind: 'call', title, text: fields(sent), size: sentSize(sent), line: oneLine(`${work.name} ${work.args ?? ''}`) };
   if (work.result === undefined) return [call];
   const failed = work.ok === false;
-  return [call, { area: 'chat', kind: 'result', title: 'tool result', text: fields({ error: failed || undefined, output: work.result }), ...(failed ? { ok: false } : {}) }];
+  const result: ContextBlock = { area: 'chat', kind: 'result', title: 'tool result', text: fields({ error: failed || undefined, output: work.result }), line: oneLine(work.result) };
+  return [call, failed ? { ...result, ok: false } : result];
 }
 const turnBlocks = (turn: ContextTurn): ContextBlock[] => [...said(turn.input), ...turn.work.flatMap(workBlocks)];
 
@@ -191,16 +221,6 @@ export function engineInput(body: unknown): { system?: string; earlier: ContextT
 
 const isPrompt = (item: unknown): boolean => isRec(item) && (item.role === 'system' || item.role === 'developer');
 
-/** The two system blocks Claude Code puts before ours on its own (engines/claude/lean.ts): its billing header and its identity
- *  line. No flag takes them out of the request; the view leaves them out with one note,
- *  the JSON copy keeps them. */
-const CLI_OWN = /^\s*(?:x-anthropic-billing-header:|You are a Claude agent, built on Anthropic's Claude Agent SDK\.?\s*$)/;
-function withoutCliOwn(content: unknown): { content: unknown; cut: number } {
-  if (!Array.isArray(content)) return { content, cut: 0 };
-  const kept = content.filter((part) => !CLI_OWN.test(partText(part)));
-  return { content: kept, cut: content.length - kept.length };
-}
-
 /** The snapshot's text in blocks: system prompt, tools, then the messages. Text that is no JSON (the end of a request too long to keep) stays as it is. */
 export function contextBlocks(raw: string): ContextBlock[] {
   let body: unknown;
@@ -224,10 +244,8 @@ export function contextBlocks(raw: string): ContextBlock[] {
   const items = list(body.messages ?? body.input);
   const first = items.findIndex((item) => !isPrompt(item));
   const lead = first < 0 ? items.length : first; // a provider that takes the system prompt as its first message
-  const prompt = withoutCliOwn(body.system);
-  const out = [
-    ...(prompt.cut ? [{ ...note('Claude Code puts its own billing header and identity line before this prompt; they are left out here and kept in the JSON copy.'), area: 'system' as const }] : []),
-    ...system(prompt.content), ...system(body.instructions, 'instructions'), ...messageBlocks(items.slice(0, lead), 'system'),
+  const out = [ // Claude Code's billing header and identity line are its system's first two blocks (engines/claude/lean.ts)
+    ...system(body.system), ...system(body.instructions, 'instructions'), ...messageBlocks(items.slice(0, lead), 'system'),
     ...tools, ...leftOut(body.left_out), ...messageBlocks(items.slice(lead)),
   ];
   return out.length ? out : whole;

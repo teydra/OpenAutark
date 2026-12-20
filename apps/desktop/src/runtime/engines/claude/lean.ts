@@ -5,19 +5,25 @@
 // - `--tools`: an agent turn keeps Read, Edit, Write, Glob, Grep and WebSearch; helpers have none. Commands go through
 //   Autark's masked shell.exec, never the native Bash or PowerShell tool. WebFetch remains outside this list.
 // - `--disable-slash-commands`, `--settings {"disableAllHooks":true}`: no skills, commands or hooks; nothing is widened.
-// - LEAN_ENV: no CLAUDE.md of any level, no auto memory, no git workflow text. AGENT_ENV (an agent turn only): the prompt
+// - LEAN_ENV: no CLAUDE.md of any level, no auto memory, no git workflow text, none of the orders in built-in tool texts that
+//   REMOVED_TOOL_TEXT lists. AGENT_ENV (an agent turn only): the prompt
 //   cache is asked for one hour, whatever login the account has. AGENT_ARGS (an agent turn only): `--autocompact`, once the
 //   CLI's own `--help` lists it (CliFlags) – an older CLI runs the turn without it.
 // - The hub entry loads its tools upfront (`alwaysLoad`) and a hub call runs up to HUB_CALL_MS.
-// What Claude Code still adds on its own (run1 recording 12.11.2026, 2.1.322, 191 requests): a billing header and its
-// identity line ("You are a Claude agent, built on Anthropic's Claude Agent SDK.") as two system blocks before ours; a
-// '# Environment' message (folder, platform, shell, model, date); the account's e-mail as a reminder in the first message;
-// later "The user hasn't heard from you" nudges, background-task notices, '# Environment update' messages and file-changed
-// notes; DeferredToolPlaceholder and about 18–21K characters of built-in tool text (PowerShell alone about 9K).
-// Not switched on (2.1.323, read offline from the binary, not run): CLAUDE_CODE_DISABLE_ATTACHMENTS turns off Claude Code's
-// attachment layer, which also carries lines steered into a running turn (queued_command) – unproven that steering survives;
-// the e-mail comes from the session context, which only bare mode drops (bare signs in by API key only);
-// CLAUDE_CODE_SILENT_TURN_REMINDER overrides the nudge gate – how it parses "0" is unverified.
+// What Claude Code still adds on its own (run1 recording 12.11.2026, 2.1.322, 191 requests; raw bodies 20.12.2026, 2.1.352): a
+// billing header and its identity line ("You are a Claude agent, built on Anthropic's Claude Agent SDK.") as two system blocks
+// before ours, and a "WebSearch takes a `mode`…" paragraph after ours; a '# Environment' message (folder, platform, shell, model,
+// date); the account's e-mail as a "# userEmail" reminder in the first message; later "The user hasn't heard from you" nudges,
+// background-task notices, '# Environment update' messages and file-changed notes; the tools DeferredToolPlaceholder and
+// `advisor` (advisor_20260301, defer_loading) beside the built-in ones, whose texts we keep but for REMOVED_TOOL_TEXT.
+// The parallel-calls line ("…otherwise you MUST wait for previous calls…") is in no request body: the API adds it.
+// The e-mail reminder cannot be switched off with a plan login (live 20.12.2026, 2.1.352, its text unchanged in every run):
+// CLAUDE_CODE_USER_EMAIL empty or another address, CLAUDE_CODE_DISABLE_ATTACHMENTS, CLAUDE_CODE_ACCOUNT_CONTENT_VIA_SESSION and
+// CLAUDE_CODE_ATTACHMENTS_IN_USER_DATA all leave it, and CLAUDE_CODE_REMOVE_PROMPT_STRINGS reaches tool texts, not messages.
+// It comes from the login's own account profile; only bare mode drops it, and bare signs in by API key only.
+// Not switched on: CLAUDE_CODE_DISABLE_ATTACHMENTS (it leaves the e-mail and drops DeferredToolPlaceholder and advisor; its
+// attachment layer also carries lines steered into a running turn, queued_command); CLAUDE_CODE_SILENT_TURN_REMINDER overrides
+// the nudge gate – how it parses "0" is unverified.
 // Owns: the start arguments, environment and hub config. Never: widens what a turn may do or drops the hub.
 
 import type { Effort } from '../../../shared/model/providers.ts';
@@ -33,12 +39,22 @@ const CLAUDE_AUTOCOMPACT = RUN_TOKENS + 33_000;
 export const CORE_TOOLS: readonly string[] = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch'];
 
 /**
- * Every turn process: no CLAUDE.md, no auto memory, no built-in git workflow text, and a damaged .claude.json is restored from
- * its backup instead of ending every turn of the account (Claude Code 2.1.348+; documented variables).
+ * Orders in Claude Code's built-in tool texts that no turn gets (CEO 20.12.2026: no "you must" in what the model sees), each the
+ * exact text with its line end. CLAUDE_CODE_REMOVE_PROMPT_STRINGS takes them as a JSON list and cuts them from the tool texts
+ * only, never from our prompt or a message (live 20.12.2026, 2.1.352: Edit's line gone, the rest of its text whole, the cache read
+ * from the second call on, a line steered into a running turn still arrived). A text a later CLI words otherwise simply stays.
+ * The sentence was not even true any more: an Edit of a file never read succeeded and returned the lines around the change.
+ * Write's "Overwriting an existing file you haven't Read will fail." stays: it states a fact and orders nothing.
+ */
+export const REMOVED_TOOL_TEXT: readonly string[] = ['- You must Read the file in this conversation before editing, or the call will fail.\n'];
+
+/**
+ * Every turn process: no CLAUDE.md, no auto memory, no built-in git workflow text, no REMOVED_TOOL_TEXT, and a damaged
+ * .claude.json is restored from its backup instead of ending every turn of the account (Claude Code 2.1.348+).
  */
 export const LEAN_ENV: Readonly<Record<string, string>> = {
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
-  CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP: '1',
+  CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP: '1', CLAUDE_CODE_REMOVE_PROMPT_STRINGS: JSON.stringify(REMOVED_TOOL_TEXT),
 };
 
 /**

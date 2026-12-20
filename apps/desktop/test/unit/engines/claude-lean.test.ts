@@ -1,12 +1,12 @@
 // B-049 F2: every Claude Code turn starts one way – our stable prompt replaces Claude Code's (`--system-prompt-file`), built-in
 // tools cut to the execution core for an agent turn and to none for a helper turn (`--tools`), no skills/slash commands, no hooks
-// (`--settings`), no CLAUDE.md/auto memory/git workflow text (env), the hub's tools upfront (alwaysLoad). The live context is the
+// (`--settings`), no CLAUDE.md/auto memory/git workflow text/"you must" tool line (env), the hub's tools upfront (alwaysLoad). The live context is the
 // first block of every user message, never in the prompt file. A CLI that refuses a flag fails the turn (no second form).
 // Owns: nothing in production. Never starts a real binary (scripted CLI from claude-fixture.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_ENV, CORE_TOOLS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, promptArgs } from '../../../src/runtime/engines/claude/lean.ts';
+import { AGENT_ENV, CORE_TOOLS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, promptArgs, REMOVED_TOOL_TEXT } from '../../../src/runtime/engines/claude/lean.ts';
 import { RUN_TOKENS } from '../../../src/runtime/agents/compact.ts';
 import { tick, turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';
@@ -49,8 +49,10 @@ test('claude lean: a new hub turn – the stable prompt only, the live context f
   assert.ok(call.args.includes('--strict-mcp-config'));
   assert.deepEqual(flag(call.args, '--setting-sources'), 'user');
   for (const [name, value] of Object.entries(LEAN_ENV)) assert.equal(call.options.env?.[name], value, `${name}=${value}`);
-  assert.deepEqual(Object.keys(LEAN_ENV).sort(), ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS', 'CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS', 'CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP']);
+  assert.deepEqual(Object.keys(LEAN_ENV).sort(), ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS', 'CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS', 'CLAUDE_CODE_REMOVE_PROMPT_STRINGS', 'CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP']);
   assert.equal(LEAN_ENV.CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP, '1');
+  assert.deepEqual(JSON.parse(call.options.env!.CLAUDE_CODE_REMOVE_PROMPT_STRINGS!), REMOVED_TOOL_TEXT, 'the CLI takes the cut texts as a JSON list');
+  assert.ok(REMOVED_TOOL_TEXT.includes('- You must Read the file in this conversation before editing, or the call will fail.\n'), 'CEO 20.12.2026: Edit\'s "you must" line is cut, with its line end');
   assert.deepEqual(AGENT_ENV, { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', MCP_TIMEOUT: '120000' });
   assert.equal(call.options.env?.MCP_TIMEOUT, '120000', 'a loaded PC: the turn waits for the hub instead of starting without tools after 30 s');
   assert.equal(call.options.env?.CLAUDE_CODE_PROMPT_CACHE_TTL, '1h', 'KI-Runde 17.11.2026: an agent turn asks for the one-hour cache, whatever login the account has');
