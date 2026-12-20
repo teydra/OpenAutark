@@ -23,6 +23,7 @@ import { normalScopeId } from './scope-id.ts';
 import { openKnowledge, type Opened } from './open.ts';
 import { Searcher } from './search.ts';
 import { Tagger } from './tagger.ts';
+import { PeopleFacts } from './people-facts.ts';
 
 /** Pinned notes read per place for a prompt at most. */
 const PINNED_READ = 200;
@@ -54,6 +55,7 @@ export class KnowledgeStore implements KnowledgeService {
   private readonly services?: () => RuntimeServices;
   private unwatch?: () => void;
   private tagger?: Tagger;
+  private facts?: PeopleFacts;
 
   constructor(options: KnowledgeServiceOptions) {
     this.db = options.db;
@@ -76,7 +78,8 @@ export class KnowledgeStore implements KnowledgeService {
    *  and starts tagging chats. */
   startMemory(watcher?: Pick<RootWatcher, 'register'>): Promise<void> {
     this.unwatch ??= watcher?.register(MEMORY_ENTRY, (event) => this.outsideChange(event));
-    if (this.services && this.bus && !this.tagger) { this.tagger = new Tagger(this.services); this.tagger.start(); } // chat lines get tags (tagger.ts)
+    if (this.services && this.bus && !this.tagger) { this.tagger = new Tagger(this.services); this.tagger.start(); } // chat lines and runtime get tags (tagger.ts)
+    if (this.services && this.bus && !this.facts) { this.facts = new PeopleFacts(this.services); this.facts.start(); } // people facts as they come (people-facts.ts)
     return scanChanged(this.db, this.tree.root, this.clock.now());
   }
 
@@ -85,6 +88,8 @@ export class KnowledgeStore implements KnowledgeService {
     this.unwatch = undefined;
     this.tagger?.stop();
     this.tagger = undefined;
+    this.facts?.stop();
+    this.facts = undefined;
   }
 
   /** The one search: what fits `query` of everything `by.agentId` can reach, best first. openKnowledge (open.ts) opens a hit's id. */

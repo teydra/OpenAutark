@@ -1,4 +1,5 @@
-// Opening what the one search found, by its id, page by page: a note (a chat range's note brings its original lines), a skill, a
+// Opening what the one search found, by its id, page by page: a note (a chat range's note brings its original lines, a range of
+// one's own runtime its turns), a skill, a
 // home-project text, a secret's catalog line, the chat lines around a hit or an earlier answer of one's own. A skill of the home
 // project or of a folder is opened by the tool itself (tools/builtin/find.ts).
 // Owns: the ids and the paging. Never: returns a secret value, another chat than the agent's own or more than one page.
@@ -12,7 +13,7 @@ import { SECRET_WHERE, catalogEntries, catalogLine } from '../secrets/metadata.t
 import { dayName, fullDateTime, profileZone } from '../context/time.ts';
 import '../contracts/agent-core.ts';
 import { holdsAt, itemOfEntry, type MemoryTree } from './memory-tree.ts';
-import { RANGE_NOTE } from './tagger.ts';
+import { RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts';
 import { answerOf, partOf } from './search.ts';
 
 export const PAGE_CHARS = 6000;
@@ -70,7 +71,13 @@ function openNote(services: RuntimeServices, tree: MemoryTree, agentId: string, 
   const now = services.clock.now();
   const head = `${item.title} (note ${rel}; saved ${dayName(item.recordedAt, zone, now)}${item.tags.length ? `; tags: ${item.tags.join(', ')}` : ''})`;
   const range = RANGE_NOTE.exec(rel);
-  const lines = range ? `\n\nThe chat lines then:\n${chatLines(services, agentId, range[1], Number(range[2]), Number(range[3]))}` : '';
+  const runtime = RUNTIME_NOTE.exec(rel);
+  // A tagged range of one's own runtime brings its turns; a teammate's shows its summary and tags only.
+  const turns = runtime && runtime[1] === agentId
+    ? turnsBetween(services.db, agentId, Number(runtime[2]), Number(runtime[3])).map((turn) => `${turnDigest(services.db, turn, zone)}\n  (knowledge.open turn:${turn.id} shows the whole answer)`).join('\n')
+    : '';
+  const lines = range ? `\n\nThe chat lines then:\n${chatLines(services, agentId, range[1], Number(range[2]), Number(range[3]))}`
+    : turns ? `\n\nMy turns then:\n${turns}` : '';
   const opened = paged(`${head}\n${item.description ? `${item.description}\n` : ''}\n${item.body}${lines}`, page);
   if (holdsAt(item, now)) return opened;
   const when = [['from', item.validFrom], ['until', item.validTo]] as const;
