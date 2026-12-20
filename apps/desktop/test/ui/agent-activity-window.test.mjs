@@ -1,7 +1,8 @@
 // Electron window check of the agent's Activity page (#/team/<agentId>/activity) with the demo engine in an isolated profile:
 //   * the newest turn is the first thing on the page – a running turn (a native tool that never ends) above the finished one,
 //     with its Stop button; the Now line says it works;
-//   * the Context area is one text – the prompt, the tools, the chat of the running turn – with its rail and Copy as file, and Stop ends the turn;
+//   * the Context area is one text – the prompt, the tools, the chat of the running turn – with its rail and Copy as file; tools, calls
+//     and results stand folded to one row each, a click or Expand all opens them; Stop ends the turn;
 //   * the profile's Activity row opens the page and the header's back arrow returns to the profile.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -82,10 +83,21 @@ test('Activity page: newest turn first, the context to copy, Stop', { timeout: 3
   assert.deepEqual(await context.locator('.ctx-stop').allTextContents(), ['System prompt', 'Tools', 'Chat'], 'the rail names the areas in the model\'s order');
   assert.deepEqual(await context.locator('[data-area]').evaluateAll((nodes) => nodes.map((node) => node.dataset.area)), ['system', 'tools', 'chat'], 'one text: each area starts once');
   assert.ok(await context.locator('.ctx-block.tool').count() > 5, 'the offered tools are there');
-  assert.equal(await context.locator('details, h4, h5, .ctx-blocks button').count(), 0, 'nothing to open, no headings');
+  assert.equal(await context.locator('h4, h5, .ctx-blocks button').count(), 0, 'no headings, no buttons in the text');
+  assert.equal(await context.locator('.ctx-block.tool:not(details)').count(), 0, 'every tool stands folded');
+  assert.equal(await context.locator('details.ctx-fold[open]').count(), 0, 'folded at first');
+  assert.match(await context.locator('.ctx-block.tool .ctx-line').first().textContent(), /^\S+ \S/, 'a folded tool shows its name and what it does');
   assert.match(await context.textContent(), /Check the release notes[\s\S]*Ship it[\s\S]*bash/, 'the earlier turn, this one and its running call');
   assert.match(await context.textContent(), /about [\d,]+ tokens/);
-  assert.match(await context.locator('.ctx-block.tool').first().textContent(), /^toolname: [\s\S]*description: [\s\S]*inputSchema:/, 'a tool whole, under the names it was offered with');
+  await context.locator('.ctx-block.tool > summary').first().click();
+  assert.match(await context.locator('.ctx-block.tool').first().locator('.ctx-text').textContent(), /^name: [\s\S]*description: [\s\S]*inputSchema:/, 'opened, a tool whole, under the names it was offered with');
+  // Expand all opens every fold, Collapse all closes them again.
+  const folds = await context.locator('details.ctx-fold').count();
+  await context.getByRole('button', { name: 'Expand all' }).click();
+  await context.getByRole('button', { name: 'Collapse all' }).waitFor();
+  assert.equal(await context.locator('details.ctx-fold[open]').count(), folds, 'Expand all opens every tool, call and result');
+  await context.getByRole('button', { name: 'Collapse all' }).click();
+  assert.equal(await context.locator('details.ctx-fold[open]').count(), 0, 'Collapse all closes them');
   await context.locator('.ctx-stop', { hasText: 'Chat' }).click();
   await context.locator('.ctx-stop[aria-current]', { hasText: 'Chat' }).waitFor();
   assert.ok(await context.getByRole('button', { name: 'Copy as file' }).isEnabled());

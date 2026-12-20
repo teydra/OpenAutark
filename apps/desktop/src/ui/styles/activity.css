@@ -10,8 +10,8 @@
 .activity-tab[aria-selected="true"] { border-bottom-color: var(--text); color: var(--text); }
 
 /* An agent's context (team/ContextView.tsx, ContextRail.tsx) – also in the chat side panel (chat/ChatContext.tsx): one running
-   text, its parts told apart by a slight tint only, and the rail that stays in view beside it. What is off screen is not laid
-   out; --rows (context-pieces.ts) holds its room. */
+   text, its parts told apart by a slight tint only – tools, calls, results and thinking folded to one row each –, and the rail
+   that stays in view beside it. What is off screen is not laid out; --rows (context-pieces.ts) holds its room. */
 .activity-context { container-type: inline-size; font-size: calc(13px * var(--ui-text, 1)); line-height: 1.5; }
 .ctx-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 20px; }
 .ctx-head > div { flex: 1 1 200px; min-width: 0; }
@@ -26,6 +26,18 @@
 .ctx-block:is(.work, .note) { color: var(--secondary); }
 .ctx-title { color: var(--muted); }
 .ctx-title.failed { color: var(--danger); }
+/* A tool, a call, its result, thinking: one row – its name, then its line cut to the width –; opened, its whole text. */
+.ctx-fold:not([open]) { padding-block: 3px; }
+.ctx-fold > summary { display: flex; gap: 8px; min-width: 0; cursor: pointer; list-style: none; }
+.ctx-fold > summary::-webkit-details-marker { display: none; }
+.ctx-fold > summary::before { content: '▸'; flex: none; width: 1ch; }
+.ctx-fold[open] > summary::before { content: '▾'; }
+.ctx-fold > summary:hover { color: var(--text); }
+.ctx-name { flex: none; }
+.ctx-line { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.ctx-fold.work .ctx-line { color: var(--secondary); }
+.ctx-fold[open] .ctx-line { display: none; }
+@media (pointer: coarse) { .ctx-fold > summary { align-items: center; min-height: 32px; } }
 .ctx-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .ctx-piece { content-visibility: auto; contain-intrinsic-size: auto calc(var(--rows) * 1.55em); }
 .ctx-piece:only-child { content-visibility: visible; }
