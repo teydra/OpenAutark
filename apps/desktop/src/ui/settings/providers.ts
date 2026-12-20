@@ -86,6 +86,15 @@ export function runningLabel(turns: number | undefined): string | undefined {
   return `Running now · ${turns} turn${turns === 1 ? '' : 's'}`;
 }
 
+/**
+ * CEO 20.12.2026 (8-L7, "die aktuell verwendeten Pläne ganz oben; besser sehen wer aktuell läuft"): the rows that carry
+ * turns now (accounts-running.ts) stand first, the rest keep the router's order – a stable sort, display only.
+ */
+export function runningFirst<T extends { id: string }>(list: readonly T[], running: Readonly<Record<string, number | undefined>>): T[] {
+  const busy = (item: T) => Number(!((running[item.id] ?? 0) > 0));
+  return list.map((item, index) => ({ item, index })).sort((a, b) => busy(a.item) - busy(b.item) || a.index - b.index).map(({ item }) => item);
+}
+
 /** Groups accounts by provider, each in the router's order (account-order.ts: usable ones as routing takes them, then waiting, then off). */
 export function groupAccounts(list: Account[], now = Date.now()): Array<{ provider: ProviderId; accounts: Account[] }> {
   const map = new Map<ProviderId, Account[]>();

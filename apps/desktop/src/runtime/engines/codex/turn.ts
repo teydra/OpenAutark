@@ -40,6 +40,16 @@ import { billingError, billingText } from '../billing.ts'; // 06.12.2026
 import { orStopped } from './helper-thread.ts'; // B-080: turn/start waits on the turn's signal
 import { verifiedCli } from '../managed-path.ts'; // 0.3.19: the row mark only under a verified CLI
 import { codexRetry } from '../retry-note.ts';
+import { limitFromText } from '../quota-wait.ts';
+
+/**
+ * CEO 20.12.2026 (4A12): Codex's used-up plan with the wait its own words give ("… try again in 2h 30m"), so the account
+ * cools until then and not the default 15 minutes; `reason` keeps Codex's code.
+ */
+export function codexLimit(info: string, said: string | undefined) {
+  const limit = limitFromText(said ?? '');
+  return { ...limit, details: { ...limit.details, reason: info } };
+}
 
 const OWN_ITEMS: Record<string, (item: Record<string, unknown>) => { name: string; args: unknown }> = {
   commandExecution: (item) => ({ name: 'shell', args: { command: item.command, cwd: item.cwd } }),
@@ -416,7 +426,7 @@ export async function runCodexTurn(args: {
     if (status === 'interrupted' || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     if (status === 'closed') return { ...result, stop: 'error', error: ERR.unavailable('The Codex connection closed.') };
     const info = isRecord(error) ? error.codexErrorInfo : lastError?.info;
-    if (info === 'usageLimitExceeded' || info === 'rateLimitExceeded') return { ...result, stop: 'limit', error: ERR.limit(undefined, { reason: info }) };
+    if (info === 'usageLimitExceeded' || info === 'rateLimitExceeded') return { ...result, stop: 'limit', error: codexLimit(info, isRecord(error) ? String(error.message ?? '') : lastError?.message) };
     if (info === 'unauthorized') return { ...result, stop: 'error', error: ERR.unavailable('Codex is not signed in for this account.') };
     const said = isRecord(error) ? String(error.message ?? '') : lastError?.message;
     if (info === 'cyberPolicy' || /flagged (for|as) (potential|possible)|violat\w+ (our |the )?usage polic/i.test(said ?? '')) return { ...result, stop: 'error', error: declinedError(info === 'cyberPolicy' ? 'cyber' : undefined) };

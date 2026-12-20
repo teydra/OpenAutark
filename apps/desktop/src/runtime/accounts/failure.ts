@@ -54,6 +54,11 @@ import { localRuntime } from '../engines/provider-outage.ts';
 import { blockedUntil, engineFor, isHealthy, modelOnlyLimit } from './candidates.ts';
 import { isPaidLock } from './paid-lock.ts';
 
+/** The hold's `why` from a billing error's details: any refusal but a payment ('licence', 'verify' – 20.12.2026). */
+function holdWhy(why: unknown): { why?: NonNullable<AccountHold['why']> } {
+  return why === 'licence' || why === 'verify' ? { why } : {};
+}
+
 export const LIMIT_COOLDOWN_MS = 15 * 60_000;
 export const OVERLOAD_COOLDOWN_MS = 5 * 60_000;
 /** Floor for provider retry hints of 0 (a reset "now"), so retries never spin on a used-up plan. */
@@ -137,7 +142,7 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   }
   if (failure === 'billing') {
     const message = typeof result.error?.details?.said === 'string' ? result.error.details.said : undefined;
-    const hold: AccountHold = { reason: 'billing', ...(result.error?.details?.why === 'licence' ? { why: 'licence' } : {}), since: deps.clock.now(), ...(message ? { message } : {}) };
+    const hold: AccountHold = { reason: 'billing', ...holdWhy(result.error?.details?.why), since: deps.clock.now(), ...(message ? { message } : {}) };
     if (deps.accounts.setHold?.(account.id, hold)) reportBilling(deps, account, hold);
     else if (!deps.accounts.setHold) deps.accounts.markLimited(account.id, deps.clock.now() + BILLING_COOLDOWN_MS); // a service without holds: a long cooling
     return failure;

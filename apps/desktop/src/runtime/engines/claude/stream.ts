@@ -301,7 +301,7 @@ export class ClaudeStreamParser {
   /** Did the turn end because of a usage limit? */
   limited(): boolean {
     const s = this.state;
-    return s.rejected || s.assistantError === 'rate_limit' || (s.isError && /usage limit|rate limit|limit reached|out of extra usage/i.test(s.errorText ?? ''));
+    return s.rejected || s.assistantError === 'rate_limit' || (s.isError && /usage limit|rate limit|limit reached|out of extra usage|hit your (?:usage |weekly |session )?limit/i.test(s.errorText ?? ''));
   }
 
   /** 19.11.2026: did the model's safeguards decline the conversation ("… safeguards flagged this message")? Another model may take it. */

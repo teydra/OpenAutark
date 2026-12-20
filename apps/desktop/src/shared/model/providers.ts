@@ -203,6 +203,9 @@ export interface Account {
 export const PLAN_REFUSALS = {
   payment: { name: 'Payment problem', chip: 'payment problem', state: 'payment problem (billing)', reason: 'a payment problem', fix: 'Fix the payment with the provider, then switch it on again in Settings › Models.' },
   licence: { name: 'No valid licence', chip: 'no licence', state: 'no valid licence for this account', reason: 'lack of a valid licence for this account', fix: 'Sign in with an account that has a licence, or ask whoever manages it, then switch it on again in Settings › Models.' },
+  // CEO 20.12.2026 (7-3.6): "⚠ Verification Required" was posted as the agent's whole answer – the provider wants the person
+  // to verify the account, so it holds like a licence and says what to do.
+  verify: { name: 'Verification required', chip: 'verify account', state: 'the provider asks to verify this account', reason: 'a verification the provider requires', fix: 'Open the provider\'s page or app, complete the verification, then switch it on again in Settings › Models.' },
 } as const;
 export type PlanRefusal = keyof typeof PLAN_REFUSALS;
 
