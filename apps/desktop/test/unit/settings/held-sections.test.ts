@@ -39,12 +39,12 @@ test('A: a rejected AI section keeps the last applied values across a restart an
   const h = setup();
   t.after(h.done);
   h.store().update({ ai: { taskSpendUsd: 20 } });
-  h.edit({ ai: { taskSpendUsd: 20, partsAtOnce: -1 } });
+  h.edit({ ai: { taskSpendUsd: -1 } });
   assert.equal(limit(h.store()), 20);
   const again = h.restart();
   assert.equal(limit(again), 20, 'the threshold is still the last good one after a restart');
   assert.deepEqual(again.held(), ['ai']);
-  assert.equal(h.disk().ai.partsAtOnce, -1, 'the text to correct stays in the file');
+  assert.equal(h.disk().ai.taskSpendUsd, -1, 'the text to correct stays in the file');
   h.edit({ ai: { taskSpendUsd: 30 } }); // the correction
   assert.equal(limit(h.store()), 30);
   assert.deepEqual(h.store().held(), []);

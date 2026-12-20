@@ -1,4 +1,4 @@
-// Device tools for agents (computer.*, browser.*, phone.*, devices.list, devices.send_file, folders.*, devices.connect where wired)
+// Device tools for agents (computer.*, browser.*, phone.*, devices.list, devices.send_file, devices.connect where wired)
 // and the peer handlers that let a linked PC run them here: 'tools.call' (a call whose `device` or the agent's home names
 // another PC), 'files.put' (receive-file.ts), 'security.answer' (security/answer-relay.ts) and 'computer.preview'. A
 // call from a linked PC goes through the registry's guest door (tools/registry.ts callAsGuest) – mode, arguments,
@@ -29,7 +29,6 @@ import { bindComputerActivity, type ComputerActivity } from '../computer/activit
 import { devicesConnect, type DeviceLink } from './connect-tool.ts';
 import { devicesList } from './list-tool.ts';
 import { sendFile } from './send-file.ts';
-import { folderTools } from './folders/tools.ts';
 import { receivePiece } from './receive-file.ts';
 import { ANSWER_METHOD, serveAnswer } from '../security/answer-relay.ts';
 import type { LinkKind } from './mesh.ts';
@@ -46,7 +45,7 @@ export interface DeviceToolDeps {
 export function deviceTools(deps: DeviceToolDeps): ToolDef[] {
   const computer = [...computerTools(deps.computer), ...computerInputTools(deps.computer)].map((tool) => watched(tool, deps.computer.activity));
   // B-080: browser.open where: 'chrome' works in the person's own Chrome through this PC's computer use.
-  return [...computer, ...browserTools(deps.browser, deps.computer), ...phoneTools(deps.phone), ...phoneInputTools(deps.phone), devicesList(deps.link), sendFile, ...folderTools, ...(deps.link ? [devicesConnect(deps.link)] : [])];
+  return [...computer, ...browserTools(deps.browser, deps.computer), ...phoneTools(deps.phone), ...phoneInputTools(deps.phone), devicesList(deps.link), sendFile, ...(deps.link ? [devicesConnect(deps.link)] : [])];
 }
 
 /** A computer.* tool that shows up in the activity pill (with the linked PC a call came from: ctx.fromPc) and ends at the person's Stop. */

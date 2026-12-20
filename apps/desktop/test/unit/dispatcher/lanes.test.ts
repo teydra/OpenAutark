@@ -10,7 +10,7 @@ import { agent } from '../chat/harness.ts';
 import { flush, setup } from './fakes.ts';
 import type { SplitService } from '../../../src/runtime/contracts.ts';
 import type { SplitRunEnd } from '../../../src/runtime/contracts/splits.ts';
-import type { SplitTurn } from '../../../src/shared/model/splits.ts';
+import { PARTS_AT_ONCE, SPLIT_LIMITS, type SplitTurn } from '../../../src/shared/model/splits.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register as registerChats } from '../../../src/runtime/rpc/handlers/chats.ts';
 
@@ -110,49 +110,50 @@ test('a retry asked for while the split\'s ending turn still holds its lane is b
   await flush();
 });
 
-test('owner 07.12.2026: the lanes follow the setting ai.partsAtOnce – 20 parts start at once at 20, the 21st waits; the default is 8', async () => {
+test('owner 20.12.2026 (2.1.40): no parts-at-once setting – a whole group of 100 parts starts at once, a 101st waits; an old setting changes nothing', async () => {
   const h = withSplits();
-  const ids = Array.from({ length: 21 }, (_, index) => `sp_${index + 1}`);
+  const ids = Array.from({ length: PARTS_AT_ONCE + 1 }, (_, index) => `sp_${index + 1}`);
   for (const id of ids) h.add(split(id));
   h.dispatcher.start();
-  assert.equal(h.dispatcher.capacity(), 8, 'no setting: the default');
-  h.services.settings = { get: () => ({ profile: { name: 'Lena', timezone: 'UTC' }, ai: { partsAtOnce: 20 } }) } as unknown as typeof h.services.settings;
-  assert.equal(h.dispatcher.capacity(), 20);
+  h.services.settings = { get: () => ({ profile: { name: 'Lena', timezone: 'UTC' }, ai: { partsAtOnce: 4 } }) } as unknown as typeof h.services.settings; // a file from before
+  assert.equal(h.dispatcher.capacity(), PARTS_AT_ONCE);
+  assert.equal(PARTS_AT_ONCE, SPLIT_LIMITS.partsPerCall, 'the bound is a whole group');
   const results = ids.map((id) => h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: id }));
-  assert.deepEqual(results, [...Array(20).fill('started'), 'busy']);
+  assert.deepEqual(results, [...Array(PARTS_AT_ONCE).fill('started'), 'busy']);
   await flush();
-  assert.equal(h.executor.maxRunning, 20, 'twenty part turns run at once (the memory gate is not under pressure here)');
+  assert.equal(h.executor.maxRunning, PARTS_AT_ONCE, 'all 100 part turns run at once (the memory gate is not under pressure here)');
   for (const call of h.executor.calls) call.finish();
   await flush();
 });
 
-test('B-080, one capacity rule: no global limit – with five agents at work an agent starts four parts at once, its fifth waits for one of its own', async () => {
+test('B-080, one capacity rule: no global limit – with five agents at work an agent starts its 100 parts at once, its 101st waits for one of its own', async () => {
   const h = withSplits();
-  h.services.settings = { get: () => ({ profile: { name: 'Lena', timezone: 'UTC' }, ai: { partsAtOnce: 4 } }) } as unknown as typeof h.services.settings; // owner 07.12.2026: the bound is the setting
+  const tom = Array.from({ length: PARTS_AT_ONCE + 1 }, (_, index) => `sp_${index + 1}`);
+  const last = tom.at(-1)!;
   for (const [id, name] of [['ag_max', 'Max'], ['ag_nora', 'Nora'], ['ag_jonas', 'Jonas']]) h.org.add(agent(id, name));
   const chats = ['ag_tom', 'ag_lea', 'ag_max', 'ag_nora', 'ag_jonas'].map((id) => h.chats.create({ agentIds: [id], createdBy: 'human' }));
   h.dispatcher.start();
   for (const chat of chats) h.chats.send({ conversationId: chat.id, body: 'go', authorId: 'human' });
   await flush();
   assert.equal(h.executor.calls.length, 5, 'five main turns run');
-  for (const id of ['sp_1', 'sp_2', 'sp_3', 'sp_4', 'sp_5', 'sp_lea']) h.add(split(id));
-  const results = ['sp_1', 'sp_2', 'sp_3', 'sp_4', 'sp_5'].map((id) => h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: id }));
-  assert.deepEqual(results, ['started', 'started', 'started', 'started', 'busy'], 'ai.partsAtOnce = 4 – whatever else runs');
-  assert.equal(h.dispatcher.startSplit({ agentId: 'ag_lea', splitId: 'sp_lea' }), 'started', 'Lea\'s part starts at once beside Tom\'s four');
+  for (const id of [...tom, 'sp_lea']) h.add(split(id));
+  const results = tom.map((id) => h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: id }));
+  assert.deepEqual(results, [...Array(PARTS_AT_ONCE).fill('started'), 'busy'], 'PARTS_AT_ONCE – whatever else runs');
+  assert.equal(h.dispatcher.startSplit({ agentId: 'ag_lea', splitId: 'sp_lea' }), 'started', 'Lea\'s part starts at once beside Tom\'s hundred');
   await flush();
-  assert.equal(h.executor.maxRunning, 10, 'five main turns and five parts at once');
+  assert.equal(h.executor.maxRunning, 5 + PARTS_AT_ONCE + 1, 'five main turns and all the parts at once');
   const tomMain = tomCalls(h).find((call) => !call.request.split)!;
   tomMain.finish(); // a main lane's end frees nothing for his fifth part
   await flush();
-  assert.equal(h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_5' }), 'busy', 'his four parts still run');
+  assert.equal(h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: last }), 'busy', 'his hundred parts still run');
   h.chats.send({ conversationId: chats[0].id, body: 'and now?', authorId: 'human' });
   await flush();
-  assert.equal(tomCalls(h).filter((call) => !call.request.split && !call.done).length, 1, 'his own turn starts at once beside his four parts');
+  assert.equal(tomCalls(h).filter((call) => !call.request.split && !call.done).length, 1, 'his own turn starts at once beside his parts');
   const before = h.freed();
   tomCalls(h).find((call) => call.request.split?.splitId === 'sp_1')!.finish();
   await flush();
   assert.equal(h.freed(), before + 1, 'his part\'s end fires onLaneFree');
-  assert.equal(h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_5' }), 'started');
+  assert.equal(h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: last }), 'started');
   for (const call of h.executor.calls) call.finish();
   await flush();
 });
