@@ -3,6 +3,8 @@
 // step as the person's "Reconnect" – a mailbox logs in afresh, an MCP server that needs a sign-in opens its page for the
 // person ('waiting'). Category 'account', gate 'accounts' like the RPC method (rpc/handlers/connected-apps.ts).
 // apps.catalog reads the services Settings › Apps offers (shared/model/apps-catalog.ts), so the agent and the person see one list.
+// apps.copy_from (gap b5 G3, owner 20.12: "die MCP-Server … übertragen"): another company's MCP servers added here, each
+// checked like an add, with the secret handles still missing named (apps/copy-company.ts).
 // Owns: choosing the connector (by id, or the only one that needs it) and the answer text.
 // Never: reads or returns a password, token, header or env value, changes a connector file, or signs out.
 
@@ -11,6 +13,8 @@ import type { ConnectedApp } from '../../../shared/model/apps.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { defineTool, internal } from './util.ts';
+import { companyFolder, listCompanies } from '../../root/companies.ts';
+import { copyPlan, sourceCompany } from '../../apps/copy-company.ts';
 import '../../contracts/apps.ts';
 
 type ReconnectArgs = { id?: string };
@@ -75,4 +79,50 @@ const catalog = defineTool<{ query?: string }>({
   async run({ query }) { return json(searchCatalog(query ?? '')); },
 });
 
-export const appsTools: ToolDef[] = [catalog, reconnect];
+type CopyArgs = { company?: string; names?: string[] };
+
+/** Gap b5 G3: the MCP servers of another company on this PC added here (apps/copy-company.ts), each checked like an add. */
+const copyFrom = defineTool<CopyArgs>({
+  name: 'apps.copy_from',
+  description: "Copies the MCP servers of another company on this PC into this one, by default from the company named like this one. Names this company already has stay as they are. It names the secret handles the copied servers use that this company's catalog still lacks; those come over with secrets.export there and secrets.import here.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      company: { type: 'string', minLength: 1, maxLength: 120, description: "The other company's name or folder (companies.list); default the one named like this company." },
+      names: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 120 }, maxItems: 200, description: 'Only these servers; default all.' },
+    },
+    additionalProperties: false,
+  },
+  category: 'account',
+  needs: { gate: 'accounts' },
+  describe: (args) => ({ summary: `Copy MCP servers from ${args.company ?? 'the company of the same name'}`, resource: 'apps', reversible: true, external: false }),
+  async run(args, ctx) {
+    const service = ctx.services.apps;
+    if (!service) return failure('Connected apps are not available here.');
+    const app = ctx.services.host.app;
+    const source = sourceCompany(listCompanies(app), args.company);
+    if (typeof source === 'string') return failure(source);
+    const dir = companyFolder(app, source.id);
+    if (!dir) return failure('The company folders cannot be read here.');
+    let secretIds: string[] = [];
+    try { secretIds = ctx.services.secrets.list().map((entry) => entry.id); } catch { /* catalog not readable: every handle is named */ }
+    const plan = copyPlan(dir, listed(ctx).map((item) => item.name), secretIds, args.names);
+    const added: string[] = [];
+    const refused: string[] = [...plan.problems];
+    const fits = plan.entries.filter((item) => {
+      try { service.validateAdd([item]); return true; } catch (error) { refused.push(`"${item.name}": ${(error as Error).message.slice(0, 160)}`); return false; }
+    });
+    for (let at = 0; at < fits.length; at += 40) {
+      const batch = fits.slice(at, at + 40);
+      try { service.mutate({ kind: 'add', entries: batch }); added.push(...batch.map((item) => item.name)); } catch (error) { refused.push(`${batch.map((item) => `"${item.name}"`).join(', ')}: ${(error as Error).message.slice(0, 160)}`); }
+    }
+    const missing = plan.missingSecrets.filter((item) => item.servers.some((name) => added.includes(name)));
+    return json({
+      from: `${source.label} (${source.folder})`, added, ...(plan.skipped.length ? { alreadyHere: plan.skipped } : {}), ...(refused.length ? { notCopied: refused } : {}),
+      ...(missing.length ? { missingSecrets: missing, next: `Export these secrets in "${source.label}" with secrets.export (ids ${missing.map((item) => item.id).join(', ')}) and bring them here with secrets.import; then reconnect the servers with apps.reconnect.` } : {}),
+      ...(!added.length && !plan.skipped.length && !refused.length ? { note: 'That company has no MCP servers.' } : {}),
+    });
+  },
+});
+
+export const appsTools: ToolDef[] = [catalog, reconnect, copyFrom];

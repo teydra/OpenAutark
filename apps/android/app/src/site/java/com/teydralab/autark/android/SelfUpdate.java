@@ -117,7 +117,7 @@ final class SelfUpdate {
     }
 
     private static void offerPermission(Activity activity) {
-        step("Allow Autark to install updates (Install unknown apps), then come back", -1, "Settings", () -> openPermission(activity));
+        step(InstallHint.withHint("Allow Autark to install updates (Install unknown apps), then come back.", android.os.Build.MANUFACTURER, android.os.Build.VERSION.SDK_INT), -1, "Settings", () -> openPermission(activity));
     }
 
     private static void openPermission(Activity activity) {

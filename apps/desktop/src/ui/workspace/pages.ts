@@ -43,6 +43,8 @@ const spaces = signal<Record<string, SpaceTabs>>(bridge?.workspaceBrowser ? {} :
 /** A space's tabs and the tab it shows (read in a render, they follow). */
 export const tabsOf = (space: string): TabEntry[] => spaces.value[space]?.tabs ?? [];
 export const shownOf = (space: string): string => spaces.value[space]?.shown ?? '';
+/** 6A2: every space with tabs but the global pane (chat areas, agent areas), read in a render. */
+export const otherSpaces = (): string[] => Object.keys(spaces.value).filter((space) => space !== GLOBAL_SPACE && (spaces.value[space]?.tabs.length ?? 0) > 0);
 const tabsNow = (space: string): TabEntry[] => spaces.peek()[space]?.tabs ?? [];
 export const browserPages = signal<WorkspaceBrowserPage[]>([]);
 /** True once main's first list arrived (until then an empty list says nothing). */

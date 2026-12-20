@@ -1,0 +1,152 @@
+// 8-L3/6B1 (BUILD-LIST 20.12.2026, "Wake-on-LAN (magic packet before dispatching to a sleeping PC)"): a PC that is asleep
+// or off has no app and no wake helper (wake.ts) to hear a wake – only its network card listens, for the magic packet:
+// 6 × 0xFF and its MAC 16 times, as UDP broadcast to port 9 (and 7). MAC learning: each PC names its own wired and Wi-Fi
+// MACs in its caps (`caps.macs`, mesh.ts start), which its links keep after it went (repo patch merges caps), so this
+// PC still knows them when that PC sleeps.
+// Sent: by the Wake button (mesh.ts wake) and once when an agent's call could not reach my own linked PC (call-ends.ts),
+// at most once per PC in RESEND_MS. Whether the PC starts is its BIOS/adapter setting ("Wake on Magic Packet"); a woken
+// PC's app connects by itself.
+// Owns: the packet, the MAC list, its sending and the Wake button's order (packet, then helper). Never: sends to another person's PC, to a MAC no PC named, or beyond
+// this network's broadcast addresses and the PC's last LAN addresses.
+
+import dgram from 'node:dgram';
+import os from 'node:os';
+import type { DeviceRecord } from './repo.ts';
+import { ownPc } from './wake.ts';
+
+export const WOL_PORTS = [9, 7] as const;
+/** One packet series per PC at most this often. */
+export const RESEND_MS = 10 * 60_000;
+/** At most this many MACs a PC names. */
+export const MAX_MACS = 6;
+
+const MAC = /^([0-9a-f]{2})([:-]?)([0-9a-f]{2})\2([0-9a-f]{2})\2([0-9a-f]{2})\2([0-9a-f]{2})\2([0-9a-f]{2})$/i;
+
+/** A MAC as aa:bb:cc:dd:ee:ff, or undefined for anything else, all zero or a broadcast/multicast address. */
+export function normalMac(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const m = MAC.exec(value.trim());
+  if (!m) return undefined;
+  const bytes = [m[1], m[3], m[4], m[5], m[6], m[7]].map((part) => part!.toLowerCase());
+  if (bytes.every((b) => b === '00') || (parseInt(bytes[0]!, 16) & 1) === 1) return undefined;
+  return bytes.join(':');
+}
+
+/** The magic packet for one MAC: 102 bytes. */
+export function magicPacket(mac: string): Buffer {
+  const normal = normalMac(mac);
+  if (!normal) throw new Error(`not a MAC: ${mac}`);
+  const raw = Buffer.from(normal.replace(/:/g, ''), 'hex');
+  const packet = Buffer.alloc(6 + 16 * 6, 0xff);
+  for (let i = 0; i < 16; i++) raw.copy(packet, 6 + i * 6);
+  return packet;
+}
+
+type Interfaces = ReturnType<typeof os.networkInterfaces>;
+
+/** This PC's own physical MACs (IPv4 interfaces that are not internal, no virtual switch or VPN guess), for its caps. */
+export function ownMacs(interfaces: Interfaces = os.networkInterfaces()): string[] {
+  const out = new Set<string>();
+  for (const [name, list] of Object.entries(interfaces)) {
+    if (/vethernet|virtual|vmware|vbox|hyper-v|wsl|docker|tailscale|zerotier|loopback|bluetooth/i.test(name)) continue;
+    for (const one of list ?? []) {
+      if (one.internal || one.family !== 'IPv4') continue;
+      const mac = normalMac(one.mac);
+      if (mac) out.add(mac);
+    }
+  }
+  return [...out].slice(0, MAX_MACS);
+}
+
+/** The IPv4 directed broadcast of each LAN interface here, and 255.255.255.255. */
+export function broadcastTargets(interfaces: Interfaces = os.networkInterfaces()): string[] {
+  const out = new Set<string>(['255.255.255.255']);
+  for (const list of Object.values(interfaces)) {
+    for (const one of list ?? []) {
+      if (one.internal || one.family !== 'IPv4' || !one.netmask) continue;
+      const ip = one.address.split('.').map(Number), mask = one.netmask.split('.').map(Number);
+      if (ip.length !== 4 || mask.length !== 4 || ip[0] === 169) continue;
+      out.add(ip.map((part, i) => (part & mask[i]!) | (~mask[i]! & 255)).join('.'));
+    }
+  }
+  return [...out];
+}
+
+/** The private IPv4 hosts a PC was last reached at ("192.168.1.20:47812" → 192.168.1.20): a sleeping card still hears its own address. */
+export function lanHosts(addresses: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const address of addresses) {
+    const host = /^(?:[a-z]+:\/\/)?(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?/i.exec(address.trim())?.[1];
+    if (host && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) out.add(host);
+  }
+  return [...out].slice(0, 4);
+}
+
+/** The socket the packets go through; tests give their own. */
+export interface WolSocket { send(packet: Buffer, port: number, host: string): Promise<void>; close(): void }
+
+export function udpSocket(): Promise<WolSocket> {
+  return new Promise((resolve, reject) => {
+    const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    socket.once('error', reject);
+    socket.bind(0, () => {
+      socket.off('error', reject);
+      socket.on('error', () => undefined);
+      socket.setBroadcast(true);
+      resolve({
+        send: (packet, port, host) => new Promise((done, fail) => socket.send(packet, port, host, (error) => (error ? fail(error) : done()))),
+        close: () => { try { socket.close(); } catch { /* closed */ } },
+      });
+    });
+  });
+}
+
+/** Sends each MAC's packet to every target and port; the number of packets that went out (0: none could be sent). */
+export async function sendMagic(macs: readonly string[], targets: readonly string[], open: () => Promise<WolSocket> = udpSocket): Promise<number> {
+  const packets = macs.map(normalMac).filter((mac): mac is string => Boolean(mac)).map(magicPacket);
+  if (!packets.length || !targets.length) return 0;
+  const socket = await open();
+  let sent = 0;
+  try {
+    for (const packet of packets) for (const host of targets) for (const port of WOL_PORTS) {
+      try { await socket.send(packet, port, host); sent++; } catch { /* that interface is down: the others still go */ }
+    }
+  } finally { socket.close(); }
+  return sent;
+}
+
+/** The MACs a PC named in its caps. */
+export const macsOf = (record: Pick<DeviceRecord, 'caps'> | undefined): string[] =>
+  (Array.isArray(record?.caps.macs) ? record!.caps.macs : []).map(normalMac).filter((mac): mac is string => Boolean(mac)).slice(0, MAX_MACS);
+
+const lastSent = new WeakMap<object, Map<string, number>>();
+
+/**
+ * Wakes a sleeping PC by its learned MACs: broadcast here and to its last LAN addresses. false without MACs, while a packet
+ * for it went out within RESEND_MS (unless `force`, the person's Wake button) or when nothing could be sent.
+ */
+export async function wakeOnLan(owner: object, record: DeviceRecord, options: { now: number; force?: boolean; open?: () => Promise<WolSocket>; interfaces?: Interfaces } ): Promise<boolean> {
+  const macs = macsOf(record);
+  if (!macs.length) return false;
+  let sent = lastSent.get(owner);
+  if (!sent) lastSent.set(owner, sent = new Map());
+  const last = sent.get(record.id);
+  if (!options.force && last !== undefined && options.now - last < RESEND_MS) return false;
+  sent.set(record.id, options.now);
+  const targets = [...broadcastTargets(options.interfaces), ...lanHosts(record.addresses ?? [])];
+  try { return (await sendMagic(macs, targets, options.open)) > 0; } catch { return false; }
+}
+
+/**
+ * Wakes a linked own PC (the Wake button): a packet by its learned MACs first (asleep or off), then the signed wake to its
+ * helper (app closed – wake.ts). When only the packet could go, that counts: the woken PC's app connects by itself.
+ */
+export async function wakeOwn(owner: object, record: DeviceRecord | undefined, now: number, signedWake: () => Promise<void>): Promise<{ packet: boolean }> {
+  const packet = record && ownPc(record) ? await wakeOnLan(owner, record, { now, force: true }) : false;
+  try { await signedWake(); } catch (error) { if (!packet) throw error; }
+  return { packet };
+}
+
+/** 8-L3: a packet for my own linked PC that a call could not reach and is not online, at most once per RESEND_MS. */
+export const lanWakeOf = (owner: object, record: DeviceRecord | undefined, now: number): Promise<boolean> =>
+  record && ownPc(record) && record.status !== 'online' ? wakeOnLan(owner, record, { now }) : Promise.resolve(false);

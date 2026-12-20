@@ -31,7 +31,9 @@ export type HelperOp =
   // B-080: the element that holds the keyboard focus now and its window (computer.type reads where its text landed).
   | 'focused'
   // Lets go of mouse buttons and Ctrl/Shift/Alt/Win keys Windows reports held (after a Stop); never presses anything.
-  | 'release';
+  | 'release'
+  // Linux X11 (gap b5 G2): all monitors unplugged – one monitor in software, removed when a real one is back (linux_monitor.py).
+  | 'monitor';
 
 /**
  * How long the helper may take to answer each op – the one place a deadline is chosen (Einfach-Runde 2, point 9; before,
@@ -42,7 +44,7 @@ export type HelperOp =
  */
 export const DEADLINE_MS: { readonly [op in HelperOp]: number } = {
   ping: 5_000, presence: 5_000, cursor: 5_000, // the person's priority and the pointer: cheap reads, asked before input
-  focused: 10_000,
+  focused: 10_000, monitor: 10_000, // linux_monitor.py waits up to 3 s for its holder
   config: 20_000, screens: 20_000, windows: 20_000, focus_window: 20_000,
   click: 20_000, move: 20_000, scroll: 20_000, key: 20_000,
   type: 10_000, path: 10_000, // + their input's own length

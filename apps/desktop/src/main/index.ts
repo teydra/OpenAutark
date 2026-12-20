@@ -1,6 +1,5 @@
 // Entry of the Electron main process (bundled to app/main.cjs). Everything that must happen
-// before `ready`: test-data profile, another company's data folder (`--company=<id>`, B-072: companies.ts), an old profile
-// this version cannot open set aside (old-profile.ts, 04.12.2026), the keyring
+// before `ready`: test-data profile, another company's data folder (`--company=<id>`, B-072: companies.ts), the keyring
 // name of a folder from the old product name (keyring-name.ts), no application menu, privileged schemes, single instance (per
 // company: the lock lives in its folder), the run state (B-044 "Keep agents running", launcher.ts). A `--launcher` start decides cheaply – the
 // single-instance lock and the two small state files, before the composition root (desktop.ts and all
@@ -34,7 +33,6 @@ import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
 import { followPackage, launcherDeps } from './launcher-tasks.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
-import { afterFreshStartArgs, applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
@@ -50,18 +48,12 @@ const firstData = app.getPath('userData');
 const picked = brokerRun ? undefined : testData ? null : startingCompany(companyFlag(process.argv), { first: firstData, dir: companiesDir(firstData) });
 const company = picked ?? null;
 if (company) app.setPath('userData', companyDir(firstData, company));
-// 04.12.2026: data this version cannot open goes aside as a whole folder before anything opens a file in it (old-profile.ts).
-let fresh: ReturnType<typeof applyFreshStart> | undefined;
+// The company folder must be openable before anything starts (D2 20.12.2026: data this version cannot open is no longer set
+// aside here as a whole folder – the runtime keeps the tables it cannot carry in quarantine, runtime/db/quarantine.ts).
 let profileFailed = false;
 if (picked !== undefined) {
-  const freshArg = process.argv.find(arg => arg.startsWith(FRESH_FLAG));
-  const profile = { dataDir: app.getPath('userData'), version: app.getVersion() };
   try {
-    startupOwnership(profile.dataDir).close();
-    fresh = freshArg ? applyFreshStart(profile, freshArg.slice(FRESH_FLAG.length)) : undefined;
-    // The isolated UI harness can show the fallback screen without forcing a real rename failure.
-    if (!fresh && !(testData && process.env.WORKFORCE_TEST_KEEP_PROFILE === '1')) moveAsideOldProfile(profile);
-    startupOwnership(profile.dataDir).close();
+    startupOwnership(app.getPath('userData')).close();
   } catch (error) {
     // Leave dismissal and exit to failStart. Never start the launcher, run state or tray.
     profileFailed = true;
@@ -150,7 +142,7 @@ if (!launch) {
     let waiting = true;
     let guide: BrowserWindow | undefined;
     let guideReady = false;
-    const relaunch = () => app.relaunch({ args: afterFreshStartArgs(process.argv) });
+    const relaunch = () => app.relaunch({ args: process.argv.slice(1) });
     const markQuit = () => new RunStateMarks(dataDir).quit('person');
     const window = boxWindow;
     void awaitMacKeyringCopy({
@@ -242,9 +234,6 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
       const { startDesktop } = await composition;
       settleMenu(); // before desktop.ts registers the sign-in start
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
-      if (fresh?.kind === 'failed' && !fresh.told) { // a refused restore is told by the old-data to-do instead
-        void tellInWindow(inWindows(), fresh.restore ? 'Could not bring back your old data' : 'Could not start fresh', fresh.message);
-      }
       if (updated && companies) wakeCompanies(companies, company);
       if (showWhenStarted) desktop.show();
       if (restarted) launchNotice(restarted, show);

@@ -306,14 +306,6 @@ test('Linux: after the keyring’s password window was closed, Electron’s sync
   assert.equal(syncAsked, 2);
 });
 
-test('repair.relaunch asks the desktop to open the app again; without it the person is told what to do', async () => {
-  let relaunches = 0;
-  const wired = harness({ repairRelaunch: () => { relaunches++; } });
-  assert.deepEqual(await wired.call('repair.relaunch', {}), { ok: true });
-  assert.equal(relaunches, 1);
-  await rejectsWith(harness({}).call('repair.relaunch', {}), 'unavailable');
-});
-
 test('the synchronous keyring check is Linux-only (macOS: no second Keychain read; Windows: DPAPI)', async () => {
   for (const platform of ['win32', 'darwin'] as const) {
     let asked = 0;

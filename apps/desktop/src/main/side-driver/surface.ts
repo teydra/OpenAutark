@@ -15,6 +15,8 @@ export interface SideTabsLike {
   sideContents(id: string, watcher?: boolean): ContentsLike | undefined;
   /** Opens a page in `space` (in the background unless `show`) with its opener – in the agent's preview tab there unless `newTab`; returns its id. */
   sideOpen(url: string, opener: PageOpener, show?: boolean, space?: string, newTab?: boolean): string;
+  /** 6A2/8-1.13: whether the person sees the tab now – on its pane's slot, its window on screen. */
+  sideShown?(id: string): boolean;
   sideKeep?(id: string): void; // the person used the tab (a click or a key in it): an agent's preview stays as a tab of its own
   /** Closes a tab. */
   sideClose(id: string): void;

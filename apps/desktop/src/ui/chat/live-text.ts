@@ -168,3 +168,30 @@ export function openLines(runs: ReadonlyArray<{ runId: string }>, open: Readonly
 export function keptHeight(kept: KeptBar | undefined, lines: string): number | undefined {
   return kept && lines && kept.lines === lines ? kept.height : undefined;
 }
+
+// ---------------------------------------------------------------- how long (b1 G3)
+
+/** How long since `from`: "<1 min", "4 min", "1 h 5 min". */
+export function sinceText(from: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - from) / 60_000);
+  if (minutes < 1) return '<1 min';
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
+}
+
+/** A step this long is named beside the run's whole time (shorter ones change too fast to read). */
+export const STEP_SHOWN_MS = 60_000;
+
+/**
+ * b1 G3 (person: "dass du 19 Minuten den gleichen Kommand läuft", "Oder ist es nur die Zeit, wie lange er arbeitet
+ * insgesamt?"): the live bar's time says which time it is. `text`: "12 min total", or – while one step runs a minute or
+ * longer – "this step 9 min · 12 min total"; `title`: the same in a sentence. A split part's run is the part's own whole run.
+ */
+export function runTimes(run: { startedAt: number; stepSince?: number; split?: object }, now: number): { text: string; title: string } {
+  const total = sinceText(run.startedAt, now);
+  const whole = run.split ? 'this part in all' : 'in all';
+  const step = run.stepSince !== undefined && run.stepSince > run.startedAt && now - run.stepSince >= STEP_SHOWN_MS ? sinceText(run.stepSince, now) : '';
+  if (!step) return { text: `${total} total`, title: `Working ${total} ${whole}` };
+  return { text: `this step ${step} · ${total} total`, title: `The same step for ${step} · working ${total} ${whole}` };
+}

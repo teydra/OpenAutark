@@ -23,6 +23,8 @@ import { normalScopeId } from './scope-id.ts';
 import { openKnowledge, type Opened } from './open.ts';
 import { Searcher } from './search.ts';
 import { Tagger } from './tagger.ts';
+import { PeopleFacts } from './people-facts.ts';
+import { forgetPersonNote, keepPersonNote, syncPersonMemory } from './pc-memory.ts';
 
 /** Pinned notes read per place for a prompt at most. */
 const PINNED_READ = 200;
@@ -40,6 +42,8 @@ export interface KnowledgeServiceOptions {
   writes?: OwnWrites;
   /** The runtime, for what the search reads beside the notes (skills, secrets, home project); without it: notes, chats, answers. */
   services?: () => RuntimeServices;
+  /** Gap b4 G6: this PC's folder of person notes beside the companies (pc-memory.ts); undefined: none here. */
+  personMemory?: () => string | undefined;
 }
 
 export class KnowledgeStore implements KnowledgeService {
@@ -54,8 +58,11 @@ export class KnowledgeStore implements KnowledgeService {
   private readonly services?: () => RuntimeServices;
   private unwatch?: () => void;
   private tagger?: Tagger;
+  private facts?: PeopleFacts;
+  private readonly personMemory?: () => string | undefined;
 
   constructor(options: KnowledgeServiceOptions) {
+    this.personMemory = options.personMemory;
     this.db = options.db;
     this.clock = options.clock;
     this.log = options.log;
@@ -76,8 +83,23 @@ export class KnowledgeStore implements KnowledgeService {
    *  and starts tagging chats. */
   startMemory(watcher?: Pick<RootWatcher, 'register'>): Promise<void> {
     this.unwatch ??= watcher?.register(MEMORY_ENTRY, (event) => this.outsideChange(event));
-    if (this.services && this.bus && !this.tagger) { this.tagger = new Tagger(this.services); this.tagger.start(); } // chat lines get tags (tagger.ts)
+    if (this.services && this.bus && !this.tagger) { this.tagger = new Tagger(this.services); this.tagger.start(); } // chat lines and runtime get tags (tagger.ts)
+    if (this.services && this.bus && !this.facts) { this.facts = new PeopleFacts(this.services); this.facts.start(); } // people facts as they come (people-facts.ts)
+    this.withPersonMemory((pc) => {
+      const { brought, kept } = syncPersonMemory(this.tree.root, pc);
+      if (brought || kept) this.log?.info('memory.person_notes', { brought, kept });
+    });
     return scanChanged(this.db, this.tree.root, this.clock.now());
+  }
+
+  /** Runs `step` with this PC's person-notes folder, if there is one; a failure there never fails the memory itself. */
+  private withPersonMemory(step: (pc: string) => void): void {
+    try {
+      const pc = this.personMemory?.();
+      if (pc) step(pc);
+    } catch (error) {
+      this.log?.warn('memory.person_notes_failed', { error: (error as Error).message.slice(0, 200) });
+    }
   }
 
   stopMemory(): void {
@@ -85,6 +107,8 @@ export class KnowledgeStore implements KnowledgeService {
     this.unwatch = undefined;
     this.tagger?.stop();
     this.tagger = undefined;
+    this.facts?.stop();
+    this.facts = undefined;
   }
 
   /** The one search: what fits `query` of everything `by.agentId` can reach, best first. openKnowledge (open.ts) opens a hit's id. */
@@ -146,6 +170,7 @@ export class KnowledgeStore implements KnowledgeService {
     this.tree.write(rel, next);
     this.noteBlobs(rel);
     this.bus?.emit('knowledge.upserted', itemOfEntry({ ...next, path: rel }));
+    this.withPersonMemory((pc) => keepPersonNote(this.tree.root, pc, rel));
     return { path: rel, outcome: old ? 'updated' : 'created', ...(old && old.text !== text ? { replaced: old.text } : {}) };
   }
 
@@ -158,6 +183,7 @@ export class KnowledgeStore implements KnowledgeService {
     this.tree.remove(rel);
     this.noteBlobs(rel);
     this.bus?.emit('knowledge.removed', { ids: [memoryId(rel)] });
+    this.withPersonMemory((pc) => forgetPersonNote(pc, rel));
     return { removed: true };
   }
 

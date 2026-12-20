@@ -28,6 +28,7 @@ import { MessageList } from './MessageList.tsx';
 import { Composer } from './Composer.tsx';
 import { LiveBar } from './LiveBar.tsx';
 import { HeldStep } from './HeldStep.tsx';
+import { PcOff } from './PcOff.tsx';
 import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
 import { MeetingBar } from '../meeting/MeetingBar.tsx';
@@ -108,6 +109,7 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
           {!embedded && <MeetingBar conversationId={conversationId} />}
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
           <LiveBar chat={chat} />
+          <PcOff chat={chat} />
           <HeldStep conversationId={conversationId} />
           <Composer chat={chat} />
         </section>

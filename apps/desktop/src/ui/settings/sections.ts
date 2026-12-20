@@ -64,7 +64,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   // This user
   { id: 'profile', icon: 'user', requires: ['settings.update'], keywords: [
     'profile', 'name', 'your name', 'photo', 'picture', 'avatar', 'theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications',
-    'ringtone', 'ring tone', 'ring', 'count my use', 'usage', 'anonymous',
+    'ringtone', 'ring tone', 'ring',
   ] },
   { id: 'calendar', icon: 'calendar-blank', requires: ['calendar.sources'], keywords: [
     'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',

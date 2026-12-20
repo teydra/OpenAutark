@@ -156,7 +156,7 @@ test('Auto: codex-live on a plan account first, then the paid engines while the 
   assert.deepEqual(choice({ pick: 'gpt-live', mayBill: () => false })[0].offer.id, 'codex-live', 'a pick the lock refuses is no pick');
   assert.deepEqual(tryOrder(choice({}), ['webrtc']).map((candidate) => candidate.offer.id), ['codex-live', 'gpt-live']);
   assert.equal(fallbackLine('codex-live', 'gpt-live'), 'ChatGPT Live didn\'t connect – using GPT-Live.');
-  assert.equal(fallbackLine('codex-live'), 'ChatGPT Live didn\'t connect – connect an account to call.');
+  assert.equal(fallbackLine('codex-live'), 'ChatGPT Live didn\'t connect – no voice available; connect an account to call.');
 });
 
 test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan that is free takes the call', () => {

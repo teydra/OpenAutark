@@ -231,7 +231,6 @@ export function register(table: HandlerTable): void {
       pwa: { type: ['object', 'null'] },
       devices: { type: ['object', 'null'] },
       library: { type: ['object', 'null'] },
-      usage: { type: ['object', 'null'] },
       providers: { type: ['object', 'null'] },
       security: { type: ['object', 'null'] },
       apps: { type: ['object', 'null'] },

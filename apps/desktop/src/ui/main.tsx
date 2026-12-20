@@ -76,7 +76,7 @@ async function boot(): Promise<void> {
   wireEvents(); // event deltas → store signals; loadAll() on every (re)connect
   startScreenSettings(isAndroidApp()); // an agent reads and changes this screen's own settings
   followTextSizes();
-  startRepairWatch(); // desktop: repair.state on every connect – the repair screen while the runtime runs in repair mode
+  startRepairWatch(); // desktop: repair.state on every connect – the start notice when this start could not open the company
   applyThemeCss();
   rememberLastChat();
   reportAppOpened(); // an offer may follow, in a quiet moment (runtime/offers/offers.ts)

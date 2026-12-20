@@ -72,7 +72,8 @@ test('website tabs come back after a restart; an agent\'s browser.show opens a t
   };
   const tabTitles = async (where = '.global-pane') => {
     await allTabs(where);
-    const titles = (await tabsMenu().locator('.browser-tab-row .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
+    // the space's own tabs; the person's pane lists other areas' websites below them (6A2, .browser-tabs-elsewhere)
+    const titles = (await tabsMenu().locator('.browser-tab-row:not(.browser-tabs-elsewhere .browser-tab-row) .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
     const current = (await tabsMenu().locator('[role="menuitem"][aria-current="true"] .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
     await page.keyboard.press('Escape');
     await tabsMenu().waitFor({ state: 'detached' });

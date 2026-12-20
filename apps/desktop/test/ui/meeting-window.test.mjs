@@ -146,7 +146,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
       }).observe(document.body, { childList: true, subtree: true }));
       await opener.click();
       await panel.waitFor();
-      const link = panel.getByLabel('Meeting link');
+      const link = panel.getByLabel('Meeting link', { exact: true }); // the agents' own toggles say "… may join the meeting link"
       await page.waitForTimeout(200);
       assert.equal(await link.inputValue(), 'typed at once', 'what is typed as the field appears stays');
       for (const [typed, kept] of [['abc-defg-hij', 'https://meet.google.com/abc-defg-hij'], ['', '']]) {

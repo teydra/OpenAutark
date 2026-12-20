@@ -76,6 +76,12 @@ test('planReplay: pattern on the lock screen follows a small shift, refuses an u
   assert.equal(codes(now({ app: 'com.other' })), 'app');
 });
 
+test('planReplay (2#17, batch-5 A2 "when I am in the Autark app I cannot unlock the phone"): the keyguard reports no app, so the Autark app under the lock screen does not stop the pattern', () => {
+  const value = buildValue(raw(), meta);
+  const plan = planReplay(value, now({ app: '' }));
+  assert.equal(plan.ok, true);
+});
+
 test('planReplay: a recording made without a readable tree checks only size and app', () => {
   const value = buildValue(raw({ elements: [], clickables: [], strokes: [{ t: 0, d: 100, p: [[10, 10, 0, -1]] }] }), meta);
   const plan = planReplay(value, now({ readable: false, nodes: [] }));

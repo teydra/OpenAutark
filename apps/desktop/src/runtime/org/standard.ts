@@ -28,9 +28,18 @@ export function standardValues(kind: StandardKind, mode: SecurityMode = 'trust')
   return { leads: kind === 'manager' ? 'yes' : '', trust: mode === 'trust' ? 'yes' : '', secure: mode === 'secure' ? 'yes' : '' };
 }
 
-/** The "# How I work" in force for `kind` and `mode`, an own copy rendered with `values` ('' when none is installed). */
-export function standardHow(prompts: Pick<PromptTemplates, 'renderText'>, kind: StandardKind, values: Readonly<Record<string, string>>, mode: SecurityMode = 'trust'): string {
-  return ownHowIWork(prompts.renderText(STANDARD, { ...values, ...standardValues(kind, mode) })).how;
+/** The area only an agent who leads gets, after the six: one standing text for workers, one for managers. */
+export const LEADING = 'work-leading' as const;
+
+/**
+ * The "# How I work" in force for `kind` and `mode`, an own copy rendered with `values` ('' when none is installed). One who
+ * leads gets the shipped "## Leading" after the shipped areas; a company's own copy from before stands as it is.
+ */
+export function standardHow(prompts: Pick<PromptTemplates, 'renderText'> & Partial<Pick<PromptTemplates, 'resolve' | 'standardText'>>, kind: StandardKind, values: Readonly<Record<string, string>>, mode: SecurityMode = 'trust'): string {
+  const how = ownHowIWork(prompts.renderText(STANDARD, { ...values, ...standardValues(kind, mode) })).how;
+  if (!how || kind !== 'manager' || !prompts.resolve || !prompts.standardText || prompts.resolve(STANDARD).level !== 'standard') return how;
+  const leading = prompts.standardText(LEADING).trim();
+  return leading ? `${how}\n\n${leading}` : how;
 }
 
 /** Every old standard comment, wherever it stands (an agent may have copied one into its text). */

@@ -53,7 +53,7 @@ export function wakeKey(db: Db, now = Date.now()): { pub: string; pkcs8: string 
 }
 
 /** My own linked PC (no employee's PC, none whose company I joined as an employee), with its device key. */
-const ownPc = (record: DeviceRecord): boolean =>
+export const ownPc = (record: DeviceRecord): boolean =>
   record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing'
   && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
 

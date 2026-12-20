@@ -49,6 +49,9 @@ export interface DecisionRequest {
   /** Addition (task router): stored files (ids) the decision is about. The model reads the documents' text and, when it
    * sees pictures, those too, cut to a small size (media/question-files.ts); a decision-protocol connection ignores them. */
   files?: string[];
+  /** Addition (build list 4F2): ways (backend ids) and models not to ask this time – those that just failed (the result's
+   * `failed` of an earlier try). A fixed way named here is skipped; a way that routes leaves the named models out. */
+  avoid?: readonly string[];
 }
 
 export interface DecisionResult {
@@ -65,6 +68,9 @@ export interface DecisionResult {
   reason?: string;
   /** Addition (task router), an `explain` choice only: the next-best option (one of the caller's, never "none") and why. */
   second?: { choice: string; reason?: string };
+  /** Addition (build list 4F2), no answer only: what failed – a fixed way's id, or the model a routing way ran on – for a
+   * second try that avoids them (DecisionRequest.avoid). */
+  failed?: string[];
 }
 
 /**

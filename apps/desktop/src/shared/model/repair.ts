@@ -1,11 +1,10 @@
-// Repair after a broken upgrade or a crash loop at start (23.10.2026): the plain-data shapes shared
-// by runtime and UI and the RPC shapes of repair.state / repair.retry / repair.restore /
-// repair.diagnostics, merged into Methods by module augmentation (api/methods.ts is at its size
-// limit). While the runtime runs in repair mode it serves only these and session.info; the app
-// shows the repair screen instead of the shell, without the overlay and its plugins.
+// A start that could not open the company (23.10.2026; a notice without buttons since 20.12.2026, D2): the plain-data
+// shapes shared by runtime and UI and the RPC shape of repair.state, merged into Methods by module augmentation
+// (api/methods.ts is at its size limit). While the runtime cannot start it serves only this and session.info; the app
+// shows one line instead of the shell. Data the update could not carry is kept aside instead (runtime/db/quarantine.ts).
 // Owns: the shapes. Never: behaviour (runtime/repair/*, runtime/db/upgrade.ts, ui/repair/*).
 
-/** Why this start shows the repair screen. */
+/** Why this start shows the start notice. */
 export type StartProblemCode =
   | 'migration_failed' // the data could not be updated to this version's schema
   | 'schema_newer' // the data was written by a newer app version
@@ -32,10 +31,6 @@ export interface StartProblem {
   appSchema?: number;
   /** Starts in a row that ended before the runtime was stable (crash loop). */
   attempts?: number;
-  /** The release that can open the data first (one entry), when this version cannot. */
-  bridgeVersions?: string[];
-  /** The company data still lives under the previous product name. */
-  legacyFolder?: true;
   at: number;
 }
 
@@ -56,44 +51,14 @@ export interface UpgradeBackupInfo {
 }
 
 export interface RepairState {
-  /** True while the runtime runs in repair mode (the repair screen replaces the app). */
+  /** True while the runtime could not start (the start notice replaces the app). */
   active: boolean;
   problem?: StartProblem;
-  /** Newest first. */
-  backups: UpgradeBackupInfo[];
-  /** Schema this app version migrates to. */
-  appSchema: number;
-  dataFolder?: string;
-  legacyDataFolder?: string;
-  canStartFresh?: boolean;
-  canExportData?: boolean;
-  platformAsset?: boolean;
-}
-
-export interface RepairReleases {
-  versions: Array<{ version: string; downloadable: boolean; prerelease: boolean }>;
-  more: boolean;
-}
-
-export interface DiagnosticsExport {
-  /** The exported file's full path. */
-  path: string;
-  bytes: number;
 }
 
 declare module '../api/methods.ts' {
   interface Methods {
-    /** Owner: whether this start runs in repair mode, why, and the copies from before updates. */
+    /** Owner: whether this start could not open the company, and why. */
     'repair.state': { params: void; result: RepairState };
-    /** Owner, repair mode only: start normally again (the runtime restarts). */
-    'repair.retry': { params: void; result: { ok: true } };
-    /** Owner, repair mode only: put the copy `id` back as the live data (the replaced data is kept in `kept`), then restart. */
-    'repair.restore': { params: { id: string }; result: { ok: true; kept: string } };
-    /** Owner: a redacted diagnostics text file (versions, schema, start problem, copies, overlay, recent log), shown in the file manager. */
-    'repair.diagnostics': { params: void; result: DiagnosticsExport };
-    'repair.releases': { params: { page: number }; result: RepairReleases };
-    'repair.download': { params: { version: string | null; asset: boolean }; result: { direct: boolean } };
-    'repair.startFresh': { params: { folder: string }; result: { ok: true } };
-    'repair.exportData': { params: void; result: DiagnosticsExport };
   }
 }

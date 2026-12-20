@@ -103,10 +103,10 @@ export class BootJournal {
     const attempts = current?.version === version ? current.attempts : 1;
     const detail = errorLine(error);
     let code: StartProblemCode | undefined;
-    let schema: Pick<StartProblem, 'dataSchema' | 'appSchema' | 'legacyFolder'> = {};
+    let schema: Pick<StartProblem, 'dataSchema' | 'appSchema'> = {};
     if (isUpgradeError(error)) {
       code = error.stage;
-      schema = { ...(error.dataSchema !== undefined ? { dataSchema: error.dataSchema } : {}), appSchema: error.appSchema, ...(error.legacyFolder ? { legacyFolder: true } : {}) };
+      schema = { ...(error.dataSchema !== undefined ? { dataSchema: error.dataSchema } : {}), appSchema: error.appSchema };
     } else if (error instanceof DeviceKeyUnavailable) {
       code = 'device_key_unavailable';
     } else if (attempts >= MAX_ATTEMPTS) {

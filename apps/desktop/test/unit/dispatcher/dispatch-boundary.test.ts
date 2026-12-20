@@ -200,7 +200,8 @@ test('a normal message without steering waits for the next turn; an agent\'s nor
   h.chats.send({ conversationId: team.id, body: 'FYI the file moved', authorId: 'ag_lea', authorKind: 'agent', mentions: ['ag_tom'] });
   await flush();
   assert.equal(seen.length, 1);
-  assert.match(seen[0], / · Lea · .*] FYI the file moved$/, 'a colleague\'s line folds in, and nothing names a receiver of closing words (CEO 19.12.2026)');
+  // gap b2 G3: a line that names only colleagues is quiet for the person (chat/publish-message.ts forColleaguesOnly) – it still folds in for whom it names
+  assert.match(seen[0], / · Lea \(quiet\) · .*] FYI the file moved$/, 'a colleague\'s line folds in, and nothing names a receiver of closing words (CEO 19.12.2026)');
   h.chats.send({ conversationId: team.id, body: 'and the logo is in assets/', authorId: 'ag_lea', authorKind: 'agent', silent: true });
   await flush();
   assert.equal(seen.length, 1, 'a quiet line is not folded');

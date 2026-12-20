@@ -25,6 +25,8 @@ export interface DeviceCaps {
   version?: string;
   /** 19.11.2026: the base64url Ed25519 public key of that PC's wake helper (runtime/devices/wake.ts); absent: it cannot be woken. */
   wakeKey?: string;
+  /** 20.12.2026 (8-L3): that PC's own network cards' MACs (aa:bb:cc:dd:ee:ff), for a Wake-on-LAN packet while it sleeps (runtime/devices/wol.ts). */
+  macs?: string[];
 }
 
 /**
@@ -119,6 +121,8 @@ export interface Device {
   outdated?: { version?: string };
   /** Round 16: its data is behind this PC's since then (runtime/devices/sync/health.ts behindSince). Read with the view, never stored. */
   behindSince?: number;
+  /** 7-2.4: the route of the live link – straight (direct, WebRTC) or through the meeting server (tunnel). Read with the view, never stored. */
+  via?: 'direct' | 'rtc' | 'tunnel';
 }
 
 export interface PwaState {

@@ -47,6 +47,8 @@ function rig(options: { kept?: FloatPlace; loads?: Array<'well' | 'never' | 'ref
   const time = clock();
   const log: string[] = [];
   const did = { loads: 0, crashes: 0, top: 0, shown: 0, painted: 0, destroyed: 0, registered: 0, unregistered: 0 };
+  const focusable: boolean[] = [];
+  const levels: Array<string | undefined> = [];
   let health: Health = 'dead';
   let stands = false; // a sick page's process is still there: seen in Electron 45, no new page loads until it is killed
   let area = WIDE;
@@ -71,8 +73,8 @@ function rig(options: { kept?: FloatPlace; loads?: Array<'well' | 'never' | 'ref
   });
   const win = Object.assign(new EventEmitter(), {
     webContents: contents,
-    setContentProtection: () => {}, setVisibleOnAllWorkspaces: () => {}, setFocusable: () => {}, focus: () => {},
-    setAlwaysOnTop: () => { did.top++; }, getBounds: () => bounds, setBounds: (rect: Rect) => { bounds = rect; },
+    setContentProtection: () => {}, setVisibleOnAllWorkspaces: () => {}, setFocusable: (on: boolean) => { focusable.push(on); }, focus: () => {},
+    setAlwaysOnTop: (_on: boolean, level?: string) => { did.top++; levels.push(level); }, isAlwaysOnTop: () => true, getBounds: () => bounds, setBounds: (rect: Rect) => { bounds = rect; },
     show: () => { visible = true; did.shown++; }, showInactive: () => { visible = true; did.shown++; }, hide: () => { visible = false; },
     isVisible: () => visible, isDestroyed: () => did.destroyed > 0, destroy: () => { did.destroyed++; },
     loadURL: () => {
@@ -106,7 +108,7 @@ function rig(options: { kept?: FloatPlace; loads?: Array<'well' | 'never' | 'ref
     kill: (pid) => { assert.equal(pid, 4242); did.crashes++; health = 'dead'; stands = false; setImmediate(() => contents.emit('render-process-gone', {}, { reason: 'killed', exitCode: 9 })); },
   });
   return {
-    ...opened, time, log, did, drawn, screen, win, contents,
+    ...opened, time, log, did, drawn, screen, win, contents, focusable, levels,
     sick: (how: Health) => { health = how; stands = how !== 'well'; if (how === 'well') for (const answer of asked.splice(0)) answer(); }, well: () => health === 'well',
     killed: (reason = 'killed') => { health = 'dead'; contents.emit('render-process-gone', {}, { reason, exitCode: 1 }); },
     displays: (next: Rect, event = 'display-metrics-changed') => { area = next; screen.emit(event, {}, {}, ['workArea']); },
@@ -114,6 +116,17 @@ function rig(options: { kept?: FloatPlace; loads?: Array<'well' | 'never' | 'ref
     press: () => shortcut?.(),
   };
 }
+
+test('20.12.2026 R25: the button stays on top at a level above the taskbar, and a press on it is never eaten', async () => {
+  const r = rig();
+  await r.time.pass(10);
+  await r.bar.act({ act: 'open' });
+  await r.bar.act({ act: 'close' });
+  await r.bar.act({ act: 'open' });
+  assert.deepEqual(r.focusable, [], 'setFocusable(false) made Chromium eat every button-down (MA_NOACTIVATEANDEAT)');
+  assert.ok(r.levels.length >= 4, 'each show asserts the top place again');
+  assert.ok(r.levels.every((level) => level === 'pop-up-menu'), `'floating' sits behind the taskbar on Windows: ${r.levels.join()}`);
+});
 
 const HUNG = PING_EVERY_MS + 2 * PING_MS + againIn(1, PACE.page) + 10; // the next ping, two answers that never come, and the ended process is gone
 

@@ -30,7 +30,7 @@ import { register as screen } from './screen.ts'; // a screen's own settings for
 import { register as callsLook } from './calls-look.ts'; // screen share: calls.share / lookFrame
 import { register as callsRing } from './calls-ring.ts'; // Calls rebuilt (P3): calls.role / invite / recent
 import { register as callsVoice } from './calls-voice.ts'; // Calls rebuilt (P4): calls.engines / voiceOffer / voiceEvents / audioPort
-import { register as repair } from './repair.ts'; // 23.10.: repair screen after a broken upgrade or a crash loop (also served by repair/server.ts)
+import { register as repair } from './repair.ts'; // repair.state: the start notice when a start could not open the company (also served by repair/server.ts)
 import { register as people } from './people.ts'; // F-52: people of the organisation (owner admin, joining, person variants)
 import { register as providerHistory } from './provider-history.ts'; // wave 2: provider histories (Codex thread/delete, Claude Code purge)
 import { register as notes } from './notes.ts'; // a chat's shared notes

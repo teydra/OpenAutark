@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { accountOrder } from '../../../src/shared/model/account-order.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
-import { groupAccounts, runningLabel, stateLabel } from '../../../src/ui/settings/providers.ts';
+import { groupAccounts, runningFirst, runningLabel, stateLabel } from '../../../src/ui/settings/providers.ts';
 import { RunningTurns } from '../../../src/runtime/agents/dispatch-runs.ts';
 import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { accountTools } from '../../../src/runtime/tools/builtin/accounts.ts';
@@ -126,4 +126,12 @@ test('accounts.update: shows the order with what runs now, pauses or prefers one
 test('the order text in plain words', () => {
   assert.deepEqual([inWords(10 * 60_000), inWords(7 * HOUR), inWords(3 * DAY)], ['in 10 min', 'in 7 h', 'in 3 days']);
   assert.match(orderText([off], {}, NOW), /^claude: 1\. Claude Code 3 \(acc_off\) – switched off, priority 3$/);
+});
+
+
+test('8-L7 (CEO 20.12.2026): the accounts running now stand first, the rest keep the router order', () => {
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  assert.deepEqual(runningFirst(list, { c: 2, d: 1 }).map((item) => item.id), ['c', 'd', 'a', 'b']);
+  assert.deepEqual(runningFirst(list, {}).map((item) => item.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(runningFirst(list, { b: 0 }).map((item) => item.id), ['a', 'b', 'c', 'd']);
 });

@@ -29,22 +29,15 @@ test('Linux password store: plain first steps, technical names behind More', { s
       const page = await app.firstWindow();
       const card = page.locator('.repair-card');
       await card.getByRole('heading', { name: 'Autark can’t open your computer’s password store', exact: true }).waitFor({ timeout: 20_000 });
-      assert.doesNotMatch(await card.textContent(), technical);
-      assert.equal(await card.getByRole('button', { name: 'Try again', exact: true }).isEnabled(), true);
-      const more = card.getByRole('button', { name: 'More…', exact: true });
-      const details = card.locator('.repair-technical');
-      assert.equal(await more.getAttribute('aria-expanded'), 'false');
+      // D2 (20.12.2026): one notice without buttons; the technical line sits behind Technical details, setup steps behind Help
+      const plain = () => card.evaluate(el => [...el.children].filter(child => !child.matches('.repair-technical')).map(child => child.textContent).join(' '));
+      assert.doesNotMatch(await plain(), technical);
+      assert.equal(await card.getByRole('link', { name: 'Help', exact: true }).count(), 1);
+      assert.equal(await card.getByRole('button').count(), 0, 'the notice has no buttons');
       if (shots) {
         await mkdir(shots, { recursive: true });
         await page.screenshot({ path: path.join(shots, 'keyring-plain-words.png') });
       }
-      await more.click();
-      assert.equal(await more.getAttribute('aria-expanded'), 'true');
-      assert.match(await details.textContent(), /GNOME Keyring or KWallet/);
-      assert.doesNotMatch(await card.evaluate(el => [...el.children].filter(child => !child.matches('.repair-technical')).map(child => child.textContent).join(' ')), technical);
-      if (shots) await page.screenshot({ path: path.join(shots, 'keyring-plain-words-more.png') });
-      await more.click();
-      assert.doesNotMatch(await card.textContent(), technical);
     } finally { await app.close(); }
   } finally { await rm(profile, { recursive: true, force: true }); }
 });

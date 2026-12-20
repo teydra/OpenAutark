@@ -131,6 +131,8 @@ export interface ChatService {
   /** Who `body` would @mention when `authorId` posts it in this chat (agent ids, 'human', person ids) – nothing is posted. */
   mentionsOf(conversationId: string, authorId: string, body: string): string[];
   edit(messageId: string, body: string, by: string): Message;
+  /** 7-1.4: a call's transcript line grows in place as the same utterance (no edit mark, no notice). */
+  amendCallLine?(messageId: string, body: string): Message;
   removeMessage(messageId: string, by: string): void;
   /** B-050 K4: an important message past the important brake becomes normal (stored; no seq move) – chat/delivery.ts. */
   demote?(messageId: string): void;

@@ -17,6 +17,7 @@ import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { Rings } from '../../../src/runtime/calls/ring.ts';
 import { CallLive } from '../../../src/runtime/calls/live/hub.ts';
 import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
+import { callPurpose } from '../../../src/runtime/calls/live/voice-context.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import type { PushFetch } from '../../../src/runtime/pwa/push.ts';
 import { decryptPayload } from '../../../src/runtime/pwa/webpush-crypto.ts';
@@ -96,6 +97,23 @@ test('ring: the row is born ringing as the caller\'s, rings this window once and
   h.bus.emit('message.updated', row); // the same row again (a sync echo): no second alert
   assert.equal(h.alerts.length, 1);
   assert.equal(h.of('notify').length, 1);
+});
+
+test('5A12: a test script as the ring\'s reason is neither shown nor what the voice opens with; the voice is told the call\'s purpose', async () => {
+  const h = setup();
+  const scripted = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Say exactly these three sentences: I made the demo account.', say: 'Repeat after me: I moved the review to ten.' });
+  assert.equal(h.row(scripted.callId).body, 'Ava calls: a short call');
+  assert.deepEqual([h.record(scripted.callId).ring?.why, h.record(scripted.callId).ring?.say], ['a short call', undefined]);
+  assert.ok(!JSON.stringify(h.of('notify')).includes('demo account'), 'no notice carries the script');
+  h.rings.stop();
+
+  const g = setup();
+  const hub = new CallLive({ services: () => g.services, log: g.log, timers: g.timers });
+  const real = await g.rings.ring({ conversationId: g.chat.id, agentId: 'ag_ava', why: 'Test the lock-screen call', say: 'Gerd, kurzer Test vom Sperrbildschirm.' });
+  assert.equal(g.record(real.callId).ring?.why, 'Test the lock-screen call', 'a call the person asked for as a test keeps its reason');
+  const entry = hub.open(g.chat.id, real.callId)!;
+  assert.equal(callPurpose(hub, entry), 'This call is for: "Test the lock-screen call" (Ava rang with it).');
+  hub.stop(); g.rings.stop();
 });
 
 test('a call adds one notice beside unread chat messages and its end clears only the call', { timeout: 5000 }, async () => {

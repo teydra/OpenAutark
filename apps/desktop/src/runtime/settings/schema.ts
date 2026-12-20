@@ -220,10 +220,6 @@ export const SECTIONS: readonly SectionDef[] = [
       schema: { maxItems: MEETING_ADDRESS_LIMITS.entries, items: { type: 'object', additionalProperties: false, required: ['name', 'address'], properties: {
         name: { type: 'string', minLength: 1, maxLength: MEETING_ADDRESS_LIMITS.name }, address: { type: 'string', minLength: 1, maxLength: MEETING_ADDRESS_LIMITS.address } } } } },
   ] },
-  // 25.11.2026: the anonymous usage count (runtime/usage/service.ts; README › What Autark counts). 10.12.2026: one value for all devices, Settings › Profile.
-  { key: 'usage', title: 'Anonymous usage count', keys: [
-    flag('count', 'Count my use anonymously (Settings › Profile): one switch for every device of the person – a PC adds 1 to an hourly counter when it is used, README › What Autark counts. Travels with the settings, so off on one device is off on all (the Android app follows it); AUTARK_NO_COUNT stays a test override that always counts off', true),
-  ] },
   { key: 'onboarding', title: 'First run', keys: [
     flag('completed', 'Whether the first run is finished', false),
     choice('step', 'The first-run card on screen (done = finished)', ONBOARDING_STEPS, 'tour'),

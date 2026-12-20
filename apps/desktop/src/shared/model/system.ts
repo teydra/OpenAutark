@@ -24,12 +24,6 @@ export interface LibrarySettings {
   publish: boolean;
 }
 
-/** 25.11.2026: the anonymous usage count (runtime/usage, README › What Autark counts). One switch for all of the person's devices: it travels with the settings sync (the Android app follows it, ui/pwa/usage-sync.ts). */
-export interface UsageSettings {
-  /** This PC adds 1 to our hourly counter when it is used – no id, no version, no content (default on; false: no device of the person counts). */
-  count: boolean;
-}
-
 export interface Preferences {
   theme: 'system' | 'light' | 'dark';
   sidebarOpen: boolean;
@@ -137,8 +131,6 @@ export interface Settings {
   pointer?: { pace?: number };
   /** Owner 18.12.2026: the person's own addresses on Teams, Zoom, Google Meet … (shared/model/meeting-addresses.ts); absent while none is saved. */
   meetings?: { addresses?: MeetingAddress[] };
-  /** 25.11.2026: the anonymous usage count; absent in settings read before it existed (then it counts as on). */
-  usage?: UsageSettings;
   /** The API connections, by id (shared/model/provider-entries.ts); absent while there are none. */
   providers?: Record<string, ProviderEntry>;
   /** Owner 19.11.2026: the security mode and its switches (shared/model/security-settings.ts); read it with securityOf. */

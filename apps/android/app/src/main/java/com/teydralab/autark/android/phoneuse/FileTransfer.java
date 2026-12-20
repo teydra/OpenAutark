@@ -20,7 +20,10 @@ final class FileTransfer {
     }
     private final Map<String, Stream> active = new HashMap<>();
     private final LongSupplier now;
-    FileTransfer(LongSupplier now) { this.now = now; }
+    /** A pushed file that just landed in shared storage (6A1: SharedFiles has Android's media scan list it in the gallery). */
+    private final java.util.function.Consumer<Path> landed;
+    FileTransfer(LongSupplier now) { this(now, file -> {}); }
+    FileTransfer(LongSupplier now, java.util.function.Consumer<Path> landed) { this.now = now; this.landed = landed; }
 
     private static final class Stream {
         Object peer;
@@ -85,6 +88,7 @@ final class FileTransfer {
                     t.io.close();
                     requireAccess(allowed);
                     Files.move(t.part, t.file); // no REPLACE_EXISTING
+                    try { landed.accept(t.file); } catch (RuntimeException ignored) { /* the copy stands; only the gallery listing waits */ }
                 }
                 drop(id, true);
                 return Json.map("bytes", t.size, "sha256", hash);

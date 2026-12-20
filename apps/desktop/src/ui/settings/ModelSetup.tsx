@@ -32,7 +32,7 @@ import { ActionButton, Row, useBusy } from './controls.tsx';
 import type { FormKind } from './endpoint.ts';
 import { foundText } from './extra-usage.ts';
 import { SignInSheet } from './SignInSheet.tsx';
-import { detectedView, groupAccounts, needsSignIn, PC_CLIS, planTitle, providerGroup, stateLabel } from './providers.ts';
+import { detectedView, groupAccounts, needsSignIn, PC_CLIS, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
 
 type Cli = DetectionReport['clis'][number];
 type Tile = Cli['provider'] | FormKind;
@@ -160,9 +160,11 @@ export function ModelSetup(props: { connections?: boolean }) {
   const foundRow = (entry: FoundLogin) => <FoundRow key={entry.key} found={entry} cli={cliOf(entry.provider)} onChanged={() => void scan()} />;
   // My plans: each plan login with its linked keys, a found login the person said no to (it can still be used later),
   // and the scan's exceptions – a login the person removed (Add again) or a sign-in it could not tell (Check again)
-  const myPlans = plans.flatMap(({ provider, list }) => {
+  // 8-L7: the plans that run now stand first – their provider before the others, the running login first within it
+  const byUse = runningFirst(plans.map((plan) => ({ ...plan, id: plan.provider })), Object.fromEntries(plans.map((plan) => [plan.provider, plan.list.reduce((sum, account) => sum + (running[account.id] ?? 0), 0)])));
+  const myPlans = byUse.flatMap(({ provider, list }) => {
     const cli = cliOf(provider);
-    const rows = list.flatMap((account) => [
+    const rows = runningFirst(list, running).flatMap((account) => [
       <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} planNames={props.connections}
         onAddKey={() => setEditor({ kind: 'api', plan: { accountId: account.id, login: account.email ?? account.label, ...(PLAN_KEY_SERVICE[provider] ? { service: PLAN_KEY_SERVICE[provider] } : {}) } })} />,
       ...keys.filter((key) => parentOf(key)?.id === account.id).map((key) => <div key={`linked ${key.id}`} class="account-linked">{keyRow(key)}</div>),
@@ -210,7 +212,7 @@ export function ModelSetup(props: { connections?: boolean }) {
       <PlanAgain />
       {form(undefined)}
       {myPlans.length > 0 && <div class="model-setup-plans" role="group" aria-label="My plans"><h3 class="model-setup-head">My plans</h3>{myPlans}</div>}
-      {keyGroups.flatMap((group) => group.accounts.filter((key) => !parentOf(key)).map(keyRow))}
+      {keyGroups.flatMap((group) => runningFirst(group.accounts, running).filter((key) => !parentOf(key)).map(keyRow))}
       {report?.envKeys.map((name) => <EnvKeyRow key={name} name={name} />)}
       <SignInSheet />
     </>

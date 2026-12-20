@@ -5,7 +5,7 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readHotword, setHotword } from '../../../src/ui/lib/hotword.ts';
+import { readHotword, setHotword, setHotwordAlways } from '../../../src/ui/lib/hotword.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { SECTIONS } from '../../../src/ui/settings/sections.ts';
 
@@ -29,6 +29,19 @@ test('a flip goes to the app; without the app nothing is sent', async () => {
   adoptPort(channel.port1);
   assert.equal(setHotword(true), true);
   assert.deepEqual(await got, { t: 'hotword', on: true });
+});
+
+test('gap b1 G2: the second switch, listening without the words, only from an app that knows it', async () => {
+  const state = readHotword({ t: 'hotword', on: true, available: true, always: false, alwaysTitle: 'Without the words', alwaysText: 'Experimental.' });
+  assert.deepEqual(state?.always, { on: false, title: 'Without the words', text: 'Experimental.' });
+  assert.equal(readHotword({ t: 'hotword', on: true, available: true })?.always, undefined, 'an older app: no row');
+  assert.equal(setHotwordAlways(true), false);
+  const channel = new MessageChannel();
+  open.push(channel.port2);
+  const got = new Promise<unknown>((resolve) => { channel.port2.onmessage = (event: MessageEvent) => resolve(JSON.parse(event.data as string)); });
+  adoptPort(channel.port1);
+  assert.equal(setHotwordAlways(true), true);
+  assert.deepEqual(await got, { t: 'hotword', always: true });
 });
 
 test('Settings search finds the switch under General', () => {

@@ -3,7 +3,8 @@
 //    day without a time at the start of that working day). It rings on one of their PCs (devices/sync/home.ts turnOf), and
 //    after a start or a sleep it waits SETTLE_MS so that a stamp another PC set arrives first;
 //    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; "Later" never goes past it – human.ts snooze – and before it only reminds);
-//  - a person's own appointment (calendar, not all day) joins the same notice SOON_MS before it starts, once per start (calendar/noticed.ts);
+//  - a person's own appointment (calendar, not all day) is noticed SOON_MS before it starts, once per start (calendar/noticed.ts),
+//    in a notice of its own that stays until it starts (notify/due.ts) – on every receiver, the phones too;
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
 //    at once; a task that only waited for its time ('outside') opens.
 //  - a 'team' row that its maker's PC did not place (it went off, or made it without asking for an owner) is placed in turn.
@@ -146,7 +147,7 @@ export class TaskTimes implements ClockSource {
       try {
         new NoticedMarks(this.s.db).mark(event, now); // stamped first, as a to-do is
         rings.push({ who: event.ownerId, lead: 'Soon', title: `${excerpt(event.title ?? 'Appointment', 80)} at ${clockText(event.startAt, dayZone(this.s))}`,
-          body: excerpt(event.meeting?.location ?? event.notes ?? '', 160) });
+          body: excerpt(event.meeting?.location ?? event.notes ?? '', 160), startsAt: event.startAt, key: noticeKey(event) });
       } catch (error) {
         this.s.log?.warn('appointment not noticed – tried again', { eventId: event.id, error: String(error) });
       }

@@ -73,7 +73,8 @@ import { ExecutableFinder } from '../accounts/executables.ts';
 import { createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
 import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
-import { selfId } from '../devices/sync/home.ts';
+import { links, selfId } from '../devices/sync/home.ts';
+import { pcMemoryDir } from '../knowledge/pc-memory.ts';
 import { Priors } from '../models/priors.ts';
 import { chatModelFor, listedModels } from '../routing/test-model.ts';
 import { engineFor } from '../accounts/candidates.ts';
@@ -261,7 +262,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const scheduler = new RuntimeClock(s, { nextDue: new NextDueFile(paths.data, { log }) }); // settled at the clock's stop
   s.scheduler = scheduler;
 
-  const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher });
+  const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher,
+    personMemory: () => (links(db).some(({ link }) => link.kind === 'employer') ? undefined : pcMemoryDir(host.app)) }); // gap b4 G6: person notes outlive a company, not where the person is another firm's employee
   s.knowledge = knowledge;
   // Retention of tool traces and the provider histories (compose/data-lifecycle.ts).
   createDataLifecycle(s);

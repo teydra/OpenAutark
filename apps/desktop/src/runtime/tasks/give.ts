@@ -21,8 +21,7 @@ import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
-import type { WakeReason } from '../../shared/model/runs.ts';
-import type { NotificationInput, RuntimeServices } from '../contracts.ts';
+import type { RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { responsibleManager, stopRuns } from './owners.ts';
 import { checkMayGive } from '../people/task-rules.ts';
@@ -35,6 +34,9 @@ import { awaitedPc } from '../devices/sync/home.ts';
 import '../contracts/people.ts';
 import { nameOf } from './names.ts';
 import { keepLine, keepTarget, type Keep } from './keep.ts';
+import { namedIn, NO_REQUEST, stepsOf, STEPS_ARE_WORK, tellNamed } from './named.ts';
+import { tell, withdrawWait } from './tell.ts';
+export { tell, withdrawWait } from './tell.ts';
 import '../contracts/open-fs.ts';
 
 /**
@@ -51,6 +53,8 @@ export interface Routed {
   /** Unsure: who decides and by which rule – the lead of the task's space, else the personal manager. */
   rule?: 'space' | 'personal';
   second?: { id: string; why?: string };
+  /** 4B1/4A7: the other agents the person's line names – they hear of the task with its owner (placeTask). */
+  also?: string[];
 }
 
 /** Who receives work: an agent, the owner (no id) or a colleague (per_…), or "team" before the pick; `routed` when the router placed it. */
@@ -59,8 +63,8 @@ export type Receiver = { kind: 'agent'; id: string; routed?: Routed } | { kind: 
 const SELF = new Set(['me', 'self', 'myself']);
 /** One routing call: a few seconds; past this it counts as no answer. */
 const PICK_TIMEOUT_MS = 30_000;
-const PICK_QUESTION = 'Who gets this work? I pick the target that gets it done best and fastest.';
-const KEEP_QUESTION = 'Who gets this line, or is it only to be kept? I pick the target that gets it done best and fastest, and keeping it only when it asks nobody to do anything.';
+const PICK_QUESTION = `Who gets this work? I pick the target that gets it done best and fastest. ${STEPS_ARE_WORK}`;
+const KEEP_QUESTION = `Who gets this line, or is it only to be kept? I pick the target that gets it done best and fastest, and keeping it only when it asks nobody to do anything. ${STEPS_ARE_WORK}`;
 
 /** The receiver an id names ("me" is the giver; HUMAN_ID the person; per_… a colleague; else an agent). */
 export function receiverOf(id: string, by: string): Receiver {
@@ -158,45 +162,68 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
     return { ...to, routed: { ...routed, ...(rule ? { rule } : {}) } };
   };
   if (team && targets.length === 1) return receiverOf(targets[0].id, by);
+  // 4B1/4A7: a person's line that names agents is theirs before any routing – the first named owns it, the others hear of it
+  if (isHumanActor(by)) {
+    const named = namedIn(`${task.title}\n${task.notes ?? ''}`, targets, (id) => s.org?.get(id)?.name);
+    if (named.length) {
+      const [owner, ...also] = named;
+      const others = also.length ? ` (with ${also.map((id) => nameOf(s, id)).join(', ')})` : '';
+      s.log?.info('router: the line names its owner', { taskId: task.id, to: owner, also });
+      return { ...receiverOf(owner, by), routed: { why: `${nameOf(s, owner)} – named in the line${others}.`, by: 'names', ...(also.length ? { also } : {}) } } as Receiver;
+    }
+  }
   let ready = false;
   try { ready = Boolean(s.decisions?.available()); } catch { ready = false; }
   const lone = targets.length < 2;
   const offered = keep && targets.length ? [...targets, keep] : targets;
   if (!ready || offered.length < 2) return fallback();
-  const ask = async () => {
-    const picture = await readCompanyPicture(s).catch(() => '');
-    return s.decisions!.decide({
-      purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
-      question: keep ? KEEP_QUESTION : PICK_QUESTION, instructions: routerInstructions(s),
-      options: offered.map((target) => target.label),
-      context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
-      ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
-    });
-  };
+  const picture = await readCompanyPicture(s).catch(() => '');
+  const ask = (avoid: readonly string[]) => s.decisions!.decide({
+    purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
+    question: keep ? KEEP_QUESTION : PICK_QUESTION, instructions: routerInstructions(s),
+    options: offered.map((target) => target.label),
+    context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
+    ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
+    ...(avoid.length ? { avoid } : {}),
+  });
   const byLabel = (label?: string) => targets.find((target) => target.label === label?.trim());
-  // One try: the decision hub already retries and walks its backends inside this deadline (Vera on #398).
+  // Build list 4F2 (batch 4: tasks stood "Not placed"): no answer → once more, leaving out the way or model that failed
+  // (the hub's `failed`); no answer twice → the deterministic owner (space lead, else personal manager), said as such.
   const started = s.clock.now();
-  let cause = 'error';
-  let failure: string | undefined;
-  try {
-    const result = await ask();
-    if (keep && result.choice?.trim() === keep.label) return { kind: 'keep', why: result.reason?.trim() ?? '' };
-    const pick = byLabel(result.choice);
-    const second = byLabel(result.second?.choice);
-    // A target the router names is its pick, however sure it says it is. Unsure is its own "none" (router.md names when) –
-    // never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
-    if (lone && (pick || result.none)) return fallback();
-    if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
-    if (result.none) return fallback({
-      why: result.reason?.trim() ?? '', by: result.by, unsure: true,
-      ...(second ? { second: { id: second.id, ...(result.second?.reason ? { why: result.second.reason } : {}) } } : {}),
-    });
-    cause = result.by === 'timeout' ? 'timeout' : result.by === 'none' ? 'no model answered' : 'unreadable answer';
-  } catch (error) {
-    failure = String(error);
+  const causes: string[] = [];
+  let avoid: string[] = [];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let cause = 'error';
+    let failure: string | undefined;
+    try {
+      const result = await ask(avoid);
+      if (keep && result.choice?.trim() === keep.label) return { kind: 'keep', why: result.reason?.trim() ?? '' };
+      const pick = byLabel(result.choice);
+      const second = byLabel(result.second?.choice);
+      // A target the router names is its pick, however sure it says it is. Unsure is its own "none" (router.md names when) –
+      // never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
+      if (lone && (pick || result.none)) return fallback();
+      if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
+      // 7-11.2: a person's line of steps the router read as "no clear request" is still work – its closest target gets it
+      // (a fragment without steps stays unsure: the manager asks)
+      if (result.none && second && isHumanActor(by) && NO_REQUEST.test(result.reason ?? '') && stepsOf(`${task.title}\n${task.notes ?? ''}`).length >= 2) {
+        s.log?.info('router: a person\'s line read as no request goes to the closest target', { taskId: task.id, to: second.id });
+        return { ...receiverOf(second.id, by), routed: { why: result.second?.reason?.trim() || `${nameOf(s, second.id)} – the closest target for these steps.`, by: result.by } } as Receiver;
+      }
+      if (result.none) return fallback({
+        why: result.reason?.trim() ?? '', by: result.by, unsure: true,
+        ...(second ? { second: { id: second.id, ...(result.second?.reason ? { why: result.second.reason } : {}) } } : {}),
+      });
+      cause = result.by === 'timeout' ? 'timeout' : result.by === 'none' ? 'no model answered' : 'unreadable answer';
+      avoid = [...new Set([...avoid, ...(result.failed ?? [])])];
+    } catch (error) {
+      failure = String(error);
+    }
+    causes.push(cause);
+    s.log?.warn('router pick got no answer', { taskId: task.id, cause, attempt: attempt + 1, ms: s.clock.now() - started, ...(avoid.length ? { avoid } : {}), ...(failure ? { error: failure } : {}) });
   }
-  s.log?.warn('router pick got no answer', { taskId: task.id, cause, ms: s.clock.now() - started, ...(failure ? { error: failure } : {}) });
-  return lone ? fallback() : fallback({ why: cause, by: 'none', failed: true });
+  const why = [...new Set(causes)].join(', then ');
+  return lone ? fallback() : fallback({ why, by: 'none', failed: true });
 }
 
 /** The rules' owner when the router does not place it: the personal manager, a colleague's agent, the giver, the person. */
@@ -213,12 +240,13 @@ function ruleOwner(t: TaskServiceImpl, by: string, manager: Agent | undefined, t
 /**
  * The router's line for the task's room (with the handoff): a sure pick's why as the router wrote it; unsure, who decides,
  * what is unclear and the closest target ("Unsure – Lukas (personal manager) decides: no clear request. Closest: Konrad
- * (voice input is the app)."); without any answer, that and who places it ("Not placed – …").
+ * (voice input is the app)."); without an answer on two tries, who got it by the rules and why ("Placed by the rules with
+ * Lukas (personal manager) – the router did not answer twice (timeout)."). The work is placed either way (4F2).
  */
 export function routeLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, receiver: string, routed: Routed): string {
   if (!routed.unsure && !routed.failed) return routed.why;
   const who = `${nameOf(s, receiver)}${routed.rule === 'space' ? ' (lead of this space)' : routed.rule === 'personal' ? ' (personal manager)' : ''}`;
-  if (routed.failed) return `Not placed – the router did not answer (${routed.why}). ${who} places it.`;
+  if (routed.failed) return `Placed by the rules with ${who} – the router did not answer twice (${routed.why}).`;
   const why = routed.why.trim().replace(/[.!]+$/, '');
   const near = routed.second;
   const closest = near ? ` Closest: ${nameOf(s, near.id)}${near.why ? ` (${near.why.replace(/^[^–]*?\s[–-]\s+/, '').replace(/\.$/, '')})` : ''}.` : '';
@@ -343,7 +371,9 @@ export async function placeTask(t: TaskServiceImpl, id: string): Promise<TaskVie
   if (!fresh || fresh.assigneeKind !== 'team' || isFinished(fresh.status)) return undefined; // placed or ended meanwhile
   if (to.kind === 'team' || to.kind === 'keep') throw new WorkforceError('internal', 'The router returned no owner.');
   try {
-    return giveTask(t, id, to, by);
+    const view = giveTask(t, id, to, by);
+    if (to.kind === 'agent') tellNamed(t, id, to.id, to.routed?.also);
+    return view;
   } catch (error) {
     t.s.log?.warn('placing a task failed – its giver keeps it', { taskId: id, error: String(error) });
     const back: Receiver = by === SYSTEM_ID || (!isHumanActor(by) && !t.s.org?.get(by)) ? { kind: 'human' } : receiverOf(by, by);
@@ -411,30 +441,3 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const buttons = noticeButtons(task.widget); // a one-tap ask is answered from the notice itself
   tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
 }
-
-type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;
-
-/** A wait on a colleague that ended or says something else now takes its unread request back (lifecycle.ts changed sends it). */
-export function withdrawWait(s: Pick<RuntimeServices, 'wakes'>, before: Task, after?: Task): void {
-  const wait = before.waitingOn, next = after?.waitingOn;
-  if (wait?.on === 'who' && wait.who && (next?.who !== wait.who || next.why !== wait.why)) s.wakes.cancelKey?.(wait.who, `waits:${before.id}`);
-}
-
-/**
- * Tells `who`: an agent by a wake (under the task's one key, task:<id>, unless another is given), the person by a
- * notification (desktop and phone), a colleague by a push to their devices (pwa/person-push.ts).
- */
-export function tell(s: Pick<RuntimeServices, 'wakes' | 'bus'> & Partial<Pick<RuntimeServices, 'org' | 'notifications'>>, who: string, message: Tell): void {
-  if ('reason' in message) {
-    const agent = s.org?.get(who);
-    if (s.org && (!agent || agent.archivedAt !== undefined)) return;
-    s.wakes.wake({
-      agentId: who, reason: message.reason, note: message.note, coalesceKey: message.key ?? (message.taskId ? `task:${message.taskId}` : undefined),
-      ...(message.conversationId ? { conversationId: message.conversationId } : {}), ...(message.taskId ? { taskId: message.taskId } : {}),
-    });
-    return;
-  }
-  if (who === HUMAN_ID) s.notifications?.notify(message);
-  else if (isPersonId(who)) s.bus.emit('person.notice', { personId: who, ...message });
-}
-

@@ -31,12 +31,13 @@ const ctx = { agent: agent('ag_1', 'Mira'), runId: 'run_1', mode: 'computer', de
 test('every device tool exists with the right category, remote flag and visibility', () => {
   const expected = [
     'computer.screenshot', 'computer.windows', 'computer.ui_tree', 'computer.act', 'computer.click', 'computer.type', 'computer.key',
-    'computer.scroll', 'computer.drag', 'computer.wait', 'computer.batch', 'computer.memory', 'computer.record_input', 'computer.enter_input', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot',
+    'computer.scroll', 'computer.drag', 'computer.wait', 'computer.batch', 'computer.memory', 'computer.limit_memory', 'computer.record_input', 'computer.enter_input', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot',
     'browser.tabs', 'browser.console', 'browser.network', 'browser.eval', 'browser.wait', // B-055 Q7 (track E)
     'phone.act', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.type', 'phone.key', // phone.devices is now phone.status (replaces)
     'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'files.send',
     'phone.status', 'phone.install', 'phone.setting', 'phone.apps', 'phone.logcat', 'phone.notifications', 'phone.notification_action', 'phone.code', 'phone.emulator',
     'phone.record_input', 'phone.enter_input', // input secrets (owner 06.12.2026)
+    'phone.screen_dark', 'phone.authenticator_code', 'phone.push_media', 'phone.ask_use', // 8-1.2, 5A2, 6A1, 4A13
     'browser.save_totp', // X05: stores a 2FA key on this PC only
     'browser.save_secret', // B-044: stores a value of this PC's page as the agent's secret (local only)
   ];

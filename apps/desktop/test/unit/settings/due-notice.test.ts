@@ -34,3 +34,15 @@ test('each title once, the newest five; another person gets their own notice', (
   assert.deepEqual([mine.who, mine.notice.body], ['human', 'b · d · e · c · f']);
   assert.deepEqual([theirs.who, theirs.notice.title], ['per_lena000001', 'Due: Report']);
 });
+
+test('4A3: an appointment that starts soon has a notice of its own that stays until it starts – the phone still shows it', () => {
+  const due = new DueNotices();
+  const soon = (title: string, startsAt: number): DueItem => ({ who: 'human', lead: 'Soon', title: `${title} at 10:00`, body: 'Room 2', startsAt, key: `human/${title}/${startsAt}` });
+  const out = due.notices([item('Call the tax office'), soon('Standup', 600_000), soon('Review', 600_000)], 0);
+  assert.equal(out.length, 3, 'each appointment its own, the to-do in the due notice');
+  const standup = out.find((entry) => entry.notice.title === 'Soon: Standup at 10:00')!;
+  assert.deepEqual(standup.notice, { kind: 'todo', tag: 'soon:human/Standup/600000', closeAfterMs: 600_000, route: '#/tasks', title: 'Soon: Standup at 10:00', body: 'Room 2' });
+  assert.notEqual(out.find((entry) => entry.notice.title.startsWith('Soon: Review'))!.notice.tag, standup.notice.tag, 'two appointments do not replace each other');
+  assert.equal(out.find((entry) => entry.notice.tag === DUE_TAG)!.notice.title, 'Due: Call the tax office', 'an appointment does not join the to-dos');
+  assert.equal(due.notices([soon('Late', 1_000)], 0)[0].notice.closeAfterMs, DUE_SHOW_MS, 'one about to start still stays a moment');
+});

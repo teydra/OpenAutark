@@ -2,7 +2,7 @@
   "name": "autark",
   "productName": "Autark",
   "desktopName": "autark.desktop",
-  "version": "0.3.70",
+  "version": "0.3.71",
   "private": true,
   "description": "A small AI company on your own PC: agents, chats, tasks and a calm to-do list",
   "author": "Teydra",
@@ -56,6 +56,7 @@
     "electron": "45.4.1",
     "electron-builder": "26.15.3",
     "esbuild": "0.28.2",
+    "esbuild-wasm": "0.28.2",
     "jsqr": "1.4.0",
     "marked": "18.1.1",
     "mediabunny": "^1.66.0",
@@ -184,7 +185,8 @@
       ],
       "recommends": [
         "libayatana-appindicator3-1 | libappindicator3-1",
-        "gnome-keyring"
+        "gnome-keyring",
+        "xvfb"
       ],
       "fpm": [
         "resources/linux/com.teydralab.workforce.metainfo.xml=/usr/share/metainfo/com.teydralab.workforce.metainfo.xml",

@@ -12,10 +12,10 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
-import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
-import { voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
+import { voiceSession, voiceSessions } from '../../lib/shell-state.ts';
+import { showVoiceState } from './voice-state.ts';
 import { conversationMap, loaded, shownConversationId } from '../../lib/store.ts';
-import { chatTitle, otherPeople } from '../../lib/chat-naming.ts';
+import { otherPeople } from '../../lib/chat-naming.ts';
 import { can } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { toAttachment, uploadRef } from '../../lib/files.ts';
@@ -37,20 +37,6 @@ import { ConversationCancelled, createBrowserConversation, type PageConversation
 /** "Start conversation" is offered: this connection may transcribe and send, and this page can record (reactive). */
 export function conversationAvailable(): boolean {
   return can('voice.transcribe') && can('messages.send') && can('files.upload') && can('chats.get') && !recordingProblem();
-}
-
-/** The loop's state (the microphone and every chat; error: why one ended) as the shell shows it. */
-function showVoiceState(mic: VoiceSessionView | null, error: string | undefined, sessions: readonly VoiceSessionEntry[]): void {
-  const before = voiceSessions.peek();
-  voiceSessions.value = voiceChats(mic, sessions);
-  if (error) toastError(new Error(error), endedTitle(before, voiceSessions.peek()));
-}
-
-/** "Conversation in Research ended" when one of several ended, else "Conversation ended". */
-function endedTitle(before: readonly VoiceChat[], after: readonly VoiceChat[]): string {
-  const gone = before.filter((chat) => !after.some((left) => left.conversationId === chat.conversationId));
-  const chat = gone.length === 1 && after.length ? conversationMap.peek().get(gone[0].conversationId) : undefined;
-  return chat ? `Conversation in ${chatTitle(chat)} ended` : 'Conversation ended'; // B-050 K2: a default 1:1 by its partner
 }
 
 let page: PageConversation | null = null;
@@ -124,7 +110,7 @@ let startTicket: symbol | null = null;
  * (a field without chips): a piece held while the link is down is offered as a toast once uploaded, not as a chip; a field whose
  * line keeps recordings (field-words.ts keepOf) owns its held pieces, so they find it after a restart.
  */
-export async function startDictation(conversationId: string, at?: DictationTarget, options: StopDictationOptions = {}): Promise<void> {
+export async function startDictation(conversationId: string, at?: DictationTarget, options: StopDictationOptions & { onLost?: () => void } = {}): Promise<void> {
   // A take of this chat still being transcribed comes first: its text lands in the draft before a new one (the iPhone Store build has no dictation).
   if (iosStoreTextOnly() || dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
   const mine = Symbol(conversationId); // this start: a cancelled one's late end touches neither the spinner nor the next start's target
@@ -142,14 +128,23 @@ export async function startDictation(conversationId: string, at?: DictationTarge
       take = null;
       targets.delete(conversationId);
     };
+    let lostEarly = false;
+    const lost = () => {
+      if (!started) { lostEarly = true; return; }
+      if (dictating.peek() !== conversationId) return;
+      if (options.onLost) options.onLost();
+      else void dictateIntoDraft();
+    };
     const kind = dictationNote() ? 'recording' : 'take';
     targets.set(conversationId, { before: draftFor(conversationId).peek().text, at: at ?? null });
     // B-082: pieces are heard while recording (the language and chat as hints), held ones belong to this draft.
-    await dictation.start(ended, { language: navigator.language, chatId: conversationId, hear: kind === 'take', ...(options.attach === false && !keepOf(conversationId) ? {} : { owner: conversationId }) });
+    await dictation.start(ended, { language: navigator.language, chatId: conversationId, hear: kind === 'take', ...(options.attach === false && !keepOf(conversationId) ? {} : { owner: conversationId }) }, lost);
+    if (startTicket !== mine) return; // cancelled while the microphone opened
     started = true;
     if (endedEarly) { targets.delete(conversationId); return; }
     take = kind;
     dictating.value = conversationId;
+    if (lostEarly) lost();
   } catch (error) {
     if (startTicket === mine && dictating.peek() !== conversationId) targets.delete(conversationId);
     if (startTicket === mine && !(error instanceof DictationCancelled)) toastError(error, 'Microphone unavailable');
@@ -306,9 +301,9 @@ export function takeCancel(key: string): TakeCancel | undefined {
 
 /** Discards the running (or starting) take. */
 export async function cancelDictation(): Promise<void> {
-  const conversationId = dictating.value;
-  if (!conversationId && !dictationStarting.value) return;
-  if (conversationId) targets.delete(conversationId);
+  const conversationId = dictating.value ?? dictationStarting.value;
+  if (!conversationId) return;
+  targets.delete(conversationId);
   dictating.value = null;
   take = null;
   startTicket = null;

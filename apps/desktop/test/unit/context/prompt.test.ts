@@ -54,14 +54,15 @@ test('the prompt prescribes no language and has no "first line" wording', () => 
   assert.doesNotMatch(stable, /first lines? (on|used)/i);
 });
 
-test('"# Me" says whether I lead; Autark\'s "# How I work" is the same text for everyone', () => {
+test('"# Me" says whether I lead; Autark\'s "# How I work" is the same text for everyone, with "## Leading" after it for one who leads', () => {
   const f = setup();
   const of = (agent: typeof f.vid) => f.context.prompt({ agent, mode: VIDEO_MODE, route: route() }).stableSections!;
   const [mia, vic] = [of(f.manager), of(f.vid)];
   const text = (sections: typeof mia, name: string) => sections.find((section) => section.name === name)!.text;
   assert.ok(text(mia, 'me').startsWith(`# Me\nI am Mia, Manager.\n${LEAD}`), text(mia, 'me'));
   assert.ok(!text(mia, 'me').includes(WORKER) && !text(vic, 'me').includes(LEAD));
-  assert.equal(text(mia, 'how'), text(vic, 'how'));
+  assert.equal(text(mia, 'how'), `${text(vic, 'how')}\n\n${shipped('work-leading').trim()}`, 'CEO 8-S5: one text for workers, one for managers');
+  assert.ok(!text(vic, 'how').includes('## Leading'));
   assert.equal(text(mia, 'identity'), text(vic, 'identity'));
 });
 
@@ -166,13 +167,16 @@ test('the shipped texts: one area per file, no placeholder in the opening or the
     ['How I work', 'Getting it done', 'Thinking', 'Handing work over', 'Talking to people and agents', 'What I keep', 'What cannot be undone']);
   for (const name of ['identity', ...HOW_FILES]) assert.doesNotMatch(shipped(name), /\{\{|<!--/, name);
   const how = areas.join('\n\n');
-  assert.ok(how.length <= 7_500, `How I work: ${how.length} characters`);
+  // CEO 20.12.2026 (build list, package P): ten of his asks joined the areas (trust, small costs, jargon, unknowns, one voice …).
+  assert.ok(how.length <= 8_000, `How I work: ${how.length} characters`);
+  assert.ok(shipped('work-leading').length <= 1_200, `Leading: ${shipped('work-leading').length} characters`);
+  assert.doesNotMatch(shipped('work-leading'), /\{\{|<!--/);
   assert.ok(shipped('identity').length <= 900, `the opening: ${shipped('identity').length} characters`);
 });
 
 /** Owner 04.11.2026 (B-075): the AI's own voice; CEO 19.12.2026: thoughts with their reason, no commands, no name of ours. */
 test('every shipped text speaks in the first person, gives no orders and names nobody', () => {
-  for (const name of ['identity', ...HOW_FILES, 'system', 'models']) {
+  for (const name of ['identity', ...HOW_FILES, 'work-leading', 'system', 'models']) {
     const text = shipped(name);
     assert.doesNotMatch(text.replace('"you"', ''), /\byou\b|\byour\b|yourself|\bmust\b|not allowed|\bNEVER\b/, name);
     assert.doesNotMatch(text, /\bthe (human|user)\b/i, `${name}: a person or the CEO`);

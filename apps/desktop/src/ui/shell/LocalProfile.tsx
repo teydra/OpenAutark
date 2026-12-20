@@ -2,7 +2,8 @@
 // profile to use: a new company, or the code of an existing one (name and picture are edited in Settings › Profile).
 // CEO 18.12.2026: Connect asks for the other side's code first and looks for it (remote.find) before a company is made
 // here, so a wrong code, nobody online or Cancel leave nothing behind; the new window then asks with that code.
-// CEO 20.12.2026: "New company" from a company whose user has a name asks only the company's name and takes that user.
+// CEO 20.12.2026: "New company" from a company whose user has a name – or on a PC with only one named user – asks only the
+// company's name and takes that user (knownUser).
 // Also JoinProfileForm: this company goes to another profile of the same person here (Settings › Profile).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { companyMenuName, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
@@ -65,6 +66,17 @@ export function otherProfiles(entries: CompanyEntry[]): LocalProfile[] {
   return own ? Array.from(namedProfiles(entries).values()).filter((profile) => profile.id !== own.id) : [];
 }
 
+/**
+ * CEO 20.12.2026: the user a "New company" takes without asking – this company's own when it has a name, else the only
+ * named user on this PC. Several others and none of them this company's: the person picks; nobody named yet: a new user.
+ */
+export function knownUser(entries: CompanyEntry[]): LocalProfile | undefined {
+  const own = entries.find((entry) => entry.current)?.profile;
+  if (own?.name) return own;
+  const named = Array.from(namedProfiles(entries).values());
+  return named.length === 1 ? named[0] : undefined;
+}
+
 /** The companies here that use a profile: what tells two profiles of one name apart (CEO 19.12.2026: no id behind the name). */
 export const companiesOf = (entries: CompanyEntry[], id: string): string =>
   entries.filter((entry) => entry.profile?.id === id).map((entry) => companyMenuName(entry.label, entry.folder)).join(', ');
@@ -124,7 +136,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   // the profiles above can fill the panel: what Connect or Create says must not stay below its edge
   useEffect(() => { if (failure || busy) (failure ? said : looking).current?.scrollIntoView?.({ block: 'nearest' }); }, [failure, busy]);
   // CEO 20.12.2026: "New company" by a known user asks only the company's name – it is theirs, no user to pick or type again
-  const known = !join && own?.name ? own : undefined;
+  const known = join ? undefined : knownUser(entries);
   const existing = known ?? profiles.get(selected);
   const code = readCode(typed);
   const ready = (join ? code.digits : company.trim()) && (existing || name.trim());

@@ -35,7 +35,7 @@ import { POINTER_ACTIONS } from './motion.ts';
 import { commitAsks, ownBefore } from './commit-gate.ts';
 import { sideActAsking } from './side-commit.ts';
 import { SECRET, sideCall, sidePage, sideStep, type StepArgs } from './side.ts';
-import { pageText, Places, sideOn, surfaceOf, tabLine, TAB_ID, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Place } from './place.ts';
+import { notShown, pageText, Places, sideOn, surfaceOf, tabLine, TAB_ID, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Place } from './place.ts';
 import { openInOwnChrome, type OwnChromeOptions } from './own-chrome.ts';
 import { typedText } from '../secrets/handles.ts'; // a stored link (secret://<id>) in browser.open's url
 import { pathsIn } from '../security/tool-gate.ts';
@@ -251,7 +251,8 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
         const newTab = args.tab ? false : args.newTab; // left out: the agent's preview tab there (main/workspace-marks.ts)
         const result = await sideCall(ctx, { action: 'open', url, ...(newTab === undefined ? {} : { newTab }), ...sideOn(ctx, place, on) });
         const page = sidePage(result);
-        return { ...text(mask(pageText(ctx, place, page, result.text ?? ''))), structured: { url: mask(page.url), tab: page.tab } };
+        const head = result.shown === false ? notShown(place) : undefined; // 6A2/8-1.13: never "it is in your pane" when it is not
+        return { ...text(mask(pageText(ctx, place, page, result.text ?? '', head))), structured: { url: mask(page.url), tab: page.tab, ...(result.shown === undefined ? {} : { shown: result.shown }) } };
       }
       const state = await browser.open(ctx.agent.id, { url, newTab: args.newTab, tab: args.tab, use: useOf(ctx) });
       return { ...text(mask(pageText(ctx, place, state, state.snapshot))), structured: { url: mask(state.url), tab: state.tab } };

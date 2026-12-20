@@ -160,8 +160,8 @@ ${pageHero({
         <p>No ${site.name} server holds your data, and the app does not track you. The one thing it reports about its use is an <a href="/privacy/#counts">anonymous count</a>: plain counters with no ID, no cookie and no content. Our meeting server only connects your devices and passes end-to-end encrypted traffic. Things do leave your PC, though, and these are the places:</p>
         <dl class="kv">
           <dt>Your AI provider</dt><dd>Everything an agent works with: your messages, its instructions, what it read, including private files if it opened them. That provider’s terms apply. With a local model it stays on your hardware.</dd>
-          <dt>Model downloads</dt><dd>The small local search model (118 MB plus a 17 MB tokenizer, from huggingface.co) is fetched without asking the first time it is needed. Speech models come from huggingface.co or github.com when you pick them.</dd>
-          <dt>Embeddings</dt><dd>If you choose an API provider for embeddings, pieces of text go there. Known secret values are replaced first.</dd>
+          <dt>Model downloads</dt><dd>Speech models come from huggingface.co or github.com when you pick them.</dd>
+          <dt>Search tags</dt><dd>To tag old chats for search, a cheap model of a provider you connected reads their lines. Nothing goes to a separate search service.</dd>
           <dt>Web search</dt><dd>Codex and Claude Code use their own search. Otherwise search goes to DuckDuckGo or Bing, or to Brave, Tavily, Keenable or your SearXNG if you store a key for one. Keenable logs queries with or without a key (<a href="https://docs.keenable.ai/data-privacy" rel="noopener">its data and privacy page</a>).</dd>
           <dt>Other services</dt><dd>What agents open or connect sees the request, as if you did it: websites, connected apps, your mail server, Google Calendar. When a mailbox is added, its domain may be looked up in Mozilla’s public mail directory and at the domain itself.</dd>
           <dt>Updates</dt><dd>The app asks GitHub for new versions. If you have it install Codex or Claude Code, it runs that provider’s official installer.</dd>

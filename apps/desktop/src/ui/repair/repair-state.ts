@@ -1,12 +1,11 @@
-// Repair mode in the window (23.10.2026): after every (re)connect of the desktop window the
-// runtime is asked whether it runs in repair mode (repair.state – a normal runtime answers
-// active: false). While it does, App.tsx shows the repair screen instead of the shell; after Retry
-// or a restore the runtime restarts, the window reconnects and the next answer decides again.
-// Owns: the repairState signal and the three actions' calls. Never: a timer or polling, or a call
-// from a phone/browser (the repair runtime serves only the PC's own window).
+// The start notice in the window (23.10.2026; read-only since 20.12.2026, D2): after every (re)connect of the
+// desktop window the runtime is asked whether it could open the company (repair.state – a normal runtime answers
+// active: false). While it could not, App.tsx shows the notice instead of the shell; when the runtime restarts by
+// itself (keyring ready, crash-loop pause over), the window reconnects and the next answer decides again.
+// Owns: the repairState signal. Never: a timer or polling, an action on the data, or a call from a phone/browser.
 
 import { signal } from '@preact/signals';
-import type { DiagnosticsExport, RepairReleases, RepairState } from '../../shared/model/repair.ts';
+import type { RepairState } from '../../shared/model/repair.ts';
 import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 
@@ -21,32 +20,4 @@ export function startRepairWatch(): void {
   rpc.onOpen(() => {
     void rpc.call('repair.state').then((state) => { repairState.value = state; }).catch(() => { repairState.value = null; });
   });
-}
-
-export function retryStart(): Promise<{ ok: true }> {
-  return rpc.call('repair.retry');
-}
-
-export function restoreCopy(id: string): Promise<{ ok: true; kept: string }> {
-  return rpc.call('repair.restore', { id });
-}
-
-export function exportDiagnostics(): Promise<DiagnosticsExport> {
-  return rpc.call('repair.diagnostics');
-}
-
-export function listVersions(page: number): Promise<RepairReleases> {
-  return rpc.call('repair.releases', { page });
-}
-
-export function getVersion(version: string | null, asset: boolean): Promise<{ direct: boolean }> {
-  return rpc.call('repair.download', { version, asset });
-}
-
-export function startFresh(folder: string): Promise<{ ok: true }> {
-  return rpc.call('repair.startFresh', { folder });
-}
-
-export function exportData(): Promise<DiagnosticsExport> {
-  return rpc.call('repair.exportData');
 }

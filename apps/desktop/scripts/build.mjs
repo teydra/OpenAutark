@@ -6,7 +6,7 @@
 // Output layout (loaded by Electron and electron-builder):
 //   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/ui/**
 
-import { build } from 'esbuild';
+import { build } from './esbuild-api.mjs'; // native esbuild, or esbuild-wasm where Windows blocks esbuild.exe
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

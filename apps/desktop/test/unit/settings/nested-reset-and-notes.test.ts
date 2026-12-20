@@ -23,7 +23,7 @@ test('I: resetting retention is accepted on a fresh company, leaves no empty sec
   const settings = store(temp.dir);
   assert.doesNotThrow(() => settings.update(reset));
   assert.equal(settings.get().lifecycle, undefined);
-  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 0);
+  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 90);
 });
 
 test('I: resetting retention after 30 days were set returns to the default', (t) => {
@@ -33,7 +33,7 @@ test('I: resetting retention after 30 days were set returns to the default', (t)
   settings.update({ lifecycle: { retention: { traceDays: 30 } } });
   settings.update(reset);
   assert.equal(settings.get().lifecycle, undefined);
-  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 0);
+  assert.equal(retentionOf(store(temp.dir).get()).traceDays, 90);
 });
 
 test('I: a settings.json with the retention key null is applied, not held back', (t) => {

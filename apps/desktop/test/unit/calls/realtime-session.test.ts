@@ -123,7 +123,7 @@ test('a realtime session: audio both ways, quiet transcripts, hand-over, the age
   await fake.until(() => fake.received.some((event) => event.type === 'session.update'));
   const update = fake.received.find((event) => event.type === 'session.update')!;
   assert.match(update.session.instructions, /I am Ava/);
-  assert.equal(update.session.audio.input.transcription.prompt, 'Kling, Teydra', 'the learned words newest first');
+  assert.equal(update.session.audio.input.transcription.prompt, 'Kling, Teydra, Ben, Ava, Company Room, Quest, Hashtags, Autark', 'the learned words newest first, then the agents and the product words (7-1.5)');
 
   realtime.send(opened.sessionId, PC.key, Buffer.from([1, 0, 2, 0]).toString('base64'));
   await fake.until(() => fake.received.some((event) => event.type === 'input_audio_buffer.append'));

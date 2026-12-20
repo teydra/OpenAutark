@@ -21,3 +21,19 @@ const TAG = /<\s*\/?\s*(?:silent|main|as)\b[^<>]*>?|<\/?[a-z][^<>]*>/gi;
 
 /** Words a person reads outside the voice's own row (the call card, a wake note): no tag in them, whatever was written. */
 export const untagged = (text: string): string => flat(text.replace(TAG, ' '));
+
+// 5A12 (company-6 1.1.2 #96/#146/#147, Dec 2026): an agent rang the person with a unit test's script as the call's reason
+// ("Say exactly these three sentences, word for word, nothing else: I signed in to the workspace. …"); the ring row showed
+// it, the voice opened with it and the transcript put the test sentences into the person's chat. A script for the voice
+// or a test run is never a reason the person reads, and never what the voice opens with.
+// A call the person asked for as a test ("test the lock-screen call") keeps its reason: only scripts and ignore-me lines count.
+const SCRIPT = [
+  /\b(?:say|repeat|read(?: out)?|speak)\s+(?:exactly|verbatim|word[- ]for[- ]word|after me)\b/i,
+  /\bword[- ]for[- ]word\b|\bverbatim\b/i,
+  /(?:^|\s)(?:sag|sprich|wiederhole|lies)\s+(?:genau|wörtlich|exakt|nach mir)(?=\s|[.,:!?]|$)/i,
+  /(?:^|\s)(?:wort für wort|wortwörtlich)(?=\s|[.,:!?]|$)/i,
+  /\bplease ignore\b|(?:^|\s)bitte ignorieren(?=\s|[.,:!?]|$)/i,
+];
+
+/** Whether a text reads as a script for the voice or a test run rather than words for the person. */
+export const isVoiceScript = (text: string): boolean => SCRIPT.some((pattern) => pattern.test(text));

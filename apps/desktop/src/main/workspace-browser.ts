@@ -393,6 +393,7 @@ export class WorkspaceBrowser {
     if (preview) this.command({ action: 'close', id: preview }); // shown at once: the new tab replaces the preview
     return id;
   }
+  sideShown(id: string): boolean { return this.slots.painted(id, this.owner); }
   sideKeep(id: string): void { if (this.marks.keep(id)) this.publish(); }
   sideClose(id: string): void { this.command({ action: 'close', id }); }
   sidePicked(id: string, pick: Parameters<TabChrome['picked']>[2]): void { this.chrome.picked(id, livePage(this.tabs.get(id)), pick); } // B-081: a pin, or the picker ended

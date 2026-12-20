@@ -6,9 +6,9 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { companyOwnership, replacementEnabled, replacementPolicy, startupOwnership } from '../../../src/host/company-ownership.ts';
-import { moveAsideOldProfile, stageBringBack, stageFreshStart } from '../../../src/main/old-profile.ts';
 import { disabled, unchanged } from './replacement-refusal.ts';
 import { applyPendingRestore, stageRestore, RESTORE_MARKER } from '../../../src/runtime/portability/restore.ts';
+import { salvage } from '../../../src/runtime/db/quarantine.ts';
 import { MemoryLogger } from '../fakes.ts';
 
 function rawReader(t: TestContext) {
@@ -35,9 +35,6 @@ test('unverified clients disable replacement even when a raw reader is invisible
     using lease = companyOwnership(dir, 'exclusive');
     assert.throws(() => lease.beginReplacement(root), disabled);
   }
-  assert.equal(moveAsideOldProfile({ dataDir: dir, version: 'test' }).kind, 'held');
-  assert.throws(() => stageFreshStart(dir, 'test'), disabled);
-  assert.throws(() => stageBringBack(dir, 'test', 114), disabled);
   assert.throws(() => stageRestore(dir, root, 1), disabled);
   check();
   assert.deepEqual(readdirSync(dir), ['workforce.db']);
@@ -51,19 +48,11 @@ test('unverified clients disable replacement even when a raw reader is invisible
   pending();
 });
 
-test('repair refuses before copy lookup even with an uncooperative raw reader', async t => {
-  const { BootJournal } = await import('../../../src/runtime/repair/journal.ts');
-  const { RepairService } = await import('../../../src/runtime/repair/service.ts');
-  const { root, dir } = rawReader(t);
-  companyOwnership(dir, 'exclusive').close();
+test('the quarantine never replaces the file: with a raw reader still in it, it stops and leaves everything as it was', t => {
+  const { root, dir, file } = rawReader(t);
+  const original = readFileSync(file);
   const check = unchanged(root);
-  const repair = new RepairService({
-    dataDir: dir, journal: new BootJournal({ dataDir: dir }), version: 'test',
-    problem: { code: 'migration_failed', version: 'test', at: 1 },
-    host: { openPath: async () => {}, restart: async () => assert.fail('unexpected restart'), repairFresh: async () => assert.fail('unexpected fresh start') },
-  });
-  assert.equal(repair.state().canStartFresh, false);
-  await assert.rejects(repair.restore('copy'), disabled);
-  await assert.rejects(repair.startFresh(dir), disabled);
+  assert.throws(() => salvage({ file, dataDir: dir, reason: 'schema_older', detail: 'test', fromSchema: 90, freeBytes: () => undefined }), /locked|busy/i);
   check();
+  assert.deepEqual(readFileSync(file), original, 'not emptied, not renamed');
 });

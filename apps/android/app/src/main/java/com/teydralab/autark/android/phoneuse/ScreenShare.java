@@ -66,7 +66,7 @@ public final class ScreenShare {
         id = asked;
         Runnable end = () -> ended(asked);
         KeepAlive.shares(end);
-        PhoneAudioAsk.ask(activity, end, (projection, why) -> {
+        PhoneAudioAsk.askFresh(activity, end, (projection, why) -> { // never a kept sound yes (R26): one virtual display per projection
             if (mine != round) { release(projection, end); return; } // the share went while Android asked
             Capture capture = projection == null ? null : new Capture(asked, projection, end);
             if (capture == null || !capture.open()) {

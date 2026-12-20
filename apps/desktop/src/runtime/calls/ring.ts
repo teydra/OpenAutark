@@ -14,7 +14,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
-import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall, type PhoneRing } from '../../shared/model/call.ts';
+import { RING_MS, SHORT_CALL_WHY, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall, type PhoneRing } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
 import { SELF_PC } from './live/presence.ts';
@@ -32,7 +32,7 @@ import type { CallLog } from './call-log.ts';
 import { otherPerson, sendRingReply } from './call-peer.ts';
 import { ownerPersonId, quiet, thisPc, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
-import { flat } from './voice-text.ts';
+import { flat, isVoiceScript } from './voice-text.ts';
 
 export { RING_MS };
 
@@ -107,8 +107,11 @@ export class Rings {
     const now = s.clock.now();
     const id = syncedId(s.db, 'call', now, request.agentId); // 3.1.91: a stamp, like the chat's
     const name = this.nameOf(request.agentId);
-    const why = flat(request.why, WHY_MAX);
-    const say = request.say ? flat(request.say, SAY_MAX) : '';
+    // 5A12: a test script is no reason the person reads and nothing the voice opens with (voice-text.ts isVoiceScript)
+    const scripted = isVoiceScript(request.why) || Boolean(request.say && isVoiceScript(request.say));
+    if (scripted) quiet(() => s.log.warn('call ring: a test script as its reason was not shown or spoken', { agentId: request.agentId, conversationId: request.conversationId }), undefined);
+    const why = isVoiceScript(request.why) ? SHORT_CALL_WHY : flat(request.why, WHY_MAX);
+    const say = request.say && !isVoiceScript(request.say) ? flat(request.say, SAY_MAX) : '';
     const until = now + RING_MS;
     const pc = thisPc(s);
     const text = `${name} calls: ${why}`;

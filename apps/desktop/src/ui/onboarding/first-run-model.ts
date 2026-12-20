@@ -7,15 +7,13 @@
 // whether the AI card asks for paid use (a key billed per use),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
 // what the About card preselects (aboutDefaults), where a company started from the profile menu opens (startPreset) and
-// that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does) and
-// which open old-data questions the Welcome card shows (oldDataChoices).
+// that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
 import { accountCharge } from '../../shared/model/charge.ts';
 import type { CompanyStart } from '../../shared/model/companies.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type AccountState, type ModelInfo } from '../../shared/model/providers.ts';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
-import { OLD_DATA_ORIGIN } from '../../shared/model/old-profile.ts';
 import { securityOf, type OnboardingStep, type Settings } from '../../shared/model/system.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { isChatModel } from '../lib/model-fit.ts';
@@ -26,8 +24,6 @@ export const CARDS = ['ai', 'about'] as const satisfies readonly OnboardingStep[
 export const TOUR_STEP: OnboardingStep = 'tour';
 /** The layer's title: the computer's header row and the phone's top row. */
 export const FIRST_RUN_TITLE = 'Set up';
-/** The heading over the old-data questions on the Welcome card (OldDataChoices.tsx). */
-export const OLD_DATA_TITLE = 'Your old Autark data';
 
 
 /** The layer shows on this window: settings loaded, step not 'done', the owner's window, not a preview page. */
@@ -58,6 +54,17 @@ export function previousStep(step: OnboardingStep): OnboardingStep {
 export function startPreset(start: CompanyStart | undefined, step: OnboardingStep): 'connect' | 'setup' | undefined {
   if (step !== TOUR_STEP) return undefined;
   return start === 'join' ? 'connect' : start === 'new' ? 'setup' : undefined;
+}
+
+/**
+ * CEO 20.12.2026 ("obwohl ich schon meine Nutzer habe … die Namensgebung bei der Firmenerstellung, alles raus"): this company
+ * was made for a user who is already here – started with "New company" (`start` 'new'), or its profile is one another company
+ * on this PC uses too. The second holds after a restart mid-setup, when the `--start` flag is gone. A first install: false.
+ */
+export function madeForKnownUser(companies: readonly { current?: boolean; start?: CompanyStart; profile?: { id: string; name?: string } }[]): boolean {
+  const own = companies.find((company) => company.current);
+  if (own?.start === 'new') return true;
+  return Boolean(own?.profile?.name?.trim()) && companies.some((company) => !company.current && company.profile?.id === own!.profile!.id);
 }
 
 /** "Step 2 of 2" ('' for the choice, which is no numbered card). */
@@ -170,15 +177,4 @@ export function secureAsks(input: { firstRun: boolean; mode: SecurityMode }): bo
  */
 export function libraryPatch(current: Settings['library'] | undefined, share: boolean): { publish: boolean } | undefined {
   return share === (current?.publish !== false) ? undefined : { publish: share };
-}
-
-/**
- * 11.12.2026 (Sara's 0.3.52 Windows test): the app's open old-data questions ("bring back the rest?", "bring all of it
- * back?") are the person's own choice cards (runtime/old-data/consent.ts). The Tasks page that lists them is not drawn
- * while the first run is open, so the Welcome card shows them: the same to-dos, answered the same way. Open, the person's
- * own, a choice – nothing else of the app's.
- */
-export function oldDataChoices<T extends Pick<Task, 'status' | 'assigneeKind' | 'origin' | 'widget'>>(tasks: Iterable<T>): T[] {
-  return [...tasks].filter((task) => (task.status === 'open' || task.status === 'waiting') && task.assigneeKind === 'human'
-    && task.origin?.source === OLD_DATA_ORIGIN.source && task.origin.label === OLD_DATA_ORIGIN.label && task.widget?.type === 'choice');
 }

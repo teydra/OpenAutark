@@ -38,6 +38,13 @@ test('any device accepts a new member or a device for its own user; another pers
   assert.match(mayAccept(numbers, b64url(rawPublic(generateEd25519().publicKey)), 'new')!, /not in the company/);
 });
 
+test('R75: a My ID join is confirmed only by a device of the person whose My ID was typed – not even a CEO\'s', async () => {
+  const { numbers, ana, ceo, anaPc, benPc } = await lists();
+  assert.equal(mayAccept(numbers, anaPc, ana.n, true), undefined, 'Ana\'s own device confirms her My ID join');
+  assert.match(mayAccept(numbers, benPc, ana.n, true)!, /Only a device of the person whose My ID was typed/);
+  assert.match(mayAccept(numbers, ceo, ana.n, true)!, /Only a device of the person whose My ID was typed/, 'a CEO\'s device does not stand in for her');
+});
+
 test('removing devices, roles, managers and a new Company ID: a CEO user\'s device only', async () => {
   const { numbers, ceo, anaPc } = await lists();
   assert.equal(mayRemove(numbers, ceo), undefined);

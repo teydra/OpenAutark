@@ -28,7 +28,7 @@ import { SplitIcon } from './SplitRows.tsx';
 import { TitleMenu } from '../team/TitleMenu.tsx';
 import { splitMenu } from './split-menu.ts';
 import { applyGroup, findSplit } from './split-model.ts';
-import { SPLIT_STATUS_LABEL, elapsedText, isSettled, liveOfSplit, partLabel, partOf, splitModelText, tokensText } from './split-text.ts';
+import { SPLIT_STATUS_LABEL, elapsedText, isSettled, liveOfSplit, partLabel, partOf, partStartedText, splitModelText, tokensText } from './split-text.ts';
 
 /** Reads a split's group into the store; the error, if any (not_found = it is gone). */
 function readSplit(splitId: string): Promise<unknown> {
@@ -83,11 +83,13 @@ function SplitPage(props: { split: Split; group: SplitGroupView }) {
   const { split, group } = props;
   const run = split.run;
   const settled = isSettled(split.status);
-  const model = splitModelText(split, modelShortName, split.status === 'running' ? liveOfSplit(activity.value, split.id) : undefined)
-    || `Same as ${agentName(split.agentId)}`;
+  const live = split.status === 'running' ? liveOfSplit(activity.value, split.id) : undefined;
+  const model = splitModelText(split, modelShortName, live) || `Same as ${agentName(split.agentId)}`;
   const started = split.startedAt ?? run?.startedAt;
-  // ended: how long it took; still at work: when it started (a duration would stand still – no ticking clock here)
-  const time = settled ? elapsedText(started, split.endedAt ?? run?.endedAt) : started ? `Started ${clockTime(started)}` : '';
+  // ended: how long it took in all; still at work: when this part started and – b1 G3 – since when its current step runs
+  // (clock times: a duration would stand still – no ticking clock here)
+  const time = settled ? `${elapsedText(started, split.endedAt ?? run?.endedAt)} in all`
+    : started ? partStartedText(started, live?.stepSince, clockTime) : '';
   const cost = [run ? runCostText(run) : '', tokensText(run)].filter(Boolean).join(' · ');
   /** A fact without a value yet keeps its row with a muted word (no blank row). */
   const none = (text: string) => <span class="split-fact-none">{text}</span>;

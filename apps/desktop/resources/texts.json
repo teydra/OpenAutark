@@ -21,9 +21,9 @@
    "minApp": "0.3.69"
   },
   "prompts/models.md": {
-   "v": 1,
-   "sha256": "1a4b523e25ee8e0456372b1addcaac8cc7186161439f33d662a844d05fb17d73",
-   "minApp": "0.3.69"
+   "v": 2,
+   "sha256": "cc98a415ffe5302a305d0df1ae4b2c876938e3a24f92fcf42ce5e1fae4302ab5",
+   "minApp": "0.3.70"
   },
   "prompts/onboarding.md": {
    "v": 15,
@@ -54,9 +54,9 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 3,
-   "sha256": "5af9f3bf91da4fa460fa5b3624198d955e784176679dad0cc8546d79528121ba",
-   "minApp": "0.3.69"
+   "v": 4,
+   "sha256": "73754c94f1fd1c76fc6307b5f4b0fe7f2b6fbd5c6f5144e58aba5a2e2a58617b",
+   "minApp": "0.3.70"
   },
   "prompts/work-handing-over.md": {
    "v": 1,
@@ -68,9 +68,14 @@
    "sha256": "b3610368122cc26dd4af3625ba5f452eeb8a4056c95257dea2c1e9bc06a2a27f",
    "minApp": "0.3.69"
   },
+  "prompts/work-leading.md": {
+   "v": 3,
+   "sha256": "f776d764ca0d80f7e1809f396947455b087cf12e9af032be3723879e433efdf6",
+   "minApp": "0.3.71"
+  },
   "prompts/work-talking.md": {
-   "v": 6,
-   "sha256": "381f7429888535d84e6bd67df3a9d17ecf82f31eb69252e2e63544b4f92cd7ab",
+   "v": 7,
+   "sha256": "eda28c5da95b0084e8cf030a798c77eccfc945d1999fd5dcec217403722f91de",
    "minApp": "0.3.70",
    "uses": [
     "ui.help"
@@ -82,9 +87,9 @@
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 4,
-   "sha256": "0404573dcabbdfb38018a4cee4f6c587a46ad0bb8f0dc427b41626320749d072",
-   "minApp": "0.3.69"
+   "v": 5,
+   "sha256": "a957baa5abd908547a9903e225c3559149ca67293c5b1f6e7f1ab4b7334c0b98",
+   "minApp": "0.3.70"
   },
   "prompts/work.md": {
    "v": 1,
@@ -128,8 +133,8 @@
    ]
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 10,
-   "sha256": "d9058b4cf5aceb5e964ffa1ec7207fb37c4b598a761d9cf829e097daff0857df",
+   "v": 11,
+   "sha256": "6bbf6a6feb5f05f48c7d8c22648865f75dab8f385a24035c1440510b15e092a0",
    "minApp": "0.3.48",
    "uses": [
     "app.status",
@@ -469,8 +474,9 @@
    ]
   },
   "skills/phone-access/SKILL.md": {
-   "v": 21,
-   "sha256": "3bb30a8539e2e8732b2397a5098feddaf24644ecbeed7ac22c1f7be3b8a99f9e",
+   "v": 24,
+   "sha256": "565c716ffe5f727f97cee8e5a96efb218351133b62ffef1cd9ae935763de1a5a",
+   "minApp": "0.3.71",
    "uses": [
     "browser.save_totp",
     "devices.connect",
@@ -485,6 +491,7 @@
     "phone.open",
     "phone.record_input",
     "phone.say",
+    "phone.screen_dark",
     "phone.screenshot",
     "phone.status",
     "phone.ui_tree",
@@ -534,9 +541,8 @@
    ]
   },
   "skills/reference-curator/SKILL.md": {
-   "v": 1,
-   "sha256": "d997eb62c8d4af4352c823fe1a047602c236b31bff3565ff09ccb88b36553a2e",
-   "minApp": "0.3.27",
+   "v": 3,
+   "sha256": "8e347a653f7edd22c331716bd8774bbd2cd36017956cb4e5df99664bd46abcb4",
    "uses": [
     "knowledge.find",
     "memory.write"
@@ -548,9 +554,8 @@
    "minApp": "0.3.27"
   },
   "skills/representation/SKILL.md": {
-   "v": 1,
-   "sha256": "7613ca51b613cc99397c5f0f332cec1bfa0d5309734f427ee5b99824d9380d56",
-   "minApp": "0.3.27",
+   "v": 3,
+   "sha256": "fe0a06c103dcd1cf38d6f1a87e9123ff28fdb569a9ab47ce522c2414a31ca4f3",
    "uses": [
     "knowledge.find",
     "memory.write"
@@ -660,11 +665,11 @@
    ]
   },
   "skills/writing-style/SKILL.md": {
-   "v": 9,
-   "sha256": "5d8172303d32e54f35d54186f42ecf857706c5df27c2c0dd5310cb6054a2c4b7",
-   "minApp": "0.3.69",
+   "v": 10,
+   "sha256": "51aa28cd64a181ea8ee682491281395de0e6cdfcdb7d17c5a5e3d2d3e605bdd5",
    "uses": [
-    "files.write"
+    "files.write",
+    "knowledge.find"
    ]
   },
   "skills/youtube-publishing/SKILL.md": {

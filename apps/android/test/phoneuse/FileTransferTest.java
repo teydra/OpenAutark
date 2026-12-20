@@ -18,7 +18,8 @@ public final class FileTransferTest {
         Path root = Files.createDirectory(home.resolve("share")), staging = home.resolve("stage");
         AtomicLong clock = new AtomicLong();
         AtomicBoolean allowed = new AtomicBoolean(false);
-        FileTransfer files = new FileTransfer(clock::get);
+        List<Path> landed = new ArrayList<>();
+        FileTransfer files = new FileTransfer(clock::get, landed::add);
         Object peer = new Object();
         try {
             expects("off", () -> files.call(peer, Json.map("action", "list", "path", "."), root, staging, allowed::get, () -> true));
@@ -55,6 +56,8 @@ public final class FileTransferTest {
                 test(Files.exists(root.resolve("target")) == valid);
             }
             test(Arrays.equals(data, Files.readAllBytes(root.resolve("target"))));
+            // 6A1: only the finished push goes to the media scan – not the pull, not the push with a wrong hash.
+            test(landed.size() == 1 && Files.isSameFile(landed.get(0), root.resolve("target"))); // the same file, whichever spelling of the temp path
             files.call(peer, Json.map("action", "push", "path", "expired", "id", ID, "size", 0), root, staging, allowed::get, () -> true);
             clock.set(FileTransfer.IDLE_MS);
             files.sweep();
