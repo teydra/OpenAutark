@@ -1,8 +1,8 @@
 // Which person's lines reached an agent as its own (15.11.2026, privacy fix after the installed 0.3.6): delivery marks, per
 // agent and chat, the seq of each person's line it woke, folded or steered that agent with – a 1:1, an @mention, the picked
 // responder or the lead's fallback, a task waiting on the writer, an important line into a running turn, an answer to the
-// agent's ask. The safety net (agents/turn-finish.ts personChat) answers only such a line: a line the agent merely read
-// (written before it joined, to the manager, to another responder) never makes its closing text public.
+// agent's ask. Only such a line counts as a person waiting on the agent (agents/awaited-line.ts, turn-finish.ts personChat):
+// a line the agent merely read (written before it joined, to the manager, to another responder) never does.
 // Owns: the mark (kv ns 'addressed', the newest MAX_MARKS seqs per agent and chat) and its read.
 // Never: decides who is addressed (chat/delivery-route.ts, tasks/answer-receipt.ts do) or stores text or names.
 

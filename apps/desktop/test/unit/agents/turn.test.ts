@@ -45,17 +45,20 @@ test('spoken answers carry the call id while that call runs, typed messages duri
     const data = item.data as Record<string, unknown> | undefined;
     return item.kind === 'note' && data?.commentary === true && data.text === 'Checking the plan.';
   }));
+  // A work turn answers with a block like any turn (CEO 19.12.2026: its text outside blocks stays in the run log); its input
+  // reaches the newest line, so the block is not held for lines it saw (agents/pre-send.ts).
+  Object.assign(h.context, { delta: () => ({ text: 'line', images: [], lastSeq: h.chats.messages(h.chat.id, { limit: 200 }).at(-1)?.seq ?? 0 }) });
+  h.state.script = async () => ({ text: `<chat to="${h.chat.id}">Ready.</chat>`, stop: 'done' });
+  const answerOf = (runId: string) => h.chats.messages(h.chat.id, { limit: 200 }).filter((message) => message.runId === runId && message.kind === 'text');
   h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Typed question' });
-  const typed = await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_2' }));
-  assert.equal(h.chats.message(typed.messageId!)?.meta.call, undefined);
+  await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_2' }));
+  assert.deepEqual(answerOf('run_2').map((message) => [message.body, message.meta.call]), [['Ready.', undefined]]);
 
   // A line of a call that has ended: its turn is no call turn any more, so the answer carries no call and is not read aloud.
   callRow('call_two', 5);
   h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Said in the ended call', meta: { call: { id: 'call_two', participant: 'device:pc', name: 'You' } } });
-  const stale = await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_3' }));
-  assert.ok(stale.messageId, 'the person\'s line said in an ended call gets this turn\'s answer');
-  assert.equal(h.chats.message(stale.messageId)?.body, 'Ready.');
-  assert.equal(h.chats.message(stale.messageId)?.meta.call, undefined);
+  await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_3' }));
+  assert.deepEqual(answerOf('run_3').map((message) => [message.body, message.meta.call]), [['Ready.', undefined]], 'the person\'s line said in an ended call gets this turn\'s answer');
 
   // A call that ends while its turn runs: the answer is no longer spoken in it.
   const three = callRow('call_three');

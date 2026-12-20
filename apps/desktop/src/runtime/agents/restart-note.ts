@@ -131,7 +131,6 @@ function next(input: RestartInput): string {
   if (to) return `I continue on ${to} with the same context.`;
   switch (input.cause) {
     case 'limit': return 'I am running again after the limit reset.';
-    case 'session': return 'I continue in a fresh session with the same context.';
     case 'restart':
     case 'moved':
     case 'cut': return input.part ? 'I do the part again; its reads and checks are safe to repeat.' : 'I check what it already did, then continue.';

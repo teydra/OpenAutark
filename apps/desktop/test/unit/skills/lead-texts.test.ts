@@ -35,7 +35,7 @@ test('the model is chosen where a context starts and a colleague keeps it', () =
   assert.doesNotMatch(skill('task-ownership'), /the team's routing picks it/);
 });
 
-test('one report, one voice, a quiet way: the task\'s result reports, the closing words answer, status stays quiet', () => {
+test('one report, one voice, a quiet way: the task\'s result reports, a block answers, status stays quiet', () => {
   const team = skill('team-coordination');
   assert.doesNotMatch(team, /Who to report to|a short thanks is enough|One thanks with the result is enough/);
   assert.match(team, /Its result is the report/);
@@ -44,7 +44,9 @@ test('one report, one voice, a quiet way: the task\'s result reports, the closin
   assert.match(text('prompts/system.md'), /speak for my team with one voice/);
   const chats = skill('chats');
   assert.doesNotMatch(chats, /Everything I write is my thinking|not saved up for the end|`quiet` is for the record/);
-  assert.match(chats, /my closing words go where the newest "→ My closing words go to …"\s+line in my input says, else they reach nobody/);
+  // CEO 19.12.2026: nothing posts a turn's last words – a chat gets only what I address to it, and a turn may end without a line.
+  assert.match(chats, /it gets only what I address to it\. A turn may end without a line: when whoever wrote to me would\s+probably want an answer, I send it to them before I end/);
+  assert.doesNotMatch(chats, /closing words/);
   assert.match(chats, /the next round is the maker's/);
   assert.doesNotMatch(chats, /my subconscious or I set it/);
 });

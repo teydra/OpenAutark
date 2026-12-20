@@ -42,7 +42,7 @@ test('an interrupted run names its abort reason: a shutdown, an important line, 
   }
 });
 
-test('B-080 wave 3: a turn released after an urgent hand-over or a shutdown that ends late – its removed row counts as none: nothing throws, a late answer posts at the end, the run closes', async () => {
+test('B-080 wave 3: a turn released after an urgent hand-over or a shutdown that ends late – its removed row counts as none: nothing throws, a late answer is kept as the run\'s answer, the run closes', async () => {
   for (const [stopKind, result] of [
     ['urgent', { text: 'Half an intro', stop: 'interrupted' }],
     ['shutdown', { text: '', stop: 'interrupted' }],
@@ -59,10 +59,9 @@ test('B-080 wave 3: a turn released after an urgent hand-over or a shutdown that
     assert.equal(outcome.status, result.stop, `${stopKind} ${result.stop}: the late end closes its run`);
     assert.equal(patches.at(-1)?.status, result.stop);
     const posted = h.chats.messages(h.chat.id, { limit: 50 }).filter((message) => message.runId === request.runId);
-    if (result.stop === 'done') {
-      assert.deepEqual(posted.map((message) => [message.body, message.state]), [['Here is the intro.', 'final']], 'the late answer posts at the end');
-      assert.equal(outcome.messageId, posted[0]?.id);
-    } else assert.deepEqual(posted, [], 'nothing is left behind');
+    // CEO 19.12.2026: text outside blocks stays in the run log (a block of it is the outbox's, agents/chat-out.ts).
+    assert.deepEqual(posted, [], 'nothing is left behind');
+    if (result.stop === 'done') assert.ok(h.items.some((item) => item.runId === request.runId && (item.data as { answer?: boolean; text?: string } | undefined)?.text === 'Here is the intro.'), 'the late answer is the run\'s answer');
   }
 });
 

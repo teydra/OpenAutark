@@ -14,8 +14,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const read = (relative: string) => readFile(path.join(root, relative), 'utf8');
 
 test('How I work: a line reaches a chat as a <chat> block, everything else is my working log', () => {
-  // CEO 14.12.2026 (the short standard): one sentence says it; the chats skill carries the look back.
-  assert.match(shippedHow(), /A line reaches a chat as `<chat to="ID">text<\/chat>`/);
+  // CEO 14.12.2026 (the short standard): one sentence says it; the chats skill carries the look back. CEO 19.12.2026: only
+  // a block reaches anyone – nothing posts the text outside it.
+  assert.match(shippedHow(), /A line reaches someone only as a `<chat to="ID">text<\/chat>` block/);
   assert.match(shippedHow(), /Everything else I write is my working log\./);
 });
 

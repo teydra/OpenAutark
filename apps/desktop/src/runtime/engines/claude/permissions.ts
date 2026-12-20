@@ -118,7 +118,7 @@ export function secureTurn(security: SecurityService, turn: NativeTurn, platform
       const step = nativeStep(tool, input, str(request.blocked_path));
       const result = await gateNative(security, { ...turn, ...step, fingerprint: nativeFingerprint('claude', tool, effectOf(input)), signal });
       waited.note(str(request.tool_use_id), result);
-      if (result.ok && result.note) onWaited?.(result.note); // the model reads it on its next request, right after the tool's result
+      if (result.ok && result.note) onWaited?.(result.note); // an app note: the model reads it with its next Autark tool result (agents/app-notes.ts)
       return result.ok ? allow : { behavior: 'deny', message: result.text };
     },
   };

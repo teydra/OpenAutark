@@ -20,7 +20,7 @@ test('each cause gives its own line: what went wrong, then why it runs again', (
   assert.equal(restartNote({ cause: 'unavailable' }), 'My last turn stopped: no model or account was reachable. I run again with the same context.');
   assert.equal(restartNote({ cause: 'timeout', engine: 'Codex' }), 'My last turn stopped: Codex timed out. I run again with the same context.');
   assert.equal(restartNote({ cause: 'switched_off', engine: 'Codex', to: 'Claude Code' }), 'My last turn stopped: Codex was switched off. I continue on Claude Code with the same context.');
-  assert.equal(restartNote({ cause: 'session' }), 'My last turn stopped: its session could not continue. I continue in a fresh session with the same context.');
+  assert.equal(restartNote({ cause: 'session' }), 'My last turn stopped: its session could not continue. I run again with the same context.'); // CEO 19.12.2026: no "fresh session" for the agent to retell
   assert.equal(restartNote({ cause: 'restart', at: '08:00' }), 'My last turn was cut off at 08:00 (the app restarted). I check what it already did, then continue.');
   assert.equal(restartNote({ cause: 'cut', on: 'Export' }), 'My last turn on "Export" was cut off (a restart or a stop). I check what it already did, then continue.');
   assert.equal(restartNote({ cause: 'error', detail: 'Out of memory' }), 'My last turn stopped with an error: Out of memory. I run again with the same context.');
