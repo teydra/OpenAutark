@@ -35,7 +35,7 @@ const READS = new Set([
   'cat', 'type', 'gc', 'get-content', 'head', 'tail', 'wc', 'echo', 'write-output', 'write-host', 'printf', 'test-path', 'get-item', 'gi',
   'get-itemproperty', 'resolve-path', 'pwd', 'get-location', 'whoami', 'hostname', 'date', 'get-date', 'stat', 'file', 'sort', 'sort-object',
   'uniq', 'select-object', 'select', 'measure-object', 'format-table', 'ft', 'format-list', 'fl', 'out-string', 'convertfrom-json', 'jq',
-  'get-filehash', 'get-command', 'gcm', 'get-process', 'ps', 'tasklist', 'git',
+  'get-filehash', 'get-command', 'gcm', 'get-process', 'ps', 'tasklist',
 ]);
 /** git subcommands that only read (fetch and the like are NETWORK, the rest default). */
 const GIT_READS = /\bgit(\.exe)?\s+(-C\s+("[^"]*"|'[^']*'|\S+)\s+)?(status|log|diff|show|branch|rev-parse|ls-files|blame|grep|remote|tag|config\s+--get|worktree\s+list|stash\s+list)\b/i;

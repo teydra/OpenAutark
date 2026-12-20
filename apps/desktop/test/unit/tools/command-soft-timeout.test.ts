@@ -1,7 +1,8 @@
 // shell.exec's soft time limit (Stanislaus 20.12.2026, after an agent's turn sat ~40 minutes in one test call without a word):
 // each kind of command gets its own wait (tools/builtin/command-kinds.ts) – a search less than a build. When it is reached,
 // the command is not stopped: the call answers "Timeout reached" with the output so far and an id, and the agent waits on
-// (`wait`, with or without `seconds`) or ends it (`stop`). The hard limit (`timeoutSeconds`) still ends it.
+// (`wait`, with or without `seconds`) or ends it (`stop`). The hard limit (`timeoutSeconds`) still ends it. A list of
+// commands (command-batch.ts) gives each the same wait and starts none after one is held.
 // Owns: these assertions only. Never: starts a real shell.
 
 import { test } from 'node:test';
@@ -147,7 +148,67 @@ test('the hard limit still wins: a held command ends at its timeoutSeconds, and 
   assert.equal(f.children[0].signal()?.aborted, true);
 });
 
-test('a quick command answers as before, and runCommand without soft never holds (background and batch callers)', LIMIT, async (t) => {
+type Listed = { index: number; exit: string; ok: boolean; skipped?: string; held?: string };
+const listed = (result: ToolOutput) => (result.structured as { results: Listed[] }).results;
+
+test('a list: each command gets its soft wait; one still running is held and no further command starts, with keepGoing too', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture();
+  const pending = f.run({ keepGoing: true, commands: [{ command: 'echo a' }, { command: 'rg -n needle src' }, { command: 'echo c' }] });
+  await flush();
+  f.children[0].stdout.emit('data', 'a\n');
+  f.children[0].close(0); await flush(); await flush();
+  assert.equal(f.children.length, 2, 'the second started after the first ended');
+  f.children[1].stdout.emit('data', `exit 7\n${'.'.repeat(600)}\n`); // its output so far is no exit of its own
+  t.mock.timers.tick(SOFT_SECONDS.search * 1000); await flush(); await flush();
+  const out = await pending;
+  const text = textOf(out);
+  assert.notEqual(out.isError, true, 'nothing failed: one runs on, one waits for it');
+  assert.match(text, /^3 commands one after another: 1 ok, 0 failed, 1 still running, 1 not run – 30\.0 s in all\./);
+  assert.match(text, /\[2\/3\] rg -n needle src – 30\.0 s\nTimeout reached: the command still runs after 30 s – a search gets 30 s at a time, and nothing was stopped\./);
+  assert.match(text, /\[3\/3\] echo c – not run: command 2 still runs – I wait on it, then send the rest/);
+  const id = idIn(text);
+  assert.deepEqual(listed(out).map((item) => [item.index, item.exit, item.ok, item.held ?? '', item.skipped ?? '']), [
+    [1, '0', true, '', ''], [2, 'running', false, id, ''], [3, '', false, '', 'command 2 still runs – I wait on it, then send the rest'],
+  ]);
+  assert.equal(f.children.length, 2, 'the third never started');
+  assert.equal(f.children[1].signal()?.aborted, false, 'the held command was not stopped');
+  const waited = f.run({ wait: id });
+  await flush();
+  f.children[1].close(0); await flush();
+  assert.match(textOf(await waited), new RegExp(`^${id} ended after 30 s\\.\\nexit 0\\nexit 7\\n`));
+});
+
+test('a parallel list: what already runs ends or is held at its own soft wait; none starts once one is held', LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = fixture();
+  const commands = [{ command: 'rg needle' }, { command: 'npm test' }, { command: 'echo c' }, { command: 'echo d' }, { command: 'echo e' }];
+  const pending = f.run({ mode: 'parallel', timeoutSeconds: 1800, commands });
+  await flush();
+  assert.equal(f.children.length, 4, 'four at once');
+  t.mock.timers.tick(SOFT_SECONDS.search * 1000); await flush(); // the search is held
+  f.children[2].close(0); f.children[3].close(0); await flush(); await flush();
+  assert.equal(f.children.length, 4, 'the fifth does not start beside a held one');
+  let early = false;
+  void pending.then(() => { early = true; });
+  await flush();
+  assert.equal(early, false, 'the test run still has its own soft wait');
+  t.mock.timers.tick((SOFT_SECONDS.build - SOFT_SECONDS.search) * 1000); await flush(); await flush();
+  const out = await pending;
+  assert.notEqual(out.isError, true);
+  assert.match(textOf(out), /^5 commands side by side \(at most 4 at once\): 2 ok, 0 failed, 2 still running, 1 not run – 300\.0 s in all\./);
+  const results = listed(out);
+  assert.deepEqual(results.map((item) => item.exit), ['running', 'running', '0', '0', '']);
+  assert.equal(results[4].skipped, 'command 1 still runs – I wait on it, then send the rest');
+  assert.ok(results[0].held && results[1].held && results[0].held !== results[1].held, 'each held under its own id');
+  for (const index of [0, 1]) {
+    assert.equal(f.children[index].signal()?.aborted, false, 'nothing was stopped');
+    assert.equal(textOf(await f.run({ stop: results[index].held })), `Stopped ${results[index].held}.`);
+    assert.equal(f.children[index].signal()?.aborted, true);
+  }
+});
+
+test('a quick command answers as before, and runCommand without soft never holds (background commands)', LIMIT, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const f = fixture();
   const quick = f.run({ command: 'echo hi' });

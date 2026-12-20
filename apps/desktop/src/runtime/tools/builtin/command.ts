@@ -179,17 +179,18 @@ async function within<T>(promise: Promise<T>, ms: number, signal?: AbortSignal):
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
 }
 
-/** The answer at a soft wait: how long it ran, the three ways on, and its output so far. */
+/** The answer at a soft wait: how long it ran, the three ways on, and its output so far; `structured.held` is its id
+ *  (a list reads it: command-batch.ts). */
 function question(id: string, one: Held): ToolOutput {
   const now = Date.now();
   const left = Math.max(0, Math.round((one.hardAt - now) / 1000));
-  return textResult([
+  return { structured: { held: id }, ...textResult([
     `Timeout reached: the command still runs after ${Math.round((now - one.started) / 1000)} s – ${KIND_WORDS[one.kind]} gets ${one.soft} s at a time, and nothing was stopped. Do you want to keep waiting?`,
     `shell.exec {wait: "${id}", seconds: N} waits up to N more seconds; {wait: "${id}"} waits ${one.soft} s again; {stop: "${id}"} ends it.`,
     one.fromPc ? `Its time limit ends it in ${left} s. It runs on that PC: wait and stop go there with the same device.` : `Its time limit ends it in ${left} s; so does the end of my turn.`,
     'Output so far:',
     one.sofar(),
-  ].join('\n'));
+  ].join('\n')) };
 }
 
 /** shell.exec `wait`: waits on a held command of this agent for `seconds` (default its soft wait again) – its end, or the question again. */
@@ -204,8 +205,9 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
   return { ...end, content: [{ type: 'text', text: `${id} ended after ${Math.round(((one.ended ?? Date.now()) - one.started) / 1000)} s.\n${text}` }] };
 }
 
-/** Runs a command and returns its result. With `soft` (shell.exec's waited calls), a command still running at its kind's soft
- *  wait (command-kinds.ts) is held under an id and the call answers with the question; background commands and batches pass none. */
+/** Runs a command and returns its result. With `soft` (shell.exec's waited calls, a list's commands too), a command still
+ *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
+ *  commands pass none. */
 export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean }): Promise<ToolOutput> {
   const { values: extra, mask } = await resolveMasked(ctx, checkEnv(input.env)); // at spawn, never earlier
   if (ctx.signal.aborted) return { content: [{ type: 'text', text: 'Stopped before the command started.' }], isError: true };
@@ -309,7 +311,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
 /** Store only bounded output. Never give a redactor a raw prefix/tail as if it were the full value. */
 const MAX_CAPTURE = 1024 * 1024; // both pipes together, kept whole (half each)
 const WHOLE = MAX_CAPTURE / 2;
-const MAX_RESULT = 64 * 1024;
+export const MAX_RESULT = 64 * 1024;
 const SIDE = 30 * 1024;
 export const MARGIN = 48 * 1024;
 export const EDGE = SIDE + MARGIN;
@@ -367,10 +369,11 @@ export class ShellOutput {
     const note = state === 'running' ? `… [still running: its last ${cut} characters not shown yet]` : `… [stopped here: its last ${cut} characters left out]`;
     return safe === null || !safe ? safe : `${first(safe, Math.max(0, safe.length - STOP_CUT))}\n${note}`;
   }
-  /** A masked text within MAX_RESULT: its start and its end (where a failure shows) around the cut. Only ever a masked text. */
-  static cap(safe: string): string {
-    if (safe.length <= MAX_RESULT) return safe;
-    const half = MAX_RESULT / 2;
+  /** A masked text within max (MAX_RESULT; a batch's command its share: command-batch.ts): its start and its end (where a
+   *  failure shows) around the cut. Only ever a masked text. */
+  static cap(safe: string, max = MAX_RESULT): string {
+    if (safe.length <= max) return safe;
+    const half = Math.floor(max / 2);
     return `${first(safe, half)}\n… [output capped] …\n${from(safe, safe.length - half)}`;
   }
   view(completed: boolean, redact: Redactor): string {
