@@ -38,6 +38,8 @@
 // B-083: the run names what the turn really ended on – its route after an in-turn switch – and its temperature; B-089: its
 // cached input, model calls and where the effort came from.
 // The mark <idle/> never reaches a chat, a spoken answer or the journaled Answer (chatBlocks).
+// Beta, the chat as a tool call (agents/chat-tool.ts, CEO 20.12.2026): no <chat> block is read – the turn reached chats only by
+// chat.send, so its text (final or partial) is posted nowhere, spoken in no call, and leaves no repair notes about blocks.
 // Owns: those end-of-turn posts, repair notes, run status and outcome mapping.
 // Never: advances the cursor for failed/stopped turns (their input is delivered again), counts account limits,
 // sign-in/connection problems or user interrupts as model failures, lets a block that cannot become a to-do fail the turn
@@ -54,6 +56,7 @@ import { takeTurnRead, takeWholeReads } from '../chat/turn-reads.ts';
 import { journalAnswer } from './publishing.ts';
 import { awaitedLine } from './awaited-line.ts';
 import { chatBlocks, type ChatOutbox } from './chat-out.ts';
+import { chatRunOf, plainText } from './chat-tool.ts';
 import { todos } from './chat-line.ts';
 import { stripIdle } from './idle-mark.ts';
 import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from './net-repeat.ts';
@@ -78,7 +81,7 @@ import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { goOn } from './go-on.ts'; // 19.12.2026: Full Autark
 import { inFullAutark } from '../security/full-autark.ts';
 import { threadEvent } from '../tasks/thread.ts';
-import { madeInRun } from '../tasks/made-in-run.ts';
+import { madeAny } from '../tasks/made-in-run.ts';
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { appendContext } from '../context/context-file.ts'; // CEO 15.12.2026
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
@@ -104,11 +107,6 @@ export function saveRepairNotes(services: RuntimeServices, agentId: string, thre
   const held = kv.get<string[]>(REPAIR_NS, key);
   const waiting = Array.isArray(held) ? held : [];
   kv.set(REPAIR_NS, key, [...new Set([...waiting.filter((note) => !notes.includes(note)), ...notes])].slice(-6), services.clock.now());
-}
-
-/** Whether this turn made a task by its own calls (tasks/made-in-run.ts); a journal that cannot be read says no. */
-function madeAny(services: RuntimeServices, agentId: string, runId: string): boolean {
-  try { return madeInRun(services, agentId, runId).length > 0; } catch { return false; }
 }
 
 /** The mark a done turn leaves: what prepare gave, and the person's lines that reached the session while it ran (steered, read – a page or one line whole –, folded in from other chats). */
@@ -189,7 +187,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   // What the turn said (summary, approach line): its text outside blocks, else its first block.
-  const ended = chatBlocks(result.text || attempt.streamed, { final: true });
+  const beta = chatRunOf(request.runId) !== undefined; // Beta: the chat as a tool call (see the header)
+  const ended = beta ? plainText(result.text || attempt.streamed) : chatBlocks(result.text || attempt.streamed, { final: true });
   const said = ended.rest || ended.blocks[0]?.body || '';
   const member = conversationId !== undefined && isMember(services, conversationId, agentId);
   const asked = askedByPerson(services, plan, request, had); // before the cursor moves over the line
@@ -198,7 +197,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     answer = result.text || attempt.streamed;
     const { blocks, rest: written } = ended;
     const mimicked = writtenCall(written, (name) => services.tools.get(name) !== undefined); // BEFUND §3 + 3.4.32: see the header
-    const rest = mimicked ? '' : written;
+    const rest = mimicked || beta ? '' : written;
     if (mimicked) { answer = WRITTEN_CALL_LINE; try { services.runs.item(request.runId, { kind: 'note', data: { writtenCall: mimicked, text: written.slice(0, 2000) }, effectStatus: 'none' }); } catch { /* journal is best effort */ } }
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
     services.db.tx(() => {
@@ -237,12 +236,12 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       }
       if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
     });
-    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : [])]);
+    saveRepairNotes(services, agentId, thread, [...(beta ? [] : repairNotesOf(answer)), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : [])]);
   } else {
     // 30.11.2026: what did not arrive in this turn is told on the next one here too, a block cut off mid-way included.
     out?.cut();
     saveRepairNotes(services, agentId, thread, [...(out?.notes ?? []), ...(out?.untold ?? [])]);
-    const { blocks, rest: partial } = chatBlocks(attempt.streamed, { final: true });
+    const { blocks, rest: partial } = beta ? { blocks: [], rest: '' } : chatBlocks(attempt.streamed, { final: true });
     answer = attempt.streamed;
     const files = result.files ?? [];
     // Einfach-Runde 2 point 3: a turn that met an account outage, a usage limit or a transient engine error puts its wake back (dispatch-runs.ts) –

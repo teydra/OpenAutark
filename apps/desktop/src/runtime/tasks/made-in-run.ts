@@ -33,3 +33,8 @@ export function madeInRun(s: Services, agentId: string, runId: string): Task[] {
   }
   return [...made.values()];
 }
+
+/** Whether `agentId` made a task by its own calls in run `runId`; a journal that cannot be read says no. */
+export function madeAny(s: Services, agentId: string, runId: string): boolean {
+  try { return madeInRun(s, agentId, runId).length > 0; } catch { return false; }
+}
