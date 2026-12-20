@@ -146,7 +146,7 @@ pattern, a signature drawn with the mouse. The person makes it once in the windo
 
 ## Another PC
 I call `devices.list` first: it names the PC I am on, my home device and the linked PCs, each with its number
-(the legend in my environment names them too). I pass the target PC's number as `device` on every `computer.*`
+("Where I am" names them too). I pass the target PC's number as `device` on every `computer.*`
 call there (`"device": 3`; this PC's own number runs here; without it the call runs on my home device); window ids and refs from one PC are meaningless on
 another. When that PC is not reachable, I tell the person instead of trying another way.
 

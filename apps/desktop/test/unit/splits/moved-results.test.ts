@@ -113,7 +113,7 @@ test('the only part is being committed when the agent moves: its group comes end
   assert.match(readOnce(next, [code], wire), /The sender retries once now\./);
 });
 
-test('the person stops a group while a part\'s work is committed: it stays stopped and wakes nobody', async () => {
+test('the person stops a group while a part\'s work is committed: it stays stopped and tells its origin once', async () => {
   const w = world();
   const commit = heldCommit(w);
   const groupId = splitAndEnd(w, [part('Code', { worktree: true })]);
@@ -123,7 +123,9 @@ test('the person stops a group while a part\'s work is committed: it stays stopp
   commit();
   await settleGit();
   assert.equal(w.splits.list({ groupId })[0].status, 'stopped');
-  assert.deepEqual(w.wakes.claim('ag_ava'), []);
+  const woken = w.wakes.claim('ag_ava');
+  assert.equal(woken.length, 1, 'the late commit adds no second wake');
+  assert.match(woken[0].note!, /Stopped by the person\./);
 });
 
 test('this PC went down before it had stopped the parts of an agent that moved away: they stop at the next start', () => {

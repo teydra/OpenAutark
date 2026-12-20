@@ -6,7 +6,7 @@
 // from the apps with a window on the PC right now (security.apps, offered while typing) or are typed. Spending money in
 // Secure mode is a fixed "Closed in Secure mode". 25.11.2026: the web switch keeps its sites the same way (typed, each
 // removable; a site answered with "Always" joins by itself). In the page's head the same row serves `feedback` (Yes / Ask / No)
-// and, since 02.12.2026, `pcUse` (You too / Only the team – who uses this PC; its hint changes with the value and says it chooses two standard texts).
+// and, since 02.12.2026, `pcUse` (You too / Only the team – who uses this PC; its hint changes with the value).
 // Owns: these rows and lists. Never: decides what a switch means at run time (runtime/security/policy.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';

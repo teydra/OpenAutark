@@ -1,6 +1,6 @@
 // The folded "System prompt" of an agent's page (rebuild order 12.12.): closed, its first sentences; open,
-// every text that acts on the agent (the team's standard, the company's lines, its own SYSTEM.md, language and the
-// Trust AI agreements), each edited in place where it may be. The raw context lives on the Activity page (AgentActivity.tsx).
+// every text that acts on the agent (its own SYSTEM.md, Autark's "How I work", the company page and copies written
+// before), each edited in place where it may be. The raw context lives on the Activity page (AgentActivity.tsx).
 // Owns: this fold. Never: decides which texts may be changed (the runtime does).
 
 import { useState } from 'preact/hooks';
@@ -63,13 +63,13 @@ export function SystemPrompt(props: { agent: Agent; editable: boolean }) {
   );
 }
 
-/** Every text that acts on the agent, in prompt order: the team's standard, the company's own lines, the agent's own texts. */
+/** Every text that acts on the agent, in prompt order: who it is, how it works, the company page, own copies from before. */
 function Texts({ agentId, editable }: { agentId: string; editable: boolean }) {
   const [view, setView] = useState<PromptView>();
   const load = () => rpc.call('agents.prompt', { agentId }).then(setView, (error) => toastError(error, 'Could not read the prompt'));
   useLoad(() => { void load(); }, [agentId]);
   if (!view) return <Spinner />;
-  // An agent's own copy where the text has one; a company-wide text (company-how) is written for the whole company.
+  // Autark's own text is only read here; a company-wide text (company-how) is written for the whole company.
   const scope = (block: TextBlock) => block.levels.includes('agent') ? 'agent' : block.levels.includes('company') ? 'company' : undefined;
   const mayEdit = (block: TextBlock) => editable && (scope(block) === 'agent' ? can('agents.setText') : scope(block) === 'company' && can('texts.setCompany'));
   const save = async (block: TextBlock, text: string | null) => {

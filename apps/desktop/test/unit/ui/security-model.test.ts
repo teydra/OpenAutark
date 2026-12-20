@@ -21,7 +21,7 @@ test('the two modes: Trust AI and Secure, one or two plain sentences each, and t
   assert.deepEqual(MODE_ROWS.map((row) => [row.id, row.title]), [['trust', 'Trust AI'], ['secure', 'Secure']]);
   // 30.11.2026 (Felix): the rows name what each mode does without asking – Trust AI: money too; Secure: money closed.
   // Round 2 (Mika): both start with "Without asking"; Secure says what the gate holds on an allowed site and what not
-  assert.match(MODE_ROWS[0].text, /^Without asking, agents change files anywhere your account can, run commands.*spend money in your name\. .*Settings › Security\.$/);
+  assert.match(MODE_ROWS[0].text, /^Without asking, agents change files anywhere your account can, run commands.*spend money in your name\. What you write for them in Settings › Security guides them\.$/);
   assert.match(MODE_ROWS[1].text, /^Without asking, agents work in their own folders, search the web and hire, change or archive agents\. The app asks before .*a new website\. On a website you have allowed, the app still asks before a send or post button it recognises, but not before other clicks\. The app blocks stored cards and the pay or order buttons it recognises in its browser\.$/);
   assert.doesNotMatch(MODE_ROWS[1].text, /Spending money stays closed|for anything else|sign-ins/, 'Secure promises no more than the gate holds');
   assert.ok(MODE_ROWS[0].text.split(/(?<=\.) /).length <= 2, 'Trust AI: one or two sentences');
@@ -159,11 +159,11 @@ test('a waiting request offers the to-do\'s answers: once, always the setting, a
   assert.equal(placeName({ kind: 'app', value: 'excel' }), 'excel');
 });
 
-test('leaving a text field saves only a change; an emptied note goes back to its empty default', () => {
-  assert.equal(topicWrite({ text: 'Keep it.' }, ' Keep it.\r\n', false), undefined, 'unchanged');
-  assert.equal(topicWrite({ text: 'a' }, 'b\r\nc', false), 'b\nc', 'LF only');
-  assert.equal(topicWrite({ text: 'a' }, '  ', true), null, 'a plain note: back to the default');
-  assert.equal(topicWrite({ text: 'a' }, '', false), '', 'a topic with a default text: an empty file says "nothing here"');
+test('leaving a text field saves only a change; an emptied one is removed', () => {
+  assert.equal(topicWrite({ text: 'Keep it.' }, ' Keep it.\r\n'), undefined, 'unchanged');
+  assert.equal(topicWrite({ text: 'a' }, 'b\r\nc'), 'b\nc', 'LF only');
+  assert.equal(topicWrite({ text: 'a' }, '  '), null, 'emptied: the file goes');
+  assert.equal(topicWrite({ text: '' }, ' \n'), undefined, 'empty as before');
 });
 
 test('the Changes group titles: current and legacy settings by their words, unknown fields by their name', () => {
@@ -215,13 +215,14 @@ test('unattributed changes show the known source, not when they happened', () =>
   }
 });
 
-test('Who uses this PC (02.12.2026): two choices, a hint per value that names the texts it chooses, labels in the log', () => {
+test('Who uses this PC (02.12.2026): two choices, a hint per value, labels in the log', () => {
   assert.deepEqual(switchChoices('pcUse').map((choice) => [choice.value, choice.label]), [['shared', 'You too'], ['team', 'Only the team']]);
   assert.equal(choiceLabel('pcUse', 'team'), 'Only the team');
   assert.equal(switchHint('trust', 'pcUse', 'shared'), PC_USE_HINT.shared);
   assert.equal(switchHint('secure', 'pcUse', 'team'), PC_USE_HINT.team);
   assert.notEqual(PC_USE_HINT.shared, PC_USE_HINT.team);
-  for (const hint of Object.values(PC_USE_HINT)) for (const word of ['Operating apps on this PC', 'Changing and deleting files', 'a text you wrote yourself stays']) assert.ok(hint.includes(word), word);
+  assert.match(PC_USE_HINT.shared, /your files, apps and windows as yours/);
+  assert.match(PC_USE_HINT.team, /the team's own machine/);
   assert.equal(fieldName('pcUse'), 'Who uses this PC');
   assert.equal(changeValues({ from: 'shared', to: 'team' }), 'You too → Only the team');
 });

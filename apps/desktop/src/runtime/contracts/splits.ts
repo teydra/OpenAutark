@@ -19,8 +19,9 @@ export interface SplitCreateContext { agentId: string; runId: string; conversati
  * How a split's run ended (turn-finish of a split turn). `retryable`: a limit, an outage or an engine error before effects.
  * `requeue` (sent with status 'failed' + retryable): the part's work never started – its agent paused for its budget
  * before the turn planned, or the runtime stopped before it ran – so it goes back to 'queued' without using an attempt.
+ * `goesOn` (sent the same way): the part compacted at the end of its turn and goes on from its handover (splits/ended.ts).
  */
-export interface SplitRunEnd { runId: string; status: 'done' | 'failed' | 'stopped'; retryable?: boolean; error?: string; requeue?: boolean;
+export interface SplitRunEnd { runId: string; status: 'done' | 'failed' | 'stopped'; retryable?: boolean; error?: string; requeue?: boolean; goesOn?: boolean;
   /** Sent with status 'failed' + retryable: no account could run it now (a usage limit or an outage) – it waits for one without using an attempt (splits/holds.ts). */
   wait?: boolean }
 
@@ -57,9 +58,10 @@ export interface SplitService {
   /**
    * Stops splits (running: aborted; waiting: stopped); returns how many. `by`: who stopped them. `taskId`: exactly the
    * groups split by a turn on that task (the person ended it or took it back – tasks/owners.ts, tasks/capture.ts).
-   * `reason`: what the stopped parts say (Split.error); by default it follows who stopped them.
+   * `reason`: what the stopped parts say (Split.error); by default it follows who stopped them. Their origin is woken and
+   * reads who ended them; `quiet`: not, because the person stopped the origin's own work with them.
    */
-  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string, reason?: string): number;
+  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string, reason?: string, quiet?: boolean): number;
   list(q: { agentId?: string; parentRunId?: string; groupId?: string; conversationId?: string; active?: boolean; limit?: number }): SplitGroupView[];
   get(splitId: string): { split: SplitView; group: SplitGroupView } | undefined;
   /** Starts ready splits up to the agent's parts at once (PARTS_AT_ONCE) (event-driven: after create / afterParentTurn / a lane's end, onLaneFree). */

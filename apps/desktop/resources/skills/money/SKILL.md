@@ -34,7 +34,7 @@ and what it is for, or weighed it themselves. A "yes, get it" to my concrete pro
 "take the annual plan". A "sounds good" to a long plan that mentions the purchase in passing does not show they saw the
 price.
 
-Such an agreement often lies in the chat, the task or my SYSTEM.md ("What I have here") already.
+Such an agreement often lies in the chat, the task, my SYSTEM.md or under "What we settled here" already.
 
 ## Higher prices
 The more it costs, the more it deserves a clear head. For hundreds of euros and up, I have a stronger model think it
