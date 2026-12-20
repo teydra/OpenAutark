@@ -10,7 +10,7 @@
 // height its text will take).
 // Owns: drawing the blocks and their folds. Never: fetches anything but agents.context, reads a local file, orders the parts or guesses what is not recorded.
 
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import type { ContextPart } from '../../shared/api/methods.ts';
 import { contextBlocks, contextFile, contextJson, contextTokens, type ContextArea, type ContextBlock } from '../../shared/text/context-text.ts';
 import { fullDate } from '../lib/format.ts';
@@ -30,10 +30,13 @@ function Text({ text }: { text: string }) {
   return <div class="ctx-text">{pieces.map((entry, i) => <div key={i} class="ctx-piece" style={{ '--rows': entry.rows }}>{entry.piece}</div>)}</div>;
 }
 
-/** A tool, a call, a result or thinking: one row with its name and line; opened, its whole text. `all`: Expand all's state – it opens or closes every one. */
+/**
+ * A tool, a call, a result or thinking: one row with its name and line; opened, its whole text. `all`: Expand all's state –
+ * Block keys a Fold by it, so a change starts every one afresh open or closed in the same render as the button's label
+ * (20.12.2026: an effect that copied `all` into the state opened them a frame later, after the label had changed).
+ */
 function Fold({ block, area, all }: { block: ContextBlock; area?: ContextArea; all: boolean }) {
   const [open, setOpen] = useState(all);
-  useEffect(() => setOpen(all), [all]);
   const rows = useMemo(() => (open ? textRows(block.text) + 1 : 1), [open, block.text]);
   return (
     <details class={`ctx-block ctx-fold ${block.kind}`} data-area={area} open={open} style={{ '--rows': rows }}
@@ -48,7 +51,7 @@ function Fold({ block, area, all }: { block: ContextBlock; area?: ContextArea; a
 function Block({ block, area, stop, all }: { block: ContextBlock; area?: ContextArea; stop?: number; all: boolean }) {
   const { kind, text } = block;
   const rows = useMemo(() => textRows(text) + (kind === 'note' ? 0 : 1), [text, kind]);
-  if (block.line !== undefined) return <Fold block={block} area={area} all={all} />;
+  if (block.line !== undefined) return <Fold key={all ? 'all' : 'each'} block={block} area={area} all={all} />;
   return (
     <div class={`ctx-block ${kind}`} data-area={area} data-stop={stop} style={{ '--rows': rows }}>
       {kind !== 'note' && <div class={`ctx-title${block.ok === false ? ' failed' : ''}`}>{block.title}</div>}
