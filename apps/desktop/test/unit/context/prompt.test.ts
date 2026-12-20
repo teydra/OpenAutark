@@ -80,13 +80,28 @@ test('an own "# How I work" in SYSTEM.md stands in place of Autark\'s, after who
   assert.ok(empty.includes('# Me\nI am Vic, Video editor.') && empty.includes(HOW), 'an empty SYSTEM.md still says who I am and how I work');
 });
 
-test('a resumed session starts fresh when who I am, how I work or the company page changed – not for the opening', () => {
+test('Autark\'s "How I work" is the how section\'s standard, which a running session hears as changed lines; an own one is the agent\'s', () => {
+  const f = setup();
+  for (const agent of [f.org.add({ ...f.vid, instructions: '## My role\nVideo editor.' }), f.org.add({ ...f.manager, instructions: '## My role\nManager.' })]) {
+    const part = f.context.prompt({ agent, conversationId: f.chat.id, mode: VIDEO_MODE, route: route() }).stableSections?.find((section) => section.name === 'how');
+    assert.ok(part?.standard && part.standard === part.text && part.text.startsWith(HOW), `${agent.name}: the app's text (agents/stable-delta.ts)`);
+    assert.ok(part.own && !part.own.includes(HOW), `${agent.name}: the session's key holds only the kind and the mode (agents/session-key.ts)`);
+  }
+  const own = f.org.add({ ...f.vid, instructions: '# How I work\nMy own way.\n\n## My role\nVideo editor.' });
+  const mine = f.context.prompt({ agent: own, mode: VIDEO_MODE, route: route() }).stableSections?.find((section) => section.name === 'how');
+  assert.equal(mine?.standard, '', 'my own How I work is no standard');
+  assert.ok(mine?.own?.includes('My own way.') && mine.text.includes('My own way.'));
+});
+
+test('a resumed session starts fresh when who I am, an own "How I work" or the company page changed – not for Autark\'s texts', () => {
   const f = setup();
   const prompt = f.context.prompt({ agent: f.vid, conversationId: f.chat.id, mode: VIDEO_MODE, route: route() });
-  const changed = (name: string) => ({ ...prompt, stableSections: prompt.stableSections!.map((section) => (section.name === name ? { ...section, text: `${section.text} More.` } : section)) });
-  for (const name of ['me', 'how']) assert.notEqual(promptKey(prompt), promptKey(changed(name)), name);
+  const changed = (name: string, field: 'text' | 'own' = 'text') => ({ ...prompt, stableSections: prompt.stableSections!.map((section) => (section.name === name ? { ...section, [field]: `${section[field] ?? section.text} More.` } : section)) });
+  assert.notEqual(promptKey(prompt), promptKey(changed('me')), 'me');
+  assert.notEqual(promptKey(prompt), promptKey(changed('how', 'own')), 'an own How I work, my kind or the mode');
   assert.notEqual(promptKey(prompt), promptKey({ ...prompt, stableSections: [...prompt.stableSections!, { name: 'company-page', text: '# What we settled here\nWe invoice on Fridays.' }] }));
   assert.equal(promptKey(prompt), promptKey(changed('identity')));
+  assert.equal(promptKey(prompt), promptKey(changed('how')), 'Autark\'s How I work changed: it comes as lines');
 });
 
 test('stable prompt is deterministic; the live part carries the per-turn state', () => {

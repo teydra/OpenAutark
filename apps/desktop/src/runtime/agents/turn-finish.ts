@@ -69,6 +69,7 @@ import { boundKey } from './session-key.ts';
 import { recordTurn } from './native-turns.ts';
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
 import { forgetSent, recordSent, type Held } from './volatile-delta.ts'; // B-049 F6
+import { recordBegin } from './stable-delta.ts';
 import { personLines } from '../context/orders.ts';
 import { markApplied } from './compact.ts';
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
@@ -112,14 +113,13 @@ function madeAny(services: RuntimeServices, agentId: string, runId: string): boo
 
 /** The mark a done turn leaves: what prepare gave, and the person's lines that reached the session while it ran (steered, read, folded in from other chats). */
 function gotLines(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, request: TurnRequest, ref: string, had: number, readTo: number): Held {
-  const given = turn.volatileSent!;
-  if (!given.orders) return given;
-  if (turn.session && turn.session.ref !== ref) return { sections: given.sections }; // a new session under a resumed turn: none certain
+  const { orders: first, ...kept } = turn.volatileSent!; // kept: the sections and the standing text the session was told of
+  if (!first || (turn.session && turn.session.ref !== ref)) return kept; // a new session under a resumed turn: none certain
   const own = plan.conversationId;
   const cursor = (chatId: string) => services.chats.members(chatId).find((m) => m.memberId === plan.agent.id && !m.leftAt)?.readSeq ?? 0;
-  const orders = [...given.orders, ...(own ? [...personLines(services, own, turn.lastSeq, had), ...personLines(services, own, plan.memberCursor, readTo, true)] : [])]; // read: as chat.read showed them
+  const orders = [...first, ...(own ? [...personLines(services, own, turn.lastSeq, had), ...personLines(services, own, plan.memberCursor, readTo, true)] : [])]; // read: as chat.read showed them
   for (const chatId of request.control.others?.keys() ?? []) if (chatId !== own) orders.push(...personLines(services, chatId, cursor(chatId), hadTo(request.control, chatId, own)));
-  return { sections: given.sections, orders: [...new Set(orders)] };
+  return { ...kept, orders: [...new Set(orders)] };
 }
 
 const runStatus = (stop: string): RunStatus => (stop === 'done' ? 'done' : stop === 'interrupted' ? 'interrupted' : 'failed');
@@ -177,6 +177,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       contextTokens: attempt.usage.contextTokens, model: turn.route.modelId, updatedAt: services.clock.now(),
       promptKey: boundKey(turn, result.session.ref), mode: plan.mode.key,
     });
+    recordBegin(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, turn, result.session.ref, services.clock.now());
     // Package C: the engine's running total of this session, kept with its binding – a session bound only now had no row to keep it in.
     if (attempt.costTotal?.ref === result.session.ref) new SessionStore(services.db).setCostTotal(agentId, thread, turn.engine.id, attempt.costTotal);
     // The run's native turn on that session (a split's fork starts after it).
