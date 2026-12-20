@@ -195,18 +195,3 @@ export function runTimes(run: { startedAt: number; stepSince?: number; split?: o
   if (!step) return { text: `${total} total`, title: `Working ${total} ${whole}` };
   return { text: `this step ${step} · ${total} total`, title: `The same step for ${step} · working ${total} ${whole}` };
 }
-
-// ---------------------------------------------------------------- which model made it (b4 G1)
-
-/**
- * b4 G1 (person: "Mit welchen KI-Modellen wurden diese Anfragen gemacht?" – the agent could only answer from its notes):
- * the model a finished turn really ran on (runtime/agents/turn-finish.ts meta.model – the model after a failover or
- * stand-in, not the one asked for), as a quiet word beside the message's time: `text` "Opus 5.5", `title` "Made by
- * Claude Opus 5.5 · High". Undefined for a message no model made.
- */
-export function madeBy(meta: { model?: unknown; effort?: unknown }): { text: string; title: string } | undefined {
-  const name = typeof meta.model === 'string' ? meta.model.trim() : '';
-  if (!name) return undefined;
-  const effort = effortLabel(meta.effort);
-  return { text: shortModelName(name) || name, title: `Made by ${name}${effort ? ` · ${effort}` : ''}` };
-}

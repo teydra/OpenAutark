@@ -315,6 +315,16 @@ test('unknown keys: a key no section knows and a retired section are left out; a
   assert.doesNotMatch(h.settings.notice() ?? '', /org|feedback|pwa/);
 });
 
+test('an old stored "usage" section (the removed count switch) is left out quietly, no notice, settings still valid', (t) => {
+  const h = setup();
+  t.after(h.done);
+  h.settings.get();
+  h.edit('{ "voice": { "realtime": "auto" }, "usage": { "count": false } }');
+  assert.equal(h.settings.get().voice.realtime, 'auto');
+  assert.equal('usage' in h.json(), false, 'the retired section is left out');
+  assert.equal(h.settings.notice(), undefined);
+});
+
 test('a file that is no JSON keeps the values and is copied aside before the app writes; a deleted file comes back', (t) => {
   const h = setup();
   t.after(h.done);
