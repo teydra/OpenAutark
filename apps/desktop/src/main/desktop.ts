@@ -40,7 +40,6 @@ import { storedBrokerVersions } from './broker-setup.ts';
 import { dueFollower } from './launcher-windows.ts';
 import { RunStateMarks, installHoldOff, installLockTime } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
-import { wireRepair } from './repair-wiring.ts';
 import { openMainLog } from './main-log.ts';
 import { ProtocolHandlers, registerProtocolHandlers } from './protocols/handlers.ts';
 import { RendererLink } from './renderer-link.ts';
@@ -234,7 +233,6 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       companies, current: company, now: Date.now, visible: () => appWindow?.browserWindow?.isVisible() ?? false, spawn: spawnApp, quit: () => stop.requestStop(),
       call: (dir, id) => callCompany(dir, 'companies.remove', { id }), sweep: () => { void sweepCompanies(); },
     }) : undefined,
-    ...wireRepair(paths.data, company, options.testData, () => (updates?.phase ?? 'active') !== 'active', () => stop.requestStop()),
     update: () => updateFromElsewhere(updates, line => log.line(line)), // 19.11.2026: app.update / system.update {device}
     // B-080: app.install / system.install – a build installed the way an update installs (updates-wiring.ts installFile)
     install: async installer => {

@@ -12,7 +12,6 @@ import path from 'node:path';
 import { installedFromDeb } from '../../../src/host/package-format.ts';
 import { downloadURL } from '../../../src/main/updates/release.ts';
 import { DesktopUpdates } from '../../../src/main/updates-wiring.ts';
-import { listRepairReleases, repairReleaseUrl } from '../../../src/runtime/repair/releases.ts';
 import { aboutUpdateAction, autoDownloadApplies, updateControl } from '../../../src/ui/shell/update-control.ts';
 import { desktopDeps, harness, settle } from './update-fakes.ts';
 
@@ -71,16 +70,6 @@ test('.deb: a build from a file is refused before anything drains', async () => 
   assert.equal(spawned, false, 'an AppImage path inherited from another program is never overwritten');
   assert.deepEqual(order, ['resume'], 'only the cancel the runtime always hears');
   updates.dispose();
-});
-
-test('.deb: the repair screen offers .deb files, and the release page where a version has none', async () => {
-  const mock: typeof fetch = async () => Response.json([
-    { tag_name: 'v0.3.37', assets: [{ name: 'autark-linux-x64.AppImage' }, { name: 'autark-linux-x64.deb' }] },
-    { tag_name: 'v0.3.36', assets: [{ name: 'autark-linux-x64.AppImage' }] },
-  ]);
-  const { versions } = await listRepairReleases(1, undefined, mock, 'linux', 'x64', true);
-  assert.deepEqual(versions.map((item) => item.downloadable), [true, false]);
-  assert.match(repairReleaseUrl('0.3.37', true, 'linux', 'x64', true), /download\/v0\.3\.37\/autark-linux-x64\.deb$/);
 });
 
 test('the Linux build makes the AppImage and the .deb, and switches no sandbox off', () => {

@@ -1,4 +1,4 @@
-// A Linux start without Chromium's sandbox is never silent (Settings, diagnostics, STATUS.md), and the command that fixes
+// A Linux start without Chromium's sandbox is never silent (Settings, STATUS.md), and the command that fixes
 // it writes the same AppArmor line as scripts/install-linux.sh does (task 25.1.56).
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -7,7 +7,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { sandboxFixCommand, sandboxOff, sandboxProfile, usernsRestricted, type SandboxDeps } from '../../../src/host/linux-sandbox.ts';
-import { diagnosticsText } from '../../../src/runtime/repair/diagnostics.ts';
 import { statusFacts, statusLines } from '../../../src/runtime/root/status.ts';
 import type { SandboxOff } from '../../../src/shared/model/system.ts';
 
@@ -144,13 +143,4 @@ test('STATUS.md says it: needs you where a command fixes it, else a fallback', (
   assert.match(said({ fix: 'cmd' })!.reason, /Settings › General/);
   const read = statusFacts({ host: { app: { sandboxOff: {} } } } as never, { boot: () => undefined });
   assert.deepEqual(read.sandbox, {});
-});
-
-test('the diagnostics say it, without the command (its redaction would break it)', () => {
-  const base = { dataDir: path.join(os.tmpdir(), 'none'), version: '1.0.0', now: 0, state: { active: false, appSchema: 1, backups: [] } as never };
-  assert.doesNotMatch(diagnosticsText(base), /Browser sandbox/);
-  assert.match(diagnosticsText({ ...base, sandboxOff: {} }), /^Browser sandbox: OFF/m);
-  const text = diagnosticsText({ ...base, sandboxOff: { fix: sandboxFixCommand(APP, 1000)! } });
-  assert.match(text, /^Browser sandbox: OFF/m);
-  assert.doesNotMatch(text, /apparmor_parser|maria/);
 });

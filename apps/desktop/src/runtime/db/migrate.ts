@@ -1,8 +1,8 @@
 // Schema migrations: ordered, forward-only, each in its own transaction.
-// A new database starts at the 113 baseline. Existing databases from 0.3.3 (91)
-// through 112 take the original incremental steps to 113 instead; both paths then
-// run the same newer migrations. db/upgrade.ts backs up the old database before
-// any migration and refuses anything below the supported floor or in the old folder.
+// A new database starts at the 113 baseline (v0.3.18) and takes the same steps above it as existing data. The
+// incremental chain from 0.3.3 to 113 went 20.12.2026 (5B11): migrate() refuses data below the floor, and db/upgrade.ts
+// carries such data table by table with the old file kept in quarantine. db/upgrade.ts backs up the old database
+// before any migration.
 // An entry is SQL, or a `run(db)` step for one that must read the schema first.
 // `foreignKeysOff` (B-054): a table rebuild runs with foreign keys OFF – the pragma is a no-op inside a transaction, so it
 // is set before it – and must leave no new foreign_key_check row.
@@ -11,7 +11,6 @@
 
 import { MIN_UPGRADE_SCHEMA, OLD_FOLDER } from '../../shared/model/old-profile.ts';
 import type { Db } from './database.ts';
-import { LEGACY_MIGRATIONS } from './legacy-migrations.ts';
 import { sql as baseline } from './migrations/113-baseline.ts';
 import { sql as managedPaths } from './migrations/114-managed-paths.ts';
 import { sql as splitPick } from './migrations/115-split-pick.ts';
@@ -66,7 +65,7 @@ export interface Migration {
 
 /** The compact baseline used only for a fresh database. */
 export const BASELINE = 113;
-/** Schema of v0.3.3, the oldest data this app upgrades directly (shared: main sets older data aside, main/old-profile.ts). */
+/** The baseline is also the oldest data this app updates step by step (shared/model/old-profile.ts). */
 export { MIN_UPGRADE_SCHEMA, OLD_FOLDER };
 const SAVE_ORIGINAL = 'Do not delete or overwrite the original data. Back up the entire data folder before trying to recover it.';
 
@@ -132,7 +131,7 @@ export function migrate(db: Db, options: { until?: number; more?: Migration[] } 
     throw new Error(`Database schema ${from} is newer than this app (${SCHEMA_VERSION}). Update the app.`);
   }
   if (from > 0 && from < MIN_UPGRADE_SCHEMA) throw new Error(olderData(from));
-  const prefix = from === 0 ? [FRESH] : from < BASELINE ? LEGACY_MIGRATIONS : [];
+  const prefix = from === 0 ? [FRESH] : [];
   for (const migration of [...prefix, ...AFTER_BASELINE, ...(options.more ?? [])]) {
     if (migration.version <= from) continue;
     if (options.until !== undefined && migration.version > options.until) break;

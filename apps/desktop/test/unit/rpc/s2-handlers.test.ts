@@ -150,7 +150,6 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'computer.activity', 'computer.stop', 'computer.resume',
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
     'onboarding.reset', 'onboarding.start', // B-044 first run
-    'onboarding.movedData', // 04.12.2026: where an old profile was set aside (main/old-profile.ts)
     'voice.localModels', 'voice.pullLocal', // B-047 D14 local speech
   ];
   assert.deepEqual(table.methods(), [...expected].sort());
@@ -410,7 +409,7 @@ test('dictation from every device; the voice download and onboarding over a secu
   const { call, named } = setup();
   assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64) }, BROWSER), { text: 'hallo' });
   await rejectsCode(call('voice.pullLocal', { id: 'kokoro' }, FULL_LAN), 'forbidden'); // B-084: the secure phone may download, plain LAN not
-  for (const method of ['onboarding.reset', 'onboarding.start', 'onboarding.movedData']) {
+  for (const method of ['onboarding.reset', 'onboarding.start']) {
     await rejectsCode(call(method, undefined, FULL_LAN), 'forbidden');
   }
 });

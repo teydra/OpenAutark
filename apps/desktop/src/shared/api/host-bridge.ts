@@ -63,12 +63,6 @@ export interface HostOps {
   /** Brings Autark's window to the front (restored, focused) – after a guided export, when the browser covers it. */
   'window.show': { args: Record<string, never>; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
-  'repair.fresh': { args: { schema?: number }; result: { ok: true } };
-  /** The old-data to-do's "Bring back all my old data" (bridge, main/old-profile.ts stageBringBack): main answers, stages the token, quits and opens this company again. */
-  'repair.bringBack': { args: { appSchema: number }; result: { ok: true } };
-  /** Repair only: main answers, then quits and opens this company again. */
-  'repair.relaunch': { args: Record<string, never>; result: { ok: true } };
-  'repair.downloads': { args: Record<string, never>; result: { path: string } };
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
@@ -167,7 +161,7 @@ export type HostOp = keyof HostOps;
 export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
   'keepAwake', 'releaseAwake', 'setBadge', 'window.show',
-  'repair.fresh', 'repair.bringBack', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
+  'runtime.restart', 'runtime.booting', // MM7
   'media.analyze', // MM4
   'sideBrowser', // B-055
   'media.audio', 'media.image', // B-058

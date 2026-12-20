@@ -34,6 +34,6 @@ test('a damaged lifecycle section falls back to the defaults and keeps the other
   writeFileSync(path.join(temp.dir, 'settings.json'), JSON.stringify({ preferences: { sidebarWidth: 300 }, lifecycle: { retention: { traceDays: -5 } } }));
   const loaded = store(temp.dir).get();
   assert.equal(loaded.lifecycle, undefined);
-  assert.equal(retentionOf(loaded).traceDays, 0);
+  assert.equal(retentionOf(loaded).traceDays, 90, 'the default (R9)');
   assert.equal(loaded.preferences.sidebarWidth, 300);
 });

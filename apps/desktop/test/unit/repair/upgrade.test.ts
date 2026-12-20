@@ -2,18 +2,19 @@
 // before older data migrates – never for a new or current database, none for a retry of the same
 // version, pruned to KEEP_BACKUPS but never the newest clean copy (the untouched data an earlier
 // release wrote), stamped migratedAt when the migration finished, `partial` when made from data a
-// failed update left behind; refused data of a newer app, a failed migration, a failed copy and a
-// damaged file each throw an UpgradeError with the database closed (its file can be moved).
+// failed update left behind; data this version cannot open or update (a failed migration, a damaged file, a newer
+// schema) goes table by table into this schema with the old files kept in quarantine (D2); only a failed copy throws.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
-import { backupDir, isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradeBackupFile, upgradePending, UpgradeError } from '../../../src/runtime/db/upgrade.ts';
+import { backupDir, isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradeBackupFile, upgradePending } from '../../../src/runtime/db/upgrade.ts';
+import { listQuarantine } from '../../../src/runtime/db/quarantine.ts';
 
 function tempData(t: { after(fn: () => void): void }): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-upgrade-'));
@@ -70,69 +71,55 @@ test('older data: one consistent copy of the untouched data, then the migration;
   assert.equal(upgradeBackupFile(dir, '../workforce'), undefined, 'only listed copies resolve');
 });
 
-test('a failed migration closes the database, keeps the copy and says where it stopped; the retry does not overwrite the copy', (t) => {
+test('a failed migration does not stop the start: the tables come over into this schema, the old files stay in quarantine, the next start opens normally', (t) => {
   const dir = tempData(t);
   const file = oldDb(dir);
   const failing = (db: Db) => {
     migrate(db); // the steps pass …
     db.exec('CREATE TABLE broken (x'); // … then something fails
   };
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.4.0', now: () => 5, migrateFn: failing }), (error: unknown) => {
-    assert.ok(isUpgradeError(error));
-    assert.equal(error.stage, 'migration_failed');
-    assert.equal(error.dataSchema, SCHEMA_VERSION, 'the schema the data reached');
-    assert.equal(error.appSchema, SCHEMA_VERSION);
-    assert.match(error.message, new RegExp(`from schema ${SCHEMA_VERSION} failed`));
-    return true;
-  });
+  const db = openDatabase({ file, dataDir: dir, version: '0.4.0', now: () => 5, migrateFn: failing });
+  assert.equal(storedSchema(db), SCHEMA_VERSION);
+  assert.equal(db.get<{ name: string }>(`SELECT name FROM agents WHERE id = 'ag_old'`)?.name, 'Old Manager', 'the rows came over');
+  db.close();
+  const [report] = listQuarantine(dir);
+  assert.equal(report.reason, 'migration_failed');
+  assert.match(report.detail, new RegExp(`from schema ${SCHEMA_VERSION} failed`), 'says where it stopped');
+  assert.ok(report.carried.some((c) => c.table === 'agents' && c.rows === 1));
+  assert.equal(schemaOf(upgradeBackupFile(dir, '0.4.0-s113')!), 113, 'the pre-update copy is of the untouched data');
   // Closed: the file can be moved (Windows refuses to rename an open database).
   renameSync(file, `${file}.moved`);
   renameSync(`${file}.moved`, file);
-  assert.equal(schemaOf(upgradeBackupFile(dir, '0.4.0-s113')!), 113, 'the copy is of the untouched data');
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.4.0', now: () => 9, migrateFn: failing }), UpgradeError);
-  const copies = listUpgradeBackups(dir);
-  assert.deepEqual(copies.map((info) => [info.id, info.createdAt, info.migratedAt]), [['0.4.0-s113', 5, undefined]], 'one copy per app version: the retry takes none, the migration never finished');
+  openDatabase({ file, dataDir: dir, version: '0.4.0', now: () => 9 }).close();
+  assert.equal(listQuarantine(dir).length, 1, 'no loop: the same start does not fail again');
+  assert.deepEqual(listUpgradeBackups(dir).map((info) => info.id), ['0.4.0-s113'], 'the retry takes no second copy');
 });
 
-/** A migration that fails before its step commits: the data stays at its schema. */
-const failing = (db: Db) => { db.exec('CREATE TABLE broken (x'); };
-
-test('a fixed release after a failed one keeps the copy of the untouched data (the real rollback point)', (t) => {
+test('a fixed release after a failed one finds nothing left to fix; the copy of the untouched data stays', (t) => {
   const dir = tempData(t);
   const file = oldDb(dir);
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.4.0', now: () => 5, migrateFn: failing }), UpgradeError);
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.4.0', now: () => 6, migrateFn: failing }), UpgradeError, 'Try again: the same failure');
-  // 0.4.1 fails too, 0.4.2 finally migrates.
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.4.1', now: () => 7, migrateFn: failing }), UpgradeError);
-  openDatabase({ file, dataDir: dir, version: '0.4.2', now: () => 8 }).close();
-  const copies = listUpgradeBackups(dir);
-  assert.deepEqual(copies.map((info) => [info.id, info.partial ?? false, info.migratedAt]), [
-    ['0.4.2-s113', true, 8], // made from what 0.4.1 left behind; its migration finished
-    ['0.4.1-s113', true, undefined],
-    ['0.4.0-s113', false, undefined], // the untouched data: kept beyond KEEP_BACKUPS
-  ]);
-  assert.equal(schemaOf(upgradeBackupFile(dir, '0.4.0-s113')!), 113);
-});
-
-test('the simple case: a failed version, its retry, then the fixed one – the untouched copy stays', (t) => {
-  const dir = tempData(t);
-  const file = oldDb(dir);
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.4.0', now: () => 5, migrateFn: failing }), UpgradeError);
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.4.0', now: () => 6, migrateFn: failing }), UpgradeError);
+  const failing = (db: Db) => { db.exec('CREATE TABLE broken (x'); }; // fails before its step commits
+  openDatabase({ file, dataDir: dir, version: '0.4.0', now: () => 5, migrateFn: failing }).close();
+  assert.equal(schemaOf(file), SCHEMA_VERSION, 'carried straight into this schema');
   openDatabase({ file, dataDir: dir, version: '0.4.1', now: () => 7 }).close();
-  assert.deepEqual(listUpgradeBackups(dir).map((info) => info.id), ['0.4.1-s113', '0.4.0-s113']);
-  assert.equal(listUpgradeBackups(dir)[0].partial, true, 'labelled as made after an incomplete update');
+  assert.equal(listQuarantine(dir).length, 1);
+  assert.deepEqual(listUpgradeBackups(dir).map((info) => [info.id, info.partial ?? false]), [['0.4.0-s113', false]], 'current schema: no new copy');
 });
 
-test('data of a newer app is refused before anything is touched', (t) => {
+test('data of a newer app: carried into this schema, the newer files kept whole in quarantine', (t) => {
   const dir = tempData(t);
   const file = oldDb(dir);
-  const db = new Db(file);
-  db.run(`UPDATE meta SET value = ? WHERE key = 'schema'`, [String(SCHEMA_VERSION + 7)]);
+  const raw = new Db(file);
+  raw.run(`UPDATE meta SET value = ? WHERE key = 'schema'`, [String(SCHEMA_VERSION + 7)]);
+  raw.close();
+  const db = openDatabase({ file, dataDir: dir, version: '0.3.0' });
+  assert.equal(storedSchema(db), SCHEMA_VERSION);
+  assert.equal(db.get<{ name: string }>(`SELECT name FROM agents WHERE id = 'ag_old'`)?.name, 'Old Manager');
   db.close();
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.3.0' }), (error: unknown) => isUpgradeError(error) && error.stage === 'schema_newer' && error.dataSchema === SCHEMA_VERSION + 7);
-  assert.deepEqual(listUpgradeBackups(dir), [], 'no copy of data this app cannot read');
-  assert.equal(schemaOf(file), SCHEMA_VERSION + 7);
+  const [report] = listQuarantine(dir);
+  assert.deepEqual([report.reason, report.fromSchema], ['schema_newer', SCHEMA_VERSION + 7]);
+  assert.equal(schemaOf(path.join(report.folder, 'workforce.db')), SCHEMA_VERSION + 7, 'the newer data untouched in quarantine');
+  assert.deepEqual(listUpgradeBackups(dir), [], 'no pre-update copy: nothing was migrated');
 });
 
 test('too little disk space: nothing migrates (backup_failed), the data stays at its schema', (t) => {
@@ -143,11 +130,19 @@ test('too little disk space: nothing migrates (backup_failed), the data stays at
   assert.deepEqual(listUpgradeBackups(dir), []);
 });
 
-test('a damaged file is data_unreadable', (t) => {
+test('a damaged file is kept whole in quarantine and refilled where it is (same file, no rename); the start goes on', (t) => {
   const dir = tempData(t);
   const file = path.join(dir, 'workforce.db');
-  writeFileSync(file, Buffer.alloc(8192, 7));
-  assert.throws(() => openDatabase({ file, dataDir: dir, version: '0.3.0' }), (error: unknown) => isUpgradeError(error) && error.stage === 'data_unreadable');
+  const bytes = Buffer.alloc(8192, 7);
+  writeFileSync(file, bytes);
+  const inode = statSync(file).ino;
+  const db = openDatabase({ file, dataDir: dir, version: '0.3.0' });
+  assert.equal(storedSchema(db), SCHEMA_VERSION);
+  db.close();
+  assert.equal(statSync(file).ino, inode, 'the same file, filled in place');
+  const [report] = listQuarantine(dir);
+  assert.equal(report.reason, 'data_unreadable');
+  assert.deepEqual(readFileSync(path.join(report.folder, 'workforce.db')), bytes, 'the damaged bytes kept as they were');
 });
 
 test('copies are pruned to the newest two (the current one always stays)', (t) => {

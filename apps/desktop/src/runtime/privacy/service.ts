@@ -2,7 +2,7 @@
 // lifecycle.retention settings change and at most once a day on a finished run; no timer) and the person's
 // "Delete histories" of a Claude Code account (native-history.ts). Deleting a note is knowledge.forget – delete
 // is delete, there is no cascade, inventory or export.
-// Owns: that wiring. Never: acts for an agent, or runs a retention pass while both retention settings are 0.
+// Owns: that wiring. Never: acts for an agent, or runs a retention pass with nothing to apply (retention.ts passDue).
 
 import type { Bus } from '../bus.ts';
 import { WorkforceError } from '../../shared/errors.ts';

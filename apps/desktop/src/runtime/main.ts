@@ -32,7 +32,7 @@ import { givePictureTask } from './org/picture-task.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
 import { giveFeedTasks } from './texts/tasks.ts';
-import { startOldData } from './old-data/consent.ts';
+import { startDataTasks } from './db/quarantine-task.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
@@ -143,8 +143,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
-  // After a start that set old data aside, the person is asked once whether their AI should bring it back (old-data/consent.ts).
-  const offOldData = startOldData(s);
+  // D2 (20.12.2026): data a start kept aside goes to the Manager as a task, and an update from older data gets one
+  // cleanup suggestion (db/quarantine-task.ts) – no question from the app.
+  const offOldData = startDataTasks(s, options.version);
   // After a GitHub sign-in the GitHub connected app uses it (github/connected-app.ts).
   const offFirstAnswer = startFirstAnswer(s, () => { giveFeedTasks(s); giveTeamFaceTasks(s); givePictureTask(s); }); // 09.12.2026: whatever asks the person waits for the first useful answer (cards: offers/offers.ts; the face tasks' start)
   const offGitHub = s.github?.observe((view) => { if (view.state === 'signed-in') useSignInForGitHubApps(s); });
