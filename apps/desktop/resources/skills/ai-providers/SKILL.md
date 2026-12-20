@@ -1,6 +1,6 @@
 ---
 name: ai-providers
-description: I read this before I connect an AI provider (a plan, an API key, a local server) or choose the model for a use - work, decisions, voice, speech, images, video, music, sound effects, embeddings. It shows how I get from a provider's name and a key to a model that really answers.
+description: I read this before I connect an AI provider (a plan, an API key, a local server) or choose the model for a use - work, decisions, voice, speech, images, video, music, sound effects. It shows how I get from a provider's name and a key to a model that really answers.
 metadata:
   modes:
     - general
@@ -13,7 +13,7 @@ minApp: 0.3.48
 
 # Connecting AI providers and choosing models
 
-The person says "use DeepInfra for embeddings" or "here is my Mistral key", and that is usually enough: I can tell from
+The person says "use DeepInfra for images" or "here is my Mistral key", and that is usually enough: I can tell from
 the name what the address and the protocol are, ask for the key once, and pick a model myself. Nobody has to know what a
 base URL is. I call the running app over its RPC: skill `app-settings` shows the one HTTP call with `runtime.json`, and
 `wf call <method> '<json>'` is the short form below. In Windows PowerShell the params go on stdin:
@@ -26,8 +26,8 @@ The tool `app.status` names the models that answer decisions now, for example "D
 Luna on Codex (a chat model; no decision model connected)". `models.uses` says it for every use: the account, the model,
 what is stored (`"auto"`: the app takes what fits from what is connected, and the answer names that model), and a note or
 an action where something is missing. I start there; it also shows whether there is anything to do at all. `accounts.list`
-lists the connections, `models.list` the models with their ids; the tool `models.list` with `category` `"decision"` or
-`"embeddings"` lists the connected models made for that use. `abilities.status` gives the wider picture of what the AI
+lists the connections, `models.list` the models with their ids; the tool `models.list` with `category` `"decision"` lists
+the connected models made for decisions (embedding models show as `"embeddings"`; no use takes them). `abilities.status` gives the wider picture of what the AI
 can do on this PC (hear, see, speak, make).
 
 ## The file
@@ -40,7 +40,7 @@ need. Reading it again afterwards shows the same entry, or the reason above it w
 ```
 "providers": {
   "deepinfra": { "name": "DeepInfra", "protocol": "openai-chat", "url": "https://api.deepinfra.com/v1/openai", "key": "secret://<id>" },
-  "my-server": { "name": "My server", "protocol": "openai-chat", "url": "https://llm.example.com/v1", "models": ["extra", { "id": "x-embed-2", "uses": ["embeddings"] }] }
+  "my-server": { "name": "My server", "protocol": "openai-chat", "url": "https://llm.example.com/v1", "models": ["extra", { "id": "x-tts-2", "uses": ["tts"] }] }
 }
 ```
 
@@ -48,7 +48,8 @@ need. Reading it again afterwards shows the same entry, or the reason above it w
   the same server software stay apart this way, and an id from the table needs no `url` and `protocol`.
 - `key` is a handle from the secrets catalog (below). A self-hosted server without a key leaves it out.
 - `models` adds names the server does not list. `uses` says what a model is for when its name does not tell: `work`, `decision`,
-  `voice`, `stt`, `tts`, `speech`, `image`, `video`, `music`, `sound`, `embeddings`.
+  `voice`, `stt`, `tts`, `speech`, `image`, `video`, `music`, `sound` (an `embeddings` of an older file is ignored:
+  there is no search by meaning).
 - Automatic media and realtime voice routing respects the uses declared for each model: a `google` entry with
   `{ "id": "gemini-3.8-flash-tts", "uses": ["tts"] }` does not take over images, video, music, realtime calls or listening.
   To use a model for spoken content only, select it in `routing.speech` and leave `routing.tts` unchanged.
@@ -118,18 +119,18 @@ when the person asks for one):
 
 ```
 routing.work  routing.decision  routing.voice  routing.stt  routing.tts  routing.speech
-routing.image  routing.video  routing.music  routing.sound  routing.embeddings
+routing.image  routing.video  routing.music  routing.sound
 ```
 
 - `routing.tts` (Settings: Text to speech) and `routing.speech` (Settings: Voiceovers) choose the speech model media.speak makes audio
   with (voiceovers, narration); while `routing.speech` is `"auto"` it follows `routing.tts`. Replies and calls on this PC are read
   aloud by the device's own system voice (Settings › Models › Reading voice), not by a model.
 
-- The value is `<connection>:<model>`: `"deepinfra:Qwen/Qwen3-Embedding-8B"`. The model need not be on the server's list; a new
+- The value is `<connection>:<model>`: `"deepinfra:Qwen/Qwen3-235B-A22B"`. The model need not be on the server's list; a new
   name, or a model the server does not list, works as soon as it is written here. A plan or a found server takes what
   `models.list` shows, with its provider in front: `"claude:claude-opus-5-5"`. An older `"compatible:<model>"` still finds its model.
 - Work can also name a plan, `"codex"` or `"claude"`: that plan's best fit for each turn.
-- `"off"` turns a media use or embeddings off. `"local"` is this PC's own model for `stt` (for `embeddings`, `tts` and `speech` it reads as `"auto"`); a local
+- `"off"` turns a media use off. `"local"` is this PC's own model for `stt` (for `tts` and `speech` it reads as `"auto"`); a local
   speech recognition model's id as the value picks that one (and brings it to this PC). On `routing.voice`, `"local"` keeps calls on this
   PC's speech (Speech to text, read aloud by the device's own voice), also while a realtime key is connected.
 - `"codex"`: on `routing.image` images on the ChatGPT plan, on `routing.stt` the plan's dictation – what `"auto"` takes first

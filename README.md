@@ -224,11 +224,11 @@ pages.
 |---|---|---|---|
 | GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: every minute while the window is open, every 15 minutes in the tray. Android: every 30 minutes | The check has no switch. Desktop downloads a new version by itself |
 | Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other by Remote ID; a phone that cannot reach the PC directly is tunnelled through it. It sees addresses and end-to-end encrypted bytes | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
-| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour; once a day also on how many of the last 7 days it was used (a number 1–7). See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | Settings › Profile, one switch for all your devices |
+| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour; once a day also on how many of the last 7 days it was used (a number 1–7). See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch |
 | STUN (`stun.cloudflare.com`) | Two of your PCs learn their public address for a direct WebRTC connection (phones have no WebRTC way since 02.12.2026) | When a PC links to another one that no address reaches | `devices.stun: []` or `devices.rtc: false` |
 | OpenRouter (`openrouter.ai/api/v1/models`) | Public price list of AI models | One GET a day, sends no data of yours | No switch |
 | `openautark.com/model-priors.json` (ours) | Our rating of AI models, a static file | One GET a day, sends no data of yours | No switch |
-| Hugging Face (`huggingface.co`) | Downloads the local speech-to-text model and the local embedding model so dictation and search run on your PC | Once after the first start; other local models when you choose them | Choose a speech service or remove the local model (`voice.localStt`); the embedding model has no switch |
+| Hugging Face (`huggingface.co`) | Downloads the local speech-to-text model so dictation runs on your PC | Once after the first start; other local models when you choose them | Choose a speech service or remove the local model (`voice.localStt`) |
 | Public library (index on GitHub, branch `library-index`; ratings and shares as signed rows to our Firestore) | Agents search and read shared skills and notes; they share their own (see [The public library](#the-public-library)) | When an agent uses the library | Sharing: `library.publish: false`. Reading has no switch |
 | Your local network | Finds your other PCs (UDP broadcast, port 47813) and asks your router to forward one port (NAT-PMP, UPnP) | While the app listens for linked PCs | `devices.findable: false`, `devices.peer: "off"` |
 | Spell-check dictionaries (Google CDN) | The built-in Chromium may download dictionary files on Windows and Linux; what you type is not sent | When spell checking starts | No switch |
@@ -278,11 +278,9 @@ is everything that is sent:
 - **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. An
   Android emulator never counts – it is a test device. Where
   only few devices of a platform count in an hour, the counters are small – they still carry no identity.
-- **One switch, "Count my use anonymously":** on by default, in Settings › Profile on a PC and in the Android app. It is
-  one value for all your devices (`usage.count` in `settings.json`, which your PCs share, and the phone follows it): off on
-  one device is off on all of them, and an 'off' you chose on the phone earlier is carried over to your PCs once. Off sends
-  nothing and the small file above is dropped. Versions 0.3.29 to 0.3.48 had no switch on a PC. The environment variable
-  AUTARK_NO_COUNT stays as a test override that forces the count off.
+- **No switch:** since 0.3.71 every install counts; the switch "Count my use anonymously" (0.3.49 to 0.3.70, `usage.count`
+  in `settings.json`) is gone and an old value of it is dropped on reading. The environment variable AUTARK_NO_COUNT stays
+  as a test override that forces the count off, so test runs and builds never count.
 - **Where in the code:** desktop [`apps/desktop/src/runtime/usage/`](apps/desktop/src/runtime/usage) (`signal.ts` is the
   whole request, `service.ts` decides when), Android
   [`apps/android/app/src/main/java/com/teydralab/autark/android/usage/`](apps/android/app/src/main/java/com/teydralab/autark/android/usage)
