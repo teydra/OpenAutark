@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { Priors } from '../../../src/runtime/models/priors.ts';
+import { noteText, Priors } from '../../../src/runtime/models/priors.ts';
 import { buildModel } from '../../../src/runtime/models/catalog-merge.ts';
 import { adoptCopy, feedCopy, PRIORS_FEED_MS, PRIORS_FEED_URL, priorsFeedDue, refreshPriorsFeed, useStoredCopy } from '../../../src/runtime/models/priors-feed.ts';
 import { MemoryLogger } from '../fakes.ts';
@@ -184,4 +184,17 @@ test('20.12.2026: the model table\'s scores reach the model by its base; odd val
     efforts: [{ effort: 'high', overall: 52.8, intelligence: 50.4 }], note: `low → max: ${'x'.repeat(288)}…`,
   }, 'another effort at or below 0, the rated one or no entry is none; a note longer than one cell is cut');
   assert.equal(priors.scoresOf('claude-fable-5-2'), undefined);
+});
+
+test('a note too long for one cell ends after its last whole part (" · " step or "; " test), never inside one', () => {
+  const step = (n: number) => `s${n} → t${n}: +${n} for 2× cost (one test)`;
+  const steps = Array.from({ length: 12 }, (_, i) => step(i)).join(' · ');
+  const cut = noteText(steps)!;
+  assert.ok(steps.length > 300 && cut.length <= 300, 'the cell stays at most 300 characters');
+  assert.match(cut, /\(one test\)…$/, 'the last step shown is whole');
+  assert.ok(steps.startsWith(cut.slice(0, -1)) && steps.slice(cut.length - 1).startsWith(' · '), 'it ends exactly where a step ends');
+  const boards = Array.from({ length: 30 }, (_, i) => `board ${i} (overall and all 3 categories)`).join('; ');
+  assert.match(noteText(boards)!, /categories\)…$/, 'a firsts cell ends after a whole board');
+  assert.equal(noteText('short; note'), 'short; note');
+  assert.equal(noteText(' \n '), undefined);
 });

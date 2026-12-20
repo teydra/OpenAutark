@@ -5,7 +5,9 @@
 //   node scripts/model-priors/check.mts [--table <table.json>] [--aa <AA answer the table was built from>] [--model <name>]…
 //   --live <dir>  read "now" from a recorded folder (table.mts --recorded) instead of the network
 // AA now needs ARTIFICIAL_ANALYSIS_API_KEY (AA's free API: one request per page, 100 a day); the key is never printed.
-// Without --aa, AA is not checked, which fails the check: no source passes unchecked.
+// Without --aa, AA is not checked, which fails the check: no source passes unchecked. An --aa answer whose figures do not
+// match the table's aaDigest fails as well. A source that lists a model neither then nor now marks nothing ("–"); a model no
+// source lists fails.
 // Owns: the comparison and its exit code. Never: writes a file, or changes the table.
 
 import { readFileSync } from 'node:fs';
@@ -13,9 +15,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { fetchAa, KEY_ENV } from './generate.mts';
-import { fetchText, FIRSTS, keyOf, readAa, RECORDS, SOURCE_IDS, SOURCES, URLS } from './sources.mts';
+import { fetchText, FIRSTS, matchModels, readAa, RECORDS, SOURCE_IDS, SOURCES, URLS } from './sources.mts';
 import type { Answer, Answers, Figure, First, OpenId, SourceId } from './sources.mts';
-import { firstsText, readLast } from './table.mts';
+import { aaDigest, firstsText, readLast } from './table.mts';
 import type { Row } from './table.mts';
 
 /** The models Stanislaus checks the table by (20.12.2026), each in its newest version. */
@@ -46,34 +48,42 @@ export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answe
     if (!same) differ += 1;
     return same ? '✔' : '✖';
   };
+  // the keys the table gave: a name without its maker meets its row as it did there ("Hy4 (High)" → "tencent hy4")
+  const { keyFor } = matchModels(stored);
   for (const name of models) {
-    const key = keyOf(name);
-    const row = rows.find((entry) => keyOf(entry.name) === key);
+    const key = keyFor(name);
+    const row = rows.find((entry) => entry.key === key);
     lines.push('', `${name}${row ? '' : ' – not in the table'}`);
     if (!row) differ += 1;
+    // a source not compared is already counted once; "no source lists it" then would count the same gap again
+    let listed = 0, unread = 0;
     for (const id of SOURCE_IDS) {
       const source = SOURCES[id].name, read = now[id], link = linkOf(id);
       if (!stored[id] && read === undefined) continue;
       if (read === undefined || failed(read)) {
+        unread += 1;
         lines.push(`  ${mark(false)} ${source}: not read now (${read?.error ?? 'not asked'}) – ${link}`);
         continue;
       }
       if (!stored[id]) {
+        unread += 1;
         lines.push(`  ${mark(false)} ${source}: no stored answer to compare – ${link}`);
         continue;
       }
-      const own = (answer: Answer) => new Map(answer.figures.filter((figure) => keyOf(figure.name) === key).map((figure) => [figure.name, figureText(figure)]));
+      const own = (answer: Answer) => new Map(answer.figures.filter((figure) => keyFor(figure.name) === key).map((figure) => [figure.name, figureText(figure)]));
       const before = own(stored[id]), after = own(read);
       const names = [...new Set([...before.keys(), ...after.keys()])].sort();
-      if (!names.length) lines.push(`  ✔ ${source}: none – ${link}`);
+      listed += names.length;
+      if (!names.length) lines.push(`  – ${source}: none listed, then or now – ${link}`);
       for (const figure of names) {
         const was = before.get(figure), is = after.get(figure);
         lines.push(`  ${mark(was === is)} ${source} "${figure}": ${was ?? 'none'}${was === is ? '' : ` → now ${is ?? 'none'}`} – ${link}`);
       }
     }
+    if (!listed && !unread) lines.push(`  ${mark(false)} no source lists it: a name that changed, or a model the sources dropped`);
     if (failed(firsts)) lines.push(`  ${mark(false)} Arena rank 1: not read now (${firsts.error}) – ${ARENA_DATA}`);
     else {
-      const was = row?.firsts ?? '–', is = firstsText(firsts, key) ?? '–';
+      const was = row?.firsts ?? 'none', is = firstsText(firsts, key, keyFor) ?? 'none';
       lines.push(`  ${mark(was === is)} Arena rank 1 on: ${was}${was === is ? '' : ` → now ${is}`} – ${ARENA_DATA}`);
     }
   }
@@ -97,12 +107,15 @@ export async function main(args: readonly string[], env: Record<string, string |
   const { values } = parseArgs({ args: [...args], options: { table: { type: 'string' }, aa: { type: 'string' }, live: { type: 'string' }, model: { type: 'string', multiple: true } } });
   const file = path.resolve(values.table ?? path.join(HERE, 'model-table.json'));
   const stored: Answers = readLast(file);
-  const { rows = [] } = JSON.parse(readFileSync(file, 'utf8')) as { rows?: Row[] };
+  const { rows = [], aaDigest: digest } = JSON.parse(readFileSync(file, 'utf8')) as { rows?: Row[]; aaDigest?: string };
   const today = new Date().toISOString().slice(0, 10);
   const recorded = values.live && path.resolve(values.live);
   const now: Partial<Record<SourceId, Now<Answer>>> = {};
+  let notBuiltFrom = false;
   if (values.aa) {
     stored.aa = readAa(JSON.parse(readFileSync(values.aa, 'utf8')), today);
+    // the table keeps only a digest of AA's figures: it shows whether --aa is the answer the table was built from
+    notBuiltFrom = digest !== aaDigest(stored.aa);
     const key = env[KEY_ENV]?.trim();
     now.aa = await reading(async () => {
       if (recorded) return readAa(JSON.parse(readFileSync(path.join(recorded, 'aa.json'), 'utf8')), today);
@@ -115,10 +128,12 @@ export async function main(args: readonly string[], env: Record<string, string |
     now[id] = await reading(async () => read(recorded ? readFileSync(path.join(recorded, recordedFile), 'utf8') : await fetchText(id)), recorded ? 1 : TRIES);
   }
   const firsts = await reading(async () => FIRSTS.read(recorded ? readFileSync(path.join(recorded, FIRSTS.file), 'utf8') : await FIRSTS.text()), recorded ? 1 : TRIES);
-  const { lines, differ } = compare(stored, now, values.model?.length ? values.model : CHECKED, rows, firsts);
+  const compared = compare(stored, now, values.model?.length ? values.model : CHECKED, rows, firsts);
+  const differ = compared.differ + (notBuiltFrom ? 1 : 0);
   const shown = path.relative(process.cwd(), file);
   print(`The raw figures of ${shown && !shown.startsWith('..') ? shown : file} against the sources now${recorded ? ` (as recorded in ${recorded})` : ''}: stored → now.`);
-  for (const line of [...lines, '']) print(line);
+  if (notBuiltFrom) print(`✖ ${SOURCES.aa.name}: ${values.aa} is not the answer the table was built from (${digest ? 'its digest differs' : 'the table names none'}) – ${linkOf('aa')}`);
+  for (const line of [...compared.lines, '']) print(line);
   print(differ ? `✖ ${differ} value(s) differ from the sources now: rebuild the table (table.mts) or look into the source.` : '✔ Every raw value matches the sources now.');
   return differ ? 1 : 0;
 }

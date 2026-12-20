@@ -175,7 +175,11 @@ test('20.12.2026: the model table goes into the feed as `scores` – open source
   assert.equal(feedCopy(feed)!.scoresOf('claude-opus-5-5')?.overall, 56.7, 'the app finds it by the engine id');
   assert.ok(feed.$source.includes('Model table') && report.includes('Model table: 1 model bases'), report.join('\n'));
   assert.equal(buildFeed({ judgment, today: '2026-12-20' }).feed.scores, undefined);
-  const committed = JSON.parse(readFileSync(TABLE, 'utf8')) as { sources: Record<string, unknown>; rows: unknown[] };
-  assert.equal('aa' in committed.sources, false, "AA's free access allows no redistribution");
+  const committed = JSON.parse(readFileSync(TABLE, 'utf8')) as { sources: Record<string, unknown>; usualStep: Record<string, unknown>; rows: { name: string; sources: string[]; extended?: string[]; note?: string }[] };
+  assert.equal('aa' in committed.sources || 'aa' in committed.usualStep, false, "AA's free access allows no redistribution");
+  for (const row of committed.rows) {
+    assert.ok(!row.sources.includes('aa') && !row.extended?.includes('aa') && !('open' in row), `${row.name}: no figure of AA's, no score built from it`);
+    assert.doesNotMatch(row.note ?? '', /\bAA\b/, `${row.name}: no effort note from AA's figures`);
+  }
   assert.ok(Object.keys(scoresTable(committed)).length >= 20);
 });
