@@ -35,7 +35,7 @@ export function PersonView({ personId }: { personId: string }) {
   const manage = person && can('people.save') && !person.fromEmployer && !person.owner;
   return (
     <div class="team-view person-view">
-      <Header zone="main" class="person-header" lead={isMobile.value ? backCell(back) : undefined} title={person ? agentName(personId) : personLabel(personId)} cells={phoneFeedbackCells()} />
+      <Header zone="main" class="person-header" lead={isMobile.value ? backCell(back) : undefined} title={personLabel(personId)} cells={phoneFeedbackCells()} />
       <div class="agent-scroll">
         <div class="agent-column">
           {waiting ? <Spinner />

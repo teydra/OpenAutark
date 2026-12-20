@@ -28,7 +28,7 @@ export function peopleCandidates(chat: ConversationSummary, query: string): Pers
 export function PersonMemberRow(props: { chat: ConversationSummary; member: Member; canEdit: boolean }) {
   const { chat, member } = props;
   const person = peopleMap.value.get(member.memberId);
-  const name = person?.name ?? personLabel(member.memberId);
+  const name = personLabel(member.memberId);
   const openPage = () => openMemberProfile(chat, member);
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);

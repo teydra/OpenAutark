@@ -14,6 +14,8 @@ import { computed } from '@preact/signals';
 import type { Avatar as AvatarModel } from '../../shared/model/org.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
+import { externalName } from '../../shared/model/external-contacts.ts';
+import { personLabel } from './chat-naming.ts';
 import { avatarInitials, distinctLooks } from '../../shared/text/avatar-looks.ts';
 import { useFileUrl } from './files.ts';
 import { agents, knownAgentMap, settings } from './store.ts';
@@ -74,7 +76,10 @@ export function AgentAvatar(props: { agentId: string; size?: number; working?: b
   const agent = knownAgentMap.value.get(props.agentId); // an archived agent keeps its name and picture in its old chats
   const person = agent ? undefined : peopleMap.value.get(props.agentId); // F-52: a person of the organisation
   if (person) return <Avatar name={person.name} avatar={person.avatar.value ? person.avatar : undefined} seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />;
-  if (!agent && isHumanActor(props.agentId)) return <Avatar name="?" seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />; // a person not loaded here
+  // A person not loaded here, or an outside contact: round like a person, named for screen readers (task 1.1.9).
+  if (!agent && (isHumanActor(props.agentId) || props.agentId.startsWith('ext:'))) {
+    return <Avatar name={externalName(props.agentId) ?? '?'} title={personLabel(props.agentId)} seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />;
+  }
   return <Avatar name={agent?.name ?? '?'} avatar={agent?.avatar} seed={props.agentId} size={props.size} working={props.working} onClick={props.onClick} agent />;
 }
 

@@ -53,7 +53,7 @@ export function Profile(props: { member: Member; children?: ComponentChildren })
               <Inline class="profile-name" label="Name" required maxLength={80} readOnly={person.owner} value={person.owner ? agentName(id) : person.name} save={(name) => savePerson({ name })} />
               <Inline class="profile-role" label="Title" maxLength={80} value={person.title} save={(title) => savePerson({ title })} />
             </> : <>
-              <h1>{agent?.name ?? (person ? agentName(id) : personLabel(id))}</h1>
+              <h1>{agent?.name ?? personLabel(id)}</h1>
               <div class="profile-role">{agent?.role ?? person?.title}</div>
             </>}
         </div>

@@ -205,7 +205,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
         <div class="message-author">
           {open && <AgentAvatar agentId={message.authorId} size={26} onClick={open} />}
           {open
-            ? <button type="button" class="author-name" onClick={open}>{outside ? personLabel(message.authorId) : agentName(message.authorId)}</button>
+            ? <button type="button" class="author-name" onClick={open}>{message.authorKind === 'agent' ? agentName(message.authorId) : personLabel(message.authorId)}</button>
             : <span class="author-name">{agentName(message.authorId)}</span>}
           {part && <span class="author-tag" title="The part of this task the line is about">{part}</span>}
         </div>

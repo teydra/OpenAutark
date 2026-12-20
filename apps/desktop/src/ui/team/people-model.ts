@@ -13,6 +13,7 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import { externalIds } from '../../shared/model/external-contacts.ts';
 import { isHumanActor, OWNER_ALIAS } from '../../shared/model/people.ts';
 import type { Person, PersonRole } from '../../shared/model/people.ts';
 import { buildOrg, type OrgEntry } from './model.ts';
@@ -160,7 +161,7 @@ export function messageSide(message: Pick<Message, 'authorKind' | 'authorId'>): 
  *  caller or, on a person's device, the CEO – their ids are the Company ID and My ID (Settings › Devices). */
 export function personIds(id: string): Array<{ label: string; value: string }> {
   if (id === HUMAN_ID || id === OWNER_ALIAS) return [];
-  if (!id.startsWith('ext:')) return [{ label: 'ID', value: id }];
-  const [, channel = '', ...rest] = id.split(':');
-  return [{ label: 'Channel', value: channel }, { label: 'ID', value: rest.join(':') }].filter((row) => row.value);
+  const outside = externalIds(id);
+  if (!outside) return [{ label: 'ID', value: id }];
+  return [{ label: 'Channel', value: outside.channel }, { label: 'ID', value: outside.id }].filter((row) => row.value);
 }

@@ -15,6 +15,8 @@ import { can, session } from './session.ts';
 
 export const people = signal<Person[]>([]);
 export const peopleMap = computed(() => new Map(people.value.map((person) => [person.id, person])));
+/** True once this device got the people (a call or its local store): only then is someone not among them gone (task 1.1.9). */
+export const peopleRead = signal(false);
 
 /** True on a person's device (not the owner's window or the owner's phones). */
 export function isPersonSession(): boolean {
@@ -39,6 +41,7 @@ let fromStore = false;
 export function takePeople(list: Person[]): void {
   fromStore = true;
   people.value = list;
+  peopleRead.value = true;
 }
 
 export async function loadPeople(current?: () => boolean): Promise<void> {
@@ -46,7 +49,7 @@ export async function loadPeople(current?: () => boolean): Promise<void> {
   if (!can('people.list')) { people.value = []; return; }
   try {
     const list = await rpc.call('people.list');
-    if (!current || current()) people.value = list;
+    if (!current || current()) { people.value = list; peopleRead.value = true; }
   } catch { /* keep what is shown; the next connect loads again */ }
 }
 

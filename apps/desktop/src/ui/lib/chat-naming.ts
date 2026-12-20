@@ -15,7 +15,8 @@ import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { counterpartId, displayTitle } from '../../shared/text/chat-names.ts';
 import { knownAgentMap, settings } from './store.ts';
-import { peopleMap } from './people.ts';
+import { externalName } from '../../shared/model/external-contacts.ts';
+import { peopleMap, peopleRead } from './people.ts';
 import { selfIdentity } from './self-identity.ts';
 import { taskViews } from './task-map.ts';
 
@@ -67,16 +68,18 @@ export function partnerPage(partner: Member | undefined): { kind: 'agent' | 'per
   return { kind: partner.kind === 'agent' ? 'agent' : 'person', id: partner.memberId };
 }
 
-/** A person nobody here names: no longer in the company, or never in it on this device. */
+/** A person nobody here names once the people are read: no longer in the company, or never in it on this device. */
 export const FORMER_COLLEAGUE = 'Former colleague';
+/** The same while the people are not read yet (offline, still loading): they may well be a colleague. */
+export const UNKNOWN_PERSON = 'Person';
 
-/** A person's name on their page and in a chat's members – also for one this device does not know (task 1.1.9,
- *  20.12.2026): an outside contact by the label its id ends with, anyone else as "Former colleague". */
+/** A person's name on their page, in a chat's members and on a line they wrote – also for one this device does not
+ *  know (task 1.1.9, 20.12.2026): an outside contact by the label its id ends with, anyone else as "Former colleague". */
 export function personLabel(id: string): string {
   const known = memberName(id);
   if (known) return known;
-  if (id.startsWith('ext:')) return id.split(':').pop()?.trim() || 'External contact';
-  return FORMER_COLLEAGUE;
+  if (id.startsWith('ext:')) return externalName(id) ?? 'External contact';
+  return peopleRead.value ? FORMER_COLLEAGUE : UNKNOWN_PERSON;
 }
 
 /** The quiet line under the chat's name: the partner's role (agent) or title (person), else "N agents" / "N members". */
