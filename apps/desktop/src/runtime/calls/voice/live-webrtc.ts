@@ -381,12 +381,12 @@ export function chunks(text: string, max: number): string[] {
     let cut = rest.length;
     while (cut > 0 && Buffer.byteLength(rest.slice(0, cut)) > max) cut = Math.floor(cut * 0.9);
     const space = rest.lastIndexOf(' ', cut);
-    if (space > cut / 2) cut = space;
-    out.push(rest.slice(0, cut).trim());
-    rest = rest.slice(cut).trimStart();
+    if (space > cut / 2) cut = space + 1; // the space ends this piece: the pieces joined are the text again ("rules in", not "rulesin")
+    out.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
   }
-  if (rest.trim()) out.push(rest.trim());
-  return out.filter(Boolean);
+  if (rest.trim()) out.push(rest);
+  return out.filter((piece) => piece.trim());
 }
 
 function parseJson(text: string): Record<string, unknown> | undefined {

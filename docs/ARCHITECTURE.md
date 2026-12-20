@@ -2598,6 +2598,14 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   next turn. **No silent call** (`calls/no-lane.ts`): when no model can run, the call gets one spoken system line. **One
   log line per call turn**: the page measures end of speech → heard → first word → first audio (`ui/chat/call/turn-meter.ts`)
   and sends `calls.turn`; the runtime logs 'call turn' with numbers only.
+* **Who spoke** (owner 20.12.2026; `calls/live/speakers.ts`, `shared/voice/speaker.ts`): the live voice itself names the
+  speaker of each heard turn, no extra model – on gpt-realtime one out-of-band text response per turn over the last turns'
+  audio with their labels (`realtime/openai.ts` `speakerAsk`, `evt_spk_`), stored as `meta.call.speaker`
+  (`chats.setCallSpeaker`). An unknown voice is "Speaker N" until the voice's `rename_speaker` (only for the person's own
+  sound) renames it on every line of the call. The voice brief has its own section `## Who is in this call`
+  (`voice-context.ts` 'people'); a change of people comes as the inform 'participants'. Agents read such a line as
+  `⟦@Name⟧ words` (`context/render.ts`, marks.ts `SPEAKER_OPEN`); a one-connection recording names its turns by the labels
+  (`calls/recording.ts` `said`). GPT-Live has no function tools or out-of-band responses: there only the section.
 * **A call is one row in its chat** (B-075; `runtime/calls/call-log.ts`, `shared/model/call.ts`; owner 04.11.: a call
   log as a bubble): the PC of the device the person calls from writes one quiet status row per call whose `meta.call`
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,

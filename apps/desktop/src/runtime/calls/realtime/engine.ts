@@ -26,6 +26,10 @@ export interface VoiceEngineConfig {
   vocabulary?: string;
   /** More functions besides hand_over (the call voice's tools); their calls go to `events.toolCall`. */
   tools?: readonly VoiceFunction[];
+  /** The model names who spoke each heard turn (events.speaker) – engines that can do it without another model (openai.ts). */
+  speakers?: boolean;
+  /** Who is in the call, as the voice's 'people' section says it (a speaker ask reads it). */
+  participants?: string;
 }
 
 /** What a session reports. Every callback may come at any time until `closed`. */
@@ -40,6 +44,8 @@ export interface VoiceEngineEvents {
   heard(text: string): void;
   /** What the person has said so far in the utterance still running (the whole text so far, not the new piece). */
   heardPartial(text: string): void;
+  /** config.speakers: who spoke the turn heard as `heard` – a name or "Speaker N"; `was`: the placeholder the name replaces. */
+  speaker?(label: string, heard: string, was?: string): void;
   /** A call of one of `config.tools`; resolves to the text the model reads as the function's output. */
   toolCall(name: string, args: Record<string, unknown>): Promise<string>;
   /** What the model said, complete. */

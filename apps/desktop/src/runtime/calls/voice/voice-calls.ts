@@ -36,6 +36,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { VOICE_ELSEWHERE } from '../call-attach.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
+import { labelHeard, speakersNote, speakersOf } from '../live/speakers.ts';
 import { personSource } from '../live/stop-detector.ts';
 import { CallLimits, type MeetingSeat } from './call-limits.ts';
 import { afterLastWords } from './last-words.ts';
@@ -340,6 +341,16 @@ export class VoiceCalls {
       heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDelta: to('answerDelta'), answerDone: to('answerDone'),
       // a tool of the hub's is the person's to use: none for someone else on the line
       delegated: to('delegated'), toolCall: async (name, args) => (live() && held.session && personSource(held.source) ? this.attach(held, candidate).toolCall(name, args) : 'Not available in this call.'), usage: to('usage'), error: to('error'),
+      // config.speakers: the voice named who said a turn – the call's stored line gets it (live/speakers.ts); a new label is told
+      // to the person's voice, whose rename_speaker then names a placeholder it gave
+      speaker: (label, heard, was) => {
+        if (!live()) return;
+        try {
+          const labelled = labelHeard(this.s, held.conversationId, held.callId, heard, label, was);
+          const note = labelled.added && personSource(held.source) ? speakersNote(speakersOf(held.callId)) : '';
+          if (note) held.session?.inform(note, 'speakers');
+        } catch (error) { try { this.s.log.warn('call speaker not stored', { callId: held.callId, error: String(error) }); } catch { /* no log */ } }
+      },
       closed: (reason) => { if (held.gen === gen) this.drop(held, reason); },
     };
   }
