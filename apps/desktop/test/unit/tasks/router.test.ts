@@ -305,22 +305,64 @@ test('LLM way, explain: the caller\'s instructions follow the generic lines; the
   assert.deepEqual([empty.reason, empty.second], [undefined, undefined]);
 });
 
-test('a pick that times out is never written as "Unsure": asked once, the line says the router did not answer, and no pick is recorded', async () => {
+test('4F2 failed: a pick that times out twice is never "Unsure" nor "Not placed": asked twice, placed by the rules with the personal manager, no pick recorded', async () => {
   const h = company(() => ({ by: 'timeout', outcome: 'unsure' }));
   const task = await h.route({ title: 'Send the customer the download link' });
-  assert.equal(h.asked.length, 1, 'one try: the hub retries inside its own deadline');
+  assert.equal(h.asked.length, 2, 'no answer: one more try');
+  assert.equal(task.assigneeKind, 'agent');
   assert.equal(task.assigneeId, 'ag_lukas');
-  assert.match(h.lines(task.id)[0]!.text, /→ Lukas · Not placed – the router did not answer \(timeout\)\. Lukas \(personal manager\) places it\.$/);
+  const line = h.lines(task.id)[0]!.text;
+  assert.match(line, /→ Lukas · Placed by the rules with Lukas \(personal manager\) – the router did not answer twice \(timeout\)\.$/);
+  assert.doesNotMatch(line, /Not placed/);
   assert.equal(task.ledger.routed, undefined, 'no answer is no pick: a later give is no misroute');
 });
 
-test('no model or an unknown answer is no "Unsure" either: the line names the cause', async () => {
+test('4F2 failed: no model or an unknown answer is no "Unsure" either: the line names the causes of both tries', async () => {
   const none = company(() => ({ by: 'none' }));
   const a = await none.route({ title: 'Something' });
-  assert.match(none.lines(a.id)[0]!.text, /Not placed – the router did not answer \(no model answered\)\./);
-  const odd = company(() => ({ by: 'b', outcome: 'unsure' }));
+  assert.equal(a.assigneeId, 'ag_lukas');
+  assert.match(none.lines(a.id)[0]!.text, /Placed by the rules with Lukas \(personal manager\) – the router did not answer twice \(no model answered\)\./);
+  let n = 0;
+  const odd = company(() => (n++ === 0 ? { by: 'b', outcome: 'unsure' } : { by: 'timeout' }));
   const b = await odd.route({ title: 'Something' });
-  assert.match(odd.lines(b.id)[0]!.text, /Not placed – the router did not answer \(unreadable answer\)\./);
+  assert.match(odd.lines(b.id)[0]!.text, /did not answer twice \(unreadable answer, then timeout\)\./);
+});
+
+test('4F2 failed: the second try leaves out what failed the first, and its answer places the work', async () => {
+  const h = company((request) => (request.avoid?.length ? { choice: h.label('Konrad')(request), confidence: 0.8, by: 'llm:other', reason: 'Konrad – GitHub is his.' } : { by: 'none', failed: ['codex-lean', 'model-a'] }));
+  const task = await h.route({ title: 'Look at the GitHub issue' });
+  assert.equal(h.asked.length, 2);
+  assert.equal(h.asked[0]!.avoid, undefined);
+  assert.deepEqual(h.asked[1]!.avoid, ['codex-lean', 'model-a']);
+  assert.equal(task.assigneeId, 'ag_konrad');
+  assert.match(h.lines(task.id)[0]!.text, /Konrad – GitHub is his\.$/);
+});
+
+test('4F2 failed: in a space with a lead the rules place it with that lead', async () => {
+  const h = company(() => ({ by: 'timeout' }));
+  h.org.add(agent('ag_mara', 'Mara', { role: 'Head of Shop', template: 'head', createdAt: 3, spaceId: 'sp_shop', instructions: SYSTEM_MD('Mara', 'I run the shop.') }));
+  const task = await h.route({ title: 'Check the shop texts', spaceId: 'sp_shop' });
+  assert.equal(h.asked.length, 2);
+  assert.equal(task.assigneeId, 'ag_mara', 'never left without an owner');
+  assert.match(h.lines(task.id)[0]!.text, /Placed by the rules with Mara \(lead of this space\) – the router did not answer twice \(timeout\)\.$/);
+});
+
+test('4F2 decision hub: no answer names what failed – a fixed way, the model of a routing way – and avoid skips the fixed way and passes the models on', async () => {
+  const seen: Array<readonly string[] | undefined> = [];
+  const lean = { id: 'codex-lean', available: () => true, decide: async (): Promise<DecisionResult> => { throw new Error('the ChatGPT plan gave no answer'); } };
+  const routing = new LlmDecisionBackend(async (input) => { seen.push(input.exclude); throw Object.assign(new Error('structured runner: overloaded (model-a)'), { modelId: 'model-a' }); });
+  const hub = new DecisionHub({ backends: [lean, routing] });
+  const ask: DecisionRequest = { purpose: 'route', type: 'choice', question: 'Who?', options: ['a', 'b'] };
+  const first = await hub.decide(ask);
+  assert.equal(first.by, 'none');
+  assert.deepEqual(first.failed, ['codex-lean', 'model-a']);
+  let leanAsked = false;
+  const hub2 = new DecisionHub({ backends: [{ ...lean, decide: async () => { leanAsked = true; return { confidence: 0, by: 'x' }; } }, routing] });
+  await hub2.decide({ ...ask, avoid: first.failed });
+  assert.equal(leanAsked, false, 'the fixed way that failed is skipped');
+  assert.deepEqual(seen.at(-1), ['codex-lean', 'model-a'], 'the routing way leaves the failed models out');
+  const odd = new DecisionHub({ backends: [new LlmDecisionBackend(async () => ({ text: '', structured: { choice: 'zzz', confidence: 0.9 }, by: 'model-b' }))] });
+  assert.deepEqual((await odd.decide(ask)).failed, ['model-b'], 'an unreadable answer names its model');
 });
 
 test('decision hub: a "none" is marked as the model\'s answer; an unknown option is not; a deadline that ends the chain is logged', async () => {

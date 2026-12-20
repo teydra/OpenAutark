@@ -171,11 +171,14 @@ function temperatureOf(value: number | undefined): Record<string, number> {
 }
 
 export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
-  return async ({ purpose, system, prompt, schema, signal, files, effort, deadlineMs, temperature, allowPaid }) => {
+  return async ({ purpose, system, prompt, schema, signal, files, effort, deadlineMs, temperature, allowPaid, exclude }) => {
     // allowPaid false: the cost lock holds as with the setting off (no settings: nothing may cost), and the route, which
     // reads the setting, is told to leave those accounts out so a plan or local one answers instead.
     const lock = allowPaid === false ? { ...deps, settings: undefined } : deps;
-    const paid = allowPaid === false ? (deps.accounts.list?.() ?? []).filter((one) => paidCause(one, deps.clock.now()) !== undefined).map((one) => one.id) : [];
+    const paid = [
+      ...(allowPaid === false ? (deps.accounts.list?.() ?? []).filter((one) => paidCause(one, deps.clock.now()) !== undefined).map((one) => one.id) : []),
+      ...(exclude ?? []), // 4F2: the models that just failed this question
+    ];
     const cut = callSignal(deps, signal, deadlineMs); // one time limit for both attempts
     const needs = schema ? { structured: true } : undefined;
     const attempt = async (route: RouteDecision) => {
@@ -221,7 +224,8 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
       }
     }
     const { route, model, result } = done;
-    if (result.stop !== 'done') throw new Error(`structured runner: ${result.error?.message ?? result.stop} (${route.modelId})`); // B-089: the log names the way that failed
+    // B-089: the log names the way that failed; 4F2: `modelId` lets a second try leave that model out
+    if (result.stop !== 'done') throw Object.assign(new Error(`structured runner: ${result.error?.message ?? result.stop} (${route.modelId})`), { modelId: route.modelId });
     return { text: result.text, structured: result.structured, by: route.modelId, effort: route.effort, efforts: model.efforts, ...(result.usage ? { usage: result.usage } : {}) };
   };
 }

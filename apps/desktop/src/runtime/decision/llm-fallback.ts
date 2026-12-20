@@ -77,12 +77,15 @@ function explainOf(answer: Record<string, unknown>): Pick<DecisionResult, 'reaso
 
 export class LlmDecisionBackend implements DecisionBackend {
   readonly id: string;
+  /** The default way runs on the routing engine runner, which picks a model per call (and leaves `avoid` models out). */
+  readonly routes: boolean;
   private run: StructuredRunner;
   private enabled: (request?: DecisionRequest) => boolean;
   private now: () => number;
 
-  constructor(run: StructuredRunner, enabled: (request?: DecisionRequest) => boolean = () => true, now: () => number = Date.now, id = 'llm') {
+  constructor(run: StructuredRunner, enabled: (request?: DecisionRequest) => boolean = () => true, now: () => number = Date.now, id = 'llm', routes = id === 'llm') {
     this.id = id;
+    this.routes = routes;
     this.run = run;
     this.enabled = enabled;
     this.now = now;
@@ -100,7 +103,7 @@ export class LlmDecisionBackend implements DecisionBackend {
     const started = this.now();
     const budget = request.timeoutMs !== undefined && Number.isFinite(request.timeoutMs) && request.timeoutMs > 0 ? request.timeoutMs : undefined;
     const deadline = () => (budget === undefined ? {} : { deadlineMs: Math.max(0, budget - (this.now() - started)) });
-    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: systemFor(request), prompt: lines.join('\n'), schema: schemaFor(request), signal, ...(request.files?.length ? { files: request.files } : {}), ...(effort ? { effort } : {}), ...deadline() });
+    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: systemFor(request), prompt: lines.join('\n'), schema: schemaFor(request), signal, ...(request.files?.length ? { files: request.files } : {}), ...(request.avoid?.length && this.routes ? { exclude: request.avoid } : {}), ...(effort ? { effort } : {}), ...deadline() });
     const sureness = (value: Record<string, unknown> | undefined) => (typeof value?.confidence === 'number' ? value.confidence : value ? 0.5 : 0);
     let result = await ask();
     let answer = parse(result);

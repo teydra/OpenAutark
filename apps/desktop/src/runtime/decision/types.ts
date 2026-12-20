@@ -8,6 +8,8 @@ import type { CacheTokens } from '../engines/types.ts';
 
 export interface DecisionBackend {
   readonly id: string;
+  /** Picks its model per call and leaves a request's `avoid` models out (build list 4F2); without it the backend is one fixed way. */
+  readonly routes?: boolean;
   /** Can answer now – this request, when one is given. Must be cheap (no network). */
   available(request?: DecisionRequest): boolean;
   /** Raw answer; the service validates options and clamps confidence. */
@@ -35,6 +37,8 @@ export type StructuredRunner = (input: {
   temperature?: number;
   /** false: never on an account billed per use, whatever routing.allowPaidFallback says (a job that runs by itself). */
   allowPaid?: false;
+  /** Models (ids) not to route to this time: they just failed this question (build list 4F2). */
+  exclude?: readonly string[];
 }) => Promise<{ text: string; structured?: unknown; by: string; effort?: Effort; efforts?: readonly Effort[]; usage?: { inputTokens: number; outputTokens: number } & CacheTokens }>; // usage: what the call used, when the engine says (inputTokens all input, the cached part beside it); SG: effort = what the call ran at, efforts = what its model supports (empty: unknown)
 
 /** Token used by choice requests for "none of the options fits" (always offered). */

@@ -163,40 +163,47 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
   const lone = targets.length < 2;
   const offered = keep && targets.length ? [...targets, keep] : targets;
   if (!ready || offered.length < 2) return fallback();
-  const ask = async () => {
-    const picture = await readCompanyPicture(s).catch(() => '');
-    return s.decisions!.decide({
-      purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
-      question: keep ? KEEP_QUESTION : PICK_QUESTION, instructions: routerInstructions(s),
-      options: offered.map((target) => target.label),
-      context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
-      ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
-    });
-  };
+  const picture = await readCompanyPicture(s).catch(() => '');
+  const ask = (avoid: readonly string[]) => s.decisions!.decide({
+    purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
+    question: keep ? KEEP_QUESTION : PICK_QUESTION, instructions: routerInstructions(s),
+    options: offered.map((target) => target.label),
+    context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, offered, picture),
+    ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
+    ...(avoid.length ? { avoid } : {}),
+  });
   const byLabel = (label?: string) => targets.find((target) => target.label === label?.trim());
-  // One try: the decision hub already retries and walks its backends inside this deadline (Vera on #398).
+  // Build list 4F2 (batch 4: tasks stood "Not placed"): no answer → once more, leaving out the way or model that failed
+  // (the hub's `failed`); no answer twice → the deterministic owner (space lead, else personal manager), said as such.
   const started = s.clock.now();
-  let cause = 'error';
-  let failure: string | undefined;
-  try {
-    const result = await ask();
-    if (keep && result.choice?.trim() === keep.label) return { kind: 'keep', why: result.reason?.trim() ?? '' };
-    const pick = byLabel(result.choice);
-    const second = byLabel(result.second?.choice);
-    // A target the router names is its pick, however sure it says it is. Unsure is its own "none" (router.md names when) –
-    // never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
-    if (lone && (pick || result.none)) return fallback();
-    if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
-    if (result.none) return fallback({
-      why: result.reason?.trim() ?? '', by: result.by, unsure: true,
-      ...(second ? { second: { id: second.id, ...(result.second?.reason ? { why: result.second.reason } : {}) } } : {}),
-    });
-    cause = result.by === 'timeout' ? 'timeout' : result.by === 'none' ? 'no model answered' : 'unreadable answer';
-  } catch (error) {
-    failure = String(error);
+  const causes: string[] = [];
+  let avoid: string[] = [];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let cause = 'error';
+    let failure: string | undefined;
+    try {
+      const result = await ask(avoid);
+      if (keep && result.choice?.trim() === keep.label) return { kind: 'keep', why: result.reason?.trim() ?? '' };
+      const pick = byLabel(result.choice);
+      const second = byLabel(result.second?.choice);
+      // A target the router names is its pick, however sure it says it is. Unsure is its own "none" (router.md names when) –
+      // never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
+      if (lone && (pick || result.none)) return fallback();
+      if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
+      if (result.none) return fallback({
+        why: result.reason?.trim() ?? '', by: result.by, unsure: true,
+        ...(second ? { second: { id: second.id, ...(result.second?.reason ? { why: result.second.reason } : {}) } } : {}),
+      });
+      cause = result.by === 'timeout' ? 'timeout' : result.by === 'none' ? 'no model answered' : 'unreadable answer';
+      avoid = [...new Set([...avoid, ...(result.failed ?? [])])];
+    } catch (error) {
+      failure = String(error);
+    }
+    causes.push(cause);
+    s.log?.warn('router pick got no answer', { taskId: task.id, cause, attempt: attempt + 1, ms: s.clock.now() - started, ...(avoid.length ? { avoid } : {}), ...(failure ? { error: failure } : {}) });
   }
-  s.log?.warn('router pick got no answer', { taskId: task.id, cause, ms: s.clock.now() - started, ...(failure ? { error: failure } : {}) });
-  return lone ? fallback() : fallback({ why: cause, by: 'none', failed: true });
+  const why = [...new Set(causes)].join(', then ');
+  return lone ? fallback() : fallback({ why, by: 'none', failed: true });
 }
 
 /** The rules' owner when the router does not place it: the personal manager, a colleague's agent, the giver, the person. */
@@ -213,12 +220,13 @@ function ruleOwner(t: TaskServiceImpl, by: string, manager: Agent | undefined, t
 /**
  * The router's line for the task's room (with the handoff): a sure pick's why as the router wrote it; unsure, who decides,
  * what is unclear and the closest target ("Unsure – Lukas (personal manager) decides: no clear request. Closest: Konrad
- * (voice input is the app)."); without any answer, that and who places it ("Not placed – …").
+ * (voice input is the app)."); without an answer on two tries, who got it by the rules and why ("Placed by the rules with
+ * Lukas (personal manager) – the router did not answer twice (timeout)."). The work is placed either way (4F2).
  */
 export function routeLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, receiver: string, routed: Routed): string {
   if (!routed.unsure && !routed.failed) return routed.why;
   const who = `${nameOf(s, receiver)}${routed.rule === 'space' ? ' (lead of this space)' : routed.rule === 'personal' ? ' (personal manager)' : ''}`;
-  if (routed.failed) return `Not placed – the router did not answer (${routed.why}). ${who} places it.`;
+  if (routed.failed) return `Placed by the rules with ${who} – the router did not answer twice (${routed.why}).`;
   const why = routed.why.trim().replace(/[.!]+$/, '');
   const near = routed.second;
   const closest = near ? ` Closest: ${nameOf(s, near.id)}${near.why ? ` (${near.why.replace(/^[^–]*?\s[–-]\s+/, '').replace(/\.$/, '')})` : ''}.` : '';

@@ -13,6 +13,8 @@
 // back to the caller's text like the choice (an unknown second, "none" or the pick itself is left out).
 // 08.12.2026: a picked "none" keeps both too – it is a caller's one "none of these" answer (the task router: the manager decides) –
 // and is marked `none`, so a caller can tell it from no answer; a deadline that ends the chain is logged with the ways tried.
+// Build list 4F2 (20.12.2026): no answer says what `failed` (a fixed way, or the model a routing way ran on), and a
+// request's `avoid` skips those fixed ways and leaves those models out of the route – one second try elsewhere.
 
 import type { DecisionOutcome, DecisionRequest, DecisionResult, DecisionService, Logger } from '../contracts.ts';
 import { NONE_OPTION, type DecisionBackend } from './types.ts';
@@ -82,13 +84,14 @@ export class DecisionHub implements DecisionService {
   private async single(request: DecisionRequest, original: string[], deadline?: AbortSignal): Promise<DecisionResult> {
     const startedAt = performance.now();
     const tried: string[] = []; // for the log when the deadline ends the chain: the last one was still running
+    const avoid = new Set(request.avoid ?? []);
     const ways: Way<DecisionResult>[] = this.options.backends.map((backend) => ({
       name: backend.id,
-      skip: () => (backend.available(request) ? undefined : 'not available'),
+      skip: () => (!backend.routes && avoid.has(backend.id) ? 'failed this question just now' : backend.available(request) ? undefined : 'not available'),
       run: async (signal) => {
         tried.push(backend.id);
         const left = request.timeoutMs === undefined ? request : { ...request, timeoutMs: Math.max(1, Math.round(request.timeoutMs - (performance.now() - startedAt))) };
-        return this.validate(await backend.decide(left, signal), request, original);
+        return this.validate(await backend.decide(left, signal), request, original, backend);
       },
     }));
     try {
@@ -101,20 +104,32 @@ export class DecisionHub implements DecisionService {
     } catch (error) {
       if (error instanceof NoWay) {
         for (const miss of error.misses) if (miss.error !== undefined) this.options.log?.warn('decision backend failed', { backend: miss.way, purpose: request.purpose, error: String(miss.error) });
-        return NO_ANSWER;
+        const failed = error.misses.flatMap((miss) => miss.error === undefined ? [] : this.failedOf(miss.way, modelOfError(miss.error)));
+        return failed.length ? { ...NO_ANSWER, failed: [...new Set(failed)] } : NO_ANSWER;
       }
       if (!request.signal?.aborted) this.options.log?.warn('decision timed out', { purpose: request.purpose, tried, ms: Math.round(performance.now() - startedAt) });
-      return TIMED_OUT; // the request's deadline or its caller's stop ended the chain (decide maps a stop to STOPPED)
+      // 4F2: a fixed way that ran out of time is avoided next; a routing way's model is unknown here, so it may try again
+      const slow = tried.filter((id) => !this.options.backends.find((backend) => backend.id === id)?.routes);
+      return slow.length ? { ...TIMED_OUT, failed: [...new Set(slow)] } : TIMED_OUT; // the request's deadline or its caller's stop ended the chain (decide maps a stop to STOPPED)
     }
   }
 
-  private validate(raw: DecisionResult, request: DecisionRequest, original: string[]): DecisionResult {
+  /** 4F2: what a second try leaves out after `way` failed – the model a routing way ran on, else the way itself. */
+  private failedOf(way: string, model: string | undefined): string[] {
+    const routes = this.options.backends.find((backend) => backend.id === way)?.routes === true;
+    return routes ? (model ? [model] : []) : [way];
+  }
+
+  private validate(raw: DecisionResult, request: DecisionRequest, original: string[], backend?: DecisionBackend): DecisionResult {
     const confidence = Math.max(0, Math.min(1, Number.isFinite(raw.confidence) ? raw.confidence : 0));
     if (request.type === 'choice') {
       const options = request.options ?? [];
       const picked = raw.choice?.trim();
       const index = picked === undefined ? -1 : options.findIndex((option) => option.toLowerCase() === picked.toLowerCase());
-      if (index < 0) return { confidence: 0, by: raw.by, outcome: 'unsure' }; // unknown option = no answer
+      if (index < 0) { // unknown option = no answer; 4F2: says what gave it, for a second try elsewhere
+        const failed = backend ? this.failedOf(backend.id, modelOfBy(raw.by, backend.id)) : [];
+        return { confidence: 0, by: raw.by, outcome: 'unsure', ...(failed.length ? { failed } : {}) };
+      }
       // Map back to the caller's original (un-redacted, un-trimmed) option text.
       const back = (label: string) => original.find((option) => option.trim().toLowerCase() === label.toLowerCase()) ?? label;
       const choice = back(options[index]);
@@ -125,6 +140,17 @@ export class DecisionHub implements DecisionService {
     if (request.type === 'predicate') return typeof raw.value === 'boolean' ? { value: raw.value, confidence, by: raw.by } : { confidence: 0, by: raw.by };
     return typeof raw.score === 'number' && Number.isFinite(raw.score) ? { score: raw.score, confidence, by: raw.by } : { confidence: 0, by: raw.by };
   }
+}
+
+/** The model a failed way's error names (engine-runner.ts sets `modelId`). */
+function modelOfError(error: unknown): string | undefined {
+  const id = (error as { modelId?: unknown } | undefined)?.modelId;
+  return typeof id === 'string' && id ? id : undefined;
+}
+
+/** The model in a backend's `by` ("llm:<model>"), else undefined. */
+function modelOfBy(by: string, way: string): string | undefined {
+  return by.startsWith(`${way}:`) && by.length > way.length + 1 ? by.slice(way.length + 1) : undefined;
 }
 
 /** The context limit of a request: its own contextChars up to MAX_ASKED_CONTEXT_CHARS, else the default. */
