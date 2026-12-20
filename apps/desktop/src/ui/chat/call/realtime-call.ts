@@ -27,6 +27,7 @@ import { micMeter, playMeter } from './levels.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
+import { callOutput } from './call-volume.ts';
 
 const CHUNK_BYTES = 4800; // 100 ms of 24 kHz PCM16
 
@@ -156,7 +157,7 @@ export class RealtimeCall {
     buffer.getChannelData(0).set(samples);
     const source = output.createBufferSource();
     source.buffer = buffer;
-    source.connect(output.destination);
+    source.connect(callOutput(output)); // at the call's level (call-volume.ts, 8-1.18)
     this.relay?.into(source);
     this.playAt = Math.max(this.playAt, output.currentTime);
     playMeter.queue(meterLevel(rms(samples)), performance.now() + (this.playAt - output.currentTime) * 1000, buffer.duration * 1000);

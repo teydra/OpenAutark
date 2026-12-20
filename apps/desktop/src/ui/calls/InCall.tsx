@@ -32,6 +32,7 @@ import { playMeter } from '../chat/call/levels.ts';
 import { legConnecting, liveMiss } from '../chat/call/realtime-call.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
+import { CallVolume } from './CallVolume.tsx';
 import { VoiceSwitch } from './EngineLine.tsx';
 import { captionView, knockingAgents, paidOffNote, titleLine } from './in-call-model.ts';
 import { KnockChip } from './KnockChip.tsx';
@@ -103,6 +104,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
           </p>
         ))}
       </div>
+      <CallVolume conversationId={state.conversationId} />
       <div class="in-call-controls">
         <button type="button" class="call-control" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} onClick={() => setCallMuted(!muted)}>
           <Icon name="microphone" size={20} /><span>{muted ? 'Unmute' : 'Mute'}</span>
