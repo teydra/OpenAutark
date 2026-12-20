@@ -7,7 +7,7 @@
 // nur wenn sie praktisch genau nach Datum sucht": without a place it shows the lines of the last CHAT_DAYS before the newest,
 // at most READ_CHARS; older ones by date (`from`), by seq or page; with a query the lines that hold its words in one chat or all of the agent's – chat-search.ts, chat.search before 19.12.2026, B-050 K5: the lines of the agent's context, chat-lines.ts over context/render.ts),
 // chat.list (archived chats included and marked: archive only hides a chat from the person's list, C2; the title the
-// agent sees, B-050 K2); making chats (chat.create, chat.direct) is in chat-rooms.ts, changing one (members, name, lead,
+// agent sees, B-050 K2); opening chats (chat.open) is in chat-rooms.ts, changing one (members, name, lead,
 // place, reply mode, archive, leaving) is chat.update in chat-update.ts (whom a call names and who may join by an agent:
 // chat-joins.ts), the agent's own messages (edit, delete) in chat-messages.ts.
 // Never: reads chats the agent is not a member of.

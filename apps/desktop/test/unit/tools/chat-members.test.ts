@@ -4,9 +4,9 @@
 // agent that still owns open work in the chat stays until it is handed on; the person can be
 // taken out of an agent's room by its lead or creator, never out of a chat they started or one the
 // runtime opened for them (createdBy SYSTEM_ID, e.g. 'From <PC>'); external members go only by the lead; the person is never added to a room (B-078 D7: the refusal
-// names the 1:1 and chat.create, nobody is told); rename only by the lead or creator and
+// names the 1:1 and chat.open, nobody is told); rename only by the lead or creator and
 // never over a name the person gave; lead only by the current lead, with one line; app-owned
-// chats refuse every change; chat.create hides a hidden room from its first event on.
+// chats refuse every change; chat.open hides a hidden room from its first event on.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -36,7 +36,7 @@ function setup() {
     return { failed: out.isError === true, text, data: out.isError ? undefined : safeJson(text) };
   };
   /** A room Ava starts (she is its creator and lead). */
-  const room = async (args: Record<string, unknown> = {}) => (await run('ag_ava', 'chat.create', { title: 'Research', members: ['ag_ben', 'ag_cal', 'ag_boss'], ...args })).data.chatId as string;
+  const room = async (args: Record<string, unknown> = {}) => (await run('ag_ava', 'chat.open', { title: 'Research', with: ['ag_ben', 'ag_cal', 'ag_boss'], ...args })).data.chatId as string;
   const active = (chatId: string) => h.chats.members(chatId).map((member) => member.memberId);
   const lines = (chatId: string, type: string) => h.chats.messages(chatId).filter((message) => message.meta.status?.type === type);
   return { ...h, run, room, active, lines };
@@ -71,7 +71,7 @@ test('the lead removes an agent with a line; an outsider is refused, the agent\'
 
 test('the person leaves an agent\'s room only by its lead or creator, never a chat they or the runtime started', async () => {
   const h = setup();
-  const chatId = await h.room({ members: ['ag_ben', 'ag_cal', 'ag_boss', HUMAN_ID] });
+  const chatId = await h.room({ with: ['ag_ben', 'ag_cal', 'ag_boss', HUMAN_ID] });
   assert.match((await h.run('ag_boss', 'chat.update', { chat: chatId, remove: [HUMAN_ID] })).text, /Only this chat's lead or creator can take the person out/);
   assert.equal((await h.run('ag_ava', 'chat.update', { chat: chatId, remove: [HUMAN_ID] })).failed, false);
   assert.equal(chatSection(h.chats.summary(chatId)), 'team', 'the room moved to Team activity');
@@ -121,7 +121,7 @@ test('one call hands the lead on and then takes the old lead out (lead runs befo
   assert.equal(h.active(chatId).includes('ag_ava'), false);
 });
 
-test('B-078 D7: the person is never added to a room – the refusal names my 1:1 with them and chat.create; nothing changes, nobody is told', async () => {
+test('B-078 D7: the person is never added to a room – the refusal names my 1:1 with them and chat.open; nothing changes, nobody is told', async () => {
   const h = setup();
   const chatId = await h.room({ hidden: true });
   const first = h.of('conversation.upserted').find((chat) => chat.id === chatId)!;
@@ -131,7 +131,7 @@ test('B-078 D7: the person is never added to a room – the refusal names my 1:1
   const refused = await h.run('ag_ava', 'chat.update', { chat: chatId, add: [HUMAN_ID] });
   assert.equal(refused.failed, true);
   assert.match(refused.text, /^Nothing was changed\. The person is not added to rooms: what they should know I tell them in my 1:1 with them/);
-  assert.match(refused.text, /chat\.create/);
+  assert.match(refused.text, /chat\.open/);
   const summary = h.chats.summary(chatId);
   assert.ok(!summary.members.some((member) => member.memberId === HUMAN_ID && !member.leftAt));
   assert.equal(summary.settings.hiddenFromList, true, 'the internal room stays internal');

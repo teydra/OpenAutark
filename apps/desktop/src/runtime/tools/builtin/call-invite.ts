@@ -4,7 +4,7 @@
 // An agent that is not in the call and calls this on itself knocks: a chip in the call, the voice asks the person, and
 // "ja" lets it in. People are rung like call.ring rings the person (RingPolicy); colleagues of the call's chat get a push
 // to their devices and see Join (Team-Call). Who may come in is one rule (calls-chat.ts mayJoin): a call is as private
-// as its chat. A person is named by id or name the way chat.direct names them (chat-joins.ts namedOne): two of one name
+// as its chat. A person is named by id or name the way chat.open names them (chat-joins.ts namedOne): two of one name
 // are refused with who matched, never picked.
 // Registered in tools/builtin/index.ts; found through tools.find.
 // Owns: the arguments and whom they name. Never: the roles' state (the hub) or how a ring is delivered.
@@ -85,7 +85,7 @@ const invite = defineTool<{ call?: string; agents?: string[]; people?: string[];
     }
     const rings = ringsOf(ctx.services);
     for (const wanted of (args.people ?? []).slice(0, 5)) {
-      // a person by id or by name, as chat.direct names them (chat-joins.ts namedOne): an agent knows the name, not the per_… id
+      // a person by id or by name, as chat.open names them (chat-joins.ts namedOne): an agent knows the name, not the per_… id
       const key = wanted.trim().toLowerCase();
       const id = key === 'the person' || key === 'person' ? HUMAN_ID : namedOne(ctx, wanted);
       if (typeof id !== 'string') { result.refused.push({ name: wanted, why: id.refused }); continue; }

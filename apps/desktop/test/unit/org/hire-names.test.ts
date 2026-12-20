@@ -89,8 +89,8 @@ test('agents.create: a name given stands as given, a missing name becomes a firs
   assert.ok(mara.system.text.startsWith('# Me\nI am Mara, Researcher.\n'), mara.system.text.slice(0, 80));
   assert.equal(mara.system.text, org.instructions(mara.agentId), 'the result carries the hire\'s SYSTEM.md');
   assert.doesNotMatch(mara.system.text, /# How I work|<!--|\{\{/, 'how everyone works is not in it');
-  assert.match(mara.system.next, /^Above is Mara's SYSTEM\.md: who they are and the job I gave them\. [\s\S]*a first line in our 1:1 \(chat\.direct\)/);
-  assert.match(mara.system.next, /\(tasks\.add for Mara\)\. Then I read what they wrote/, 'the field tasks.add takes');
+  assert.match(mara.system.next, /^Above is Mara's SYSTEM\.md: who they are and the job I gave them\. [\s\S]*a first line in our 1:1 \(chat\.open\)/);
+  assert.match(mara.system.next, /\(tasks\.save for Mara\)\. Then I read what they wrote/, 'the field tasks.save takes');
   const designer = org.get(team.results[2].agentId)!;
   assert.ok(FIRST_NAMES.includes(designer.name), `a free first name: ${designer.name}`);
   assert.equal(designer.role, 'Designer');

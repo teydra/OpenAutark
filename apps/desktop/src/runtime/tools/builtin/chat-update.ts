@@ -5,7 +5,7 @@
 // was already done. The rules per change (C2, F-28, B-050 K3/K10, B-078 D7):
 //  - add: agents and people of the organisation (per_…, checked like chat/members-change.ts – active, not revoked; they
 //    read from their join on), by id or name (chat-joins.ts); never "human" – the owner is reached in the agent's 1:1
-//    with him or a group with him (chat.create), so an internal room never pings him – and never into a 1:1
+//    with him or a group with him (chat.open), so an internal room never pings him – and never into a 1:1
 //    (DIRECT_STAYS_TWO); colleagues only by the chat's starter and only with agents they may work with (chat-joins.ts).
 //  - remove: the chat's lead or creator, or a manager in a removed agent's chain; the person only from a chat an agent
 //    started (never one they own or the runtime opened for them, e.g. 'From <PC>' by SYSTEM_ID), by its lead or creator;
@@ -45,7 +45,7 @@ const OPEN: TaskStatus[] = ['open', 'waiting'];
 const ANSWERS: Record<ReplyMode, string> = { auto: 'when the lead or a pick decides', mentions: 'only when @mentioned', all: 'to every message' };
 
 /** D7: the person is reached where they talk with me, never by joining a room of ours. */
-const NO_OWNER_INVITE = 'The person is not added to rooms: what they should know I tell them in my 1:1 with them, and a discussion with them I open as a group with chat.create (members: ["human", …]).';
+const NO_OWNER_INVITE = 'The person is not added to rooms: what they should know I tell them in my 1:1 with them, and a discussion with them I open as a group with chat.open (with: ["human", …]).';
 
 /** The person named the chat: they renamed it, or gave its title when they started it. */
 export function personNamed(chat: Pick<Conversation, 'titleNamed' | 'createdBy' | 'settings'>): boolean {
@@ -210,7 +210,7 @@ const update = defineTool<Args>({
     properties: {
       chat: CHAT_ID_PROPERTY,
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A new name, for a chat I lead or started.' },
-      add: { ...IDS, description: 'Agents or colleagues (ids or names) who read along from now on. A 1:1 stays two; for more of us chat.create makes a group.' },
+      add: { ...IDS, description: 'Agents or colleagues (ids or names) who read along from now on. A 1:1 stays two; for more of us chat.open makes a group.' },
       remove: { ...IDS, description: 'Members who go: agent ids, "human", per_… or external member ids.' },
       lead: { type: 'string', minLength: 1, description: "The agent who leads it from now on: it answers lines addressed to nobody and picks owners for its team's tasks." },
       parent: { type: 'string', maxLength: 64, description: 'Another chat of mine it sits under (one level); "" puts it back on top.' },

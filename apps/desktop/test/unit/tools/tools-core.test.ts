@@ -21,7 +21,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolSpec } from '../../../src/runtime/tools/types.ts';
 
 /** Names a core set may carry before their tool exists (offered once it does). */
-const PENDING = new Set<string>(['chat.open']);
+const PENDING = new Set<string>([]);
 const CODEX = { ownTools: true, via: 'native' as const };
 const HUB = { ownTools: true, via: 'mcp' as const };
 const HTTP = { ownTools: false, via: 'native' as const };

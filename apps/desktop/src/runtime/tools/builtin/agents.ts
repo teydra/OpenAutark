@@ -49,7 +49,7 @@ export const OWN_MOVE_IN_PART = 'I change my own PC from my main turn, not from 
 
 /** B-078: what agents.update says when I send another agent's instructions. */
 function notMineLine(name: string): string {
-  return `SYSTEM.md is ${name}'s own – they write it themselves. I tell ${name} in a chat what I would change there (chat.direct, or the group we work in), and they take in what fits.`;
+  return `SYSTEM.md is ${name}'s own – they write it themselves. I tell ${name} in a chat what I would change there (chat.open, or the group we work in), and they take in what fits.`;
 }
 
 /** 06.12.2026 (R57): why an archived agent without runs, chats or tasks still has a folder in <data>/agents. */

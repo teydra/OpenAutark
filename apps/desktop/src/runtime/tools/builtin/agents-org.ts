@@ -56,13 +56,13 @@ const BESIDE: ReadonlySet<string> = new Set(['head']);
 
 /** B-078: the line a hire result carries – the SYSTEM.md is the new agent's own, and how I start them. */
 export function startLine(name: string): string {
-  return `Above is ${name}'s SYSTEM.md: who they are and the job I gave them. It is theirs, and they grow it as they learn the work. I start ${name} now with the brief for it: a first line in our 1:1 (chat.direct) with who they are for the person and what I found – the colleagues, folders and accounts of the work, an earlier piece that shows what good looks like – or a first real to-do (tasks.add for ${name}). Then I read what they wrote and say what I would sharpen.`;
+  return `Above is ${name}'s SYSTEM.md: who they are and the job I gave them. It is theirs, and they grow it as they learn the work. I start ${name} now with the brief for it: a first line in our 1:1 (chat.open) with who they are for the person and what I found – the colleagues, folders and accounts of the work, an earlier piece that shows what good looks like – or a first real to-do (tasks.save for ${name}). Then I read what they wrote and say what I would sharpen.`;
 }
 
 const HIRE_PROPS = {
   name: { type: 'string', maxLength: 60, description: 'The name the hire goes by, as the person wants it: a first name ("Mara"), a role ("Firmenberater") or both. Without it the hire gets a free first name.' },
   template: { type: 'string', description: 'A key from agents.templates.' }, role: { type: 'string', maxLength: 120, description: 'The job.' },
-  instructions: { type: 'string', maxLength: 8000, description: 'Who the colleague is and for whom they work, a few lines under "## My role"; from there they grow it themselves. Their first piece of work is a to-do of its own (tasks.add).' },
+  instructions: { type: 'string', maxLength: 8000, description: 'Who the colleague is and for whom they work, a few lines under "## My role"; from there they grow it themselves. Their first piece of work is a to-do of its own (tasks.save).' },
   mode: { type: 'string' }, manager: { type: 'string', description: 'Default me; "" is the person.' },
   space: { type: 'string', description: "Default the template's or its manager's space; a private one only from inside it." },
   device: { type: 'integer', minimum: 1, description: "The number of its home PC, where its turns, terminal and screen work run; default this one. It stays there, also while that PC is off; agents.update moves it." },

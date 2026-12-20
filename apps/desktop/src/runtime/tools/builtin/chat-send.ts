@@ -87,7 +87,7 @@ const sendMessage = defineTool<SendArgs>({
     for (const to of targets) {
       const where = lineTarget(ctx.services, ctx.agent.id, to);
       if (!('conversationId' in where)) {
-        failed.push({ to, why: 'refused' in where ? where.refused : `I am no member of a chat ${to} (chat.list shows mine; chat.direct opens my 1:1 with a colleague).` });
+        failed.push({ to, why: 'refused' in where ? where.refused : `I am no member of a chat ${to} (chat.list shows mine; chat.open opens my 1:1 with a colleague).` });
         continue;
       }
       if (!args.force && !where.taskRoom) {
