@@ -22,7 +22,7 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
     declinedLogins: 'company',
   },
   notifications: { enabled: 'user', sound: 'user', ringtone: 'user', quietHours: 'user', pushFor: 'user', computerUse: 'device' },
-  voice: { vocabulary: 'company', realtime: 'company', engine: 'company', localStt: 'device' },
+  voice: { vocabulary: 'company', realtime: 'company', engine: 'company', localStt: 'device', retake: 'company' },
   routing: 'company',
   providers: 'company',
   onboarding: 'company',

@@ -14,7 +14,7 @@ test('spansFromInline: marks become their readings with spans, dictation tags be
   assert.deepEqual(marks, {
     uncertain: [
       { start: 17, end: 22, pct: 65, alts: [{ t: 'Kotex', pct: 25 }, { t: 'Kodecs', pct: 0 }] },
-      { start: 34, end: 38, pct: 30, alts: [{ t: 'Gert', pct: 60 }] },
+      { start: 34, end: 38, pct: 30, alts: [{ t: 'Gert', pct: 60 }], note: 'gert' }, // the fourth field is the note
     ],
     dictated: [{ start: 6, end: 28 }],
   });

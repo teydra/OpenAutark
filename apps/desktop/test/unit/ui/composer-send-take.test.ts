@@ -1,8 +1,8 @@
 // Feedback FCMWNZ0H / FCMWNSOZ (20.11.2026, phone and PC, three times): Send while a take records – with an empty field
 // too – stops it, waits for its words and sends them; Send while a stopped take is still transcribed waits for it; a take
 // cancelled by the + turned × (voice.ts takeCancel) sends nothing. The composer's Send cell is live during both, and the
-// model chip loses its stuck hover box on touch. 18./19.12.2026: such a take goes out as a voice message where another
-// person is in the chat, as plain words where only agents are.
+// model chip loses its stuck hover box on touch. 18.12.2026: such a take alone in the draft goes out as a voice message;
+// owner 20.12.2026: to agents too (19.12.2026 they got the words only).
 // Owns: these assertions only. Never: a real microphone, runtime or rendering (lib/dictation.ts's take is faked).
 
 import { test } from 'node:test';
@@ -79,7 +79,7 @@ test('wish 18.12.2026: with another person in the chat, Send on a take alone in 
   for (const piece of await takeStore.list()) await takeStore.drop(piece.key);
 });
 
-test('19.12.2026: no voice message where only agents are (a person who left, an external guest and an unknown chat too): the words go out, no sound is asked for or stored', async () => {
+test('owner 20.12.2026: where only agents are (a person who left, an external guest and an unknown chat too) the take goes out as a voice message as well – an agent hears it or gets it heard again', async () => {
   const chats = [inChat('ch_agents'), inChat('ch_left', { ...tom, leftAt: 1 }), inChat('ch_guest', { kind: 'external', memberId: 'ext_1' }), 'ch_not_listed'];
   for (const chat of chats) {
     await voice.startDictation(chat);
@@ -87,11 +87,10 @@ test('19.12.2026: no voice message where only agents are (a person who left, an 
     void hear('Bau das bitte', take);
     assert.equal(await settled, true);
     const { text, attachments } = draftFor(chat).peek();
-    assert.deepEqual([chat, askedSound, text, attachments], [chat, false, 'Bau das bitte', []]);
-    const speech = takeDraftSpeech(chat, attachments);
-    assert.deepEqual([!!speech, speech?.recording], [true, undefined], 'dictated words, as before');
+    assert.deepEqual([chat, askedSound, text, attachments.map((file) => file.name)], [chat, true, 'Bau das bitte', ['Dictation.wav']]);
+    assert.equal(takeDraftSpeech(chat, attachments)?.recording, attachments[0]!.fileId, 'the line says which file holds its words');
   }
-  assert.deepEqual(await takeStore.list(), []);
+  for (const piece of await takeStore.list()) await takeStore.drop(piece.key);
 });
 
 test('no voice message: the mic\'s own Stop gives text to read first, and a take beside other words stays text', async () => {

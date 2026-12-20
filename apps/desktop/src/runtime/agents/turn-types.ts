@@ -6,7 +6,7 @@
 // progress signal, tasks/next.ts).
 // Never: other behaviour.
 
-import type { CacheTokens, EarlierTurn, Engine, EngineTurnResult } from '../engines/types.ts';
+import type { CacheTokens, EarlierTurn, Engine, EngineTurnResult, TurnInputItem } from '../engines/types.ts';
 import type { PromptParts, RouteRequest, RunInitiatorCandidate } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
@@ -164,7 +164,7 @@ export interface RoutedTurn {
   promptKey?: string;
   /** What a turn without a session knows from before, as turns ahead of the live block and `input` (context/fresh-start.ts; engines with caps.history). */
   earlier?: EarlierTurn[];
-  input: Array<{ type: 'text'; text: string } | { type: 'image'; path: string; mime: string }>;
+  input: Array<Extract<TurnInputItem, { type: 'text' | 'image' | 'audio' }>>; // audio: a voice message for a model that hears (context/voice-input.ts)
   lastSeq: number;
   /** The volatile sections the session holds once this turn finishes (turn-finish records them; volatile-delta.ts). */
   volatileSent?: Held;

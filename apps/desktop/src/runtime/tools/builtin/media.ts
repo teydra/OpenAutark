@@ -1,7 +1,8 @@
 // Media library tools: media.search (find stored images, recordings, videos and documents by
 // name, description, tags, kind and chat), media.describe (save what a file shows) and
 // media.transcribe (the transcript of a recording or video – the one stored with the file, or one hearing run through
-// RuntimeServices.stt.hearFile (Einfach-Runde 29.11.2026: the one hearing job); addition MM1). With them in `mediaTools`: media.listen
+// RuntimeServices.stt.hearFile (Einfach-Runde 29.11.2026: the one hearing job); addition MM1; for a caller that cannot
+// hear, the tagged hearing-again, media-hearing.ts taggedTranscript). With them in `mediaTools`: media.listen
 // (MM10, media-listen.ts: a listening model's answer about music, sounds and voices; B-058 G9: any
 // recording or video, and without a listening model a local hearing report with sound tags), media.view
 // (media-view.ts: see a stored image or an image file; a stored video comes as keyframes with timestamps and a
@@ -23,7 +24,8 @@ import type { ToolDef } from '../types.ts';
 import { FILE_ID_PROPERTY, failure, json } from '../types.ts';
 import { DATA_NOTE, mediaFileId, readableMedia, TRANSCRIPT_NOTE, untilStopped, view } from './media-common.ts';
 import { generationTools } from './media-generate.ts';
-import { hearsHere } from './media-hearing.ts'; // B-058 G9: the one format/length gate (media/hear-any.ts)
+import { hearsHere, taggedTranscript } from './media-hearing.ts'; // B-058 G9: the one format/length gate (media/hear-any.ts)
+import { MARKS_LEGEND } from '../../../shared/voice/marks.ts';
 import { listen } from './media-listen.ts';
 import { mediaView } from './media-view.ts'; // B-058 G10 (T4): media.view – see a stored image or video, or a workspace image
 import { mediaSegmentTools } from './media-segments.ts'; // media.segments: marked parts of a file, in a memory note
@@ -109,9 +111,12 @@ const transcribe = defineTool<{ file: string; from?: number }>({
       return failure(error instanceof WorkforceError ? error.message : 'The transcription failed.');
     }
     if (transcript === undefined) return failure('Stopped before the transcript was ready.');
+    const tagged = await taggedTranscript(ctx, info); // a caller that cannot hear: heard again with the unsure places marked
+    if (ctx.signal.aborted) return failure('Stopped before the transcript was ready.');
+    if (tagged) transcript = tagged;
     const from = args.from ?? 0;
     const next = from + TRANSCRIPT_CHARS;
-    const out: Record<string, unknown> = { note: TRANSCRIPT_NOTE, media: view(info), transcript: transcript.slice(from, next) };
+    const out: Record<string, unknown> = { note: TRANSCRIPT_NOTE, media: view(info), transcript: transcript.slice(from, next), ...(tagged ? { marks: MARKS_LEGEND } : {}) };
     if (next < transcript.length) Object.assign(out, { truncated: true, next });
     if (from || out.truncated) out.characters = transcript.length;
     if (gate.ok && gate.note) out.transcriptNote = `Possibly incomplete: ${gate.note} when speech to text runs on this PC.`; // never a silent cut

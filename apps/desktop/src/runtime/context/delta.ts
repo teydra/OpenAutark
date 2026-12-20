@@ -6,7 +6,8 @@
 // it, or synced in late with an old time – come too, at most DELTA_LIMIT, from the agent's joining on (owedLines), and the
 // size budget goes to people's lines first.
 // What its live voice said in a call always shows ("(my live voice said: …)", the newest MAX_VOICE_LINES). The new
-// lines carry image inputs (at most 8); an image seen earlier is never attached again. A chat's history for a turn
+// lines carry image inputs (at most 8); an image seen earlier is never attached again. The recordings of people's voice
+// messages among the shown lines go along too (voice-input.ts), for the turn to attach when its model hears audio. A chat's history for a turn
 // without a session is context/fresh-start.ts.
 // Owns: windowing, the total size budget and lastSeq (never past a colleague's still-streaming message – a background
 // run's silent row aside – or one whose attachment text is still being extracted).
@@ -22,6 +23,7 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import type { Row } from '../db/database.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { voiceRecordings, type VoiceRecording } from './voice-input.ts';
 
 
 export const DELTA_LIMIT = 60;
@@ -41,6 +43,8 @@ export interface DeltaResult {
    * a fresh start leaves exactly these out of its turns.
    */
   shown?: string[];
+  /** The recordings of the shown voice messages (owner 20.12.2026: a model that hears gets them as audio). */
+  voice?: VoiceRecording[];
 }
 
 export function renderContext(services: RuntimeServices, agentId: string): RenderContext {
@@ -136,9 +140,12 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
 
   const kept = budget(freshLines.lines, TOTAL_CHARS, freshLines.persons);
   const inText = new Set(kept);
+  const shown = freshLines.ids.flatMap((id, i) => !inText.has(freshLines.lines[i]) ? [] : freshLines.edits.has(i) ? [id, freshLines.edits.get(i)!] : [id]);
+  const said = new Set(shown);
+  const voice = voiceRecordings(visible.filter((message) => said.has(message.id)));
   return {
-    text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq,
-    shown: freshLines.ids.flatMap((id, i) => !inText.has(freshLines.lines[i]) ? [] : freshLines.edits.has(i) ? [id, freshLines.edits.get(i)!] : [id]),
+    text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq, shown,
+    ...(voice.length ? { voice } : {}),
   };
 }
 
