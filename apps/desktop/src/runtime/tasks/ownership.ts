@@ -34,6 +34,7 @@ import { postAsk } from './human.ts';
 import { handOver } from './owners.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { roomOf } from './thread.ts';
+import { BURN_PASS_MS, burnPass } from './burn.ts';
 
 export type TurnInput = Parameters<OwnershipService['afterTurn']>[0];
 
@@ -62,6 +63,7 @@ export class TaskOwnership implements OwnershipService {
   private readonly s: OwnershipDeps;
   private off: (() => void) | undefined;
   private quiet: (() => void) | undefined; // the quiet pass on the runtime's clock (start)
+  private burn: (() => void) | undefined; // the expiring-plan offer (tasks/burn.ts) on the runtime's clock
   /** The 'team' rows being placed now, each with its one running placing (place). */
   private readonly placing = new Map<string, Promise<void>>();
 
@@ -241,6 +243,7 @@ export class TaskOwnership implements OwnershipService {
       if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);
     });
     this.quiet ??= this.s.scheduler?.every(QUIET_PASS_MS, this.s.clock.now() + QUIET_PASS_MS, async () => this.quietPass());
+    this.burn ??= this.s.scheduler?.every(BURN_PASS_MS, this.s.clock.now() + BURN_PASS_MS, async () => burnPass(this.s));
     return () => this.stop();
   }
 
@@ -248,7 +251,8 @@ export class TaskOwnership implements OwnershipService {
     this.off?.();
     this.off = undefined;
     this.quiet?.();
-    this.quiet = undefined;
+    this.burn?.();
+    this.quiet = this.burn = undefined;
   }
 
   /** Work of archived agents goes to their successors. Returns how many of them had some. */
