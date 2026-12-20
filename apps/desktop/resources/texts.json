@@ -69,8 +69,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-leading.md": {
-   "v": 2,
-   "sha256": "2ea1075fd47902268ee76a60c64b3e50a7e407365d06d92e7235ff3262c77be1",
+   "v": 3,
+   "sha256": "f776d764ca0d80f7e1809f396947455b087cf12e9af032be3723879e433efdf6",
    "minApp": "0.3.71"
   },
   "prompts/work-talking.md": {
@@ -474,8 +474,8 @@
    ]
   },
   "skills/phone-access/SKILL.md": {
-   "v": 23,
-   "sha256": "2e5f80335080e1aabc1fa488ddf5f054ce1dd0943ab51fb5d5a8833b5475b376",
+   "v": 24,
+   "sha256": "565c716ffe5f727f97cee8e5a96efb218351133b62ffef1cd9ae935763de1a5a",
    "minApp": "0.3.71",
    "uses": [
     "browser.save_totp",
@@ -540,8 +540,8 @@
    ]
   },
   "skills/reference-curator/SKILL.md": {
-   "v": 2,
-   "sha256": "ea10ad28b4cf848a75f989c3a9b87a6fe0bc266ff291337b058cb59eb5353d33",
+   "v": 3,
+   "sha256": "8e347a653f7edd22c331716bd8774bbd2cd36017956cb4e5df99664bd46abcb4",
    "uses": [
     "knowledge.find",
     "memory.write"
@@ -553,8 +553,8 @@
    "minApp": "0.3.27"
   },
   "skills/representation/SKILL.md": {
-   "v": 2,
-   "sha256": "0cf7c5d82e15c67f65b9ba6e0a09d4d53a6bf137aa3b6441e9057f77230319d9",
+   "v": 3,
+   "sha256": "fe0a06c103dcd1cf38d6f1a87e9123ff28fdb569a9ab47ce522c2414a31ca4f3",
    "uses": [
     "knowledge.find",
     "memory.write"

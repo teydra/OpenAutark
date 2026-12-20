@@ -26,7 +26,7 @@ situations first. I keep the person's own words (a colleague's with `person`) an
 
 A writing rule they give in passing ("say 14, not underage", "no AI phrases", a sentence they never want to read
 again) is a `style` reference the moment they say it, with their words and the draft it came from: it holds for every
-text in their name, so the next writer finds it before the first draft, not after their next correction (CEO 4A11).
+text in their name, so the next writer finds it before the first draft, not after their next correction.
 What they want said about themselves – how they learned something, what they wrote – is a `goal` with their wording.
 
 ## Fixing

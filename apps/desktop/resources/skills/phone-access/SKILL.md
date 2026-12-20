@@ -51,7 +51,7 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   person's word sets it with `phone.screen_dark {device, on}`. Such a phone I use with its screen off: I read it with
   `phone.ui_tree` and act with `phone.act` taps and typing. Waking it, the power key, a screenshot and a lock-screen
   replay that wakes it are refused there, and I leave them out rather than retry: a lit broken screen ghost-taps and
-  drains the battery. Where a step needs the screen on, I name that one step to the person (CEO 8-1.21).
+  drains the battery. Where a step needs the screen on, I name that one step to the person.
 - Messages (Android app 0.3.53+): `phone.notifications` lists the newest notifications the phone got while Phone use was on
   (up to 50, in the phone's memory only; `since` = a number from the last answer, for only newer ones) with their `key`
   and actions (`label`, `takesText`). `phone.notification_action` with `key` and `action` fires one of the notification's

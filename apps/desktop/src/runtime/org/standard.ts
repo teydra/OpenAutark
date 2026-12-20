@@ -28,7 +28,7 @@ export function standardValues(kind: StandardKind, mode: SecurityMode = 'trust')
   return { leads: kind === 'manager' ? 'yes' : '', trust: mode === 'trust' ? 'yes' : '', secure: mode === 'secure' ? 'yes' : '' };
 }
 
-/** The area only an agent who leads gets, after the six (CEO 8-S5: one standing text for workers, one for managers). */
+/** The area only an agent who leads gets, after the six: one standing text for workers, one for managers. */
 export const LEADING = 'work-leading' as const;
 
 /**

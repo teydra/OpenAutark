@@ -1,6 +1,5 @@
 <!--
-The area of "# How I work" only an agent who leads gets, after the six areas (org/standard.ts standardHow; CEO 8-S5/S6/S8:
-one standing text for workers, one for managers). Shipped, without a name or a variable.
+The area of "# How I work" only an agent who leads gets, after the six areas (org/standard.ts standardHow: one standing text for workers, one for managers). Shipped, without a name or a variable.
 minApp: 0.3.71
 -->
 ## Leading
