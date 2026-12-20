@@ -315,7 +315,7 @@ async function readings(text: string, input: EngineTurnInput, emit: (event: Engi
     try { const value: unknown = JSON.parse(full); if (Array.isArray(value)) items = value.length; } catch { /* not JSON */ }
     parts.push(`${match[1]} size → ${JSON.stringify({ chars: full.length, items, truncated: full.includes('[output truncated'), error: output.isError === true })}`);
   }
-  const lines = `${input.system?.stable ?? ''}\n${input.system?.volatile ?? ''}`.split('\n');
+  const lines = `${input.system?.stable ?? ''}\n${input.system?.standing ?? ''}\n${input.system?.volatile ?? ''}`.split('\n');
   for (const match of text.matchAll(PROMPT)) {
     const needle = match[1].trim();
     const found = needle ? lines.filter((line) => line.includes(needle)) : [];
