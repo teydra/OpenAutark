@@ -274,7 +274,8 @@ export class Blobs implements FileStore, Reclaimer {
     const dims = mime.startsWith('image/') ? imageSize(head, mime) : undefined;
     const existing = this.repo.get(id);
     if (holdMs !== undefined && existing) return existing;
-    const ref = existing ?? this.repo.insert({ id, name, mime, size, createdAt: this.deps.clock.now(), ...(dims ?? {}) });
+    // insert keeps a stored row (a later Office name still refines a .zip's type); only a temporary put leaves it untouched.
+    const ref = this.repo.insert({ id, name, mime, size, createdAt: this.deps.clock.now(), ...(dims ?? {}) });
     if (holdMs !== undefined) this.cleanup.trackTemporary(id, ref.createdAt + holdMs);
     else if (existing) this.cleanup.finishTemporary(id);
     this.noteStored(id);

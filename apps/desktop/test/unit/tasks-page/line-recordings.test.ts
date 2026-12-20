@@ -56,7 +56,8 @@ function stopAllVoice(): void {
 function field(key: string) {
   const path = resolve(src, 'tasks/use-dictation.ts');
   const req = createRequire(path);
-  const hooks = { useEffect: (run: () => () => void) => { leave = run(); } };
+  const mount = (run: () => () => void) => { leave = run(); };
+  const hooks = { useEffect: mount, useLayoutEffect: mount };
   let leave = () => undefined as void;
   const code = stripTypeScriptTypes(readFileSync(path, 'utf8')).replaceAll('export ', '')
     .replace(/^import \{([^}]*)\} from '([^']*)';/gm, (_all, names: string, from: string) => `const {${names.replaceAll(' as ', ': ')}} = need('${from}');`).replace(/^import type.*$/gm, '');
