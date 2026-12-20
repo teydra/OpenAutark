@@ -1,4 +1,5 @@
-// C38: recording on the meeting screen: the Record button (on a PC that is in the meeting, while nobody else records), the
+// C38: recording on the meeting screen: the Record button (on any device of the person's in the meeting – a PC's window or,
+// since 20.12.2026, the phone; where the page can record WebM/Opus – while nobody else records), the
 // sheet it opens – who will see it, what the summary should hold –, and the sign everyone in or before the meeting reads. The
 // status line carries the sign while another page is open. Guests have theirs on their own page (guest-page.ts).
 // Owns: that markup. Never: audio (recorder.ts), who may record (runtime/calls/recording.ts).
@@ -9,7 +10,6 @@ import { recordingNotice, type LiveCall } from '../../shared/model/call.ts';
 import { SheetFrame } from '../calls/CallSheet.tsx';
 import { inCallHere } from '../chat/call/CallHeader.tsx';
 import { liveCalls } from '../chat/call/call-notices.ts';
-import { platform } from '../lib/platform.ts';
 import { navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { conversationMap } from '../lib/store.ts';
@@ -39,7 +39,7 @@ export function RecordControl(props: { conversationId: string }) {
   const { conversationId } = props;
   const [busy, setBusy] = useState(false);
   const call = callOf(conversationId);
-  if (platform !== 'desktop' || !can('calls.recordStart') || !canRecord() || !call) return null;
+  if (!can('calls.recordStart') || !canRecord() || !call) return null; // owner 20.12.2026: on the phone too – the recording is made on the PC either way
   if (ownRecording.value?.conversationId === conversationId) {
     const stop = () => { setBusy(true); void stopRecording().catch((error: unknown) => toastError(error, 'Recording not stopped')).finally(() => setBusy(false)); };
     return <Control icon="stop-circle" label="Stop recording" word="Stop" on pressed disabled={busy} onClick={stop} />;
