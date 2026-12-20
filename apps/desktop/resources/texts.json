@@ -2,8 +2,8 @@
  "format": 1,
  "texts": {
   "prompts/after-compaction.md": {
-   "v": 1,
-   "sha256": "198346927b3d479f6f675df39caaa0b3c5d4e3b2bef94635f02e9e1c2295ced3",
+   "v": 2,
+   "sha256": "5976893c8dd7bdff7b87c3bd0b974d5ddeec2bea2dd1022cafda1f85e49818c4",
    "minApp": "0.3.69"
   },
   "prompts/company-how.md": {
@@ -37,8 +37,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-done.md": {
-   "v": 1,
-   "sha256": "2f5166c131b3085116b71721a68bea158aef081cf6bc1a227307567ddab43c7d",
+   "v": 2,
+   "sha256": "014f300fe75d54fce61104ab8ef736e5f09f20e241d554b42cfd4404528733ba",
    "minApp": "0.3.69"
   },
   "prompts/work-handing-over.md": {
@@ -47,13 +47,13 @@
    "minApp": "0.3.69"
   },
   "prompts/work-keeping.md": {
-   "v": 1,
-   "sha256": "c597a5ed545744909bfcdba722931dc6165d512743a492c3a21db0bef1149b1e",
+   "v": 2,
+   "sha256": "b3610368122cc26dd4af3625ba5f452eeb8a4056c95257dea2c1e9bc06a2a27f",
    "minApp": "0.3.69"
   },
   "prompts/work-talking.md": {
-   "v": 4,
-   "sha256": "2dabec1165e0f0b4134a3f2cdcec4ff6c93d8b8bc6ba7a5ffeb1b289a0f4c57a",
+   "v": 5,
+   "sha256": "e90ce9abcf6625deb6df63ed7605ed01f5e6d89e56e1b99aeef181a4cc20e2aa",
    "minApp": "0.3.69"
   },
   "prompts/work-thinking.md": {
@@ -147,14 +147,14 @@
    "minApp": "0.3.27"
   },
   "skills/chats/SKILL.md": {
-   "v": 9,
-   "sha256": "b734aa9b44416c3c41fd6d4eac0c552cce772af00bd3214302e5816812d7c5a1",
-   "minApp": "0.3.57"
+   "v": 10,
+   "sha256": "5b985ca72f27842b286a8cd5b3c5b548f4d10d59d9acc6a81b7855e68269c9cb",
+   "minApp": "0.3.69"
   },
   "skills/competing-attempts/SKILL.md": {
-   "v": 2,
-   "sha256": "eab25f686dab5544d7e5dafd4db0f8e824cb63060aa26c1e069f89aaaa2b2025",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "459c7b2c27831631828e9d963fb413684577ac830717146ab3a706d00179c377",
+   "minApp": "0.3.69"
   },
   "skills/computer-use-windows/SKILL.md": {
    "v": 6,
@@ -297,8 +297,8 @@
    "minApp": "0.3.27"
   },
   "skills/splitting/SKILL.md": {
-   "v": 5,
-   "sha256": "b084b50e3afa071fe58eab7aec7eea07904de96cdfb5b6a260cb2991a3afb024",
+   "v": 6,
+   "sha256": "16db77257e5c3ce8564199995816c204bbd63e0240df1a529b014e933aae5b83",
    "minApp": "0.3.69"
   },
   "skills/system-doctor/SKILL.md": {

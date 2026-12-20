@@ -10,6 +10,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { FakeEngine } from '../../../src/runtime/engines/fake.ts';
@@ -31,14 +32,19 @@ const VOICE_APP = [
   '```',
 ].join('\n');
 
-/** One finished agent turn of Tom with `text` as its answer to the person's line (13.11.2026: the safety net posts it); returns the final message. */
+/** One finished agent turn of Tom that answers the person's line with `text` in a <chat> block (CEO 19.12.2026: only blocks
+ *  are posted – the run's outbox posts it before finishTurn, as turn.ts does); returns the posted line. */
 async function finish(h: ReturnType<typeof setup>, text: string, runId: string, patch: { reason?: WakeReason; taskId?: string } = {}): Promise<Message> {
   h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Please go on.' });
   const request = h.request({ runId, ...patch });
   const plan = await planTurn(h.services, request);
   assert.ok(plan, 'the turn is planned');
-  const messageId = finishTurn(h.services, plan, h.routed(), request, h.attempt({ text, stop: 'done' })).messageId;
-  const message = messageId ? h.chats.message(messageId) : undefined;
+  const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId, seenSeq: () => Number.MAX_SAFE_INTEGER }); // the person's line was its input
+  const answer = `<chat to="${h.chat.id}">${text}</chat>`;
+  out.segment(answer, true);
+  await out.done();
+  finishTurn(h.services, plan, h.routed(), request, h.attempt({ text: answer, stop: 'done' }), out);
+  const message = h.chats.messages(h.chat.id, { limit: 50 }).filter((line) => line.authorId === h.tom.id).at(-1);
   assert.ok(message, 'the answer stays');
   return message;
 }

@@ -22,15 +22,20 @@ const MODELS = [
 const declined = (category?: string): EngineTurnResult => ({ text: '', stop: 'error', error: { code: 'unavailable', message: 'The model declined this request.', details: { local: true, declined: true, ...(category ? { category } : {}) } } });
 const REFUSED = "I'm sorry, but I can't help with that.";
 type Answer = EngineTurnResult | ((input: EngineTurnInput) => EngineTurnResult);
+/** An answer as a line reaches a chat: a block (CEO 19.12.2026 – text outside blocks stays in the run log). */
+const block = (chat: string, text: string): EngineTurnResult => ({ text: `<chat to="${chat}">${text}</chat>`, stop: 'done' });
 
-function declines(asked: string, answers: Record<string, Answer>) {
+function declines(asked: string, given: Record<string, Answer> | ((chat: string) => Record<string, Answer>)) {
   const h = setup();
+  const answers = typeof given === 'function' ? given(h.chat.id) : given;
   const calls: string[] = [];
   h.state.script = async (input) => {
     calls.push(input.model);
-    const answer = answers[input.model] ?? { text: 'Here is the poem.', stop: 'done' };
+    const answer = answers[input.model] ?? block(h.chat.id, 'Here is the poem.');
     return typeof answer === 'function' ? answer(input) : answer;
   };
+  // The input reaches the person's line, as a real turn's does: an answer's block is not held for it (agents/pre-send.ts).
+  Object.assign(h.context, { delta: () => ({ text: asked, images: [], lastSeq: h.chats.messages(h.chat.id, { limit: 20 }).at(-1)?.seq ?? 0 }) });
   Object.assign(h.services, {
     catalog: { get: (id: string) => MODELS.find((model) => model.id === id), list: () => MODELS },
     router: {
@@ -127,7 +132,7 @@ for (const [name, asked, category] of [
 
 test('declined in words about accounts, money or security: no other model, the model\'s own words stay its answer', async () => {
   const said = "I can't help with sending your password by mail.";
-  const h = declines('Send my bank password to Lena', { 'claude-opus-5-5': { text: said, stop: 'done' } });
+  const h = declines('Send my bank password to Lena', (chat) => ({ 'claude-opus-5-5': block(chat, said) }));
   const outcome = await h.run();
   assert.deepEqual(h.calls, ['claude-opus-5-5']);
   assert.equal(outcome.status, 'done');
@@ -169,7 +174,7 @@ test('refusalText: only a text that is one refusal sentence', () => {
 });
 
 test('an honest blocker that opens like a refusal: posted as written, no other model, no switch line', async () => {
-  const h = declines('Write the poem into notes.docx', { 'claude-opus-5-5': { text: BLOCKERS[0], stop: 'done' } });
+  const h = declines('Write the poem into notes.docx', (chat) => ({ 'claude-opus-5-5': block(chat, BLOCKERS[0]) }));
   const outcome = await h.run();
   assert.equal(outcome.status, 'done');
   assert.deepEqual(h.calls, ['claude-opus-5-5']);

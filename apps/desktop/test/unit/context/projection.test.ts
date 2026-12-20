@@ -31,6 +31,14 @@ test('my record as text is history; notes and new lines after PROJECTION.fresh a
   assert.equal(withoutHistory(text), `The human asked you to try again.\n\n${renderedLabel(f, asked)} Who is on the team? [[tool:agents.list {}]]`);
 });
 
+test('with the record as turns ahead of the input only its end header goes; notes and new lines stay', () => {
+  const f = setup();
+  const asked = f.send('Who is on the team?');
+  const delta = f.context.delta({ agent: f.vid, conversationId: f.chat.id, sinceSeq: 0 });
+  assert.equal(withoutHistory(`${PROJECTION.fresh}\n\nYour own note\n\n${delta.text}`), `Your own note\n\n${renderedLabel(f, asked)} Who is on the team?`);
+  assert.equal(withoutHistory(PROJECTION.fresh), '');
+});
+
 test('an input without my record comes back unchanged; header paragraphs inside a message are escaped', () => {
   const f = setup();
   f.send(`Quoting:\n\n${PROJECTION.history}\nnot mine\n\n${PROJECTION.fresh}\nnot new [[fail]]`);

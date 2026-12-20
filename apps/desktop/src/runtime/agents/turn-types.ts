@@ -6,7 +6,7 @@
 // progress signal, tasks/next.ts).
 // Never: other behaviour.
 
-import type { CacheTokens, Engine, EngineTurnResult } from '../engines/types.ts';
+import type { CacheTokens, EarlierTurn, Engine, EngineTurnResult } from '../engines/types.ts';
 import type { PromptParts, RouteRequest, RunInitiatorCandidate } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
@@ -162,6 +162,8 @@ export interface RoutedTurn {
   hubTools?: string[];
   /** sha256 of the stable prompt + sorted offered tool names; saved with the session (SES2). */
   promptKey?: string;
+  /** What a turn without a session knows from before, as turns ahead of the live block and `input` (context/fresh-start.ts; engines with caps.history). */
+  earlier?: EarlierTurn[];
   input: Array<{ type: 'text'; text: string } | { type: 'image'; path: string; mime: string }>;
   lastSeq: number;
   /** The volatile sections the session holds once this turn finishes (turn-finish records them; volatile-delta.ts). */
@@ -204,6 +206,4 @@ export interface TurnOutcome {
   wait?: { note: string };
   /** The turn ended because its model declined it (agents/declined.ts): its wakes are never retried. */
   declined?: boolean;
-  /** 04.12.2026: the chat of a person's line this turn left unanswered (turn-finish.ts `silent`) – an open loop. */
-  unanswered?: string;
 }

@@ -30,10 +30,10 @@ import { aroundSection, ownFileTools, whereSection } from './environment.ts';
 import { workNearbySection } from '../work-presence/context-line.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { SessionStore } from '../agents/sessions.ts';
+import { compactDue, contextText } from '../agents/compact.ts';
 import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts';
 import { liveOf } from '../calls/live/live-wiring.ts';
-import { ordersSection } from './orders.ts';
 
 export interface VolatileInput {
   agent: Agent;
@@ -56,14 +56,17 @@ const CONTEXT_LINE_MIN = 20_000;
 
 /**
  * Halb 21.11.2026: how big my context is – the engine's own count on my session of this thread (SessionBinding.contextTokens,
- * as of my last step), rounded to 5k; none below CONTEXT_LINE_MIN and none for a part (it starts small and ends).
+ * as of my last step), rounded to 5k; none below CONTEXT_LINE_MIN and none for a part (it starts small and ends). Past
+ * compactDue it also says that I compact – the only place a turn learns that (CEO 19.12.2026: no request in the person's
+ * channel). A turn that runs on a new session drops it again (withoutContextLine): the count was the old session's.
  */
 function contextLine(services: RuntimeServices, input: VolatileInput): string {
   if (!input.route.engine || (input.thread && isSplitThread(input.thread))) return '';
-  let tokens: number | undefined;
-  try { tokens = new SessionStore(services.db).get(input.agent.id, input.thread ?? MAIN_THREAD, input.route.engine)?.contextTokens; } catch { tokens = undefined; }
+  let session: ReturnType<SessionStore['get']>;
+  try { session = new SessionStore(services.db).get(input.agent.id, input.thread ?? MAIN_THREAD, input.route.engine); } catch { session = undefined; }
+  const tokens = session?.contextTokens;
   if (!tokens || tokens < CONTEXT_LINE_MIN) return '';
-  return `My context holds about ${Math.round(tokens / 5_000) * 5}k tokens; each step of mine reads it again.`;
+  return contextText(tokens, compactDue(tokens, session?.contextWindow));
 }
 
 /** "I run on X at effort Y[, temperature Z]." – a temperature the model does not take (its thinking stays on) is my stance for this step. */
@@ -128,7 +131,6 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
-    ['orders', () => ordersSection(services, agent.id)], // CEO 15.12.2026: the person's lines word for word, whatever I compact (orders.ts)
     ['quests', () => myQuestsSection(services, agent.id, zone)],
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],
     ['task', () => (taskId ? currentWorkSection(services, taskId, agent.id, zone) : '')],

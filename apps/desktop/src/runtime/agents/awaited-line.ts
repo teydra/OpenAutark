@@ -1,5 +1,6 @@
-// Does a person wait on this agent? One answer for both who ask it: the end of a turn, which sends its closing words to that
-// person (turn-finish.ts personLine), and the turn gate, which lets such a turn go first (dispatch-memory.ts, 10.12.2026).
+// Does a person wait on this agent? One answer for both who ask it: the end of a turn, which leaves that person a failed or
+// stopped line when the turn breaks off (turn-finish.ts personLine), and the turn gate, which lets such a turn go first
+// (dispatch-memory.ts, 10.12.2026).
 // A line is awaited when it reached the agent as its own (chat/addressed.ts) or is the person's request in a task's room,
 // and expects an answer (publishing.ts awaitsAnswer) – never one the agent merely read (a group line to somebody else).
 // Owns: that test. Never: marks a line or posts anything.

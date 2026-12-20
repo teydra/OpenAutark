@@ -36,9 +36,11 @@ function rig(engineId = 'claude') {
   Object.assign(h.services.runs, { get: () => undefined, finish: (_id: string, patch: Partial<Run>) => { finished.push(patch); } });
   const routes: TurnRoute[] = [];
   const inputs: EngineTurnInput[] = [];
-  h.state.script = async (input) => { inputs.push(input); return { text: 'Done.', stop: 'done' }; };
+  // The answer is a block (CEO 19.12.2026: only a block reaches a chat); the input reaches the newest line, so it is not held.
+  h.state.script = async (input) => { inputs.push(input); return { text: `<chat to="${h.chat.id}">Done.</chat>`, stop: 'done' }; };
+  Object.assign(h.context, { delta: () => ({ text: 'Go on.', images: [], lastSeq: h.chats.messages(h.chat.id, { limit: 200 }).at(-1)?.seq ?? 0 }) });
   Object.assign(h.services, { router: { route: async () => ({ ...h.route }) } });
-  const run = (runId: string) => { // the person's line: the answer is awaited and posted
+  const run = (runId: string) => { // the person's line: the answer is posted
     h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Go on.' });
     return new TurnExecutor(() => h.services).execute(h.request({ runId, onRoute: (route) => routes.push(route) }));
   };
@@ -61,7 +63,9 @@ test('my own temperature request runs the turn – engine, activity, switch line
   assert.deepEqual(r.routes, [{ model: OPUS, modelName: 'Claude Opus 5.5', effort: 'medium', engine: 'claude', accountId: r.h.account.id, temperature: 0.6, temperatureSent: false }]);
   assert.deepEqual(r.lines(), ['Tom → Claude Opus 5.5 · medium · temperature 0.6 (stance) – requested by me']);
   assert.deepEqual([r.finished[0]?.route?.temperature, r.finished[0]?.route?.temperatureSent], [0.6, false]);
-  assert.deepEqual([r.answers()[0]?.meta.model, r.answers()[0]?.meta.temperature], ['Claude Opus 5.5', '≈0.6'], 'the finished row: the model samples at its own setting');
+  // The answer is the turn's block (CEO 19.12.2026); its model and temperature are the run's (a block's line carries no turn meta).
+  assert.deepEqual(r.answers().map((message) => message.body), ['Done.']);
+  assert.equal(shownTemperature(r.finished[0]!.route!.temperature!, r.finished[0]!.route!.temperatureSent!), '≈0.6', 'the model samples at its own setting');
 
   // The request is used up: back to the model's own temperature – the live bar and the row show it, the chat gets no line.
   r.ran('run_1', 0.6);
@@ -85,8 +89,8 @@ test('an engine that sends the temperature: no stance mark anywhere', async () =
   assert.equal(r.inputs[0]?.temperature, 0.25);
   assert.deepEqual([r.routes[0]?.temperature, r.routes[0]?.temperatureSent], [0.25, true]);
   assert.deepEqual(r.lines(), ['Tom → Claude Opus 5.5 · medium · temperature 0.25 – requested by me']);
-  assert.equal(r.answers()[0]?.meta.temperature, '0.25');
   assert.equal(r.finished[0]?.route?.temperatureSent, true);
+  assert.equal(shownTemperature(r.finished[0]!.route!.temperature!, true), '0.25');
 });
 
 test('the activity row carries the temperature and whether it is sent; a change of it alone re-emits', async () => {

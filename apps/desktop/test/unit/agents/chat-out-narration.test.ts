@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ChatOutbox, UNSEEN_NOTE } from '../../../src/runtime/agents/chat-out.ts';
+import { takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
@@ -35,20 +36,22 @@ test('Claude stream: a listed thinking block is one narration event, also when t
   assert.equal(parser.answer(), '');
 });
 
-/** One turn on a scripted Claude engine: the frames go through the real parser, attempt, outbox and turn end. */
-async function turn(frames: (otherChat: string) => unknown[], steer?: (line: string) => boolean) {
+/** One turn on a scripted Claude engine: the frames go through the real parser, attempt, outbox and turn end. `called`: the
+ *  turn calls an Autark tool after its frames, so it gets the app notes waiting for it (app-notes.ts) – `told` has them. */
+async function turn(frames: (otherChat: string) => unknown[], called = false) {
   const h = setup();
   Object.assign(h.services.runs, { updateItem: () => {} });
   const other = h.chats.create({ title: 'Konrad', agentIds: [h.tom.id], createdBy: HUMAN_ID });
   const asked = h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Wie weit bist du?' });
   const told: string[] = [];
-  if (steer) Object.assign(h.engine, { steer: async (_runId: string, line: string) => { told.push(line); return steer(line); } });
+  const request = h.request();
   h.state.script = async (input) => {
     const parser = new ClaudeStreamParser(input.onEvent, () => 0);
     for (const line of frames(other.id)) parser.push(line);
+    await new Promise((resolve) => setTimeout(resolve, 0)); // the outbox hands its note over
+    if (called) told.push(...takeAppNotes(request.runId));
     return { text: parser.answer(), stop: 'done' };
   };
-  const request = h.request();
   const plan = (await planTurn(h.services, request))!;
   const routed = { ...h.routed(), lastSeq: asked.seq };
   const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: request.runId });
@@ -68,9 +71,9 @@ test('a block that came back only as a summary: never posted from it, the runnin
     summary('msg_1', `<chat to="${other}">Kurzfassung, nicht mein Wortlaut.</chat>`), tool('msg_1'),
     frame('msg_2', { type: 'text', text: `<chat to="${other}">Stand: der Test läuft.</chat>` }),
     { type: 'result', subtype: 'success', result: '' },
-  ], () => true);
+  ], true);
   assert.deepEqual(t.mine(t.other), ['Stand: der Test läuft.']);
-  assert.deepEqual(t.told, [`[chat delivery] ${UNSEEN_NOTE}`]);
+  assert.deepEqual(t.told, [`[chat delivery] ${UNSEEN_NOTE}`], 'an app note with the next tool result, no person\'s line');
   assert.deepEqual(t.journal, [UNSEEN_NOTE], 'the run log shows it');
   assert.ok(!t.repair.includes(said), 'told once: the next turn is not asked to write it a second time');
 });
@@ -79,28 +82,28 @@ test('several summaries in one attempt: the running turn is told once, the run l
   const t = await turn(() => [
     summary('msg_1', 'First.'), tool('msg_1'), summary('msg_2', 'Second.'), tool('msg_2'), summary('msg_3', 'Third.'), tool('msg_3'),
     frame('msg_4', { type: 'text', text: 'Fertig.' }), { type: 'result', subtype: 'success', result: '' },
-  ], () => true);
+  ], true);
   assert.equal(t.told.length, 1, t.told.join('\n'));
   assert.equal(t.journal.length, 3);
   assert.ok(!t.repair.includes(said));
 });
 
-test('a summary alone addresses no chat: the closing words still answer the person\'s line', async () => {
+test('a summary alone addresses no chat, and the text after it stays in the run log', async () => {
   const t = await turn(() => [
     summary('msg_1', 'Looking at the numbers first.'), tool('msg_1'),
     frame('msg_2', { type: 'text', text: 'Fast fertig, der Test läuft noch.' }),
     { type: 'result', subtype: 'success', result: '' },
-  ], () => true);
-  assert.deepEqual(t.mine(t.chat), ['Fast fertig, der Test läuft noch.']);
+  ], true);
+  assert.deepEqual(t.mine(t.chat), []);
+  assert.deepEqual(t.mine(t.other), []);
 });
 
-for (const [name, steer] of [['the engine takes no line any more', () => false], ['the engine cannot be steered', undefined]] as const) {
-  test(`${name}: the next turn reads it, once for several summaries`, async () => {
-    const t = await turn(() => [
-      summary('msg_1', 'First.'), tool('msg_1'), summary('msg_2', 'Second.'), tool('msg_2'),
-      frame('msg_3', { type: 'text', text: 'Fertig.' }), { type: 'result', subtype: 'success', result: '' },
-    ], steer);
-    assert.equal(t.repair.split(said).length - 1, 1, t.repair);
-    assert.equal(t.journal.length, 2, 'each one stands in the run log');
-  });
-}
+test('no Autark tool call after it: the turn never got the note – the next turn reads it, once for several summaries', async () => {
+  const t = await turn(() => [
+    summary('msg_1', 'First.'), tool('msg_1'), summary('msg_2', 'Second.'), tool('msg_2'),
+    frame('msg_3', { type: 'text', text: 'Fertig.' }), { type: 'result', subtype: 'success', result: '' },
+  ]);
+  assert.deepEqual(t.told, []);
+  assert.equal(t.repair.split(said).length - 1, 1, t.repair);
+  assert.equal(t.journal.length, 2, 'each one stands in the run log');
+});

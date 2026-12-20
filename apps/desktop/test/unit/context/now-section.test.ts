@@ -56,8 +56,9 @@ test("Halb 21.11.2026: my context's size from my session's own count, rounded to
     new SessionStore(f.db).save({ agentId: f.vid.id, conversationId: thread, engine, ref: 'thr_1', generation: 1, cursorSeq: 0, ...(tokens !== undefined ? { contextTokens: tokens } : {}), updatedAt: 0 });
     return nowLine(f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route(), thread }).volatile);
   };
-  assert.ok(sizeOf(152_400).endsWith(' My context holds about 150k tokens; each step of mine reads it again.'), sizeOf(152_400));
-  assert.ok(sizeOf(22_600).includes('My context holds about 25k tokens;'));
+  // CEO 19.12.2026: past compactDue the same plain line says that I compact – no request in the person's channel (agents/compact.ts).
+  assert.ok(sizeOf(152_400).endsWith(' My context holds about 150k tokens; each step of mine reads it again, so I compact (`compact`) at the next good point.'), sizeOf(152_400));
+  assert.ok(sizeOf(22_600).endsWith(' My context holds about 25k tokens; each step of mine reads it again.'), sizeOf(22_600));
   assert.ok(!sizeOf(19_000).includes('My context'), 'below 20k: nothing to say');
   assert.ok(!sizeOf(undefined).includes('My context'), 'no count yet');
   assert.ok(!sizeOf(300_000, 'split:spl_1').includes('My context'), 'a part starts small and ends');

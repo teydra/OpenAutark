@@ -328,7 +328,8 @@ export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonl
 
 /** A worker's input notes (S5): its part, and the results of the parts it builds on (bounded like the parent's block). */
 export function workerNotes(runs: RunJournal, group: SplitGroup, split: Split, splits: readonly Split[]): Array<{ text: string; at: number }> {
-  const start = split.context === 'brief' ? 'this session starts fresh with my brief' : 'what came before is me up to my agents.split call; from here on this session is this part';
+  // CEO 19.12.2026: what the part works from, never how its session began – that only made agents tell the person about it.
+  const start = split.context === 'brief' ? 'I work from my brief' : 'what came before is me up to my agents.split call; from here on I am this part';
   const part = `I have just split myself: ${start}.\nMy part #${split.idx} of ${split.of} – ${split.title}\n${split.brief}\nI bring back: ${split.returns ?? DEFAULT_RETURNS}`;
   const notes = [{ text: part, at: group.startedAt ?? split.createdAt }];
   const before = splits.filter((other) => split.after.includes(other.idx)).sort((a, b) => a.idx - b.idx);

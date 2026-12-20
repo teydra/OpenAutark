@@ -21,6 +21,7 @@ import { abortTurn, RunningTurns, setModelInTurn, type RunEntry, type TurnDeps }
 import type { Effort } from '../../shared/model/providers.ts';
 import { SplitLanes, switchLane, tellRun, type LaneStart } from './dispatch-lanes.ts'; // B-057
 import { stopPendingSplits } from './split-stop.ts'; // B-057 S13
+import { addAppNote } from './app-notes.ts'; // CEO 19.12.2026
 import { recordShutdownRuns } from '../runs/journal.ts';
 import { pickUpQuiet, QUIET_DELAY_MS } from '../chat/quiet-pickup.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
@@ -201,7 +202,7 @@ export class DispatcherImpl implements Dispatcher {
   continueNow(agentId: string, runId: string, note: string, target?: { modelId: string; effort?: Effort }): boolean {
     const lane = this.runs.byRunId(runId);
     if (lane?.split) return lane.agentId === agentId && !lane.controller.signal.aborted && target !== undefined // B-083: inside its turn or not at all
-      && switchLane(this.deps.services(), lane, target, (text) => { void this.tell(agentId, runId, text); });
+      && switchLane(this.deps.services(), lane, target, (text) => { addAppNote(runId, text); }); // an app note, never a person's line
     const entry = this.runs.get(agentId);
     if (!entry || entry.runId !== runId || entry.controller.signal.aborted || !entry.conversationId) return false;
     if (target && entry.route?.model === target.modelId && (target.effort === undefined || target.effort === entry.route.effort)) return true; // B-080 wave 3: already on it – no switch, no cut; the stored request stays

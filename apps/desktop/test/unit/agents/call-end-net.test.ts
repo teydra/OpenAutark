@@ -1,6 +1,7 @@
 // A call line the voice handed over (delivery marked it as the agent's own) was not answered on the call. When the call
-// ends before the work answers, that turn's answer still reaches the person: a person's direct line gets that turn's
-// answer (FIXES-3b, owner 18.11.2026; wave-3b review R1). Owns: these assertions only. Never: real engines, accounts or timers.
+// ends before the work answers, that turn's answer still reaches the person (FIXES-3b, owner 18.11.2026; wave-3b review R1):
+// a work turn after the call answers with a block like any turn (CEO 19.12.2026: nothing posts its other text), a call turn
+// whose call ended while it ran gets its spoken answer as a normal line. Owns: these assertions only. Never: real engines, accounts or timers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +13,7 @@ import { addressedSeqs, markAddressed } from '../../../src/runtime/chat/addresse
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { setup } from './fixture.ts';
 
-test('a handed-over call line whose call ended before the work answered gets that turn\'s answer (wave-3b review R1)', async () => {
+test('a handed-over call line whose call ended before the work answered: a work turn, its text outside blocks stays in the run log (wave-3b review R1)', async () => {
   const h = setup();
   h.chats.send({
     conversationId: h.chat.id, body: 'Call call_gone', kind: 'status', silent: true, authorId: 'system', authorKind: 'system',
@@ -22,8 +23,9 @@ test('a handed-over call line whose call ended before the work answered gets tha
   markAddressed(h.services, line, [h.tom.id]); // the voice handed it over: delivery marked it as Tom's
   const request = h.request({ notes: [{ text: 'From the call: check whether the March invoice is paid.', at: 0 }] });
   const plan = (await planTurn(h.services, request))!;
-  finishTurn(h.services, plan, { ...h.routed(), lastSeq: line.seq }, request, h.attempt({ text: 'Die Märzrechnung ist noch offen.', stop: 'done' }));
-  assert.deepEqual(h.chats.messages(h.chat.id, { limit: 20 }).filter((message) => message.authorId === h.tom.id).map((message) => message.body), ['Die Märzrechnung ist noch offen.']);
+  assert.equal(plan.callId, undefined, 'the call had ended: a work turn, no call turn');
+  finishTurn(h.services, plan, { ...h.routed(), lastSeq: line.seq }, request, h.attempt({ text: 'Ich habe nachgesehen.', stop: 'done' }));
+  assert.deepEqual(h.chats.messages(h.chat.id, { limit: 20 }).filter((message) => message.authorId === h.tom.id).map((message) => message.body), [], 'its text outside blocks stays in the run log');
 });
 
 test('a call that ends while its turn runs: the person\'s line still gets that turn\'s answer, as a normal line (wave-3b review R1/R2)', async () => {
