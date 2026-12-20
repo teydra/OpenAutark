@@ -222,6 +222,25 @@ for (const kind of SESSIONS) {
     assert.equal(h.count(end), 1);
   });
 
+  test(`${kind}: a line read whole with chat.read seq stands once – the next block does not bring it again`, async () => {
+    const h = rig(kind);
+    h.say(LOGO);
+    await h.turn(LOGO_DONE);
+    const end = 'and end on the lighthouse.';
+    h.say(TITLE);
+    await h.turn(TITLE_DONE, { during: async () => {
+      const long = h.say(`Open with the pier. ${'Then the boats leave one by one. '.repeat(200)}${end}`);
+      await h.read(); // the page shows it cut
+      await h.readWhole(long.seq); // then the agent reads it whole
+    } });
+    h.say(CAPTIONS);
+    await h.turn('They are larger now.');
+    assert.equal(h.count(end), 1, 'once: as chat.read gave it whole, not again in the block');
+    h.say(MUSIC);
+    await h.turn(MUSIC_DONE);
+    assert.equal(h.count(end), 1);
+  });
+
   test(`${kind}: lines shown only by id stay marked, and the block promises no more than context.restore`, async () => {
     const h = rig(kind);
     h.say(LOGO);

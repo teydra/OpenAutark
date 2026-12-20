@@ -50,7 +50,7 @@ import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { AnswerVisibility, Message } from '../../shared/model/chat.ts';
 import { shownTemperature, type RunStatus } from '../../shared/model/runs.ts';
 import { repairNotesOf } from './repair-notes.ts';
-import { takeTurnRead } from '../chat/turn-reads.ts';
+import { takeTurnRead, takeWholeReads } from '../chat/turn-reads.ts';
 import { journalAnswer } from './publishing.ts';
 import { awaitedLine } from './awaited-line.ts';
 import { chatBlocks, type ChatOutbox } from './chat-out.ts';
@@ -111,13 +111,13 @@ function madeAny(services: RuntimeServices, agentId: string, runId: string): boo
   try { return madeInRun(services, agentId, runId).length > 0; } catch { return false; }
 }
 
-/** The mark a done turn leaves: what prepare gave, and the person's lines that reached the session while it ran (steered, read, folded in from other chats). */
-function gotLines(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, request: TurnRequest, ref: string, had: number, readTo: number): Held {
+/** The mark a done turn leaves: what prepare gave, and the person's lines that reached the session while it ran (steered, read – a page or one line whole –, folded in from other chats). */
+function gotLines(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, request: TurnRequest, ref: string, had: number, readTo: number, wholes: string[]): Held {
   const { orders: first, ...kept } = turn.volatileSent!; // kept: the sections and the standing text the session was told of
   if (!first || (turn.session && turn.session.ref !== ref)) return kept; // a new session under a resumed turn: none certain
   const own = plan.conversationId;
   const cursor = (chatId: string) => services.chats.members(chatId).find((m) => m.memberId === plan.agent.id && !m.leftAt)?.readSeq ?? 0;
-  const orders = [...first, ...(own ? [...personLines(services, own, turn.lastSeq, had), ...personLines(services, own, plan.memberCursor, readTo, true)] : [])]; // read: as chat.read showed them
+  const orders = [...first, ...wholes, ...(own ? [...personLines(services, own, turn.lastSeq, had), ...personLines(services, own, plan.memberCursor, readTo, true)] : [])]; // read: as chat.read showed them
   for (const chatId of request.control.others?.keys() ?? []) if (chatId !== own) orders.push(...personLines(services, chatId, cursor(chatId), hadTo(request.control, chatId, own)));
   return { ...kept, orders: [...new Set(orders)] };
 }
@@ -167,6 +167,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   const had = Math.max(turn.lastSeq, hadTo(request.control, conversationId, conversationId));
   // B-050 round 4: how far chat.read showed this turn its own chat completely – seen, like its input, once it ends done.
   const readTo = takeTurnRead(services, request.runId, conversationId);
+  const wholes = takeWholeReads(services, request.runId); // the person's lines chat.read showed whole one by one: given once it ends done
 
   // Native session: keep it even for failed turns (the next turn resumes it with the same input).
   if (result.session && turn.engine.caps.sessions) {
@@ -184,7 +185,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     if (result.session.turn) recordTurn(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, request.runId, result.session.turn, services.clock.now());
     if (turn.foldAt && stop === 'done') markApplied(services.db, agentId, thread, turn.foldAt);
     if (result.compacted) forgetSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }); // B-049 F6: compacted by the engine – nothing certain
-    else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, gotLines(services, plan, turn, request, result.session.ref, had, readTo), services.clock.now());
+    else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, gotLines(services, plan, turn, request, result.session.ref, had, readTo, wholes), services.clock.now());
   }
 
   // What the turn said (summary, approach line): its text outside blocks, else its first block.

@@ -26,7 +26,7 @@
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { SPLIT_LIMITS, type SplitGroupView, type SplitPartInput } from '../../../shared/model/splits.ts';
+import { PARTS_AT_ONCE, SPLIT_LIMITS, type SplitGroupView, type SplitPartInput } from '../../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../../contracts/splits.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { turnCwd } from '../../git/records.ts';
@@ -68,7 +68,7 @@ const DESCRIPTION = 'Splits my work into parts of me that run side by side and c
   + 'A part starts fresh and knows only its brief, so the brief carries my understanding: the goal and its reason, what is settled, an example, how the part checks its own result. '
   + 'The parts start when my turn ends, so I end it, and their last words reach me together; notify brings one back early, a note from one wakes me for a whole turn, and wait: true starts them now and answers in this call. '
   + 'A part runs on my model unless I name one. '
-  + `Up to ${SPLIT_LIMITS.partsPerCall} parts per call, and all of them start at once. `
+  + `Up to ${SPLIT_LIMITS.partsPerCall} parts per call; up to ${PARTS_AT_ONCE} of mine run at a time across my groups – more wait for a free place, and a worktree part also for a free worktree. `
   + `Up to ${SPLIT_LIMITS.activeGroupsPerAgent} groups of mine can be at work at a time; another can start once one has ended or I stopped one (agents.split_tell).`;
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
