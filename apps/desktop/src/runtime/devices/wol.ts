@@ -6,12 +6,13 @@
 // Sent: by the Wake button (mesh.ts wake) and once when an agent's call could not reach my own linked PC (call-ends.ts),
 // at most once per PC in RESEND_MS. Whether the PC starts is its BIOS/adapter setting ("Wake on Magic Packet"); a woken
 // PC's app connects by itself.
-// Owns: the packet, the MAC list and its sending. Never: sends to another person's PC, to a MAC no PC named, or beyond
+// Owns: the packet, the MAC list, its sending and the Wake button's order (packet, then helper). Never: sends to another person's PC, to a MAC no PC named, or beyond
 // this network's broadcast addresses and the PC's last LAN addresses.
 
 import dgram from 'node:dgram';
 import os from 'node:os';
 import type { DeviceRecord } from './repo.ts';
+import { ownPc } from './wake.ts';
 
 export const WOL_PORTS = [9, 7] as const;
 /** One packet series per PC at most this often. */
@@ -135,3 +136,17 @@ export async function wakeOnLan(owner: object, record: DeviceRecord, options: { 
   const targets = [...broadcastTargets(options.interfaces), ...lanHosts(record.addresses ?? [])];
   try { return (await sendMagic(macs, targets, options.open)) > 0; } catch { return false; }
 }
+
+/**
+ * Wakes a linked own PC (the Wake button): a packet by its learned MACs first (asleep or off), then the signed wake to its
+ * helper (app closed – wake.ts). When only the packet could go, that counts: the woken PC's app connects by itself.
+ */
+export async function wakeOwn(owner: object, record: DeviceRecord | undefined, now: number, signedWake: () => Promise<void>): Promise<{ packet: boolean }> {
+  const packet = record && ownPc(record) ? await wakeOnLan(owner, record, { now, force: true }) : false;
+  try { await signedWake(); } catch (error) { if (!packet) throw error; }
+  return { packet };
+}
+
+/** 8-L3: a packet for my own linked PC that a call could not reach and is not online, at most once per RESEND_MS. */
+export const lanWakeOf = (owner: object, record: DeviceRecord | undefined, now: number): Promise<boolean> =>
+  record && ownPc(record) && record.status !== 'online' ? wakeOnLan(owner, record, { now }) : Promise.resolve(false);

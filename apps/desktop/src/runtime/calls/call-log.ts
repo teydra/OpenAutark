@@ -18,7 +18,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
-import { CALL_LINES, OUTSIDE_LEG, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
+import { OUTSIDE_LEG, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
 import { askedKind, attachOrRefuse, heldBy, quietHolder, quietLegs, type Attached, type AttachKind, type Taken } from './call-attach.ts';
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
@@ -28,7 +28,7 @@ import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { applyNote, callRowId, deviceNote, followLines, handoffOf, joinOf, lineOf, notedDevice, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
+import { applyNote, callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, notedDevice, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
 import { noteByPeer, otherPerson, recordingToHolder } from './call-peer.ts';
 
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
@@ -400,12 +400,8 @@ export class CallLog {
   private heard(message: Message): void {
     for (const call of [...this.calls.values()]) {
       const line = lineOf(this.s, call, message);
-      // A line that grew in place (calls/live/utterance.ts, 7-1.4) keeps its place in the row with its new words.
-      if (line) this.write(call.rowId, (record) => {
-        const had = record.lines.find((entry) => entry.messageId === line.messageId);
-        if (!had) return { ...record, lines: [...record.lines, line].slice(-CALL_LINES) };
-        return had.text === line.text ? record : { ...record, lines: record.lines.map((entry) => (entry === had ? { ...entry, text: line.text } : entry)) };
-      });
+      if (line) this.write(call.rowId, (record) => withLine(record, line)); // a line that grew in place keeps its place (call-row.ts)
+
     }
   }
 

@@ -8,7 +8,7 @@
 // Owns: the tool's words, the descent check and the platform commands. Never: ends or closes a process, or caps one the
 // agents did not start.
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../../host/child-process.ts';
 import { readFileSync } from 'node:fs';
 import { WorkforceError } from '../../shared/errors.ts';
 import { defineTool } from '../tools/builtin/util.ts';

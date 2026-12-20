@@ -1,4 +1,5 @@
 // A call line that only asks for the sound ("leiser" / "lauter"). Shared: the UI steps the volume by it, the transcript keeps such a line apart.
+// Owns: the words that ask for a softer or louder voice. Never: changes the volume itself.
 
 // "(bitte) (etwas|ein bisschen|noch) leiser (bitte)", "lauter", "quieter", "louder", "turn it down/up" – the whole line, nothing else.
 const FILL = String.raw`(?:bitte|mal|etwas|ein\s+bisschen|bisschen|ein\s+wenig|noch|viel|mach(?:\s+es)?|sprich|rede|please|a\s+bit|a\s+little|bit|much|be|speak|talk|it|du|kannst\s+du|could\s+you|can\s+you)`;

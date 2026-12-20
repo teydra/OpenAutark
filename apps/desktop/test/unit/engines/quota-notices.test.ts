@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { noticeKind } from '../../../src/runtime/engines/acp/protocol.ts';
 import { billingError } from '../../../src/runtime/engines/billing.ts';
 import { limitFromText } from '../../../src/runtime/engines/quota-wait.ts';
-import { codexLimit } from '../../../src/runtime/engines/codex/turn.ts';
+import { codexLimit } from '../../../src/runtime/engines/quota-wait.ts';
 import { holdRefusal } from '../../../src/shared/model/providers.ts';
 
 const HOUR = 3_600_000;

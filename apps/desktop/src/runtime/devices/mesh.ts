@@ -27,8 +27,8 @@ import { withLink } from './link-quality.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts';
 import { MeshRetries, type RetryReason } from './mesh-retry.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
-import { ownPc, sendWake, wakeKey, type Waker } from './wake.ts';
-import { ownMacs, wakeOnLan } from './wol.ts';
+import { sendWake, wakeKey, type Waker } from './wake.ts';
+import { lanWakeOf, ownMacs, wakeOwn } from './wol.ts';
 import { EVERY_LINK, MeshMethods, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
 import { behindOf } from './sync/health.ts';
@@ -149,21 +149,8 @@ export class DeviceMesh implements DeviceService {
   /** Before a deliberate stop: why this PC goes, to every live link (away.ts, at most BYE_MS). */
   bye(reason: ByeReason): Promise<void> { return sayBye([...this.links.values()].filter((link) => !link.peer.channel.closed).map((link) => link.peer), reason); }
   /** Wakes a linked own PC whose app is closed, through its wake helper (wake.ts). */
-  /**
-   * Wakes a linked own PC: a Wake-on-LAN packet by its learned MACs first (asleep or off – wol.ts), then the signed wake to
-   * its helper (app closed – wake.ts). When only the packet could go, that counts: the woken PC's app connects by itself.
-   */
-  async wake(deviceId: string): Promise<{ packet: boolean }> {
-    const record = this.repo.get(deviceId), now = this.deps.clock.now();
-    const packet = record && ownPc(record) ? await wakeOnLan(this, record, { now, force: true }) : false;
-    try { await sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now); } catch (error) { if (!packet) throw error; }
-    return { packet };
-  }
-  /** 8-L3: a packet for my own linked PC that a call could not reach, at most once per RESEND_MS (call-ends.ts). */
-  lanWake(deviceId: string): Promise<boolean> {
-    const record = this.repo.get(deviceId);
-    return record && ownPc(record) && record.status !== 'online' ? wakeOnLan(this, record, { now: this.deps.clock.now() }) : Promise.resolve(false);
-  }
+  wake(deviceId: string): Promise<{ packet: boolean }> { const record = this.repo.get(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // Wake-on-LAN, then the helper's signed wake (wol.ts)
+  lanWake(deviceId: string): Promise<boolean> { return lanWakeOf(this, this.repo.get(deviceId), this.deps.clock.now()); } // 8-L3: my own PC a call could not reach (call-ends.ts)
 
   /** This PC's identity as the connect flow presents it. */
   selfInfo(): PeerInfo {
@@ -418,10 +405,8 @@ export class DeviceMesh implements DeviceService {
   }
 
   private sendAddresses(deviceId: string): void {
-    const addresses = this.selfInfo().addresses;
-    const caps = this.self().caps; // with them, so a phone that attaches here shows on that PC too (phone/linked.ts)
-    const peer = this.links.get(deviceId)?.peer;
-    void peer?.call(ADDRESSES_METHOD, { addresses, caps }, { timeoutMs: 10_000 }).catch(() => undefined);
+    const peer = this.links.get(deviceId)?.peer; // the caps with them, so a phone that attaches here shows on that PC too (phone/linked.ts)
+    void peer?.call(ADDRESSES_METHOD, { addresses: this.selfInfo().addresses, caps: this.self().caps }, { timeoutMs: 10_000 }).catch(() => undefined);
   }
 
   /** A linked PC this mesh connects to: not revoked, not this PC, not a colleague's (P5: unlinked until P6). */
@@ -445,8 +430,7 @@ export class DeviceMesh implements DeviceService {
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
     const userName = record.user === undefined ? undefined : this.deps.userName?.(record.user);
     const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
-    const link = this.links.get(record.id), via = link && !link.peer.channel.closed ? link.via : undefined; // 7-2.4: direct, WebRTC or the meeting tunnel
-    const shown = via ? { ...device, via } : device;
+    const link = this.links.get(record.id), shown = link?.via && !link.peer.channel.closed ? { ...device, via: link.via } : device; // 7-2.4: direct, WebRTC or the meeting tunnel
     return this.updateOnly(record.id) ? { ...shown, outdated: record.caps.version ? { version: record.caps.version } : {} } : shown;
   }
 

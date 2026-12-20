@@ -130,8 +130,7 @@ export class CallLive implements CallLiveHub {
   // ------------------------------------------------------------------ reading
 
   entry(callId: string): LiveEntry | undefined { return this.entries.get(callId); }
-  /** The call's record row (its ring, lines), read at its source. */
-  recordOf(entry: LiveEntry): CallRecord | undefined { return quiet(() => this.deps.log.record(entry.state.conversationId, entry.state.callId), undefined); }
+  recordOf(entry: LiveEntry): CallRecord | undefined { return quiet(() => this.deps.log.record(entry.state.conversationId, entry.state.callId), undefined); } // its row (ring, lines), read at its source
   all(): LiveEntry[] { return [...this.entries.values()]; }
   state(callId: string): CallLiveState | undefined { return this.entries.get(callId)?.state; }
   byChat(conversationId: string): CallLiveState | undefined { return this.entryOf(conversationId)?.state; }

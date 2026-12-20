@@ -5,7 +5,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
-import { AUDIO_PORT_LEG, CALL_LINE_TEXT, OUTSIDE_LEG, callDevices, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, OUTSIDE_LEG, callDevices, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -181,6 +181,12 @@ export function lineOf(s: RuntimeServices, call: LineCall, message: Message): Ca
   return text ? { at: message.createdAt, ...speaker(s, call, message), text, messageId: message.id } : undefined;
 }
 
+/** The row with a heard line: a new one at the end (the newest CALL_LINES); one that grew in place (live/utterance.ts, 7-1.4) keeps its place with its new words. */
+export function withLine(record: CallRecord, line: CallLine): CallRecord {
+  const had = record.lines.find((entry) => entry.messageId === line.messageId);
+  if (!had) return { ...record, lines: [...record.lines, line].slice(-CALL_LINES) };
+  return had.text === line.text ? record : { ...record, lines: record.lines.map((entry) => (entry === had ? { ...entry, text: line.text } : entry)) };
+}
 /** The person on this PC's devices as a call names them (profile name; none without one). */
 export const personHere = (s: RuntimeServices): { person?: string } => { const name = quiet(() => s.settings.get().profile?.name?.trim().slice(0, 60), undefined); return name ? { person: name } : {}; };
 
