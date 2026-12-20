@@ -34,3 +34,22 @@ test('a copy takes the first free name, never overwrites, and the same file agai
     assert.equal(readdirSync(folder).length, 3);
   } finally { temp.cleanup(); }
 });
+
+test('another recording of the same name and the same size is not taken for the copy that is there', async () => {
+  const temp = tempDir();
+  try {
+    const folder = path.join(temp.dir, 'media', 'recordings');
+    const source = path.join(temp.dir, 'sound.webm');
+    writeFileSync(source, Buffer.alloc(100, 1));
+    const first = await keepCopy(folder, 'Sales 2026-12-20 10.00.webm', source);
+    writeFileSync(source, Buffer.alloc(100, 2));
+    const second = await keepCopy(folder, 'Sales 2026-12-20 10.00.webm', source);
+    assert.equal(path.basename(second), 'Sales 2026-12-20 10.00 2.webm', 'same size, other bytes: a copy of its own');
+    assert.deepEqual(readFileSync(first), Buffer.alloc(100, 1));
+    assert.equal(await keepCopy(folder, 'Sales 2026-12-20 10.00.webm', source), second, 'and this one again is found under its own name');
+    const notes = await keepCopy(folder, 'Sales transcript.md', Buffer.from('# Ann\n'));
+    assert.notEqual(await keepCopy(folder, 'Sales transcript.md', Buffer.from('# Ben\n')), notes, 'bytes too');
+    assert.equal(await keepCopy(folder, 'Sales transcript.md', Buffer.from('# Ann\n')), notes);
+    assert.equal(readdirSync(folder).length, 4);
+  } finally { temp.cleanup(); }
+});

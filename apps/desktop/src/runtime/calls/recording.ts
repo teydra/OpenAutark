@@ -9,8 +9,8 @@
 // At the end one quiet line of the person who recorded goes into the call's chat, with the sound and the transcript attached
 // and the summary added when it is written (recording-summary.ts). Everything that reads it – people, agents, a later delete – follows that chat's
 // rights; the transcript is also what an agent gets when it opens the sound. Both also get the media tags and a copy in the
-// workspace's media folder (recording-media.ts, owner 20.12.2026). Then the folder goes. What a stop left here is
-// finished at the next start (finishLeftOver).
+// workspace's media folder (recording-media.ts, owner 20.12.2026), a step of its own in the log: a crash right after the
+// message still gets them. Then the folder goes. What a stop or a crash left here is finished at the next start (finishLeftOver).
 // Owns: that folder, the order of these steps and the message. Never: the microphone, the sign's rules, who may read a chat.
 
 import { appendFile, copyFile, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
@@ -57,9 +57,11 @@ const LABEL_NEAR_MS = 20_000;
 interface Start { id: string; conversationId: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
 interface Turn { turn: number; name: string; at: number; done?: true; text?: string; lost?: true }
 /** One line of the log; together they are the recording as far as it is known. */
-type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string } | { failed: true };
+type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string } | { kept: true } | { failed: true };
 interface Recording {
   start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number; who?: string }; posted?: string;
+  /** Its media tags and the media folder's copy are made (keep). */
+  kept?: true;
   /** How often it could not be finished. */
   failed: number;
   /** Bytes of sound, and when the last of it came. */
@@ -79,6 +81,7 @@ function take(rec: Recording, line: Line): void {
     else if (turn) turn.lost = true;
   } else if ('end' in line) rec.end = { why: line.end, at: line.at, ...(line.who ? { who: line.who } : {}) };
   else if ('failed' in line) rec.failed++;
+  else if ('kept' in line) rec.kept = true;
   else rec.posted = line.posted;
 }
 
@@ -308,6 +311,7 @@ export class Recordings {
       const said = this.said(rec);
       if (this.s.chats.get(conversationId) && (rec.bytes || rec.turns.size || BROKE_OFF[rec.end!.why])) {
         if (!rec.posted) await this.post(rec, said);
+        if (!rec.kept) await this.keep(rec, said);
         await summarise({ s: this.s, open: this.options.open, stopped: () => this.stopped }, rec, said);
         if (this.stopped) return;
       }
@@ -374,30 +378,29 @@ export class Recordings {
     return out.sort((a, b) => a.at - b.at);
   }
 
-  private async post(rec: Recording, said: Said[]): Promise<void> {
-    const { conversationId, startedAt, title, id } = rec.start;
+  /** Its name, length and transcript, the same each time: a step done again after a restart makes the same files. */
+  private made(rec: Recording, said: Said[]) {
+    const { startedAt, title } = rec.start;
     const long = Math.max(0, rec.end!.at - startedAt);
     const when = new Date(startedAt);
     const name = `${title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim() || 'Meeting'} ${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())} ${two(when.getHours())}.${two(when.getMinutes())}`;
     const names = [...new Set(said.map((line) => line.name))];
     const lost = [...rec.turns.values()].filter((turn) => turn.lost).length;
-    const words = said.length > lost;
     const transcript = [`# ${title}: transcript`, `${day(startedAt)}, ${lasted(long)}. Spoke: ${names.join(', ')}.`, ...said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`)].join('\n\n') + '\n'; // Markdown joins single lines: each is a paragraph, here and in the message
+    return { long, name, names, lost, words: said.length > lost, transcript, named: path.join(rec.dir, `${name}.webm`) };
+  }
+
+  private async post(rec: Recording, said: Said[]): Promise<void> {
+    const { conversationId, startedAt, id } = rec.start;
+    const { long, name, names, lost, words, transcript, named } = this.made(rec, said);
     const attachments: Attachment[] = [];
-    const named = path.join(rec.dir, `${name}.webm`);
-    let soundId: string | undefined, transcriptId: string | undefined;
     if (rec.bytes) {
       if (!(await writeWithDuration(path.join(rec.dir, SOUND), named, long))) await copyFile(path.join(rec.dir, SOUND), named);
       const sound = await this.s.files.putPath(named, 'audio/webm');
-      soundId = sound.id;
       attachments.push({ ...toAttachment(sound), mime: 'audio/webm', durationMs: long }); // the store names every WebM video/webm by its bytes; the chat shows a player at once
       if (words) storeHearing(this.s, sound.id, transcript);
     }
-    if (words) {
-      const file = await this.s.files.put(Buffer.from(transcript, 'utf8'), `${name} transcript.md`, 'text/markdown');
-      transcriptId = file.id;
-      attachments.push(toAttachment(file));
-    }
+    if (words) attachments.push(toAttachment(await this.s.files.put(Buffer.from(transcript, 'utf8'), `${name} transcript.md`, 'text/markdown')));
     const body = [
       `**Recording of this meeting** · ${day(startedAt)} · ${lasted(long)}`,
       ...(names.length ? [`Spoke: ${names.join(', ')}`] : []),
@@ -411,6 +414,17 @@ export class Recordings {
     const message = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } });
     await this.jot(rec, { posted: message.id });
     this.s.log.info('call recording posted', { recording: id, message: message.id, spoke: names.length, lost });
-    await keepRecording(this.s, id, { name, named: soundId ? named : undefined, transcript: transcriptId ? transcript : undefined, soundId, transcriptId });
+  }
+
+  /**
+   * The media tags and the media folder's copy of what the message brought (recording-media.ts). Its own line in the log: a
+   * crash after the message makes them at the next start, and a copy made before the crash is not made twice (keepCopy).
+   */
+  private async keep(rec: Recording, said: Said[]): Promise<void> {
+    const files = this.s.chats.message(rec.posted!)?.attachments ?? [];
+    const sound = files.find((file) => file.name.endsWith('.webm')), notes = files.find((file) => file.name.endsWith(' transcript.md'));
+    const { name, transcript, named } = this.made(rec, said);
+    await keepRecording(this.s, rec.start.id, { name, named: sound ? named : undefined, transcript: notes ? transcript : undefined, soundId: sound?.fileId, transcriptId: notes?.fileId });
+    await this.jot(rec, { kept: true });
   }
 }

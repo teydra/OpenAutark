@@ -9,7 +9,8 @@
 // Neither step may cost the message: a copy or a tag that fails is logged and the recording still comes into its chat.
 // Owns: the folder's name, the names in it and the tags. Never: who may read the chat's attachments, the recording itself.
 
-import { constants } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { constants, createReadStream } from 'node:fs';
 import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -37,18 +38,27 @@ function nth(file: string, attempt: number): string {
   return `${file.slice(0, file.length - ext.length)} ${attempt}${ext}`;
 }
 
+/** The SHA-256 of a file (read in parts: a sound can be 90 MB) or of bytes. */
+async function digest(from: string | Uint8Array): Promise<string> {
+  const hash = createHash('sha256');
+  if (typeof from !== 'string') return hash.update(from).digest('hex');
+  for await (const chunk of createReadStream(from)) hash.update(chunk as Buffer);
+  return hash.digest('hex');
+}
+
 /**
- * Puts `from` (a file's path, or the bytes) into `folder` as `file`, under the first free name; an earlier copy of the same
- * size under one of these names counts as this one, so a recording finished again after a restart is not there twice.
- * Returns the path it is at.
+ * Puts `from` (a file's path, or the bytes) into `folder` as `file`, under the first free name; an earlier copy with the same
+ * bytes under one of these names counts as this one, so a recording finished again after a restart is not there twice –
+ * another recording of the same name and size is not taken for it. Returns the path it is at.
  */
 export async function keepCopy(folder: string, file: string, from: string | Uint8Array): Promise<string> {
   await mkdir(folder, { recursive: true });
   const size = typeof from === 'string' ? (await stat(from)).size : from.byteLength;
+  let mine: string | undefined; // read only when a file of that size is there
   for (let attempt = 1; attempt <= NAME_TRIES; attempt++) {
     const target = path.join(folder, nth(file, attempt));
     const there = await stat(target).catch(() => undefined);
-    if (there) { if (there.isFile() && there.size === size) return target; continue; }
+    if (there) { if (there.isFile() && there.size === size && (mine ??= await digest(from)) === await digest(target)) return target; continue; }
     try {
       if (typeof from === 'string') await copyFile(from, target, constants.COPYFILE_EXCL);
       else await writeFile(target, from, { flag: 'wx' });
