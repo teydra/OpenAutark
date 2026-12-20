@@ -1,4 +1,4 @@
-// 3.1.184: a meeting's buttons – Mute · Camera · (a phone's Flip) · Share · (the Android app's sound button) · (a PC's Record) · Chat · Leave, each with its word under it.
+// 3.1.184: a meeting's buttons – Mute · Camera · (a phone's Flip) · Share · (the Android app's sound button) · (Record, on a phone too since 20.12.2026) · Chat · Leave, each with its word under it.
 // Owns: the buttons' markup and what each one calls. Never: the call's state (call-live-store.ts, chat/call/call-view.ts).
 
 import type { VNode } from 'preact';
