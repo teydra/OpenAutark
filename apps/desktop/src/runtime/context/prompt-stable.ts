@@ -18,7 +18,8 @@ import type { PromptTemplates } from './templates.ts';
 import { coreInstructions, mainSkillsLine } from '../agent-core/prompt.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { withMe } from '../org/me.ts';
-import { STANDARD, standardHow } from '../org/standard.ts';
+import { STANDARD, standardHow, withChatTool } from '../org/standard.ts';
+import { chatToolOn } from '../agents/chat-tool.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { companyPage } from './company-page.ts';
@@ -72,15 +73,16 @@ function meSection(services: RuntimeServices, templates: PromptTemplates, agent:
 /**
  * "# How I work": the agent's own version when its SYSTEM.md begins with one, else the company's from before, else Autark's.
  * Beside the text: `standard`, the text when it is Autark's own ('' when it is the agent's or the company's), and `own`, what
- * starts a session fresh – an own text itself, for Autark's only the kind and the mode it was picked for (another kind or
- * mode is no new version of a text).
+ * starts a session fresh – an own text itself, for Autark's only the kind, the mode and the Beta switch it was picked for
+ * (another kind or mode is no new version of a text). On Beta an own text says chat.send where it said <chat> block.
  */
 function howSection(services: RuntimeServices, templates: PromptTemplates, agent: Agent, own: string, values: Readonly<Record<string, string>>): { text: string; own: string; standard: string } {
   const mode = safe(() => securityOf(services.settings.get()).mode, 'trust' as const);
   const kind = kindOf(agent, safe(() => services.org.list(), [] as Agent[]));
-  const text = own || safe(() => standardHow(templates, kind, values, mode), '');
+  const beta = chatToolOn(services);
+  const text = own ? (beta ? safe(() => withChatTool(templates, own), own) : own) : safe(() => standardHow(templates, kind, values, mode, beta), '');
   const standard = !own && safe(() => templates.resolve(STANDARD).level === 'standard', false) ? text : '';
-  return { text, own: standard ? `${kind} ${mode}` : text, standard };
+  return { text, own: standard ? `${kind} ${mode}${beta ? ' chat-tool' : ''}` : text, standard };
 }
 
 /** One section of the stable prompt under its fixed name: identity, me, how, company-page; `own` and `standard`: howSection. */

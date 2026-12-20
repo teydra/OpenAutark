@@ -1,13 +1,16 @@
 // The tools an engine gets directly (CEO 14.12.2026: "a few tools that really work, not 100 functions"): one core set for
 // every mode, a few more for a mode whose work is a browser, a screen or media, and file/web tools for an engine without
 // its own. Every other tool stays reachable through tools.find / tools.call (META_TOOLS); tools.find's description names their families.
-// Owns: these lists, the engine's direct offer and what lies beyond it. Never: offers a tool that cannot work here (the registry filters).
+// Beta, the chat as a tool call (agents/chat-tool.ts): chat.send is in the direct offer, and a tool with a Beta face
+// (ToolDef.chatTool) shows it in every offer and list.
+// Owns: these lists, the engine's direct offer, what lies beyond it and a tool's Beta face. Never: offers a tool that cannot
+// work here (the registry filters).
 
 import type { RuntimeServices } from '../contracts.ts';
 import { APP_TOOL_PREFIX } from '../apps/tools-schema.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
-import type { ToolSpec } from './types.ts';
+import type { ToolDef, ToolSpec } from './types.ts';
 
 export const FIND_TOOL = 'tools.find';
 export const CALL_TOOL = 'tools.call';
@@ -51,9 +54,22 @@ function modeCore(mode: Pick<ModeInfo, 'key' | 'tools'>): readonly string[] {
   return [...new Set(families)].flatMap((family) => (Object.hasOwn(FAMILY_CORE, family) ? FAMILY_CORE[family] : []));
 }
 
-/** The names an engine is offered directly in `mode`; `engine.ownTools` false adds the file and web tools. */
-export function coreNames(mode: Pick<ModeInfo, 'key' | 'tools'>, engine?: { ownTools: boolean }): Set<string> {
-  return new Set([...BASE_CORE, ...modeCore(mode), ...META_TOOLS, ...(engine && !engine.ownTools ? NO_OWN_TOOLS_CORE : [])]);
+/** The names an engine is offered directly in `mode`; `engine.ownTools` false adds the file and web tools, `chatTool` (Beta) chat.send. */
+export function coreNames(mode: Pick<ModeInfo, 'key' | 'tools'>, engine?: { ownTools: boolean }, chatTool = false): Set<string> {
+  return new Set([...BASE_CORE, ...modeCore(mode), ...META_TOOLS, ...(engine && !engine.ownTools ? NO_OWN_TOOLS_CORE : []), ...(chatTool ? [CHAT_SEND] : [])]);
+}
+
+/** Beta: the chat's one way out, offered directly while the chat runs as a tool call. */
+export const CHAT_SEND = 'chat.send';
+
+/** A tool's spec with its Beta face (ToolDef.chatTool): that description while the chat tool is `on`, else its own without the fields only Beta knows. */
+export function chatToolSpec(tool: ToolDef, on: boolean): ToolSpec {
+  const face = tool.chatTool!;
+  if (on) return { name: tool.name, description: face.description, inputSchema: tool.inputSchema };
+  const given = tool.inputSchema.properties;
+  if (!face.fields?.length || typeof given !== 'object' || given === null) return { name: tool.name, description: tool.description, inputSchema: tool.inputSchema };
+  const properties = Object.fromEntries(Object.entries(given).filter(([key]) => !face.fields!.includes(key)));
+  return { name: tool.name, description: tool.description, inputSchema: { ...tool.inputSchema, properties } };
 }
 
 /** The engine an offer is for: whether it brings its own file and web tools, how it gets ours, and its id (engines/). */

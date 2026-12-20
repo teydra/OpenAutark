@@ -8,11 +8,12 @@
 // the chat's side panel (chat/ChatContext.tsx; a sheet on the phone) and on the agent's Activity page, never in a pop-up. A
 // long context stays light because what is off screen or folded is not laid out (activity.css content-visibility, with the
 // height its text will take).
+// Beta (CEO 20.12.2026): a chat.send call is drawn open as the agent's line to its chat (context-text.ts chatShown); both copies keep the call.
 // Owns: drawing the blocks and their folds. Never: fetches anything but agents.context, reads a local file, orders the parts or guesses what is not recorded.
 
 import { useMemo, useRef, useState } from 'preact/hooks';
 import type { ContextPart } from '../../shared/api/methods.ts';
-import { contextBlocks, contextFile, contextJson, contextTokens, type ContextArea, type ContextBlock } from '../../shared/text/context-text.ts';
+import { chatShown, contextBlocks, contextFile, contextJson, contextTokens, type ContextArea, type ContextBlock } from '../../shared/text/context-text.ts';
 import { fullDate } from '../lib/format.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
@@ -74,9 +75,10 @@ function Context({ part }: { part: ContextPart }) {
   const [busy, setBusy] = useState<ContextFileType | null>(null);
   const [folding, setFolding] = useState<Folding>({ all: false, round: 0 });
   const blocks = useMemo(() => contextBlocks(part.text), [part.text]);
-  const folds = useMemo(() => blocks.some((block) => block.line !== undefined), [blocks]);
-  const messages = useMemo(() => blocks.filter(isMessage), [blocks]);
-  const areas = useMemo(() => [...new Set(blocks.map((block) => block.area))], [blocks]);
+  const shown = useMemo(() => blocks.map(chatShown), [blocks]); // Beta: a chat.send call reads as the agent's line; the file keeps the call
+  const folds = useMemo(() => shown.some((block) => block.line !== undefined), [shown]);
+  const messages = useMemo(() => shown.filter(isMessage), [shown]);
+  const areas = useMemo(() => [...new Set(shown.map((block) => block.area))], [shown]);
   const head = `${part.modelName || part.model} · ${part.engine} · ${fullDate(part.at)}`;
   const size = `about ${count(contextTokens(blocks))} tokens`;
   const copy = async (type: ContextFileType) => {
@@ -89,12 +91,12 @@ function Context({ part }: { part: ContextPart }) {
   };
   // The rail moves with every scroll; the blocks are drawn once per snapshot (and once for Expand all).
   const body = useMemo(() => {
-    const keys = blockKeys(blocks);
+    const keys = blockKeys(shown);
     let stop = 0;
-    return blocks.map((block, i) => (
-      <Block key={keys[i]} block={block} area={block.area === blocks[i - 1]?.area ? undefined : block.area} stop={isMessage(block) ? stop++ : undefined} folding={folding} />
+    return shown.map((block, i) => (
+      <Block key={keys[i]} block={block} area={block.area === shown[i - 1]?.area ? undefined : block.area} stop={isMessage(block) ? stop++ : undefined} folding={folding} />
     ));
-  }, [blocks, folding]);
+  }, [shown, folding]);
   return (
     <section class="activity-context" ref={root}>
       <header class="ctx-head">

@@ -176,7 +176,7 @@ test('the shipped texts: one area per file, no placeholder in the opening or the
 
 /** Owner 04.11.2026 (B-075): the AI's own voice; CEO 19.12.2026: thoughts with their reason, no commands, no name of ours. */
 test('every shipped text speaks in the first person, gives no orders and names nobody', () => {
-  for (const name of ['identity', ...HOW_FILES, 'work-leading', 'system', 'models']) {
+  for (const name of ['identity', ...HOW_FILES, 'work-leading', 'chat-tool', 'system', 'models']) {
     const text = shipped(name);
     assert.doesNotMatch(text.replace('"you"', ''), /\byou\b|\byour\b|yourself|\bmust\b|not allowed|\bNEVER\b/, name);
     assert.doesNotMatch(text, /\bthe (human|user)\b/i, `${name}: a person or the CEO`);
