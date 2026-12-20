@@ -22,7 +22,7 @@ import { homeElsewhere } from '../devices/sync/home.ts';
 import { KvRepo } from '../store/kv.ts';
 import { fitsApp, sha256, type TaskEntry, type TaskNeed } from './manifest.ts';
 import { feedbackOf } from '../../shared/model/security-settings.ts';
-import { decode, FEED_NS, FEED_TEXTS_APPLY } from './standard.ts';
+import { decode, FEED_NS } from './standard.ts';
 import { firstAnswered } from '../onboarding/first-answer.ts';
 import '../contracts/texts.ts';
 
@@ -67,22 +67,17 @@ function birthDay(s: Services): string {
   return dayOf(first);
 }
 
-/** Every task the app knows: the shipped ones and the feed's (a feed copy with a higher version stands for the shipped one). */
+/** Every task written for this app: the shipped ones and the signed feed's (a feed copy with a higher version stands for the shipped one). */
 function knownTasks(s: Services): Array<{ rel: string; entry: TaskEntry; file: string }> {
   const standards = s.texts?.standards;
   if (!standards) return [];
   const out = new Map<string, { rel: string; entry: TaskEntry; file: string }>();
-  for (const [rel, entry] of Object.entries(standards.manifest().tasks)) out.set(rel, { rel, entry, file: path.join(s.paths.resources, ...rel.split('/')) });
-  if (!FEED_TEXTS_APPLY) return sortedTasks(out); // off until signed (texts/standard.ts): only the tasks the app ships
-  for (const [rel, entry] of Object.entries(standards.state().tasks)) {
-    const shipped = out.get(rel);
-    if (!shipped || entry.v > shipped.entry.v) out.set(rel, { rel, entry, file: standards.feedFile(rel) });
+  for (const [rel, entry] of Object.entries(standards.manifest().tasks)) if (fitsApp(entry, s.host.app.version)) out.set(rel, { rel, entry, file: path.join(s.paths.resources, ...rel.split('/')) });
+  for (const [rel, entry] of Object.entries(standards.held().tasks)) {
+    if (entry.v > (standards.manifest().tasks[rel]?.v ?? 0) && standards.fits(rel, entry)) out.set(rel, { rel, entry, file: standards.feedFile(entry) });
   }
-  return sortedTasks(out);
+  return [...out.values()].sort((a, b) => a.entry.date.localeCompare(b.entry.date) || a.rel.localeCompare(b.rel));
 }
-
-const sortedTasks = (tasks: Map<string, { rel: string; entry: TaskEntry; file: string }>) =>
-  [...tasks.values()].sort((a, b) => a.entry.date.localeCompare(b.entry.date) || a.rel.localeCompare(b.rel));
 
 /**
  * Gives every due task from Autark to the Manager (see the header); the first call records the day this company began. Never throws: a task that cannot be given now is tried at the next call.
@@ -96,7 +91,7 @@ export function giveFeedTasks(s: Services): void {
     const kv = new KvRepo(s.db);
     const given = kv.get<Record<string, number>>(FEED_NS, GIVEN_KEY) ?? {};
     const holds = holding(s);
-    const due = knownTasks(s).filter(({ rel, entry }) => given[rel] === undefined && entry.date >= state.since! && fitsApp(entry, s.host.app.version)
+    const due = knownTasks(s).filter(({ rel, entry }) => given[rel] === undefined && entry.date >= state.since!
       && (entry.needs ?? []).every((need) => holds.has(need)));
     if (!due.length) return;
     const active = s.org.list().filter((agent) => agent.archivedAt === undefined);

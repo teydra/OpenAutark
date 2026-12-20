@@ -33,6 +33,7 @@ import { recordRequest } from '../context/context-file.ts';
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
 import { boundKey } from './session-key.ts';
+import { recordBegin } from './stable-delta.ts';
 import { compactDue, contextText } from './compact.ts';
 import { addAppNote, closeAppNotes, openAppNotes, withAppNotes } from './app-notes.ts';
 import { forgetSent, recordSent, sentTo } from './volatile-delta.ts';
@@ -234,7 +235,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           // (turn-finish adds those it got on the way) – only the session the turn was built for.
           if (!marked && session && session === (turn.session?.ref ?? session)) {
             marked = true;
-            recordSent(services.db, sentKey, session, { sections: sentTo(services.db, sentKey, session)?.sections ?? {}, orders: turn.volatileSent!.orders }, services.clock.now());
+            const before = sentTo(services.db, sentKey, session); // its standing news stays as told by the last finished turn
+            recordSent(services.db, sentKey, session, { sections: before?.sections ?? {}, ...(before?.told ? { told: before.told } : {}), orders: turn.volatileSent!.orders }, services.clock.now());
           }
           if (perRequest) modelCalls = (modelCalls ?? 0) + 1; // B-089
           else if (event.modelCalls !== undefined) modelCalls = event.modelCalls; // package C: the engine's own count so far
@@ -267,6 +269,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id, accountId: turn.account.id, ref: event.ref, generation: event.generation,
             cursorSeq: plan.memberCursor, model: turn.route.modelId, updatedAt: services.clock.now(), promptKey: boundKey(turn, event.ref), mode: plan.mode.key,
           });
+          recordBegin(services.db, { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id }, turn, event.ref, services.clock.now());
           break;
         }
         case 'model': { // B-080: the engine runs this turn on my model.set now – the run's route, cost and the activity row take the new model

@@ -1,32 +1,26 @@
 // The AI texts' one interface (KI-Texte 02.12.2026): the standard of every text (texts/standard.ts) and when the feed is
-// read (texts/feed.ts) – 30 s after the start, every 6 hours, and right before an agent's fold rebuilds its session (owner:
-// "immer wenn ein KI-Agent zusammenfaltet, dass dann nochmal gecheckt wird"), at most once in 10 minutes, one look at a
-// time; a fold waits at most 5 s for it and goes on with what is here. After a look that brought texts or tasks the
+// read (texts/feed.ts) – 30 s after the start, every 6 hours, and right before an agent's session begins, after a fold or
+// new (owner: "immer wenn ein KI-Agent zusammenfaltet, dass dann nochmal gecheckt wird"), at most once in 10 minutes, one
+// look at a time; a turn waits at most 5 s for it and goes on with what is here. After a look that brought texts or tasks the
 // listeners hear it (compose/services.ts: the prompt set and the security texts read anew, the reviews of edited copies,
-// the tasks from Autark). A running session keeps the system prompt it started with; a fold or a new session reads
-// a changed standard whole.
-// Owns: the timing, the state's times and error, the listeners. Never: throws from a look, or blocks a turn longer than FOLD_WAIT_MS.
-// Off until signed (texts/standard.ts FEED_TEXTS_APPLY, Felix #404): no timer is set and refresh() makes no look – at the
-// start, on the timer, before a fold or by hand (texts.check) –, and status() says the feed is off and names nothing from it.
+// the tasks from Autark). A running session gets a changed Autark text as changed lines in its next turn
+// (agents/stable-delta.ts); a fold or a new session reads it whole.
+// Owns: the timing, the state's times and error, the listeners. Never: throws from a look, or blocks a turn longer than SESSION_WAIT_MS.
+// Off while the app trusts no key (texts/feed-keys.ts, Felix #404): no timer is set and refresh() makes no look – at the
+// start, on the timer, before a session or by hand (texts.check) –, and status() says the feed is off and names nothing from it.
 
 import type { Logger } from '../contracts.ts';
-import type { KvRepo } from '../store/kv.ts';
 import { pullFeed, type FeedFetch, type PullResult } from './feed.ts';
-import { FEED_OFF, FEED_TEXTS_APPLY, Standards, type StandardText } from './standard.ts';
+import { FEED_OFF, Standards, type StandardsDeps, type StandardText } from './standard.ts';
 
 export const FEED_EVERY_MS = 6 * 60 * 60_000;
 export const FEED_MIN_GAP_MS = 10 * 60_000;
 export const FEED_FIRST_MS = 30_000;
-export const FOLD_WAIT_MS = 5_000;
+export const SESSION_WAIT_MS = 5_000;
 
-export type FeedReason = 'start' | 'timer' | 'fold' | 'manual';
+export type FeedReason = 'start' | 'timer' | 'session' | 'manual';
 
-export interface TextsDeps {
-  resources: string;
-  data: string;
-  app: string;
-  kv: Pick<KvRepo, 'get' | 'set'>;
-  now: () => number;
+export interface TextsDeps extends StandardsDeps {
   log: Pick<Logger, 'warn' | 'info'>;
   fetch?: FeedFetch;
   url?: string;
@@ -53,7 +47,7 @@ export class Texts {
 
   constructor(deps: TextsDeps) {
     this.deps = deps;
-    this.standards = new Standards({ resources: deps.resources, data: deps.data, app: deps.app, kv: deps.kv, now: deps.now, log: deps.log });
+    this.standards = new Standards(deps);
   }
 
   /** A text's standard: the app's own or the newer one the feed brought (undefined: neither has it). */
@@ -68,14 +62,15 @@ export class Texts {
   }
 
   status(): FeedStatus {
-    if (!FEED_TEXTS_APPLY) return { off: FEED_OFF, texts: [], tasks: [] };
+    if (!this.standards.on) return { off: FEED_OFF, texts: [], tasks: [] };
     const state = this.standards.state();
+    const held = this.standards.held();
     return {
       ...(state.checkedAt !== undefined ? { checkedAt: state.checkedAt } : {}),
       ...(state.okAt !== undefined ? { okAt: state.okAt } : {}),
       ...(state.error ? { error: state.error } : {}),
-      texts: Object.entries(state.texts).filter(([rel]) => this.standards.get(rel)?.from === 'feed').map(([rel, entry]) => ({ rel, v: entry.v })),
-      tasks: Object.entries(state.tasks).map(([rel, entry]) => ({ rel, date: entry.date })),
+      texts: Object.entries(held.texts).filter(([rel]) => this.standards.get(rel)?.from === 'feed').map(([rel, entry]) => ({ rel, v: entry.v })),
+      tasks: Object.entries(held.tasks).map(([rel, entry]) => ({ rel, date: entry.date })),
     };
   }
 
@@ -84,7 +79,7 @@ export class Texts {
    * that one is awaited. Never throws: a failure is kept in the state and logged.
    */
   refresh(why: FeedReason, options: { force?: boolean } = {}): Promise<void> {
-    if (!FEED_TEXTS_APPLY) return Promise.resolve(); // off until signed: no look at all
+    if (!this.standards.on) return Promise.resolve(); // no key to check it by: no look at all
     if (this.running) return this.running;
     const state = this.standards.state();
     if (!options.force && state.checkedAt !== undefined && this.deps.now() - state.checkedAt < FEED_MIN_GAP_MS) return Promise.resolve();
@@ -92,17 +87,17 @@ export class Texts {
     return this.running;
   }
 
-  /** Before a fold rebuilds a session: a look, awaited at most FOLD_WAIT_MS (the look goes on in the background). */
-  async beforeFold(): Promise<void> {
+  /** Before a session begins, after a fold or new: a look, awaited at most SESSION_WAIT_MS (it goes on in the background). */
+  async beforeSession(): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const wait = new Promise<void>((resolve) => { timer = setTimeout(resolve, FOLD_WAIT_MS); timer.unref?.(); });
-    try { await Promise.race([this.refresh('fold'), wait]); } finally { if (timer) clearTimeout(timer); }
+    const wait = new Promise<void>((resolve) => { timer = setTimeout(resolve, SESSION_WAIT_MS); timer.unref?.(); });
+    try { await Promise.race([this.refresh('session'), wait]); } finally { if (timer) clearTimeout(timer); }
   }
 
-  /** The start: old feed copies go, the first look follows after FEED_FIRST_MS, then every FEED_EVERY_MS. */
+  /** The start, when every tool is registered (Standards.fits asks for them): old feed copies go, the first look follows after FEED_FIRST_MS, then every FEED_EVERY_MS. */
   start(): void {
-    if (!FEED_TEXTS_APPLY) { this.deps.log.info('text feed off until signed', {}); return; } // no prune, no timers
-    try { this.standards.prune(); } catch (error) { this.deps.log.warn('feed texts not pruned', { error: String(error) }); }
+    if (!this.standards.on) { this.deps.log.info('text feed off: this app trusts no key yet', {}); return; } // nothing touched, no timers
+    try { this.standards.settle(); } catch (error) { this.deps.log.warn('feed texts not settled', { error: String(error) }); }
     const first = setTimeout(() => void this.refresh('start'), FEED_FIRST_MS);
     const every = setInterval(() => void this.refresh('timer'), FEED_EVERY_MS);
     first.unref?.();
@@ -119,7 +114,7 @@ export class Texts {
     const at = this.deps.now();
     let result: PullResult | undefined;
     try {
-      result = await pullFeed({ standards: this.standards, app: this.deps.app, now: this.deps.now, log: this.deps.log, ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}), ...(this.deps.url ? { url: this.deps.url } : {}) });
+      result = await pullFeed({ standards: this.standards, log: this.deps.log, ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}), ...(this.deps.url ? { url: this.deps.url } : {}) });
       const state = this.standards.state();
       delete state.error;
       this.standards.saveState({ ...state, checkedAt: at, okAt: at });
