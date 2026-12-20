@@ -162,24 +162,33 @@ test('a company starts from the same app: the AppImage itself on Linux, electron
   assert.deepEqual(appCommand(['--x'], mounted), ['/home/ann/Autark.AppImage', ['--x']], 'never the opener\'s own mount, which ends with it');
 });
 
-test('20.12.2026: after an update the others start once this company\'s runtime is up, or after the limit when it does not come up – once', async () => {
+test('20.12.2026: after an update the others start once this company\'s runtime is up, after the limit when it does not come up, or when it quits first – once', async () => {
   const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
   let woke = 0;
   let up!: () => void;
-  wakeWhenUp(new Promise<void>((resolve) => { up = resolve; }), () => { woke++; }, 10_000);
+  let quit!: () => void;
+  wakeWhenUp(new Promise<void>((resolve) => { up = resolve; }), () => { woke++; }, { limitMs: 10_000, onQuit: (listener) => { quit = listener; } });
   await tick();
   assert.equal(woke, 0, 'nothing beside this company\'s own start');
   up();
   await tick();
   assert.equal(woke, 1);
+  quit();
+  assert.equal(woke, 1, 'a quit after the wake wakes nobody again');
   let late = 0;
-  wakeWhenUp(new Promise<void>(() => undefined), () => { late++; }, 20);
+  wakeWhenUp(new Promise<void>(() => undefined), () => { late++; }, { limitMs: 20 });
   await tick(80);
   assert.equal(late, 1, 'a runtime that never comes up keeps none of them off');
   let failed = 0;
-  wakeWhenUp(Promise.reject(new Error('runtime gone')), () => { failed++; }, 20);
+  wakeWhenUp(Promise.reject(new Error('runtime gone')), () => { failed++; }, { limitMs: 20 });
   await tick(80);
   assert.equal(failed, 1, 'a failed wait wakes them too, and only once');
+  let quitFirst = 0;
+  let quitNow!: () => void;
+  wakeWhenUp(new Promise<void>(() => undefined), () => { quitFirst++; }, { limitMs: 10_000, onQuit: (listener) => { quitNow = listener; } });
+  quitNow();
+  await tick(20);
+  assert.equal(quitFirst, 1, 'the person quits this company while its window is still empty: the others start now, not never');
 });
 
 test('after an update the companies that were running start again in the background; one the person quit stays off', () => {

@@ -235,7 +235,11 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
       const { startDesktop } = await composition;
       settleMenu(); // before desktop.ts registers the sign-in start
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
-      if (updated && companies) wakeWhenUp(desktop.runtimeUp, () => wakeCompanies(companies, company)); // the others once this one is up
+      if (updated && companies) {
+        // the others once this one is up – or when the person quits it before (never while an update installs: the lock)
+        const onQuit = (listener: () => void) => { app.once('will-quit', () => { if (!installHoldOff(installLockTime(), Date.now())) listener(); }); };
+        wakeWhenUp(desktop.runtimeUp, () => wakeCompanies(companies, company), { onQuit });
+      }
       if (showWhenStarted) desktop.show();
       if (restarted) launchNotice(restarted, show);
     })

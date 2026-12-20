@@ -149,7 +149,7 @@ next version below); an official version ranks above its betas, and switching of
 runs at a time per PC (`updates/install-helper.ts`:
 the lock folder `%TEMP%\autark-install.lock`; a company that asks while it is held installs nothing, waits and restarts
 with `--updated --company=<id>`; on macOS the swap script restarts the company with `open -n … --args`); after an update
-it starts every other company whose run-state was running, the first included (`wakeCompanies`). A linked own PC's
+it starts every other company whose run-state was running, the first included (`wakeCompanies`), once its own runtime is up, at the latest after 60 s or when it quits first (`wakeWhenUp`, 20.12.2026). A linked own PC's
 newer version (`device.upserted` caps `version`) triggers one throttled update check (`updates-wiring.ts`
 `siblingUpdates`); a version whose install did not land is not downloaded again by itself and its notice stays until
 dismissed (About shows it). The tray's "Stop all agent work" and the global

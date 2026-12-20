@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { execFileSync } from 'node:child_process';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
 import { backupDir, isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradeBackupFile, upgradePending } from '../../../src/runtime/db/upgrade.ts';
@@ -91,16 +92,28 @@ test('20.12.2026: the copy is the database file itself (fast), with what the WAL
   writer.exec(WAL_ROW);
   assert.ok(statSync(`${file}-wal`).size > 0, 'the new row is in the WAL, not yet in the file');
   const { lines, log } = logLines();
-  try { openDatabase({ file, dataDir: dir, version: '0.3.0', log }).close(); } finally { writer.close(); }
+  try {
+    const db = openDatabase({ file, dataDir: dir, version: '0.3.0', log });
+    try {
+      assert.equal(Number(db.get<{ timeout: number }>('PRAGMA busy_timeout')?.timeout), 5000, 'the connection waits on others again');
+      // macOS/Linux: a copy in this process would drop the runtime's POSIX lock (closing any descriptor of a file does),
+      // and another connection's close would then take the WAL away under the open runtime.
+      writer.close();
+      execFileSync(process.execPath, ['-e', `const { DatabaseSync } = require('node:sqlite'); const d = new DatabaseSync(process.argv[1]); d.prepare('SELECT count(*) FROM sqlite_master').get(); d.close();`, file]);
+      assert.ok(existsSync(`${file}-wal`), 'the open connection still holds its lock: the WAL stays');
+    } finally { db.close(); }
+  } finally { try { writer.close(); } catch { /* closed above */ } }
   const ready = lines.find((line) => line.message === 'pre-update copy ready');
   assert.equal(ready?.data?.how, 'file');
   assert.equal(typeof ready?.data?.ms, 'number');
   const copyFile = upgradeBackupFile(dir, '0.3.0-s113')!;
   assert.equal(schemaOf(copyFile), 113, 'the data as it was before the update');
+  assert.deepEqual([...readFileSync(copyFile).subarray(18, 20)], [1, 1], 'a plain rollback-journal file, like VACUUM INTO wrote');
   assert.deepEqual(namesIn(copyFile), ['Old Manager', 'Only in the WAL']);
+  assert.ok(!existsSync(`${copyFile}-wal`) && !existsSync(`${copyFile}-shm`), 'reading the copy leaves nothing beside it');
 });
 
-test('a reader still on an older state keeps the WAL from emptying: VACUUM INTO as before, the same untouched data', (t) => {
+test('an open read transaction keeps the WAL from emptying: VACUUM INTO as before, the same untouched data', (t) => {
   const dir = tempData(t);
   const file = oldDb(dir);
   const writer = new DatabaseSync(file);
@@ -112,7 +125,8 @@ test('a reader still on an older state keeps the WAL from emptying: VACUUM INTO 
   const { lines, log } = logLines();
   const started = Date.now();
   try {
-    openDatabase({ file, dataDir: dir, version: '0.3.0', log }).close();
+    const db = openDatabase({ file, dataDir: dir, version: '0.3.0', log });
+    try { assert.equal(Number(db.get<{ timeout: number }>('PRAGMA busy_timeout')?.timeout), 5000, 'the connection waits on others again'); } finally { db.close(); }
   } finally {
     reader.exec('COMMIT');
     reader.close();

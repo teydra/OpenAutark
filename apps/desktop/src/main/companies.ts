@@ -175,9 +175,10 @@ export const WAKE_AFTER_UPDATE_MS = 60_000;
  * 20.12.2026 (0.3.71 on teydra-server): after the install all six companies started at the same moment, each copying and
  * updating its data, and the window of the company that pressed Update stood empty for a minute (its own copy took 4 s
  * alone, 26 s beside the others). The others start once this company's runtime is up – or after `limitMs`, so a runtime
- * that does not come up keeps none of them off.
+ * that does not come up keeps none of them off – or when this company quits before that (`onQuit`: the next start of it
+ * is no update start, so nothing would wake them later).
  */
-export function wakeWhenUp(up: Promise<unknown>, wake: () => void, limitMs = WAKE_AFTER_UPDATE_MS): void {
+export function wakeWhenUp(up: Promise<unknown>, wake: () => void, options: { limitMs?: number; onQuit?: (listener: () => void) => void } = {}): void {
   let woken = false;
   const once = (): void => {
     if (woken) return;
@@ -185,8 +186,9 @@ export function wakeWhenUp(up: Promise<unknown>, wake: () => void, limitMs = WAK
     clearTimeout(limit);
     wake();
   };
-  const limit = setTimeout(once, limitMs);
+  const limit = setTimeout(once, options.limitMs ?? WAKE_AFTER_UPDATE_MS);
   void up.then(once, once);
+  options.onQuit?.(once);
 }
 
 /** {port, token} of a company's runtime that still runs; null otherwise (the token never goes to whatever listens on that port now). */

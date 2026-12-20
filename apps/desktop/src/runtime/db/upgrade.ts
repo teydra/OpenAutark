@@ -18,7 +18,8 @@
 // folder's own names.
 
 import { privateFile, companyOwnership } from '../../host/company-ownership.ts';
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { UpgradeBackupInfo } from '../../shared/model/repair.ts';
@@ -314,17 +315,23 @@ function copyDatabase(db: Db, file: string, part: string): 'file' | 'vacuum' {
 
 function copyFile(db: Db, file: string, part: string): boolean {
   let locked = false;
-  const wait = Number(db.get<{ timeout: number }>('PRAGMA busy_timeout')?.timeout ?? 5000);
+  let wait = 5000;
   try {
+    wait = Number(db.get<{ timeout: number }>('PRAGMA busy_timeout')?.timeout ?? 5000);
     db.exec('PRAGMA busy_timeout = 0'); // someone else busy with the file: VACUUM INTO at once, no waiting on them first
     const done = db.get<{ busy: number }>('PRAGMA wal_checkpoint(TRUNCATE)');
     if (!done || Number(done.busy) !== 0) return false;
     db.exec('BEGIN IMMEDIATE');
     locked = true;
     if (fileSize(`${file}-wal`) !== 0) return false; // a write came between the checkpoint and the lock
-    copyFileSync(file, part);
+    copyLiveFile(file, part);
     const handle = openSync(part, 'r+');
-    try { fsyncSync(handle); } finally { closeSync(handle); }
+    try {
+      // The copy as a plain rollback-journal file, as VACUUM INTO wrote it (header bytes 18/19, what journal_mode=DELETE
+      // writes): a WAL-mode header would leave -wal/-shm beside it at every open, and no open from a read-only folder.
+      writeSync(handle, Buffer.from([1, 1]), 0, 2, 18);
+      fsyncSync(handle);
+    } finally { closeSync(handle); }
     return true;
   } catch {
     return false;
@@ -332,6 +339,17 @@ function copyFile(db: Db, file: string, part: string): boolean {
     if (locked) { try { db.exec('ROLLBACK'); } catch { /* nothing was written */ } }
     try { db.exec(`PRAGMA busy_timeout = ${Number.isFinite(wait) ? wait : 5000}`); } catch { /* the connection's default stays */ }
   }
+}
+
+/**
+ * Copies the open database file. On macOS and Linux closing ANY descriptor of a file drops all of this process's POSIX
+ * locks on it (sqlite.org/howtocorrupt.html 2.2) – a copy in this process would leave the runtime's connection without
+ * its lock, and the next other connection to close would delete the WAL under it. So there `cp` copies, in its own
+ * process; on Windows a lock belongs to its handle, and the copy here touches none of SQLite's.
+ */
+function copyLiveFile(file: string, part: string): void {
+  if (process.platform === 'win32') copyFileSync(file, part);
+  else execFileSync('cp', [file, part], { stdio: 'ignore', timeout: 10 * 60_000 });
 }
 
 /** Keeps the newest `keep` copies, always `current`, and always the newest clean copy (the real rollback point). */
