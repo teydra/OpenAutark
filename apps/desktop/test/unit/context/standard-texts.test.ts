@@ -17,7 +17,7 @@ test('the marks the code reads: a <chat> block with its attributes, <idle/>', ()
 // a turn's last words were posted for them. The fix takes the triggers out instead of adding a rule against them: no
 // receiver of closing words, no talk of a context that is cut or reset – one plain sentence on when to write.
 test('CEO 19.12.2026: a turn may end without a post; no shipped text leads an agent to talk about its own context', () => {
-  const texts = ['identity', ...HOW_FILES, 'models', 'system', 'after-compaction'].map((name) => [name, shippedPrompt(name)] as const);
+  const texts = ['identity', ...HOW_FILES, 'work-leading', 'models', 'system', 'after-compaction'].map((name) => [name, shippedPrompt(name)] as const);
   assert.ok(shippedHow().includes('When whoever wrote to me would probably want an answer, I send it to them as a `<chat>` block before I end, or during the work when that helps them; otherwise I send nothing.'), 'when to write');
   for (const [name, text] of texts) {
     for (const gone of ['closing words', '→ My closing', 'can be reset', 'can be cut', 'compacted myself', 'next compaction', 'when my context is big', 'Autark asks', 'starts fresh', 'without context', 'outside my context']) {
@@ -29,7 +29,7 @@ test('CEO 19.12.2026: a turn may end without a post; no shipped text leads an ag
 
 test('every tool the shipped texts name exists', () => {
   const names = new Set(builtinTools().map((tool) => tool.name));
-  const texts = ['identity', ...HOW_FILES, 'models', 'system', 'after-compaction'].map(shippedPrompt).join('\n');
+  const texts = ['identity', ...HOW_FILES, 'work-leading', 'models', 'system', 'after-compaction'].map(shippedPrompt).join('\n');
   const named = [...texts.matchAll(/`([a-z]+\.[a-z_]+)[^`]*`/g)].map((match) => match[1]);
   assert.ok(named.length > 0);
   assert.deepEqual(named.filter((name) => !names.has(name)), []);

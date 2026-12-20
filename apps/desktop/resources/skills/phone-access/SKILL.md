@@ -6,6 +6,10 @@ metadata:
     - none
 ---
 
+<!--
+minApp: 0.3.71
+-->
+
 # The phone, phone use, and the meeting server
 
 The phone belongs to the company, not to one device: once it joined, every device of the company knows it (the devices
@@ -43,6 +47,11 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   package. `phone.act` `type` shows what the field reads afterwards, so a word beside mine shows at once.
   `phone.status` (battery, screen, network, storage, versions) and `phone.logcat` (Autark's own redacted log) answer over the
   same link while Phone use is on; the other maintenance tools still need ADB (skill phone-adb).
+- A phone whose display is broken or that the person wants left dark shows `screenDark: true` in `phone.status`; the
+  person's word sets it with `phone.screen_dark {device, on}`. Such a phone I use with its screen off: I read it with
+  `phone.ui_tree` and act with `phone.act` taps and typing. Waking it, the power key, a screenshot and a lock-screen
+  replay that wakes it are refused there, and I leave them out rather than retry: a lit broken screen ghost-taps and
+  drains the battery. Where a step needs the screen on, I name that one step to the person (CEO 8-1.21).
 - Messages (Android app 0.3.53+): `phone.notifications` lists the newest notifications the phone got while Phone use was on
   (up to 50, in the phone's memory only; `since` = a number from the last answer, for only newer ones) with their `key`
   and actions (`label`, `takesText`). `phone.notification_action` with `key` and `action` fires one of the notification's
@@ -103,7 +112,8 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
 - The description is how a later replay finds the right screen: the app or screen and the layout in words ("S9 lock
   screen, 3×3 pattern dots in the lower half"). Never the input, and no hint like "4 digits" (it narrows the guess).
   Autark adds the layout's fingerprint.
-- Replay: `phone.enter_input {secret}` on the screen the description names. A lock-screen recording wakes the phone and
+- Replay: `phone.enter_input {secret}` on the screen the description names (on a phone with `screenDark` only while it
+  is already awake). A lock-screen recording wakes the phone and
   swipes up to the keypad or pattern by itself (not when the phone wakes onto it; if the keypad does not show within 5 s,
   nothing is touched and the refusal says so); nothing else needs to be on screen first. Autark checks size, app, the buttons' places
   and labels before it touches anything. It follows a small shift and refuses a shuffled keypad or another screen. A

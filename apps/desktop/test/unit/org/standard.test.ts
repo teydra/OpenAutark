@@ -1,5 +1,5 @@
 // "# How I work" (org/standard.ts): SYSTEM.md holds only the agent's own text, the shipped areas are read from their files.
-// - standardHow joins them, the same for every kind and mode; a company's own copy from before stays in force with its parts;
+// - standardHow joins them, the same for every mode, with "## Leading" after them for one who leads; a company's own copy from before stays in force with its parts;
 // - the old "<!-- Autark standard: … -->" block of an older file is dropped by the next write of the text; a text of nothing
 //   but that block writes nothing, so it can never become the newer file on a linked PC and replace the real text;
 // - the prompt with and without an old block: context/prompt.test.ts.
@@ -21,13 +21,14 @@ function org() {
   return new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents') });
 }
 
-test('How I work is one text for everyone: the shipped areas in their order, the same for each kind and mode', () => {
+test('How I work: the shipped areas in their order, the same for each mode and for all who do not lead', () => {
   const how = standardHow(prompts, 'worker', {});
   assert.ok(how.startsWith('# How I work\n'), how.slice(0, 60));
   assert.doesNotMatch(how, /\{\{|\n\n\n|<!--/, 'no placeholder, comment or empty line is left');
-  for (const kind of ['manager', 'assistant', 'worker'] as const) {
+  for (const kind of ['assistant', 'worker'] as const) {
     for (const mode of ['trust', 'secure'] as const) assert.equal(standardHow(prompts, kind, {}, mode), how);
   }
+  assert.doesNotMatch(how, /## Leading/);
   const areas = HOW_FILES.map((name) => prompts.standardText(name));
   let at = -1;
   for (const area of areas) {
@@ -37,6 +38,20 @@ test('How I work is one text for everyone: the shipped areas in their order, the
   }
   assert.equal(standardHow({ renderText: () => '' }, 'worker', {}), '', 'none installed: nothing');
   assert.equal(standardHow({ renderText: () => 'Not a standard.' }, 'worker', {}), '', 'a text that does not begin with How I work is none');
+});
+
+// CEO 8-S5/S6/S8: "einen Systemraum für Agenten (workers) und einen für Manager" – delegate, turn a recurring ask into a lasting
+// fix, find out why a person declines, shield the team and the person.
+test('one who leads gets the shipped areas and then "## Leading"; a company\'s own copy from before stands as it is', () => {
+  const worker = standardHow(prompts, 'worker', {});
+  for (const mode of ['trust', 'secure'] as const) {
+    const manager = standardHow(prompts, 'manager', {}, mode);
+    assert.ok(manager.startsWith(`${worker}\n\n## Leading\n`), manager.slice(worker.length, worker.length + 40));
+    assert.doesNotMatch(manager, /\{\{|\n\n\n|<!--/);
+    for (const thought of ['lasting fix', 'When a person declines, I find out why', 'I stand between the person and my team']) assert.ok(manager.includes(thought), thought);
+  }
+  const companyCopy = { renderText: () => '# How I work\nOurs.', resolve: () => ({ text: '# How I work\nOurs.', level: 'company' as const }), standardText: () => '## Leading\nX.' };
+  assert.equal(standardHow(companyCopy, 'manager', {}), '# How I work\nOurs.');
 });
 
 test('a company\'s own copy from before keeps its parts for one who leads and for each mode', () => {

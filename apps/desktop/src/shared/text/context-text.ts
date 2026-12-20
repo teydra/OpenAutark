@@ -1,7 +1,7 @@
 // The Context view's content (CEO 15.12., 17.12. + 18.12.2026: what the model really has, the same on every device): the last
 // request an agent's model was sent (runtime/context/model-request.ts, the one source, synced as it is), read as one text in
 // the order the model reads it – system prompt, tools, then the messages as they stand in the request, each part under its own
-// name ("tool_use", "function_call") with the fields it has there. Nothing is sorted, merged, renamed or summed up; request
+// name ("tool_use", "function_call") with the fields it has there. Nothing is sorted, merged, renamed or summed up (only Claude Code's own two system blocks stand as one note, CEO 8-S1); request
 // settings (model, limits, cache marks) are no context and stay out. Where an engine doesn't hand out its request the snapshot
 // is the app's own record of the session (EngineContext): its parts have plain names ("tool call", "tool result"), no
 // provider's, since their names in the request aren't known, and one line says whose record it is before the first turn.
@@ -189,6 +189,16 @@ export function engineInput(body: unknown): { system?: string; earlier: ContextT
 
 const isPrompt = (item: unknown): boolean => isRec(item) && (item.role === 'system' || item.role === 'developer');
 
+/** The two system blocks Claude Code puts before ours on its own (engines/claude/lean.ts): its billing header and its identity
+ *  line. No flag takes them out of the request; the view leaves them out with one note (CEO 8-S1: "steht unten nochmal dasselbe"),
+ *  the JSON copy keeps them. */
+const CLI_OWN = /^\s*(?:x-anthropic-billing-header:|You are a Claude agent, built on Anthropic's Claude Agent SDK\.?\s*$)/;
+function withoutCliOwn(content: unknown): { content: unknown; cut: number } {
+  if (!Array.isArray(content)) return { content, cut: 0 };
+  const kept = content.filter((part) => !CLI_OWN.test(partText(part)));
+  return { content: kept, cut: content.length - kept.length };
+}
+
 /** The snapshot's text in blocks: system prompt, tools, then the messages. Text that is no JSON (the end of a request too long to keep) stays as it is. */
 export function contextBlocks(raw: string): ContextBlock[] {
   let body: unknown;
@@ -212,8 +222,10 @@ export function contextBlocks(raw: string): ContextBlock[] {
   const items = list(body.messages ?? body.input);
   const first = items.findIndex((item) => !isPrompt(item));
   const lead = first < 0 ? items.length : first; // a provider that takes the system prompt as its first message
+  const prompt = withoutCliOwn(body.system);
   const out = [
-    ...system(body.system), ...system(body.instructions, 'instructions'), ...messageBlocks(items.slice(0, lead), 'system'),
+    ...(prompt.cut ? [{ ...note('Claude Code puts its own billing header and identity line before this prompt; they are left out here and kept in the JSON copy.'), area: 'system' as const }] : []),
+    ...system(prompt.content), ...system(body.instructions, 'instructions'), ...messageBlocks(items.slice(0, lead), 'system'),
     ...tools, ...leftOut(body.left_out), ...messageBlocks(items.slice(lead)),
   ];
   return out.length ? out : whole;
