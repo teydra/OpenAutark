@@ -288,6 +288,9 @@ export interface PromptParts {
    *  the agent's or its company's (a change begins a new session, agents/session-key.ts) and `standard` Autark's text (a
    *  running session hears its changed lines, agents/stable-delta.ts). */
   stableSections?: Array<{ name: string; text: string; own?: string; standard?: string }>;
+  /** A resumed session only: what changed of the standing text since it began (agents/stable-delta.ts standingNews) – the engine
+   *  sends it as the system's (engines/types.ts EngineTurnInput.system.standing), apart from `volatile`. */
+  standing?: string;
 }
 
 export interface ContextService {
