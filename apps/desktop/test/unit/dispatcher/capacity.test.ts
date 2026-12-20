@@ -1,7 +1,7 @@
 // 07.11.2026 – regression of Befund Workforce/qa-2026-11-07-nachrichten-kapazitaet (repro.test.ts R1/R2 there, against
 // the old code: 2/2 showed the bugs). With no memory pressure, no fixed global slot count and
 // (B-080) no global limit for any lane – every agent's own turn starts at once, its parts up to
-// settings ai.partsAtOnce; a person's or colleague's line runs before the agent's own follow-ups; a normal line from
+// PARTS_AT_ONCE (a whole group, no setting since 20.12.2026); a person's or colleague's line runs before the agent's own follow-ups; a normal line from
 // another chat is folded into the running turn (framed, with one status line in the waiting chat) or runs right after; a
 // message wake handed over from another PC is delivered by the line's level (chat/delivery-route.ts).
 // Owns: these assertions only. Never: real engines, processes or PCs.
@@ -33,9 +33,8 @@ test('R1 (was: a memory dip parked waiters until another turn ended): without me
   // B-080: no global place count either – the dispatcher has no maxConcurrent, its split lanes no slotFree; the one bound is the agent's own.
   assert.equal('maxConcurrent' in h.dispatcher, false, 'DispatcherImpl.maxConcurrent is gone');
   assert.equal('slotFree' in (Reflect.get(h.dispatcher, 'lanes') as { host: object }).host, false, 'LaneHost.slotFree is gone');
-  assert.equal(h.dispatcher.capacity(), PARTS_AT_ONCE.default, 'owner 07.12.2026: the setting ai.partsAtOnce, its default without one');
-  assert.equal(PARTS_AT_ONCE.default, 8, 'eight parts per agent unless the person sets another number; the memory guard holds the rest');
-  assert.equal(PARTS_AT_ONCE.max, 100);
+  assert.equal(h.dispatcher.capacity(), PARTS_AT_ONCE, 'owner 20.12.2026 (2.1.40): no setting – a whole group per agent');
+  assert.equal(PARTS_AT_ONCE, 100, 'new parts do not wait; the memory guard holds an engine briefly while memory is short');
   const chats = ['ag_jonas', 'ag_lea', 'ag_max', 'ag_nora'].map((id) => h.chats.create({ agentIds: [id], createdBy: 'human' }));
   h.dispatcher.start();
   for (const chat of chats) h.chats.send({ conversationId: chat.id, body: 'go', authorId: 'human' });

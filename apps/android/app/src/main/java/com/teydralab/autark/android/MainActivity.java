@@ -227,19 +227,18 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** Show the first file request in the open app even when Android notifications are blocked. */
-    public static void offerSharedFiles(String device, String what) {
-        on(shown -> shown.showSharedFilesPrompt(device, what));
+    public static void offerSharedFiles(String device) {
+        on(shown -> shown.showSharedFilesPrompt(device));
     }
 
-    private void showSharedFilesPrompt(String device, String what) {
+    private void showSharedFilesPrompt(String device) {
         PhoneConnection.Paired paired = companies.current();
-        if (!inFront() || setup || paired == null || !device.equals(paired.deviceId) || (device + what).equals(sharedFilesOffered)
+        if (!inFront() || setup || paired == null || !device.equals(paired.deviceId) || device.equals(sharedFilesOffered)
                 || !(content.getParent() instanceof LinearLayout)) return;
         LinearLayout root = (LinearLayout) content.getParent();
-        hideSharedFilesPrompt();
-        sharedFilesOffered = device + what;
+        sharedFilesOffered = device;
         LinearLayout row = new LinearLayout(this);
-        Button review = new Button(this); review.setText(what);
+        Button review = new Button(this); review.setText("Review AI access to shared files");
         review.setOnClickListener(v -> sharedFiles());
         row.addView(review, new LinearLayout.LayoutParams(0, -2, 1));
         Button dismiss = new Button(this); dismiss.setText("Not now");

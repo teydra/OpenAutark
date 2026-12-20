@@ -7,7 +7,7 @@ import { saveClaim } from './turn-wakes.ts';
 import type { Dispatcher, RuntimeServices, SplitLane } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
-import { partsAtOnce } from '../splits/at-once.ts';
+import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import {
   addPick, groupWakes, isStaleHandOver, isStaleMessageGroup, isUrgent, nextGroup, settleWithin, taskFacts, wakeIds, type UrgentPick,
 } from './dispatch-groups.ts';
@@ -257,7 +257,7 @@ export class DispatcherImpl implements Dispatcher {
   heldWork(agentId: string): HeldWork | undefined { return this.accounts.waits(agentId); } // 08.12.2026: why its due work waits there
 
   /** B-080: how many of its parts an agent runs at once – the one bound on parallel turns (system.resources shows it). */
-  capacity(): number { let services; try { services = this.deps.services(); } catch { services = undefined; } return partsAtOnce(services); }
+  capacity(): number { return PARTS_AT_ONCE; }
 
   /** K4 round 3: a person's quiet line (or a colleague's quiet answer to an @question in a group) reached chats of these agents (chat/delivery.ts) – one with no turn running picks it up QUIET_DELAY_MS later (an answer: QUIET_ANSWER_DELAY_MS, chat/quiet-pickup.ts). */
   quietArrived(agentIds: readonly string[]): void {

@@ -183,9 +183,8 @@
    ]
   },
   "skills/app-guide/SKILL.md": {
-   "v": 19,
-   "sha256": "9e40a229dbc1e68d1daf15c2400a84782ad21f531a16c948a7d635e60773b852",
-   "minApp": "0.3.69",
+   "v": 20,
+   "sha256": "5285318b13b0d147e3f22181f599fba2de0001ebb49b7d7778728f0845c75253",
    "uses": [
     "agents.archive",
     "agents.create",
@@ -200,10 +199,6 @@
     "devices.send_file",
     "files.read",
     "files.search",
-    "folders.end",
-    "folders.list",
-    "folders.settle",
-    "folders.sync",
     "knowledge.find",
     "knowledge.open",
     "library.find",
