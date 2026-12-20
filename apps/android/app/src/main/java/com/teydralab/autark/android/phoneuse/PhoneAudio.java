@@ -6,8 +6,9 @@
 // differently (no audio focus, no call mode). A projection Android or the person ends (Android 14+: "Stop sharing")
 // tells the owner once (`lost`). stop() ends the recording and the projection, and KeepAlive drops its mediaProjection
 // type. The switch "Include phone audio" lives here too: SharedPreferences "dictation", key "phone_audio", off by default.
-// Never: records without the person's yes for this take, keeps audio, uses a projection twice (Android 14+ allows one
-// take), or captures the screen.
+// R26: stop() parks a projection that recorded in ProjectionKeep while the switch is on, so the next take needs no second
+// question; the switch going off ends a parked one.
+// Never: records without the person's yes, keeps audio, or captures the screen.
 package com.teydralab.autark.android.phoneuse;
 
 import android.Manifest;
@@ -39,6 +40,7 @@ public final class PhoneAudio {
 
     public static void set(Context context, boolean on) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on && available()).apply();
+        if (!on) new Handler(Looper.getMainLooper()).post(() -> ProjectionKeep.drop(context)); // R26: off ends a kept yes too
     }
 
     /** A projection nobody records with (its take went meanwhile): it ends, and KeepAlive drops its type unless a newer one holds it. Main thread. */
@@ -52,6 +54,7 @@ public final class PhoneAudio {
     private final MediaProjection projection;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean running;
+    private volatile boolean projectionGone;
     private boolean ended;
     private Thread reader;
     private AudioRecord record;
@@ -96,6 +99,7 @@ public final class PhoneAudio {
         watch = new MediaProjection.Callback() {
             @Override public void onStop() {
                 if (!running) return; // our own stop()
+                projectionGone = true;
                 stop();
                 lost.run();
             }
@@ -139,6 +143,8 @@ public final class PhoneAudio {
         MediaProjection.Callback callback = watch;
         watch = null;
         if (callback != null) { try { projection.unregisterCallback(callback); } catch (RuntimeException ignored) { /* gone */ } }
-        main.post(() -> release(context, projection));
+        boolean recorded = capture != null, gone = projectionGone;
+        // R26: a take that recorded keeps the person's yes for the next one (ProjectionKeep) while the switch is on.
+        main.post(() -> { if (!ProjectionKeep.park(context, projection, recorded, gone)) release(context, projection); });
     }
 }

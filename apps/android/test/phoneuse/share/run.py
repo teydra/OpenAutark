@@ -344,6 +344,7 @@ stubs = {
         private Done done;
         private Runnable takeEnd;
         public static void ask(Context from, Runnable end, Done to) { waiting = to; waitingEnd = end; }
+        public static void askFresh(Context from, Runnable end, Done to) { ask(from, end, to); }
         public static void answer(boolean yes) {
             PhoneAudioAsk asked = new PhoneAudioAsk();
             asked.done = waiting;
