@@ -56,7 +56,7 @@ export function claudeCli(script: ClaudeScript = {}) {
     }
     if (kind === 'help') { setImmediate(() => { child.stdout.write(script.help ?? 'Usage: claude [options]\n'); setImmediate(() => child.exit(0)); }); return; }
     if (script.refuse?.(call.args)) { setImmediate(() => child.exit(1)); return; }
-    const session = valueAfter(call.args, '--resume') ?? valueAfter(call.args, '--session-id') ?? '';
+    const session = (call.args.includes('--fork-session') ? undefined : valueAfter(call.args, '--resume')) ?? valueAfter(call.args, '--session-id') ?? ''; // a fork runs under its own id
     let started = false;
     child.onLine = (message) => {
       if (message?.type === 'control_request' && message.request?.subtype === 'interrupt') {

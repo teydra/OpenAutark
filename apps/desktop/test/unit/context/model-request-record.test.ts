@@ -154,6 +154,16 @@ test('earlier turns that are not recorded are named as a gap; another session or
   assert.deepEqual([h.read().earlier, h.read().gap], [[], undefined]);
 });
 
+test('the turns a fresh session was given are its earlier turns, there and in the next turn of the session', () => {
+  const h = setup();
+  h.begin('run_1', 'claude', { ...claude('Second'), earlier: [{ role: 'user', text: 'First' }, { role: 'assistant', text: 'Did it.' }] });
+  const given = [{ input: ['First'], work: [{ kind: 'answer', text: 'Did it.' }] }];
+  assert.deepEqual([h.read().earlier, h.read().input, h.read().gap], [given, ['Second'], undefined]);
+  h.finish('run_1', 'Done.');
+  h.begin('run_2', 'claude', claude('Third'), { session: 'ses_1', resumed: true });
+  assert.deepEqual(h.read().earlier, [...given, { input: ['Second'], work: [{ kind: 'answer', text: 'Done.' }] }]);
+});
+
 test('after the engine summarized its session, the turns before it are gone from the model and from the view', () => {
   const h = setup();
   h.begin('run_1', 'claude', claude('First'));

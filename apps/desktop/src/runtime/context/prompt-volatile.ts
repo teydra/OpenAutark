@@ -34,7 +34,6 @@ import { compactDue, contextText } from '../agents/compact.ts';
 import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts';
 import { liveOf } from '../calls/live/live-wiring.ts';
-import { ordersSection } from './orders.ts';
 
 export interface VolatileInput {
   agent: Agent;
@@ -132,7 +131,6 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
-    ['orders', () => ordersSection(services, agent.id)], // CEO 15.12.2026: the person's lines word for word, whatever I compact (orders.ts)
     ['quests', () => myQuestsSection(services, agent.id, zone)],
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],
     ['task', () => (taskId ? currentWorkSection(services, taskId, agent.id, zone) : '')],

@@ -69,6 +69,7 @@ export class OpenAiEngine extends HttpEngine {
     // instructions are appended after the input and billed uncached on every request (prompt-caching guide).
     const items: unknown[] = [];
     if (input.system.stable) items.push({ role: 'developer', content: [{ type: 'input_text', text: input.system.stable }] });
+    for (const { role, text } of input.earlier ?? []) items.push({ role, content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }] });
     items.push({ role: 'user', content: content.length ? content : [{ type: 'input_text', text: '(continue)' }] });
     const tools = input.tools.map((tool) => ({ type: 'function', name: names.wire(tool.name), description: tool.description, parameters: tool.inputSchema, strict: false }));
     const body: Record<string, unknown> = {

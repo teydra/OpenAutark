@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
-import { appendContext, CONTEXT_FILE, CONTEXT_MAX } from '../../../src/runtime/context/context-file.ts';
+import { appendContext, recordRequest, CONTEXT_FILE, CONTEXT_MAX } from '../../../src/runtime/context/context-file.ts';
 
 const at = Date.UTC(2026, 11, 15, 19, 11);
 
@@ -33,6 +33,19 @@ test('two turns append; the system prompt appears once while unchanged and again
   assert.ok(third.startsWith(second));
   assert.equal(third.match(/^----- system prompt/gm)?.length, 2);
   assert.ok(third.includes('\nSYSTEM B\n'));
+});
+
+test('turns from before a fresh start stand under their role ahead of the turn; without them an input has no role lines', (t) => {
+  const dir = tempDir('wf-context-');
+  t.after(() => dir.cleanup());
+  mkdirSync(path.join(dir.dir, 'agents', 'ag_tom'), { recursive: true });
+  const file = path.join(dir.dir, 'agents', 'ag_tom', CONTEXT_FILE);
+  const record = (patch: Partial<Parameters<typeof recordRequest>[2]>) => recordRequest(dir.dir, 'ag_tom', { at, zone: 'Europe/Vienna', facts: ['claude:opus'], system: { stable: 'SYSTEM', volatile: 'NOW' }, input: [{ type: 'text', text: 'hello' }], ...patch }, (text) => text.replaceAll('hunter2', '[masked]'));
+  record({ earlier: [{ role: 'user', text: 'the code is hunter2' }, { role: 'assistant', text: 'noted' }] });
+  const first = readFileSync(file, 'utf8');
+  assert.ok(first.endsWith('--- user ---\nthe code is [masked]\n\n--- assistant ---\nnoted\n\n--- user ---\n\n<live>\nNOW\n</live>\n\nhello\n'), first);
+  record({});
+  assert.ok(readFileSync(file, 'utf8').slice(first.length).endsWith('claude:opus\n<live>\nNOW\n</live>\n\nhello\n'));
 });
 
 test('past the bound whole blocks leave from the front; no folder, no file; never throws', (t) => {

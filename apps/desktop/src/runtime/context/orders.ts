@@ -1,9 +1,10 @@
 // The person's words to me, word for word (CEO 15.12.2026 19:22: a kept line is "einfach nur User-Nachricht mit einer ID so
 // und so aus Chat so und so"; the AI "nimmt raus, was sie nicht mehr braucht, kann aber auch diesen Chat wieder später
-// aufrufen"). Every line the person wrote in my chats and I have read stays in my live prompt as written, under its id and
+// aufrufen"). Every line the person wrote in my chats and I have read stays in my context as written, under its id and
 // chat, until I take it out (compact done) or mark a newer line of theirs as replacing it (compact replaced); once the
-// person edits it, it is open again. No handover, hide, engine compaction or restart touches it: each new session reads the
-// lines back from the chat store, and a resumed one already holds them (agents/volatile-delta.ts ONCE). Compaction loses how-to-work and must-not lines most (arxiv
+// person edits it, it is open again. No handover, hide, engine compaction or restart touches it: a new session starts with the
+// lines as user turns from the chat store (fresh-start.ts), a resumed one gets as a block those it was not given (its mark:
+// agents/volatile-delta.ts; after the engine compacted itself, all of them). Compaction loses how-to-work and must-not lines most (arxiv
 // 2610.31778). Read from every chat of mine, however old or busy (a standing order must not fall out of a window of my
 // newest chats); bounded only by the newest OPEN lines and ORDERS_CHARS.
 // Owns: which lines, their rendering and kv 'orders' (per agent: the ids taken out, which replaced which). Never: a copy of a line.
@@ -14,8 +15,9 @@ import type { Row } from '../db/database.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import { KvRepo } from '../store/kv.ts';
 import { renderContext } from './delta.ts';
-import { lineLabel } from './render.ts';
+import { bodyText, lineLabel } from './render.ts';
 import { itemText } from './items.ts';
+import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 
 /** What the person's lines take word for word together, and one of them; the rest come as one line each with its id. */
 export const ORDERS_CHARS = 24_000;
@@ -24,6 +26,8 @@ const LINE_CHARS = 8_000;
 const OPEN_LINES = 2_000;
 const REFS = 30;
 const NS = 'orders';
+/** How the person's lines stay and go, beside them wherever they stand. */
+export const ORDERS_RULE = 'The person\'s open lines stand word for word, each under its id and chat; no compaction drops one. A finished line I take out (compact done), a newer one that replaces an older I mark (compact replaced) – chat.read and context.restore still read both.';
 
 /** done and the keys of replaced are lines as they were then (revision); replaced: older line → the id of the newer one. */
 interface Settled { done: string[]; replaced: Record<string, string> }
@@ -55,29 +59,79 @@ function openLines(s: RuntimeServices, agentId: string, out: string[]): Message[
   ).map(toMessage);
 }
 
-export function ordersSection(s: RuntimeServices, agentId: string): string {
+/** The person's open lines as a fresh start shows them, oldest first. */
+export interface OpenOrders {
+  /** Word for word, each under its id and chat. */
+  whole: Array<{ message: Message; text: string }>;
+  /** Those that did not fit, one short line each, and how many more there are. */
+  refs: Array<{ id: string; text: string }>;
+  more: number;
+  /** Every open line read, also those left out, as revisions: once this is shown, a session holds them all. */
+  all?: string[];
+}
+
+/**
+ * Without those in `given` (ids) or `held` (revisions a session holds). Word for word while they fit ORDERS_CHARS, the newest
+ * served first; the dictation marks are explained once by the reader (MARKS_LEGEND).
+ */
+export function openOrders(s: RuntimeServices, agentId: string, given: ReadonlySet<string> = new Set(), held?: ReadonlySet<string>): OpenOrders {
   const { done, replaced } = settled(s, agentId);
   const replaces = new Map<string, string[]>();
   for (const [old, by] of replacedLines(s, agentId)) replaces.set(by, [...(replaces.get(by) ?? []), old]);
-  const lines = openLines(s, agentId, [...done, ...Object.keys(replaced)]);
-  if (!lines.length) return '';
   const ctx = renderContext(s, agentId);
-  const whole: string[] = [];
-  const refs: string[] = [];
+  const whole: OpenOrders['whole'] = [];
+  const refs: OpenOrders['refs'] = [];
+  const all: string[] = [];
   let used = 0;
-  for (const m of lines) { // newest first: what fits comes whole
-    let text = itemText(s, agentId, { id: m.id, at: m.createdAt, message: m }, true);
+  for (const m of openLines(s, agentId, [...done, ...Object.keys(replaced)])) { // newest first: what fits comes whole
+    all.push(revision(m));
+    if (given.has(m.id) || held?.has(revision(m))) continue;
+    let text = itemText(s, agentId, { id: m.id, at: m.createdAt, message: m }, true).replace(`\n${MARKS_LEGEND}`, '');
     if (text.length > LINE_CHARS) text = `${text.slice(0, LINE_CHARS)}… [shortened – context.restore ${m.id}]`;
     const line = `${m.id}${replaces.has(m.id) ? ` (replaces ${replaces.get(m.id)!.join(', ')})` : ''} ${text}`;
-    if (used + line.length <= ORDERS_CHARS) { used += line.length; whole.push(line); }
-    else refs.push(`${m.id} ${lineLabel(ctx, m)} ${m.body.replace(/\s+/g, ' ').slice(0, 100)}…`);
+    if (used + line.length <= ORDERS_CHARS) { used += line.length; whole.push({ message: m, text: line }); }
+    else refs.push({ id: m.id, text: `${m.id} ${lineLabel(ctx, m)} ${m.body.replace(/\s+/g, ' ').slice(0, 100)}…` });
   }
-  return ['## The person\'s words to me',
-    'Word for word, oldest first, each under its id and chat; no compaction drops one. A finished line I take out (compact done), a newer one that replaces an older I mark (compact replaced) – chat.read and context.restore still read both.',
-    ...whole.reverse(),
-    ...(refs.length ? ['Only by id, for space (context.restore reads one; taking finished lines out brings the rest back whole):', ...refs.slice(0, REFS).reverse()] : []),
-    ...(refs.length > REFS ? [`(${refs.length - REFS} older lines: chat.read)`] : []),
+  return { whole: whole.reverse(), refs: refs.slice(0, REFS).reverse(), more: Math.max(0, refs.length - REFS), all };
+}
+
+/** The current revisions of the person's lines among `ids`. */
+export function revisionsOf(s: RuntimeServices, ids: readonly string[]): string[] {
+  return ids.flatMap((id) => { const m = s.chats.message(id); return m && isPersons(m) ? [revision(m)] : []; });
+}
+
+/** The revisions of the person's lines in a chat after seq `after` up to `upTo`; `uncut`: only those a page of chat.read shows
+ *  whole – one past BODY_CAP it shows cut, so it comes once more, whole, in the block. */
+export function personLines(s: RuntimeServices, conversationId: string, after: number, upTo: number, uncut = false): string[] {
+  if (upTo <= after) return [];
+  return s.db.all<Row>(
+    `SELECT * FROM messages WHERE conversation_id = ? AND seq > ? AND seq <= ?
+       AND author_kind = 'human' AND kind IN ('text', 'answer') AND state <> 'streaming'`, [conversationId, after, upTo]).map(toMessage)
+    .filter((m) => !uncut || bodyText(m) === bodyText(m, Infinity)).map(revision);
+}
+
+/** What did not fit, under its heading and without the lines `shown` elsewhere; '' when all of it did. */
+export function orderRefs({ refs, more }: OpenOrders, shown?: ReadonlySet<string>): string {
+  const lines = refs.filter((ref) => !shown?.has(ref.id)).map((ref) => ref.text);
+  return [
+    ...(lines.length ? ['Only by id, for space (context.restore reads one whole):', ...lines] : []),
+    ...(more ? [`(${more} older lines: chat.read)`] : []),
   ].join('\n');
+}
+
+/** The open lines as one block of the live part, for a session that does not hold them (agents/turn-prepare.ts); `given`: ids this turn's new lines show. */
+export function ordersSection(s: RuntimeServices, agentId: string, given: readonly string[] = []): string {
+  return ordersText(openOrders(s, agentId, new Set(given)));
+}
+
+/** That block of lines read already; '' when there are none. */
+export function ordersText(open: OpenOrders): string {
+  if (!open.whole.length && !open.refs.length) return '';
+  return ['## The person\'s words to me', ORDERS_RULE,
+    ...open.whole.map((line) => line.text),
+    orderRefs(open),
+    open.whole.some((line) => hasMarks(line.text)) && MARKS_LEGEND,
+  ].filter(Boolean).join('\n');
 }
 
 /** Takes the person's lines out (done) or marks a newer one as replacing an older (replaced); returns what names no line of theirs in my chats. */

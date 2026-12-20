@@ -10,7 +10,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 import { contextText, fileLine } from '../engines/shared.ts';
-import type { TurnInputItem } from '../engines/types.ts';
+import type { EarlierTurn, TurnInputItem } from '../engines/types.ts';
 import { validZone } from './time.ts';
 
 export const CONTEXT_FILE = 'context.md';
@@ -45,13 +45,13 @@ export function appendContext(dataDir: string | undefined, agentId: string, bloc
   }
 }
 
-/** What a turn hands its engine, at the moment it does: appended to context.md. */
-export function recordRequest(dataDir: string | undefined, agentId: string, { at, zone, facts, system, input }: { at: number; zone?: string; facts: Block['facts']; system: { stable: string; volatile: string }; input: TurnInputItem[] },
+/** What a turn hands its engine, at the moment it does: appended to context.md. Turns from before a fresh start stand first, each under its role. */
+export function recordRequest(dataDir: string | undefined, agentId: string, { at, zone, facts, system, earlier = [], input }: { at: number; zone?: string; facts: Block['facts']; system: { stable: string; volatile: string }; earlier?: EarlierTurn[]; input: TurnInputItem[] },
   redact: (text: string) => string, debug?: (message: string, data: Record<string, unknown>) => void): void {
   if (!dataDir || !isCoreFolderName(agentId)) return;
   const lines = input.map((item) => (item.type === 'text' ? item.text : item.type === 'image' ? `[image: ${item.path}]` : fileLine(item)));
   for (const block of [
     { kind: 'system prompt', at, zone, text: redact(system.stable) },
-    { kind: 'input', at, zone, facts, text: redact([contextText(system.volatile), ...lines].filter(Boolean).join('\n\n')) },
+    { kind: 'input', at, zone, facts, text: redact([...earlier.map(({ role, text }) => `--- ${role} ---\n${text}`), ...(earlier.length ? ['--- user ---'] : []), contextText(system.volatile), ...lines].filter(Boolean).join('\n\n')) },
   ] as Block[]) appendContext(dataDir, agentId, block, debug);
 }

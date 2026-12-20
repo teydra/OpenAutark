@@ -182,7 +182,7 @@ function engineContext(s: RuntimeServices, meta: Pick<Capture, 'engine'>, body: 
   const given = engineInput(body);
   if (!given) return undefined;
   const before = offer.resumed && last?.boundary === 'engine' && last.engine === meta.engine && last.session === offer.session ? parsed(last.text) : undefined;
-  const earlier = before ? sinceCompaction([...before.earlier, { input: before.input, work: last!.open ? rowWork(s, last!, before) : before.work }]) : []; // open: a restart cut that turn off, its work is only in the journal
+  const earlier = before ? sinceCompaction([...before.earlier, { input: before.input, work: last!.open ? rowWork(s, last!, before) : before.work }]) : given.earlier; // open: a restart cut that turn off, its work is only in the journal
   const compacted = earlier[0]?.work[0]?.kind === 'compacted';
   const gap = compacted ? undefined : before ? before.gap : offer.resumed ? "Earlier turns of this session aren't recorded here. The model has them." : undefined;
   // Claude Code replays a session's first system prompt; an ACP agent got it with the session's first prompt only.
@@ -208,7 +208,7 @@ export function recordModelRequest(s: RuntimeServices, { agentId, body, offer, .
   const last = new KvRepo(s.db).get<Row>(NS, agentId);
   const context = meta.boundary === 'engine' && offer ? engineContext(s, meta, body, offer, last) : undefined;
   // What was left out of this session before is still missing now.
-  const cut = last?.cut && context?.earlier.length && context.earlier[0]!.work[0]?.kind !== 'compacted';
+  const cut = last?.cut && offer?.resumed && context?.earlier.length && context.earlier[0]!.work[0]?.kind !== 'compacted';
   save(s, agentId, {
     ...meta, ...(cut && { cut }), ...fit(redacted(s, context ?? body)),
     ...(context ? { open: true, seq: offer!.seq, ...(offer!.session ? { session: offer!.session } : {}) } : {}),
