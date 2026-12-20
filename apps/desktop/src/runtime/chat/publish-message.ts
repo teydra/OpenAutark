@@ -64,6 +64,16 @@ export function quietUnlessPerson(silent: boolean | undefined, mentions: readonl
   return Boolean(silent) && !mentions.some(isPersonMention);
 }
 
+/**
+ * Gap b2 G3 (owner, 1_1_3 #213/#214: "ich will nur das haben, was du wirklich mir sagen willst … alle User wollen nur das
+ * haben, was Agenten ihnen sagen sollen"): an agent's normal line that @mentions colleagues and no person is meant for
+ * them – it stays in the chat's history and reaches whom it names (chat/delivery.ts: a quiet line reaches its mentions),
+ * but gives the person no unread mark or notification. `push` stays push.
+ */
+export function forColleaguesOnly(mentions: readonly string[], priority: string | undefined): boolean {
+  return priority !== 'important' && mentions.length > 0 && !mentions.some(isPersonMention);
+}
+
 /** Posts a run's answer at the end of the chat; only an active member may. `mentions`: who its body @mentions. */
 export function postAgentMessage(core: ChatCore, conversationId: string, agentId: string, runId: string, final: AnswerFinal, mentions: string[]): Message {
   if (!core.convs.members(conversationId).some(m => m.memberId === agentId && !m.leftAt)) {
