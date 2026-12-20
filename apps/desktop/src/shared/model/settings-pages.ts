@@ -73,7 +73,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   },
   profile: {
     title: 'Profile', scope: 'user', about: 'your name and picture, theme, Enter key, notifications, usage count',
-    file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'notifications', 'usage'],
+    file: SETTINGS_FILE, keys: ['profile', 'preferences.theme', 'preferences.enterSends', 'preferences.navOrder', 'notifications'],
     methods: ['profiles.save'],
   },
   calendar: {
