@@ -29,6 +29,7 @@ import { isPersonScope } from '../../security/rpc-guard.ts';
 import { addKeysSaved } from '../../secrets/text-capture.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
+import { drivenBy } from '../../chat/driven-input.ts';
 import { todos } from '../../agents/chat-line.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { repairNotesOf } from '../../agents/repair-notes.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
@@ -169,6 +170,15 @@ export function registerMessages(table: HandlerTable): void {
     const speech = o.speech as { live?: unknown; call?: unknown } | undefined;
     const device = speech?.live === true && isPersonScope(ctx.scope) ? callDevice(ctx) : undefined;
     const log = device ? callLogOf(ctx.services) : undefined;
+    // Audit 20.12.2026: a line an agent just typed into this window or the phone app (computer.* / phone.*) is that agent's, never the person's (chat/driven-input.ts).
+    const driver = drivenBy(ctx.scope.kind === 'device' ? { phone: ctx.scope.deviceId } : 'pc', Date.now());
+    const typist = driver ? ctx.services.org.get(driver) : undefined;
+    if (typist && typist.archivedAt === undefined) {
+      if (!ctx.services.chats.members(conversationId).some((m) => m.memberId === typist.id && m.leftAt === undefined)) throw new WorkforceError('forbidden', `${typist.name} is typing on this screen and is no member of this chat: the line is not sent in the person's name.`, { details: { agentId: typist.id } });
+      const typed = ctx.services.chats.send({ conversationId, body, attachments, authorId: typist.id, authorKind: 'agent', clientId: optText(o, 'clientId', { max: 100 }), meta: { typedBy: typist.id } });
+      rememberConversation(ctx, conversationId);
+      return typed;
+    }
     const callId = device && log ? log.start(conversationId, device, ctx.signal, typeof speech?.call === 'string' ? speech.call : undefined) : undefined;
     const message = ctx.services.chats.send({
       conversationId, body, attachments, mentions, ...level,
