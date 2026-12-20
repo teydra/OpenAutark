@@ -8,7 +8,7 @@
 import { useEffect } from 'preact/hooks';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
-import { archive, changeImage, remove, rename, setMuted, setInterpret, setOutsideAgents, setOutsideAt, setOutsideLink } from '../chat/chat-actions.ts';
+import { archive, changeImage, remove, rename, setMuted, setOutsideAgents, setOutsideAt, setOutsideLink } from '../chat/chat-actions.ts';
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { openExternal } from '../lib/platform.ts';
@@ -81,11 +81,6 @@ function Rows(props: { chat: ConversationSummary }) {
           </Row>
         )}
         {editable && outsideLink && <OutsideRows chat={chat} />}
-        {editable && (
-          <Row label="Interpreter" hint="The AI in the call says everything again in the other language – here and in Meet, Teams or Zoom">
-            <TextField label="Interpreter languages" placeholder="e.g. German and English" wide value={chat.settings.interpret ?? ''} onCommit={(text) => void setInterpret(chat, text.trim())} />
-          </Row>
-        )}
         {editable && (
           <Row label="Guests" hint={GUEST_HINT[guests]}>
             <Segmented label="Guests" value={guests} options={GUEST_CHOICES} onChange={(value) => chooseGuests(chat, value)} />
