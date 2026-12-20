@@ -13,6 +13,7 @@
 // when text waits is not run (NOT_RUN_STEERED as its result): the model decides it again with the
 // message – a call in flight always finishes. An `aside` (a note about the turn's own delivery)
 // joins the next request the same way and holds no call back.
+// Beta (CEO 20.12.2026): input.ends true after a round (chat.send with done: true) ends the turn done without another request.
 // Never: stores keys, puts them in events/errors, or retries a tool call.
 
 import { KEY_MISSING, type Account, type EngineId } from '../../../shared/model/providers.ts';
@@ -286,6 +287,8 @@ export abstract class HttpEngine implements Engine {
           results.push({ id: call.id, name: call.name, output });
         }
         convo.addResults(results);
+        // Beta: a chat.send with done: true ends the turn after its round; the model reads the results at its next wake.
+        if (input.ends?.()) return { text: redact(texts.join('\n\n'), key).trim(), stop: 'done', usage: usage.result() };
       }
     } catch (error) {
       // A cut-off or refused answer was still billed: keep its tokens (and a reported cost) in the turn's usage.

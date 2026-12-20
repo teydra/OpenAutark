@@ -5,6 +5,7 @@
 // the line, not when it reads it from stdin). B-080: set_model switches the model of its next request (ranOn: once one ran on it);
 // a Stop is an interrupt request and the turn returns after 3 s at the latest. Split from engine.ts, which builds the command.
 // Sicher-Runde 19.11.2026: in Secure mode the CLI's can_use_tool requests are answered on the same stdin (permissions.ts hostRequests).
+// Beta (CEO 20.12.2026): with input.ends a host hook ends the turn after a chat.send with done: true (chat-end.ts).
 // Owns: the running turns (lease, steered lines, live state), their stdin and stdout. Never: starts while the account's
 // histories are purged, hard-kills a CLI (the supervisor's grace kills its tree only after), or keeps the lines a CLI prints after its turn returned.
 
@@ -19,6 +20,7 @@ import type { RequestBodies } from './bodies.ts';
 import { isRecord, letGo, readJsonLines } from '../shared.ts';
 import { interrupt } from './kept.ts';
 import { hostRequests, type ClaudeSecure } from './permissions.ts';
+import { chatEndAnswer, chatEndInit } from './chat-end.ts';
 
 /** The longest line of the CLI's stream, beyond its echo of the first request (readJsonLines' own default). */
 const LINE_MAX = 4 * 1024 * 1024;
@@ -167,6 +169,8 @@ export class ClaudeTurns {
         lease.touch();
         if (isRecord(message) && message.type === 'control_response') this.answered(input.runId, message); // B-080: set_model
         if (host?.(message)) return;
+        const ended = input.ends ? chatEndAnswer(message, input.ends) : undefined; // Beta: chat.send with done: true (chat-end.ts)
+        if (ended !== undefined) { if (stdin && !stdin.destroyed && !stdin.writableEnded) stdin.write(ended); return; }
         if (isRecord(message) && message.type === 'user' && message.isReplay === true && typeof message.uuid === 'string') {
           const taken = turn.waiting.get(message.uuid);
           if (taken) { ready.push(taken); turn.waiting.delete(message.uuid); }
@@ -204,6 +208,7 @@ export class ClaudeTurns {
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {
       stdin?.on('error', () => {});
+      if (input.ends) stdin?.write(chatEndInit()); // Beta: the hook that ends the turn after a chat.send with done: true
       stdin?.write(first);
       if (input.signal.aborted) onAbort();
       await finished;

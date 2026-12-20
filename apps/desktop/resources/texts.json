@@ -10,6 +10,14 @@
     "context.restore"
    ]
   },
+  "prompts/chat-tool.md": {
+   "v": 1,
+   "sha256": "04f8427ec3e224095087e3fd349b1d2438563d21b742e99c87687496b48d258e",
+   "minApp": "0.3.71",
+   "uses": [
+    "chat.send"
+   ]
+  },
   "prompts/company-how.md": {
    "v": 2,
    "sha256": "27c2214cb98cca4ada6eb99a4f17adcc4ddd4db1890b21abc666fe84c524deb4",
@@ -275,8 +283,8 @@
    ]
   },
   "skills/chats/SKILL.md": {
-   "v": 11,
-   "sha256": "68b2548f5d9b6c2564aa3e39e34e3d3bd05bf43394abeccd2c2452259ee7a677",
+   "v": 12,
+   "sha256": "28036a2c16c9c3b5e257d72a26224d7fdea8eb8126f4b01c09df1b5e9c7fd062",
    "uses": [
     "chat.read",
     "chat.send",
