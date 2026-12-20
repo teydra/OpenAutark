@@ -94,10 +94,42 @@ version also replaces its betas on the devices of beta users.
 2. Push the tag `vX.Y.Z-beta.N` and create its draft:
    `gh release create vX.Y.Z-beta.N --verify-tag --draft --prerelease --title "Autark X.Y.Z-beta.N" --notes "…"`.
 3. Windows, Linux, Android and `ui-publish.mjs` exactly as for an official version, with the same file names. No Mac run.
-4. Publish: `node apps/desktop/scripts/require-main-ancestor.mjs --tag vX.Y.Z-beta.N --no-head-check` first – it refuses
-   while a `RELEASE_LOCK` file stands at the root of main (its text says why) –, then `gh release edit vX.Y.Z-beta.N --draft=false --prerelease`.
+4. Publish only through the [release gate](#release-gate-stanislauss-approval):
+   `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z-beta.N`, then Stanislaus approves the run.
 5. The official version later: the same steps with `X.Y.Z`, the next `versionCode`, a draft **without** `--prerelease`, and
-   the Mac run; publish with `gh release edit vX.Y.Z --draft=false --latest`.
+   the Mac run; publish with `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z` and his approval.
+
+## Release gate (Stanislaus's approval)
+
+Owner, 17.12.2026 (#271) and 20.12.2026: **no release without his word.** 0.3.67, 0.3.69 and 0.3.70 were published without it.
+A draft becomes public only through `.github/workflows/publish-release.yml`:
+
+1. An agent or a person starts it on main: `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z` (add
+   `-f dry_run=true` to check every gate without publishing).
+2. The job waits in the GitHub environment **`release`** until its required reviewer – Stanislaus, account `teydra` – opens the
+   run on github.com or in the GitHub app and clicks *Review deployments → Approve*. Nobody else approves it, no agent either,
+   not even with his token.
+3. `apps/desktop/scripts/release-publish.mjs` then checks again: inside this workflow on main, an *approved* review by `teydra`
+   for `release` on exactly this run, no `RELEASE_LOCK` on main, the tag's commit on main, exactly one unpublished draft with
+   the right prerelease mark. Only then it publishes (official: latest; beta: prerelease, never latest).
+
+The script refuses everywhere else with exit 1 – on a PC, in another workflow, on another branch, a dry run included – so
+no runbook, skill or agent publishes with `gh release edit --draft=false` any more. Store uploads use the same idea: the
+Android signing job waits in `android-release`, TestFlight in `ios-release`, the Mac signing in `mac-release`, each with
+`teydra` as required reviewer; a Microsoft Store submission is made by hand in Partner Center after the release is public.
+
+**Set-up (once, in Stanislaus's account – the agents' token cannot manage environments):** Settings → Environments → *New
+environment* `release` → *Required reviewers*: `teydra` → *Deployment branches and tags*: *Selected branches*, rule `main`
+→ untick *Allow administrators to bypass*. Nothing else in the repository settings changes.
+
+**Limits (so the gate is not mistaken for more than it is):**
+- Agents work with Stanislaus's own GitHub account (a fine-grained token of `teydra`). GitHub cannot tell his click from an
+  API call with that token, so an agent *could* approve the run (`POST …/pending_deployments`) or publish a draft directly with
+  `gh release edit`. The gate makes the safe path the only documented one and refuses every scripted shortcut; the rule in
+  the standing text forbids the rest. A GitHub-enforced stop needs either a token for the agents **without** the
+  *Deployments* permission (then they cannot approve) or a separate agent account with *Write* but without *Maintain/Admin*
+  plus a tag ruleset on `v*` that only the workflow may bypass. Both are his choice in his account.
+- A release that is already public is not unpublished by this gate.
 
 GitHub's public feed names a tag as soon as it is pushed, before its draft is published. Until then beta users' PCs get the
 official version and their phones the newest version that is out. So delete the tag of a draft you give up.
