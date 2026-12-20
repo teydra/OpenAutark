@@ -156,6 +156,7 @@ export function validateSettings(s: Settings): void {
 
   const v = s.voice;
   oneOf(v.realtime, 'voice.realtime');
+  if (v.retake !== undefined) oneOf(v.retake, 'voice.retake');
   if ((v.engine as string) === 'auto') delete v.engine; // older files and phones: Auto is gone (17.12.2026), unset = not picked yet
   if (v.engine !== undefined) oneOf(v.engine, 'voice.engine');
   const stt = v.localStt; // B-047 D14: '' = none

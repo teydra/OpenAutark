@@ -83,11 +83,11 @@ export class Context implements ContextService {
     return out;
   }
 
-  /** Extracts text of unseen text/PDF attachments so the next delta() can include it. */
-  async prepare(input: { agentId: string; conversationId: string; sinceSeq: number }): Promise<void> {
+  /** Extracts text of unseen text/PDF attachments so the next delta() can include it; `model` hears or not (recordings). */
+  async prepare(input: Parameters<NonNullable<ContextService['prepare']>>[0]): Promise<void> {
     const services = this.deps.services();
     try {
-      await this.texts.prepare(unseenAttachments(services, input));
+      await this.texts.prepare(unseenAttachments(services, input), { conversationId: input.conversationId, model: input.model });
     } catch (error) {
       services.log.debug('attachment preparation failed', { conversationId: input.conversationId, error: String(error) });
     }

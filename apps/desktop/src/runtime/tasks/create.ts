@@ -101,6 +101,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   if (input.assignedBy && input.assignedBy !== input.createdBy) task.assignedBy = input.assignedBy;
   if (input.assigneeId && input.assigneeId !== HUMAN_ID) task.assigneeId = input.assigneeId;
   if (input.at !== undefined || armed?.at !== undefined) task.at = armed?.deadline ? armed.at : input.at ?? armed?.at; // a deadline is the ask's time
+  if (task.at !== undefined || task.ledger.repeat) task.ledger.timeSet = { by: input.createdBy, at: now }; // whose note its wake is (tasks/due.ts)
   if (input.minutes !== undefined) task.minutes = input.minutes;
   if (input.private) task.private = true;
   if (input.doneWhen) task.doneWhen = input.doneWhen;

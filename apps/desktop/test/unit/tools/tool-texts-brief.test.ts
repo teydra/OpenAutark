@@ -43,6 +43,7 @@ test('tasks: an effort and no model on tasks.save; at is when it happens; one sa
   const name = 'tasks.save'; // tasks.add and tasks.update reach it (its replaces)
   assert.ok(!props(name).includes('model') && props(name).includes('effort'), name);
   assert.match(String(prop(name, 'at').description), /^When it happens: a person gets one notice then and does it, an agent is woken for it then; work that starts now has none/, name); // FIXREAL 1
+  assert.match(String(prop(name, 'at').description), /A time I set on my own to-do comes back to me then as a note I wrote myself\./, name); // 20.12.2026: no second timer system (tasks/due.ts wakeNote)
   assert.ok(!props(name).includes('dueAt'), name);
   assert.match(String(prop(name, 'quest').description), /"new": this item is itself the quest, its title the goal, and its to-dos follow with quest: <its id>/); // FIXREAL 2
   assert.match(def(name).description, /What only the person can answer I put to them here too \(ask\), so the question and its answer stay with the work\./); // FIXREAL2 4 (REAL-2: six questions, nothing stored)

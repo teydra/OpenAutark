@@ -3,7 +3,7 @@
 //   * an empty field shows the mic in Send's place; text slides it aside and Send stands there, emptied it comes back;
 //   * a take shows Stop and Send side by side; in a chat with another person Send sends the recording with its words, Stop puts
 //     the words into the field;
-//   * in a chat with agents only Send sends the words alone (review PR 818);
+//   * in a chat with agents only Send sends the voice message too (owner 20.12.2026; it was the words alone, review PR 818);
 //   * a voice message shows its player with the words below: short ones whole, longer ones folded to one line that opens;
 //   * a take behind typed text stays text and sends no recording;
 //   * light, dark and phone width, no horizontal page scroll, no renderer errors.
@@ -166,8 +166,15 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
   const look = () => row.evaluate((node) => {
     const box = (selector) => node.querySelector(selector).getBoundingClientRect();
     const bubble = box('.message-content');
-    return { below: Math.round(bubble.bottom - box('.spoken-words').bottom), width: Math.round(bubble.width), player: [Math.round(box('audio').left), Math.round(box('audio').width)] };
+    return { below: Math.round(bubble.bottom - box('.spoken-words').bottom), width: Math.round(bubble.width), player: [Math.round(box('.voice-player').left), Math.round(box('.voice-player').width)] };
   });
+  // 20.12.2026: the voice message's own player – its bars are a slider that seeks
+  const bars = row.locator('.voice-player-bars[role="slider"]');
+  await row.locator('.voice-player-bars rect').first().waitFor();
+  for (const end = Date.now() + 15_000; !(Number(await bars.getAttribute('aria-valuemax')) > 0);) {
+    assert.ok(Date.now() < end, 'the player knows its length');
+    await page.waitForTimeout(200);
+  }
   const folded = await look();
   assert.ok(folded.below <= 12 && folded.width <= 400, `the bubble closes around the player and the fold: ${JSON.stringify(folded)}`);
   await shot('4-folded-light');
@@ -207,9 +214,9 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
   assert.ok(fourth.body.startsWith('One more thing:'), fourth.body);
   assert.equal(fourth.attachments?.length ?? 0, 0);
 
-  // With agents only a take sent at once is text: no recording goes along and none is stored
+  // Owner 20.12.2026: with agents only a take sent at once is a voice message too (an agent hears it or gets it heard again)
   const own = await rpc.call('chats.create', { title: 'Plan', agentIds: [manager.id] });
-  const voices = page.locator('.message-scroller .message audio');
+  const voices = page.locator('.message-scroller .message .voice-player'); // the player shows; its <audio> is hidden
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, own.id);
   await voices.first().waitFor({ state: 'detached', timeout: 15_000 });
   await mic.waitFor();
@@ -218,8 +225,8 @@ test('voice message: the mic in Send\'s place, stop plus send, the words folded 
   await send.click();
   const [spoken] = await waitMine(1, own.id);
   assert.equal(spoken.body, SHORT);
-  assert.equal(spoken.attachments?.length ?? 0, 0, 'agents get the words alone');
-  assert.equal(spoken.meta?.dictation?.fileId, undefined);
+  assert.equal(spoken.attachments?.length ?? 0, 1, 'agents get the voice message too');
+  assert.equal(spoken.meta?.dictation?.fileId, spoken.attachments[0].fileId);
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   await voices.first().waitFor({ timeout: 15_000 });
 

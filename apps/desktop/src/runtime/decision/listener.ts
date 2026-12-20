@@ -14,7 +14,7 @@
 // Owns: which models can listen, what listening can run on now, and the listening turn.
 // Never: a recording sent to a model that cannot hear it, or to a pay-per-use account without allowPaid.
 
-import type { Account, EngineId, ModelInfo } from '../../shared/model/providers.ts';
+import type { Account, Effort, EngineId, ModelInfo } from '../../shared/model/providers.ts';
 import type { AccountService, ModelCatalog, SettingsService } from '../contracts.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
@@ -42,6 +42,13 @@ export function hearsAudio(model: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 
   if (!LISTEN_ENGINES.has(model.engine)) return false;
   return model.caps.audioIn ?? KNOWN_LISTENERS.test(model.model);
 }
+
+/**
+ * The model hears a recording inside its own turn (context/voice-input.ts, voice/retake.ts): its engine passes audio
+ * through – the compatible adapter's input_audio, Codex's and ACP's own audio input. The OpenAI adapter renders it as a
+ * note (its models listen through the compatible one, listenEngine), so its turns count as not hearing.
+ */
+export const hearsInTurn = (model: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'>): boolean => model.engine !== 'openai' && hearsAudio(model);
 
 /** The engine a listening turn runs on: the CLI's own for Codex/ACP models, else the compatible chat adapter. */
 export function listenEngine(model: Pick<ModelInfo, 'engine'>): EngineId {
@@ -115,6 +122,8 @@ export interface ListenInput {
   use?: 'stt';
   /** Account ids the turn may not use. */
   avoid?: readonly string[];
+  /** The turn's effort (voice/retake.ts hears again at 'low'); without it the router's own. */
+  effort?: Effort;
   signal?: AbortSignal;
 }
 
@@ -136,14 +145,14 @@ export type Listener = (input: ListenInput) => Promise<Heard>;
  * engine's error with details { modelId, paid, billed } – billed: the provider reported tokens, so a paid turn was charged.
  */
 export function createListener(deps: ListenerDeps): Listener {
-  return async ({ audio, system, prompt, allowPaid, use, avoid = [], signal }) => {
+  return async ({ audio, system, prompt, allowPaid, use, avoid = [], effort, signal }) => {
     const options = listenOptions(deps, use);
     const hearing = new Set(options.models.map((model) => model.id));
     if (!hearing.size) throw new WorkforceError('unavailable', NO_LISTENER, { details: { setup: true } });
     if (!options.free && options.paid.length && !paidAllowed(deps.settings)) throw paidOffError(ONLY_PAID, { purpose: 'listening' });
     const keepOut = [...(allowPaid ? avoid : [...avoid, ...options.paid.map((account) => account.id)]), ...(options.scoped ?? [])];
     const exclude = [...deps.catalog.list().filter((model) => !hearing.has(model.id)).map((model) => model.id), ...keepOut];
-    const route = await routeHelper(deps, { exclude, ...(use ? { alsoUse: use } : {}) });
+    const route = await routeHelper(deps, { exclude, ...(use ? { alsoUse: use } : {}) }, effort);
     const account = deps.accounts.get(route.accountId);
     const model = deps.catalog.get(route.modelId);
     if (!account || !model || !hearing.has(model.id) || !canListen(account.id, model.model, providerEntries(deps), use)) throw new WorkforceError('unavailable', NO_LISTENER);
