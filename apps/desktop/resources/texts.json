@@ -128,8 +128,8 @@
    ]
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 10,
-   "sha256": "d9058b4cf5aceb5e964ffa1ec7207fb37c4b598a761d9cf829e097daff0857df",
+   "v": 11,
+   "sha256": "6bbf6a6feb5f05f48c7d8c22648865f75dab8f385a24035c1440510b15e092a0",
    "minApp": "0.3.48",
    "uses": [
     "app.status",
