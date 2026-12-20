@@ -15,6 +15,8 @@
 // (files/shell-deletes.ts, shell-searches.ts) – a layer, no sandbox.
 // Recognizable phone commands use phone.* instead (files/shell-phone.ts); Autark’s internal driver is not an agent shell.
 // 08.12.2026: a .pdf that files.write is given as text (Markdown or an HTML page) is printed by the app (host.printPdf).
+// 20.12.2026: shell.exec `commands` runs a list side by side or one after another (command-batch.ts); every command of it
+// is checked as a single one (commandRefusal) before any starts.
 // Owns: files.read, files.write, files.edit, files.list, shell.exec, the path rule (resolvePath) and the resource of a workspace
 // path (workspaceResource: one spelling per file); isInside / realInside for the worktrees (git/).
 // Never: lets a command run unbounded (timeout + output cap; killed on run abort).
@@ -29,6 +31,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { keyedQueue } from '../../../shared/serial.ts';
 import { clip, defineTool } from './util.ts';
 import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground, stopBackground } from './command.ts';
+import { BATCH_HINT, BATCH_PROPERTIES, batchAction, batchFolders, batchRefusal, batchWire, runList, type ShellArgs } from './command-batch.ts';
 import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
@@ -234,6 +237,16 @@ function shellResource(command: string, cwd: string | undefined): string {
   return `${clip(command.trim().replace(/\s+/g, ' '), 300)}@${cwd?.trim() || '.'}`;
 }
 
+/** Why a command does not start (a phone command, a kept folder's recursive delete, a browser profile's recursive search), else undefined. */
+function commandRefusal(ctx: ToolContext, command: string, cwd: string, env: Record<string, string> | undefined): string | undefined {
+  const phone = shellPhoneRefusal(command);
+  if (phone) return phone;
+  // task_7ja3mcr6: a recognizable recursive delete that reaches a kept folder does not start (files/shell-deletes.ts)
+  // task 3.4.8: a recognizable recursive search that would walk into a browser profile does not start either (files/shell-searches.ts)
+  const scope = { platform: process.platform, cwd, env: { ...process.env, ...env }, home: os.homedir() };
+  try { return shellDeleteRefusal(command, scope, zonesFor(ctx)) ?? searchRefusal(recursiveSearches(command, scope), scope); } catch { return undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
+}
+
 export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
   const shell = deps.shell ?? defaultShell;
 
@@ -368,18 +381,19 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
-  const shellExec = defineTool<{ command?: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string>; background?: boolean; stop?: string }>({
+  const shellExec = defineTool<ShellArgs>({
     name: 'shell.exec',
     shape: (args) => { // an empty command beside stop is none
       if (args.command !== '' || !args.stop) return args;
       const { command: _none, ...rest } = args;
       return rest;
     },
-    description: 'Runs a shell command on this PC or a linked one and returns its output. On Windows it is PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1), because after ";" an earlier failure still ends as exit 0; cmd syntax runs as cmd /c "…". Output is capped, so I send long output to a file and read the part I need. What a command deletes is gone for good; files.delete can use the Recycle Bin and shows first what would go. A process I did not start may be someone\'s work, so I end only my own, by PID. With a shell of my own, this one is for a linked PC or a stored secret.',
+    description: 'Runs a shell command on this PC or a linked one and returns its output. On Windows it is PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1), because after ";" an earlier failure still ends as exit 0; cmd syntax runs as cmd /c "…". Output is capped, so I send long output to a file and read the part I need. What a command deletes is gone for good; files.delete can use the Recycle Bin and shows first what would go. A process I did not start may be someone\'s work, so I end only my own, by PID. With a shell of my own, this one is for a linked PC or a stored secret. ' + BATCH_HINT,
     inputSchema: {
       type: 'object',
       properties: {
         command: { type: 'string', minLength: 1, maxLength: 8000, description: 'Up to 8,000 characters; a longer script I save as a file and run that. Not needed with stop.' },
+        ...BATCH_PROPERTIES,
         why: { type: 'string', maxLength: 200, description: 'What it does, in one sentence for the person in their language; they see it when the app asks them first.' },
         cwd: { type: 'string', description: 'Default the workspace; in a split part, its own folder.' },
         timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The command is stopped after this long; default ${DEFAULT_COMMAND_SECONDS}. What runs longer starts with background.` }, env: { ...ENV_SCHEMA },
@@ -388,23 +402,18 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       },
       additionalProperties: false,
     },
-    category: 'write_system', remote: true, waitsOn: 'screen',
-    // commands, and write for the folder it runs in (as given); the step is its command and folder
-    refusedNow: (_ctx, args) => (args.command || args.stop ? shellPhoneRefusal(args.command ?? '') : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
-    needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
-    describe: (args, ctx) => commandAction(ctx, { summary: args.stop ? `Stop background command ${clip(args.stop, 40)}` : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? `stop ${args.stop ?? ''}`, ...(args.why ? { why: args.why } : {}) } }, args.env),
+    category: 'write_system', remote: true, waitsOn: 'screen', wire: batchWire,
+    // commands, and write for each folder it runs in (as given: the call's cwd, each listed command's); the step is its command, folder and list
+    refusedNow: (_ctx, args) => (args.commands !== undefined ? batchRefusal(args) : args.command || args.stop ? shellPhoneRefusal(args.command ?? '') : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
+    needs: { gate: 'commands', effect: ['command', 'cwd', 'commands'], more: (args) => batchFolders(args).map((cwd) => ({ capability: 'write', path: cwd })) },
+    describe: (args, ctx) => commandAction(ctx, args.commands?.length ? batchAction(args, shellResource) : { summary: args.stop ? `Stop background command ${clip(args.stop, 40)}` : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? `stop ${args.stop ?? ''}`, ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
+      if (args.commands !== undefined) return runList(shell, ctx, args, { cwd: (given) => commandCwd(ctx, given), refusal: (command, cwd) => commandRefusal(ctx, command, cwd, args.env) });
       if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '') ? text(`Stopped ${args.stop}.`) : failure(`No background command ${args.stop} of mine runs now.`);
       const { command } = args;
       if (!command) return failure(NO_COMMAND);
-      const phone = shellPhoneRefusal(command);
-      if (phone) return failure(phone);
       const cwd = commandCwd(ctx, args.cwd);
-      // task_7ja3mcr6: a recognizable recursive delete that reaches a kept folder does not start (files/shell-deletes.ts)
-      // task 3.4.8: a recognizable recursive search that would walk into a browser profile does not start either (files/shell-searches.ts)
-      let refused: string | undefined;
-      const scope = { platform: process.platform, cwd, env: { ...process.env, ...args.env }, home: os.homedir() };
-      try { refused = shellDeleteRefusal(command, scope, zonesFor(ctx)) ?? searchRefusal(recursiveSearches(command, scope), scope); } catch { refused = undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
+      const refused = commandRefusal(ctx, command, cwd, args.env);
       if (refused) return failure(refused);
       const input = { command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env };
       if (!args.background) return runCommand(shell, ctx, input);

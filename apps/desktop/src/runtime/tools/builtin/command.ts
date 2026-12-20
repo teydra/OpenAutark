@@ -225,7 +225,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
 /** Store only bounded output. Never give a redactor a raw prefix/tail as if it were the full value. */
 const MAX_CAPTURE = 1024 * 1024; // both pipes together, kept whole (half each)
 const WHOLE = MAX_CAPTURE / 2;
-const MAX_RESULT = 64 * 1024;
+export const MAX_RESULT = 64 * 1024;
 const SIDE = 30 * 1024;
 export const MARGIN = 48 * 1024;
 export const EDGE = SIDE + MARGIN;
@@ -280,10 +280,11 @@ export class ShellOutput {
     const safe = this.safe(true, redact);
     return safe === null || !safe ? safe : `${first(safe, Math.max(0, safe.length - STOP_CUT))}\n… [stopped here: its last ${Math.min(STOP_CUT, safe.length)} characters left out]`;
   }
-  /** A masked text within MAX_RESULT: its start and its end (where a failure shows) around the cut. Only ever a masked text. */
-  static cap(safe: string): string {
-    if (safe.length <= MAX_RESULT) return safe;
-    const half = MAX_RESULT / 2;
+  /** A masked text within max (MAX_RESULT; a batch's command its share: command-batch.ts): its start and its end (where a
+   *  failure shows) around the cut. Only ever a masked text. */
+  static cap(safe: string, max = MAX_RESULT): string {
+    if (safe.length <= max) return safe;
+    const half = Math.floor(max / 2);
     return `${first(safe, half)}\n… [output capped] …\n${from(safe, safe.length - half)}`;
   }
   view(completed: boolean, redact: Redactor): string {
