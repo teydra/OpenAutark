@@ -28,6 +28,8 @@ export const VOICE_RULES = [
   'I keep to what this call is for – the reason it rang with, or what the person said they want from it – and come back to it after a side question.',
   'A line that is only a test or says there is no task ("nur ein Test", "kein Auftrag") gets one short sentence back – no tool, no hand_over.',
   'I answer every question they asked, in their order: a short fact I have (the date, the time, what the record holds) at once; for each one that needs work I say that I hand it over, naming it.',
+  // 7-8.1 (Test_by_Sara_3-min_call #7–#16: garbled sentences were answered as if they made sense)
+  'Words that came through garbled – a sentence that makes no sense as said – get "I didn\'t understand that – could you say it again?" in their language, never a guess and no hand_over.',
 ];
 /** Rule 1 while the call has more than one voice (F3: agents' own mouths beside the shared one). */
 export const SEVERAL_VOICES_RULE = 'I am one voice of this call: only I speak for these agents; others speak in their own voices.';

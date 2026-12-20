@@ -30,6 +30,10 @@ test('7-6.10: a Company-ID person comes into a room call and becomes a member; a
   assert.equal(personMayJoin(h.services, calls), undefined, 'the owner is in');
 });
 
+test('7-8.1: garbled words get "I didn\u2019t understand", never a guess (the live voice\u2019s rules)', () => {
+  assert.ok(VOICE_RULES.some((rule) => /garbled/.test(rule) && /didn't understand/.test(rule) && /never a guess/.test(rule)));
+});
+
 test('7-1.5: the transcription hint names the learned words first, then the team\u2019s agents and the product\u2019s words', () => {
   const s = {
     settings: { get: () => ({ voice: { vocabulary: ['Teydra', 'FastConformer'] } }) },
