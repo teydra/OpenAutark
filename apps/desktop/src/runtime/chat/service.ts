@@ -276,6 +276,18 @@ export class ChatServiceImpl implements ChatService {
     return editMessage(this.core(), next, words, by);
   }
 
+  /** 7-1.4: a call's transcript line goes on as the same utterance – its words grow in place, no edit mark, no notice (calls/live/utterance.ts). */
+  amendCallLine(messageId: string, body: string): Message {
+    const message = this.requireMessage(messageId);
+    if (!message.meta?.call || message.kind !== 'text') throw new WorkforceError('bad_request', 'Only a call\u2019s transcript line grows in place.', { details: { messageId } });
+    if (body === message.body) return message;
+    message.body = body;
+    this.msgs.update(message);
+    this.s.bus.emit('message.updated', message);
+    this.core().emitConversation(message.conversationId);
+    return message;
+  }
+
   demote(messageId: string): void {
     const message = this.msgs.get(messageId);
     if (message) demoteMessage(this.core(), message);

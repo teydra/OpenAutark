@@ -26,6 +26,7 @@ import { attachOrRefuse, VOICE_ELSEWHERE } from '../call-attach.ts';
 import { admit, refuseElsewhere } from '../call-door.ts';
 import type { CallLog, Taken } from '../call-log.ts';
 import { onlyAccountName } from '../call-row.ts';
+import { writeHeard } from '../live/utterance.ts';
 import type { LiveVoiceEvents } from '../../../shared/model/call-live.ts';
 import { socketCandidate } from '../voice/engine-choice.ts';
 import type { OpenedSocket, VoiceCalls } from '../voice/voice-calls.ts';
@@ -237,10 +238,13 @@ export class RealtimeCalls {
       speechStarted: () => this.push(session, { type: 'interrupted' }),
       answerStarted: () => this.push(session, { type: 'speaking' }),
       answerDone: () => this.push(session, { type: 'done' }),
-      heard: (text: string) => onlyAccountName(this.s, text) ? undefined : this.write(session, () => this.s.chats.send({
-        conversationId: session.conversationId, body: text, authorId: HUMAN_ID, authorKind: 'human', silent: true, mentions: [], speech: spokenMeta(true),
-        meta: { call: call(`device:${session.device.key}`, session.device.name) },
-      })),
+      heard: (text: string) => onlyAccountName(this.s, text) ? undefined : this.write(session, () => {
+        const row = {
+          conversationId: session.conversationId, body: text, authorId: HUMAN_ID, authorKind: 'human' as const, silent: true, mentions: [], speech: spokenMeta(true),
+          meta: { call: call(`device:${session.device.key}`, session.device.name) },
+        };
+        return writeHeard(this.s, session.conversationId, row, () => this.s.chats.send(row)); // 7-1.4: one utterance, one line
+      }),
       said: (text: string) => this.write(session, () => this.s.chats.send({
         conversationId: session.conversationId, body: text, authorId: session.agentId, authorKind: 'agent', silent: true,
         meta: { via: 'voice', model: session.model, call: call(`agent:${session.agentId}`, this.s.org.get(session.agentId)?.name ?? 'Agent', true) },
