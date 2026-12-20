@@ -66,14 +66,12 @@ export interface MeetingPage {
   unshare(): void;
   /** The names the seat's camera shows; the service gets a camera only in a window opened with `camera`. */
   roster(names: string[]): void;
-  /** An agent's own seat: its portrait (a data: URL) and name as the camera picture instead of the names card. */
-  face(image: string, name: string): Promise<void>;
   /** What passes right now: loudness 0–1 each way, remote voices, the leg's state, what is shared and whether the page took it. */
-  state(): { heard: number; spoken: number; voices: number; leg: string; sharing: boolean; taken: boolean; /** The service takes the camera picture now. */ filmed: boolean; /** The portrait is drawn. */ faced: boolean };
+  state(): { heard: number; spoken: number; voices: number; leg: string; sharing: boolean; taken: boolean; /** The service takes the camera picture now. */ filmed: boolean };
 }
 
 export type MeetingAsk = { seat: string } & (
-  | { do: 'open'; link: string; name: string; /** With a camera that shows who is there (`people`). */ camera?: true; /** An agent's seat: its portrait (a data: URL) is its camera picture. */ face?: string }
+  | { do: 'open'; link: string; name: string; /** With a camera that shows who is there (`people`). */ camera?: true }
   | { do: 'look' }
   | { do: 'offer' }
   | { do: 'answer'; sdp: string }

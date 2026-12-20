@@ -32,8 +32,6 @@ export interface JoinAsk {
   agentId: string;
   /** The name the others read. */
   name: string;
-  /** Its portrait as a data: URL: the others see it as the seat's camera (owner's wish: the team looks the same everywhere). */
-  face?: string;
   meeting: MeetingLink;
   /** The Autark call this seat belongs to: it ends, the seat leaves. */
   within?: string;
@@ -192,7 +190,7 @@ export class OutsideSeats {
       await this.speak(seat, service);
       seat.ready = true;
       if (seat.answered && !seat.over) this.tell(seat, seatText(service, 'in'));
-    }, seat.face ? { camera: true, face: seat.face } : {});
+    });
     await this.drop(seat);
   }
 

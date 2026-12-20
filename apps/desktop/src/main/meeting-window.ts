@@ -2,8 +2,7 @@
 // seat, each with a session in memory only, so several agents sit in one meeting under their own names. The page's
 // microphone and screen are the seat's (preload/meeting-page.ts); main picks the picture and presses the service's buttons.
 // A whole call's seat (19.12.2026) is the same window with a camera that shows who is in the call, and a second one beside
-// it for the sound (bridge-window.ts); main carries the one offer and answer between them. An agent's own seat with a portrait
-// has a camera too: its portrait and name (owner's wish: the team looks the same in Meet and Teams as in Autark).
+// it for the sound (bridge-window.ts); main carries the one offer and answer between them.
 // Owns: those windows, where they may go, what they may reach – this PC's screen and microphone only in the moment an agent
 // shares them –, and the choice of screen, window or area. Never: signs in, answers a test for humans, hosts a meeting,
 // or imports electron values (desktop.ts injects them).
@@ -30,8 +29,6 @@ interface OpenSeat {
   window: BrowserWindow; service: MeetingService; name: string; entered: boolean; failed?: string; sharing: boolean;
   /** A whole call's seat: its sound, who its camera shows, and how often the service was asked to turn the camera on. */
   bridge?: BridgeWindow; roster: string[]; filming: number;
-  /** An agent's own seat: its portrait (data: URL), drawn as its camera picture. */
-  face?: string;
   /** Closes a window no runtime looks at any more (it restarted). */
   forgotten?: ReturnType<typeof setTimeout>;
   /** Set only while the page takes what this agent shares. */
@@ -68,7 +65,7 @@ export class MeetingWindows {
   constructor(deps: MeetingWindowDeps) { this.deps = deps; }
 
   async ask(ask: MeetingAsk): Promise<MeetingTell> {
-    if (ask.do === 'open') return this.open(ask.seat, ask.link, ask.name, ask.camera === true || ask.face !== undefined, ask.face);
+    if (ask.do === 'open') return this.open(ask.seat, ask.link, ask.name, ask.camera === true);
     const seat = this.seats.get(ask.seat);
     if (ask.do === 'close') { if (seat) await this.close(ask.seat, seat); return {}; }
     if (!seat || seat.window.isDestroyed()) return ask.do === 'look' ? { phase: 'ended', words: 'the window is gone' } : Promise.reject(new WorkforceError('unavailable', 'This meeting window is closed.'));
@@ -99,7 +96,7 @@ export class MeetingWindows {
     seat.forgotten = setTimeout(() => { void this.close(id, seat); }, FORGOTTEN_MS);
   }
 
-  private open(id: string, link: string, name: string, camera: boolean, face?: string): MeetingTell {
+  private open(id: string, link: string, name: string, camera: boolean): MeetingTell {
     const meeting = meetingLink(link); // checked again here: the window opens nothing else
     if (!meeting) throw refuse('This is no Google Meet, Microsoft Teams or Zoom meeting link.');
     if (this.seats.has(id)) throw refuse('This seat is taken.');
@@ -113,7 +110,7 @@ export class MeetingWindows {
         webSecurity: true, webviewTag: false, backgroundThrottling: false, spellcheck: false, safeDialogs: true, navigateOnDragDrop: false, autoplayPolicy: 'no-user-gesture-required',
       },
     });
-    const seat: OpenSeat = { window, service, name, entered: false, sharing: false, armed: null, roster: [], filming: 0, ...(face ? { face } : {}) };
+    const seat: OpenSeat = { window, service, name, entered: false, sharing: false, armed: null, roster: [], filming: 0 };
     this.seats.set(id, seat);
     this.watched(id, seat);
     const contents = window.webContents;
@@ -145,7 +142,6 @@ export class MeetingWindows {
     }
     if (seen.phase === 'in') seat.entered = true;
     if (seat.bridge) await this.bridged(seat, seen.phase === 'in');
-    else if (seat.face) await this.faced(seat, seen.phase === 'in').catch(() => undefined); // between two pages; the next look draws it
     if (!seat.sharing || (await this.page<ReturnType<MeetingPage['state']>>(seat, 'state')).sharing) return seen;
     seat.sharing = false;
     return { ...seen, stopped: true };
@@ -158,13 +154,6 @@ export class MeetingWindows {
     const { leg, filmed } = await this.page<ReturnType<MeetingPage['state']>>(seat, 'state');
     if (['none', 'failed', 'closed'].includes(leg)) await this.page(seat, 'answer', await seat.bridge!.answer(await this.page<string>(seat, 'offer')));
     if (!filmed && seat.filming < CAMERA_TRIES && await this.run<boolean>(seat, `(${pressInMeeting})(${JSON.stringify(MEETING_WORDS[seat.service].camera)})`)) seat.filming++;
-  }
-
-  /** An agent's own seat with a portrait: the page draws it (again after it loaded anew), and once in, the camera goes on. */
-  private async faced(seat: OpenSeat, inside: boolean): Promise<void> {
-    const { faced, filmed } = await this.page<ReturnType<MeetingPage['state']>>(seat, 'state');
-    if (!faced) await this.page(seat, 'face', seat.face, seat.name);
-    if (inside && !filmed && seat.filming < CAMERA_TRIES && await this.run<boolean>(seat, `(${pressInMeeting})(${JSON.stringify(MEETING_WORDS[seat.service].camera)})`)) seat.filming++;
   }
 
   private async share(seat: OpenSeat, picture: MeetingPicture, sound: MeetingSound): Promise<MeetingTell> {

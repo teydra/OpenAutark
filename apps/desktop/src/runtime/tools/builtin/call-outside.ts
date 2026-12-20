@@ -3,7 +3,6 @@
 // screen, one app's window or an area, with this PC's sound or microphone. The link is mine to name, else the one in the
 // settings of the call's chat. The seat ends with the call it was joined from, or when I leave. Joining and sharing reach
 // people outside the company: they pass the switch for messages to other people, sharing also the one for this PC's apps.
-// An agent with a portrait shows it there as its camera picture (owner's wish: the team looks the same everywhere).
 // Registered in tools/builtin/index.ts; found through tools.find.
 // Owns: the arguments. Never: the seat's life (calls/outside/seats.ts), the window (main/meeting-window.ts).
 
@@ -34,18 +33,6 @@ function linkOf(args: Args, ctx: ToolContext): string | undefined {
   if (args.link) return args.link;
   const chatId = callOf(args, ctx)?.conversationId ?? ctx.conversationId;
   return chatId ? ctx.services.chats.get(chatId)?.settings.outsideLink : undefined;
-}
-
-/** Larger portraits stay out: the picture goes into the meeting's page as text. */
-const FACE_MAX = 4 * 1024 * 1024;
-
-/** My portrait as a data: URL for my seat's camera; none without an image avatar or when it cannot be read. */
-export async function faceOf(ctx: Pick<ToolContext, 'agent' | 'services'>): Promise<string | undefined> {
-  const { avatar } = ctx.agent;
-  if (avatar.kind !== 'image') return undefined;
-  const ref = ctx.services.files.get(avatar.value);
-  if (!ref?.mime.startsWith('image/') || ref.size > FACE_MAX) return undefined;
-  try { return `data:${ref.mime};base64,${Buffer.from(await ctx.services.files.read(ref.id)).toString('base64')}`; } catch { return undefined; }
 }
 
 /** Where my steps go: my own seat, or – the whole call sitting in a meeting and I in none of my own – the call's seat. */
@@ -142,9 +129,8 @@ const outside = defineTool<Args>({
     const name = MEETING_NAMES[meeting.service];
     const closed = closedBy(ctx.services.chats.list({ includeHidden: true }), meeting.url, me); // b2 G6: the person chose who joins it
     if (closed) return failure(`The settings of the meeting "${closed.title || closed.id}" let only other agents join its ${name} link; the person can add me there.`);
-    const face = await faceOf(ctx);
     const state = await seats.join({
-      agentId: me, name: `${ctx.agent.name} (AI)`, meeting, ...(face ? { face } : {}), ...(call ? { within: call.callId } : {}),
+      agentId: me, name: `${ctx.agent.name} (AI)`, meeting, ...(call ? { within: call.callId } : {}),
       chat: () => ctx.services.chats.create({ title: `${name} meeting`, agentIds: [me], humans: true, people: [], createdBy: me, lead: me }).id,
       later: (body) => { if (ctx.conversationId) ctx.services.chats.send({ conversationId: ctx.conversationId, body, authorId: SYSTEM_ID, authorKind: 'system', mentions: [me] }); },
     });
