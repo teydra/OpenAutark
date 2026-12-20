@@ -7,7 +7,8 @@
 // says so once. A Windows task start that goes on hands over to a detached ordinary background start
 // (`--restarted` carries the notice) and ends, so the app never runs as the task's instance. Then hands
 // over to desktop.ts; a restart after an unexpected close shows one quiet notice. The start after an update install of
-// the company that pressed Update (F25: any company) wakes the other companies the install ended (companies.ts wakeCompanies).
+// the company that pressed Update (F25: any company) wakes the other companies the install ended once its runtime is up
+// (companies.ts wakeWhenUp, wakeCompanies).
 // 16.11.2026: a company taken off this PC never starts again, and with the first one gone a plain start opens the next.
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs (the install lock) quits at once.
 // Linux (3.1.102): at a start and at a second one, a .deb installed over the terminal install gets the app menu (linux-package.ts).
@@ -22,7 +23,7 @@ import { existsSync } from 'node:fs';
 import { BrowserWindow, Menu, Notification, app, protocol, screen } from 'electron';
 import { launchFlags, shouldFailStart } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
-import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
+import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies, wakeWhenUp } from './companies.ts';
 import type { Desktop } from './desktop.ts';
 import { askInWindow, failStart, tellInWindow } from './box-in-window.ts';
 import { boxWindow, inWindows } from './box-window.ts';
@@ -234,7 +235,11 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
       const { startDesktop } = await composition;
       settleMenu(); // before desktop.ts registers the sign-in start
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
-      if (updated && companies) wakeCompanies(companies, company);
+      if (updated && companies) {
+        // the others once this one is up – or when the person quits it before (never while an update installs: the lock)
+        const onQuit = (listener: () => void) => { app.once('will-quit', () => { if (!installHoldOff(installLockTime(), Date.now())) listener(); }); };
+        wakeWhenUp(desktop.runtimeUp, () => wakeCompanies(companies, company), { onQuit });
+      }
       if (showWhenStarted) desktop.show();
       if (restarted) launchNotice(restarted, show);
     })

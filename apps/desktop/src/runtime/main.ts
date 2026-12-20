@@ -103,7 +103,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   clearBodies(paths.temp, paths.data); // … and of Claude Code's request bodies, which can hold unmasked secrets
 
   let port = 0;
+  const coreAt = Date.now(); // 20.12.2026: 'runtime ready' says where a slow start went (the database, the core, the reconciliation)
   const core = await createCore({ host: options.host, paths, log, version: options.version, fakeEngine: options.fakeEngine, launchToken: options.launchToken, baseUrl: () => `http://127.0.0.1:${port}` });
+  const coreMs = Date.now() - coreAt;
   const s = core.services;
   const offProfile = followProfile(options.host.app, (name, company) => {
     const current = s.settings.get().profile;
@@ -121,11 +123,13 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offMoves = startMoves(s, { mesh: core.mesh }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
 
   // ---- reconciliation after a crash, update or power loss (before anything runs)
+  const reconcileAt = Date.now();
   const stopped = s.chats.reconcileStreaming();
   const calls = endCallsLeftOpen(s); // B-075: a call left open at a stop or crash ends at its last line, and that travels
   const { runs, wakes } = recoverTurns(s);
   let asks = 0; // 10.12.2026: a permission ask from before the start has no call waiting for it – it leaves "Needs you" (security/service.ts)
   try { asks = s.security?.reconcile?.() ?? 0; } catch (error) { log.warn('security requests not reconciled', { error: String(error) }); }
+  const reconcileMs = Date.now() - reconcileAt;
   log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, asks });
   void finishRecordings(s).then((found) => { if (found) log.info('recordings left by the last stop', { found }); }, (error: unknown) => log.warn('recordings not finished', { error: String(error) })); // C38
   try { log.info('resumed pending deliveries', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
@@ -234,7 +238,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // B-080: turns start only now, right before 'ready' – the host's boot watchdog (main/runtime-host.ts) never cuts one it
   // started during the slower start steps above (the peer listener took up to 11 s); start() pumps every due agent.
   core.dispatcher.start();
-  log.info('runtime ready', { port, ms: Date.now() - startedAt });
+  log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, reconcileMs });
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the
   // background, nothing waits for it; the engines started from now on find it on their PATH (engines/wf-shim.ts).
   if (process.platform === 'win32') {
