@@ -10,7 +10,8 @@
 //  2. A second start of the same version keeps the data and makes no second copy.
 //  3./4. Data saved by a newer app, and data from below the supported floor: the runtime starts with what fits this schema,
 //     the old file stays whole in quarantine/<stamp>/, the Manager gets one task, and the next start opens normally (D2).
-//  5. A profile at the 0.3.9 schema starts directly and keeps chat history and the person's old security rules.
+//  5. A profile at the 0.3.9 schema (below the floor since 5B11) starts, keeps chat history and the person's old security
+//     rules, and its file stays whole in quarantine.
 // Run: npm run build && node --test test/e2e/runtime-upgrade.test.mjs
 
 import { test } from 'node:test';
@@ -101,8 +102,9 @@ test('an old profile upgrades over the real runtime: agents, chat, tasks, to-do,
   }
 });
 
-/** The one quarantine report of `dataDir`, once the Manager has its task (giveQuarantineTasks runs a few seconds after the start). */
-async function quarantineReport(dataDir) {
+/** The one quarantine report of `dataDir`, once the Manager has its task (giveQuarantineTasks runs a few seconds after the
+ *  start); `task: false` for data without a Manager yet (its task comes once there is one). */
+async function quarantineReport(dataDir, { task = true } = {}) {
   const dir = path.join(dataDir, 'quarantine');
   let report;
   for (let i = 0; i < 100; i++) {
@@ -110,7 +112,7 @@ async function quarantineReport(dataDir) {
     assert.ok(names.length <= 1, 'one report');
     if (names.length === 1 && existsSync(path.join(dir, names[0], 'report.json'))) {
       report = JSON.parse(readFileSync(path.join(dir, names[0], 'report.json'), 'utf8'));
-      if (report.taskId) return report;
+      if (report.taskId || !task) return report;
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
@@ -149,7 +151,7 @@ for (const [name, schema, reason] of [['saved by a newer app', 9999, 'schema_new
   });
 }
 
-test('v0.3.9 starts directly on the real runtime with its chat and legacy settings', { timeout: 120_000 }, async (t) => {
+test('v0.3.9 data starts on the real runtime with its chat and legacy settings, its file kept in quarantine', { timeout: 120_000 }, async (t) => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'autark-e2e-direct039-'));
   t.after(() => rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const db = new DatabaseSync(path.join(dataDir, 'workforce.db'));
@@ -171,6 +173,7 @@ test('v0.3.9 starts directly on the real runtime with its chat and legacy settin
     assert.equal((await client.call('settings.get')).profile.name, 'Mira');
     assert.match(readFileSync(path.join(dataDir, 'security', 'trust', 'general.md'), 'utf8'), /Ask Mira before moving any plant\./);
     assert.equal((await client.call('repair.state')).active, false);
-    assert.deepEqual(preUpgrade(dataDir), ['-s103.db']);
+    assert.deepEqual(preUpgrade(dataDir), [], 'below the floor: carried, not migrated step by step (5B11)');
+    assert.equal((await quarantineReport(dataDir, { task: false })).reason, 'schema_older', 'the 0.3.9 file kept whole');
   } finally { await run.stop(); }
 });
