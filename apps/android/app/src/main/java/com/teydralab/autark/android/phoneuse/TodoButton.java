@@ -3042,7 +3042,11 @@ final class TodoButton {
         sendPlace = null;
         if (picture == null) return;
         String words = currentText().trim();
-        if (problem != null || (words.isEmpty() && post.bare())) {
+        // D1 (6D1): a take that came back without words and left no recording must not send the draft's pictures alone – the
+        // agent read a bare screenshot as unclear. The draft stays; the person hears that nothing went.
+        boolean unheard = words.isEmpty() && take.kept().isEmpty();
+        if (problem != null || (words.isEmpty() && post.bare()) || unheard) {
+            if (unheard && problem == null) say("Didn't catch that – nothing was sent. Say it again or type it.");
             picture.cancel();
             setBusy(false);
             dropSentPage();
