@@ -1166,9 +1166,10 @@ public final class UseService extends AccessibilityService {
 
     /**
      * phone.record_input (owner 21.12.2026, task 2.1.74): the small bar (RecordOverlay) until the person's Start – the phone
-     * works as always meanwhile and nothing is seen –, then the recording until Save. No layer takes a touch: each one reaches
+     * works as always meanwhile and nothing is seen –, then the recording until Save. No layer takes a touch (but the pattern pad, below): each one reaches
      * the app or the lock screen live, and the take is read from the events the app sends about it (RecordWatch) – a tap as the
-     * element it clicked, a lock pattern as its dots 1-9. Pause records nothing until Resume; "Try again" goes back to Start. On
+     * element it clicked, a lock pattern as its dots 1-9 – on the lock screen drawn on the pad over the pattern view, which
+     * replays it onto the view through the dots' centres (PatternPad). Pause records nothing until Resume; "Try again" goes back to Start. On
      * the lock screen only the last try – a drawing, or a run of taps up to the confirm key – is kept (RecordSession.startsOver),
      * with the screen it was made on. Answers the screen, the app, the strokes with their elements, the clickable boxes of that
      * screen, whether the screen changed and, for a pattern, where its dots were read from (dotsFrom). ✕ answers "cancelled",
@@ -1202,9 +1203,25 @@ public final class UseService extends AccessibilityService {
         List<Map<String, Object>> elements, strokes;
         String dotsFrom;
         boolean pattern = false, lockedAfter;
+        AtomicReference<PatternPad> padLayer = new AtomicReference<>();
         // Review of PR 894, M3: from the watch on, the finally ends the watch, the bar and the pass-through, whatever fails.
         try {
             recordWatch = watch;
+            // Task 2.1.74: on the lock screen a pattern is drawn on the pad over the pattern view, and replayed onto it from there.
+            PatternPad pad = new PatternPad(this, this::locked, new PatternPad.Listener() {
+                @Override public void shown() {
+                    RecordOverlay shownLayer = layer.get();
+                    if (shownLayer != null) shownLayer.tell("Draw your pattern over the dots now.");
+                }
+                @Override public void lifted() { watch.padLifted(); }
+                @Override public void drawn(List<Integer> dots, float[] grid, String from, long firstNs, long endNs, boolean whole) { watch.padDrawn(dots, grid, from, firstNs, endNs, whole); }
+            });
+            padLayer.set(pad);
+            watch.pad(pad);
+            watch.tell(words -> {
+                RecordOverlay shownLayer = layer.get();
+                if (shownLayer != null) shownLayer.tell(words);
+            });
             endRecording = () -> { unbound.set(true); if (session.cancel()) finish.countDown(); };
             RecordOverlay overlay = new RecordOverlay(this, session, new RecordOverlay.Listener() {
                 @Override public boolean starting() {
@@ -1305,6 +1322,8 @@ public final class UseService extends AccessibilityService {
         } finally {
             endRecording = null;
             recordWatch = null;
+            PatternPad shownPad = padLayer.get(); // the pad first: nothing that fails after it may leave it on the lock screen (PR 910, N2)
+            if (shownPad != null) shownPad.close();
             watch.close();
             RecordOverlay shownBar = layer.get();
             if (shownBar != null) shownBar.close();

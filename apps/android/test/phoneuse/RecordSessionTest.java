@@ -224,6 +224,7 @@ public final class RecordSessionTest {
         String overlay = read(base + "RecordOverlay.java");
         String service = read(base + "UseService.java");
         String watch = read(base + "RecordWatch.java");
+        String pad = read(base + "PatternPad.java");
         int recordAt = service.indexOf("private Map<String, Object> record(long askedSeconds)");
         int recordEnd = service.indexOf("private void replay(Map<String, Object> args)");
         check(recordAt > 0 && recordEnd > recordAt, "the record section is found");
@@ -233,11 +234,42 @@ public final class RecordSessionTest {
         check(overlay.contains("static final int BAR_FLAGS = SHARED | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;"), "touches beside the bar go to the phone");
         check(overlay.contains("static final int FRAME_FLAGS = SHARED | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;")
                 && overlay.contains("TYPE_ACCESSIBILITY_OVERLAY, FRAME_FLAGS"), "no touch lands on the frame");
-        check(overlay.contains("new WindowManager.LayoutParams(barWidth(), WindowManager.LayoutParams.WRAP_CONTENT,\n                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, BAR_FLAGS"), "the bar is a window as big as the bar, in every state");
-        check(!overlay.contains("class Trail") && !overlay.contains("void stroke(") && !overlay.contains("passThrough") && !overlay.contains("getHistorical"), "no trail and no layer that reads a finger");
-        check(overlay.split("updateViewLayout\\(", -1).length - 1 == 1 && overlay.contains("windows.updateViewLayout(bar, barParams)"), "only a drag changes the bar's window (never to the whole screen)");
+        check(overlay.contains("new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,\n                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, BAR_FLAGS"), "the controls are a window as big as the pill, in every state");
+        check(overlay.contains("static final int TEXT_FLAGS = SHARED | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;") && overlay.contains("TYPE_ACCESSIBILITY_OVERLAY, TEXT_FLAGS"), "no touch lands on the text");
+        check(!overlay.contains("onInterceptTouchEvent") && !overlay.contains("moveBar"), "nothing is dragged");
+        check(!overlay.contains("class Trail") && !overlay.contains("void stroke(") && !overlay.contains("passThrough") && !overlay.contains("getHistorical"), "the bar has no trail and reads no finger");
+        check(overlay.split("updateViewLayout\\(", -1).length - 1 == 1 && overlay.contains("windows.updateViewLayout(bar, barParams)"), "only placement changes the pill's window (never to the whole screen)");
         check(!record.contains("dispatchGesture") && !record.contains("passStroke") && !service.contains("private boolean passStroke("), "the recorder passes no stroke on: the phone got it already");
-        check(!(service + watch + overlay).contains("setObservedMotionEventSources"), "no touch sampling (API above compileSdk, and a trail of points)");
+        check(!(service + watch + overlay + pad).contains("setObservedMotionEventSources"), "no touch sampling (API above compileSdk, and a trail of points)");
+        // task 2.1.74: the one window that reads a finger is the pad over the lock screen's pattern view, and it replays the try
+        check(!(service + watch + overlay).contains("getHistorical") && pad.contains("getHistoricalX(0, i)"), "only the pattern pad reads a finger");
+        check(pad.contains("TYPE_ACCESSIBILITY_OVERLAY") && pad.contains("params.width = box[2] - box[0];") && pad.contains("params.height = box[3] - box[1];")
+                && pad.contains("FLAG_NOT_TOUCH_MODAL"), "the pad is a window exactly over the pattern view's bounds; a touch beside it goes to the phone");
+        check(watch.contains("if (start.locked) padLook(padRound);") && watch.contains("session.phase() == RecordSession.Phase.RECORDING && !dots.drawing() && locked.getAsBoolean() ? padView() : null")
+                && watch.contains("unlockedAt >= 0) { padDown(); return; }"), "the pad is up only on the lock screen while the take records, and down after the unlock");
+        check(pad.contains("PatternGrid.replay(got, grid, box)") && pad.contains("service.dispatchGesture(") && pad.contains("remove();\n        listener.lifted();"),
+                "the pad leaves at finger up and its try is replayed through the dots' centres");
+        check(pad.contains("if (closed || round != shotRound) return;") && pad.contains("secure = true;\n        shotRound++;") && pad.contains("private void down(MotionEvent event) {\n        state = State.DRAWING;\n        secure();"),
+                "the pad leaves screenshots from the first touch on, and a picture after it is ignored");
+        check(pad.contains("ShotFail.LOCKED stays for every other caller") && service.contains("if (locked() || !interactive()) throw ShotFail.of(ShotFail.Why.LOCKED);"),
+                "only the pad's own picture is taken while locked");
+        check(watch.contains("if (padHeard(time)) return;") && watch.contains("&& !padHeard(time)) {")
+                && watch.contains("RecordRule.PadTry kept = RecordRule.padTry(whole, drawn.size(), screen.locked);\n        if (kept == RecordRule.PadTry.NOTHING) return;")
+                && watch.contains("dotsFrom = \"touch\";") && watch.contains("if (screen.locked) triedEnd = end;"),
+                "the view's echo of the replay is no second try; a short try keeps nothing (RecordRule.padTry); a kept one is timed by the replay's end");
+        // review of PR 910: only a replay that ended whole is kept (F1); a failed look never leaves the pad up (F2); a window
+        // that could not be moved is removed (F3); the pad goes off after two tries that left the phone locked (F4)
+        check(pad.contains("onCompleted(GestureDescription done) { replayed(got, grid, from, firstNs, endNs, true); }")
+                && pad.contains("onCancelled(GestureDescription done) { replayed(got, grid, from, firstNs, endNs, false); }")
+                && pad.contains("if (!sent) replayed(got, grid, from, firstNs, endNs, false);")
+                && watch.contains("if (kept == RecordRule.PadTry.DROP) {") && watch.contains("lose(true, RecordRule.REPLAY_CUT);"),
+                "a cancelled or unsent replay is never the try that unlocked: the take loses what it held");
+        check(watch.contains("} catch (RuntimeException failed) { // review of PR 910, F2") && watch.contains("padDown();\n        }\n        later(next, () -> padLook(round));"),
+                "a look for the pad that throws takes the pad down, and the looks go on");
+        check(pad.contains("catch (RuntimeException gone) { remove(); state = State.HIDDEN; return; }"), "a pad window that could not be moved is removed");
+        check(watch.contains("RecordRule.padSpent(padTries, padLast, System.nanoTime())") && watch.contains("tell.accept(RecordRule.PAD_OFF);"),
+                "after two pad tries that left the phone locked the pad stays off, and the text window says so");
+        check(pad.contains("if (closed) { state = State.HIDDEN; return; }") && pad.contains("if (locked.getAsBoolean()) {"), "no replay after the end or after another unlock");
         check(service.contains("RecordSession.busy() && RecordRule.TOUCHING.contains(op)"), "no touch of the AI mixes into the person's recording");
 
         // the windows show over the lock screen, keep it on, stay out of screenshots
