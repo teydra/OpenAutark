@@ -1,7 +1,7 @@
 // How the PC behaves: start at login (closing the window always keeps agents running in the tray, the tray's Quit ends them;
 // 20.11.2026: no second toggle for that), keep it awake without keeping the screen on, wake it for work, the line while an agent
 // uses it, and what is missing on it: the desktop broker (01.12.2026, BrokerRow.tsx), a bash (bash-view.ts), Chromium's sandbox
-// (08.12.2026, SandboxRow.tsx), the floating bubble on Wayland (main/bubble-owner.ts).
+// (08.12.2026, SandboxRow.tsx), Full Disk Access on a Mac (2.1.90, DiskAccessRow.tsx), the floating bubble on Wayland (main/bubble-owner.ts).
 // 19.12.2026: the switch for closing programs nobody uses, with the last cleaning (runtime/system/pc-cleanup.ts).
 // In the PC's own window these rows are part of Settings › General; on a phone or in a browser they are the page "PC settings"
 // under "Your PC" (19.12.2026, CEO: no Windows setting is offered as the phone's own), headed with the PC's name. A securely
@@ -19,6 +19,7 @@ import { bashRowView } from './bash-view.ts';
 import { BrokerRow } from './BrokerRow.tsx';
 import { cleanHint } from './clean-view.ts';
 import { act, Group, Row, Toggle } from './controls.tsx';
+import { DiskAccessRow } from './DiskAccessRow.tsx';
 import { pcTitle, PLACE, thePc } from './place.ts';
 import { SandboxRow } from './SandboxRow.tsx';
 
@@ -72,6 +73,7 @@ export function PcBehavior() {
         <Toggle label={`Show a line while an agent uses ${thePc}`} checked={notes.computerUse} onChange={(computerUse) => void setNotes({ computerUse })} />
       </Row>
       <SandboxRow />
+      <DiskAccessRow />
       {desktopBubble.value.wayland && <Row label="Floating bubble isn't available on Wayland yet" />}
       <BrokerRow />
       {bash && <Row label={bash.label} hint={bash.hint} />}

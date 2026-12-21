@@ -39,6 +39,7 @@ import { Portability } from '../portability/service.ts';
 import { dropInstall, noteUpdate, readStartNotice } from '../system/install-record.ts';
 import { posixShellInfo } from '../engines/posix-shell.ts'; // task_ss5jx8n6
 import { wakeTimersInfo } from '../day/wake-timers.ts'; // 16.12.2026: "Wake this PC for scheduled work" says when Windows blocks it
+import { diskAccessInfo } from '../../host/mac-disk-access.ts'; // 2.1.90: Settings › General says when macOS will keep asking for folders
 import { RestartPause } from './restart-pause.ts';
 import { settingsTools } from '../settings/pages-tool.ts';
 import { createPcCleanup } from './pc-cleanup.ts';
@@ -137,7 +138,7 @@ export function createNetwork(options: NetworkOptions): Network {
       info: (): SystemInfo => ({
         version: s.host.app.version, platform: process.platform, arch: process.arch, dataDir: s.paths.data,
         deviceId: core.identity.deviceId, deviceName: core.mesh.self().name, packaged: s.host.app.packaged, startedAt: options.startedAt, peer: devices.peer.state(),
-        notice: readStartNotice(s), ...posixShellInfo(), ...wakeTimersInfo(), // task_ss5jx8n6: Settings › General names a PC without any bash
+        notice: readStartNotice(s), ...posixShellInfo(), ...wakeTimersInfo(), ...diskAccessInfo(), // task_ss5jx8n6: Settings › General names a PC without any bash
         ...(s.host.app.sandboxOff ? { sandboxOff: s.host.app.sandboxOff } : {}),
         ...(cleanup?.last() ? { lastCleanup: cleanup.last() } : {}),
       }),
