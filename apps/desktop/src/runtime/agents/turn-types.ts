@@ -168,6 +168,8 @@ export interface RoutedTurn {
   lastSeq: number;
   /** The volatile sections the session holds once this turn finishes (turn-finish records them; volatile-delta.ts). */
   volatileSent?: Held;
+  /** What this turn's live block tells once ("## Read by", context/read-receipts.ts): marked told as its attempt starts (turn-attempt.ts); returns the undo for an attempt the model never answered. */
+  onGiven?: () => () => void;
   /** The fold this turn's fresh session reads (agents/compact.ts); applied when the turn ends done. */
   foldAt?: number;
   /** B-057 S6: the split parts whose results ("Split results") are in this turn's input (gathered when it ends 'done'). */

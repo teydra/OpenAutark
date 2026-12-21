@@ -11,7 +11,7 @@
 // sessions, kv, vectors, drafts, splits, spend, the model catalog (each PC lists what its accounts run) – the
 // users and devices travel as units of their own (kinds/numbers.ts), push subscriptions too (kinds/push.ts); phones have
 // no tokens since identity-sync P8. The owner's read cursor travels with the chat's members as the last read message's id
-// (B-078; a person's stays per PC). Not yet: connected calendars and colleagues' appointments, the media library. Secrets travel encrypted (kinds/secrets.ts), files and settings as their own units (kinds/files.ts, kinds/settings.ts).
+// (B-078; a person's stays per PC), with the device it moved on (migration 150, kinds/rows.ts 'reads'). Not yet: connected calendars and colleagues' appointments, the media library. Secrets travel encrypted (kinds/secrets.ts), files and settings as their own units (kinds/files.ts, kinds/settings.ts).
 // Owns: these rules. Never: decides who wins (apply.ts, the version order) or sends anything (the engine).
 
 import type { SQLInputValue } from 'node:sqlite';
@@ -163,6 +163,8 @@ const conversations: Table = {
   // B-078: the owner's read cursor travels as `read_id` (the last message read; seqs are per PC), so a read on one of my
   // devices clears the badge on all; one naming a message not here yet waits for it (messages.write, kv ns 'sync.read').
   // It is no edit of the chat: outside the compared row, merged by the furthest from every row that comes (`merged`).
+  // Migration 150: the 'reads' unit (kinds/rows.ts) also brings where the person read (`read_on`, the row itself never) – a
+  // cursor that waits for its message moves without it.
   view: (row, _self, s) => ({ ...row, members: new ConversationRepo(s.db).syncMembers(String(row.id)) }),
   merged: {
     strip: (row) => (Array.isArray(row.members) ? { ...row, members: (row.members as Wire[]).map(({ read_id: _read, ...member }) => member) } : { ...row }),
@@ -172,7 +174,7 @@ const conversations: Table = {
       let moved = false;
       for (const member of Array.isArray(row.members) ? (row.members as Wire[]) : []) {
         if (typeof member.read_id !== 'string' || typeof member.member_id !== 'string') continue;
-        const taken = convs.takeRead(String(row.id), member.member_id, member.read_id);
+        const taken = convs.takeRead(String(row.id), member.member_id, member.read_id, Array.isArray(member.read_on) ? member.read_on : undefined);
         if (taken === 'missing') new KvRepo(s.db).set(READ_WAITS, `${row.id}/${member.member_id}`, member.read_id, s.clock.now());
         moved ||= taken === 'moved';
       }

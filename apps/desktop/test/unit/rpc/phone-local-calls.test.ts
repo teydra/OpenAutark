@@ -1,13 +1,15 @@
 // The two calls a phone that reads its local store makes with a line's id instead of a seq (phone-local 02.12.2026: a PC's seq
 // is that PC's own, the phone orders by time): messages.list `before` – the page before that line, as this PC orders it – and
 // chats.markRead `messageId` – the read mark onto that line's seq here; a line not here (or of another chat) moves nothing.
+// Migration 150: each read records the device it was read on (rpc/actor.ts readerDevice) – the phone's own, this PC for its
+// window (a read or a send there), none for a plain launch token (the run stays, the cursor moves).
 // Owns: these assertions. Never: a phone (the handlers are called as the phone's scope).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import { PHONE, TestClient, rpcFixture } from './s1-helpers.ts';
+import { OWNER, PHONE, TestClient, rpcFixture } from './s1-helpers.ts';
 
 function setup() {
   const f = rpcFixture();
@@ -38,4 +40,26 @@ test('chats.markRead by a line\'s id: the read mark moves onto that line here; a
   assert.equal(f.chats.summary(f.chat.id).unread, 2, 'and moves nothing');
   await f.phone.call('chats.markRead', { id: f.chat.id, messageId: f.lines[4].id });
   assert.equal(f.chats.summary(f.chat.id).unread, 0);
+});
+
+test('migration 150: a read records its device – the phone\'s own, this PC for its window, none for a plain launch token', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  f.db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, self) VALUES ('dev_self', 'PC', 'pc', 'home', 'fp_self', 1)`);
+  const where = () => f.db.get<{ read_seq: number; read_device: string | null; read_device_from: number | null; read_device_to: number | null }>(
+    `SELECT read_seq, read_device, read_device_from, read_device_to FROM members WHERE conversation_id = ? AND member_id = 'human'`, [f.chat.id])!;
+  const start = where().read_seq;
+  assert.equal(where().read_device, null, 'nothing read yet');
+  await f.phone.call('chats.markRead', { id: f.chat.id, messageId: f.lines[1].id });
+  assert.deepEqual({ ...where() }, { read_seq: f.lines[1].seq, read_device: 'dev_phone', read_device_from: start, read_device_to: f.lines[1].seq }, 'read on the phone');
+  const window = new TestClient(f.server, OWNER);
+  await window.call('chats.markRead', { id: f.chat.id, seq: f.lines[3].seq });
+  assert.deepEqual({ ...where() }, { read_seq: f.lines[3].seq, read_device: 'dev_self', read_device_from: f.lines[1].seq, read_device_to: f.lines[3].seq }, 'then in this PC\'s window');
+  const reply = await window.call<{ seq: number }>('messages.send', { conversationId: f.chat.id, body: 'Thanks' });
+  assert.deepEqual({ ...where() }, { read_seq: reply.seq, read_device: 'dev_self', read_device_from: f.lines[1].seq, read_device_to: reply.seq }, 'a send in the window reads up to it: the same run goes on');
+  const six = f.chats.send({ conversationId: f.chat.id, authorId: 'ag_ava', authorKind: 'agent', body: 'six' });
+  const shell = new TestClient(f.server, { kind: 'owner' });
+  await shell.call('chats.markRead', { id: f.chat.id, messageId: six.id });
+  assert.deepEqual({ ...where(), read_seq: 0 }, { read_seq: 0, read_device: 'dev_self', read_device_from: f.lines[1].seq, read_device_to: reply.seq }, 'a launch token names no device: the run stays');
+  assert.equal(f.chats.summary(f.chat.id).unread, 0, 'and the cursor moved all the same');
 });

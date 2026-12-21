@@ -1,5 +1,6 @@
 // ChatService: conversations (one type for 1:1s, groups and agent-only rooms), members, the message log (per-chat
-// monotonic seq), streaming agent lines, quiet status lines, read cursors, search and drafts. Archive, delete and
+// monotonic seq), streaming agent lines, quiet status lines, read cursors (a person's with the device they read on: markRead's
+// `device`, send's `readOn` – a devices row id, for context/read-receipts.ts), search and drafts. Archive, delete and
 // publishing live in chat/lifecycle.ts, mentions in mentions.ts, creating and member changes in create.ts and
 // members-change.ts, edits in message-edits.ts, file clean-up hand-off in reclaim.ts.
 // Rules: a rename records who named the chat; a lead change posts one 'lead_changed' line; a reply names a message of
@@ -217,7 +218,7 @@ export class ChatServiceImpl implements ChatService {
       if (inserted && input.deliver !== false && message.kind === 'text') queueDelivery(this.s.db, message.id);
       // A human who writes has read the chat; an agent has only "seen" its own line when it
       // was caught up before (its cursor is otherwise advanced by the turn integration).
-      if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq);
+      if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq, input.readOn);
       else this.convs.advanceReadIfCaughtUp(conversation.id, input.authorId, message.seq);
       if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
         const title = deriveTitle(message.body);
@@ -321,8 +322,8 @@ export class ChatServiceImpl implements ChatService {
     return this.msgs.page(conversationId, options);
   }
 
-  markRead(conversationId: string, memberId: string, seq: number): void {
-    const moved = this.convs.advanceRead(conversationId, memberId, seq);
+  markRead(conversationId: string, memberId: string, seq: number, device?: string): void {
+    const moved = this.convs.advanceRead(conversationId, memberId, seq, device);
     // F-52: a person's unread too; an agent's cursor is the third tick of the person's lines (ui/chat/receipts.ts) – the window learns it moved
     if (!moved) return;
     this.emitConversation(conversationId);

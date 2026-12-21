@@ -1,12 +1,14 @@
 // B-078 read cursors between my own PCs (devices/sync/tables.ts conversations, chat/conversation-repo.ts syncMembers /
 // takeRead): the owner's cursor travels as the id of the last message read, lands on that message's own seq on the
 // other PC (seqs are per PC), never moves back, and waits for a message that is not there yet (same batch: chats go
-// before messages). A person's cursor stays per PC, and the owner's never reaches an employee's PC.
+// before messages). A person's cursor stays per PC, and the owner's never reaches an employee's PC. Migration 150: the device
+// the cursor moved on travels with it by its key and lands as that device's row here, over the same lines at this PC's seqs.
 // Owns: these assertions only. Never: a real mesh.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
+import { ConversationRepo } from '../../../src/runtime/chat/conversation-repo.ts';
 import { link, makePc, Net, settle, unitsIn } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
@@ -102,4 +104,36 @@ test('the owner\'s cursor never reaches an employee\'s PC, and a person\'s line 
   assert.ok(members.length > 0);
   assert.ok(members.every((member) => !('read_id' in member)), 'no read cursor on the employee link');
   assert.equal(toE.flatMap((call) => unitsIn(call, 'reads')).length, 0, 'and no read marks of their own');
+});
+
+test('migration 150: the device a read moved on travels by its key and lands as its row here, over the same lines', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
+  link(a, b);
+  // Each PC's own view names a device's row there (numbers/entries.ts fromRow: ref = the devices row id).
+  for (const pc of [a, b]) for (const other of [a, b]) pc.numbers.know({ list: 'devices', entry: { ...other.device, ref: other.id } });
+  for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
+  const chat = a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
+  await settle();
+  net.up = false;
+  b.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'only on B' }); // B's seqs run ahead of A's
+  await settle();
+  net.up = true;
+  const first = a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'One' });
+  const second = a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'Two' });
+  a.h.chats.markRead(chat.id, 'human', first.seq); // where is not known
+  a.h.chats.markRead(chat.id, 'human', second.seq, 'dev_a'); // then read in A's window
+  await settle();
+  const seqOnB = (id: string) => b.h.chats.message(id)!.seq;
+  const run = (pc: ReturnType<typeof makePc>) => ({ ...pc.h.db.get<Record<string, unknown>>(`SELECT read_seq, read_device, read_device_from, read_device_to FROM members WHERE conversation_id = ? AND member_id = 'human'`, [chat.id]) });
+  assert.deepEqual(run(b), { read_seq: seqOnB(second.id), read_device: 'dev_a', read_device_from: seqOnB(first.id), read_device_to: seqOnB(second.id) }, 'the run (One, Two] read on A, at B\'s seqs');
+  assert.notEqual(seqOnB(second.id), second.seq, 'B counts its own');
+  assert.deepEqual(new ConversationRepo(b.h.db).readOn(chat.id, 'human'), ['dev_a', first.id, second.id], 'and B tells it on by the same lines');
+
+  const later = a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'Three' });
+  await settle();
+  const reads = (pair: unknown[]) => ({ k: 'reads', id: chat.id, l: 9000, at: 9e12, by: a.id, s: { reads: [pair] } });
+  await b.sync.receive([reads(['human', later.id, 'key_unknown', second.id, later.id])], 'dev_a');
+  assert.deepEqual(run(b), { read_seq: seqOnB(later.id), read_device: 'dev_a', read_device_from: seqOnB(first.id), read_device_to: seqOnB(second.id) }, 'a device not known here: the cursor moves, the run stays (never a guess)');
 });

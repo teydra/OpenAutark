@@ -5,7 +5,9 @@
 // - otherHelper: sleeper.json names another live helper – a second one ends at once (one per data folder).
 // - dueStartAt: respect deliberate quit's settle period, but don't lose a due time that fell between a forced
 //   close and the broker's next tick.
-// Owns: those three decisions. Never: reads files, starts anything or touches the clock itself.
+// - companyGone (21.12.2026): helpers that outlived "Remove company" brought its folder back (logs\sleeper.log only) – a helper
+//   whose data folder or wake file is missing, or whose folder holds the removal mark, ends quietly.
+// Owns: those decisions. Never: reads files, starts anything or touches the clock itself.
 
 import type { RunState, SleeperMark } from '../../shared/model/launch.ts';
 
@@ -50,6 +52,14 @@ export function dueStartAt(at: number | null | undefined, startedAt: number, pre
 /** The next timer for a due start: never longer than DUE_TICK_MS, never negative. */
 export function dueDelay(startAt: number, now: number): number {
   return Math.max(0, Math.min(startAt - now, DUE_TICK_MS));
+}
+
+/** What is there of the helper's company: its data folder, its wake file, the removal mark (shared/model/companies.ts REMOVED_FILE). */
+export interface CompanyFiles { folder: boolean; wake: boolean; removed: boolean }
+
+/** The company is gone: the helper ends, logs nothing more and never starts the app. */
+export function companyGone(files: CompanyFiles): boolean {
+  return !files.folder || !files.wake || files.removed;
 }
 
 /** A due timer and multiple devices can wake within the same second. Start at most one app. */

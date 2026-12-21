@@ -121,7 +121,8 @@ export interface ChatService {
   /** Persists a message (human or agent), updates seq/preview/unread, emits events, triggers delivery. */
   /** `runId` (B-047 D4): the agent run that posts it (a <chat> block, agents/chat-out.ts). `silent`: no unread or notification – mentioned agents are still reached. */
   /** `deliver: false` (runtime only, F07's start line): stored and shown, delivered to nobody – no wake, no notification. */
-  send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false }, evidence?: RunInitiatorEvidence): Message;
+  /** `readOn` (runtime only): the devices row id a person writes on – their line moves their read cursor, and the receipts say where (context/read-receipts.ts). */
+  send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false; readOn?: string }, evidence?: RunInitiatorEvidence): Message;
   /** Quiet status line ("Mara → Opus 5.5 · high – …"). `runId`: the run it belongs to; `fromRun`: meta.fromRun of a line the runtime writes during a run. */
   status(conversationId: string, line: StatusLine, options?: { authorId?: string; taskId?: string; runId?: string; fromRun?: string }): Message;
   /** `files`: outputs the engine produced (e.g. Codex images) – stored and attached before the message is announced (MM2). */
@@ -140,8 +141,8 @@ export interface ChatService {
   demote?(messageId: string): void;
   message(id: string): Message | undefined;
   messages(conversationId: string, options?: { afterSeq?: number; beforeSeq?: number; limit?: number }): Message[];
-  /** Advance a member's cursor (agents: in the same transaction that integrates a turn result). */
-  markRead(conversationId: string, memberId: string, seq: number): void;
+  /** Advance a member's cursor (agents: in the same transaction that integrates a turn result). `device`: the devices row id a person read on (migration 150). */
+  markRead(conversationId: string, memberId: string, seq: number, device?: string): void;
   search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean }): Array<{ message: Message; snippet: string }>;
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined;
   saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[]): void;
@@ -283,7 +284,7 @@ export interface PromptParts {
   stable: string; // identity, org, rules, tool + ui guidance, mode, skills index
   volatile: string; // pinned memory, open tasks/promises, time
   /** B-049 F6: `volatile` by section name ('now' …; joined it is `volatile`) – agents/volatile-delta.ts. */
-  sections?: Array<{ name: string; text: string; failed?: true }>;
+  sections?: Array<{ name: string; text: string; failed?: true; once?: true; given?: () => () => void }>;
   /** `stable` by section name ('identity' …; joined by a blank line it is `stable`). Where a section holds both, `own` is what is
    *  the agent's or its company's (a change begins a new session, agents/session-key.ts) and `standard` Autark's text (a
    *  running session hears its changed lines, agents/stable-delta.ts). */
