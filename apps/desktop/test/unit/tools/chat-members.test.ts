@@ -5,7 +5,7 @@
 // taken out of an agent's room by its lead or creator, never out of a chat they started or one the
 // runtime opened for them (createdBy SYSTEM_ID, e.g. 'From <PC>'); external members go only by the lead; the person is never added to a room (B-078 D7: the refusal
 // names the 1:1 and chat.open, nobody is told); rename only by the lead or creator and
-// never over a name the person gave; lead only by the current lead, with one line; app-owned
+// never over a name the person gave (in Trust AI mode when they asked for it); lead only by the current lead, with one line; app-owned
 // chats refuse every change; chat.open hides a hidden room from its first event on.
 // Owns: these assertions only. Never: real engines, timers or network.
 
@@ -16,7 +16,7 @@ import { chatSection } from '../../../src/shared/text/chat-sections.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import { personNamed } from '../../../src/runtime/tools/builtin/chat-update.ts';
-import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 function setup() {
@@ -25,11 +25,11 @@ function setup() {
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_ben', 'Ben', { managerId: 'ag_boss' }));
   h.org.add(agent('ag_cal', 'Cal'));
-  const run = async (agentId: string, name: string, args: Record<string, unknown>) => {
+  const run = async (agentId: string, name: string, args: Record<string, unknown>, extra: Partial<ToolContext> = {}) => {
     const tool = chatTools.find((item) => item.name === name)!;
-    const ctx = {
-      agent: h.org.get(agentId)!, runId: `run_${agentId}`, mode: 'general',
-      services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {},
+    const ctx = { // the agent's own turn here, as turn-attempt.ts starts it; `extra` makes a guest of it
+      ...localAgentTurn(h.services as RuntimeServices, h.org.get(agentId)!, `run_${agentId}`), mode: 'general',
+      services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {}, ...extra,
     } as ToolContext;
     const out = await tool.run(args as never, ctx);
     const text = (out.content[0] as { text: string }).text;
@@ -161,6 +161,24 @@ test('rename: the lead or creator only, never over a name the person gave', asyn
 
   assert.equal(personNamed({ titleNamed: true, createdBy: 'ag_ava', settings: {} }), false);
   assert.equal(personNamed({ titleNamed: true, createdBy: HUMAN_ID, settings: { namedBy: 'ag_ava' } }), false, 'the latest rename decides');
+  (h.services as { security?: unknown }).security = { current: () => ({ mode: 'secure' }) };
+  assert.match((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Again', asked: true })).text, /The person named this chat/, 'Secure mode: not even when asked');
+  assert.equal(h.chats.get(chatId)?.title, 'Offsite venues');
+});
+
+test('rename in Trust AI mode (CEO 21.12.2026): a name the person gave changes when they asked for it – this company\'s own agent only, never a guest', async () => {
+  const h = setup();
+  (h.services as { security?: unknown }).security = { current: () => ({ mode: 'trust' }) };
+  const chatId = await h.room();
+  h.chats.update(chatId, { title: 'Offsite venues' }, HUMAN_ID);
+  assert.match((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Again' })).text, /The person named this chat.*asked: true/);
+  assert.match((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Again', asked: true }, { fromPc: 'Laptop' })).text, /The person named this chat; only they rename it/, 'a linked PC\'s call');
+  const standIn = { ...h.org.get('ag_ava')!, name: 'Ava (Other Co)' }; // tools/guest.ts: another company's agent, its id named by that company
+  assert.match((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Again', asked: true }, { agent: standIn })).text, /only they rename it/, 'another company\'s agent');
+  assert.match((await h.run('ag_ben', 'chat.update', { chat: chatId, title: 'Again', asked: true })).text, /Only this chat's lead or creator can rename it/, 'the lead rule stays');
+  assert.equal(h.chats.get(chatId)?.title, 'Offsite venues');
+  assert.equal((await h.run('ag_ava', 'chat.update', { chat: chatId, title: 'Venues 2027', asked: true })).failed, false);
+  assert.equal(h.chats.get(chatId)?.title, 'Venues 2027');
 });
 
 test('app-owned chats keep their members, name and lead', async () => {

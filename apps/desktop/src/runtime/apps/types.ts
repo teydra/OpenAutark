@@ -270,7 +270,8 @@ export interface AppsService {
   reconnect(id: string, expected?: { id: string; name: string; transport: AppTransport }): Promise<ConnectedApp>;
     /** Checks a complete MCP add batch against the current files without writing or connecting. */
     validateAdd(entries: Array<{ name: string; entry: Record<string, unknown> }>): void;
-  /** `byPerson`: the person's own apps.add – only then may an added home-network http address be used (3.1.138). */
+  /** `byPerson`: the person's own apps.add, or in Trust AI mode this company's own agent's – only then may an added
+   *  home-network http address be used (3.1.138; CEO 21.12.2026). */
   mutate(mutation: import('./connectors.ts').ConnectorMutation, how?: { byPerson?: boolean }): void;
   /** Ids of the connectors whose tools agents get right now (for the environment line). */
   usableBy(agentId: string): string[];

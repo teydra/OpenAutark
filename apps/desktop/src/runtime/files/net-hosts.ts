@@ -3,11 +3,12 @@
 // to it over SMB with the person's Windows account. A path in an agent's text can come from a web page or a mail, so a
 // host is reached only after the person has confirmed that host once on this PC: the file methods (files-path.ts,
 // files.ts) ask `checkNetHost` first, and the refusal names the host in `details.netHost`, so the app asks the person
-// one question and remembers the answer (files.allowHost, the person's own call). The list lives in this PC's kv store,
+// one question and remembers the answer (files.allowHost, the person's call – CEO 21.12.2026: in Trust AI mode also this
+// company's own agents', whose commands reach the host there anyway). The list lives in this PC's kv store,
 // per host, lowercased; a host is never forgotten by itself. Near-path suggestions never walk a network path
 // (near-paths.ts).
-// Owns: what a network path's host is, the confirmed hosts and that check. Never: opens a path, or confirms a host for
-// anyone but the person.
+// Owns: what a network path's host is, the confirmed hosts and that check. Never: opens a path, or decides who may
+// confirm a host (files-path.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Db } from '../db/database.ts';
@@ -48,5 +49,5 @@ export function checkNetHost(db: Db, target: unknown): void {
   if (typeof target !== 'string') return;
   const host = netHostOf(target);
   if (!host || confirmedHosts(db).includes(host)) return;
-  throw new WorkforceError('forbidden', `${host} is another computer on the network. Opening a file there signs this PC in to it, so Autark asks once before it goes there.`, { details: { netHost: host } });
+  throw new WorkforceError('forbidden', `${host} is another computer on the network. Opening a file there signs this PC in to it, so Autark asks once before it goes there (files.allowHost confirms the host: the person, in Trust AI mode also this company's own agents).`, { details: { netHost: host } });
 }

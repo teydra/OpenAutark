@@ -201,9 +201,23 @@ const SECURE: Omit<SecuritySettings, 'mode'> = {
   phone: 'ask', message: 'ask', publish: 'ask', accounts: 'ask', setup: 'ask', team: 'yes', money: 'ask',
 };
 
-/** The switches a mode starts with (the first run's choice; switching modes in Settings keeps the person's own values). */
+/** The switches a mode starts with (the first run's choice; switching modes in Settings: enterMode). */
 export function securityDefaults(mode: SecurityMode): SecuritySettings {
   return { mode, ...(mode === 'secure' ? SECURE : TRUST), readFolders: [], writeFolders: [], computerApps: [] }; // webDomains: absent = none
+}
+
+/**
+ * `current` switched to mode `to` (CEO 21.12.2026, task 2.1.82: a company switched from Secure to Trust AI kept Secure's
+ * Ask on money, publishing and outside messages, so Trust AI still stopped there): the three TRUST_SWITCHES – the only
+ * ones both modes read – start at the new mode's defaults, so Trust AI opens them and Secure closes them again; every
+ * other value of the person's (folders, apps, sites, the switches only Secure reads, feedback) stays as it was. In
+ * Trust AI mode the person sets any of the three to Ask afterwards.
+ */
+export function enterMode(current: SecuritySettings, to: SecurityMode): SecuritySettings {
+  const start = securityDefaults(to);
+  const next = { ...current, mode: to } as unknown as Record<string, unknown>;
+  for (const key of TRUST_SWITCHES) next[key] = start[key];
+  return next as unknown as SecuritySettings;
 }
 
 /**
