@@ -158,7 +158,7 @@
   },
   "skills/autark/guide.md": {
    "v": 1,
-   "sha256": "83c2213d7889cc6040af14ec5ec08b1af88007525193b85253913771af216385",
+   "sha256": "0c09018c507548cda153055a1fead7dd7e5702f2fe02a78503fca7ab3eda03af",
    "minApp": "0.3.75",
    "uses": [
     "agents.archive",
@@ -171,6 +171,8 @@
     "chat.update",
     "companies.list",
     "devices.connect",
+    "devices.decide",
+    "devices.requests",
     "files.read",
     "files.search",
     "files.send",
@@ -323,10 +325,12 @@
   },
   "skills/devices/SKILL.md": {
    "v": 1,
-   "sha256": "6fb97929033775f57505f611d1c0f404a2e8590a31089df66079ac5360fb5dc1",
+   "sha256": "25becb08840fe77f057bf7facc84c3680fd02273a9df0c1f7965660bd2fbfeb2",
    "minApp": "0.3.75",
    "uses": [
+    "devices.decide",
     "devices.list",
+    "devices.requests",
     "knowledge.open",
     "phone.code",
     "phone.status",
@@ -356,7 +360,7 @@
    ]
   },
   "skills/devices/forwarding.md": {
-   "v": 2,
+   "v": 1,
    "sha256": "d7ab2c61a32fa31da2d6a7aba553d3eeef41cbe7be75edecdfb2d44e86515a55",
    "minApp": "0.3.75",
    "uses": [
@@ -375,19 +379,23 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 2,
-   "sha256": "43e157062736eae120b34ce675f8032f82f33099d6a42eee85bced222687c195",
+   "v": 1,
+   "sha256": "22e84f71f07afdb2fcafefe4b9a80a40fdadb91102fe21924d6142315b9b5624",
    "minApp": "0.3.75",
    "uses": [
     "devices.connect",
-    "devices.list"
+    "devices.decide",
+    "devices.list",
+    "devices.requests"
    ]
   },
   "skills/devices/phone-app.md": {
    "v": 1,
-   "sha256": "30c8769bd8fe72c961c2ba653fa8f86dbc38befe9beb976464a40bcb35e8719a",
+   "sha256": "71bda29d98bbdd2bd40ed633efff8443170123cb9c986f9c39486d3f30b764d9",
    "minApp": "0.3.75",
    "uses": [
+    "devices.decide",
+    "devices.requests",
     "knowledge.open"
    ]
   },

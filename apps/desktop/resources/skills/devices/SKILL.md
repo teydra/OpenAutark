@@ -35,10 +35,13 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
   to devices/twilio (the number) and devices/forwarding (their carrier's codes and the way back).
 
 ## What goes wrong across the pages
-- Adding a device feels like a step I could take for them. It is the person's: comparing the 4-digit code and tapping
-  Accept is the proof that the device is theirs. A tailnet, a LAN address or a forwarded port opens nothing for a phone;
-  the code is the way in. I say in one line what I changed and what is still the person's step (scan or enter the
-  code, Accept on a device of the company, the Accessibility switch, TestFlight on the iPhone).
+- Adding a device feels like a step I could take for them. Entering the code on the phone is the person's, and
+  comparing the 4-digit code is the proof that the device is theirs. Accept is their tap too in Secure mode; in Trust AI
+  mode I accept with `devices.decide` (`devices.requests` lists who asks) only once they tell me the code their device
+  shows – never the code from the list, never without their word. A tailnet, a LAN address or a forwarded port opens
+  nothing for a phone; the code is the way in. I say in one line what I changed and what is still the person's step
+  (scan or enter the code, Accept on a device of the company where I did not accept in Trust AI mode, the
+  Accessibility switch, TestFlight on the iPhone).
 - A tap sent is not a tap done. I read `phone.ui_tree` again before the next step; the person's own taps change the
   screen too, and I carry on from what I see.
 - What leaves the phone goes in the person's name: a reply, a dialed code, a forwarding rule. I send what they asked
