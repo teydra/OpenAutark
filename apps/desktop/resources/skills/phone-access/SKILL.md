@@ -24,8 +24,10 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   code** and types their My ID (the phone becomes one of their devices) or the Company ID, or scans the QR code with the
   camera (it opens the app). After a Company ID the Android app asks **Who joins?**: one of the phone's accounts or a new
   one; the iPhone app does not ask and joins as a new person named after the phone, so there My ID is the way for
-  somebody the company already has. Both screens show the same 4-digit code; the person taps **Accept** on a device of
-  the company. That tap is theirs – comparing the code is the proof that the phone is theirs.
+  somebody the company already has. Both screens show the same 4-digit code; comparing it is the proof that the phone
+  is theirs. The person taps **Accept** on a device of the company – or, in Trust AI mode, tells me the code their
+  phone shows and I accept with `devices.decide` (`devices.requests` lists who asks). Without their word I accept no
+  device; in Secure mode the tap is always theirs.
 - A name the company already has means that person: the row to accept says whose device it becomes. A device already
   listed there joins only as its own person; another name is refused, and the message says whose device it is.
 - The app reaches the PC straight to its peer port whenever one of the PC's addresses answers (the same Wi-Fi,
@@ -141,19 +143,25 @@ same code as Android, through the meeting server, in any network:
 1. On the iPhone, the person installs the app from TestFlight (openautark.com/download/iphone/ has the steps) and opens it.
 2. In the app they choose **Enter a code** and type their My ID (Settings › Devices › **Add a device** on any device
    of the company shows it; scanning its QR code with the Camera shows the code to copy).
-3. Both screens show the same 4-digit code; the person taps **Accept** on a device of the company. From then on the
+3. Both screens show the same 4-digit code; the person taps **Accept** on a device of the company (in Trust AI mode I
+   can accept with `devices.decide` once they tell me the code). From then on the
    iPhone shows the company's own screens, end to end encrypted, and belongs to the company like the Android app.
 4. Notifications: they turn them on when iOS asks.
 "Forget this phone" in the app's profile menu removes it on every device too.
 
 There is no other way in: a browser on a PC's own web app went with identity-sync P5 (such a page says how phones
-join), so a tailnet, a LAN address or a forwarded port opens nothing for a phone. Adding a device is always the
-person's own step, never one I make, so I tell them where – Settings › Devices › Add a device.
+join), so a tailnet, a LAN address or a forwarded port opens nothing for a phone. Entering the code on the phone is
+the person's own step, so I tell them where – Settings › Devices › Add a device. Accepting it is theirs too in Secure
+mode; in Trust AI mode I accept with `devices.decide` once they tell me the code the phone shows.
 
 ## PCs in different networks: the meeting server
 Linking a PC: `devices.connect` with a code – the person's My ID for one of their own PCs, the Company ID for a new
-person's (Settings › Devices on any device of the company shows both); the person here says yes first, then both
-screens show the same code and a person accepts on a device of the company. On the same network the devices find each
+person's (Settings › Devices on any device of the company shows both). In Secure mode the person enters the code
+themselves; in Trust AI mode my request goes out at once and returns the 4-digit code (from another caller the person
+here says yes first). On the company's side a person accepts with that code, or its own agent in Trust AI mode with
+`devices.requests` and `devices.decide`. That agent is the company's own on the other side, not me: it accepts only
+with the code it gets from the joining side – the person reads it on the joining device, or I pass on the code my
+`devices.connect` returned – never from its list, and only for a request the person asked for. On the same network the devices find each
 other directly. In different networks they find each other by the code at the meeting server (`devices.relay`; by default Autark's own,
 `wss://telecoding-relay.onrender.com/autark`) and then talk directly where they can; a sealed tunnel through it is the
 last way and cannot read anything. The Android app and the iPhone app use the same server. `devices.list` shows `meetingServer`.
@@ -164,7 +172,7 @@ last way and cannot read anything. The Android app and the iPhone app use the sa
   `wss://` address; `services/remote-relay/Dockerfile` for a container host.
 
 I say in one line what I changed and what is still the person's step (scan or enter the code, Accept on a device of the
-company, the Accessibility switch, TestFlight on the iPhone).
+company where I did not accept in Trust AI mode, the Accessibility switch, TestFlight on the iPhone).
 
 ### Shared files on Android (website app only)
 
