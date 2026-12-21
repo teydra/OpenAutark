@@ -563,6 +563,18 @@ namespace AutarkWakeTests
             Case("life: command-line quoting follows CommandLineToArgvW", () =>
                 Expect(Life.Quote("--company=company-2"), "--company=company-2", "plain") ?? Expect(Life.Quote("a b"), "\"a b\"", "space") ?? Expect(Life.Quote("a\"b"), "\"a\\\"b\"", "quote")
                     ?? Expect(Life.Quote("a b\\"), "\"a b\\\\\"", "trailing backslash") ?? Expect(Life.Quote(""), "\"\"", "empty"));
+            Case("life: the company is gone when its folder or its wake file is missing or it is marked removed – a real company is not", () =>
+            {
+                string data = "C:\\Data\\company-7";
+                Func<string, bool> folder = d => d == data;
+                Func<string[], Func<string, bool>> files = names => f => Array.IndexOf(names, f) >= 0;
+                string wake = System.IO.Path.Combine(data, "wake.json"), mark = System.IO.Path.Combine(data, "company-removed.json");
+                return Ok(!Life.CompanyGone(data, "wake.json", folder, files(new[] { wake })), "a real company")
+                    ?? Ok(Life.CompanyGone(data, "wake.json", d => false, files(new[] { wake })), "the folder is gone (moved to the recycle bin)")
+                    ?? Ok(Life.CompanyGone(data, "wake.json", folder, files(new string[0])), "the wake file is gone")
+                    ?? Ok(Life.CompanyGone(data, "wake.json", folder, files(new[] { wake, mark })), "marked removed")
+                    ?? Ok(Life.CompanyGone("", "wake.json", folder, files(new[] { wake })), "no folder at all");
+            });
 
             Console.WriteLine(failed == 0 ? "ALL PASS" : failed + " FAILED");
             return failed == 0 ? 0 : 1;

@@ -97,8 +97,9 @@ test('checkWake: the pinned signer, this session, fresh and once', () => {
 });
 
 /** A helper on a played meeting server: hello, ready, and the requests the waker sends as sealed 'pair' frames. */
-async function playedHelper(file: WakeFile, now: () => number) {
+async function playedHelper(file: WakeFile, now: () => number, gone?: () => boolean) {
   const sent: Array<Record<string, unknown>> = [];
+  let sockets = 0;
   const listeners = new Map<string, (...args: unknown[]) => void>();
   const socket: SleeperSocket = {
     on: ((event: string, listener: (...args: unknown[]) => void) => { listeners.set(event, listener); }) as SleeperSocket['on'],
@@ -110,10 +111,11 @@ async function playedHelper(file: WakeFile, now: () => number) {
   const started: number[] = [];
   let exited = 0;
   const sleeper = new Sleeper({
-    file, socket: () => socket, startApp: () => started.push(now()), exit: () => { exited++; }, now,
+    file, socket: () => { sockets++; return socket; }, startApp: () => started.push(now()), exit: () => { exited++; }, now, gone,
     timers: { set: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clear: () => undefined },
   });
   sleeper.start();
+  if (!sockets) return { sockets: () => sockets, exited: () => exited } as never; // ended before its first connection
   const frame = (value: Record<string, unknown>) => listeners.get('message')!(Buffer.from(JSON.stringify(value)), false);
   /** The next frame the helper sends (its box key and seal are asynchronous WebCrypto, identity-sync P3). */
   const next = async () => { for (let i = 0; i < 400 && !sent.length; i++) await new Promise((resolve) => setTimeout(resolve, 5)); return sent.shift()!; };
@@ -127,7 +129,7 @@ async function playedHelper(file: WakeFile, now: () => number) {
     const reply = await next();
     return openJson(cipher, reply.c);
   };
-  return { hello, request, started, exited: () => exited, timers, sent, frame, close: (code: number) => listeners.get('close')!(code) };
+  return { hello, request, started, exited: () => exited, sockets: () => sockets, timers, sent, frame, ping: () => listeners.get('ping')!(), close: (code: number) => listeners.get('close')!(code) };
 }
 
 test('identity-sync P1: the helper echoes the meeting server\'s beat; its watchdog is 60 s', async () => {
@@ -188,6 +190,28 @@ test('the helper refuses a stranger, a stale or replayed wake; 4009 ends it; ano
   retry.fn(); // the new connection
   other.close(4009);
   assert.equal(other.exited(), 1, 'another helper holds the key now');
+});
+
+// 21.12.2026: helpers that outlived "Remove company" made its folder again; the helper ends once its company is gone (sleeper-life.ts)
+test('a removed company ends the helper: at its start, at a server ping, and instead of a reconnect – it never connects again', async () => {
+  const { a } = await linkedPair();
+  const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!;
+  const atStart = await playedHelper(file, () => 1, () => true);
+  assert.equal(atStart.sockets(), 0, 'no connection for a company that is gone');
+  assert.equal(atStart.exited(), 1);
+  let gone = false;
+  const pinged = await playedHelper(file, () => 1, () => gone);
+  pinged.ping();
+  assert.equal(pinged.exited(), 0, 'a real company waits on');
+  gone = true;
+  pinged.ping();
+  assert.equal(pinged.exited(), 1, 'its folder went while it waited');
+  gone = false;
+  const dropped = await playedHelper(file, () => 1, () => gone);
+  gone = true;
+  dropped.close(1006);
+  assert.equal(dropped.exited(), 1, 'a lost connection is not made again');
+  assert.equal(dropped.sockets(), 1);
 });
 
 test('sendWake: only my own linked PC with a wake key, through a meeting server, found there', async () => {

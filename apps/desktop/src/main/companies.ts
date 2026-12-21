@@ -12,13 +12,15 @@
 // the ID typed decides), so its first run opens at connecting by an ID (AppInfo.start).
 // 16.11.2026: a company with the removal mark (shared/model/companies.ts REMOVED_FILE, company-remove.ts) is neither
 // opened, woken nor started; a plain start whose first company was removed opens the next one (startingCompany).
+// 21.12.2026: neither is a leftover folder that holds a log alone (host/company-folder.ts); "+" makes a new folder young.
 // Owns: the folder rule, the flags, making a company folder, starting a company, the stop and the wake of the others.
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
 
 import { startupOwnership } from '../host/company-ownership.ts';
+import { holdsCompanyAt } from '../host/company-folder.ts';
 import { spawnDesktopApp } from '../host/child-process.ts';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { request } from 'node:http';
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
@@ -68,9 +70,12 @@ export function companyDir(first: string, id: string): string {
 /** Does the company in `dir` carry the removal mark (company-remove.ts)? */
 export const isRemoved = (dir: string): boolean => existsSync(path.join(dir, REMOVED_FILE));
 
+/** Does the company folder `dir` hold a company that is not being removed – no leftover that holds a log alone? */
+const isCompany = (dir: string): boolean => isDir(dir) && !isRemoved(dir) && holdsCompanyAt(dir);
+
 /** The companies on this PC without the removal mark, the first one (null) first, the others by id. */
 export function remainingCompanies(companies: { first: string; dir: string }): Array<string | null> {
-  const ids = folders(companies.dir).filter((id) => isCompanyId(id) && !isRemoved(path.join(companies.dir, id)));
+  const ids = folders(companies.dir).filter((id) => isCompanyId(id) && isCompany(path.join(companies.dir, id)));
   ids.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   return [...(isRemoved(companies.first) ? [] : [null]), ...ids];
 }
@@ -81,10 +86,7 @@ export function remainingCompanies(companies: { first: string; dir: string }): A
  * means nothing to start.
  */
 export function startingCompany(flag: string | null, companies: { first: string; dir: string }): string | null | undefined {
-  if (flag !== null) {
-    const dir = path.join(companies.dir, flag);
-    return isDir(dir) && !isRemoved(dir) ? flag : undefined;
-  }
+  if (flag !== null) return isCompany(path.join(companies.dir, flag)) ? flag : undefined;
   return isRemoved(companies.first) ? remainingCompanies(companies)[0] ?? null : null;
 }
 
@@ -137,7 +139,8 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
     const folder = path.join(deps.dir, id);
     using startup = startupOwnership(folder);
     mkdirSync(folder, { recursive: true });
-  } else if (id !== null && (!isDir(path.join(deps.dir, id)) || isRemoved(path.join(deps.dir, id)))) {
+    try { const now = new Date(); utimesSync(folder, now, now); } catch { /* its own time: a folder made just now is young anyway */ } // young: a company in creation (host/company-folder.ts)
+  } else if (id !== null && !isCompany(path.join(deps.dir, id))) {
     throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
   }
   if (id === deps.current) {

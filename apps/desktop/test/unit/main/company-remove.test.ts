@@ -5,6 +5,7 @@
 // while a company still runs, takes its start at sign-in off before the bin, moves another company's whole folder,
 // and the first company's data into one folder beside the others – Electron's own entries, the mark and this PC's
 // logins folder stay. A bin that refuses keeps everything and says where; an old mark's failure is only logged.
+// 21.12.2026: the wake helper ends (unwake) after the start at sign-in went and before the bin; a failing one blocks nothing.
 // HostServices routes company.remove.
 // Owns: these assertions only. Never: starts a process, uses the real bin or touches the real data folders.
 
@@ -161,6 +162,35 @@ test('a company that still runs is not moved; a bin that refuses keeps it and sa
   await sweepRemoved(later.deps);
   assert.deepEqual(later.notices, [], 'an old mark is not told again at every start');
   assert.ok(later.lines.some((line) => line.startsWith('company company-3 not removed')));
+});
+
+test('21.12.2026: the sweep ends a removed company\'s wake helper after its start at sign-in and before the bin; a failing one blocks nothing', async () => {
+  const p = pc();
+  writeFileSync(path.join(p.dir, 'company-3', REMOVED_FILE), JSON.stringify({ at: 1_500, name: 'Side Shop' }));
+  writeFileSync(path.join(p.first, REMOVED_FILE), JSON.stringify({ at: 1_500 }));
+  writeFileSync(path.join(p.first, 'sleeper.json'), '{"pid":1}');
+  const steps: Array<{ who: string; step: string }> = [];
+  const s = sweepDeps(p.companies);
+  const trash = s.deps.trash;
+  s.deps.unregister = async (id) => { steps.push({ who: id ?? 'first', step: 'unregister' }); };
+  s.deps.unwake = async (dir) => {
+    const who = dir === p.first ? 'first' : path.basename(dir);
+    steps.push({ who, step: existsSync(path.join(dir, who === 'first' ? 'sleeper.json' : 'workforce.db')) ? 'unwake' : 'unwake too late' });
+  };
+  s.deps.trash = async (folder) => { steps.push({ who: path.basename(folder).startsWith('first') ? 'first' : path.basename(folder), step: 'trash' }); await trash(folder); };
+  assert.deepEqual(await sweepRemoved(s.deps), [{ id: null, removed: true }, { id: 'company-3', removed: true }]);
+  const of = (who: string) => steps.filter((entry) => entry.who === who).map((entry) => entry.step);
+  assert.deepEqual(of('company-3'), ['unregister', 'unwake', 'trash']);
+  assert.deepEqual(of('first'), ['unregister', 'unwake', 'trash'], 'the first company gets it too, on its own folder while its data (sleeper.json) is still there');
+
+  for (const unwake of [async () => { throw new Error('no such process'); }, () => { throw new Error('sync'); }] as Array<SweepDeps['unwake']>) {
+    const q = pc();
+    writeFileSync(path.join(q.dir, 'company-2', REMOVED_FILE), JSON.stringify({ at: 1_500, name: 'Shop' }));
+    const t = sweepDeps(q.companies);
+    t.deps.unwake = unwake;
+    assert.deepEqual(await sweepRemoved(t.deps), [{ id: 'company-2', removed: true }], 'the folder still goes to the bin');
+    assert.ok(t.lines.some((line) => line.startsWith('company company-2: wake helper not ended')), t.lines.join('\n'));
+  }
 });
 
 test('HostServices routes company.remove to company-remove.ts; without it (a test profile) it is unavailable', async () => {

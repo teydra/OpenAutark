@@ -4,7 +4,8 @@
 // (wake-sign.ts; findable, pinning nobody), and one message it takes: a sealed 'pair' request carrying a wake signed by
 // one of my own linked PCs, fresh and once (checkWake). Then it answers, starts the app (an ordinary start) and ends;
 // anything else is refused. It ends too when the server hands its key to another helper (close 4009) or the app starts
-// by itself (run-state.json). Reconnects by shared/flow/again.ts (PACE.link); 60 s without a server ping ends the socket;
+// by itself (run-state.json), and quietly once its company is gone (deps.gone, 21.12.2026: a removed company's folder came back).
+// Reconnects by shared/flow/again.ts (PACE.link); 60 s without a server ping ends the socket;
 // the server's text beat is echoed. Box key and seal: shared/link.
 // Owns: the helper's server connection and its one decision. Never: tunnels data, answers anything but a wake, starts
 // anything but the app, or logs keys.
@@ -33,6 +34,8 @@ export interface SleeperDeps {
   /** Starts the app the ordinary way (sleeper-main.ts: the same executable, without the Node switch). */
   startApp(): void;
   exit(): void;
+  /** Its company is gone (sleeper-life.ts companyGone): looked at before each connection and wait and at each server ping, then it ends. */
+  gone?(): boolean;
   now?(): number;
   timers?: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
   log?(line: string): void;
@@ -78,8 +81,15 @@ export class Sleeper {
     this.deps.exit();
   }
 
+  /** Ends the helper when its company is gone; true then. */
+  private goneNow(): boolean {
+    if (this.ended || !this.deps.gone?.()) return this.ended;
+    this.end();
+    return true;
+  }
+
   private connect(): void {
-    if (this.ended) return;
+    if (this.goneNow()) return;
     let ws: SleeperSocket;
     try { ws = this.deps.socket(this.deps.file.relay); } catch { this.again(); return; }
     this.ws = ws;
@@ -92,7 +102,7 @@ export class Sleeper {
       try { frame = JSON.parse(data.toString('utf8')) as Record<string, unknown>; } catch { return; }
       if (frame && typeof frame === 'object') void this.control(ws, frame).catch((error: unknown) => this.deps.log?.(`a meeting server frame failed: ${String(error)}`));
     });
-    ws.on('ping', () => { if (this.ws === ws) this.arm(); });
+    ws.on('ping', () => { if (this.ws === ws && !this.goneNow()) this.arm(); });
     ws.on('close', (code) => { if (this.ws === ws) this.closed(code); });
     ws.on('error', () => undefined);
   }
@@ -137,7 +147,7 @@ export class Sleeper {
   }
 
   private again(): void {
-    if (this.ended || this.retry !== undefined) return;
+    if (this.goneNow() || this.retry !== undefined) return;
     const delay = jittered(againIn(this.attempt + 1, PACE.link));
     this.attempt++;
     this.retry = this.timers.set(() => { this.retry = undefined; this.connect(); }, delay);

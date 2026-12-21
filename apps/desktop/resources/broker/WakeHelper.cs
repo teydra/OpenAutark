@@ -13,7 +13,7 @@
 // Command line: AutarkWakeHelper.exe <data>\wake.json --app <path to Autark.exe> -- <the app's own start arguments>
 // Exit code (the broker's Waker.cs reads it): 0 for every end that is meant – the app already runs (every logon with autostart), a wake
 // was taken and the app started, another helper took over (4009), the single-instance mutex is held, nothing to wait for (no wake file,
-// no app) – and 1 for an exception. Only a code other than 0 counts as a failure of the helper (two quick ones: back to the Node helper).
+// no app), its company is gone – and 1 for an exception. Only a code other than 0 counts as a failure of the helper (two quick ones: back to the Node helper).
 //
 // What a wake can do (Konrad's rules, 27.11.2026):
 //  1. Exactly one thing: start THE registered app (--app, set by the broker from the registration) for the signed-in person,
@@ -30,6 +30,10 @@
 // winhttp.dll answers them and WinHttpWebSocketReceive never reports them. So every 60 s the helper asks the server something it
 // answers (a 'find' of its own Remote ID: 'found' without entries) and that answer is the message that re-arms the watchdog; a
 // server that falls silent is still noticed after 90 s. Test switches (timing only): AUTARK_WAKE_WATCHDOG_MS, AUTARK_WAKE_PROBE_MS.
+// A removed company (21.12.2026: helpers still running after "Remove company" brought its folder back with only logs\sleeper.log):
+// the helper ends quietly (exit 0) once its company is gone – <data> or the wake file missing, or company-removed.json there
+// (Life.CompanyGone). It looks at its start, on every change of those files, before each connection and each wait, at each probe and
+// before the app is started; and a log line never creates <data> (logs\ is made only inside a <data> that exists).
 // Ed25519 and X25519 here are not constant-time: the helper signs only its own hello at the meeting server and never a message
 // chosen by someone else's timing.
 //
@@ -1017,6 +1021,16 @@ namespace AutarkWake
 
         public static long DueDelay(double startAt, long now) { return (long)Math.Max(0, Math.Min(startAt - now, DueTickMs)); }
 
+        /// The mark "Remove company" writes into a company's folder before it goes to the recycle bin (shared/model/companies.ts REMOVED_FILE).
+        public const string RemovedFile = "company-removed.json";
+
+        /// The company this helper waits for is gone: its data folder or its wake file is missing, or it is marked removed.
+        public static bool CompanyGone(string dir, string wakeName, Func<string, bool> dirExists, Func<string, bool> fileExists)
+        {
+            if (string.IsNullOrEmpty(dir) || !dirExists(dir)) return true;
+            return !fileExists(Path.Combine(dir, wakeName)) || fileExists(Path.Combine(dir, RemovedFile));
+        }
+
         /// One command-line argument by the CommandLineToArgvW rules.
         public static string Quote(string arg)
         {
@@ -1245,7 +1259,7 @@ namespace AutarkWake
     {
         const string AppImage = "Autark.exe";
         static readonly int[] BackoffMs = { 1000, 2000, 5000, 15000, 30000, 60000 };
-        static string dir = "", appExe = "", ownImage = "AutarkWakeHelper.exe";
+        static string dir = "", appExe = "", ownImage = "AutarkWakeHelper.exe", wakeName = "wake.json";
         static List<string> appArgs = new List<string>();
         static volatile bool ended;
         static readonly ManualResetEvent endSignal = new ManualResetEvent(false);
@@ -1278,12 +1292,19 @@ namespace AutarkWake
             try { return MiniJson.Parse(text) as Dictionary<string, object>; } catch (Exception) { return null; }
         }
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateDirectoryW(string path, IntPtr security);
+
+        /// The company is gone (Life.CompanyGone): nothing is logged, started or waited for any more.
+        static bool Gone() { return Life.CompanyGone(dir, wakeName, Directory.Exists, File.Exists); }
+
         static void Log(string line)
         {
             try
             {
+                if (Gone()) return;
                 string folder = Path.Combine(dir, "logs");
-                Directory.CreateDirectory(folder);
+                // one level only (not Directory.CreateDirectory): a <data> moved to the recycle bin meanwhile is never made again
+                if (!Directory.Exists(folder) && !CreateDirectoryW(folder, IntPtr.Zero) && !Directory.Exists(folder)) return;
                 string file = Path.Combine(folder, "sleeper.log");
                 FileInfo info = new FileInfo(file);
                 if (info.Exists && info.Length > 256 * 1024) File.Delete(file);
@@ -1316,7 +1337,7 @@ namespace AutarkWake
         {
             lock (startGate)
             {
-                if (starting || Running()) return;
+                if (starting || Running() || Gone()) return; // a removed company is never started again
                 starting = true;
             }
             try
@@ -1362,9 +1383,11 @@ namespace AutarkWake
             }
             if (file.Length == 0 || !Path.IsPathRooted(file)) return 0;
             dir = Path.GetDirectoryName(Path.GetFullPath(file));
+            wakeName = Path.GetFileName(file);
+            if (Gone()) return 0;
             ownImage = Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName);
             startedAt = NowMs();
-            WakeFile wake = WakeRules.Parse(Read(Path.GetFileName(file)));
+            WakeFile wake = WakeRules.Parse(Read(wakeName));
             bool appOk = appExe.Length >= 7 && appExe[1] == ':' && (appExe[2] == '\\' || appExe[2] == '/') && appExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(appExe);
             if (wake == null || !appOk || Running()) return 0;
             bool created;
@@ -1385,11 +1408,13 @@ namespace AutarkWake
             ArmDue();
             try
             {
-                watcher = new FileSystemWatcher(dir, "run-state.json");
+                // run-state.json (the app starts), the wake file and the removal mark (the company goes): one watch on <data> itself
+                watcher = new FileSystemWatcher(dir);
                 watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size;
-                FileSystemEventHandler changed = (s, a) => { if (Running()) End(); };
-                watcher.Changed += changed; watcher.Created += changed;
-                watcher.Renamed += (s, a) => { if (Running()) End(); };
+                FileSystemEventHandler changed = (s, a) => Seen(a.Name);
+                watcher.Changed += changed; watcher.Created += changed; watcher.Deleted += changed;
+                watcher.Renamed += (s, a) => { Seen(a.OldName); Seen(a.Name); };
+                watcher.Error += (s, a) => { if (Gone()) End(); };
                 watcher.EnableRaisingEvents = true;
             }
             catch (Exception) { /* no watch: the helper waits on; a wake while the app runs only shows its window (single instance) */ }
@@ -1397,6 +1422,14 @@ namespace AutarkWake
             Connections(wake);
             Unmark();
             return 0;
+        }
+
+        /// A file in <data> changed: the app's run state ends the helper while the app runs, the wake file or the mark once the company is gone.
+        static void Seen(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            if (string.Equals(name, "run-state.json", StringComparison.OrdinalIgnoreCase)) { if (Running()) End(); }
+            else if (string.Equals(name, wakeName, StringComparison.OrdinalIgnoreCase) || string.Equals(name, Life.RemovedFile, StringComparison.OrdinalIgnoreCase)) { if (Gone()) End(); }
         }
 
         static void ArmDue()
@@ -1409,6 +1442,7 @@ namespace AutarkWake
             tick = state =>
             {
                 if (ended) return;
+                if (Gone()) { End(); return; }
                 if (NowMs() < at) { dueTimer.Change(Life.DueDelay(at, NowMs()), Timeout.Infinite); return; }
                 if (!Running()) { Log("scheduled work is due: starting the app"); StartApp(new string[] { "--background" }); }
                 Thread.Sleep(1000);
@@ -1433,6 +1467,7 @@ namespace AutarkWake
             int probeMs = TimingSwitch("AUTARK_WAKE_PROBE_MS", 60000);
             while (!ended)
             {
+                if (Gone()) { End(); break; }
                 System.Threading.Timer probe = null;
                 try
                 {
@@ -1445,6 +1480,7 @@ namespace AutarkWake
                     // helper itself sends something the server answers, and the answer re-arms the watchdog.
                     probe = new System.Threading.Timer(delegate
                     {
+                        if (!ended && Gone()) { End(); return; } // a <data> moved to the recycle bin sends the watch nothing
                         try { if (core.Ready && !ended) ws.SendText(core.ProbeFrame()); }
                         catch (Exception) { /* a dead connection: the watchdog or the reader notices */ }
                     }, null, probeMs, probeMs);
@@ -1478,6 +1514,7 @@ namespace AutarkWake
                 finally { if (probe != null) probe.Dispose(); }
                 client = null;
                 if (ended) break;
+                if (Gone()) { End(); break; }
                 int delay = BackoffMs[Math.Min(attempt, BackoffMs.Length - 1)];
                 attempt++;
                 Procs.Trim();

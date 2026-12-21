@@ -22,6 +22,7 @@ import { copyAsFile, runHidden } from './clipboard-file.ts';
 import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
 import { electronCompanyMenus } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
 import { removeCompany, sweepRemoved } from './company-remove.ts';
+import { wakeCleanup } from './wake-cleanup.ts'; // 21.12.2026: removed companies stay gone – their wake helpers end, leftover folders go
 import { pickAndUpload, pickFolder } from './files-pick.ts';
 import type { FileRef } from '../shared/model/system.ts';
 import { MediaAnalyzer } from './media-analyzer.ts';
@@ -183,12 +184,12 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     notify: notify('work', () => appWindow?.show()),
     log: line => log.line(line),
   });
-  // 16.11.2026: a removed company's folder goes to the recycle bin once it has ended (company-remove.ts) – at this start,
-  // after a removal asked here, and at a second start (a removed company's window handed over to this one)
+  // 16.11.2026: a removed company's folder goes to the recycle bin once it has ended (company-remove.ts) – at this start, after a removal
+  // asked here, and at a second start (a removed company's window handed over to this one). 21.12.2026: its wake helper ends first (wake-cleanup.ts)
+  const wakes = wakeCleanup({ companies, platform, packaged: app.isPackaged, testMode, localAppData: process.env.LOCALAPPDATA, trash: folder => shell.trashItem(folder), log: line => log.line(line) });
   const sweepCompanies = () => (companies ? sweepRemoved({
-    companies, now: Date.now, trash: folder => shell.trashItem(folder), log: line => log.line(line),
+    companies, now: Date.now, trash: folder => shell.trashItem(folder), log: line => log.line(line), notify: notify('company'), unwake: wakes.unwake,
     unregister: (id, dir) => applyLauncher(false, launcherDeps(app, { platform, testMode, name: productName, company: id, dataDir: dir, log: line => log.line(line) })),
-    notify: notify('company'),
   }) : Promise.resolve([]));
   if (companies) app.on('second-instance', () => { void sweepCompanies(); void companyMenus?.refresh(); });
   // B-081: the AI cursor over this PC's screen while an agent moves the real pointer (computer use; Windows)
@@ -439,7 +440,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- go
   runtimeHost.start();
   tray.create();
-  void sweepCompanies(); // a company removed before this start
+  void sweepCompanies().then(() => wakes.leftovers()); // a company removed before this start, then folders and wake registrations without one
   desktopUpdates.start();
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers
   if (!options.background) mainWindow.show();

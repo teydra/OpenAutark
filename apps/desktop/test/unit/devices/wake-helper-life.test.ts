@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { appRunning, dueDelay, dueStartAt, DUE_RECOVERY_MS, DUE_SETTLE_MS, DUE_TICK_MS, launchOnce, otherHelper } from '../../../src/runtime/devices/sleeper-life.ts';
+import { appRunning, companyGone, dueDelay, dueStartAt, DUE_RECOVERY_MS, DUE_SETTLE_MS, DUE_TICK_MS, launchOnce, otherHelper } from '../../../src/runtime/devices/sleeper-life.ts';
 import { keepWakeFile, wakeHelperOn, WAKE_KEEP_DELAY_MS } from '../../../src/runtime/devices/wake-keeper.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
@@ -30,6 +30,13 @@ test('otherHelper: a second helper for the same data folder ends at once; its ow
   assert.equal(otherHelper({ pid: 6, at: 1 }, 6, alive), false, 'its own mark');
   assert.equal(otherHelper({ pid: 9, at: 1 }, 6, alive), false, 'a killed helper left it');
   assert.equal(otherHelper(undefined, 6, alive), false);
+});
+
+test('companyGone (21.12.2026): a missing folder or wake file, or the removal mark, ends the helper – a real company does not', () => {
+  assert.equal(companyGone({ folder: true, wake: true, removed: false }), false);
+  assert.equal(companyGone({ folder: false, wake: false, removed: false }), true, 'moved to the recycle bin');
+  assert.equal(companyGone({ folder: true, wake: false, removed: false }), true, 'wake.json removed: nothing to wait for');
+  assert.equal(companyGone({ folder: true, wake: true, removed: true }), true, '"Remove company" marked it');
 });
 
 test('dueStartAt without a previous mark: only work due after the helper began; dueDelay caps each timer', () => {
