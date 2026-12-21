@@ -2,12 +2,13 @@
 // clicks map to frame units through the letterboxed picture (outside it nothing is sent), keys
 // carry CDP modifiers while Esc and Ctrl+V stay with the app, pastes lose control characters, the
 // sender keeps the order with one call in flight, merges moves and wheel turns per tab and drops
-// what waits after a failure; "Open browser" is offered on browser/social agents' confirm to-dos.
+// what waits after a failure; "Open browser" is offered on browser/social agents' confirm to-dos. 2.1.93: a press, a
+// wheel turn, text or a plain key takes a browser nobody has over; a hover, a key-up, Tab or a shortcut does not.
 // Owns: these assertions only. Never: a DOM, runtime or socket.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createInputSender, drawnArea, framePoint, keyInput, pasteText, wheelPixels } from '../../../src/ui/workspace/browser-input.ts';
+import { claims, createInputSender, drawnArea, framePoint, keyInput, pasteText, wheelPixels } from '../../../src/ui/workspace/browser-input.ts';
 import { browserTodoTarget } from '../../../src/ui/tasks/browser-todo.ts';
 import type { BrowserInput } from '../../../src/shared/model/browser.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
@@ -33,6 +34,26 @@ test('keys carry CDP modifiers; Esc, Ctrl+V and composition stay with the app', 
   assert.equal(pasteText('one\ttwo\nthree\u0007'), 'one\ttwo\nthree');
   assert.equal(pasteText('x'.repeat(3000)).length, 2000);
   assert.deepEqual([wheelPixels(3, 1), wheelPixels(-120, 0), wheelPixels(99, 2)], [120, -120, 10_000]);
+});
+
+test('2.1.93: using the browser takes it over – a press, wheel turn, text or plain key claims it; a hover, key-up, Tab or shortcut does not', () => {
+  const at = { x: 5, y: 6, width: 100, height: 100 };
+  const key = (k: string, modifiers?: number, type: 'down' | 'up' = 'down'): BrowserInput => ({ kind: 'key', type, key: k, code: k, ...(modifiers ? { modifiers } : {}) });
+  assert.equal(claims({ kind: 'mouse', type: 'down', ...at, button: 'left', buttons: 1, clicks: 1 }), true, 'a click');
+  assert.equal(claims({ kind: 'mouse', type: 'move', ...at }), false, 'a hover');
+  assert.equal(claims({ kind: 'mouse', type: 'up', ...at, button: 'left' }), false, 'an up alone');
+  assert.equal(claims({ kind: 'wheel', ...at, deltaX: 0, deltaY: 120 }), true, 'a wheel turn (a finger drag on the phone)');
+  assert.equal(claims({ kind: 'text', text: 'hello' }), true, 'Type on the phone, a paste');
+  assert.equal(claims(key('a')), true);
+  assert.equal(claims(key('A', 8)), true, 'Shift types a capital');
+  assert.equal(claims(key('Enter')), true);
+  assert.equal(claims(key('@', 3)), true, 'AltGr+Q on a German keyboard');
+  assert.equal(claims(key('a', 0, 'up')), false, 'a key-up');
+  assert.equal(claims(key('Tab')), false, 'Tab moves the app focus on');
+  for (const alone of ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']) assert.equal(claims(key(alone)), false, alone);
+  assert.equal(claims(key('f', 2)), false, 'Ctrl+F stays the app');
+  assert.equal(claims(key('ArrowLeft', 1)), false, 'Alt+Left stays the app');
+  assert.equal(claims(key('k', 4)), false, 'Meta+K stays the app');
 });
 
 test('the sender keeps the order with one call in flight, merges moves and wheel turns per tab and drops what waits after a failure', async () => {

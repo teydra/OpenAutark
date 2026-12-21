@@ -1,7 +1,10 @@
-// The frame of the browser live view and – while the person has taken the browser over (MP9) –
-// the surface that sends their clicks, drags, wheel turns, keys and pastes to the agent's tab
-// (browser.input through browser-input.ts). Not taken over, it is a plain picture: watching
-// never steers. Focus follows a click on the picture; Esc returns the keyboard to the app.
+// The frame of the browser live view and – where the person may use the browser (`takeover`) – the surface that
+// sends their clicks, drags, wheel turns, keys and pastes to the agent's tab (browser.input through browser-input.ts).
+// Without that right it is a plain picture. 2.1.93 (owner 21.12.2026, "kann der dort nichts rumklicken"): using it is
+// taking it over – while nobody has it (`taken` false) the first press, wheel turn, typed text or plain key
+// (browser-input.ts claims) goes to the page and so takes the browser over (runtime/browser/view.ts input); a hover,
+// Tab or an app shortcut before it sends nothing, so watching never steers. Focus follows a click on the picture;
+// Esc returns the keyboard to the app.
 // X02 touch: a tap clicks, one finger scrolls the page (browser-touch.ts; touch-action none – every
 // gesture is ours); the handled touchend cancels the browser's synthetic mouse events. The hidden key
 // field for the on-screen keyboard (BrowserKeys.tsx, `keys`) sits here too. Mouse and keyboard paths are as before.
@@ -18,15 +21,15 @@
 // agent and its ring in the remote color (`ring`); a picture appearing there never takes the keyboard (`autoFocus`
 // false – only a click on it does) and the pane's tab shortcuts stay the app's (`appKeys`). B-081: there input does not wait
 // for each answer (`inFlight`, the sender's window).
-// Owns: the frame element and its input listeners. Never: forwards input while not taken over,
-// or keeps typed text (only the sender holds it until it is sent).
+// Owns: the frame element and its input listeners. Never: forwards input without the right to use the browser, a
+// hover or shortcut before the person used it, or keeps typed text (only the sender holds it until it is sent).
 
 import type { Ref } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { BrowserFrame, BrowserInput } from '../../shared/model/browser.ts';
 import { connectionFailure } from '../lib/rpc-error.ts';
 import { frameSrc } from './browser-feed.ts';
-import { buttonOf, createInputSender, drawnArea, framePoint, keyInput, modifiersOf, pasteText, wheelPixels, type FramePoint } from './browser-input.ts';
+import { buttonOf, claims, createInputSender, drawnArea, framePoint, keyInput, modifiersOf, pasteText, wheelPixels, type FramePoint } from './browser-input.ts';
 import { padGestures } from './browser-pad.ts';
 import { touchGestures } from './browser-touch.ts';
 import { BrowserKeys } from './BrowserKeys.tsx';
@@ -42,8 +45,11 @@ export type SurfaceFrame = Pick<BrowserFrame, 'tab' | 'data' | 'width' | 'height
 export interface BrowserSurfaceProps {
   frame: SurfaceFrame;
   alt: string;
-  /** The person has taken the browser over: input goes to the page. */
+  /** The person may use the browser: the picture is an input surface (else a plain picture). */
   takeover: boolean;
+  /** 2.1.93: the person has the browser now (its takeover is on). false: only an input that `claims` it goes to the page
+   *  first – that takes it over; default true (a side tab from another PC is always the person's). */
+  taken?: boolean;
   /** Sends one input for the tab the person saw (browser.input). */
   send(tab: string, input: BrowserInput): Promise<unknown>;
   onError(error: unknown): void;
@@ -67,6 +73,8 @@ export interface BrowserSurfaceProps {
 
 export function BrowserSurface(props: BrowserSurfaceProps) {
   const { frame, takeover } = props;
+  /** The person has the browser now (a side tab from another PC always; an agent's once its takeover is on). */
+  const using = takeover && props.taken !== false;
   const want = props.zoom ?? 1;
   const surface = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -83,10 +91,24 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
     const pic = image.current;
     return box && pic && pic.offsetWidth > 0 ? { box: { width: box.clientWidth, height: box.clientHeight }, picture: { left: pic.offsetLeft, top: pic.offsetTop, width: pic.offsetWidth, height: pic.offsetHeight } } : undefined;
   };
-  // an input the dropped connection took with it drops nothing behind it (Konrad 24.11.2026): the rest goes once it is back
-  const sender = useMemo(() => createInputSender((tab, input) => latest.current.send(tab, input), (error) => latest.current.onError(error),
+  /** 2.1.93: an input that takes the browser over went to the page before its takeover showed here; the rest follows it. */
+  const claimed = useRef(false);
+  // an input the dropped connection took with it drops nothing behind it (Konrad 24.11.2026): the rest goes once it is back;
+  // a refused one (the browser is not shared with this person) claims nothing – the next hover stays quiet again
+  const sender = useMemo(() => createInputSender((tab, input) => latest.current.send(tab, input), (error) => { claimed.current = false; latest.current.onError(error); },
     { window: props.inFlight, lost: (error) => connectionFailure(error) === 'lost' }), [frame.agentId, props.inFlight]);
-  const toPage = (input: BrowserInput) => { const tab = latest.current.frame.tab; if (tab) sender.push(tab, input); };
+  /** Sends `input` to the agent's tab if it may go – before the person has the browser only one that claims it – and says whether it went. */
+  const toPage = (input: BrowserInput): boolean => {
+    const now = latest.current;
+    const tab = now.frame.tab;
+    if (!tab || !now.takeover) return false;
+    if (now.taken === false && !claimed.current) {
+      if (!claims(input)) return false;
+      claimed.current = true;
+    }
+    sender.push(tab, input);
+    return true;
+  };
   const [touch, pad] = useMemo(() => {
     const scale = () => {
       const rect = image.current?.getBoundingClientRect();
@@ -123,10 +145,11 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
   }, [sender]);
   const gestures = props.mode === 'pad' ? pad : touch;
 
+  // the takeover starts: the keyboard comes here unless it is in here already (the phone's Type field that started it)
   useEffect(() => {
-    if (takeover) { if (props.autoFocus !== false) surface.current?.focus({ preventScroll: true }); }
-    else { sender.clear(); pressed.current = false; touch.cancel(); pad.cancel(); }
-  }, [takeover, sender]);
+    if (using) { if (props.autoFocus !== false && !surface.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true }); }
+    else { sender.clear(); pressed.current = false; claimed.current = false; touch.cancel(); pad.cancel(); }
+  }, [using, sender]);
   useEffect(() => () => sender.clear(), [sender]);
   useEffect(() => { // the Zoom button: that zoom around the view's centre; a pinch that ended there stays where it is
     if (Math.abs(want - zoomed.current.s) < 0.01) return;
@@ -162,8 +185,9 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
 
   return (
     <div ref={surface} tabIndex={0} role="application" class="browser-touch" data-app-keys={props.appKeys ? '' : undefined}
-      aria-label={`${props.alt}. You are using this browser: clicks and keys go to the page. Esc returns the keyboard to the app.`}
-      style={{ alignSelf: 'stretch', justifySelf: 'stretch', minWidth: 0, minHeight: 0, outline: `2px solid ${props.ring ?? 'var(--focus)'}`, outlineOffset: '-2px', borderRadius: 'var(--r-lg)' }}
+      aria-label={using ? `${props.alt}. You are using this browser: clicks and keys go to the page. Esc returns the keyboard to the app.`
+        : `${props.alt}. Click, scroll or type here to use this browser yourself. Esc returns the keyboard to the app.`}
+      style={{ alignSelf: 'stretch', justifySelf: 'stretch', minWidth: 0, minHeight: 0, outline: using ? `2px solid ${props.ring ?? 'var(--focus)'}` : undefined, outlineOffset: '-2px', borderRadius: 'var(--r-lg)' }}
       onTouchStart={(event) => gestures.start(event)}
       onTouchMove={(event) => gestures.move(event)}
       onTouchEnd={(event) => {
@@ -201,18 +225,16 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
         if (event.target !== surface.current || event.defaultPrevented) return; // the hidden key field handles its own keys; a pane shortcut was the app's
         if (event.key === 'Escape') { surface.current?.blur(); return; }
         const input = keyInput(event, 'down');
-        if (!input) return;
+        if (!input || !toPage(input)) return; // not yet the person's: Tab moves on, an app shortcut stays the app's
         event.preventDefault();
         event.stopPropagation(); // the app's shortcuts stay quiet while the person types into the page
-        toPage(input);
       }}
       onKeyUp={(event) => {
         if (event.target !== surface.current) return;
         const input = keyInput(event, 'up');
-        if (!input) return;
+        if (!input || !toPage(input)) return;
         event.preventDefault();
         event.stopPropagation();
-        toPage(input);
       }}
       onPaste={(event) => {
         event.preventDefault();

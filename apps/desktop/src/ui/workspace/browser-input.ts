@@ -4,7 +4,8 @@
 // contain), keys carry CDP modifiers (Alt 1, Ctrl 2, Meta 4, Shift 8). Esc is not forwarded (it
 // returns the keyboard to the app); Ctrl/Cmd+V arrives as the paste's text instead. The sender
 // keeps the order, has one call in flight (B-081: up to `window`, a remote tab's 8) and merges moves and wheel turns
-// that pile up.
+// that pile up. 2.1.93 (owner 21.12.2026: "man sollte … rumklicken können"): using an agent's browser is taking it over
+// – `claims` says which input starts that use; nothing before it is sent.
 // Owns: these pure helpers. Never: renders, logs input or keeps it after it was sent.
 
 import type { BrowserButton, BrowserInput } from '../../shared/model/browser.ts';
@@ -64,6 +65,28 @@ export function keyInput(event: KeyLike, type: 'down' | 'up'): BrowserInput | un
   if (Number.isSafeInteger(event.keyCode) && event.keyCode! > 0 && event.keyCode! <= 255) input.keyCode = event.keyCode;
   if (event.repeat) input.repeat = true;
   return input;
+}
+
+/** A modifier or lock key alone. */
+const MODIFIER_KEY = /^(Shift|Control|Alt|AltGraph|Meta|OS|Super|Hyper|Fn|FnLock|CapsLock|NumLock|ScrollLock|Symbol|SymbolLock)$/;
+
+/**
+ * 2.1.93: does `input` start using an agent's browser nobody has taken over yet? A press, a wheel turn, typed or pasted
+ * text and a key without Ctrl, Alt or Meta (or a character typed with AltGr, Ctrl+Alt on Windows: @ on a German keyboard)
+ * do – the runtime then turns the takeover on (runtime/browser/view.ts input) and the input itself reaches the page. A
+ * plain hover, a key-up, Tab (it moves the app's focus on), a modifier alone or an app shortcut does not, so passing the
+ * pointer or the keyboard over the picture never takes the browser from the agent.
+ */
+export function claims(input: BrowserInput): boolean {
+  switch (input.kind) {
+    case 'mouse': return input.type === 'down';
+    case 'wheel': case 'text': return true;
+    case 'key': {
+      const mods = (input.modifiers ?? 0) & 7; // Alt 1, Ctrl 2, Meta 4 (Shift 8 types a capital)
+      const altGr = mods === 3 && [...input.key].length === 1;
+      return input.type === 'down' && input.key !== 'Tab' && !MODIFIER_KEY.test(input.key) && (mods === 0 || altGr);
+    }
+  }
 }
 
 /** Pasted text the page may get (no control characters but tabs and line breaks, at most MAX_PASTE). */

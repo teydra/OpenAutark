@@ -1,11 +1,13 @@
 // The live view of one agent's own browser, used by Team's agent browser view (team/AgentBrowser.tsx) and
 // inline in a browser agent's confirm to-do (tasks/BrowserTodo.tsx): the agent's active tab (frames at most
 // twice a second, only while this view is shown and the window is not hidden), the tab list, back / forward /
-// reload, an address field and – on the PC – Show window / Hide window for the real window. Take over hands the
-// browser to the person and makes the picture an input surface (BrowserSurface.tsx); Hand back returns it and
-// wakes the agent. With `openAt` a closed browser offers Open browser again, taken over at that address. Phones
-// pull frames (browser.pull); on a touch screen a takeover offers Type (BrowserKeys.tsx) and Zoom / Fit. Named
-// cursors lie over the picture (PointerLayer.tsx).
+// reload, an address field and – on the PC – Show window / Hide window for the real window. The picture is an input
+// surface wherever the person may use the browser (BrowserSurface.tsx): 2.1.93 (owner 21.12.2026) using it is taking
+// it over – the first click, tap, wheel turn or key takes the browser over and reaches the page; Take over does it
+// without an input. Hand back returns it and wakes the agent. Where a switch keeps the person from using it, the
+// status line says so in one line. With `openAt` a closed browser offers Open browser again, taken over at that
+// address. Phones pull frames (browser.pull); on a touch screen the view offers Type (BrowserKeys.tsx) and Zoom / Fit.
+// Named cursors lie over the picture (PointerLayer.tsx).
 // Owns: the shared feed subscription per view, the toolbar, the takeover controls and the view.
 // 21.11.2026: an agent that runs on another of the person's PCs is pulled through this PC from there (the runtime sends
 // the pulls on – devices/browser-view.ts); its real window stays on that PC.
@@ -17,7 +19,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { PULL_DEFAULT_BYTES, PULL_WAIT_MAX_MS, type BrowserSteer, type BrowserViewState } from '../../shared/model/browser.ts';
 import { fullDate, time } from '../lib/format.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can, isOwner } from '../lib/session.ts';
+import { HTTPS_NOTE, blockedNote, can, isOwner } from '../lib/session.ts';
 import { agentName, agents } from '../lib/store.ts';
 import { useDevices } from '../lib/devices.ts';
 import { runsOn } from '../team/runs-on.ts';
@@ -173,11 +175,13 @@ export function BrowserLive(props: { agentId: string; openAt?: string; trail?: C
   const touch = useCoarsePointer();
   const takeover = state?.takeover;
   useEffect(() => { setInputError(null); }, [Boolean(takeover), frame?.tab]);
-  useEffect(() => { if (!takeover) setZoom(1); }, [Boolean(takeover)]);
 
   const name = agentName(agentId);
   const browser = `${name}'s browser`;
   const open = state?.open === true;
+  // 2.1.93: the picture takes input wherever the person may use the browser – the first input takes it over
+  const usable = open && can('browser.input');
+  useEffect(() => { if (!usable) setZoom(1); }, [usable]);
   const steer = (input: BrowserSteer) => {
     rpc.call('browser.navigate', { agentId, ...input }).catch((failure) => toastError(failure, 'The browser could not do that'));
   };
@@ -193,8 +197,9 @@ export function BrowserLive(props: { agentId: string; openAt?: string; trail?: C
   const active = state?.tabs.find((tab) => tab.active);
   const windowAway = !isOwner() || elsewhere(agentId);
   const problem = error ?? state?.error ?? inputError;
-  const usable = Boolean(takeover) && can('browser.input');
-  const status = !takeover ? ''
+  // never silent: a picture this session may only watch says why (plain http on a phone, or a person's role)
+  const watchOnly = open && frame && !usable ? `You can watch ${browser} here but not use it: ${blockedNote('browser.input') === HTTPS_NOTE ? 'open the HTTPS address to use it' : 'only the owner can'}.` : '';
+  const status = !takeover ? watchOnly
     : touch && usable && frame
       ? `You are using ${browser}: tap to click, drag to scroll. ${name} waits until you hand it back.`
       : `You are using ${browser}${usable && frame ? ': clicks and keys go to the page (Esc returns the keyboard to the app)' : ''}. ${takeover.waiting ? `${name} is waiting for you to hand it back.` : `${name} does not use it until you hand it back.`}`;
@@ -246,7 +251,7 @@ export function BrowserLive(props: { agentId: string; openAt?: string; trail?: C
       </div>
       <div class="workspace-screen-view" ref={viewRef}>
         {frame
-          ? <BrowserSurface frame={frame} alt={`Browser of ${name}${active?.title ? `: ${active.title}` : ''}`} takeover={usable} zoom={touch ? zoom : 1} onZoom={setZoom} keys={touch ? keys : undefined}
+          ? <BrowserSurface frame={frame} alt={`Browser of ${name}${active?.title ? `: ${active.title}` : ''}`} takeover={usable} taken={Boolean(takeover)} zoom={touch ? zoom : 1} onZoom={setZoom} keys={touch ? keys : undefined}
               send={(tab, input) => rpc.call('browser.input', { agentId, tab, input })} onError={(failure) => setInputError(errorText(failure))} />
           : <Placeholder state={state} name={name} reopen={reopen} />}
         {frame && <PointerLayer agentId={agentId} frame={frame} view={viewRef} />}
