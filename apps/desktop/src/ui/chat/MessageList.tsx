@@ -14,6 +14,8 @@
 // here, bounded, once the chat's own page is loaded – the one copy of that; a jump that finds no line ends quietly. A task's
 // room starts with its start message (TaskStart.tsx) once its first line is loaded. A list that cannot scroll up to its older
 // lines – a short room, or a chat whose newest rows fold into one call item – fetches them by itself (list-fill.ts).
+// 21.12.2026 (2.1.88): any move up off the end leaves the bottom, and a finger on the list holds it – no stick moves it under the
+// finger; away from the newest line the window keeps its oldest line while new ones arrive.
 // Owns: windowing, scroll anchoring, paging to a jump's line, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
@@ -56,6 +58,10 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   /** The scroller's size as the resize observer last saw it ("w x h"). */
   const box = useRef('');
   const anchor = useRef<{ height: number; top: number } | null>(null);
+  /** A finger is on the list: the person holds it, and nothing sticks it to the newest line under them. */
+  const touching = useRef(false);
+  /** The oldest rendered line. */
+  const first = useRef<string | null>(null);
   /** Messages up to this seq were on screen: the pill counts only newer ones. */
   const seen = useRef(0);
   const [below, setBelow] = useState(0);
@@ -68,8 +74,12 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const live = listIsLive(conversationId);
   /** The room's first line is here: its history ended, or it holds none (a phone's own copy never says it ended). */
   const complete = historyComplete.has(conversationId) || (live && !list.some((message) => !isSending(message)));
-  const start = Math.max(0, list.length - windowSize);
+  // Away from the newest line the window keeps its oldest line: new lines below grow it instead of sliding it, which took a
+  // line off the top above the one being read – the browser's own scroll anchoring missed that at times (2.1.88).
+  const pinned = !atBottom.current && first.current ? list.findIndex((message) => message.id === first.current) : -1;
+  const start = pinned === -1 ? Math.max(0, list.length - windowSize) : Math.min(pinned, Math.max(0, list.length - windowSize));
   const visible = list.slice(start);
+  first.current = visible[0]?.id ?? null;
   const rows = groupRows(visible);
   const lastSeq = list.length ? list[list.length - 1].seq : 0;
   const info = catchUp(list, props.start);
@@ -101,15 +111,21 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     if (count !== below) setBelow(count);
   };
 
-  // Keep the viewport stable when content is prepended; stick to bottom otherwise.
+  /** The list's own offset writes: the next scroll event measures the person's move from where the list put it. */
+  const scrollTo = (el: HTMLElement, top: number) => {
+    el.scrollTop = top;
+    lastTop.current = el.scrollTop;
+  };
+
+  // Keep the viewport stable when content is prepended; stick to bottom otherwise – never under a finger.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
     if (anchor.current) {
-      el.scrollTop = el.scrollHeight - anchor.current.height + anchor.current.top;
+      scrollTo(el, el.scrollHeight - anchor.current.height + anchor.current.top);
       anchor.current = null;
-    } else if (atBottom.current) {
-      el.scrollTop = el.scrollHeight;
+    } else if (atBottom.current && !touching.current) {
+      scrollTo(el, el.scrollHeight);
       seen.current = lastSeq;
     }
   });
@@ -128,7 +144,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     if (!el || !column) return;
     const stick = () => {
       box.current = `${el.clientWidth}x${el.clientHeight}`;
-      if (atBottom.current && !anchor.current) el.scrollTop = el.scrollHeight;
+      if (atBottom.current && !anchor.current && !touching.current) scrollTo(el, el.scrollHeight);
     };
     const observer = new ResizeObserver(stick);
     observer.observe(el);
@@ -136,12 +152,37 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     return () => observer.disconnect();
   }, []);
 
+  // 21.12.2026 (2.1.88): a finger on the list holds it. A phone draws the list again for every synced page, every streamed
+  // part and receipt; each drawing stuck it back to the newest line under the finger, so scrolling up jittered a few pixels
+  // and a slow finger never got away. While the finger is down nothing sticks; lifted at the end, the list sticks again.
+  // Passive listeners: the browser's scrolling never waits for them.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const hold = () => { touching.current = true; };
+    const release = (event: TouchEvent) => {
+      if (event.touches.length) return;
+      touching.current = false;
+      if (atBottom.current) scrollTo(el, el.scrollHeight);
+    };
+    const passive = { passive: true } as const;
+    el.addEventListener('touchstart', hold, passive);
+    el.addEventListener('touchend', release, passive);
+    el.addEventListener('touchcancel', release, passive);
+    return () => {
+      el.removeEventListener('touchstart', hold);
+      el.removeEventListener('touchend', release);
+      el.removeEventListener('touchcancel', release);
+    };
+  }, []);
+
   /** One older page into the list; the window grows by what came. */
   const older = async (): Promise<number> => {
+    const shown = list.length - start; // a kept oldest line may have grown the window past windowSize
     setLoadingOlder(true);
     try {
       const added = await loadOlder(conversationId);
-      if (added) setWindowSize((size) => size + added);
+      if (added) setWindowSize((size) => Math.max(size, shown) + added);
       return added;
     } finally {
       setLoadingOlder(false);
@@ -193,7 +234,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     const el = scroller.current;
     if (!el || loadingOlder) return;
     anchor.current = { height: el.scrollHeight, top: el.scrollTop };
-    if (start > 0) { setWindowSize(windowSize + STEP); return; }
+    if (start > 0) { setWindowSize(list.length - start + STEP); return; }
     if (historyComplete.has(conversationId)) { anchor.current = null; return; }
     try {
       if (!(await older())) anchor.current = null;
@@ -207,23 +248,25 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     if (!el) return;
     atBottom.current = true;
     seen.current = lastSeq;
-    el.scrollTop = el.scrollHeight;
+    scrollTo(el, el.scrollHeight);
     setBelow(0);
   };
 
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
-    const up = el.scrollTop < lastTop.current - 1;
+    const moved = el.scrollTop - lastTop.current;
     lastTop.current = el.scrollTop;
     // the box changed size since the observer last saw it: the layout moved the offset, not the person
-    if (atBottom.current && box.current && box.current !== `${el.clientWidth}x${el.clientHeight}`) { el.scrollTop = el.scrollHeight; return; }
-    // Content that grew below (a live tool row, a streamed line) before the stick ran is no reason to
-    // leave the bottom: only a move up does (wheel, keys, the scrollbar); near the end is the bottom again.
-    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-    if (near) atBottom.current = true;
-    else if (up) atBottom.current = false;
-    else if (atBottom.current) { el.scrollTop = el.scrollHeight; return; }
+    if (atBottom.current && box.current && box.current !== `${el.clientWidth}x${el.clientHeight}`) { scrollTo(el, el.scrollHeight); return; }
+    // Content that grew below (a live tool row, a streamed line) before the stick ran is no reason to leave the bottom, nor
+    // content that shrank (the offset stays at the end). Only the person moves the list up and off the end – wheel, keys, the
+    // scrollbar, a finger – and by any amount: a slow finger on a phone moves under a pixel per event, and near the end
+    // counted as the bottom, so its move was stuck back (2.1.88). Near the end is the bottom again.
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (moved < 0 && gap > 1) atBottom.current = false;
+    else if (gap < 48) atBottom.current = true;
+    else if (atBottom.current && !touching.current) { scrollTo(el, el.scrollHeight); return; }
     if (atBottom.current) seen.current = lastSeq;
     if (el.scrollTop < NEAR_TOP) void widen();
     if (atBottom.current && windowSize > MAX_WINDOW) setWindowSize(WINDOW);
