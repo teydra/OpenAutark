@@ -30,6 +30,7 @@
 // buttons, what Secure means for the team, with a one-tap switch to Trust AI; Start then starts with Secure.
 // CEO 20.12.2026: a company made with "New company" (first-run.ts newCompany) has its name and person from that dialog –
 // the card then shows no name, company or picture fields (first-run-model.ts asksNames).
+// 2.1.90: on a Mac without Full Disk Access, the foot offers the one step that stops macOS asking for folders (DiskAccessNote.tsx).
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company), security and library.publish, or
 // draws the tour.
 
@@ -51,6 +52,7 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { aboutDefaults, asksNames, cannotUseTools, libraryPatch, noToolsLine, secureAsks, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
 import { finishFirstRun, goStep, newCompany } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
+import { DiskAccessNote } from './DiskAccessNote.tsx';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
@@ -163,6 +165,7 @@ export function AboutCard() {
       </div>}
       {names && account && <Photo name={name} photo={photo === null ? account.photo : photo} change={setPhoto} />}
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
+      <DiskAccessNote />
       {secureNote && (
         <p class="first-run-note first-run-secure-note" role="status" ref={noteLine}>
           <span>{SECURE_NOTE}</span>

@@ -137,6 +137,8 @@ test('argument validation: bad input never reaches the action', async () => {
   for (const name of ['../context-1.txt', 'context-..\\1.txt', 'context-1.ps1', 'context-1.json.ps1', '../context-1.json', 'com1.txt', '']) await bad(IPC.clipboardFile, name, 'text');
   await bad(IPC.clipboardFile, 'context-1.txt', 5);
   await bad(IPC.openExternal, 'file:///C:/Windows/System32/cmd.exe');
+  // 2.1.90: System Settings only by a pane's name, never by an address from the page
+  for (const pane of ['x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles', 'camera', '', 1]) await bad(IPC.openSystemSettings, pane);
   // fire-and-forget channels drop invalid input silently
   ipc.send(e.app, IPC.prepareRestartAck, -1, true);
   assert.deepEqual(calls, []);
@@ -145,7 +147,8 @@ test('argument validation: bad input never reaches the action', async () => {
   ipc.send(e.app, IPC.updateReady, true);
   assert.deepEqual(await ipc.invoke(e.app, IPC.filesOpen, 'a'.repeat(64), true), { ok: true, value: null });
   assert.deepEqual(await ipc.invoke(e.app, IPC.openExternal, 'https://example.com'), { ok: true, value: null });
-  assert.deepEqual(calls, ['ack:4:true', 'ready:true', 'open:true', 'external:https://example.com/']);
+  assert.deepEqual(await ipc.invoke(e.app, IPC.openSystemSettings, 'disk-access'), { ok: true, value: null });
+  assert.deepEqual(calls, ['ack:4:true', 'ready:true', 'open:true', 'external:https://example.com/', 'external:x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles']);
 });
 
 test('runtime connect posts a port to the asking renderer (none when the runtime is stopped)', async () => {
