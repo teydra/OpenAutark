@@ -202,7 +202,7 @@ export function BrowserLive(props: { agentId: string; openAt?: string; trail?: C
   const status = !takeover ? watchOnly
     : touch && usable && frame
       ? `You are using ${browser}: tap to click, drag to scroll. ${name} waits until you hand it back.`
-      : `You are using ${browser}${usable && frame ? ': clicks and keys go to the page (Esc returns the keyboard to the app)' : ''}. ${takeover.waiting ? `${name} is waiting for you to hand it back.` : `${name} does not use it until you hand it back.`}`;
+      : `You are using ${browser}${usable && frame ? ' – Esc gives the keyboard back to the app' : ''}. ${takeover.waiting ? `${name} is waiting for you to hand it back.` : `${name} waits until you hand it back.`}`;
 
   const live = visible ? 'Live' : 'Paused';
   const line = problem ?? (status || (frame ? `${live} · ${time(frame.at)}` : ''));
@@ -219,32 +219,36 @@ export function BrowserLive(props: { agentId: string; openAt?: string; trail?: C
       </div>
       {/* the controls row: reserved while the view exists, so the picture below never moves when buttons come */}
       <div class="browser-live-bar">
-        {reopen && (
-          <Button icon="app-window" busy={busy} onClick={() => void takeOver(true, props.openAt)} title={`Open ${browser} here – ${name} waits until you hand it back`}>Open browser</Button>
-        )}
-        {open && can('browser.takeover') && (
-          <Button variant={takeover ? 'primary' : 'secondary'} icon={takeover ? 'check' : 'user'} busy={busy} onClick={() => void takeOver(!takeover)}
-            title={takeover ? `Give the browser back to ${name} and let it continue` : `Use ${browser} yourself – ${name} waits meanwhile`}>
-            <SwapLabel on={Boolean(takeover)} off="Take over" onLabel="Hand back" />
-          </Button>
-        )}
-        {/* in its place on every agent tab; disabled where the window is not on this screen (a phone) */}
-        {open && (
-          <Button icon="app-window" disabled={windowAway} onClick={() => steer({ window: state?.shown ? 'hide' : 'show' })}
-            title={windowAway ? 'The window is on the PC the agent runs on'
-              : state?.shown ? 'Put the window back off-screen' : `Bring the window of ${browser} onto your screen to use it yourself`}>
-            <SwapLabel on={Boolean(state?.shown)} off="Show window" onLabel="Hide window" />
-          </Button>
-        )}
-        {open && touch && usable && frame && (
-          <>
-            <Button variant="ghost" onClick={() => keys.current?.focus({ preventScroll: true })} title="Open the keyboard and type into the page">Type</Button>
-            <Button variant="ghost" aria-pressed={zoom > 1} onClick={() => setZoom(zoom > 1 ? 1 : 2)}
-              title={zoom > 1 ? 'Fit the page into the view' : 'Show the page at twice the size – drag to move around, pinch to zoom'}>
-              <SwapLabel on={zoom > 1} off="Zoom" onLabel="Fit" />
+        {/* one line of buttons (a phone scrolls it sideways); the status line beside it, on a phone below it */}
+        <span class="browser-live-actions">
+          {reopen && (
+            <Button icon="app-window" busy={busy} onClick={() => void takeOver(true, props.openAt)} title={`Open ${browser} here – ${name} waits until you hand it back`}>Open browser</Button>
+          )}
+          {open && can('browser.takeover') && (
+            <Button variant={takeover ? 'primary' : 'secondary'} icon={takeover ? 'check' : 'user'} busy={busy} onClick={() => void takeOver(!takeover)}
+              title={takeover ? `Give the browser back to ${name} and let it continue` : `Use ${browser} yourself – ${name} waits meanwhile`}>
+              <SwapLabel on={Boolean(takeover)} off="Take over" onLabel="Hand back" />
             </Button>
-          </>
-        )}
+          )}
+          {/* touch: before Show window, which is disabled on a phone, so the buttons in use come first */}
+          {open && touch && usable && frame && (
+            <>
+              <Button variant="ghost" onClick={() => keys.current?.focus({ preventScroll: true })} title="Open the keyboard and type into the page">Type</Button>
+              <Button variant="ghost" aria-pressed={zoom > 1} onClick={() => setZoom(zoom > 1 ? 1 : 2)}
+                title={zoom > 1 ? 'Fit the page into the view' : 'Show the page at twice the size – drag to move around, pinch to zoom'}>
+                <SwapLabel on={zoom > 1} off="Zoom" onLabel="Fit" />
+              </Button>
+            </>
+          )}
+          {/* in its place on every agent tab; disabled where the window is not on this screen (a phone) */}
+          {open && (
+            <Button icon="app-window" disabled={windowAway} onClick={() => steer({ window: state?.shown ? 'hide' : 'show' })}
+              title={windowAway ? 'The window is on the PC the agent runs on'
+                : state?.shown ? 'Put the window back off-screen' : `Bring the window of ${browser} onto your screen to use it yourself`}>
+              <SwapLabel on={Boolean(state?.shown)} off="Show window" onLabel="Hide window" />
+            </Button>
+          )}
+        </span>
         <p class="workspace-screen-meta tabular" role="status" title={line || undefined}>
           {frame && !problem && !status ? <time dateTime={new Date(frame.at).toISOString()} title={fullDate(frame.at)}>{line}</time> : line}
         </p>
