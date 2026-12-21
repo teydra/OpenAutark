@@ -2,10 +2,12 @@
 // buildValue checks the rest. Split out of app-driver.ts (owner 21.12.2026, task 2.1.74: a recorded lock pattern
 // replayed its first move sideways; the pattern is stored as dots and replayed through the live dot centres once the
 // screen is still): a tap comes as one point on its element; a lock pattern as its dots (cells 1–9 in drawing order),
-// the pattern view's element (host) and its dot grid, and the answer says where the dots came from (dotsFrom).
+// the pattern view's element (host) and its dot grid, and the answer says where the dots came from (dotsFrom: the view's
+// cells, its announcements, or 'touch' – the finger's path over Autark's pad, mapped onto the view's grid, where the view
+// exposes no dots, as on Samsung One UI).
 // Owns: that shape check. Never: logs or returns anything of a recording to an agent.
 
-import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, type Box, type RawRecording } from '../secrets/input-sequence.ts';
+import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, dotsFromOf, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 
 /** Text cut to `max`; a pair half left at the end goes. */
 const str = (value: unknown, max = 300) => (typeof value === 'string' ? value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') || undefined : undefined);
@@ -41,7 +43,7 @@ export function recordingOf(raw: Record<string, unknown> | undefined): RawRecord
     };
     return { t: Number(stroke.t) || 0, d: Number(stroke.d) || 0, p: pointsOf(stroke.p), ...pattern };
   });
-  const dotsFrom = raw?.dotsFrom === 'cells' || raw?.dotsFrom === 'announcements' ? raw.dotsFrom : undefined;
+  const dotsFrom = dotsFromOf(raw?.dotsFrom);
   return {
     screen: { w: num(screen.width), h: num(screen.height), ...(Number.isInteger(screen.rotation) ? { rotation: screen.rotation as number } : {}), ...(num(screen.density) ? { density: num(screen.density) } : {}) },
     app: str(raw?.pkg, 200) ?? '', locked: raw?.locked === true, elements, strokes,
