@@ -134,8 +134,9 @@ function isDir(dir: string): boolean {
 
 /** Host op company.open: a new company (create; with an id that folder), the first one (no id) or one by id. */
 export function openCompany(args: HostOps['company.open']['args'], deps: CompanyOpenDeps): HostOps['company.open']['result'] {
-  const raw = args as { id?: unknown; create?: unknown; start?: unknown };
+  const raw = args as { id?: unknown; create?: unknown; start?: unknown; background?: unknown };
   if (raw.create !== undefined && typeof raw.create !== 'boolean') throw new WorkforceError('bad_request', 'Invalid create.');
+  if (raw.background !== undefined && typeof raw.background !== 'boolean') throw new WorkforceError('bad_request', 'Invalid background.');
   if (raw.start !== undefined && !isCompanyStart(raw.start)) throw new WorkforceError('bad_request', 'Invalid start: new or join.');
   const start = raw.create === true ? raw.start as CompanyStart | undefined : undefined; // CEO 17.12.2026 (#281): 'new' too – it skips the choice card
   if (raw.id !== undefined && raw.id !== null && !isCompanyId(raw.id)) throw new WorkforceError('bad_request', 'Invalid company id.');
@@ -155,7 +156,8 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
     return { ok: true, id };
   }
   // 07.12.2026: this window stays open – the other company's window opens beside it (or comes to the front when it runs)
-  try { deps.spawn([...companyArgs(id), ...(start ? [`${START_FLAG}${start}`] : [])]); } catch { throw new WorkforceError('unavailable', 'The company could not be started.'); }
+  // background: a company of the person's other PC that follows here (runtime/remote/profile-pc.ts) – tray and runtime, no window
+  try { deps.spawn([...companyArgs(id), ...(start ? [`${START_FLAG}${start}`] : []), ...(raw.background === true ? [BACKGROUND_FLAG] : [])]); } catch { throw new WorkforceError('unavailable', 'The company could not be started.'); }
   return { ok: true, id };
 }
 
