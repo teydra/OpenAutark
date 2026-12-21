@@ -8,12 +8,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CRITICAL_TOPICS, securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { decide } from '../../../src/runtime/security/policy.ts';
+import type { Device } from '../../../src/shared/model/devices.ts';
 import { needsOf, webNeed } from '../../../src/runtime/security/tool-gate.ts';
 import { realTool } from '../security/declared.ts';
 import {
   addTo, answerOptions, changeOrigin, changeValues, choiceLabel, cleanApp, cleanFolder, cleanSite, COMMANDS_OPEN_HINT, confirmText, fieldName, firstRunSecurity, listInForce, listKey,
   lockedState, LOCK_WORD, MODE_ROWS, MONEY_CLOSED_HINT, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, opensToTexts, placeName, plainNote,
-  SWITCH_HINT, PC_USE_HINT, switchChoices, switchHint, switchMode, topicWrite,
+  SWITCH_HINT, PC_USE_HINT, switchChoices, switchHint, switchMode, topicWrite, memberPcs, rowSection, rowChange,
 } from '../../../src/ui/settings/security-model.ts';
 import { classifyBrowserCommit, commitSwitchOf } from '../../../src/runtime/browser/commit-classify.ts';
 
@@ -115,16 +116,24 @@ test('the choices per switch, the values\' words and the lists', () => {
   assert.equal(plainNote('trust', 'publish'), false);
 });
 
-test('a mode switch keeps the person\'s values; a company only ever in Trust AI mode starts Secure from its defaults', () => {
+test('a mode switch keeps the person\'s values but takes the new mode\'s three Trust switches; a company only ever in Trust AI mode starts Secure from its defaults', () => {
   const trust = securityDefaults('trust');
+  const open = { money: 'yes', publish: 'yes', message: 'yes' } as const;
+  const asks = { money: 'ask', publish: 'ask', message: 'ask' } as const;
   assert.deepEqual(switchMode(trust, 'secure'), securityDefaults('secure'), 'never "Secure" with everything open');
   assert.deepEqual(switchMode({ ...trust, money: 'ask' }, 'secure'), securityDefaults('secure'), 'a Trust switch alone keeps it untouched');
   assert.deepEqual(switchMode({ ...trust, feedback: 'no' }, 'secure'), { ...securityDefaults('secure'), feedback: 'no' }, 'feedback counts in both modes and stays');
   const own = { ...securityDefaults('secure'), read: 'all' as const, readFolders: ['D:\\Work'] };
   const back = switchMode(own, 'trust');
-  assert.deepEqual(back, { ...own, mode: 'trust' }, 'Secure values wait for the way back');
+  // 21.12.2026: Secure's Ask on money (which Secure keeps closed anyway), publish and message never arrives in Trust AI mode
+  // as the person's choice there – Trust AI opens them like a new company's, and the confirm question says so.
+  assert.deepEqual(back, { ...own, ...open, mode: 'trust' }, 'Secure\'s other values wait for the way back');
   assert.deepEqual(switchMode(back, 'secure'), own);
-  assert.deepEqual(switchMode({ ...trust, computerApps: ['excel'] }, 'secure'), { ...trust, computerApps: ['excel'], mode: 'secure' });
+  assert.deepEqual(switchMode({ ...trust, computerApps: ['excel'] }, 'secure'), { ...trust, ...asks, computerApps: ['excel'], mode: 'secure' }, 'Trust\'s open messages never open Secure mode');
+  assert.deepEqual(switchMode({ ...own, message: 'yes' }, 'trust'), back);
+  assert.deepEqual(switchMode(switchMode({ ...own, message: 'yes' }, 'trust'), 'secure'), own, 'a Secure Yes on messages comes back as Ask: the safe side');
+  assert.deepEqual(switchMode({ ...own, feedback: 'no' }, 'trust'), { ...back, feedback: 'no' }, 'feedback stays');
+  assert.match(confirmText('secure', 'mode'), /money, publishing and outside messages/, 'the question names what opens');
 });
 
 test('the first run writes the chosen mode\'s defaults, but Set up again keeps a company\'s own switches in the same mode', () => {
@@ -225,4 +234,20 @@ test('Who uses this PC (02.12.2026): two choices, a hint per value, labels in th
   assert.match(PC_USE_HINT.team, /the team's own machine/);
   assert.equal(fieldName('pcUse'), 'Who uses this PC');
   assert.equal(changeValues({ from: 'shared', to: 'team' }), 'You too → Only the team');
+});
+
+test('2.1.83: a CEO\'s device shows each member\'s PC by its row – the row\'s mode and switches, the rest its mode\'s defaults, pcUse never sent', () => {
+  const device = (id: string, more: Partial<Device>): Device => ({ id, name: id, kind: 'pc', role: 'node', fingerprint: id, addresses: [], caps: {}, status: 'online', self: false, ...more } as Device);
+  const list = [
+    device('own', { self: true, member: true }), device('lukas', { member: true }), device('ceo', {}),
+    device('phone', { kind: 'phone', member: true } as Partial<Device>), device('gone', { member: true, status: 'revoked' }),
+  ];
+  assert.deepEqual(memberPcs(list).map((pc) => pc.id), ['lukas'], 'only another member\'s PC that is still in the list');
+  assert.equal(rowSection({}), undefined, 'a PC that has not said its mode yet shows no guess');
+  assert.equal(rowSection({ security: { mode: 'odd' } as never }), undefined);
+  const shown = rowSection({ security: { mode: 'secure', commands: 'yes' } })!;
+  assert.deepEqual(shown, { ...securityDefaults('secure'), commands: 'yes' });
+  const sent = rowChange({ ...shown, pcUse: 'team' }, { web: 'chosen' });
+  assert.equal('pcUse' in sent, false, 'who uses the PC stays that PC\'s own');
+  assert.deepEqual(sent, { ...securityDefaults('secure'), commands: 'yes', web: 'chosen' }, 'the whole section with the change');
 });

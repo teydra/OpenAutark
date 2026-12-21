@@ -1,7 +1,7 @@
 // Network paths (src/runtime/files/net-hosts.ts, 20.11.2026 review of FCMWO5R5): a `\\host\share\…` path reaches its
 // host only after the person confirmed that host once on this PC – every path method refuses it before touching the
-// file system, with the host in details.netHost; files.allowHost is the person's call only (an agent's is refused, the
-// phone's counts); near-path suggestions never walk a share; a linked PC refuses an agent's network path too, and the
+// file system, with the host in details.netHost; files.allowHost is the person's call (the phone's counts) and, in Trust
+// AI mode only, also this company's own agents' (an agent's is refused in Secure mode, a guest's always); near-path suggestions never walk a share; a linked PC refuses an agent's network path too, and the
 // asking PC checks before it forwards. Hosts in these tests are never reached: every call is refused before a stat.
 // Owns: these assertions only. Never: a real network, Electron.
 
@@ -16,6 +16,8 @@ import type { HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { RemotePaths } from '../../../src/runtime/devices/sync/paths.ts';
 import { OWNER, S1_MODULES, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 import { link, makePc, Net } from '../devices/sync-net.ts';
+import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 
 const SHARE = '\\\\nas\\share\\Vertrag.pdf';
 
@@ -53,9 +55,10 @@ function rpc() {
   return { ...fixture, owner: new TestClient(fixture.server, OWNER) };
 }
 
-test('every path method refuses an unconfirmed host before the file system; only the person confirms one', async (t) => {
+test('every path method refuses an unconfirmed host before the file system; in Secure mode only the person confirms one', async (t) => {
   const f = rpc();
   t.after(f.cleanup);
+  f.services.settings.update({ security: securityDefaults('secure') } as never);
   for (const [method, params] of [
     ['files.readPath', { path: SHARE }], ['files.listPath', { path: '\\\\nas\\share' }], ['files.writePath', { path: SHARE, text: 'x' }],
     ['files.uploadPath', { path: SHARE }], ['files.openPath', { path: SHARE, anywhere: true }],
@@ -77,6 +80,34 @@ test('every path method refuses an unconfirmed host before the file system; only
   assert.deepEqual(await phone.call('files.allowHost', { host: 'box.local' }), { host: 'box.local' }, 'the person on the phone');
   assert.deepEqual(confirmedHosts(f.db), ['nas', 'box.local']);
   assert.equal((await f.owner.request('files.allowHost', { host: 'nas', extra: 1 })).error?.code, 'bad_request');
+});
+
+test('Trust AI mode (CEO 21.12.2026): this company\'s own agent and a session naming none confirm a host; a guest, an archived or unknown agent and Secure mode do not', async (t) => {
+  const f = rpc();
+  t.after(f.cleanup);
+  const table = new HandlerTable();
+  register(table);
+  const allow = table.get('files.allowHost')!;
+  const live = { name: 'Reader' };
+  const world = (mode: 'trust' | 'secure', agent: unknown = live) => ({
+    // the gate lets the call through, so what is measured is the handler's own rule
+    db: f.db, security: { current: () => ({ mode }), gate: async () => ({ ok: true }), check: () => 'open' }, settings: { get: () => ({ security: securityDefaults(mode) }) }, org: { get: () => agent ?? undefined }, // null: an agent this company does not know
+  });
+  const call = (host: string, scope: ClientScope, services: unknown) => Promise.resolve().then(() => allow.handler({ host } as never, {
+    scope, services, extras: {}, topics: new Set(), signal: new AbortController().signal, secure: true,
+  } as unknown as HandlerContext));
+  const agent: ClientScope = { kind: 'owner', agentId: 'ag_reader' };
+  assert.deepEqual(await call('nas', agent, world('trust')), { host: 'nas' }, 'the own agent\'s wf');
+  assert.deepEqual(await call('box.local', { kind: 'owner' }, world('trust')), { host: 'box.local' }, 'a wf without its agent, the person\'s token from a script');
+  assert.deepEqual(confirmedHosts(f.db), ['nas', 'box.local']);
+  const refused: Array<[ClientScope, unknown]> = [
+    [agent, world('secure')], [{ kind: 'owner' }, world('secure')], [{ kind: 'owner', agentId: 'ag_reader', guest: true }, world('trust')],
+    [agent, world('trust', { ...live, archivedAt: 1 })], [agent, world('trust', null)], [{ kind: 'peer', deviceId: 'dev_pc' } as ClientScope, world('trust')],
+  ];
+  for (const [scope, services] of refused) {
+    await assert.rejects(call('other', scope, services), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden', JSON.stringify(scope));
+  }
+  assert.deepEqual(confirmedHosts(f.db), ['nas', 'box.local'], 'nothing more confirmed');
 });
 
 test('a linked PC: the asking PC checks before forwarding, and the other PC refuses an agent\'s network path', async (t) => {

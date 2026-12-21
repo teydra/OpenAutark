@@ -4,6 +4,7 @@
 // and its users (P6 sync, the prompt legend, tools): what the door offers, nothing about how it is kept.
 // Owns: the types of the door. Never: storage or behaviour.
 
+import type { PcSecurity } from '../../shared/model/security-settings.ts';
 import type { Stamp } from '../../shared/stamp.ts';
 
 /** A user: a human (the CEO, an employee) or an AI agent – one list, one org tree. */
@@ -44,6 +45,11 @@ export interface DeviceEntry {
    * to the AI. Absent in an entry from elsewhere: matched by key.
    */
   ref?: string;
+  /**
+   * 2.1.83: a PC's security as the list carries it – a member's PC its whole section (a CEO's word, applied there), a CEO's
+   * PC its mode (runtime/security/pc-security.ts). Absent: not said yet; an entry without it never clears it.
+   */
+  security?: PcSecurity;
 }
 
 /** P4: what `take` / `join` changed here – numbers of users and devices that moved (from → to) and the values re-stamped. */
@@ -103,6 +109,8 @@ export interface Numbers {
   join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }): Renumbered;
   /** Agents off (true) or on for device `n` – its switch "Agents may work on this device" (runtime/company setCommOnly). */
   setCommOnly(n: number, on: boolean): void;
+  /** 2.1.83: device `n`'s security as the list carries it (runtime/security/pc-security.ts, devices.setSecurity). */
+  setSecurity(n: number, security: PcSecurity): void;
   /** The prompt legend: "Users: 1 Noah (CEO) · 2 … Devices: 1 Noah's PC (this device) · 3 Pixel (phone) …", capped (legend.ts). */
   legend(): string;
   /**

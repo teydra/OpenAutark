@@ -33,7 +33,7 @@ import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Allow, ApprovalAnswer, ApprovalPlace, JobScope, SecuritySettings, SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { LOCAL_SETTINGS_DIR } from '../../shared/model/settings-files.ts';
-import { effective, SECURITY_LABELS, securityChange, webDomainsOf } from '../../shared/model/security-settings.ts';
+import { effective, enterMode, SECURITY_LABELS, securityChange, webDomainsOf } from '../../shared/model/security-settings.ts';
 import { commandPrograms } from './command-programs.ts';
 import { answerWords, ASK_ENDED, askStep, blockedWhy, blockedWords, detailOf, plainSentence } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
@@ -48,6 +48,7 @@ import type { FileScope, GateRequest, GateResult, SecurityService } from './gate
 import { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText, heldEarlierText, waitedText, waitingText } from './gate-words.ts';
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { actingAs } from '../settings/security-log.ts';
+import { refuseOnMemberPc } from './pc-security.ts';
 
 export { WAIT_MS } from './approvals.ts';
 export { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText } from './gate-words.ts';
@@ -146,6 +147,7 @@ export class Security implements SecurityService {
     const s = this.services();
     if (answer === 'setting' || answer === 'place') {
       const patch = { security: securityChange(opened(securityOf(s.settings.get()), request.capability, answer === 'place' ? request.place : undefined)) } as Parameters<typeof s.settings.update>[0];
+      refuseOnMemberPc(s, patch); // 2.1.83: a member's PC answers once or no, its switches are a CEO's word
       actingAs({ kind: 'person', name: this.personName() }, patch, () => s.settings.update(patch)); // the change log names the person
     }
     const settled = store.settle(id, answer);
@@ -290,7 +292,7 @@ export class Security implements SecurityService {
   /** While Secure mode is on: what Trust AI mode would say to this step (undefined in Trust AI mode). */
   private trustVerdict(req: Parameters<typeof decide>[2]): 'open' | 'ask' | 'closed' | undefined {
     const raw = securityOf(this.services().settings.get());
-    return raw.mode === 'secure' ? decide(effective({ ...raw, mode: 'trust' }), this.places(), req).verdict : undefined;
+    return raw.mode === 'secure' ? decide(effective(enterMode(raw, 'trust')), this.places(), req).verdict : undefined; // what the switch writes
   }
 
   /** The chat and task the step belongs to: given with the request, else its run's (an engine's own tool passes only the run). */

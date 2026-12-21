@@ -110,7 +110,8 @@ test('setSecurityMode: the same mode does nothing; no first chat – the default
   await setSecurityMode('trust');
   assert.deepEqual(calls.map((call) => call.method), ['chats.direct', 'messages.send', 'settings.update']);
   assert.equal(calls[1].params.body, TRUST_MODE_LINE);
-  assert.deepEqual(calls[2].params, { security: { ...securityDefaults('secure'), mode: 'trust' } }, 'Secure values wait for the way back');
+  // 2.1.82: Trust AI's Yes on money, publishing and messages (Secure's Ask there kept Trust AI asking); the rest waits for the way back
+  assert.deepEqual(calls[2].params, { security: { ...securityDefaults('secure'), mode: 'trust', money: 'yes', publish: 'yes', message: 'yes' } }, 'Secure values wait for the way back');
 });
 
 test('setSecurityMode: a refused send leaves the mode; the retry and a double click carry the same clientId', async () => {

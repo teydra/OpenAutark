@@ -9,8 +9,9 @@ import type { Timers } from '../flow/timers.ts';
 import type { AppsDeps } from './deps.ts';
 import { ReconnectNeeded, type AppKv, type Connector, type McpToolDef, type OAuthStart } from './types.ts';
 
-/** The person's own add (apps.add from their window or phone) of a plain http:// home address is noted, exactly, as
- *  `typed:<id>`. Nothing in a connector file, a server's answer or an agent's call writes it. */
+/** The person's own add (apps.add from their window or phone; in Trust AI mode also this company's own agent's, CEO
+ *  21.12.2026) of a plain http:// home address is noted, exactly, as `typed:<id>`. Nothing in a connector file, a
+ *  server's answer, a guest's call or an agent's call in Secure mode writes it. */
 export function markTyped(kv: AppKv, connectors: readonly Connector[], added: ReadonlyArray<{ name: string }>): void {
   for (const { name } of added) {
     const connector = connectors.find((one) => one.transport === 'http' && one.name === name);

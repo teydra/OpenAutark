@@ -1,5 +1,6 @@
 // RPC handlers: people of the organisation (F-52, runtime/people). The owner manages people
-// (list, add/edit, revoke, remove one who never joined, devices, audit, a person's chats as metadata; the owner's own phones
+// (list, add/edit, revoke, remove one who never joined or whose access ended, devices – 2.1.83: a revoked person's PCs
+// leave the company's devices list with their access –, audit, a person's chats as metadata; the owner's own phones
 // may read the list to name people); a person's device joins through the one pairing flow (runtime/remote: a code,
 // accepted on a device) and then reaches the methods registered for people (`person`) – one handler for everyone (point 22,
 // rpc/actor.ts) – and the person variants left (runtime/people/rpc-*.ts, table.addPerson). people.list gives a member the
@@ -13,6 +14,7 @@ import type { Avatar } from '../../../shared/model/org.ts';
 import type { Person, PersonScopes } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import '../../contracts/people.ts';
+import '../../contracts/numbers.ts'; // RuntimeServices.numbers
 import { registerPersonBase } from '../../people/rpc-base.ts';
 import { registerPersonChats } from '../../people/rpc-chats.ts';
 import { registerPersonTasks } from '../../people/rpc-tasks.ts';
@@ -48,6 +50,22 @@ function target(ctx: HandlerContext, who: Actor, idOf: string): string {
   const person = peopleOf(ctx.services).require(who.real(idOf));
   if (person.owner || person.role === 'ceo') throw new WorkforceError('forbidden', 'The owner of the organisation changes the CEOs.', { details: { personId: idOf } });
   return person.id;
+}
+
+/**
+ * 2.1.83: the devices of person `ref` in the company's devices list – a PC that joined for them, a phone by its key – leave
+ * the company everywhere, as Settings › Devices › Remove takes one (company.remove: signed on a CEO's device, their links end
+ * at once); `only`: just that row. A revoked person's PC stayed in the list before (ORENDA device 9). How many went.
+ */
+function devicesGo(ctx: HandlerContext, ref: string, only?: string): number {
+  const numbers = ctx.services.numbers;
+  const user = numbers?.userOf(ref);
+  const company = ctx.extras?.company;
+  if (!numbers || !user || !company) return 0;
+  const self = numbers.self()?.device;
+  const theirs = numbers.devices().filter((device) => device.user === user.n && device.key && device.n !== self && (only === undefined || device.ref === only));
+  for (const device of theirs) company.remove(device.key);
+  return theirs.length;
 }
 
 /** F13: a person as the CEO who manages them sees them – whole, ids in her view; the owner's as stored. */
@@ -92,20 +110,34 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: 'revoke, remove, removeDevice, audit and chats – a CEO too, for members. Owner: ends a person\'s access at once – devices cut, chats left, their open work back to the team.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => { const who = actorOf(ctx); return seenBy(who, peopleOf(ctx.services).revoke(target(ctx, who, id(input(params))), who.id)); });
+  } }, (params, ctx) => {
+    const who = actorOf(ctx);
+    const ref = target(ctx, who, id(input(params)));
+    const person = peopleOf(ctx.services).revoke(ref, who.id);
+    try { devicesGo(ctx, ref); } catch (error) { // 2.1.83: their PCs leave the devices list too – on a CEO's device
+      ctx.services.log.warn('a revoked person\'s devices stay in the devices list', { personId: ref, error: String((error as Error)?.message ?? error) });
+    }
+    return seenBy(who, peopleOf(ctx.services).get(ref) ?? person);
+  });
   table.add('people.remove', { agent: 'setup', secure: true, person: 'ceo', params: {
     type: 'object',
-    description: 'Owner: a person who never joined leaves for good – reports move up, chats and open work go back.',
+    description: 'Owner: a person who never joined, or whose access ended (people.revoke), leaves for good – reports move up, chats and open work go back, their devices leave the devices list; lines they wrote stay.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => { peopleOf(ctx.services).remove(target(ctx, actorOf(ctx), id(input(params)))); return { ok: true }; }); // F14: one who never joined
+  } }, (params, ctx) => { // F14: one who never joined; 2.1.83: one whose access ended
+    const ref = target(ctx, actorOf(ctx), id(input(params)));
+    peopleOf(ctx.services).remove(ref, () => { devicesGo(ctx, ref); });
+    return { ok: true };
+  });
   table.add('people.removeDevice', { agent: 'setup', secure: true, person: 'ceo', params: {
     type: 'object',
-    description: 'Owner: removes one device of a person (its token stops working at once).',
+    description: 'Owner: removes one device of a person – its token stops working at once; a PC that joined for them leaves the company\'s devices list (a CEO\'s device).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, deviceId: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => {
     const who = actorOf(ctx);
     const o = input(params);
-    return seenBy(who, peopleOf(ctx.services).removeDevice(target(ctx, who, id(o)), id(o, 'deviceId'), who.id));
+    const ref = target(ctx, who, id(o));
+    const deviceId = id(o, 'deviceId');
+    return seenBy(who, peopleOf(ctx.services).removeDevice(ref, deviceId, who.id, () => devicesGo(ctx, ref, deviceId) > 0));
   });
   // ---------------------------------------------------------------- what a person's device may call
   registerPersonBase(table);

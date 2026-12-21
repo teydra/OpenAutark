@@ -86,7 +86,8 @@ export function devicesList(link?: DeviceLink): ToolDef {
         devices: pcs.map((device) => {
           const thisPc = device.self || device.id === self.id;
           const online = thisPc || answered.has(device.id);
-          const { security, ...load } = (thisPc ? own : answered.get(device.id)) ?? ({} as Partial<DeviceLoad>);
+          const { security: pinged, ...load } = (thisPc ? own : answered.get(device.id)) ?? ({} as Partial<DeviceLoad>);
+          const security = thisPc ? pinged : device.security?.mode ?? pinged; // 2.1.83: the devices list says each PC's mode, the same on every device
           const agents = named((place) => place.runsOn === device.id);
           const homeFor = named((place) => place.homes.includes(device.id));
           return {

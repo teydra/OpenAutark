@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.73",
-    "version": "0.3.73",
+    "tag": "v0.3.74",
+    "version": "0.3.74",
     "date": "2026-12-21",
-    "title": "Version 0.3.73",
-    "summary": "<p>Autark 0.3.73 – removed companies stay gone, the phone's usage switch stays as you set it, and leaving a company on the phone never waits on a PC.</p><p>Fixed</p><ul><li>Removed companies stay gone: a removed company's folder is never rebuilt as a new, empty company, whatever starts Autark (login, a wake, work coming due). Only a company you create with \"+\" counts as one being created.</li><li>Phone: \"Count my use anonymously\" stays off once you switch it off on the phone – no PC switches it back on. The switch covers only this phone and is now also in Settings › General inside the Android app. If a PC with 0.3.71 or 0.3.72 switched yours back on, switch it off there once more.</li><li>Phone: Delete… › All my devices no longer ends in \"Nothing changed\" when none of your PCs answers – for example for a company that is already gone from every PC. The phone deletes the company here and tells you that a PC that still has it keeps it.</li><li>Agents name your companies by their real name, not by an internal folder id; two companies with the same name are told apart by the day they were made. The PC's login and memory folders are never treated as companies any more.</li><li>Phone chat: holding the mic records while you hold it and sends when you let go; the \"Send as important\" sheet no longer opens during the hold, and a quick double tap no longer stops the recording at once.</li></ul>",
+    "title": "Version 0.3.74",
+    "summary": "<p>Autark 0.3.74 – while Autark records an input on your phone, the screen reacts to your touches as usual, and a recorded unlock pattern is entered on exactly the dots you drew.</p><p>Fixed</p><ul><li>Phone: while Autark records a code, PIN or unlock pattern, buttons, scrolling and the keypad answer at once, as without a recording. The red bar can be dragged and has Save, Pause/Resume, Try again and ✕; what you do during Pause is left out.</li><li>Phone: an unlock pattern is stored as its dots and entered through the dots of the pattern view as it shows then, once the screen has stopped moving – a replay no longer lands on other dots. A pattern is stored only when it unlocked the phone by itself (not by fingerprint or face). An unlock pattern recorded with an older app is refused with nothing touched; record it once more with the 0.3.74 app.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.73-mac-universal-notarized.dmg · 305 MB",
+        "label": "Autark-0.3.74-mac-universal-notarized.dmg · 305 MB",
         "href": "/get/mac"
       },
       {
@@ -37,6 +37,49 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.74",
+      "link": "https://openautark.com/changelog/#v0.3.74",
+      "published": "2026-12-21T16:32:32Z",
+      "description": "Autark 0.3.74: while Autark records an input on your phone, the screen reacts to your touches as usual, and a recorded unlock pattern is entered on exactly the dots you drew. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-21",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.73",
+    "version": "0.3.73",
+    "date": "2026-12-21",
+    "title": "Version 0.3.73",
+    "summary": "<p>Autark 0.3.73 – removed companies stay gone, the phone's usage switch stays as you set it, and leaving a company on the phone never waits on a PC.</p><p>Fixed</p><ul><li>Removed companies stay gone: a removed company's folder is never rebuilt as a new, empty company, whatever starts Autark (login, a wake, work coming due). Only a company you create with \"+\" counts as one being created.</li><li>Phone: \"Count my use anonymously\" stays off once you switch it off on the phone – no PC switches it back on. The switch covers only this phone and is now also in Settings › General inside the Android app. If a PC with 0.3.71 or 0.3.72 switched yours back on, switch it off there once more.</li><li>Phone: Delete… › All my devices no longer ends in \"Nothing changed\" when none of your PCs answers – for example for a company that is already gone from every PC. The phone deletes the company here and tells you that a PC that still has it keeps it.</li><li>Agents name your companies by their real name, not by an internal folder id; two companies with the same name are told apart by the day they were made. The PC's login and memory folders are never treated as companies any more.</li><li>Phone chat: holding the mic records while you hold it and sends when you let go; the \"Send as important\" sheet no longer opens during the hold, and a quick double tap no longer stops the recording at once.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.73-mac-universal-notarized.dmg · 305 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 274 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 7 MB"
+      },
+      {
+        "label": "autark-android.apk · 7 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {

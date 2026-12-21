@@ -77,6 +77,28 @@ export interface SecuritySettings {
   feedback?: Feedback;
 }
 
+/**
+ * 2.1.83 (21.12.2026: "On a member's PC the mode and its switches belong to the CEO, the member only sees them read-only,
+ * and every device shows the same mode for each PC"): a PC's security as its row in the company's devices list carries it
+ * (runtime/security/pc-security.ts). A member's PC: its whole section, set by a CEO and applied there. A CEO's PC: its
+ * mode alone, so every device shows it (its folders and apps stay on it). `pcUse` stays each PC's own and never travels.
+ */
+export type PcSecurity = { mode: SecurityMode } & Partial<Omit<SecuritySettings, 'mode' | 'pcUse'>>;
+
+/** A row's security as it came: an object with a known mode, without pcUse; else undefined. */
+export function pcSecurityOf(value: unknown): PcSecurity | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const { pcUse: _pcUse, ...rest } = value as Record<string, unknown>;
+  return SECURITY_MODES.includes(rest.mode as SecurityMode) ? (rest as PcSecurity) : undefined;
+}
+
+/** A value with its object keys in one order. */
+const sorted = (value: unknown): unknown => (Array.isArray(value) ? value.map(sorted)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, item]) => [key, sorted(item)])) : value);
+
+/** Two sections (or row values) say the same, whatever order their keys came in. */
+export const sameSecurity = (a: unknown, b: unknown): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+
 /** 04.12.2026 (owner: an own switch, so nothing goes out against the person's will): send / ask before each / never. */
 export type Feedback = 'yes' | 'ask' | 'no';
 export const FEEDBACK_CHOICES: readonly Feedback[] = ['yes', 'ask', 'no'];
@@ -201,9 +223,24 @@ const SECURE: Omit<SecuritySettings, 'mode'> = {
   phone: 'ask', message: 'ask', publish: 'ask', accounts: 'ask', setup: 'ask', team: 'yes', money: 'ask',
 };
 
-/** The switches a mode starts with (the first run's choice; switching modes in Settings keeps the person's own values). */
+/** The switches a mode starts with (the first run's choice; switching modes in Settings: enterMode). */
 export function securityDefaults(mode: SecurityMode): SecuritySettings {
   return { mode, ...(mode === 'secure' ? SECURE : TRUST), readFolders: [], writeFolders: [], computerApps: [] }; // webDomains: absent = none
+}
+
+/**
+ * `current` switched to mode `to` (CEO 21.12.2026, task 2.1.82: a company switched from Secure to Trust AI kept Secure's
+ * Ask on money, publishing and outside messages, so Trust AI still stopped there): the three TRUST_SWITCHES – the only
+ * ones both modes read – start at the new mode's defaults, so Trust AI opens them and Secure closes them again; every
+ * other value of the person's (folders, apps, sites, the switches only Secure reads, a feedback they chose) stays as
+ * it was; a feedback never chosen follows the new `message` (feedbackOf). In Trust AI mode the person sets any of the
+ * three to Ask afterwards.
+ */
+export function enterMode(current: SecuritySettings, to: SecurityMode): SecuritySettings {
+  const start = securityDefaults(to);
+  const next = { ...current, mode: to } as unknown as Record<string, unknown>;
+  for (const key of TRUST_SWITCHES) next[key] = start[key];
+  return next as unknown as SecuritySettings;
 }
 
 /**
