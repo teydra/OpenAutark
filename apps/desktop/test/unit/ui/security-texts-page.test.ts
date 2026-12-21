@@ -3,7 +3,7 @@
 // security-model.ts and controls.tsx, bundled with esbuild, in node:vm over a small DOM stand-in) on the real runtime texts
 // (runtime/security/topics.ts over the shipped resources/security defaults) – each field shows its whole default, an edit
 // saves on leaving the field and reaches what agents read, "Reset to default" brings the default back, and a read that
-// fails says so in one plain line.
+// fails says so in one plain line with no field under it – for a member's session, that only the owner sees these texts.
 // Owns: these assertions. Never: the switches (security-model.test.ts), layout (the window test).
 
 import { build, test } from '../../helpers/esbuild-gate.ts';
@@ -29,7 +29,8 @@ const STUBS: Record<string, string> = {
   'lib/rpc.ts': `export const rpc = { call: (method, params) => lab.call(method, params), on: () => () => {} };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause?.message ?? cause);`,
   'lib/store.ts': 'export const settings = { get value() { return lab.settings; } }; export const updateSettings = async () => undefined;',
-  'lib/session.ts': 'export const can = () => true; export const canEditOwnerSettings = () => true; export const settingsLockNote = () => "";',
+  'lib/session.ts': `export const can = (method) => lab.can(method); export const canEditOwnerSettings = () => lab.can('security.saveTopic');
+    export const settingsLockNote = () => "";`,
   'lib/devices.ts': 'export const useDevices = () => []; export const useThisPc = () => "Desk";',
   'lib/use-load.ts': `import { useEffect } from 'preact/hooks';
     export const useLoad = (effect, deps) => useEffect(effect, deps); // the connection stands from the start`,
@@ -86,8 +87,11 @@ function shipped(mode: SecurityMode, topic: SecurityTopic): string {
 /** The fields' topics in the page's order. */
 const ORDER: Record<SecurityMode, readonly SecurityTopic[]> = { trust: TRUST_TOPICS, secure: [...SECURITY_SWITCHES, ...SECURE_EXTRA_TOPICS] as SecurityTopic[] };
 
-/** Settings › Security of a company in `mode` whose person is Ada, on the real topic files of a fresh data folder. */
-function app(mode: SecurityMode, options: { refuse?: string } = {}) {
+/**
+ * Settings › Security of a company in `mode` whose person is Ada, on the real topic files of a fresh data folder.
+ * `refuse`: security.topics fails with this; `member`: the session is a member's, whose allowed methods hold neither read nor save.
+ */
+function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } = {}) {
   const temp = tempDir('wf-sec-page-');
   const store = new Map<string, unknown>();
   const kv: LogKv = { get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined, set: (ns, key, value) => { store.set(`${ns}/${key}`, value); } };
@@ -97,6 +101,7 @@ function app(mode: SecurityMode, options: { refuse?: string } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const lab = {
     settings,
+    can: (method: string) => !(options.member && ['security.topics', 'security.saveTopic'].includes(method)),
     call: async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
       if (method === 'security.topics') {
@@ -141,12 +146,25 @@ for (const mode of ['trust', 'secure'] as const) {
     } finally { shown.done(); }
   });
 
-  test(`${mode}: a read that fails says so in one plain line and leaves the fields read-only`, async () => {
-    const shown = app(mode, { refuse: 'This session may not read the security texts.' });
+  test(`${mode}: a read that fails says so in one plain line, with no empty field under it`, async () => {
+    const shown = app(mode, { refuse: 'The runtime is not reachable.' });
     try {
       await until('the failure shows', () => shown.root.textContent.includes('Could not read the security texts'), shown.seen);
-      assert.equal(shown.root.textContent.split('Could not read the security texts: This session may not read the security texts.').length, 2, 'one line, with the reason');
-      assert.ok(shown.fields().length > 0 && shown.fields().every((area) => area.attributes.readOnly !== undefined), 'nothing to type into');
+      assert.equal(shown.root.textContent.split('Could not read the security texts: The runtime is not reachable.').length, 2, 'one line, with the reason');
+      assert.equal(shown.fields().length, 0, `no blank field that reads as "nothing agreed" – ${shown.seen()}`);
+      assert.ok(!shown.root.textContent.includes('These are written agreements, not access controls. They do not'), 'no empty Agreements group');
+      assert.ok(shown.root.all('switch').length > 0, 'the switches stand as before');
+    } finally { shown.done(); }
+  });
+
+  test(`${mode}: a member's session hears in one line that only the owner sees these texts, and gets no field`, async () => {
+    const shown = app(mode, { refuse: 'This device is not allowed to do that.', member: true });
+    try {
+      const line = 'Only the owner of the organisation sees and changes these texts.';
+      await until('the owner line shows', () => shown.root.textContent.includes(line), shown.seen);
+      assert.equal(shown.root.textContent.split(line).length, 2, 'once');
+      assert.ok(!shown.root.textContent.includes('Could not read') && !shown.root.textContent.includes('not allowed'), 'no technical error');
+      assert.equal(shown.fields().length, 0, `no field – ${shown.seen()}`);
     } finally { shown.done(); }
   });
 }

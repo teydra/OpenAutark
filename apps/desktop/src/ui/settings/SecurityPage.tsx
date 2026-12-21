@@ -64,19 +64,22 @@ function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: Topic
 
 /**
  * `editable`: the texts; `switches`: the switches (on a member's PC a CEO's word, 2.1.83); `texts` false: none shown (another
- * PC's); `failed`: why the texts could not be read – one plain line over them, the fields stay read-only.
+ * PC's); `failed`: why the texts could not be read – one plain line in their place and no field.
  */
 interface Shown {
   mode: SecurityMode; security: SecuritySettings; topics: Topics | undefined; editable: boolean; switches: boolean; saved: (text: TopicText) => void;
   texts?: false; failed?: string | null;
 }
 
-/** The line where the texts should be when they could not be read. */
-const failedLine = (props: Shown) => (props.failed ? <Note tone="error">{`Could not read the security texts: ${props.failed}`}</Note> : null);
+/** The line where the texts should be when they could not be read; a session that may not read them (a member) hears why. */
+const failedLine = (props: Shown) => (!props.failed ? null : can('security.topics')
+  ? <Note tone="error">{`Could not read the security texts: ${props.failed}`}</Note>
+  : <Note tone="muted">Only the owner of the organisation sees and changes these texts.</Note>);
 
 /** A text field of the shown mode; `under` = it sits under its switch. A text with a default is an agreement in both modes. */
 function Topic(props: Shown & { topic: SecurityTopic; under?: boolean }) {
   const { mode, topic } = props;
+  if (props.failed) return null; // no empty grey fields that read as "nothing agreed" (review of PR 920)
   const text = props.topics?.[topic];
   const ruled = text?.hasDefault === true;
   const plain = props.under && plainNote(mode, topic, ruled);
@@ -126,7 +129,7 @@ function SecureGroups(props: Shown) {
           </div>
         ))}
       </Group>
-      {props.texts !== false && <Group title="Agreements" hint="These are written agreements, not access controls. They do not override the switches above. Agents can suggest a change, but a person must apply it here.">
+      {props.texts !== false && !props.failed && <Group title="Agreements" hint="These are written agreements, not access controls. They do not override the switches above. Agents can suggest a change, but a person must apply it here.">
         {SECURE_EXTRA_TOPICS.map((topic) => <div key={topic} class="sec-block"><Topic {...props} topic={topic} /></div>)}
       </Group>}
     </>

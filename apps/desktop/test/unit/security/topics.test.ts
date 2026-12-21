@@ -29,6 +29,21 @@ function rig(mode: SecurityMode = 'trust') {
   return { temp, kv, state, time, make, file, write, done: () => temp.cleanup() };
 }
 
+test('a name with "$&" or "$1" in it is filled in as written, in the default and in a saved text (review 920, N4)', () => {
+  assert.equal(fillName('Ask {{name}} first; {{name}} decides.', 'A$&B $1 $$'), 'Ask A$&B $1 $$ first; A$&B $1 $$ decides.');
+  const h = rig();
+  try {
+    h.state.settings = { ...h.state.settings, profile: { name: 'Ada $& $1' } } as unknown as Settings;
+    const topics = h.make();
+    const money = topics.text('trust', 'money');
+    assert.match(money, /I spend when Ada \$& \$1 asked/, 'the default as agents read it');
+    assert.ok(!money.includes('{{name}}'));
+    const saved = topics.save('trust', 'money', money, PERSON); // the shown default saved unchanged: still no file
+    assert.equal(saved?.isDefault, true);
+    assert.equal(existsSync(h.file('trust', 'money')), false);
+  } finally { h.done(); }
+});
+
 test('a topic without a file reads its default with the person\'s name; a topic without a default is empty', () => {
   const h = rig();
   try {

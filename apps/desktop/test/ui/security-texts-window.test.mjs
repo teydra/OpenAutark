@@ -5,8 +5,10 @@
 //   * an edit saves when the field is left, "Reset to default" brings the default back;
 //   * money (a critical topic) is read-only until Edit and "Yes, change it", then the full text is editable; Escape
 //     leaves it unsaved;
-//   * Secure mode: every switch text with a default shows in full and saves, and saving a text leaves the switches as
-//     they were; also at phone width (390×844).
+//   * Secure mode: every switch text with a default shows in full and saves, and saving a text leaves the switches (the
+//     whole `security` section of the settings) as they were; also at phone width (390×844);
+//   * every field is as tall as its text – nothing scrolls inside a field – in both modes at 1280 px and at 390 px, and
+//     a field grows while its text is typed longer (review of PR 920); a text's label keeps to two lines at 390 px.
 // SCREENSHOTS=<dir> keeps the screenshots.
 // Run: node --test test/ui/security-texts-window.test.mjs (needs a fresh build of main, preload, runtime and ui).
 
@@ -96,6 +98,21 @@ test('Settings › Security shows every default text in full and saves an edit, 
     }
     return defaults;
   };
+  // Each field stands whole: its box is as tall as its text (no inner scrolling), after a refit for a new width.
+  const everyFieldFits = async (where) => {
+    await until(async () => (await fields.evaluateAll((all) => all.filter((area) => area.scrollHeight > area.clientHeight + 1).length)) === 0,
+      `${where}: every text stands whole in its field`, 10_000).catch(async (error) => {
+      const cut = await fields.evaluateAll((all) => all.filter((area) => area.scrollHeight > area.clientHeight + 1)
+        .map((area) => `${area.getAttribute('aria-label')}: ${area.scrollHeight}px of text in ${area.clientHeight}px`));
+      throw new Error(`${error.message} – ${cut.join('; ')}`);
+    });
+  };
+  const atPhoneWidth = async (name) => {
+    await size(390, 844);
+    await page.waitForTimeout(500);
+    await everyFieldFits(`${name} at 390 px`);
+    await shotAll(`${name}-phone`);
+  };
 
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
@@ -105,7 +122,12 @@ test('Settings › Security shows every default text in full and saves an edit, 
 
   // Trust AI: the defaults, whole.
   const trust = await everyDefaultShows('trust');
+  await everyFieldFits('Trust AI at 1280 px'); // the longest, trust/accounts and "How we decide", among them
   await shotAll('security-trust');
+  await atPhoneWidth('security-trust');
+  await size(1280, 900);
+  await page.waitForTimeout(500);
+  await everyFieldFits('Trust AI back at 1280 px');
 
   // An edit saves when the field is left; Reset brings the default back.
   const write = trust.find((topic) => topic.topic === 'write') ?? trust.find((topic) => !['money', 'general'].includes(topic.topic));
@@ -135,17 +157,27 @@ test('Settings › Security shows every default text in full and saves an edit, 
   await moneyBox.locator('.sec-lock').click(); // Yes, change it
   await until(async () => !(await moneyField.evaluate((area) => area.readOnly)), 'money opens after the confirm');
   assert.equal(await moneyField.inputValue(), money.text, 'the full money text stays in the field after the confirm');
+  // The field grows while it is typed longer (more lines than its least height of 5 rows) and shrinks back on Escape.
+  const tall = () => moneyField.evaluate((area) => area.offsetHeight);
+  const whole = await tall();
   await moneyField.press('Control+End');
-  await moneyField.pressSequentially(' Unsaved.');
+  for (let line = 0; line < 6; line += 1) await moneyField.press('Enter');
+  await moneyField.pressSequentially('Unsaved.');
+  await until(async () => (await tall()) > whole + 10, 'money: the field grows with the lines typed into it', 10_000);
+  await everyFieldFits('money while typing');
   await shot('security-trust-money-open');
   await moneyField.press('Escape');
   await until(async () => (await moneyField.inputValue()) === money.text, 'Escape takes the edit back');
+  await until(async () => Math.abs((await tall()) - whole) <= 1, 'money: the field is its text\'s height again after Escape', 10_000);
   assert.equal((await topicsOf('trust')).find((topic) => topic.topic === 'money')?.isDefault, true, 'money stays its default');
 
   // Secure mode: every switch text with a default stands in full; saving one leaves the switches as they were.
   await switchToSecure({ page, rpc, until });
   const secure = await everyDefaultShows('secure');
-  const before = JSON.stringify((await rpc.call('settings.get')).security?.switches ?? null);
+  // The switches are the settings' flat `security` section (mode, read, write, commands, …), compared whole.
+  const switches = async () => (await rpc.call('settings.get')).security;
+  const before = await switches();
+  assert.ok(before && typeof before.read === 'string' && typeof before.commands === 'string', 'the settings carry the switches');
   const computer = secure.find((topic) => topic.topic === 'computer') ?? secure.find((topic) => !['money', 'accounts', 'setup', 'captcha'].includes(topic.topic));
   const secureField = await fieldOf(computer.text);
   assert.equal(await secureField.evaluate((area) => area.readOnly), false, `secure/${computer.topic} is editable at once`);
@@ -154,12 +186,20 @@ test('Settings › Security shows every default text in full and saves an edit, 
   await secureField.pressSequentially(ADDED);
   await page.locator('.settings-top h2').click();
   await until(async () => (await topicsOf('secure')).find((topic) => topic.topic === computer.topic)?.text === computer.text + ADDED, `secure/${computer.topic}: the edit saved`);
-  assert.equal(JSON.stringify((await rpc.call('settings.get')).security?.switches ?? null), before, 'the switches keep their choices');
-  assert.equal((await rpc.call('settings.get')).security?.mode, 'secure', 'still Secure mode');
+  const after = await switches();
+  assert.deepEqual(after, before, 'the switches keep their choices');
+  assert.equal(after.mode, 'secure', 'still Secure mode');
+  await everyFieldFits('Secure at 1280 px');
   await shotAll('security-secure');
-  await size(390, 844);
-  await page.waitForTimeout(500);
-  await shotAll('security-secure-phone');
+  await atPhoneWidth('security-secure');
+  // A text's label keeps to two lines at phone width: its buttons go under it before it breaks further (review of PR 920).
+  const labels = await page.locator('.sec-topic-label, .sec-topic-sub').evaluateAll((all) => all.map((label) => {
+    const style = getComputedStyle(label);
+    const line = style.lineHeight.endsWith('px') ? parseFloat(style.lineHeight) : parseFloat(style.lineHeight) * parseFloat(style.fontSize);
+    return { text: label.textContent, lines: Math.round(label.getBoundingClientRect().height / line) };
+  }));
+  assert.ok(labels.length > 0, 'the Secure texts have labels');
+  assert.deepEqual(labels.filter((label) => label.lines > 2), [], 'no label breaks into more than two lines at 390 px');
   await size(1280, 900);
 
   assert.deepEqual(errors, [], 'no renderer errors');

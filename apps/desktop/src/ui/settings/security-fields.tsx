@@ -5,13 +5,15 @@
 // focus leaving the field locks it again (a text is saved then). Other topic fields are plain fields saved on leaving
 // them. A topic text is one file (security.saveTopic); without one the field shows the default in full, editable
 // (owner 21.12.2026, 1.1.2 #361). `null` = back to the default: "Reset to default" while the text has a file of its own and
-// the topic has a default; it waits behind the same double confirm as the field.
+// the topic has a default; it waits behind the same double confirm as the field. Each field is as tall as its text, on the
+// PC and at phone width (lib/field/auto-height.ts; review of PR 920: no box scrolling inside the scrolling page).
 // Owns: these fields and their lock state. Never: decides which field is critical (security-model.ts) or holds a
 // value beyond the field being edited.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import { MAX_TOPIC_TEXT, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { useAutoHeight, useFitOnWidth } from '../lib/field/auto-height.ts';
 import { rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
@@ -87,6 +89,8 @@ export function TopicField(props: {
   const writable = props.editable && Boolean(text) && lock.state === 'open';
   useEffect(() => { if (!box.current?.contains(document.activeElement)) setDraft(text?.text ?? ''); }, [text?.text]);
   useEffect(() => { if (critical && lock.state === 'open') area.current?.focus(); }, [lock.state]);
+  useAutoHeight(area, [draft], Infinity, true); // the whole text stands, also while typing; `rows` is the least height
+  useFitOnWidth(area, Infinity, true);
 
   const write = (value: string | null) => void run(() => rpc.call('security.saveTopic', { mode, topic, text: value }), 'Could not save the text')
     .then((saved) => { if (saved) { props.onSaved(saved); setDraft(saved.text); } else setDraft(text?.text ?? ''); });

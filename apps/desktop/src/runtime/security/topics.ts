@@ -66,7 +66,7 @@ const norm = (text: string): string => text.replace(/^﻿/, '').replace(/\r\n?/g
 /** `{{name}}` filled with the person's name ("the person" without one, "The person" where a sentence starts). */
 export function fillName(text: string, name: string): string {
   const who = name.trim();
-  if (who) return text.replaceAll('{{name}}', who);
+  if (who) return text.replaceAll('{{name}}', () => who); // a function: "$&" or "$1" in a name stays as written
   return text.replace(/([.!?]\s+|\n\s*)?\{\{name\}\}/g, (_match, lead: string | undefined, at: number) =>
     (lead !== undefined || at === 0 ? `${lead ?? ''}The person` : 'the person'));
 }
