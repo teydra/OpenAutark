@@ -164,7 +164,7 @@ test('clicks in every company during one download: one download, one install, an
 });
 
 /** A feed whose only news is a beta: a check that allows prereleases finds it, any other one finds nothing. */
-function betaFeed(one: ReturnType<typeof company>): void {
+function betaFeed(one: Pick<ReturnType<typeof company>, 'updater' | 'calls' | 'emit'>): void {
   one.updater.checkForUpdates = async () => {
     one.calls.check += 1;
     one.emit('checking-for-update');
@@ -211,6 +211,27 @@ test('the channel stays when a company without betas takes the updates over', { 
   await until(() => third.share.state.status === 'downloaded' && second.share.state.status === 'downloaded', 'the beta again');
   assert.equal(third.share.state.availableVersion, '0.3.0-beta.1');
   assert.deepEqual([second.calls.check, third.calls.check], [1, 0]);
+});
+
+test('the only company that wants betas closes while the beta downloads: the download is kept', { skip }, async (t) => {
+  const { all: [owner, teydra] } = await running(t, ['ORENDA', 'Teydra'], { betas: ['Teydra'] });
+  betaFeed(owner);
+  let finish = () => {};
+  owner.updater.downloadUpdate = () => new Promise((resolve) => {
+    owner.calls.download += 1;
+    owner.emit('download-progress', { percent: 40 });
+    finish = () => { owner.emit('update-downloaded', { version: '0.3.0-beta.1' }); resolve(null); };
+  });
+  await checks(owner);
+  await until(() => owner.share.state.status === 'downloading', 'the beta download');
+  teydra.share.leave(false);
+  teydra.service.dispose();
+  const known = (owner.share as unknown as { companies: Map<unknown, unknown> }).companies; // read only: has the owner seen it go?
+  await until(() => known.size === 0, 'the owner to see Teydra go');
+  finish();
+  await until(() => owner.share.state.status === 'downloaded', 'the beta kept, not thrown away');
+  assert.equal(owner.share.state.availableVersion, '0.3.0-beta.1');
+  assert.equal(owner.calls.check, 1, 'no new check on the channel without betas');
 });
 
 test('a download that breaks off tries again by itself, and the click holds', { skip }, async (t) => {
@@ -421,13 +442,13 @@ test('split, merged, unknown and broken lines: the good ones count, an endless o
 
 const SETUP = 'C:\\Users\\me\\dist\\autark-windows-x64.exe';
 /** A company's DesktopUpdates on the shared line with its window's real link, as desktop.ts joins them; its real waits run 50 times faster. */
-async function desktop(t: TestContext, address: string, id: string | null, name: string, setTimer = (fn: () => void, ms: number): unknown => setTimeout(fn, ms / 50)) {
-  const { updater, calls } = fakeUpdater();
+async function desktop(t: TestContext, address: string, id: string | null, name: string, setTimer = (fn: () => void, ms: number): unknown => setTimeout(fn, ms / 50), beta = () => false) {
+  const { updater, calls, emit } = fakeUpdater();
   const log: string[] = [];
   const can = { stop: Promise.resolve(), installing: false, auto: false };
   const window = new RendererLink({ onReadyChange: () => updates?.reevaluate() });
   const h = desktopDeps({
-    updater, autoDownload: () => can.auto, beta: () => false, log: (line) => { log.push(line); }, renderer: window,
+    updater, autoDownload: () => can.auto, beta, log: (line) => { log.push(line); }, renderer: window,
     now: () => Date.now() * 50, setTimer, clearTimer: (handle) => { clearTimeout(handle as NodeJS.Timeout); },
     share: { address, companyId: id, company: () => name, installing: () => can.installing, quit: () => { h.order.push('quit'); } },
     install: {
@@ -444,7 +465,7 @@ async function desktop(t: TestContext, address: string, id: string | null, name:
   t.after(() => updates.dispose());
   updates.start();
   await until(() => log.some((line) => /this company checks|another company has them/.test(line)), `${name} to connect`);
-  return { updates, calls, can, window, order: h.order };
+  return { updates, calls, can, window, order: h.order, updater, emit };
 }
 /** Three companies; the one at `slow` stays in the middle of its stop until `go`. */
 async function stopping(t: TestContext, slow: 0 | 1 | 2) {
@@ -456,6 +477,18 @@ async function stopping(t: TestContext, slow: 0 | 1 | 2) {
   return { all, go: () => go(), stopped };
 }
 const resumed = (...some: Array<{ order: string[] }>) => until(() => some.every((one) => one.order.at(-1) === 'start'), 'the others to go on');
+
+test('wired: a follower whose beta switch is on makes the owner check on the beta channel', { skip }, async (t) => {
+  const address = testAddress();
+  const first = await desktop(t, address, null, 'ORENDA'); // its own switch off
+  betaFeed(first);
+  await desktop(t, address, 'b', 'Teydra', undefined, () => true);
+  for (let tries = 0; first.updates.state().availableVersion !== '0.3.0-beta.1'; tries += 1) {
+    assert.ok(tries < 50, `the owner never offered the beta Teydra wants (last: ${first.updates.state().status})`);
+    await first.updates.check();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+});
 
 test('wired: Update pressed on another PC reaches a follower, and the owner checks, downloads and installs', { skip }, async (t) => {
   const address = testAddress();

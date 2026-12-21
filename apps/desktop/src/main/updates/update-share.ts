@@ -70,6 +70,7 @@ export class UpdateShare {
   /** This company's own stop, while it runs. */
   private draining: Promise<void> | undefined;
   private readonly companies = new Map<LinkPeer, { id: string | null; name: string; beta: boolean }>();
+  private loading = false; // a company that wanted betas closed while the beta downloaded: it is kept (betas, gone, changed)
   private readonly open = new Map<number, { peer: LinkPeer; done(answer: Answer): void }>();
   private ids = 0;
   private left = false;
@@ -112,6 +113,8 @@ export class UpdateShare {
   /** The service here changed: only an owner's does, and all show it. */
   changed(state: UpdateState): void {
     if (!this.owns) return;
+    // The beta of a company that closed meanwhile is kept until it is installed; it ends with the download (update-service.ts download asks after it ended).
+    if (state.status !== 'downloading' && state.status !== 'downloaded' && state.status !== 'installing') this.loading = false;
     this.mirrored = undefined;
     this.host.show(state);
     this.others({ t: 'state', state, wanting: this.wanting });
@@ -153,8 +156,8 @@ export class UpdateShare {
   focused(): Promise<unknown> | undefined { if (this.owns) return this.host.service.focused(); this.tell({ t: 'focused' }); }
   /** The beta switch changed here: the owner checks on the PC's channel again, a follower tells the owner. */
   channelChanged(): void { if (this.owns) void this.host.service.channelChanged().catch(() => {}); else this.tell({ t: 'beta', beta: this.host.beta() }); }
-  /** The channel the owner checks this PC's updates on (update-service.ts beta): betas when any running company wants them. */
-  betas(): boolean { return this.host.beta() || [...this.companies.values()].some((company) => company.beta); }
+  /** The channel the owner checks this PC's updates on (update-service.ts beta): betas when any running company wants them, or one that closed while its beta loaded (`loading`). */
+  betas(): boolean { return this.host.beta() || this.loading || [...this.companies.values()].some((company) => company.beta); }
   resumed(): void { if (this.owns) this.host.service.resumed(); }
   evaluateRestart(): Promise<void> | undefined { if (this.owns) return this.host.service.evaluateRestart(); this.tell({ t: 'reevaluate' }); }
   siblingVersion(version: string): void { if (this.owns) this.host.service.siblingVersion(version); else this.tell({ t: 'sibling', version }); }
@@ -258,6 +261,7 @@ export class UpdateShare {
   }
 
   private gone(peer: LinkPeer): void {
+    if (this.owns && this.companies.get(peer)?.beta && this.host.service.state.status === 'downloading') this.loading = true;
     this.companies.delete(peer);
     for (const { peer: asked, done } of [...this.open.values()]) if (asked === peer) done({ gone: true });
     if (this.left) return;
@@ -265,7 +269,11 @@ export class UpdateShare {
     void this.evaluateRestart()?.catch(() => {});
   }
 
-  /** A company's beta wish came or changed: a new channel for the PC is checked at once. One that goes changes the next check only, so a close throws no download away. */
+  /**
+   * A company's beta wish came or changed: a new channel for the PC is checked at once. A follower that closes changes the next
+   * check only, and the beta it was downloading is kept (`loading`). When the owner closes, the next owner checks on the channel
+   * of the companies still running.
+   */
   private wish(from: LinkPeer, beta: boolean): void {
     const company = this.companies.get(from);
     if (!company || company.beta === beta) return;
