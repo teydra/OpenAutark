@@ -64,7 +64,8 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
     if (name.trim() && name.trim() !== device.name) void inline.run(() => rpc.call('devices.rename', { id: device.id, name: name.trim() }));
   };
   const remove = () => inline.ask({
-    title: `Remove ${device.name}?`, body: 'It leaves the company on every device at once; joining again needs a code and Accept.', yes: 'Remove',
+    // each company keeps its own word on a PC of the person's account (remote/profile-pc.ts), so the text says where else it holds
+    title: `Remove ${device.name}?`, body: 'It leaves the company on every device at once; joining again needs a code and Accept. A PC of your account still gets new companies through your other companies on it – remove it there too.', yes: 'Remove',
     run: () => rpc.call('devices.revoke', { id: device.id }),
   });
   // the runtime refuses while an agent has its home there – its words are the row's error

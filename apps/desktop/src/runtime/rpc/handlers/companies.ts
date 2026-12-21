@@ -12,9 +12,14 @@
 // and keep the company. A company that does not run says none (main removes it without starting it). 21.12.2026 (owner:
 // "nur auf diesem Gerät oder auf allen Geräten"): companies.leave – the person leaves on all their devices; this company
 // does it here (runtime/company/leaving.ts), another one by itself over loopback, and one that does not run is opened first.
+// Fable's review of #901: a company taken off this PC stays off – its key goes on this PC's list of removed companies
+// (remote/company-keys.ts), so it does not follow back from the person's other PC.
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
+import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { forgetRemoved, rememberRemoved, removedKeys, storedKey } from '../../remote/company-keys.ts';
+import { FOLLOW_FILE } from '../../remote/profile-pc.ts';
 import { profileEntries, createForProfile, joinProfile, saveProfile } from '../../root/profiles.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -24,7 +29,7 @@ import { callCompany, companyFolder, listCompanies, withOtherFacts, withPictures
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
 import { bad, input, optBool, optObj, optText, pairCode, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import type { MeshApi } from '../extras.ts';
+import type { MeshApi, RemoteApi } from '../extras.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { LEFT } from '../../devices/away.ts';
 import { crossCompany } from '../../security/rpc-needs.ts';
@@ -119,10 +124,21 @@ export function register(table: HandlerTable): void {
     const { host } = ctx.services;
     if (!host.removeCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Companies are removed only in the desktop app.');
     const all = listCompanies(host.app); // a company main already marked for removal is no longer in it
-    const self = path.resolve(companyFolder(host.app, id)!) === path.resolve(host.app.dataDir); // by its folder: main asks a marked one over loopback
+    const dir = companyFolder(host.app, id)!;
+    const self = path.resolve(dir) === path.resolve(host.app.dataDir); // by its folder: main asks a marked one over loopback
     if (self && all.some((item) => item.id !== id)) await leave(ctx); // this PC leaves the company (the only one stays, main/company-remove.ts): its linked PCs drop it before it stops
     const name = all.find((item) => item.id === id)?.label;
-    return host.removeCompany({ id, ...(name ? { name } : {}) });
+    // the person's removal sticks: the company never follows back from their other PC (remote/profile-pc.ts) until they
+    // join it here again. Not a folder that never joined (FOLLOW_FILE: a follow that failed takes it off again).
+    const key = existsSync(path.join(dir, FOLLOW_FILE)) || !all.some((item) => item.id !== id) ? undefined : self ? (ctx.extras.remote as Partial<RemoteApi> | undefined)?.companyKey?.() : storedKey(dir);
+    const before = removedKeys(host.app);
+    if (key) rememberRemoved(host.app, key);
+    try {
+      return await host.removeCompany({ id, ...(name ? { name } : {}) });
+    } catch (error) {
+      if (key && !before.includes(key)) forgetRemoved(host.app, key); // it stays here
+      throw error;
+    }
   });
   table.add('companies.leave', { agent: crossCompany, secure: true, params: {
     type: 'object',
