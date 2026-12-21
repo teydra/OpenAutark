@@ -381,6 +381,25 @@ test('replay: a lock-screen recording whose keypad never comes is refused after 
   assert.equal(f.gestures.length, 0);
 });
 
+// Second review of PR 894, F1: after a lock-screen entry the tree may be unreadable, or the keypad moved (a lockout
+// countdown); neither is an unlock. Before, both counted as "the screen changed" and the value stayed ready.
+test('replay: a lock-screen entry after which the phone is still locked is marked check needed, whatever the tree shows', async () => {
+  for (const [name, after] of [['unreadable', () => [] as ReturnType<typeof keypad>], ['moved', () => keypad(undefined, 400)]] as const) {
+    const entered = { done: false };
+    const f = setup({ record: () => ({ ...recording(), app: 'keyguard', locked: true }), works: () => { entered.done = true; return false; }, answer: 'no', onTree: (screen) => { if (entered.done) screen.nodes = after(); } });
+    const { secret, id } = await recorded(f);
+    f.screen.locked = true;
+    f.screen.app = '';
+    const out = await f.run('phone.enter_input', { secret });
+    assert.equal(out.isError, true, name);
+    assert.match(text(out), /not seen unlocked afterwards .* I do not try again/s, name);
+    assert.equal((await stored(f, id)).status, 'check', name);
+    const again = await f.run('phone.enter_input', { secret });
+    assert.match(text(again), /did not OK another try/, name);
+    assert.equal(f.gestures.length, 1, `${name}: no second try without the person's OK`);
+  }
+});
+
 test('replay: an app recording on a dark phone still fails as before – no wake, no swipe, nothing touched', async () => {
   const f = setup();
   const { secret } = await recorded(f);

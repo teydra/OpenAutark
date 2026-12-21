@@ -389,8 +389,10 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
   return { ok: true, strokes, moved, layoutChecked: needsTree, labelsChecked: labelsReadable(value) };
 }
 
-/** After one replay: did the screen change the way it did at record time? 'changed' when the app, the lock or the layout is another. */
+/** After one replay: did the screen change the way it did at record time? 'changed' when the app, the lock or the layout is another.
+ *  A lock-screen recording only when the phone is seen unlocked (PR 894 review 2, F1): a lockout countdown is no unlock. */
 export function judgeAfter(value: InputValue, before: ScreenNow, after: ScreenNow): 'changed' | 'same' {
+  if (value.surface === 'android' && value.locked) return after.locked === false ? 'changed' : 'same';
   if ((after.app ?? '') !== (before.app ?? '') || Boolean(after.locked) !== Boolean(before.locked)) return 'changed';
   if (Math.abs(after.w - before.w) > 2 || Math.abs(after.h - before.h) > 2) return 'changed';
   if (!after.readable) return before.readable ? 'changed' : 'same';

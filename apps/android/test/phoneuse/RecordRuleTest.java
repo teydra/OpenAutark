@@ -97,6 +97,23 @@ public final class RecordRuleTest {
         check(RecordRule.unlockRefusal(true, false, false, true) == null, "no pattern (a SIM PIN keeps the phone locked): not this rule's");
         check(RecordRule.unlockRefusal(false, true, false, true) == null, "a pattern in Settings: not this rule's");
         for (String why : new String[] { RecordRule.STILL_LOCKED, RecordRule.UNLOCKED_OTHERWISE, RecordRule.IN_PAUSE }) check(!why.matches(".*\\d.*"), "a refusal names no number");
+        // Review 2 of PR 894, F2: in time means when the keyguard opened, not when the recording looked (a slow look kept nothing).
+        long end = 5_000_000_000L, ms = 1_000_000L;
+        check(RecordRule.unlockedBy(end, end + 1_900 * ms), "opened 1.9 s after the try: in time");
+        check(RecordRule.unlockedBy(end, end + RecordRule.UNLOCK_MS * ms), "opened right at the limit: in time");
+        check(RecordRule.unlockedBy(end, end), "opened at the try's end: in time");
+        check(!RecordRule.unlockedBy(end, end + 2_100 * ms), "opened 2.1 s after the try: not in time");
+        check(!RecordRule.unlockedBy(end, end - 50 * ms), "opened before the try ended: something else opened it");
+        check(!RecordRule.unlockedBy(end, -1), "never seen open: not in time");
+        check(!RecordRule.unlockedBy(-1, end), "no try on the lock screen: not in time");
+        check(RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, end + 1_900 * ms), false) == null, "opened 1.9 s after the try, looked at later: kept");
+        check(RecordRule.UNLOCKED_OTHERWISE.equals(RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, end + 2_100 * ms), false)), "opened 2.1 s after the try: refused");
+        check(RecordRule.STILL_LOCKED.equals(RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, -1), true)), "never opened, still locked: refused");
+        // F4: a try that began after the lock screen opened is no part of the unlock.
+        check(RecordRule.afterUnlock(end + 1, end), "began after the unlock: not kept");
+        check(!RecordRule.afterUnlock(end, end), "began at the unlock reading: still the lock screen's");
+        check(!RecordRule.afterUnlock(end - 1, end), "began before the unlock: kept");
+        check(!RecordRule.afterUnlock(end, -1), "not unlocked yet: kept");
         // 21.12.2026: the person's touches reach the phone live, so no touch of the AI may mix into them.
         for (String op : new String[] { "tap", "bubble_tap", "swipe", "type", "key", "gesture", "open", "notification_action" }) check(RecordRule.TOUCHING.contains(op), op + " touches the phone");
         check(!RecordRule.TOUCHING.contains("tree") && !RecordRule.TOUCHING.contains("record"), "a read or the recording itself is no touch");

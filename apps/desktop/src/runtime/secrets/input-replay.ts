@@ -154,6 +154,12 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
   const moved = plan.moved ? ' The layout had shifted a little; each point went onto its recorded element.' : '';
   const unchecked = plan.layoutChecked ? '' : ' The layout was not readable at record time, so only the app and the screen size were checked.';
   const unlabeled = plan.labelsChecked ? '' : ` ${NO_LABELS}`;
+  // A lock-screen recording worked only when the phone was seen unlocked (judgeAfter); each wrong try counts toward a lockout.
+  const lock = value.surface === 'android' && value.locked === true;
+  if (lock && !changed) {
+    await store(withLog('replay', 'entered once; the phone is still locked or its lock could not be read – marked check needed', 'check'));
+    return { ok: false, text: `Entered once, but the phone was not seen unlocked afterwards (still locked, or its lock could not be read), so it probably did not work (a wrong or changed input, or the lock screen ignored automated input).${moved}${unlabeled} Each wrong try counts toward the phone's lockout, so I do not try again: the next replay of secret://${info.id} needs the person's OK first. I tell the person in one line.` };
+  }
   if (value.changes && !changed) {
     await store(withLog('replay', 'entered once; the screen still looks the same – marked check needed', 'check'));
     return { ok: false, text: `Entered once, but the screen still looks the same as before, so it probably did not work (a wrong or changed input, or this screen ignores automated input).${moved}${unlabeled} I do not try again: the next replay of secret://${info.id} needs the person's OK first. I tell the person in one line.` };

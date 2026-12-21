@@ -1201,7 +1201,7 @@ public final class UseService extends AccessibilityService {
         RecordWatch.Screen start;
         List<Map<String, Object>> elements, strokes;
         String dotsFrom;
-        boolean pattern = false;
+        boolean pattern = false, lockedAfter;
         // Review of PR 894, M3: from the watch on, the finally ends the watch, the bar and the pass-through, whatever fails.
         try {
             recordWatch = watch;
@@ -1295,6 +1295,12 @@ public final class UseService extends AccessibilityService {
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("cancelled", "The recording was stopped by the task or the link, not by the person. Nothing was recorded."); }
             if (unlock != null) { overlay.say(false); throw new UseError("conflict", unlock + " Nothing was recorded."); }
             if (unbound.get()) throw new UseError("cancelled", "Phone use was switched off on the phone during the recording. Nothing was recorded.");
+            SystemClock.sleep(700); // the app answers the last touch (unlocks, moves on)
+            lockedAfter = locked();
+            // Review of PR 894, S1: still locked after a pattern of the lock screen – that try failed; kept, it would be replayed
+            // again and again. Review 2, F6: judged while the bar still shows, so it never says Saved for a take that is refused.
+            String stillLocked = RecordRule.unlockRefusal(start.locked, pattern, true, lockedAfter);
+            if (stillLocked != null) { overlay.say(false); throw new UseError("conflict", stillLocked + " Nothing was recorded."); }
             overlay.saved();
         } finally {
             endRecording = null;
@@ -1305,11 +1311,6 @@ public final class UseService extends AccessibilityService {
             if (shown != null) { shown.passThrough(false); shown.showAfterShot(); }
             if (button != null) { button.passThrough(false); button.showAfterShot(); }
         }
-        SystemClock.sleep(700); // the app answers the last touch (unlocks, moves on)
-        boolean lockedAfter = locked();
-        // Review of PR 894, S1: still locked after a pattern of the lock screen – that try failed; kept, it would be replayed again and again.
-        String stillLocked = RecordRule.unlockRefusal(start.locked, pattern, true, lockedAfter);
-        if (stillLocked != null) throw new UseError("conflict", stillLocked + " Nothing was recorded.");
         AccessibilityNodeInfo afterRoot = front();
         String appAfter = lockedAfter ? KEYGUARD : afterRoot == null ? "" : str(afterRoot.getPackageName());
         boolean changed = RecordRule.changed(start.app, start.locked, start.clickables, appAfter, lockedAfter, RecordRule.clickables(rows()));

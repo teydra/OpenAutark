@@ -57,6 +57,20 @@ public final class RecordRule {
     }
 
     /**
+     * Whether the lock screen opened in time for the try that ended at `triedEnd` (review 2 of PR 894, F2): `unlockedAt` is
+     * when the keyguard was first seen open, both on one clock (ns), -1 for none. Not before the try's end – then something
+     * else opened it – and at most UNLOCK_MS after it; how late anyone looks afterwards does not matter.
+     */
+    static boolean unlockedBy(long triedEnd, long unlockedAt) {
+        return triedEnd >= 0 && unlockedAt >= triedEnd && unlockedAt - triedEnd <= UNLOCK_MS * 1_000_000L;
+    }
+
+    /** Whether a touch at `time` came after the lock screen opened at `unlockedAt` (-1: not yet): never part of the unlock (F4). */
+    static boolean afterUnlock(long time, long unlockedAt) {
+        return unlockedAt >= 0 && time > unlockedAt;
+    }
+
+    /**
      * Whether text changed that no tap explains: each change needs a tap of its own within TYPED_WINDOW_NANOS before or after
      * it (a keypad's key sends both; a keyboard is another app, so its keys are not the recorded app's taps). Only changes at
      * least that old by `now` are judged – a tap may still come. Earliest change first, earliest fitting tap: the most changes

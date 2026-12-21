@@ -133,6 +133,22 @@ test('judgeAfter: an unlocked phone or another app is a change; the same grid is
   assert.equal(judgeAfter(value, now(), now({ nodes: [] , readable: true })), 'changed');
 });
 
+// Second review of PR 894, F1: a lock-screen entry worked only when the phone is seen unlocked. An unreadable tree, a
+// keypad that no longer fits (a lockout countdown) or another screen on the lock screen is no unlock – kept 'ready', a
+// wrong value would be entered again and again until the phone locks out.
+test('judgeAfter: a lock-screen recording counts as worked only when the phone is seen unlocked afterwards', () => {
+  const keys = buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [keyTap] }), meta);
+  const lockScreen = (over: Partial<ScreenNow> = {}, dy = 0) => now({ app: 'com.android.systemui', locked: true, ...over }, dy);
+  const before = lockScreen();
+  assert.equal(judgeAfter(keys, before, lockScreen()), 'same', 'still locked, same keypad');
+  assert.equal(judgeAfter(keys, before, lockScreen({ readable: false, nodes: [] })), 'same', 'still locked, the tree unreadable');
+  assert.equal(judgeAfter(keys, before, lockScreen({}, 400)), 'same', 'still locked, the keypad no longer fits');
+  assert.equal(judgeAfter(keys, before, lockScreen({ app: 'com.android.settings' })), 'same', 'still locked, another screen in front');
+  assert.equal(judgeAfter(keys, before, lockScreen({ locked: undefined, readable: false, nodes: [] })), 'same', 'the lock state could not be read');
+  assert.equal(judgeAfter(keys, before, now({ app: 'com.android.launcher' })), 'changed', 'unlocked');
+  assert.equal(judgeAfter(keys, before, now({ app: 'com.android.systemui', readable: false, nodes: [] })), 'changed', 'unlocked, whatever the tree shows');
+});
+
 test('layoutWords names the grid and the area without labels', () => {
   const value = buildValue(raw(), meta);
   assert.equal(layoutWords(value), '9 clickable areas at record time, within 10–90 % across and 50–90 % down; 9 of them the same size, in 3 columns × 3 rows.');

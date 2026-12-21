@@ -104,7 +104,8 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
   them; then they enter it and tap Save (Pause holds the recording until Resume, "Try again" goes back to Start, ✕
   cancels). Their touches work normally while it records: buttons, scrolling and the keypad answer as usual. They have
   90 s to tap Start and a fresh 90 s from Start to tap Save (180 s in all). For an unlock pattern or PIN I ask them to lock the phone first: it
-  is entered on the lock screen, and the bar shows over it. There the bar has no "Try again". A wrong pattern, or a wrong PIN sent with the
+  is entered on the lock screen, and the bar shows over it. I also ask them to unlock with the pattern or PIN alone while
+  it records: no finger on the fingerprint sensor, and not looking at the phone for face unlock. There the bar has no "Try again". A wrong pattern, or a wrong PIN sent with the
   keypad's OK, needs no new recording, because only the last try is kept. That last pattern is stored when it unlocks
   the phone by itself: if the phone stays locked after it, or unlocks by fingerprint or face instead, nothing is stored
   and the end says so; a try made during Pause loses the recording too. On a keypad without OK a wrong number is ✕

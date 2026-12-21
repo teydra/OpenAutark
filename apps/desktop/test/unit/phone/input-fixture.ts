@@ -78,7 +78,8 @@ export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; an
       gesture: async (_serial: unknown, strokes: PhoneStroke[], expect: PhoneExpect) => {
         gestures.push({ strokes, expect });
         calls.push('gesture');
-        if ((options.works ?? (() => true))(strokes)) { screen.app = 'com.example.home'; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; }
+        // A working entry moves on; on the lock screen it unlocks the phone too.
+        if ((options.works ?? (() => true))(strokes)) { screen.app = 'com.example.home'; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; if (expect.locked) screen.locked = false; }
       },
     }),
   };

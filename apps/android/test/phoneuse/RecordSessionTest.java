@@ -272,7 +272,19 @@ public final class RecordSessionTest {
         check(watch.contains("if (!source.equals(host) && !follow(source, name, time)) return;"), "S3: a pattern view the keyguard made anew is followed");
         check(watch.contains("if (screen.locked && session.between(result.first)) lose(true);"), "S6: a pattern drawn on the lock screen in a pause loses the take");
         check(watch.contains("if (screen.locked && locked.getAsBoolean() && session.between(time)) {"), "S6: keys of the lock screen typed in a pause lose the take");
-        check(watch.contains("if (screen.locked) watchUnlock(result.last);"), "S6: after a kept pattern try the watch looks whether it unlocked");
+        check(watch.contains("if (screen.locked) triedEnd = result.last;"), "S6: a kept pattern try of the lock screen is timed against the unlock");
+        // Review 2 of PR 894, F2: the unlock is timed by when the keyguard went, read on a thread that makes no accessibility call.
+        int look = watch.indexOf("private void look(");
+        String poll = look < 0 ? "" : watch.substring(look, watch.indexOf("\n    }\n", look));
+        check(poll.contains("locked.getAsBoolean()") && poll.contains("unlockedAt = now;") && poll.contains("POLL_MS") && poll.contains("if (left <= 1) return;")
+                && !poll.contains("rows") && !poll.contains("Node") && !poll.contains("service.") && !poll.contains("refresh()"), "F2: the keyguard poll is light, stops when seen open and is bounded");
+        check(watch.contains("RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, at), locked.getAsBoolean())")
+                && watch.contains("if (start.locked) startPoll();") && watch.contains("unlockThread.shutdownNow();"), "F2: Save judges when the lock screen went; the poll starts on the lock screen and ends with the watch");
+        check(watch.contains("if (screen.locked && RecordRule.afterUnlock(result.first, unlockedAt))"), "F4: a try begun after the unlock is no part of it");
+        check(watch.contains("if (at.locked && RecordRule.afterUnlock(time, unlockedAt)"), "F4: a tap after the unlock is the app's, not the lock screen's");
+        // F7: a pattern view made anew as another class is followed too.
+        check(watch.contains("if (!name.equals(hostClass) && !\"android.view.View\".equals(name) && !name.contains(\"Pattern\")) return;")
+                && watch.split("hostClass = name;", -1).length - 1 == 2, "F7: a pattern view of another class is followed, and its class read from then on");
         String body = record.substring(record.indexOf("record(RecordSession session, long seconds)"));
         int guarded = body.indexOf("try {");
         check(guarded > 0 && guarded < body.indexOf("recordWatch = watch;") && guarded < body.indexOf("passThrough(true)") && guarded < body.indexOf("layer.set(overlay);"), "M3: everything the finally undoes is set inside its try");
@@ -280,8 +292,12 @@ public final class RecordSessionTest {
         check(undo.contains("endRecording = null;") && undo.contains("recordWatch = null;") && undo.contains("watch.close();") && undo.contains("shownBar.close();")
                 && undo.contains("shown.passThrough(false)") && undo.contains("button.passThrough(false)"), "M3: the finally ends the watch, the bar and the pass-through");
         check(body.indexOf("watch.unlockRefusal(pattern)") > 0 && body.indexOf("watch.unlockRefusal(pattern)") < body.indexOf("overlay.saved();"), "S1, S6: a lock-screen pattern that did not unlock is refused before Saved shows");
-        check(body.indexOf("RecordRule.unlockRefusal(start.locked, pattern, true, lockedAfter)") > body.indexOf("boolean lockedAfter = locked();")
+        check(body.indexOf("RecordRule.unlockRefusal(start.locked, pattern, true, lockedAfter)") > body.indexOf("lockedAfter = locked();")
+                && body.indexOf("lockedAfter = locked();") > body.indexOf("SystemClock.sleep(700);")
                 && body.indexOf("RecordRule.unlockRefusal(start.locked, pattern, true, lockedAfter)") < body.indexOf("out.put(\"dotsFrom\""), "S1: still locked after the pattern – refused, nothing answered");
+        // Review 2 of PR 894, F6: the second lock check runs while the bar shows, so a refused take never shows Saved.
+        check(body.indexOf("if (stillLocked != null) { overlay.say(false); throw") > 0 && body.indexOf("if (stillLocked != null) { overlay.say(false); throw") < body.indexOf("overlay.saved();")
+                && body.indexOf("overlay.saved();") < body.indexOf("} finally {"), "F6: Saved shows only after the phone was seen unlocked");
         int unbind = service.indexOf("public boolean onUnbind(");
         check(unbind > 0 && service.indexOf("if (recording != null) recording.run();", unbind) > unbind && service.indexOf("if (recording != null) recording.run();", unbind) < service.indexOf("return ", unbind)
                 && body.contains("endRecording = () -> { unbound.set(true); if (session.cancel()) finish.countDown(); };")
