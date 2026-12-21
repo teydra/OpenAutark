@@ -1,9 +1,11 @@
 // Owns: the pure rules of recording the person's own input (owner 06.12.2026, input secrets – desktop
-// secrets/input-sequence.ts): which element is under a touch (the smallest clickable row of ScreenTree.flatten that holds
-// the point), its label (its own text or description, else the first labelled row inside it – the same rule as desktop
-// phone/input-tools.ts screenNodes, so a replay compares like with like), which points of a finger's way are kept (moved at
-// least MIN_MOVE px, the first and the last always, at most MAX_POINTS), the clickable boxes as the layout's fingerprint,
-// and whether the screen changed between the start and the end of a recording. Pure Java over the flattened rows, host-tested
+// secrets/input-sequence.ts): which element a tap was on and its label (its own text or description, else the first
+// labelled row inside it – the same rule as desktop phone/input-tools.ts screenNodes, so a replay compares like with like),
+// the pattern view's element (its own label only: its cells change while drawing), the clickable boxes as the layout's
+// fingerprint, whether the screen changed between the start and the end of a recording, and what makes a take one a
+// replay cannot repeat (owner 21.12.2026, task 2.1.74: the screen reacts to every touch while recording, so the recording
+// reads what the app reports – a tap, a pattern's dots – and what it cannot replay, a scroll, a long press or typing no tap
+// explains, spoils the take instead of being left out). Pure Java over the flattened rows, host-tested
 // (test/phoneuse/RecordRuleTest.java).
 // Never: reads Android itself, or logs a point or a label.
 package com.teydralab.autark.android.phoneuse;
@@ -18,47 +20,45 @@ import java.util.Map;
 import java.util.Objects;
 
 public final class RecordRule {
-    /** A point of a finger's way is kept when it moved this far from the last kept one. */
-    static final float MIN_MOVE = 4f;
-    /** At most this many points per stroke (desktop MAX_POINTS). */
-    static final int MAX_POINTS = 400;
     /** At most this many strokes and elements per recording (desktop MAX_STROKES, MAX_ELEMENTS). */
     static final int MAX_STROKES = 64, MAX_ELEMENTS = 64, MAX_CLICKABLES = 200;
+    /** A text change is a tap's when one came this close before or after it (ns). */
+    static final long TYPED_WINDOW_NANOS = 1_000_000_000L;
+
+    /** Why a take cannot be replayed, said on the bar and in the refusal at Save. */
+    static final String SCROLLED = "The screen scrolled, and a replay only taps and draws.";
+    static final String LONG_PRESS = "A long press was made, and a replay only taps and draws.";
+    static final String TYPED = "Text was typed that no tap on the screen explains (a keyboard, a paste), and a replay only taps and draws.";
+    static final String TOO_MANY = "More touches than one recording holds (" + MAX_STROKES + ").";
+    static final String NO_DOTS = "This screen gave no readable dots.";
+    static final String ACROSS_PAUSE = "A pattern was drawn across Pause and Resume.";
+    static final String OTHER_APP = "A tap landed in another app than the one in front at Start, and a replay stays in one app.";
+    static final String LOST_TAP = "A tapped button was gone before the recording could read it.";
+    static final String UNREAD = "The recording could not be read to its end.";
 
     private RecordRule() {}
 
-    /** One finger's way while it is down: x, y and ms since it came down. */
-    static final class Track {
-        final long downAt;
-        private final List<float[]> points = new ArrayList<>();
-        private float[] pending;
-
-        Track(long downAt) { this.downAt = downAt; }
-
-        void add(float x, float y, long at) {
-            float[] point = { x, y, Math.max(0, at - downAt) };
-            if (points.isEmpty()) { points.add(point); return; }
-            float[] last = points.get(points.size() - 1);
-            if (Math.hypot(x - last[0], y - last[1]) >= MIN_MOVE && points.size() < MAX_POINTS - 1) { points.add(point); pending = null; }
-            else pending = point;
-        }
-
-        /** The kept points, the finger's last position at the end. */
-        List<float[]> end() {
-            List<float[]> out = new ArrayList<>(points);
-            if (pending != null) out.add(pending);
-            return out;
-        }
-    }
-
     /**
-     * Whether a finger's way is a drawing or a swipe, not a tap on a key: it went further from where it came down than an
-     * eighth of the screen's shorter side. A pattern's dots and a swipe up lie much further apart; a tap stays far inside.
+     * Whether text changed that no tap explains: each change needs a tap of its own within TYPED_WINDOW_NANOS before or after
+     * it (a keypad's key sends both; a keyboard is another app, so its keys are not the recorded app's taps). Only changes at
+     * least that old by `now` are judged – a tap may still come. Earliest change first, earliest fitting tap: the most changes
+     * a set of taps can explain.
      */
-    static boolean drawn(List<float[]> points, int[] screen) {
-        float reach = Math.min(screen[0], screen[1]) / 8f;
-        float[] from = points.get(0);
-        for (float[] point : points) if (Math.hypot(point[0] - from[0], point[1] - from[1]) > reach) return true;
+    static boolean typedWithoutClick(List<Long> clicks, List<Long> texts, long now) {
+        List<Long> taps = new ArrayList<>(clicks), changes = new ArrayList<>(texts);
+        Collections.sort(taps);
+        Collections.sort(changes);
+        boolean[] used = new boolean[taps.size()];
+        for (long change : changes) {
+            if (change > now - TYPED_WINDOW_NANOS) break;
+            boolean found = false;
+            for (int i = 0; i < taps.size() && !found; i++) {
+                if (used[i] || Math.abs(taps.get(i) - change) > TYPED_WINDOW_NANOS) continue;
+                used[i] = true;
+                found = true;
+            }
+            if (!found) return true;
+        }
         return false;
     }
 
@@ -112,6 +112,17 @@ public final class RecordRule {
         return out;
     }
 
+    /** The pattern view's element: class, id, bounds and only its own label – its cells' words change while drawing. */
+    static Map<String, Object> host(Map<String, Object> row) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (row.get("cls") != null) out.put("cls", row.get("cls"));
+        if (row.get("id") != null) out.put("id", row.get("id"));
+        out.put("b", row.get("bounds"));
+        String label = own(row);
+        if (label != null) out.put("label", label);
+        return out;
+    }
+
     /** The clickable boxes of the rows (the layout's fingerprint, no labels). */
     static List<List<Object>> clickables(List<Map<String, Object>> rows) {
         List<List<Object>> out = new ArrayList<>();
@@ -131,43 +142,30 @@ public final class RecordRule {
     }
 
     /**
-     * Review 06.12.2026: a recording whose app got touches the recorder missed must never be stored – its first replay would
-     * enter a shorter PIN, one wrong try toward a lockout. Why this one is incomplete, or null when it is whole: a finger the
-     * layer lost (Android cancelled it while the layer switched), a recorded stroke that did not reach the app (Android
-     * cancelled the passed-on gesture: a finger on the glass meanwhile), more strokes than a recording holds, or more clicks
-     * in the app than strokes passed on (a touch slipped through while the layer let a stroke through).
-     */
-    /**
      * Felix's review 08.12.2026: the bar promises "die KI sieht nichts davon", so while a recording runs no screen read
      * reaches the AI – not from this link (its steps wait behind the recording anyway) and not from another PC's link.
      * The refusal for `what`, or null when no recording runs.
      */
     static String whileRecording(boolean recording, String what) {
         return recording ? "The person is entering a private code on the phone right now, so " + what
-                + " must wait until it ends (about a minute at most)." : null;
-    }
-
-    static String incomplete(int passed, int lostFingers, int cancelledPasses, int tooMany, int clicks) {
-        if (lostFingers > 0 || cancelledPasses > 0) return "A touch was lost while recording (two fingers at once, or a finger down while the red frame was faded).";
-        if (tooMany > 0) return "More touches than one recording holds (" + MAX_STROKES + ").";
-        if (clicks > passed) return "The app got a touch the recording missed (made while the red frame was faded).";
-        return null;
+                + " must wait until it ends (three minutes at most)." : null;
     }
 
     /**
-     * The service's notificationTimeout while a recording counts the apps' clicks (counting) and after it. Android holds an
+     * The steps that touch or change the phone – a notification's action can open an app over the one being recorded: refused
+     * while a recording is open, so only the person's touches reach the app (21.12.2026).
+     */
+    static final List<String> TOUCHING = Collections.unmodifiableList(Arrays.asList("tap", "bubble_tap", "swipe", "type", "key", "gesture", "open", "notification_action"));
+
+    /**
+     * The service's notificationTimeout while a recording reads the apps' events (counting) and after it. Android holds an
      * event type back for notificationTimeout and keeps only the newest one meanwhile ("at most one pending event",
      * AbstractAccessibilityServiceConnection.notifyAccessibilityEvent); accessibility_service.xml sets 100 ms (1000 ms until Messages, 3.1.216), so the clicks
-     * of a quick PIN would arrive as one, a second after the count ended – and a touch that slipped through would never show
-     * (re-review 06.12.2026). 0 while counting: every click arrives at once; the configured value again afterwards.
+     * of a quick PIN would arrive as one, and a pattern's dots as its last (re-review 06.12.2026, 21.12.2026). 0 while
+     * recording: every event arrives at once; the configured value again afterwards.
      */
     static long clickCountTimeout(boolean counting, long configured) {
         return counting ? 0 : Math.max(0, configured);
-    }
-
-    /** A touch the recording takes: from a real input device – never adb's `input tap` or another app's injected touch. */
-    static boolean realFinger(boolean deviceKnown, boolean deviceVirtual) {
-        return deviceKnown && !deviceVirtual;
     }
 
     private static List<String> signature(List<List<Object>> boxes) {

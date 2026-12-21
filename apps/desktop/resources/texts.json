@@ -482,8 +482,8 @@
    ]
   },
   "skills/phone-access/SKILL.md": {
-   "v": 24,
-   "sha256": "565c716ffe5f727f97cee8e5a96efb218351133b62ffef1cd9ae935763de1a5a",
+   "v": 25,
+   "sha256": "7694d7cad8d02d1c3f69cb7560247daf8bf5153e1ad7ad4a31de433911950852",
    "minApp": "0.3.71",
    "uses": [
     "browser.save_totp",

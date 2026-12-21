@@ -28,7 +28,9 @@ import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; 
 import { realTimers } from '../flow/timers.ts';
 import { phoneLink } from './link.ts';
 import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
-import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
+import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
+import { recordingOf } from './recording-of.ts';
+export { recordingOf } from './recording-of.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
 import { sayButtons, sayLine } from './bubble-text.ts';
@@ -415,29 +417,6 @@ export function safeNode(value: unknown, index: number): PhoneNode {
   for (const [key, field] of fields) if (field !== undefined) (out as unknown as Record<string, unknown>)[key] = field;
   if (b && b[2] > b[0] && b[3] > b[1]) out.bounds = [b[0], b[1], b[2], b[3]];
   return out;
-}
-
-const boxOf = (value: unknown): Box | undefined => (Array.isArray(value) && value.length === 4 && value.every((n) => typeof n === 'number' && Number.isFinite(n)) ? [value[0], value[1], value[2], value[3]] as Box : undefined);
-
-/** The phone's recording answer, shape-checked (input-sequence.ts buildValue checks the rest). */
-export function recordingOf(raw: Record<string, unknown> | undefined): RawRecording {
-  const screen = (raw?.screen ?? {}) as Record<string, unknown>;
-  const elements = (Array.isArray(raw?.elements) ? raw.elements.slice(0, MAX_ELEMENTS) : []).map((value) => {
-    const element = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-    return { b: boxOf(element.b) ?? [0, 0, 1, 1] as Box, ...(str(element.cls, 80) ? { cls: str(element.cls, 80) } : {}), ...(str(element.id, 200) ? { id: str(element.id, 200) } : {}), ...(str(element.label, 120) ? { label: str(element.label, 120) } : {}) };
-  });
-  const strokes = (Array.isArray(raw?.strokes) ? raw.strokes.slice(0, MAX_STROKES + 1) : []).map((value) => {
-    const stroke = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-    const flat = Array.isArray(stroke.p) ? stroke.p : [];
-    const p: Array<[number, number, number, number]> = [];
-    for (let i = 0; i + 3 < flat.length && p.length < MAX_POINTS; i += 4) p.push([Number(flat[i]), Number(flat[i + 1]), Number(flat[i + 2]), Number(flat[i + 3])]);
-    return { t: Number(stroke.t) || 0, d: Number(stroke.d) || 0, p };
-  });
-  return {
-    screen: { w: num(screen.width), h: num(screen.height), ...(Number.isInteger(screen.rotation) ? { rotation: screen.rotation as number } : {}), ...(num(screen.density) ? { density: num(screen.density) } : {}) },
-    app: str(raw?.pkg, 200) ?? '', locked: raw?.locked === true, elements, strokes,
-    clickables: (Array.isArray(raw?.clickables) ? raw.clickables.slice(0, MAX_CLICKABLES) : []).map(boxOf).filter((b): b is Box => Boolean(b)), changed: raw?.changed === true,
-  };
 }
 
 function num(value: unknown): number {
