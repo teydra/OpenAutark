@@ -73,6 +73,10 @@ async function main(): Promise<void> {
   const fake = process.argv.includes('--fake');
   const workspace = arg('workspace') ?? process.env.WORKFORCE_WORKSPACE ?? (fake ? path.join(dataDir, 'workspace') : undefined);
   const power = createPowerWatch();
+  // Before anything that takes time: SIGUSR2's default action ends the process (the hook only sends it after runtime.json).
+  if (process.platform !== 'win32') {
+    process.on('SIGUSR2', () => { console.error('[power] SIGUSR2: reconnecting now'); power.resume(); });
+  }
   const host = createNodeHost({ dataDir: path.resolve(dataDir), resourcesDir, version, power, onNotify: (input) => console.error(`[notify] ${input.title}: ${input.body}`), ...(join ? { start: 'join' as const } : {}) });
   const runtime = await createRuntime({
     host, dataDir: path.resolve(dataDir), resourcesDir, staticDir, launchToken: token, personToken, version,
@@ -81,9 +85,6 @@ async function main(): Promise<void> {
     peer: peer as PeerMode | undefined, consoleLog: process.argv.includes('--log'),
     ...(relay !== undefined ? { relay } : {}),
   });
-  if (process.platform !== 'win32') {
-    process.on('SIGUSR2', () => { console.error('[power] SIGUSR2: reconnecting now'); power.resume(); });
-  }
   process.stdout.write(`${JSON.stringify({ port: runtime.port, token: personToken })}\n`);
   const stop = () => { void runtime.shutdown('signal').finally(() => process.exit(0)); };
   process.on('SIGINT', stop);

@@ -14,7 +14,7 @@
 
 import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { isInvite } from '../../shared/company/invite.ts';
+import { readInvite } from '../../shared/company/invite.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
 
 /** What `claude --cloud` uploads at most. */
@@ -53,6 +53,12 @@ export function hookSettings(): { hooks: { SessionStart: Array<{ hooks: Array<Re
   return { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: HOOK_COMMAND, async: true, timeout: HOOK_TIMEOUT }] }] } };
 }
 
+/** A code the runtime's join reads as it is (remote/headless-join.ts): one line, the full AJ1 form with a valid Company ID. */
+function wholeInvite(code: string): boolean {
+  if (/\s/.test(code)) return false;
+  try { readInvite(code); return true; } catch { return false; }
+}
+
 /** Copies a file or a folder tree by content (asar-safe), following links; returns the files written. */
 async function copyTree(from: string, to: string): Promise<string[]> {
   const info = await stat(from);
@@ -72,7 +78,7 @@ export async function makeCloudBundle(input: CloudBundleInput): Promise<CloudBun
   const relay = relayText === 'off' ? 'off' : relayText && relayAddress(relayText);
   if (relayText && !relay) throw new Error('The meeting server must be a wss:// address (or off).');
   const join = input.join?.trim() || undefined;
-  if (join && (!isInvite(join) || /\s/.test(join))) throw new Error('The join code is not a join code from Settings › Devices.');
+  if (join && !wholeInvite(join)) throw new Error('The join code is not a whole join code from Settings › Devices.');
   const out = path.resolve(input.out);
   const source = path.resolve(input.source);
   const resources = path.resolve(input.resources ?? path.join(source, 'resources'));

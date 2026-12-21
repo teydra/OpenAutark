@@ -50,8 +50,13 @@ old=$(cat "$pidfile" 2>/dev/null || true)
 ours "$old" || old=$(jsonpid)
 if ours "$old"; then
   echo "$old" > "$pidfile"
-  kill -USR2 "$old" 2>/dev/null || true
-  line "runtime running (pid $old); told it to reconnect"
+  # Only a runtime that wrote runtime.json has its SIGUSR2 handler (cli.ts); to one still starting the signal would be fatal.
+  if [ "$(jsonpid)" = "$old" ]; then
+    kill -USR2 "$old" 2>/dev/null || true
+    line "runtime running (pid $old); told it to reconnect"
+  else
+    line "runtime starting (pid $old)"
+  fi
   exit 0
 fi
 
@@ -106,7 +111,7 @@ while [ $i -lt 60 ]; do
     line "runtime started (pid $pid), data $data"
     exit 0
   fi
-  kill -0 "$started" 2>/dev/null || { line "the runtime stopped while starting; its log: $data/runtime-cli.log"; exit 0; }
+  [ -n "$detach" ] || kill -0 "$started" 2>/dev/null || { line "the runtime stopped while starting; its log: $data/runtime-cli.log"; exit 0; }
   sleep 0.5; i=$((i + 1))
 done
 line "the runtime did not report ready within 30 s; its log: $data/runtime-cli.log"
