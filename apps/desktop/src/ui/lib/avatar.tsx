@@ -11,6 +11,7 @@
 // callers pass real activity only; never alters image or emoji avatars.
 
 import { computed } from '@preact/signals';
+import { useEffect, useState } from 'preact/hooks';
 import type { Avatar as AvatarModel } from '../../shared/model/org.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
@@ -43,6 +44,22 @@ export interface AvatarProps {
   onClick?: (event: MouseEvent) => void;
   title?: string;
   class?: string;
+  /** Who it is is not known yet (the settings not loaded): an empty, neutral place instead of a stand-in's initials. */
+  pending?: boolean;
+}
+
+/** How long a picture still loading keeps its place empty before the initials stand in (a picture that does not come). */
+const PICTURE_WAIT_MS = 6000;
+
+/** Whether `key` has been waited for `ms` (a new key starts again; none: never waited). */
+function useWaited(key: string | null, ms: number): boolean {
+  const [waited, setWaited] = useState<string | null>(null);
+  useEffect(() => {
+    if (!key) return undefined;
+    const timer = setTimeout(() => setWaited(key), ms);
+    return () => clearTimeout(timer);
+  }, [key, ms]);
+  return key !== null && waited === key;
 }
 
 export function Avatar(props: AvatarProps) {
@@ -51,13 +68,20 @@ export function Avatar(props: AvatarProps) {
   // `seed` is the agent id for agent avatars (chat ids never match an agent).
   const look = props.seed && (!avatar || avatar.kind === 'initials') ? agentLooks.value.get(props.seed) : undefined;
   const color = look?.color ?? avatar?.color ?? paletteIndex(props.seed ?? props.name);
-  const image = useFileUrl(avatar?.kind === 'image' ? avatar.value : null);
+  const fileId = avatar?.kind === 'image' ? avatar.value : null;
+  const image = useFileUrl(fileId);
+  // Stanislaus 21.12.2026: no coloured initials flash before a picture – its place stays empty while it loads (or, with
+  // `pending`, while the caller does not know yet who it is); initials only for a picture that does not come.
+  const gaveUp = useWaited(image ? null : fileId, PICTURE_WAIT_MS);
+  const unknownTooLong = useWaited(props.pending ? 'pending' : null, PICTURE_WAIT_MS); // review 907: settings that do not come leave no empty place forever
+  const pending = !image && ((props.pending === true && !unknownTooLong) || (fileId !== null && !gaveUp));
   const content = image
     ? <img src={image} alt="" />
+    : pending ? null
     : avatar?.kind === 'emoji' ? <span class="avatar-emoji">{avatar.value}</span>
     : <span>{look?.text ?? (avatar?.kind === 'initials' && avatar.value ? avatar.value.slice(0, 2) : avatarInitials(props.name))}</span>;
   const style = { width: `${size}px`, height: `${size}px`, fontSize: `${Math.max(10, Math.round(size * 0.34))}px` };
-  const className = `avatar${props.agent ? ' agent' : ''}${props.working ? ' working' : ''}${props.class ? ` ${props.class}` : ''}`;
+  const className = `avatar${props.agent ? ' agent' : ''}${props.working ? ' working' : ''}${props.class ? ` ${props.class}` : ''}${pending ? ' pending' : ''}`;
   const label = props.title ?? (props.working ? `${props.name} is working` : props.name);
   if (props.onClick) {
     return (
@@ -86,7 +110,8 @@ export function AgentAvatar(props: { agentId: string; size?: number; working?: b
 /** The human's own bubble – the caller's identity (lib/self-identity.ts: profile photo, else initials). */
 export function HumanAvatar(props: { size?: number; onClick?: (event: MouseEvent) => void }) {
   const self = selfIdentity(settings.value?.profile, peopleMap.value.get('human'));
-  return <Avatar name={self.name} avatar={self.avatar} size={props.size} onClick={props.onClick} class="human" />;
+  // Before the settings came, "You" in yellow would stand where the person's own picture belongs (Stanislaus 21.12.2026).
+  return <Avatar name={self.name} avatar={self.avatar} size={props.size} onClick={props.onClick} class="human" pending={!settings.value} />;
 }
 
 /** CEO 17.12.2026: the company's own logo (profile.logoFileId), a rounded square; its first letter while it has none. */

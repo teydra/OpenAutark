@@ -285,7 +285,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.syncStuck = quiet(() => stuckCounts(s.db));
   const relay = quiet(() => sources.relay?.());
   const phonesOver = (relay?.phones ?? []).filter((phone) => phone.overShare).map((phone) => ({ name: cleanLabel(phone.name), mb: Math.round(phone.relay / 2 ** 20) }));
-  if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 60) } : {}), ...(relay.held ? { held: relay.held } : {}), ...(phonesOver.length ? { phonesOver } : {}) };
+  if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 160) } : {}), ...(relay.held ? { held: relay.held } : {}), ...(phonesOver.length ? { phonesOver } : {}) };
   facts.phones = quiet(() => linkedPhones(s).map((phone) => ({ name: cleanLabel(phone.name), via: phone.via, ...(phone.use ? { use: phone.use } : {}), ...(phone.pc ? { pc: cleanLabel(phone.pc) } : {}) })));
   facts.apps = quiet(() => s.apps?.list().map((app) => ({ name: cleanLabel(app.name), status: app.status, ...(app.error ? { error: excerpt(app.error, 80) } : {}) })));
   facts.voice = quiet(() => s.stt.state());
