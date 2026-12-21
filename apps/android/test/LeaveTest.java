@@ -2,7 +2,7 @@
 // from the page) is the Forget for "Only this phone"; "All my devices" asks a PC of the company (phone.leave) and only its yes
 // – or a pinned PC's {t:'left'} – forgets the company here, without a second phone.forget; without a yes the phone still
 // deletes it here (Stanislaus 21.12.2026: leaving on this phone never waits on a PC) and says its PCs keep it.
-// The negative cases: another frame, a close of the channel or a refusal never starts a Forget. PhoneConnection.heardLeft
+// The negative cases: another frame, a close of the channel or a refusal is never heard as a PC's leave. PhoneConnection.heardLeft
 // and Companies.nameOf run for real; the activity's wiring is read from the sources, as ForgetWipeTest does.
 // Never: claims what a phone did – a real device shows the dialogs, the wipe and the PC's answer.
 package com.teydralab.autark.android;
@@ -74,6 +74,33 @@ public final class LeaveTest {
         unconfirmed.alone(null);
         check(unconfirmed.begin("c3", "http://127.0.0.1:41003", "dev3") && unconfirmed.endedWhen(true, true, "c3", "http://127.0.0.1:41003", false, false), "a Forget without the PC ends");
         check("pc,wipe".equals(unconfirmed.takeNote()), "it says the PC and the storage, not alone");
+
+        // A name left over (the process ended after the note was taken, before its name was) never labels a later Forget.
+        Companies.Store stale = memory();
+        ForgetJournal first = new ForgetJournal(stale);
+        check(first.begin("c4", "http://127.0.0.1:41004", "dev4"), "an alone Forget begins");
+        first.alone("Old Lab");
+        check(first.endedWhen(true, true, "c4", "http://127.0.0.1:41004", true, true) && ForgetJournal.NOTE_ALONE.equals(first.takeNote()), "it ends and its note is taken, its name not");
+        ForgetJournal next = new ForgetJournal(stale);
+        check(next.begin("c5", "http://127.0.0.1:41005", "dev5") && next.endedWhen(true, true, "c5", "http://127.0.0.1:41005", true, true), "a plain Forget of another company ends");
+        check(next.takeNote() == null && next.takeAlone() == null, "it is not said as alone, and the old name is gone");
+        ForgetJournal same = new ForgetJournal(memory());
+        check(same.begin("c6", "http://127.0.0.1:41006", "dev6"), "an alone Forget begins");
+        same.alone("Lab 6");
+        check(same.begin("c6", "http://127.0.0.1:41006", "dev6") && "Lab 6".equals(same.takeAlone()), "the same Forget once more (a screen came back) keeps its name");
+
+        // The next start's wipe proves the storage empty: "not proven" is taken back, the rest is still said.
+        ForgetJournal unseen = new ForgetJournal(memory());
+        check(unseen.begin("c7", "http://127.0.0.1:41007", "dev7"), "a Forget with no screen begins");
+        unseen.alone("Lab 7");
+        check(unseen.endedWhen(true, true, "c7", "http://127.0.0.1:41007", false, false), "it ends without the PC and without the wipe");
+        unseen.proven("http://127.0.0.1:41007");
+        check("pc,alone".equals(unseen.takeNote()) && "Lab 7".equals(unseen.takeAlone()), "after the start's wipe it says alone (and the PC), not \"not proven\"");
+        ForgetJournal two = new ForgetJournal(memory());
+        check(two.begin("c8", "http://127.0.0.1:41008", null) && two.endedWhen(true, true, "c8", "http://127.0.0.1:41008", true, false), "one Forget leaves its storage");
+        check(two.begin("c9", "http://127.0.0.1:41009", null) && two.endedWhen(true, true, "c9", "http://127.0.0.1:41009", true, false), "a second one too");
+        two.proven("http://127.0.0.1:41008");
+        check(ForgetJournal.NOTE_WIPE.equals(two.takeNote()), "with an origin still to wipe, \"not proven\" stays");
     }
 
     private static void wiring() throws IOException {
@@ -110,11 +137,19 @@ public final class LeaveTest {
         String now = between(main, "private void deleteNow()", "/** Main thread, after the PC's answer to phone.leave");
         check(now.contains("if (!deletingAll) { deleting = null; forgetConfirmed(); return; }"), "only this phone: the Forget as it was");
         check(now.contains("if (asked == null) { deleting = null; leaveAlone(id, name); return; }") && now.indexOf("leaveAlone(id, name); return; }") < now.indexOf("leaveOnPc("), "no PC reached: the phone leaves alone");
-        check(now.contains("asked.leaveOnPc(LEAVE_PC_MS, (kept) -> MAIN.post(() -> leaveAnswered(id, name, kept)));") && !now.contains("forgetConfirmed(false)") && !now.contains("forgetLeft("), "all my devices never forgets before the PC's answer");
+        check(now.contains("asked.leaveOnPc(LEAVE_PC_MS, (kept) -> MAIN.post(() -> leaveAnswered(id, name, kept)));") && !now.contains("forgetConfirmed(false") && !now.contains("forgetLeft("), "all my devices with a linked PC forgets nothing before its answer");
         String answered = between(main, "private static void leaveAnswered(", "/** Stanislaus 21.12.2026 (\"wenn es keine");
         check(answered.contains("if (kept) shown.forgetLeft(id, ") && answered.contains("else if (!id.equals(forgetting)) shown.leaveAlone(id, name);"), "a yes leaves everywhere; a no or no answer leaves this phone alone (unless a PC's {t:'left'} started the Forget)");
         String alone = between(main, "private void leaveAlone(String id, String name)", "/** \"All my devices\" that could not even start here");
-        check(alone.contains("if (forgetting != null || !id.equals(companies.currentId()) || companies.portOf(id) < 0) {") && alone.contains("if (!id.equals(forgetting)) told(leaveNotKept(name));"), "leaving alone only for the company in front; else nothing changed and said so");
+        check(alone.indexOf("if (companies.portOf(id) < 0) return;") >= 0 && alone.indexOf("if (companies.portOf(id) < 0) return;") < alone.indexOf("told(leaveNotKept(name))"), "a company already gone (a PC's {t:'left'} meanwhile) is never said to be still here");
+        check(alone.contains("if (forgetting != null || !id.equals(companies.currentId())) {") && alone.contains("if (!id.equals(forgetting)) told(leaveNotKept(name));"), "leaving alone only for the company in front; else nothing changed and said so");
+        // A confirmed Delete is never dropped: with no screen open it goes without one.
+        check(main.contains("if (shown != null) shown.deleteNow(); else deleteUnseen(); };") && main.contains("leaveUnseen(deletingApp, id, false, deletingAll);"), "the wait ends with no screen: it still goes");
+        check(answered.contains("if (shown == null) { if (deletingApp != null) leaveUnseen(deletingApp, id, kept, !kept); return; }"), "the PC's answer with no screen: a yes as a leave, a no as alone");
+        check(leave.contains("deletingApp = getApplicationContext();"), "the app is kept for it");
+        String unseen = between(main, "private static void leaveUnseen(", "/** A waiting Delete… goes once");
+        check(unseen.indexOf("if (port < 0) return;") < unseen.indexOf("owed.begin(") && unseen.indexOf("owed.begin(") < unseen.indexOf("owed.alone(") && unseen.indexOf("owed.alone(") < unseen.indexOf("forgetNative(app, rows, id, gone, revoked, false);"), "no screen: gone stays gone; the journal first, then alone, then the Forget without a screen");
+        check(unseen.contains("if (owed.blocks(id) || !owed.begin(id, gone, rows.deviceIdOf(id)))") && unseen.contains("forgetting = id;"), "it never overwrites another company's Forget, and counts as the running one");
         check(alone.contains("forgetConfirmed(true, name);") && alone.indexOf("Toast.makeText(") < alone.indexOf("forgetConfirmed(true, name);"), "it is the Forget of only this phone (phone.forget while linked), with its name for the end");
         check(between(main, "static String leaveNotKept(", "/** The end of leaveAlone").contains("Nothing changed"), "a leave that could not start says nothing changed");
         String end = between(main, "static String leftAlone(", "/** A pinned PC");

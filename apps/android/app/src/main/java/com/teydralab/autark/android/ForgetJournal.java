@@ -54,12 +54,14 @@ final class ForgetJournal {
         before.put(ORIGIN, store.get(ORIGIN));
         before.put(DEVICE, store.get(DEVICE));
         before.put(COMPANY, store.get(COMPANY));
+        before.put(ALONE, store.get(ALONE));
         List<String> origins = wipes();
         if (origin != null && !origin.isEmpty() && !origins.contains(origin)) origins.add(origin);
         Map<String, String> all = new LinkedHashMap<>(); // one commit, the origin listed and the company marked together
         all.put(WIPE, origins.isEmpty() ? null : Json.write(origins));
         all.put(ORIGIN, firstOrigin);
         all.put(DEVICE, kept == null || kept.isEmpty() ? null : kept);
+        all.put(ALONE, again ? store.get(ALONE) : null); // a name left over from an earlier Forget never labels this one
         all.put(COMPANY, company);
         if (store.putNow(all)) return true;
         store.putNow(before); // the commit changed memory before it failed: memory goes back, so no Forget that was refused is left to finish at a later write
@@ -143,6 +145,17 @@ final class ForgetJournal {
         List<String> left = wipes();
         if (!left.remove(origin)) return;
         store.put(WIPE, left.isEmpty() ? null : Json.write(left));
+    }
+
+    /** A wipe at a start proved `origin` empty: once no origin is left to wipe, "not proven" is no longer true and is not said. */
+    void proven(String origin) {
+        wiped(origin);
+        if (!wipes().isEmpty()) return;
+        String note = store.get(NOTE);
+        if (note == null) return;
+        List<String> rest = new ArrayList<>();
+        for (String what : note.split(",")) if (!what.isEmpty() && !what.equals(NOTE_WIPE)) rest.add(what);
+        store.put(NOTE, rest.isEmpty() ? null : String.join(",", rest));
     }
 
     /** A wipe at a start did not succeed either: the person hears it again. */

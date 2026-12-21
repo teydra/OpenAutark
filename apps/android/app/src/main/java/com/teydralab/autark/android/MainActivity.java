@@ -645,7 +645,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PhoneWeb.wipeOrigin(web, gone, (wiped) -> {
             if (isDestroyed()) return; // the next start tries again
             ForgetJournal owed = journal(this);
-            if (wiped) { web.loadUrl("about:blank"); PhoneWeb.forgetOrigin(web, gone, companies.size() == 0); owed.wiped(gone); }
+            if (wiped) { web.loadUrl("about:blank"); PhoneWeb.forgetOrigin(web, gone, companies.size() == 0); owed.proven(gone); }
             else owed.unproven();
             wipeLeft(left, then);
         });
@@ -761,6 +761,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         deleting = id;
         deletingAll = all;
         deletingAsked = false;
+        deletingApp = getApplicationContext();
         MAIN.postDelayed(DELETE_NOW, LEAVE_LINK_MS);
         boolean linked = link != null && id.equals(link.company) && link.pcName() != null;
         if (!linked) Toast.makeText(this, "Looking for a PC of yours in " + companies.nameOf(id) + " (up to 20 seconds)…", Toast.LENGTH_LONG).show();
@@ -771,11 +772,40 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private static String deleting;
     /** That Delete… is "All my devices"; and its PC was asked (phone.leave). */
     private static boolean deletingAll, deletingAsked;
+    /** The app it was confirmed in: it still goes when its screen closed meanwhile (leaveUnseen). */
+    private static android.content.Context deletingApp;
     /** How long a Delete… waits for its company's link to reach a PC. */
     static final long LEAVE_LINK_MS = 20_000;
     /** How long "All my devices" waits for the PC's yes (the PC itself waits up to 5 s for the company's other PCs to keep it). */
     static final long LEAVE_PC_MS = 15_000;
-    private static final Runnable DELETE_NOW = () -> { MainActivity shown = alive(); if (shown != null) shown.deleteNow(); else deleting = null; };
+    private static final Runnable DELETE_NOW = () -> { MainActivity shown = alive(); if (shown != null) shown.deleteNow(); else deleteUnseen(); };
+
+    /** The waiting Delete…'s time came with no screen open (closed meanwhile, the process lives on): it still goes, without a
+     *  screen and without asking a PC – a confirmed Delete is never dropped. */
+    private static void deleteUnseen() {
+        String id = deleting;
+        deleting = null;
+        if (id == null || deletingAsked || deletingApp == null) return;
+        leaveUnseen(deletingApp, id, false, deletingAll);
+    }
+
+    /** A confirmed Delete… with no screen open: the Forget without one (forgetNative) – the journal on the disk first (N5),
+     *  the page storage wiped at the next start, which also says how it ended. `revoked`: a PC kept the leave; `alone`: "All
+     *  my devices" that no PC carried. Limit: a process that ends before this (within the 20 + 15 s) leaves the company here,
+     *  and the person sees it at the next start and deletes it again. */
+    private static void leaveUnseen(android.content.Context app, String id, boolean revoked, boolean alone) {
+        if (forgetting != null) return; // a Forget runs: it is this one's (it says its end), or another's blocks the journal anyway
+        Companies rows = CompanyLink.companies(app, app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE));
+        int port = rows.portOf(id);
+        if (port < 0) return; // already gone: its Forget spoke
+        String gone = Entrance.originOf(port);
+        ForgetJournal owed = journal(app);
+        if (owed.blocks(id) || !owed.begin(id, gone, rows.deviceIdOf(id))) { Log.w("Autark", "leave: the Forget could not begin with no screen open; the company stays"); return; }
+        owed.alone(alone ? rows.nameOf(id) : null);
+        forgetting = id;
+        forgettingOrigin = gone;
+        forgetNative(app, rows, id, gone, revoked, false);
+    }
 
     /** A waiting Delete… goes once its company's link reaches a PC – posted, so it never cuts an open() or a status step short. */
     private void deleteWhenLinked() {
@@ -803,13 +833,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** Main thread, after the PC's answer to phone.leave (or none in time): its yes starts the Forget here; without it the
-     *  phone leaves alone (leaveAlone) – unless a PC's {t:'left'} started the Forget meanwhile. With no screen open the
-     *  company's PCs say {t:'left'} at the next link. */
+     *  phone leaves alone (leaveAlone) – unless a PC's {t:'left'} started the Forget meanwhile. With no screen open it goes
+     *  without one (leaveUnseen), a yes as a PC's leave, a no as alone. */
     private static void leaveAnswered(String id, String name, boolean kept) {
         deleting = null;
         deletingAsked = false;
         MainActivity shown = alive();
-        if (shown == null) return;
+        if (shown == null) { if (deletingApp != null) leaveUnseen(deletingApp, id, kept, !kept); return; }
         if (kept) shown.forgetLeft(id, "You left " + name + " on all your devices.");
         else if (!id.equals(forgetting)) shown.leaveAlone(id, name);
     }
@@ -819,7 +849,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  good), or none kept the leave in time – still deletes it here. Leaving on this phone never waits on a PC: this is the
      *  Forget of "Only this phone" (phone.forget too, while a PC is linked), and its end says the PCs keep the company. */
     private void leaveAlone(String id, String name) {
-        if (forgetting != null || !id.equals(companies.currentId()) || companies.portOf(id) < 0) {
+        if (companies.portOf(id) < 0) return; // already gone (a PC's {t:'left'} meanwhile): its Forget said how it ended
+        if (forgetting != null || !id.equals(companies.currentId())) {
             if (!id.equals(forgetting)) told(leaveNotKept(name)); // another company came in front meanwhile: nothing changed
             return;
         }
@@ -834,7 +865,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The end of leaveAlone: the company went from this phone only; a PC of it still has it. */
     static String leftAlone(String name) {
-        return name + " is deleted from this phone. No PC of yours in it confirmed in time, so a PC that still has it keeps it: delete it there too.";
+        return name + " is deleted from this phone. None of your PCs confirmed it, so a PC that still has " + name + " keeps it – delete it there too.";
     }
 
     /** A pinned PC of `company` said {t:'left'} (relay/PhoneConnection.onLeft): this phone's person left it on all their devices. */

@@ -156,7 +156,7 @@ public final class ForgetWipeTest {
         check(boot.contains("for (int used : companies.ports()) live.add(Entrance.originOf(used));") && boot.contains("owed.due(live, forgettingOrigin)"), "origins of paired companies and the running Forget's are never wiped at the start");
         check(boot.contains("if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);") && boot.indexOf("forgetNative(") < boot.indexOf("owed.due("), "the wipes run before any company opens, after the half-done Forget ended");
         String left = between(main, "private void wipeLeft(", "    private void leaveWeb()");
-        check(left.contains("if (wiped) {") && left.contains("owed.wiped(gone)") && left.contains("else owed.unproven();"), "a proven wipe clears the origin, a failed one stays and is said");
+        check(left.contains("if (wiped) {") && left.contains("owed.proven(gone)") && left.contains("else owed.unproven();"), "a proven wipe clears the origin (and, with none left, \"not proven\"), a failed one stays and is said");
         check(left.contains("PhoneWeb.forgetOrigin(web, gone, companies.size() == 0)"), "B1 at the start: a leftover origin's wipe keeps the gate cookie of the companies still paired");
 
         String all = main + web + todo + service + link + use;
