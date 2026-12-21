@@ -67,7 +67,7 @@ test('hearsAudio: the catalog flag first, else known listening families through 
 test('createListener: routes only listeners, sends the recording to the compatible adapter and reports a paid turn', async () => {
   const { listen, runs } = await listenerWith({ lists: { openrouter: ['google/gemini-3.8-flash', 'meta/llama-4-scout', 'gemini-deaf-1'] }, allowPaid: true });
   const heard = await listen(ask);
-  assert.deepEqual(heard, { text: 'A cello.', modelId: 'openrouter:google/gemini-3.8-flash', paid: true, costUsd: 0.001 });
+  assert.deepEqual(heard, { text: 'A cello.', modelId: 'openrouter:google/gemini-3.8-flash', accountId: 'acc_openrouter', paid: true, costUsd: 0.001 }, 'the account: another is asked when it answers about the file (2.1.84)');
   assert.equal(runs.length, 1);
   assert.equal(runs[0].engine, 'compatible');
   assert.equal(runs[0].input.model, 'google/gemini-3.8-flash');

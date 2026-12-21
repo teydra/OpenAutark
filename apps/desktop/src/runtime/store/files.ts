@@ -57,6 +57,11 @@ export class FileRepo {
     this.db.run('UPDATE files SET text_preview = ? WHERE id = ?', [text, id]);
   }
 
+  /** Forgets the cached text: the file reads as not extracted (not heard) yet. */
+  clearText(id: string): void {
+    this.db.run('UPDATE files SET text_preview = NULL WHERE id = ?', [id]);
+  }
+
   addRefs(id: string, delta: number): void {
     this.db.run('UPDATE files SET refs = MAX(0, refs + ?) WHERE id = ?', [delta, id]);
   }
