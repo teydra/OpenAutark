@@ -5,7 +5,8 @@
 //     the page's field; the agent's next browser call answers that the person has taken over; Hand back wakes it;
 //   * until then the status line says what a click (a tap) does, in one readable line (review of PR 918);
 //   * inline in the agent's confirm to-do (a card in a list) after Hand back, a wheel turn over the picture scrolls the
-//     list and takes nothing, a click there still takes it over (review of PR 918);
+//     list and takes nothing, a click there still takes it over, and a quiet hand back from elsewhere takes the
+//     keyboard off the picture (review of PR 918);
 //   * on the owner's paired phone (a device session) and on a colleague's phone (a person session the browser is shared
 //     with), both 390 × 844 with touch, the first tap presses the button and takes it over, Type plus keys land.
 // The phones' sessions come from token rows written into the test profile's database, as a pairing leaves them
@@ -210,8 +211,11 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
 
   // ---- review of PR 918: the browser inline in the agent's confirm to-do sits in a list that scrolls. Opened there and
   // handed back, a wheel turn over its picture is the list's (not taken, not held) while a click still takes it over
-  await agentDoes(`[[tool:tasks.add ${JSON.stringify({ title: 'Press the test page\'s button', for: 'person', ask: { type: 'confirm', instructions: 'Press the button, then hand back.', url: address, confirmLabel: 'Done' } })}]]`);
-  const todo = await until('the confirm to-do', async () => (await rpc.call('todos.list')).find((task) => task.widget?.type === 'confirm' && task.createdBy === manager.id));
+  // an ask says what it is about (catalog.ts askProblem): its notes carry the context
+  const asked = await agentDoes(`[[tool:tasks.add ${JSON.stringify({ title: 'Press the test page\'s button', for: 'person', notes: 'The test page\'s button shows that the shared browser reaches the page; I go on once you hand it back.', ask: { type: 'confirm', instructions: 'Press the button, then hand back.', url: address, confirmLabel: 'Done' } })}]]`);
+  assert.match(asked, /tasks\.add →/, asked.slice(0, 300));
+  const todo = await until(`the confirm to-do (the agent's answer: ${asked.replace(/\s+/g, ' ').slice(0, 300)})`, async () => (await rpc.call('todos.list')).find((task) => task.widget?.type === 'confirm' && task.createdBy === manager.id));
+  if ((await cell.getAttribute('aria-expanded')) === 'true') await cell.click(); // the side pane closed: nothing covers the card
   await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, todo.id);
   const openBrowser = page.getByRole('button', { name: 'Open browser', exact: true }).first();
   try {
@@ -222,7 +226,7 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
   }
   await openBrowser.click();
   await until('Open browser to take it over', taken);
-  const inline = page.locator('.workspace-screen:not(.global-pane .workspace-screen)').filter({ has: page.locator('.browser-touch') });
+  const inline = page.locator('.workspace-screen:not(.global-pane .workspace-screen)').filter({ has: page.locator('.browser-touch') }).first();
   await inline.getByRole('button', { name: 'Hand back', exact: true }).click();
   await until('the to-do\'s takeover to end', async () => !(await taken()));
   const card = inline.locator('.browser-touch[data-list-scroll] img');
@@ -242,8 +246,13 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
   await card.click({ position: { x: box.width / 2, y: box.height * 0.25 } });
   await clicks('a click on the card\'s picture to press the page\'s button', before);
   await until('the click to take it over', taken);
-  await inline.getByRole('button', { name: 'Hand back', exact: true }).click();
-  await until('the card\'s takeover to end', async () => !(await taken()));
+  // the takeover ends elsewhere (a quiet hand back, as another device or the to-do's Done gives it) while the picture
+  // holds the keyboard: the keyboard leaves the picture, so the next plain key does not take the browser again
+  const keyboardInPicture = () => page.evaluate(() => Boolean(document.activeElement?.closest('.browser-touch')));
+  await until('the card\'s picture to hold the keyboard while taken over', keyboardInPicture, 10_000);
+  await rpc.call('browser.takeover', { agentId: manager.id, on: false, wake: false });
+  await until('the card\'s takeover to end elsewhere', async () => !(await taken()));
+  await until('the keyboard to leave the card\'s picture', async () => !(await keyboardInPicture()), 10_000);
   assert.deepEqual(errors, [], 'no page errors in the window (to-do card)');
 
   // ---- the phones: sessions as a pairing leaves them (a device token of the owner's phone, a person token of Anna's)
