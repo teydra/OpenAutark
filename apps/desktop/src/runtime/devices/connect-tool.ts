@@ -1,19 +1,22 @@
 // The devices.connect tool for agents – "enter a code" (identity-sync §3.4, P5 30.11.2026: it stays for agents): the same
 // request as Settings › Devices "Enter a code" (remote.connect) with a Company ID or My ID. A Company ID makes this device
 // a device of a person of that company, a My ID one of that person's devices – either way it holds the company's key and
-// joins its sync. Because an agent asked, the request stops at 'confirm' until the person here says yes in Settings ›
-// Devices (remote.confirm); then both screens show the same 4-digit code and a person there accepts. This tool only asks.
-// Its security need: setup, and in Secure mode the person's own step (connectText).
-// Owns: devices.connect and DeviceLink (what the device tools read of pairing). Never: says yes or accepts for anyone, or returns keys.
+// joins its sync. A Company ID join names whom it joins as: `name`, else the profile name here, as the window sends it.
+// In Trust AI mode this company's own agent asks as the window does (CEO 21.12.2026, 2.1.82): both screens show the same
+// 4-digit code at once, and a person there – or an agent of theirs in Trust AI mode, devices.decide – accepts with it.
+// Anyone else's request (a linked PC's agent, a guest) stops at 'confirm' until the person here says yes in Settings ›
+// Devices (remote.confirm). Its security need: setup, and in Secure mode the person's own step (connectText).
+// Owns: devices.connect and DeviceLink (what the device tools read and decide of pairing). Never: accepts for the other side, or returns keys.
 
 import type { RemoteService } from '../remote/service.ts';
-import { json, type ToolDef } from '../tools/types.ts';
+import { modeOf } from '../security/policy.ts';
+import { json, localAgentId, type ToolContext, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { Meeting } from './rendezvous/service.ts';
 
-/** Pairing for devices.connect and devices.list (devices/connect.ts passes them). */
+/** Pairing for the device tools (devices/connect.ts passes them). */
 export interface DeviceLink {
-  remote: Pick<RemoteService, 'ids' | 'connect'>;
+  remote: Pick<RemoteService, 'ids' | 'connect' | 'state' | 'decide'>;
   meeting: Pick<Meeting, 'state'>;
 }
 
@@ -22,14 +25,20 @@ export function connectText(name: string): string {
   return `A device that joins a company holds the company's key and gets its chats, settings and secrets as its person may, so in Secure mode joining is ${name}'s own step: they enter the code in Settings › Devices. I tell ${name} which company and why.`;
 }
 
+/** The name the window proposes for my person (connect-rows.tsx profileName). */
+function profileName(ctx: ToolContext): string {
+  try { return ctx.services.settings.get().profile?.name?.trim() ?? ''; } catch { return ''; }
+}
+
 export function devicesConnect(link: DeviceLink): ToolDef {
-  return defineTool<{ code: string }>({
+  return defineTool<{ code: string; name?: string }>({
     name: 'devices.connect',
-    description: "Asks to add this device to a company, by its 9-digit Company ID or a person's My ID. With a Company ID it becomes a device of a person of that company, with a My ID one of that person's devices; either way it holds the company's key and joins its sync. The person here says yes in Settings › Devices first, then a person there accepts the same 4-digit code.",
+    description: "Asks to add this device to a company, by its 9-digit Company ID or a person's My ID. With a Company ID it becomes a device of a person of that company, with a My ID one of that person's devices; either way it holds the company's key and joins its sync. Both devices then show the same 4-digit code, and a person there – or their agent in Trust AI mode, with devices.decide – accepts with it.",
     inputSchema: {
       type: 'object',
       properties: {
         code: { type: 'string', minLength: 9, maxLength: 200, description: 'The 9-digit Company ID or My ID; when the device is on another subnet or a VPN, add its IPv4 address after @ (e.g. \"123 456 789 @ 192.168.2.20\").' },
+        name: { type: 'string', maxLength: 80, description: 'A Company ID: whom this device joins as – one of that company\'s people, or a new person\'s name. Default: the profile name here.' },
       },
       required: ['code'],
       additionalProperties: false,
@@ -37,12 +46,21 @@ export function devicesConnect(link: DeviceLink): ToolDef {
     category: 'device',
     needs: { gate: 'setup', personal: connectText },
     describe: (args) => ({ summary: `Ask to join the company of code ${args.code}`, resource: args.code, reversible: true, external: true }),
-    async run(args) {
-      const out = await link.remote.connect({ code: args.code, agent: true });
-      const as = out.kind === 'personal' ? `one of ${out.person || 'that person'}'s devices` : 'a device of a person of that company';
+    async run(args, ctx) {
+      // the window's request: this company's own agent in Trust AI mode; anyone else's waits for the person's yes
+      const own = localAgentId(ctx) !== undefined && modeOf(ctx.services.security) === 'trust';
+      const name = args.name?.trim() || profileName(ctx);
+      const out = await link.remote.connect({ code: args.code, ...(name ? { name } : {}), ...(own ? {} : { agent: true }) });
+      const company = out.company || 'that company';
+      const as = out.kind === 'personal' ? `one of ${out.person || 'that person'}'s devices` : out.myName ? `a device of ${out.myName}` : 'a device of a person of that company';
+      const next = out.status === 'confirm'
+        ? `This device would join ${company} as ${as}. The person here says yes in Settings › Devices (or cancels); then ${out.name} and this device show the same code, and a person there – or their agent in Trust AI mode, with devices.decide – accepts with it.`
+        : out.status === 'waiting'
+          ? `This device asks to join ${company} as ${as}. Whoever accepts there needs the code ${out.code}: a person of ${company} in Settings › Devices, or their agent in Trust AI mode with devices.decide. devices.requests shows how it stands.`
+          : out.reason || `The request is ${out.status}.`;
       return json({
         status: out.status, device: out.name, kind: out.kind, ...(out.company ? { company: out.company } : {}), ...(out.person ? { person: out.person } : {}),
-        next: `This device would join ${out.company || 'that company'} as ${as}. The person here says yes in Settings › Devices (or cancels); then ${out.name} and this device show the same code and a person there accepts.`,
+        ...(out.myName ? { joinsAs: out.myName } : {}), ...(out.status === 'waiting' && out.code ? { code: out.code } : {}), next,
       });
     },
   });
