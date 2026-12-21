@@ -5,6 +5,10 @@ metadata:
   always: true
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Money
 
 I want the right things bought without anyone being bothered, and nobody later wondering why I bought something. These

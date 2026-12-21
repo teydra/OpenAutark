@@ -74,7 +74,7 @@ export interface SecuritySettings {
   money: Allow;
   /** Who uses this PC, in both modes (absent = 'shared'; read it with pcUseOf). */
   pcUse?: PcUse;
-  /** Agents' feedback to Autark's maker, Trust AI mode only (absent = yes; read it with feedbackOf). */
+  /** Agents' feedback to Autark's maker, Trust AI mode only (absent = yes, or no while `message` stores 'ask'; read it with feedbackOf). */
   feedback?: Feedback;
 }
 
@@ -108,10 +108,15 @@ export const sameSecurity = (a: unknown, b: unknown): boolean => JSON.stringify(
 export type Feedback = 'yes' | 'ask' | 'no';
 export const FEEDBACK_CHOICES: readonly Feedback[] = ['yes', 'no'];
 
-/** What agents' feedback may do: 'yes' or 'no', never 'ask'. Secure mode and unreadable settings: no. Never chosen: yes. */
-export function feedbackOf(settings: Pick<SecuritySettings, 'mode' | 'feedback'> | undefined): Feedback {
+/**
+ * What agents' feedback may do: 'yes' or 'no', never 'ask'. Secure mode and unreadable settings: no. Never chosen: yes –
+ * but where the messages switch stores Ask, a never-chosen feedback held each report for the person until 21.12.2026, so
+ * it reads as no: nothing goes to the maker that did not go before, until the person picks Yes.
+ */
+export function feedbackOf(settings: Pick<SecuritySettings, 'mode' | 'feedback' | 'message'> | undefined): Feedback {
   if (settings?.mode !== 'trust') return 'no';
-  return settings.feedback === 'no' || settings.feedback === 'ask' ? 'no' : 'yes';
+  const stored = settings.feedback ?? (settings.message === 'ask' ? 'ask' : 'yes');
+  return stored === 'yes' ? 'yes' : 'no';
 }
 
 /** Who uses this PC (absent: the person too). */

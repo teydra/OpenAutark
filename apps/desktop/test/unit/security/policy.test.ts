@@ -30,6 +30,8 @@ test('Trust AI mode: everything open, also with an old Ask stored on any switch 
   assert.equal(verdict(asking, { agentId: 'ag_a', capability: 'read', path: outside }), 'open');
   assert.equal(verdict(trust({ feedback: 'no' }), { agentId: 'ag_a', capability: 'feedback' }), 'closed', 'only a feedback set to No holds');
   assert.equal(verdict(trust({ feedback: 'ask' }), { agentId: 'ag_a', capability: 'feedback' }), 'closed', 'Ask went: a stored one reads as No');
+  assert.equal(verdict(trust({ feedback: undefined, message: 'ask' }), { agentId: 'ag_a', capability: 'feedback' }), 'closed', 'never chosen while messages store Ask: No (it held each report before)');
+  assert.equal(verdict(trust({ feedback: undefined }), { agentId: 'ag_a', capability: 'feedback' }), 'open', 'never chosen: Yes');
   assert.equal(verdict(trust(), { agentId: 'ag_a', capability: 'write', path: path.join(places.data, 'security', 'trust', 'general.md') }), 'open', 'agents may edit agreements in Trust mode');
 });
 

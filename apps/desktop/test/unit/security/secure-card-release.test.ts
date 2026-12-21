@@ -208,15 +208,49 @@ test('a held write into Autark\'s setup (its own switch) is ended when Trust AI 
   assert.equal(h.sec.requests().length, 0);
 });
 
-test('a request saved by an older version (no stored step) is left alone: it is not guessed at, it expires', async () => {
+test('a request saved by an older version (no stored step): Secure mode leaves it alone (never guessed at); Trust AI mode ends it, waking nobody', async () => {
   const h = setup('secure');
   const old = { id: 'apr_old', agentId: 'ag_tom', agentName: 'Tom', at: h.clock.now(), capability: 'commands', summary: 'Run: npm install', fingerprint: 'fp_old' };
   new KvRepo(h.db).set('security.approvals', 'pending', [old], h.clock.now());
   h.sec.follow();
   assert.equal(h.sec.requests().length, 1);
   assert.equal(h.sec.requests()[0].trustOpens, undefined, 'without its step nothing is offered');
+  h.settings.update({ security: { ...securityOf(h.settings.get()), commands: 'yes' } } as never);
+  await h.later();
+  assert.equal(h.sec.requests().length, 1, 'Secure mode: still there, it expires');
   h.switchTo('trust');
   await h.later();
-  assert.equal(h.sec.requests().length, 1, 'still there');
+  assert.equal(h.sec.requests().length, 0, 'Trust AI mode holds nothing (CEO 21.12.2026)');
+  assert.equal(h.wakeRows().length, 0, 'its call gave up long since: nobody is sent to redo it');
+});
+
+// review of 3.1.17 (21.12.2026): the update that brings "Trust AI holds nothing" finds the steps the older app held – no
+// settings change follows it, so the start releases them
+test('the start in Trust AI mode releases what an older app held: to-dos done, the agent woken once, a step-less one quietly', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  const old = { id: 'apr_old', agentId: 'ag_tom', agentName: 'Tom', at: h.clock.now(), capability: 'money', summary: 'Pay the domain', fingerprint: 'fp_old' };
+  new KvRepo(h.db).set('security.approvals', 'pending', [old], h.clock.now()); // a confirm of 20.12.2026: no stored step
+  await textOf(h.sec, step({ chatId: chat.id, summary: 'Run: npm install' }));
+  const [todo] = h.tasks.todos(50);
+  h.switchTo('trust'); // as stored on disk before the start: nobody follows the settings yet
+  await h.later();
+  assert.equal(h.sec.requests().length, 2, 'held until the start looks at them');
+  assert.equal(h.sec.reconcile(), 2);
+  assert.deepEqual(h.sec.requests(), []);
+  assert.equal(h.tasks.get(todo.id)?.status, 'done');
+  assert.equal(h.tasks.get(todo.id)?.result?.summary, 'Trust AI allows it');
+  const wakes = h.wakeRows();
+  assert.equal(wakes.length, 1);
+  assert.equal(wakes[0].conversation_id, chat.id);
+  assert.match(wakes[0].note ?? '', /^Autark started again, and Trust AI mode now allows "Run: npm install" – held until now/);
+  assert.doesNotMatch(wakes[0].note ?? '', /changed the security settings|Pay the domain/);
+});
+
+test('the start in Secure mode keeps what is held as before', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  await textOf(h.sec, step({ chatId: h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id }));
+  assert.equal(h.sec.reconcile(), 0);
+  assert.equal(h.sec.requests().length, 1);
   assert.equal(h.wakeRows().length, 0);
 });

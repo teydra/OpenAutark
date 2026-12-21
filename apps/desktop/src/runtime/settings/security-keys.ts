@@ -50,7 +50,7 @@ export const SECURITY_SECTION: SectionDef = {
     allow('team', 'Hiring, changing and archiving agents'),
     allow('money', 'Spending money (closed in Secure mode whatever this says)'),
     { key: 'pcUse', about: 'Who uses this PC: shared = you work on it too, your files and apps stay yours; team = it is the AI team\'s own machine (agents read it in their prompt, both modes)', type: 'string', options: PC_USES, allowed: 'shared | team, or null (shared)' },
-    { key: 'feedback', about: 'Feedback from agents to Autark\'s maker (Trust AI mode; Secure mode sends none): yes = an agent sends it on its own, no = nothing is sent and nothing waits; your own Feedback button is separate', type: 'string', options: FEEDBACK_CHOICES, allowed: 'yes | no, or null (yes)' },
+    { key: 'feedback', about: 'Feedback from agents to Autark\'s maker (Trust AI mode; Secure mode sends none): yes = an agent sends it on its own, no = nothing is sent and nothing waits; your own Feedback button is separate', type: 'string', options: FEEDBACK_CHOICES, allowed: 'yes | no, or null (yes; no while message is ask)' },
   ],
 };
 

@@ -189,7 +189,11 @@ export class Security implements SecurityService {
     const now = this.services().clock.now();
     const ended = this.approvals().drop((request) => !live(request.runId) && (!allowsLateGrant(request) || now - request.at > GRANT_MS));
     this.endAsks(ended);
-    return ended.length;
+    // 21.12.2026 (review of 3.1.17): an update to an app whose Trust AI mode holds nothing finds the steps an older one held –
+    // no settings change follows to release them, so the start does (Secure mode's start stays as it was)
+    let released = 0;
+    try { if (this.current().mode === 'trust') released = this.releaseOpened('start'); } catch (error) { this.services().log.warn('held security requests not released at the start', { error: String(error) }); }
+    return ended.length + released;
   }
 
   /** Requests whose job ended unanswered: their to-dos end quietly – nobody is woken, no "Blocked" line (the turn is over). */
@@ -206,28 +210,35 @@ export class Security implements SecurityService {
    * it"), and an agent whose call had already given up is woken once per chat or task – with the steps it may have done by
    * now: the mode switch also writes the Manager a line, so an agent can retry on its own before this wake arrives. No
    * "once" grant is kept (the setting is the permission, a later Secure mode must ask again). A step that still asks, or is
-   * closed, stays.
+   * closed, stays. `why` says what released them: a settings change, or the start in Trust AI mode (reconcile). Returns how
+   * many it released.
    */
-  releaseOpened(): void {
+  releaseOpened(why: 'settings' | 'start' = 'settings'): number {
     const store = this.approvals();
     const held = store.list();
-    if (!held.length) return;
+    if (!held.length) return 0;
     const s = this.services();
     const settings = this.current();
     const places = this.places();
-    const label = settings.mode === 'trust' ? 'Trust AI allows it' : 'Settings allow it now';
+    const trust = settings.mode === 'trust';
+    const label = trust ? 'Trust AI allows it' : 'Settings allow it now';
     const woken = new Map<string, StoredRequest[]>();
+    let released = 0;
     for (const request of held) {
-      // a request without its step is from before 0.3.42: it has given up long since and expires – never guessed here
-      if (!request.step || decide(settings, places, { agentId: request.agentId, capability: request.capability, ...request.step }).verdict !== 'open') continue;
+      // a request without its step is from before 0.3.42 (or a confirm of 20.12.2026): Secure mode never guesses at it, it
+      // expires; in Trust AI mode its switch alone decides – a feedback set to No still holds it
+      if ((!request.step && !trust) || decide(settings, places, { agentId: request.agentId, capability: request.capability, ...(request.step ?? {}) }).verdict !== 'open') continue;
       const settled = store.settle(request.id, 'setting', 'opened'); // no click: a waiting call hears the settings did it
       if (!settled) continue;
+      released += 1;
       if (request.todoId) closeApprovalTodo(s, request.todoId, 'setting', label);
       if (settled.waited) continue; // a call is still waiting: it goes on by itself, nobody is woken
+      if (!request.step) continue; // its call gave up long since: what it was is not known exactly, so nobody is sent to redo it
       const key = `${request.agentId}\u0000${request.chatId ?? ''}\u0000${request.taskId ?? ''}`;
       woken.set(key, [...(woken.get(key) ?? []), request]);
     }
-    for (const requests of woken.values()) this.wakeAfterSettings(requests, label === 'Trust AI allows it');
+    for (const requests of woken.values()) this.wakeAfterSettings(requests, trust, why);
+    return released;
   }
 
   openApps(): string[] {
@@ -330,10 +341,14 @@ export class Security implements SecurityService {
   }
 
   /** The agent hears that its held steps need no answer any more – and does only what is still open. */
-  private wakeAfterSettings(requests: StoredRequest[], trust: boolean): void {
+  private wakeAfterSettings(requests: StoredRequest[], trust: boolean, why: 'settings' | 'start' = 'settings'): void {
     const steps = requests.slice(0, 5).map((request) => `"${request.summary}"`).join(', ') + (requests.length > 5 ? ` and ${requests.length - 5} more` : '');
     const them = requests.length === 1 ? 'it' : 'them';
-    const note = `${this.personName()} changed the security settings: ${trust ? 'Trust AI mode' : 'the new setting'} now allows ${steps} – held until now for ${this.personName()}'s answer – so nothing asks any more. If I already did ${them} since, or ${them === 'it' ? 'it is' : 'they are'} no longer needed, I do not run ${them} again; otherwise I do ${them} now.`;
+    const name = this.personName();
+    const head = why === 'start'
+      ? `Autark started again, and Trust AI mode now allows ${steps} – held until now for ${name}'s answer – so nothing asks any more.`
+      : `${name} changed the security settings: ${trust ? 'Trust AI mode' : 'the new setting'} now allows ${steps} – held until now for ${name}'s answer – so nothing asks any more.`;
+    const note = `${head} If I already did ${them} since, or ${them === 'it' ? 'it is' : 'they are'} no longer needed, I do not run ${them} again; otherwise I do ${them} now.`;
     this.wakeWith(requests[0], note);
   }
 

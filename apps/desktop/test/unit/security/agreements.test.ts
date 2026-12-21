@@ -20,7 +20,7 @@ test('Trust AI: what I decide, what stays the CEO\'s, and that the app holds non
 });
 
 test('Trust AI with an old Ask stored on any switch (CEO 21.12.2026: no Allow once in Trust AI): the same line, nothing is held', () => {
-  for (const change of [{ money: 'ask', publish: 'ask', message: 'ask' }, { commands: 'ask', setup: 'ask' }, { feedback: 'yes' }] as const) {
+  for (const change of [{ money: 'ask', publish: 'ask', message: 'ask', feedback: 'yes' }, { commands: 'ask', setup: 'ask' }, { feedback: 'yes' }] as const) {
     assert.equal(trust(change), TRUST_HEAD + CODE, JSON.stringify(change));
     assert.doesNotMatch(trust(change), /until the CEO answers|has not happened|still holds/);
   }
@@ -32,6 +32,8 @@ test('Trust AI: reports to the maker go unless switched off; an old Ask reads as
   assert.match(trust({ feedback: 'ask' }), off, 'Ask went 21.12.2026: a stored one is the cautious No');
   assert.doesNotMatch(trust({ message: 'ask', feedback: 'yes' }), /maker/);
   assert.doesNotMatch(trust({ feedback: null } as never), /maker/, 'absent = yes');
+  // review of 3.1.17: a never-chosen feedback held each report while messages stored Ask – it stays off, never turns into Yes
+  assert.match(trust({ feedback: null, message: 'ask' } as never), off, 'absent with messages on Ask = no');
 });
 
 test('Full Autark adds its line and takes nothing away', () => {
