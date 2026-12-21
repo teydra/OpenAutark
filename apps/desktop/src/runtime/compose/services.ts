@@ -288,7 +288,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // every save or delete is pushed as modes.changed, so the windows' and phones' cached mode lists load again.
   s.modes = new ModeLibrary({
     resources: paths.resources, data: paths.data, workspace: paths.workspace, clock, log,
-    skillNames: () => s.skills.list().map((skill) => skill.name),
+    skillNames: () => s.skills.list().flatMap((skill) => [skill.name, ...Object.keys(skill.replaces ?? {})]), // 2.1.89: an old merged name still resolves
     onChange: (key) => bus.emit('modes.changed', { key }),
   });
 

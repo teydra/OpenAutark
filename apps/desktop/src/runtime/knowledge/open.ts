@@ -4,7 +4,7 @@
 // project or of a folder is opened by the tool itself (tools/builtin/find.ts).
 // Owns: the ids and the paging. Never: returns a secret value, another chat than the agent's own or more than one page.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { parseFrontMatter } from '../skills/frontmatter.ts';
@@ -20,6 +20,8 @@ import { RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts'
 import { answerOf, partOf } from './search.ts';
 
 export const PAGE_CHARS = 6000;
+/** The largest file of a skill's folder that opens (a page or a file by its path). */
+const FILE_BYTES = 2 * 1024 * 1024;
 const GONE = 'This does not exist (any more). Search again with knowledge.find.';
 /** Chat lines shown before and after a found one. */
 const AROUND = 8;
@@ -156,6 +158,8 @@ function openSkill(services: RuntimeServices, agentId: string, ref: string, page
     const found = target.includes('/') ? undefined : pages.find((one) => one.name === pageName);
     const file = found?.file ?? skills.file?.(name, target, agentId);
     if (file) {
+      const size = statSync(file).size;
+      if (size > FILE_BYTES) throw new WorkforceError('bad_request', `${target} has ${Math.round(size / 1024)} KB; files up to ${FILE_BYTES / 1024 / 1024} MB open here.`);
       const raw = readFileSync(file, 'utf8');
       if (raw.includes('\u0000')) throw new WorkforceError('bad_request', `${target} is not a text file.`);
       const shown = found || /\.md$/i.test(file) ? readable(parseFrontMatter(raw).body) : raw;

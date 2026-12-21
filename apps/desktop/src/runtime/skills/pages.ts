@@ -25,7 +25,8 @@ interface WritableRoot { dir: string; readOnly: boolean; ownerAgentId?: string }
 export function skillFolders(visible: Copy, copies: readonly Copy[], roots: readonly WritableRoot[], chain: readonly string[]): string[] {
   const rank = (owner: string | undefined, builtin: boolean): number => (owner ? chain.indexOf(owner) : chain.length + (builtin ? 0.5 : 0));
   const seen = rank(visible.ownerAgentId, visible.source === 'builtin');
-  const layers: Array<{ dir: string; rank: number }> = [{ dir: visible.path, rank: seen < 0 ? -1 : seen }];
+  // Another agent's copy the viewer sees counts like a shared one: its own and its managers' overlays still come first.
+  const layers: Array<{ dir: string; rank: number }> = [{ dir: visible.path, rank: seen < 0 ? chain.length : seen }];
   let builtin = visible.source === 'builtin';
   for (const copy of copies) {
     const at = rank(copy.ownerAgentId, copy.source === 'builtin');
@@ -54,7 +55,7 @@ export function folderPages(skill: string, folders: readonly string[]): SkillPag
       const name = file.slice(0, -3).toLowerCase();
       if (found.has(name)) continue;
       const full = path.join(dir, file);
-      found.set(name, { skill, name, file: full, description: pageDescription(full) });
+      found.set(name, { skill, name, file: full, description: knownDescription(full) });
     }
   }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -88,6 +89,21 @@ export function writePage(dir: string, page: string, text: string, given: string
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, ownHead ? text : pageText(text, kept), 'utf8');
   return { file, description: kept || pageDescription(file) };
+}
+
+const described = new Map<string, string>(); // `<file>|<revision>` → description: a page unchanged since is not read again
+
+/** pageDescription of a page file as it stands now, read once per revision (the catalogue lists pages on every prompt). */
+function knownDescription(file: string): string {
+  const stat = safeStat(file);
+  if (!stat) return '';
+  const key = `${file}|${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+  const known = described.get(key);
+  if (known !== undefined) return known;
+  if (described.size >= 2000) described.clear();
+  const description = pageDescription(file);
+  described.set(key, description);
+  return description;
 }
 
 /** A page's description: its front matter's, else (with `fallback`) its first heading and sentence. */

@@ -109,6 +109,15 @@ test('an old name a merged skill took in opens what it became, and a mode that l
     assert.match(whole, /^\(app-guide is now part of the skill app\)\nSkill app, loaded/);
     assert.deepEqual(skills.resolve('app-settings', 'low'), { name: 'app', page: 'settings' });
     assert.equal(skills.resolve('unknown-skill', 'low'), undefined);
+    for (const key of ['constructor', '__proto__', 'tostring', 'hasownproperty']) assert.equal(skills.resolve(key, 'low'), undefined, `${key} is no old name`);
+
+    // A feed folder not yet renewed still holds the old built-in skill: the name it was merged into stands for it.
+    const feed = path.join(root, 'feed');
+    write(path.join(feed, 'app-settings', 'SKILL.md'), '---\nname: app-settings\ndescription: The old separate skill.\n---\n\nMARKER-STALE\n');
+    const fed = new SkillLibrary({ paths: { workspace: path.join(root, 'workspace'), resources: path.join(root, 'resources') }, clock: new ManualClock(), home: '', feedSkills: () => feed });
+    assert.equal(fed.get('app-settings', 'low'), undefined, 'the stale built-in copy is gone');
+    assert.deepEqual(fed.resolve('app-settings', 'low'), { name: 'app', page: 'settings' });
+    assert.ok(!fed.list('low').some((info) => info.name === 'app-settings'));
 
     // `app` is tagged for video only: in general it is in the index only because the mode still lists an old name of it.
     assert.ok(!skills.indexFor(agent('low'), GENERAL_MODE).some((info) => info.name === 'app'));
@@ -161,14 +170,44 @@ test('skills.save with page keeps a notepad page in my own folder: the built-in 
     assert.ok(skills.pages('app', 'low').some((page) => page.name === 'my-mail-text'));
     assert.ok(skills.pages('app', 'low').some((page) => page.name === 'look'), 'the shipped pages still reach my copy');
 
-    for (const page of ['../x', 'SKILL', 'Upper', 'a b']) {
+    for (const page of ['../x', 'SKILL', 'Upper', 'a b', 'skill', 'readme', 'skill.md', 'nul', 'con', 'com1', 'lpt9']) {
       const refused = await saveTool.run({ name: 'app', page, text: 'x' } as never, ctx) as Result;
       assert.equal(refused.isError, true, `page ${page} refused`);
+      if (page !== 'Upper') assert.throws(() => skills.savePage({ name: 'app', page, text: 'x', ownerAgentId: 'low' }), /Page names/, `the library refuses ${page} too`);
     }
+    assert.match(readFileSync(path.join(workspace, 'agents', 'low', 'skills', 'app', 'SKILL.md'), 'utf8'), /My app skill\./, 'my SKILL.md is still mine');
     const empty = await saveTool.run({ name: 'app', page: 'blank', text: '  ' } as never, ctx) as Result;
     assert.equal(empty.isError, true, 'an empty page is refused');
     const mixed = await saveTool.run({ name: 'app', page: 'x', text: 'x', main: true } as never, ctx) as Result;
     assert.equal(mixed.isError, true, 'main belongs to the skill, not a page');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('my page comes first also on another agent\'s skill; a changed page shows its new description; a huge file does not open', async () => {
+  const { root, workspace, skills } = fixture();
+  try {
+    // "other" stands apart from low's route; low still sees other's skill, as nothing else has its name.
+    const theirs = path.join(workspace, 'agents', 'other', 'skills', 'their-notes');
+    write(path.join(theirs, 'SKILL.md'), '---\nname: their-notes\ndescription: Notes of other.\n---\n\nTheirs.\n');
+    write(path.join(theirs, 'steps.md'), '# Steps\n\nMARKER-THEIRS\n');
+    skills.invalidate();
+    assert.equal(skills.get('their-notes', 'low')?.info.ownerAgentId, 'other');
+    const mine = skills.savePage({ name: 'their-notes', page: 'steps', text: 'MARKER-MINE', ownerAgentId: 'low' });
+    assert.equal(mine.file, path.join(workspace, 'agents', 'low', 'skills', 'their-notes', 'steps.md'));
+    assert.equal(skills.pages('their-notes', 'low').find((page) => page.name === 'steps')?.file, mine.file, 'my own page wins over the copy I only see');
+    assert.match(readFileSync(path.join(theirs, 'steps.md'), 'utf8'), /MARKER-THEIRS/, 'their page stays as it was');
+
+    // The page list reads a page's description again once the file changed.
+    const look = path.join(root, 'resources', 'skills', 'app', 'look.md');
+    assert.equal(skills.pages('app', 'low').find((page) => page.name === 'look')?.description, 'I open this when the look is to change.');
+    write(look, '---\ndescription: "I open this when colours are to change."\n---\n\n# Look\n');
+    skills.invalidate();
+    assert.equal(skills.pages('app', 'low').find((page) => page.name === 'look')?.description, 'I open this when colours are to change.');
+
+    write(path.join(root, 'resources', 'skills', 'app', 'scripts', 'big.txt'), 'x'.repeat(2 * 1024 * 1024 + 1));
+    const big = await openTool.run({ id: 'app', file: 'scripts/big.txt' } as never, toolContext(skills, 'low')) as Result;
+    assert.equal(big.isError, true);
+    assert.match(textOf(big), /scripts\/big\.txt has 2048 KB; files up to 2 MB open here\./);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

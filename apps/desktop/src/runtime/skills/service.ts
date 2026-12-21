@@ -33,7 +33,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { parseFrontMatter } from './frontmatter.ts';
-import { derivedFromOf, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillReplaces, skillText, withoutWindow } from './skill-file.ts';
+import { derivedFromOf, isPageFile, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillReplaces, skillText, withoutWindow } from './skill-file.ts';
 import { skillLink, storeLinkedSkill } from './install-storage.ts';
 import { folderFile, folderPages, skillFolders, writePage } from './pages.ts';
 import { fallbackDescription } from '../../shared/text/external.ts';
@@ -41,6 +41,7 @@ import { fallbackDescription } from '../../shared/text/external.ts';
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const INDEX_CAP = 30; // skill descriptions per prompt (beyond: knowledge.find)
 const CACHE_MS = 3000;
+const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/; // Windows opens these as devices, not files
 /** A concrete copy's id (SkillInfo.id): the hash of its SKILL.md path, so a client names a copy without sending a path. */
 const skillId = (file: string): string => createHash('sha256').update(path.resolve(file)).digest('hex');
 
@@ -196,9 +197,10 @@ export class SkillLibrary implements SkillService {
     if (visible.has(wanted)) return { name: wanted };
     const chain = viewerId ? this.chainOf(viewerId) : [];
     const reachable = (entry: Entry) => !entry.info.ownerAgentId || chain.includes(entry.info.ownerAgentId);
-    const taker = this.entries().filter(reachable).find(entry => entry.info.replaces?.[wanted] !== undefined && visible.has(entry.info.name));
+    const takes = (entry: Entry) => !!entry.info.replaces && Object.hasOwn(entry.info.replaces, wanted);
+    const taker = this.entries().filter(reachable).find(entry => takes(entry) && visible.has(entry.info.name));
     if (!taker) return undefined;
-    const page = taker.info.replaces?.[wanted];
+    const page = taker.info.replaces![wanted];
     return page ? { name: taker.info.name, page } : { name: taker.info.name };
   }
 
@@ -226,7 +228,7 @@ export class SkillLibrary implements SkillService {
   savePage(input: SkillPageSaveInput): SkillPage & { created: boolean } {
     const viewer = input.ownerAgentId;
     const page = input.page.trim().toLowerCase().replace(/\.md$/i, '');
-    if (!SKILL_NAME.test(page)) throw new WorkforceError('bad_request', 'Page names are lowercase letters, digits and hyphens.');
+    if (!SKILL_NAME.test(page) || !isPageFile(`${page}.md`) || DEVICE_NAME.test(page)) throw new WorkforceError('bad_request', 'Page names are lowercase letters, digits and hyphens; skill, readme and Windows device names (con, nul, com1 …) are taken.');
     if (!input.text.trim()) throw new WorkforceError('bad_request', 'A page needs text. Nothing was saved.');
     const name = this.resolve(input.name, viewer)?.name ?? input.name.trim().toLowerCase();
     if (!SKILL_NAME.test(name)) throw new WorkforceError('bad_request', 'Skill names are lowercase letters, digits and hyphens.');
@@ -416,8 +418,10 @@ export class SkillLibrary implements SkillService {
         entries.push(entry);
       }
     }
-    this.cache = { at: now, entries };
-    return entries;
+    // 2.1.89: a built-in name another built-in skill took in (metadata.replaces) is gone, also from a feed folder not yet renewed.
+    const taken = new Set(entries.filter(entry => entry.info.source === 'builtin').flatMap(entry => Object.keys(entry.info.replaces ?? {}).filter(old => old !== entry.info.name)));
+    this.cache = { at: now, entries: taken.size ? entries.filter(entry => entry.info.source !== 'builtin' || !taken.has(entry.info.name)) : entries };
+    return this.cache.entries;
   }
 }
 
