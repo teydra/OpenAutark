@@ -16,11 +16,13 @@
 // owner 21.12.2026 (task 2.1.74): a recorded lock pattern replayed its first move sideways; the pattern is stored as dots
 // and replayed through the live dot centres once the screen is still. A pattern stroke has no points but its dots, the
 // pattern view's element (host) and its dot grid (input-pattern.ts); the host is matched like any pressed element.
+// Review of PR 894: a lock-screen finger trace of an older app (S2) and a pattern that left the phone locked (S1) are
+// neither stored nor entered (wrongOnLock in input-pattern.ts): each replay would enter a wrong pattern, each costs a try.
 // Owns: the value format, the replay plan, the after-check, the description and hint. Never: talks to a device or the
 // vault, or puts a point, a label or a stroke count into a text an agent reads.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { dotCentres, patternMs, patternOf, retimed } from './input-pattern.ts';
+import { dotCentres, patternMs, patternOf, retimed, wrongOnLock } from './input-pattern.ts';
 
 export const INPUT_KIND = 'input-sequence' as const;
 export const INPUT_PREFIX = 'autark-input/1';
@@ -116,7 +118,7 @@ export interface PlannedStroke { t: number; d: number; points: Array<{ x: number
 export type ReplayPlan =
   /** labelsChecked: every touch began and ended on a labelled element, so a shuffled keypad would have been refused. */
   | { ok: true; strokes: PlannedStroke[]; moved: boolean; layoutChecked: boolean; labelsChecked: boolean }
-  | { ok: false; code: 'size' | 'app' | 'locked' | 'unreadable' | 'layout' | 'missing' | 'shuffled' | 'outside' | 'long' | 'title'; reason: string };
+  | { ok: false; code: 'size' | 'app' | 'locked' | 'unreadable' | 'layout' | 'missing' | 'shuffled' | 'outside' | 'long' | 'title' | 'trace' | 'failed'; reason: string };
 
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -166,6 +168,8 @@ export function buildValue(raw: RawRecording, meta: { surface: Surface; device: 
     kept.push({ t, d: Math.max(1, Math.round(finite(stroke.d) ? stroke.d : p[p.length - 1][2])), p });
   }
   if (!kept.length) throw new WorkforceError('conflict', 'The recording holds no touch or click, so nothing was stored.');
+  const wrong = wrongOnLock({ locked: raw.locked, changes: raw.changed }, meta.surface, { w, h }, kept);
+  if (wrong) throw new WorkforceError('conflict', `Nothing was stored: ${wrong.reason}`);
   if (replayLength(replayTiming(kept, (host) => px(elements[host].b, w, h))) > REPLAY_MAX_MS) throw new WorkforceError('bad_request', `Entering this recording would take longer than ${REPLAY_MAX_MS / 1000} s even with the pauses shortened (a very long press or swipe), so it could never be replayed; nothing was stored. Ask the person to record it again, a little quicker.`);
   const fingerprint = (Array.isArray(raw.clickables) ? raw.clickables.slice(0, MAX_CLICKABLES) : []).map(box).filter((b): b is Box => Boolean(b)).map((b) => norm(b, w, h));
   const screen: InputValue['screen'] = { w, h };
@@ -298,6 +302,8 @@ const shape = (w: number, h: number) => (w > h ? 'landscape' : 'portrait');
 export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
   const { w, h } = value.screen;
   const device = value.surface === 'android' ? 'phone' : 'window';
+  const wrong = wrongOnLock(value, value.surface, value.screen, value.strokes);
+  if (wrong) return { ok: false, code: wrong.code, reason: wrong.reason[0].toUpperCase() + wrong.reason.slice(1) };
   if (Math.abs(now.w - w) > 2 || Math.abs(now.h - h) > 2 || (finite(value.screen.rotation) && finite(now.rotation) && value.screen.rotation !== now.rotation)) {
     const turned = shape(now.w, now.h) !== shape(w, h);
     return { ok: false, code: 'size', reason: `The ${device} is ${Math.round(now.w)}×${Math.round(now.h)} ${shape(now.w, now.h)} now; it was recorded at ${w}×${h} ${shape(w, h)}. ${turned ? (value.surface === 'android' ? 'Turn the phone back' : 'Bring the window back to its size') : (value.surface === 'android' ? 'The display size changed' : 'Resize the window to the recorded size')}, or ask the person to record it again.` };

@@ -35,8 +35,26 @@ public final class RecordRule {
     static final String OTHER_APP = "A tap landed in another app than the one in front at Start, and a replay stays in one app.";
     static final String LOST_TAP = "A tapped button was gone before the recording could read it.";
     static final String UNREAD = "The recording could not be read to its end.";
+    static final String IN_PAUSE = "A try was made on the lock screen during Pause, so the recording no longer holds the last try. Make the try again after Resume, or tap ✕ and record it again.";
+    /** Why a pattern that began on the lock screen is not kept (review of PR 894, S1, S6; unlockRefusal). */
+    static final String STILL_LOCKED = "The phone is still locked: the recorded try did not unlock it.";
+    static final String UNLOCKED_OTHERWISE = "The phone unlocked, but not right after the recorded pattern (a fingerprint or the face, perhaps), so that pattern may have been a wrong try. Record it again and unlock with the pattern alone.";
+    /** A pattern that unlocks the phone has the lock screen gone within this long of its end (ms). */
+    static final long UNLOCK_MS = 2_000;
 
     private RecordRule() {}
+
+    /**
+     * Why a take that began on the lock screen cannot be kept, or null (review of PR 894, S1, S6): its pattern must be the try
+     * that unlocked the phone. Still locked now: that try failed, and a replay would enter a wrong pattern again and again.
+     * Unlocked, but not within UNLOCK_MS of that try's end (`unlockedInTime` false): a fingerprint or the face did it after
+     * what may have been a wrong try. Only for a take with a pattern: a SIM PIN leaves the phone locked and is still kept.
+     */
+    static String unlockRefusal(boolean lockedAtStart, boolean pattern, boolean unlockedInTime, boolean lockedNow) {
+        if (!lockedAtStart || !pattern) return null;
+        if (lockedNow) return STILL_LOCKED;
+        return unlockedInTime ? null : UNLOCKED_OTHERWISE;
+    }
 
     /**
      * Whether text changed that no tap explains: each change needs a tap of its own within TYPED_WINDOW_NANOS before or after
@@ -144,11 +162,12 @@ public final class RecordRule {
     /**
      * Felix's review 08.12.2026: the bar promises "die KI sieht nichts davon", so while a recording runs no screen read
      * reaches the AI – not from this link (its steps wait behind the recording anyway) and not from another PC's link.
-     * The refusal for `what`, or null when no recording runs.
+     * The refusal for `what`, or null when no recording runs. It says that nothing was touched (review of PR 894, M1): the
+     * PC reads that and keeps a stored input ready instead of asking the person's OK for a replay that never began.
      */
     static String whileRecording(boolean recording, String what) {
         return recording ? "The person is entering a private code on the phone right now, so " + what
-                + " must wait until it ends (three minutes at most)." : null;
+                + " must wait until it ends (three minutes at most). Nothing was touched." : null;
     }
 
     /**

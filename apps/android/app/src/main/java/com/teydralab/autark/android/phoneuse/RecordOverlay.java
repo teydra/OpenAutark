@@ -19,6 +19,7 @@
 package com.teydralab.autark.android.phoneuse;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
@@ -76,8 +77,8 @@ final class RecordOverlay {
     private boolean saying, again;
     /** Why the take cannot be replayed (RecordRule), shown until a new try clears it; null: the normal line. */
     private String notice;
-    /** The bar's top edge on the screen, in pixels: where the person left it. */
-    private int barY;
+    /** The bar's top edge on the screen, in pixels: where the person left it; -1 until it is first placed (0 is the top). */
+    private int barY = -1;
     private float dp;
     private int screenW, screenH;
 
@@ -155,9 +156,8 @@ final class RecordOverlay {
     private void build() {
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         dp = metrics.density; // rounded per size below: 48 dp stays 48 dp at 2.25
-        screenW = metrics.widthPixels;
-        screenH = metrics.heightPixels;
-        if (barY == 0) barY = Math.round(36 * dp); // below the status bar, above the keypad; later where the person put it
+        measure();
+        if (barY < 0) barY = Math.round(36 * dp); // below the status bar, above the keypad; later where the person put it
         bar = new DragBar(context);
         bar.setOrientation(LinearLayout.VERTICAL);
         bar.setPadding(Math.round(14 * dp), Math.round(10 * dp), Math.round(12 * dp), Math.round(12 * dp));
@@ -173,6 +173,13 @@ final class RecordOverlay {
         barParams.x = margin();
         barParams.y = barY;
         refill();
+    }
+
+    /** The screen's size now: the phone may turn while the bar is up (review of PR 894, M6). */
+    private void measure() {
+        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        screenW = metrics.widthPixels;
+        screenH = metrics.heightPixels;
     }
 
     private int margin() { return Math.round(10 * dp); }
@@ -314,12 +321,14 @@ final class RecordOverlay {
         return button;
     }
 
-    /** The bar to a new top edge, kept whole on the screen (the one way to move it: a drag). */
+    /** The bar to a new top edge, kept whole on the screen as it is now (a drag; a turn of the phone keeps the edge). */
     private void moveBar(int top) {
         if (bar == null) return;
+        measure();
         int height = Math.max(bar.getHeight(), Math.round(60 * dp));
         barY = TodoPlace.movePanel(0, top, 0, 0, 1, height, screenW, screenH)[1];
         barParams.y = barY;
+        barParams.width = barWidth();
         try { windows.updateViewLayout(bar, barParams); } catch (RuntimeException gone) { /* the bar is already gone */ }
     }
 
@@ -331,6 +340,12 @@ final class RecordOverlay {
         private boolean dragging;
 
         DragBar(Context context) { super(context); }
+
+        /** The phone turned: the bar takes the new width and stays on the screen, its buttons laid out anew (unless it says its last line). */
+        @Override protected void onConfigurationChanged(Configuration config) {
+            super.onConfigurationChanged(config);
+            post(() -> { moveBar(barY); if (!saying) refill(); });
+        }
 
         private void follow(MotionEvent event) {
             if (!dragging && Math.abs(event.getRawY() - downY) > slop) dragging = true;

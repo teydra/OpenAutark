@@ -16,11 +16,12 @@ import { SEGMENT_MS } from '../../../src/runtime/secrets/input-pattern.ts';
 
 const W = 1000, H = 2000;
 const grid = (dy = 0): Box[] => [0, 1, 2].flatMap((row) => [0, 1, 2].map((col) => [100 + col * 300, 1000 + row * 300 + dy, 300 + col * 300, 1200 + row * 300 + dy] as Box));
-/** A 3×3 pattern: one finger through dots 0 → 4 → 8. */
+/** An app's own 3×3 grid (unlocked phone): one finger through keys 0 → 4 → 8. On the lock screen such a trace is refused (S2 below). */
+const APP = 'com.example.bank';
 function raw(over: Partial<RawRecording> = {}): RawRecording {
   const dots = grid();
   return {
-    screen: { w: W, h: H, rotation: 0 }, app: 'com.android.systemui', locked: true, changed: true,
+    screen: { w: W, h: H, rotation: 0 }, app: APP, changed: true,
     elements: [0, 4, 8].map((i) => ({ cls: 'View', b: dots[i] })),
     strokes: [{ t: 0, d: 600, p: [[200, 1100, 0, 0], [500, 1400, 300, 1], [800, 1700, 600, 2]] }],
     clickables: dots, ...over,
@@ -28,9 +29,11 @@ function raw(over: Partial<RawRecording> = {}): RawRecording {
 }
 const meta = { surface: 'android' as const, device: 'dev_s9', model: 'S9', at: 1, agent: 'Konrad' };
 const now = (over: Partial<ScreenNow> = {}, dy = 0): ScreenNow => ({
-  w: W, h: H, rotation: 0, app: 'com.android.systemui', locked: true, readable: true,
+  w: W, h: H, rotation: 0, app: APP, locked: false, readable: true,
   nodes: grid(dy).map((b) => ({ cls: 'View', b, clickable: true })), ...over,
 });
+/** One tap on the lock screen's keypad (a SIM PIN key): one point, as the app records every lock-screen touch today. */
+const keyTap = { t: 0, d: 80, p: [[200, 1100, 0, 0]] as Array<[number, number, number, number]> };
 
 test('a value survives the text round trip and its hint names its state, never its content', () => {
   const value = buildValue(raw(), meta);
@@ -45,7 +48,8 @@ test('a value survives the text round trip and its hint names its state, never i
 test('buildValue normalizes points, refuses empty or oversized recordings, and keeps the last 20 log lines', () => {
   const value = buildValue(raw(), meta);
   assert.deepEqual(value.strokes[0].p[1], [0.5, 0.7, 300, 1]);
-  assert.equal(value.locked, true);
+  assert.equal(value.locked, undefined);
+  assert.equal(buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [keyTap] }), meta).locked, true);
   assert.throws(() => buildValue(raw({ strokes: [] }), meta), /no touch or click/);
   assert.throws(() => buildValue(raw({ strokes: Array.from({ length: MAX_STROKES + 1 }, () => raw().strokes[0]) }), meta), /at most/);
   assert.throws(() => buildValue(raw({ screen: { w: 0, h: 0 } }), meta), /screen size/);
@@ -65,7 +69,7 @@ test('bestOffset finds one common shift and none beyond 15 %', () => {
   assert.equal(plan.ok ? 'ok' : plan.code, 'layout');
 });
 
-test('planReplay: pattern on the lock screen follows a small shift, refuses an unlocked phone, a turned one and an empty tree', () => {
+test('planReplay: a trace in an app follows a small shift, refuses a locked phone, a turned one and an empty tree', () => {
   const value = buildValue(raw(), meta);
   const shifted = planReplay(value, now({}, 30));
   assert.equal(shifted.ok, true);
@@ -74,17 +78,44 @@ test('planReplay: pattern on the lock screen follows a small shift, refuses an u
     assert.equal(shifted.moved, true);
   }
   const codes = (screen: ScreenNow) => { const plan = planReplay(value, screen); return plan.ok ? 'ok' : plan.code; };
-  assert.equal(codes(now({ locked: false })), 'locked');
+  assert.equal(codes(now({ locked: true })), 'locked');
   assert.equal(codes(now({ w: H, h: W })), 'size');
   assert.equal(codes(now({ rotation: 1 })), 'size');
   assert.equal(codes(now({ readable: false, nodes: [] })), 'unreadable');
   assert.equal(codes(now({ app: 'com.other' })), 'app');
+  // A recording of the lock screen's keypad is refused on an unlocked phone.
+  const keys = buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [keyTap] }), meta);
+  assert.equal(planReplay(keys, now({ app: 'com.android.systemui', locked: true })).ok, true);
+  const unlocked = planReplay(keys, now({ app: 'com.android.systemui' }));
+  assert.equal(unlocked.ok ? 'ok' : unlocked.code, 'locked');
 });
 
-test('planReplay (2#17, batch-5 A2 "when I am in the Autark app I cannot unlock the phone"): the keyguard reports no app, so the Autark app under the lock screen does not stop the pattern', () => {
-  const value = buildValue(raw(), meta);
-  const plan = planReplay(value, now({ app: '' }));
-  assert.equal(plan.ok, true);
+test('review of PR 894, S2: a lock-screen finger trace of an older app is neither stored nor entered; a key tap there and a trace in an app still are', () => {
+  const lockedTrace = raw({ locked: true, app: 'com.android.systemui' });
+  assert.throws(() => buildValue(lockedTrace, meta), (error: Error) => /Nothing was stored/.test(error.message) && /older version of the Autark app/.test(error.message) && /record it again/.test(error.message));
+  // A value stored before the fix: as an older desktop built it (locked, the trace kept as points).
+  const stored = { ...buildValue(raw(), meta), app: 'com.android.systemui', locked: true };
+  const back = parseInput(serializeInput(stored));
+  const plan = planReplay(back, now({ app: 'com.android.systemui', locked: true }));
+  assert.equal(plan.ok ? 'ok' : plan.code, 'trace');
+  if (!plan.ok) {
+    assert.match(plan.reason, /older version of the Autark app/);
+    assert.doesNotMatch(plan.reason, /Nothing was touched/, 'replayInput adds it');
+  }
+  // Before the size check too: nothing about it can be fixed by turning the phone.
+  const turned = planReplay(back, now({ app: 'com.android.systemui', locked: true, w: H, h: W }));
+  assert.equal(turned.ok ? 'ok' : turned.code, 'trace');
+  // Not refused: several one-point taps on the lock screen (a SIM PIN), an older app's key tap of two points a few pixels
+  // apart, a trace in an app, a PC drag.
+  assert.equal(buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [keyTap, { ...keyTap, t: 300 }] }), meta).strokes.length, 2);
+  const oldTap = { t: 0, d: 60, p: [[200, 1100, 0, 0], [204, 1103, 30, 0], [210, 1106, 60, 0]] as Array<[number, number, number, number]> };
+  const oldPin = buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [oldTap, { ...oldTap, t: 400 }] }), meta);
+  assert.equal(planReplay(oldPin, now({ app: 'com.android.systemui', locked: true })).ok, true);
+  // 40 px on a 1000 px wide screen is more than a tap's jitter: refused like a pattern.
+  const drag = { ...oldTap, p: [[200, 1100, 0, 0], [240, 1100, 60, 0]] as Array<[number, number, number, number]> };
+  assert.throws(() => buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [drag] }), meta), /older version of the Autark app/);
+  assert.equal(planReplay(buildValue(raw(), meta), now()).ok, true);
+  assert.doesNotThrow(() => buildValue({ ...raw(), locked: true }, { ...meta, surface: 'windows' }));
 });
 
 test('planReplay: a recording made without a readable tree checks only size and app', () => {
@@ -94,10 +125,11 @@ test('planReplay: a recording made without a readable tree checks only size and 
   if (plan.ok) assert.equal(plan.layoutChecked, false);
 });
 
-test('judgeAfter: an unlocked phone or another app is a change; the same pattern grid is not', () => {
+test('judgeAfter: an unlocked phone or another app is a change; the same grid is not', () => {
   const value = buildValue(raw(), meta);
   assert.equal(judgeAfter(value, now(), now()), 'same');
-  assert.equal(judgeAfter(value, now(), now({ locked: false, app: 'com.android.launcher' })), 'changed');
+  assert.equal(judgeAfter(value, now({ locked: true }), now()), 'changed');
+  assert.equal(judgeAfter(value, now(), now({ app: 'com.android.launcher' })), 'changed');
   assert.equal(judgeAfter(value, now(), now({ nodes: [] , readable: true })), 'changed');
 });
 
@@ -254,6 +286,29 @@ test('pattern: the recorded grid (a padded view) wins over the formula; without 
   for (const grid of [gridOf(HOST).slice(1), gridOf(HOST).map((n, i) => (i === 3 ? 1.2 : n)), 'grid']) {
     assert.equal(buildValue(patternRaw([1, 5, 9, 6], { grid }), meta).strokes[0].grid, undefined);
   }
+});
+
+test('planReplay (2#17, batch-5 A2 "when I am in the Autark app I cannot unlock the phone"): the keyguard reports no app, so the Autark app under the lock screen does not stop the pattern', () => {
+  const value = buildValue(patternRaw([1, 5, 9, 6]), meta);
+  const plan = planReplay(value, { ...lockScreen(), app: '' });
+  assert.ok(plan.ok, plan.ok ? '' : plan.reason);
+});
+
+test('review of PR 894, S1: a pattern that left the phone locked (a wrong try) is neither stored nor entered; a SIM PIN that keeps it locked still is', () => {
+  const wrongTry = { ...patternRaw([1, 5, 9, 6]), changed: false };
+  assert.throws(() => buildValue(wrongTry, meta), (error: Error) => /Nothing was stored/.test(error.message) && /stayed locked/.test(error.message));
+  // One stored before the fix: every replay would have entered the wrong try again.
+  const stored = parseInput(serializeInput({ ...buildValue(patternRaw([1, 5, 9, 6]), meta), changes: false }));
+  const plan = planReplay(stored, lockScreen());
+  assert.equal(plan.ok ? 'ok' : plan.code, 'failed');
+  if (!plan.ok) {
+    assert.doesNotMatch(plan.reason, /[1-9]/, 'no dot and no count');
+    assert.doesNotMatch(plan.reason, /Nothing was touched/, 'replayInput adds it');
+  }
+  // A SIM PIN keeps the phone locked by design, and an unlocking pattern (changed) is kept.
+  const pin = buildValue(raw({ locked: true, app: 'com.android.systemui', changed: false, strokes: [keyTap, { ...keyTap, t: 300 }] }), meta);
+  assert.equal(pin.changes, false);
+  assert.equal(buildValue(patternRaw([1, 5, 9, 6]), meta).changes, true);
 });
 
 test('pattern: dots that are not 4–9 distinct cells 1–9, or no pattern view, store nothing', () => {

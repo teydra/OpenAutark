@@ -6,10 +6,14 @@
 // view's cells as each one is added (PatternDots) and kept as dots 1-9 with the view's element, never as a finger's trace (his
 // pattern's replay went sideways). A scroll, a long press, typing no tap explains (a keyboard, a paste) and a tap in another
 // app spoil the take, because a replay only taps and draws in one app – the bar says why (RecordOverlay.notice). What comes
-// in a pause is dropped, a pattern drawn across a pause spoils the take (RecordSession.covered). Only the app in front at Start
-// (on the lock screen the keyguard's windows) is read, our own windows never. One thread of its own, in arrival order.
-// Never: a point, a label, a dot or the dots' count in a log – it names the signal's kind (record dots: from=… why=…) and,
-// for a none only, how many events and reads the view gave; an event read before Start or after the end.
+// in a pause is dropped, a pattern drawn across a pause spoils the take (RecordSession.covered). On the lock screen what is
+// saved is the last try he made, or nothing (review of PR 894): a try made in a pause clears the take and spoils it (lose), a
+// pattern view the keyguard made anew is followed (changed), and a kept pattern must be the try that unlocked the phone –
+// the lock screen went within RecordRule.UNLOCK_MS of its end, not later by a fingerprint or the face (unlockRefusal). Only
+// the app in front at Start (on the lock screen the keyguard's windows) is read, our own windows never. One thread of its
+// own, in arrival order.
+// Never: a point, a label, a dot or the dots' count in a log – it names the signal's kind and a coarse reason (record dots:
+// from=… why=…, PatternDots.logged); an event read before Start or after the end.
 package com.teydralab.autark.android.phoneuse;
 
 import android.accessibilityservice.AccessibilityService;
@@ -80,6 +84,13 @@ final class RecordWatch {
     private String dotsFrom, late;
     /** After drain: nothing changes the take any more, so the screen, elements and strokes read afterwards belong together. */
     private boolean sealed;
+    /**
+     * The end (uptime ns) of the take's pattern try on the lock screen, or -1; whether the lock screen went within
+     * RecordRule.UNLOCK_MS of it (null: not known yet); the round of the check that watches for it.
+     */
+    private long triedEnd = -1;
+    private Boolean unlockedInTime;
+    private int unlockRound;
 
     RecordWatch(AccessibilityService service, RecordSession session, Supplier<List<Map<String, Object>>> rows, BooleanSupplier locked, Consumer<String> notice) {
         this.service = service;
@@ -129,6 +140,25 @@ final class RecordWatch {
         }, RecordRule.UNREAD);
         events(false);
         return why;
+    }
+
+    /**
+     * After drain, for a take with a pattern that began on the lock screen: why it cannot be kept, or null (review of PR 894,
+     * S1, S6) – the pattern must be the try that unlocked the phone (RecordRule.unlockRefusal). Waits for that answer, at most
+     * until a little after UNLOCK_MS from the try's end. Any thread but the watch's.
+     */
+    String unlockRefusal(boolean pattern) throws InterruptedException {
+        long until = System.nanoTime() + (RecordRule.UNLOCK_MS + 1_000) * PatternDots.MS;
+        while (true) {
+            Object[] state = call(() -> new Object[] { screen != null && screen.locked, triedEnd, unlockedInTime }, null);
+            if (state == null) return RecordRule.UNREAD;
+            boolean lockedAtStart = (Boolean) state[0];
+            Boolean inTime = (Boolean) state[2];
+            if (!lockedAtStart || !pattern) return null;
+            if ((Long) state[1] < 0) return RecordRule.unlockRefusal(true, true, false, locked.getAsBoolean()); // no try of the lock screen is known
+            if (inTime != null || System.nanoTime() > until) return RecordRule.unlockRefusal(true, true, Boolean.TRUE.equals(inTime), locked.getAsBoolean());
+            Thread.sleep(100);
+        }
     }
 
     void close() {
@@ -191,7 +221,16 @@ final class RecordWatch {
 
     /** A click: the element it names, as a tap at its centre. Pattern attempts made before it are closed first (order). */
     private void tap(AccessibilityEvent event, long time) {
-        if (!session.recordedAt(time)) return;
+        if (!session.recordedAt(time)) {
+            // Review of PR 894, S6: a key of the lock screen pressed in a pause is part of a try the take does not hold.
+            if (screen.locked && locked.getAsBoolean() && session.between(time)) {
+                settle(true, false);
+                AccessibilityNodeInfo source = event.getSource();
+                List<Map<String, Object>> tapped = source == null ? null : ScreenTree.flatten(new UseService.Wrapped(source));
+                lose(tapped != null && !tapped.isEmpty() && RecordRule.confirmKey(tapped, 0));
+            }
+            return;
+        }
         settle(true, false);
         AccessibilityNodeInfo source = event.getSource();
         if (source == null) { spoil(RecordRule.LOST_TAP); return; }
@@ -231,10 +270,39 @@ final class RecordWatch {
         } else {
             if (!name.equals(hostClass)) return;
             AccessibilityNodeInfo source = event.getSource();
-            if (source == null || !source.equals(host)) return;
+            if (source == null) return;
+            if (!source.equals(host) && !follow(source, name, time)) return;
         }
         dots.event(time, arrival);
         if (!readQueued) { readQueued = true; run(this::readHost); }
+    }
+
+    /**
+     * Another pattern view than the one read so far sent an event (review of PR 894, S3: the keyguard makes its view anew, and
+     * a try on the new one was not seen, so an earlier wrong try stayed the take's). When the old view is gone, the new one is
+     * read from here on: the old one's open attempt ends as gone (none, so the take keeps nothing of it) just before this
+     * event. While the old one is still there, a drawing on the other cannot be read in step, so it spoils the take. True: the
+     * event is the new view's and counts.
+     */
+    private boolean follow(AccessibilityNodeInfo source, String name, long time) {
+        if (!pattern(source, name)) return false;
+        if (host.refresh()) {
+            Cells other = cells(source);
+            if (PatternDots.read(0, 0, other.host, other.boxes, other.clickable).drawing()) spoil(RecordRule.NO_DOTS);
+            return false;
+        }
+        long cut = Math.min(time - 1, System.nanoTime());
+        boolean open = dots.drawing();
+        dots.read(PatternDots.read(cut, cut, null, null, null));
+        if (open) {
+            endedOn = RecordRule.clickables(rows.get()); // the screen that try ended on, as readHost keeps it
+            later(PatternDots.SETTLE_MS + 20, () -> settle(false, false));
+        }
+        host = source;
+        hostId = source.getViewIdResourceName() == null ? "" : source.getViewIdResourceName();
+        List<Map<String, Object>> own = ScreenTree.flatten(new UseService.Wrapped(source));
+        hostElement = own.isEmpty() ? null : RecordRule.host(own.get(0));
+        return true;
     }
 
     /** The pattern view, by its id or class (Settings: lockPattern, the keyguard: lockPatternView), on the lock screen also by nine cells in a 3×3 grid. */
@@ -293,10 +361,13 @@ final class RecordWatch {
     private void settle(boolean all, boolean unfinished) {
         if (screen == null || sealed) return;
         for (PatternDots.Result result : dots.due(System.nanoTime(), all, unfinished)) {
-            Log.i("autark", "record dots: from=" + result.from + " why=" + result.why + " cls=" + hostClass + " id=" + hostId
-                    + (result.read() ? "" : " events=" + result.events + " reads=" + result.reads + " clean=" + result.clean));
+            Log.i("autark", "record dots: from=" + result.from + " why=" + PatternDots.logged(result.why) + " cls=" + hostClass + " id=" + hostId);
             RecordSession.Cover cover = session.covered(result.first, result.last);
-            if (cover == RecordSession.Cover.NONE) continue;
+            if (cover == RecordSession.Cover.NONE) {
+                // Review of PR 894, S6: a try drawn on the lock screen in a pause – the take no longer holds the last try.
+                if (screen.locked && session.between(result.first)) lose(true);
+                continue;
+            }
             if (cover == RecordSession.Cover.PART) { spoil(RecordRule.ACROSS_PAUSE); continue; }
             if (session.startsOver(screen.locked, true, false)) {
                 over();
@@ -317,7 +388,47 @@ final class RecordWatch {
             }
             session.add(stroke);
             dotsFrom = "announcements".equals(dotsFrom) ? dotsFrom : result.from;
+            if (screen.locked) watchUnlock(result.last);
         }
+    }
+
+    /**
+     * A try on the lock screen made in a pause (review of PR 894, S6): what the take held goes, and the take cannot be
+     * replayed until the next try starts it over – after Save it ends as a conflict. `ended`: that try was whole (a drawing,
+     * the keypad's confirm key), so the next stroke starts a new one.
+     */
+    private void lose(boolean ended) {
+        if (sealed) return;
+        if (session.live()) {
+            over();
+            session.lost(RecordRule.IN_PAUSE, ended);
+            notice.accept(RecordRule.IN_PAUSE);
+        } else if (session.phase() == RecordSession.Phase.DONE && late == null) {
+            late = RecordRule.IN_PAUSE;
+        }
+    }
+
+    /**
+     * The take's pattern try on the lock screen ended at `end` (uptime ns): from now on, until RecordRule.UNLOCK_MS after it,
+     * whether the lock screen goes is looked at every 100 ms (unlockRefusal). Logs only how long the unlock took.
+     */
+    private void watchUnlock(long end) {
+        triedEnd = end;
+        unlockedInTime = null;
+        int round = ++unlockRound;
+        unlockCheck(round);
+    }
+
+    private void unlockCheck(int round) {
+        if (round != unlockRound) return;
+        long waited = (System.nanoTime() - triedEnd) / PatternDots.MS;
+        if (!locked.getAsBoolean()) {
+            unlockedInTime = waited <= RecordRule.UNLOCK_MS;
+            Log.i("autark", "record unlock: after=" + (waited / 100) * 100 + "ms");
+            return;
+        }
+        if (waited > RecordRule.UNLOCK_MS) { unlockedInTime = false; return; }
+        later(100, () -> unlockCheck(round));
     }
 
     /** The take started over (a new try on the lock screen): what the last one counted goes, and the bar's notice with it. */
@@ -329,6 +440,9 @@ final class RecordWatch {
         texts.clear();
         dotsFrom = null;
         late = null;
+        triedEnd = -1;
+        unlockedInTime = null;
+        unlockRound++;
         notice.accept(null);
     }
 

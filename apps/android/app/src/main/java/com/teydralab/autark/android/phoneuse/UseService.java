@@ -218,6 +218,8 @@ public final class UseService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         current = null;
+        Runnable recording = endRecording;
+        if (recording != null) recording.run(); // review of PR 894, M2: phone use goes off, so an open recording ends and keeps nothing
         Notices kept = notices;
         notices = null; // phone use is off: the notifications and their actions go with it
         if (kept != null) kept.clear();
@@ -237,6 +239,8 @@ public final class UseService extends AccessibilityService {
 
     /** While an input recording is open (and only then): what reads the apps' events about the person's touches (RecordWatch). */
     private volatile RecordWatch recordWatch;
+    /** While an input recording is open (and only then): ends it, keeping nothing, when phone use goes off (onUnbind). */
+    private volatile Runnable endRecording;
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         // Messages (3.1.216): while phone use is on and agreed, a notification is kept in memory (Notices) – the only event read in
@@ -1186,62 +1190,66 @@ public final class UseService extends AccessibilityService {
         AtomicReference<UseError> refused = new AtomicReference<>();
         CountDownLatch finish = new CountDownLatch(1);
         AtomicReference<RecordOverlay> layer = new AtomicReference<>();
+        AtomicBoolean unbound = new AtomicBoolean();
         RecordWatch watch = new RecordWatch(this, session, this::rows, this::locked, why -> {
             RecordOverlay shownLayer = layer.get();
             if (shownLayer != null) shownLayer.notice(why);
         });
-        recordWatch = watch;
-        RecordOverlay overlay = new RecordOverlay(this, session, new RecordOverlay.Listener() {
-            @Override public boolean starting() {
-                RecordWatch.Screen screen = new RecordWatch.Screen();
-                screen.size = screen();
-                screen.rotation = rotation();
-                screen.locked = locked();
-                AccessibilityNodeInfo startRoot = front();
-                String front = startRoot == null ? "" : str(startRoot.getPackageName());
-                if (front.equals(getPackageName())) front = ""; // our own window in front: no app to read
-                screen.app = screen.locked ? KEYGUARD : front;
-                screen.pkg = front; // only its events are read ("" on the lock screen: any but ours)
-                if (screen.app.isEmpty()) return refuse(new UseError("unavailable", "Android names no app in front right now. Nothing was recorded."));
-                screen.clickables = RecordRule.clickables(rows());
-                if (!watch.begin(screen)) return refuse(new UseError("unavailable", "Android did not let the recording read the app's events. Nothing was recorded."));
-                seen.set(screen);
-                session.arm(System.nanoTime(), seconds); // Save gets its own time from here
-                return true;
-            }
-            private boolean refuse(UseError why) {
-                refused.set(why);
-                session.cancel();
-                finish.countDown();
-                return false;
-            }
-            @Override public void stop() { if (session.stop(System.nanoTime())) finish.countDown(); }
-            @Override public void redo() {
-                // Behind the events already handed to the watch. Screen reads stay refused: the screen may still show the first try.
-                watch.redo(() -> {
-                    seen.set(null);
-                    session.arm(System.nanoTime(), seconds);
-                    RecordOverlay shownLayer = layer.get();
-                    if (shownLayer != null) shownLayer.waitAgain();
-                });
-            }
-            @Override public boolean redoAllowed() { // on the lock screen the first try already reached it: a PIN field keeps the digits, a wrong pattern counts as a failed try
-                RecordWatch.Screen screen = seen.get();
-                return screen != null && !screen.locked;
-            }
-            @Override public void cancel() { if (session.cancel()) finish.countDown(); }
-        });
-        layer.set(overlay);
         UseBubble shown = bubble;
         TodoButton button = todo;
-        // The AI's bubble and the to-do dot step out of the way: no touch of the person lands there.
-        if (shown != null) shown.passThrough(true);
-        if (button != null) button.passThrough(true);
         String spoiled = null;
         RecordWatch.Screen start;
         List<Map<String, Object>> elements, strokes;
         String dotsFrom;
+        boolean pattern = false;
+        // Review of PR 894, M3: from the watch on, the finally ends the watch, the bar and the pass-through, whatever fails.
         try {
+            recordWatch = watch;
+            endRecording = () -> { unbound.set(true); if (session.cancel()) finish.countDown(); };
+            RecordOverlay overlay = new RecordOverlay(this, session, new RecordOverlay.Listener() {
+                @Override public boolean starting() {
+                    RecordWatch.Screen screen = new RecordWatch.Screen();
+                    screen.size = screen();
+                    screen.rotation = rotation();
+                    screen.locked = locked();
+                    AccessibilityNodeInfo startRoot = front();
+                    String front = startRoot == null ? "" : str(startRoot.getPackageName());
+                    if (front.equals(getPackageName())) front = ""; // our own window in front: no app to read
+                    screen.app = screen.locked ? KEYGUARD : front;
+                    screen.pkg = front; // only its events are read ("" on the lock screen: any but ours)
+                    if (screen.app.isEmpty()) return refuse(new UseError("unavailable", "Android names no app in front right now. Nothing was recorded."));
+                    screen.clickables = RecordRule.clickables(rows());
+                    if (!watch.begin(screen)) return refuse(new UseError("unavailable", "Android did not let the recording read the app's events. Nothing was recorded."));
+                    seen.set(screen);
+                    session.arm(System.nanoTime(), seconds); // Save gets its own time from here
+                    return true;
+                }
+                private boolean refuse(UseError why) {
+                    refused.set(why);
+                    session.cancel();
+                    finish.countDown();
+                    return false;
+                }
+                @Override public void stop() { if (session.stop(System.nanoTime())) finish.countDown(); }
+                @Override public void redo() {
+                    // Behind the events already handed to the watch. Screen reads stay refused: the screen may still show the first try.
+                    watch.redo(() -> {
+                        seen.set(null);
+                        session.arm(System.nanoTime(), seconds);
+                        RecordOverlay shownLayer = layer.get();
+                        if (shownLayer != null) shownLayer.waitAgain();
+                    });
+                }
+                @Override public boolean redoAllowed() { // on the lock screen the first try already reached it: a PIN field keeps the digits, a wrong pattern counts as a failed try
+                    RecordWatch.Screen screen = seen.get();
+                    return screen != null && !screen.locked;
+                }
+                @Override public void cancel() { if (session.cancel()) finish.countDown(); }
+            });
+            layer.set(overlay);
+            // The AI's bubble and the to-do dot step out of the way: no touch of the person lands there.
+            if (shown != null) shown.passThrough(true);
+            if (button != null) button.passThrough(true);
             try {
                 if (shown != null) shown.hideForShot();
                 if (button != null) button.hideForShot();
@@ -1258,6 +1266,7 @@ public final class UseService extends AccessibilityService {
             }
             UseError failed = refused.get();
             if (failed != null) { overlay.say(false); throw failed; }
+            if (unbound.get()) throw new UseError("cancelled", "Phone use was switched off on the phone during the recording. Nothing was recorded.");
             switch (session.phase()) {
                 case CANCELLED: throw new UseError("cancelled", "The person tapped ✕. Nothing was recorded.");
                 case TIMEOUT:
@@ -1279,16 +1288,28 @@ public final class UseService extends AccessibilityService {
             if (start == null) { overlay.say(false); throw new UseError("conflict", "The recording cannot be replayed: " + RecordRule.UNREAD + " Nothing was recorded."); }
             elements = watch.elements();
             dotsFrom = watch.dotsFrom();
+            for (Map<String, Object> stroke : strokes) pattern |= stroke.containsKey("dots");
+            // Review of PR 894, S1, S6: a pattern from the lock screen is kept only as the try that unlocked the phone.
+            String unlock;
+            try { unlock = watch.unlockRefusal(pattern); }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("cancelled", "The recording was stopped by the task or the link, not by the person. Nothing was recorded."); }
+            if (unlock != null) { overlay.say(false); throw new UseError("conflict", unlock + " Nothing was recorded."); }
+            if (unbound.get()) throw new UseError("cancelled", "Phone use was switched off on the phone during the recording. Nothing was recorded.");
             overlay.saved();
         } finally {
+            endRecording = null;
             recordWatch = null;
             watch.close();
-            overlay.close();
+            RecordOverlay shownBar = layer.get();
+            if (shownBar != null) shownBar.close();
             if (shown != null) { shown.passThrough(false); shown.showAfterShot(); }
             if (button != null) { button.passThrough(false); button.showAfterShot(); }
         }
         SystemClock.sleep(700); // the app answers the last touch (unlocks, moves on)
         boolean lockedAfter = locked();
+        // Review of PR 894, S1: still locked after a pattern of the lock screen – that try failed; kept, it would be replayed again and again.
+        String stillLocked = RecordRule.unlockRefusal(start.locked, pattern, true, lockedAfter);
+        if (stillLocked != null) throw new UseError("conflict", stillLocked + " Nothing was recorded.");
         AccessibilityNodeInfo afterRoot = front();
         String appAfter = lockedAfter ? KEYGUARD : afterRoot == null ? "" : str(afterRoot.getPackageName());
         boolean changed = RecordRule.changed(start.app, start.locked, start.clickables, appAfter, lockedAfter, RecordRule.clickables(rows()));
@@ -1296,8 +1317,6 @@ public final class UseService extends AccessibilityService {
         Map<String, Object> out = Json.map("screen", Json.map("width", start.size[0], "height", start.size[1], "rotation", start.rotation, "density", density),
                 "pkg", start.app, "locked", start.locked, "elements", elements, "strokes", strokes,
                 "clickables", start.clickables, "changed", changed);
-        boolean pattern = false;
-        for (Map<String, Object> stroke : strokes) pattern |= stroke.containsKey("dots");
         if (pattern && dotsFrom != null) out.put("dotsFrom", dotsFrom); // how its dots were read, never how many or which
         return out;
     }

@@ -9,11 +9,13 @@
 // a set that shrank, fewer than 4 dots, an attempt with fewer events than dots + 2, a dot after the last clean read, an end
 // the view did not show (gone, unfinished) or event times that cannot be ours (clock) give no dots ("none"): then nothing is
 // stored. Announcements that name a dot's number (some phones speak them) are the second signal, cross-checked: when both
-// read and disagree, the cells win – they come from the view's own lookup of what it draws, while an announcement is
-// localized text that may be dropped or misparsed. Times are nanoseconds of the uptime clock (System.nanoTime, the clock of
-// SystemClock.uptimeMillis and of an event's time, which has only milliseconds: ×1e6), so that an event that came in just
-// before a read is told apart from one during it. Pure Java over plain numbers, host-tested (test/phoneuse/PatternDotsTest.java).
-// Never: reads Android itself, or logs a dot, the dots' count or their order.
+// read and disagree, nothing is kept (review of PR 894, M4); when only they read, they count only if they name one dot per
+// event of the view between its start and its end (S5), and a run of them with no event of the view at all is a none. Times
+// are nanoseconds of the uptime clock (System.nanoTime, the clock of SystemClock.uptimeMillis and of an event's time, which
+// has only milliseconds: ×1e6), so that an event that came in just before a read is told apart from one during it. Pure
+// Java over plain numbers, host-tested (test/phoneuse/PatternDotsTest.java).
+// Never: reads Android itself, or logs a dot, the dots' count or their order; a reason that bounds the count goes to the
+// log only coarse (logged()).
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
@@ -65,28 +67,35 @@ final class PatternDots {
         final float[] grid;
         /** "cells", "announcements" or "none". */
         final String from;
-        /** One word for the log: ok, disagree, or why none. */
+        /** One word: ok, or why none (the log takes it through logged()). */
         final String why;
         /** The event times of the attempt's first and last event (uptime ns). */
         final long first, last;
-        /** For the log of a none only: the view's events, drawing reads and clean ones of the attempt. */
-        final int events, reads, clean;
 
-        Result(int[] dots, float[] grid, String from, String why, long first, long last, int events, int reads, int clean) {
+        Result(int[] dots, float[] grid, String from, String why, long first, long last) {
             this.dots = dots;
             this.grid = grid;
             this.from = from;
             this.why = why;
             this.first = first;
             this.last = last;
-            this.events = events;
-            this.reads = reads;
-            this.clean = clean;
         }
 
         boolean read() { return dots != null; }
 
-        Result because(String other) { return new Result(dots, grid, from, other, first, last, events, reads, clean); }
+        /** The same attempt as a none (review of PR 894, M4: two signals that disagree keep nothing). */
+        Result none(String other) { return new Result(null, null, "none", other, first, last); }
+    }
+
+    /**
+     * The word a log may carry for `why` (review of PR 894, S4): a reason that bounds how many dots were drawn – too few
+     * dots, too few events for them, too many new at once – is only "count" or "order" there, so the log never narrows
+     * the pattern's length.
+     */
+    static String logged(String why) {
+        if ("short".equals(why) || "events".equals(why)) return "count";
+        if ("jump".equals(why)) return "order";
+        return why;
     }
 
     /**
@@ -245,8 +254,11 @@ final class PatternDots {
         }
         Result cells = cells(mine, drawn, last, first, lastAt);
         int[] spoken = digits.size() >= MIN_DOTS && drawable(digits) ? ints(digits) : null;
-        if (cells.read()) return spoken != null && !Arrays.equals(spoken, cells.dots) ? cells.because("disagree") : cells;
-        if (spoken != null) return new Result(spoken, null, "announcements", "ok", first, lastAt, cells.events, cells.reads, cells.clean);
+        if (cells.read()) return spoken != null && !Arrays.equals(spoken, cells.dots) ? cells.none("disagree") : cells;
+        // Review of PR 894, S5: the announcements alone count only when they name every dot the view's events show (one
+        // event per added dot, plus the start and the end of drawing) and the attempt was ours from its start to its end.
+        boolean complete = digits.size() == mine.size() - 2 && !"clock".equals(cells.why) && !"unfinished".equals(cells.why) && !"gone".equals(cells.why);
+        if (spoken != null && complete) return new Result(spoken, null, "announcements", "ok", first, lastAt);
         return cells;
     }
 
@@ -268,12 +280,10 @@ final class PatternDots {
         List<Integer> order = new ArrayList<>();
         Read lastClean = null;
         float[] grid = null;
-        int clean = 0;
         for (Read read : drawn) {
             if (why != null) break;
             if (read.grid != null) grid = read.grid;
             if (read.children != CELLS || !clean(read, mine, x)) continue;
-            clean++;
             lastClean = read;
             List<Integer> used = new ArrayList<>();
             for (int cell : read.used) used.add(cell);
@@ -290,8 +300,8 @@ final class PatternDots {
         if (why == null) for (long[] event : mine) if (event != x && event[1] >= lastClean.start) { why = "after"; break; }
         if (why == null && mine.size() < order.size() + 2) why = "events";
         if (why == null && order.size() < MIN_DOTS) why = "short";
-        if (why != null) return new Result(null, null, "none", why, first, lastAt, mine.size(), drawn.size(), clean);
-        return new Result(ints(order), grid, "cells", "ok", first, lastAt, mine.size(), drawn.size(), clean);
+        if (why != null) return new Result(null, null, "none", why, first, lastAt);
+        return new Result(ints(order), grid, "cells", "ok", first, lastAt);
     }
 
     /** A read had every event of the attempt but X that happened before it ended: each had come in before it began. */
@@ -304,7 +314,8 @@ final class PatternDots {
      * Announcements no attempt took, run by run: a run of numbered dots from one source ends at an announcement without a
      * number, a number said twice, another source or SAID_GAP_MS of quiet (`close`: now). While the view itself has events or
      * reads waiting, its attempt takes them first (`force`: Save, nothing waits any more). A run of fewer than MIN_DOTS
-     * numbers is no pattern (a "try again in 30 seconds") and goes.
+     * numbers is no pattern (a "try again in 30 seconds") and goes. A longer one is a try whose view gave no events, so
+     * nothing shows that it names every dot (review of PR 894, S5): it is a none ("said"), and the take keeps nothing.
      */
     private void runs(long now, boolean close, boolean force, List<Result> out) {
         while (!said.isEmpty()) {
@@ -326,11 +337,7 @@ final class PatternDots {
             if (!closed && !close && now - run.get(run.size() - 1)[1] < SAID_GAP_MS * MS) return;
             said.subList(0, i).clear();
             if (run.size() < MIN_DOTS) continue;
-            List<Integer> digits = new ArrayList<>();
-            for (long[] one : run) digits.add((int) one[2]);
-            long first = run.get(0)[0], last = run.get(run.size() - 1)[0];
-            out.add(drawable(digits) ? new Result(ints(digits), null, "announcements", "ok", first, last, 0, 0, 0)
-                    : new Result(null, null, "none", "said", first, last, 0, 0, 0));
+            out.add(new Result(null, null, "none", "said", run.get(0)[0], run.get(run.size() - 1)[0]));
         }
     }
 

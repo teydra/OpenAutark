@@ -8,8 +8,9 @@
 // cannot be replayed; the recording stays open and the bar says why, and Save keeps nothing of it (spoiled). On the lock
 // screen the take is one try: a drawing, or a run of taps up to the keypad's confirm key (startsOver, 10.12.2026: a wrong
 // pattern or PIN before the right one was saved too, so every replay failed once first); a new try also clears what spoiled
-// the last one. "Try again" clears the take and goes back to WAITING, so the next Start reads the screen anew. Nothing ends
-// it but those buttons and the clock – a screen that turns off or a keyguard that comes is not a state here, so the
+// the last one, and a try made in a pause clears the take and spoils it until the next try (lost, review of PR 894).
+// "Try again" clears the take and goes back to WAITING, so the next Start reads the screen anew. Nothing ends it but those
+// buttons and the clock – a screen that turns off or a keyguard that comes is not a state here, so the
 // recording stays open (the bar keeps the screen on, RecordOverlay). Times are System.nanoTime, the clock of an event's time.
 // Pure Java, so a host test pins it (test/phoneuse/RecordSessionTest.java). Never: Android classes, a point or a label.
 package com.teydralab.autark.android.phoneuse;
@@ -122,9 +123,29 @@ final class RecordSession {
         return taken <= 0 ? Cover.NONE : taken >= to - from ? Cover.ALL : Cover.PART;
     }
 
+    /** Whether `atNanos` lies between Start and Save, in a pause or not (review of PR 894, S6: a try made then counts). */
+    synchronized boolean between(long atNanos) {
+        Phase now = phase.get();
+        if (now == Phase.WAITING || now == Phase.CANCELLED || now == Phase.TIMEOUT) return false;
+        return atNanos >= startNanos && atNanos <= stopNanos;
+    }
+
     /** The take cannot be replayed, for `why` (the first reason stays); only between Start and the end. */
     synchronized void spoil(String why) {
         if (spoiled == null && live()) spoiled = why;
+    }
+
+    /**
+     * A try on the lock screen the recording did not take – made in a pause (review of PR 894, S6): the take no longer holds
+     * the last try, so it goes, and it cannot be replayed for `why` until the next try starts it over (startsOver). `ended`:
+     * that try was whole (a drawing, the keypad's confirm key), so the next stroke starts a new one; else the next strokes
+     * finish a try the take would hold only in part, and it stays spoiled. Only between Start and the end.
+     */
+    synchronized void lost(String why, boolean ended) {
+        if (!live()) return;
+        take.clear();
+        tried = ended;
+        spoiled = why;
     }
 
     /** Why the take cannot be replayed, or null. */

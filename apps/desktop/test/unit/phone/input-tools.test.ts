@@ -253,6 +253,24 @@ test('a phone stopping part-way marks the recording check needed; a phone refusi
   }
 });
 
+// Review of PR 894, M1: while a recording runs the phone refuses every touching step with RecordRule.whileRecording. Its
+// text must say that nothing was touched, or a replay that came in then would mark the recording "check needed".
+test('a phone refusing a replay because a recording runs leaves the recording ready', async () => {
+  const android = new URL('../../../../android/', import.meta.url);
+  const rule = readFileSync(new URL('app/src/main/java/com/teydralab/autark/android/phoneuse/RecordRule.java', android), 'utf8');
+  const body = rule.slice(rule.indexOf('static String whileRecording('), rule.indexOf('}', rule.indexOf('static String whileRecording(')));
+  const parts = [...body.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]);
+  assert.equal(parts.length, 2, 'the text around `what`');
+  const said = `${parts[0]}touching the phone${parts[1]}`;
+  assert.match(said, /Nothing was touched\.$/);
+  const f = setup({ works: () => { throw new WorkforceError('conflict', said); } });
+  const { secret, id } = await recorded(f);
+  const out = await f.run('phone.enter_input', { secret });
+  assert.equal(out.isError, true);
+  assert.match(text(out), /^Not entered: The person is entering a private code/);
+  assert.equal((await stored(f, id)).status, 'ready');
+});
+
 test('an input recording is never typed or sent as text, and a text secret is no input recording', async () => {
   const f = setup();
   const { secret } = await recorded(f);

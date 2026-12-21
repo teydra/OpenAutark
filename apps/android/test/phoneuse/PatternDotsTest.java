@@ -374,13 +374,43 @@ public final class PatternDotsTest {
         check("ok".equals(result.why), "agree: ok (the 3 long before the attempt is no part of it)");
         check(d.empty(), "the announcements went with the attempt");
 
-        // They disagree: the cells win, and the log says so.
+        // They disagree (review of PR 894, M4): neither is kept – a doubt is no pattern.
         d = new PatternDots();
         end = draw(d, 1000, 200, 1, 5, 9, 6);
         for (int i = 0; i < 4; i++) d.said((1000 + 200 * i) * M, (1001 + 200 * i) * M, new int[] { 1, 5, 9, 8 }[i], 7);
-        result = only(d.due((end + 300) * M, false, false), "disagree");
-        dots(result, "cells", "disagree", 1, 5, 9, 6);
-        check("disagree".equals(result.why), "disagree: named for the log");
+        none(only(d.due((end + 300) * M, false, false), "disagree"), "disagree", "cells and announcements disagree");
+        check(d.empty(), "nothing of a disagreeing attempt stays");
+
+        // Review of PR 894, S5: the cells give none and the announcements name fewer dots than the view's events show (one
+        // was dropped): a pattern of five is never stored as four.
+        d = new PatternDots();
+        event(d, 1000, 1001);
+        event(d, 1000, 1001);
+        drawing(d, 1002, 1008, 1);
+        event(d, 1200, 1201);
+        drawing(d, 1202, 1208, 1, 5);
+        event(d, 1400, 1401);
+        drawing(d, 1402, 1408, 1, 5, 9);
+        event(d, 1600, 1601);
+        drawing(d, 1602, 1608, 1, 5, 9, 6);
+        event(d, 1800, 1801);
+        event(d, 1805, 1806);
+        idle(d, 1807, 1812);
+        for (int i = 0; i < 4; i++) d.said((1000 + 200 * i) * M, (1001 + 200 * i) * M, new int[] { 1, 5, 9, 6 }[i], 7);
+        none(only(d.due(2200 * M, false, false), "an announcement short"), "after", "four announced of five drawn");
+        // … and an attempt whose view went away before its end is not completed by announcements either.
+        d = new PatternDots();
+        event(d, 1000, 1001);
+        event(d, 1000, 1001);
+        drawing(d, 1002, 1008, 1);
+        event(d, 1200, 1201);
+        drawing(d, 1202, 1208, 1, 5);
+        event(d, 1400, 1401);
+        event(d, 1600, 1601);
+        event(d, 1605, 1606);
+        d.read(new PatternDots.Read(1607 * M, 1612 * M, -1, new int[0], null));
+        for (int i = 0; i < 4; i++) d.said((1000 + 200 * i) * M, (1001 + 200 * i) * M, new int[] { 1, 5, 9, 6 }[i], 7);
+        none(only(d.due(2000 * M, false, false), "gone, all announced"), "gone", "the view went before the end: nothing");
 
         // The cells give none (the last dot came with the up), the announcements name all four.
         d = new PatternDots();
@@ -397,28 +427,29 @@ public final class PatternDotsTest {
         for (int i = 0; i < 4; i++) d.said((1000 + 200 * i) * M, (1001 + 200 * i) * M, new int[] { 1, 5, 9, 6 }[i], 7);
         dots(only(d.due(2000 * M, false, false), "announcements only"), "announcements", "the cells none, the announcements all", 1, 5, 9, 6);
 
-        // A screen that only announces: a run ends after 1.5 s of quiet.
+        // A screen that only announces: a run ends after 1.5 s of quiet, and with no event of the view nothing shows that it
+        // named every dot (review of PR 894, S5) – a try, but none: the take keeps nothing.
         d = new PatternDots();
         for (int i = 0; i < 4; i++) d.said((1000 + 200 * i) * M, (1001 + 200 * i) * M, new int[] { 1, 5, 9, 6 }[i], 7);
         check(d.due((1601 + PatternDots.SAID_GAP_MS - 1) * M, false, false).isEmpty(), "a run waits for its quiet");
-        dots(only(d.due((1601 + PatternDots.SAID_GAP_MS) * M, false, false), "said only"), "announcements", "said only", 1, 5, 9, 6);
+        none(only(d.due((1601 + PatternDots.SAID_GAP_MS) * M, false, false), "said only"), "said", "announcements without the view's events");
         check(d.empty(), "the run is used up");
 
         // Runs break at a gap, a dot said twice, an announcement without a dot or another source; short runs go.
         d = new PatternDots();
         say(d, 1000, 7, 1, 5);
         say(d, 4000, 7, 9, 6, 3, 2);
-        dots(only(d.due(10_000 * M, false, false), "after a gap"), "announcements", "the run after a gap", 9, 6, 3, 2);
+        none(only(d.due(10_000 * M, false, false), "after a gap"), "said", "the run after a gap");
         d = new PatternDots();
         say(d, 1000, 7, 1, 2, 3, 2, 5, 4, 7);
-        dots(only(d.due(10_000 * M, false, false), "a dot twice"), "announcements", "a new run at a dot said twice", 2, 5, 4, 7);
+        none(only(d.due(10_000 * M, false, false), "a dot twice"), "said", "a new run at a dot said twice");
         d = new PatternDots();
         say(d, 1000, 7, 1, 2, 0, 3, 6, 9, 8);
-        dots(only(d.due(10_000 * M, false, false), "no dot"), "announcements", "a new run after an announcement without a dot", 3, 6, 9, 8);
+        none(only(d.due(10_000 * M, false, false), "no dot"), "said", "a new run after an announcement without a dot");
         d = new PatternDots();
         say(d, 1000, 7, 1, 5, 9);
         say(d, 1700, 8, 6, 3, 2, 1);
-        dots(only(d.due(10_000 * M, false, false), "another source"), "announcements", "a new run from another source", 6, 3, 2, 1);
+        none(only(d.due(10_000 * M, false, false), "another source"), "said", "a new run from another source");
         d = new PatternDots();
         say(d, 1000, 7, 1, 3, 5, 7);
         none(only(d.due(10_000 * M, false, false), "undrawable"), "said", "1→3 past a free 2 cannot have been drawn");
@@ -431,7 +462,12 @@ public final class PatternDotsTest {
         say(d, 1000, 7, 1, 5, 9, 6);
         event(d, 900, 901);
         check(d.due(10_000 * M, false, false).isEmpty(), "a run waits for the view's events");
-        dots(only(d.due(10_000 * M, true, true), "at Save"), "announcements", "at Save the run is taken", 1, 5, 9, 6);
+        none(only(d.due(10_000 * M, true, true), "at Save"), "said", "at Save the run is taken, as a none");
+
+        // The log's word for a reason never narrows the count (review of PR 894, S4).
+        check("count".equals(PatternDots.logged("short")) && "count".equals(PatternDots.logged("events")), "too few dots or events: only \"count\"");
+        check("order".equals(PatternDots.logged("jump")), "too many new dots at once: only \"order\"");
+        check("gone".equals(PatternDots.logged("gone")) && "ok".equals(PatternDots.logged("ok")), "other reasons as they are");
     }
 
     private static void say(PatternDots d, long fromMs, long source, int... digits) {

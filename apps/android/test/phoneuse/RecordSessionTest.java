@@ -145,6 +145,51 @@ public final class RecordSessionTest {
         after.stop(SEC);
         check(after.kept().size() == 2, "a swipe made after the unlock does not drop the pattern that unlocked");
 
+        // Review of PR 894, S6: a try on the lock screen in a pause – the take no longer holds the last try, so it holds nothing
+        RecordSession inPause = new RecordSession();
+        check(!inPause.between(SEC), "before Start nothing lies between Start and Save");
+        inPause.start(10 * SEC);
+        inPause.startsOver(true, true, false); inPause.add(stroke(1)); // a wrong pattern, recorded
+        inPause.pause(20 * SEC);
+        check(inPause.between(25 * SEC) && !inPause.recordedAt(25 * SEC) && !inPause.between(5 * SEC), "a try in the pause lies between Start and Save, unrecorded");
+        inPause.lost(RecordRule.IN_PAUSE, true); // the right pattern, drawn in the pause
+        check(inPause.size() == 0 && RecordRule.IN_PAUSE.equals(inPause.spoiled()) && inPause.live(), "the earlier wrong try goes, and the take says why");
+        inPause.stop(40 * SEC);
+        check(inPause.kept().isEmpty(), "Save after a try in the pause keeps nothing");
+        check(inPause.between(39 * SEC) && !inPause.between(41 * SEC), "after Save only what came before it lies between");
+        RecordSession saved = new RecordSession();
+        saved.start(0);
+        saved.startsOver(true, true, false); saved.add(stroke(1));
+        saved.stop(SEC);
+        saved.lost(RecordRule.IN_PAUSE, true);
+        check(saved.kept().size() == 1 && saved.spoiled() == null, "after Save the session changes no more (the watch judges what came late)");
+        RecordSession again = new RecordSession();
+        again.start(0);
+        again.startsOver(true, true, false); again.add(stroke(1));
+        again.lost(RecordRule.IN_PAUSE, true);
+        check(again.startsOver(true, true, false) && again.spoiled() == null, "a whole try after Resume starts the take anew");
+        again.add(stroke(2));
+        again.stop(SEC);
+        check(again.kept().size() == 1 && again.kept().get(0).get("t").equals(2), "the try after Resume is kept");
+        RecordSession pin = new RecordSession();
+        pin.start(0);
+        pin.startsOver(true, false, false); pin.add(stroke(1)); // digits before the pause
+        pin.lost(RecordRule.IN_PAUSE, false); // digits in the pause, no OK yet
+        check(!pin.startsOver(true, false, false) && RecordRule.IN_PAUSE.equals(pin.spoiled()), "digits after Resume finish the spoiled PIN, they do not start a new one");
+        pin.add(stroke(2));
+        pin.startsOver(true, false, true); pin.add(stroke(3)); // OK
+        pin.stop(SEC);
+        check(pin.kept().isEmpty(), "a PIN typed partly in a pause is not kept");
+        RecordSession pinAgain = new RecordSession();
+        pinAgain.start(0);
+        pinAgain.lost(RecordRule.IN_PAUSE, false);
+        pinAgain.startsOver(true, false, true); pinAgain.add(stroke(1)); // OK of the spoiled PIN
+        check(pinAgain.startsOver(true, false, false) && pinAgain.spoiled() == null, "after that PIN's OK the next digit starts a new try");
+        pinAgain.add(stroke(2));
+        pinAgain.startsOver(true, false, true); pinAgain.add(stroke(3));
+        pinAgain.stop(SEC);
+        check(pinAgain.kept().size() == 2, "the whole PIN after it is kept");
+
         // the clock ends it with its own reason
         RecordSession late = new RecordSession();
         check(late.timeout() && late.phase() == RecordSession.Phase.TIMEOUT && late.kept().isEmpty(), "the clock ends a recording that never started");
@@ -219,7 +264,28 @@ public final class RecordSessionTest {
         for (String line : watch.split("\n")) {
             if (!line.contains("Log.")) continue;
             check(!line.contains("result.dots") && !line.contains("getText") && !line.contains("label") && !line.contains("digit"), "no dot or label in a log line: " + line.trim());
+            // Review of PR 894, S4: nor a count that gives the dots' number away
+            check(!line.contains("result.events") && !line.contains("result.reads") && !line.contains("result.clean")
+                    && (!line.contains("result.why") || line.contains("PatternDots.logged(result.why)")), "no count of dots in a log line: " + line.trim());
         }
+        // Review of PR 894: what is saved from the lock screen is the last try, or nothing
+        check(watch.contains("if (!source.equals(host) && !follow(source, name, time)) return;"), "S3: a pattern view the keyguard made anew is followed");
+        check(watch.contains("if (screen.locked && session.between(result.first)) lose(true);"), "S6: a pattern drawn on the lock screen in a pause loses the take");
+        check(watch.contains("if (screen.locked && locked.getAsBoolean() && session.between(time)) {"), "S6: keys of the lock screen typed in a pause lose the take");
+        check(watch.contains("if (screen.locked) watchUnlock(result.last);"), "S6: after a kept pattern try the watch looks whether it unlocked");
+        String body = record.substring(record.indexOf("record(RecordSession session, long seconds)"));
+        int guarded = body.indexOf("try {");
+        check(guarded > 0 && guarded < body.indexOf("recordWatch = watch;") && guarded < body.indexOf("passThrough(true)") && guarded < body.indexOf("layer.set(overlay);"), "M3: everything the finally undoes is set inside its try");
+        String undo = body.substring(body.indexOf("} finally {"));
+        check(undo.contains("endRecording = null;") && undo.contains("recordWatch = null;") && undo.contains("watch.close();") && undo.contains("shownBar.close();")
+                && undo.contains("shown.passThrough(false)") && undo.contains("button.passThrough(false)"), "M3: the finally ends the watch, the bar and the pass-through");
+        check(body.indexOf("watch.unlockRefusal(pattern)") > 0 && body.indexOf("watch.unlockRefusal(pattern)") < body.indexOf("overlay.saved();"), "S1, S6: a lock-screen pattern that did not unlock is refused before Saved shows");
+        check(body.indexOf("RecordRule.unlockRefusal(start.locked, pattern, true, lockedAfter)") > body.indexOf("boolean lockedAfter = locked();")
+                && body.indexOf("RecordRule.unlockRefusal(start.locked, pattern, true, lockedAfter)") < body.indexOf("out.put(\"dotsFrom\""), "S1: still locked after the pattern – refused, nothing answered");
+        int unbind = service.indexOf("public boolean onUnbind(");
+        check(unbind > 0 && service.indexOf("if (recording != null) recording.run();", unbind) > unbind && service.indexOf("if (recording != null) recording.run();", unbind) < service.indexOf("return ", unbind)
+                && body.contains("endRecording = () -> { unbound.set(true); if (session.cancel()) finish.countDown(); };")
+                && body.split("if \\(unbound\\.get\\(\\)\\) throw new UseError\\(\"cancelled\"", -1).length - 1 == 2, "M2: phone use going off ends an open recording, keeping nothing");
         check(watch.contains("if (at == null || sealed) return;"), "no event before Start or after the take was sealed");
         check(watch.contains("info.eventTypes = typesBefore;"), "the recording's events go off again at its end");
 

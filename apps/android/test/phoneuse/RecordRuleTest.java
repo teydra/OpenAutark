@@ -87,6 +87,16 @@ public final class RecordRuleTest {
         // Review 06.12.2026: a recording the app got more of than the recorder is never stored.
         check(RecordRule.whileRecording(false, "screenshots") == null, "no recording: screen reads go on");
         check(String.valueOf(RecordRule.whileRecording(true, "screenshots")).contains("screenshots must wait"), "a recording runs: a screen read is refused");
+        // Review of PR 894, M1: the PC keeps a stored secret ready only for a refusal that says nothing was touched.
+        check(String.valueOf(RecordRule.whileRecording(true, "touches")).endsWith(" Nothing was touched."), "a refusal while recording says nothing was touched");
+        // Review of PR 894, S1, S6: a pattern from the lock screen is kept only as the try that unlocked the phone.
+        check(RecordRule.STILL_LOCKED.equals(RecordRule.unlockRefusal(true, true, false, true)), "still locked after the pattern: refused");
+        check(RecordRule.STILL_LOCKED.equals(RecordRule.unlockRefusal(true, true, true, true)), "locked again afterwards: refused");
+        check(RecordRule.UNLOCKED_OTHERWISE.equals(RecordRule.unlockRefusal(true, true, false, false)), "unlocked, but not right after the pattern: refused");
+        check(RecordRule.unlockRefusal(true, true, true, false) == null, "the pattern unlocked the phone: kept");
+        check(RecordRule.unlockRefusal(true, false, false, true) == null, "no pattern (a SIM PIN keeps the phone locked): not this rule's");
+        check(RecordRule.unlockRefusal(false, true, false, true) == null, "a pattern in Settings: not this rule's");
+        for (String why : new String[] { RecordRule.STILL_LOCKED, RecordRule.UNLOCKED_OTHERWISE, RecordRule.IN_PAUSE }) check(!why.matches(".*\\d.*"), "a refusal names no number");
         // 21.12.2026: the person's touches reach the phone live, so no touch of the AI may mix into them.
         for (String op : new String[] { "tap", "bubble_tap", "swipe", "type", "key", "gesture", "open", "notification_action" }) check(RecordRule.TOUCHING.contains(op), op + " touches the phone");
         check(!RecordRule.TOUCHING.contains("tree") && !RecordRule.TOUCHING.contains("record"), "a read or the recording itself is no touch");
