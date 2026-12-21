@@ -2069,7 +2069,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   build target `meet` to `app/meet.mjs`, unpacked from the asar, so the app's own binary as Node can run it; a
   `Dockerfile`) or mounted on another program's HTTP server (`createRelay({ noServer: true })`, the host hands over the
   WebSocket upgrades); behind a proxy `RELAY_IP_HEADER` names the header with the client's address (e.g.
-  `cf-connecting-ip`). A client takes a URL with a path (`wss://host/path`) as it is.
+  `cf-connecting-ip`). A client takes a URL with a path (`wss://host/path`) as it is. Without direct outbound TCP (a cloud
+  VM) the client's sockets to the server (`relay-client.ts`, the sleeper's wake socket) go through an HTTP CONNECT proxy
+  from the environment (`HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`, `NO_PROXY` first; `http/env-proxy.ts`, TLS checked inside
+  the tunnel with Node's own CAs plus `NODE_EXTRA_CA_CERTS`); a proxy's refusal (`403 …`) shows as the meeting server's
+  error in state and log. Direct peer dials and WebRTC do not use it.
 * **Remote tools** (`tools/placement.ts`, `devices/tools.ts`): `computer.*`, `browser.*`, `phone.*` and `shell.exec`
   (a terminal on a linked PC) take an optional `device` argument; without it they run on the agent's home device, else
   on this PC. A call for another PC is forwarded over the mesh as `tools.call` and runs there like a call of that PC's
