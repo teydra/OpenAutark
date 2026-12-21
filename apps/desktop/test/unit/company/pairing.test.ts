@@ -91,7 +91,7 @@ test('a My ID join: one of that person\'s devices – no person to name, the dev
   const row = a.remote.state().incoming[0];
   assert.equal(row.kind, 'personal');
   assert.deepEqual(row.user, { n: 1, name: "Alpha's owner" });
-  assert.throws(() => a.remote.decide(row.id, true, { accountLink: async () => [] }), /own My ID/, 'a PC request cannot collect phone grants');
+  assert.throws(() => a.remote.decide(row.id, true, { accountLink: async () => [] }), /My ID/, 'a PC request cannot collect phone grants (it takes the companies itself, profile-pc.ts)');
   a.remote.decide(row.id, true);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');

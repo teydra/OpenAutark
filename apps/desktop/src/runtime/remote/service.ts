@@ -26,6 +26,7 @@ import type { Numbers } from '../numbers/types.ts';
 import { isCeo, mayAccept, mayShow, type Company } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
 import { keepScope, type Later } from './profile-phone.ts';
+import { keepPcScope, type PcApproval, type PcGrant } from './profile-pc.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, type Found } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
@@ -116,6 +117,11 @@ export class RemoteService {
       link: async (accepted) => {
         const grant = await this.link(accepted);
         if (accepted.info.kind === 'phone') keepScope(deps.db, accepted.info.pub, accepted.except, now());
+        else { // a PC of this company's own person: the account's companies follow it, and it keeps that too (profile-pc.ts)
+          const account = accepted.except && !accepted.alone && accepted.user !== undefined && accepted.user === numbers()?.self()?.user;
+          keepPcScope(deps.db, accepted.info.pub, account ? accepted.except : undefined, now());
+          if (account) return { ...grant, account: true };
+        }
         if (!accepted.accountLink) return accepted.alone ? { ...grant, alone: true } : grant;
         try {
           return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted) };
@@ -225,7 +231,7 @@ export class RemoteService {
   /** The requests waiting here; a phone's with this company's older rows of the same phone that Accept could end (main 9b75c069). */
   private incomingHere(): RemoteIncoming[] {
     return this.target.incoming().map((row) => {
-      if (row.accountPhone && row.user?.n !== this.deps.numbers()?.self()?.user) delete row.accountPhone;
+      if (row.account && row.user?.n !== this.deps.numbers()?.self()?.user) delete row.account;
       const twins = row.deviceKind === 'phone' ? this.deps.twins?.(row.name) ?? [] : [];
       // a My ID join names its person already: only that person's older rows (the owner's carry no person)
       const ref = row.user ? this.deps.numbers()?.user(row.user.n)?.ref : undefined;
@@ -274,11 +280,42 @@ export class RemoteService {
     return grant;
   }
 
+  /**
+   * A new company folder on the person's other PC, for a company of the account there that this PC's sibling vouches
+   * for (profile-pc.ts grantForPc): this company's own admission, for its own person only, whose name the other side carries
+   * too – never a device of someone else's or one removed here.
+   */
+  async linkPc({ pc, person, except }: PcApproval): Promise<PcGrant> {
+    const { deps } = this;
+    const numbers = deps.numbers();
+    const user = numbers?.self()?.user;
+    const refuse = (): never => { throw new WorkforceError('forbidden', 'This company cannot link the PC.'); };
+    if (!numbers || !user || pc.kind !== 'pc' || !this.findable() || mayAccept(numbers, deps.company.selfKey, user)) return refuse();
+    const listed = numbers.deviceByKey(pc.pub);
+    const name = sameName(numbers.user(user)?.name ?? '');
+    if (!name || name !== sameName(person) || (listed && (listed.user !== user || listed.removedAt !== undefined || listed.kind !== 'pc'))) return refuse();
+    await deps.company.keys.ready();
+    const grant = listed?.ref // its last answer got lost: the same place again, no second row
+      ? grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, pc.pub, listed.ref)
+      : await this.link({ kind: 'personal', user, info: pc });
+    keepPcScope(deps.db, pc.pub, except, deps.clock.now());
+    return { grant: { ...grant, account: true }, holder: this.self() };
+  }
+
+  /** This new folder's company followed from the person's other PC (profile-pc.ts followHere): its grant, applied as an accepted answer. */
+  async followed(take: (self: JoinerInfo) => Promise<PcGrant>): Promise<{ ok: true }> {
+    const refusal = joinRefusal(this.deps.db, this.deps.company);
+    if (refusal) throw new WorkforceError('conflict', refusal);
+    const { grant, holder } = await take(this.self());
+    await this.joined(grant, holder);
+    return { ok: true };
+  }
+
   /** A person's answer here: a request this device holds is decided at once (throws); one held elsewhere is decided there. */
   decide(id: string, accept: boolean, naming: Naming = {}): void | Promise<void> {
     if (naming.accountLink) {
       const row = this.target.incoming().find((request) => request.id === id);
-      if (!row?.accountPhone || !row.user || row.user.n !== this.deps.numbers()?.self()?.user) throw new WorkforceError('forbidden', 'Use your own My ID on this PC.');
+      if (!row?.account || !row.user || row.user.n !== this.deps.numbers()?.self()?.user) throw new WorkforceError('forbidden', 'Use your own My ID on this PC.');
     }
     if (!this.target.holds(id) && this.shown?.holderOf(id)) return this.shown.decide({ id, accept, ...(naming.replace ? { replace: true } : {}), ...(naming.as !== undefined ? { as: naming.as } : {}) });
     this.target.decide(id, accept, naming);
@@ -339,6 +376,8 @@ export class RemoteService {
 
   /** My request was accepted: the grant is applied here and the company's devices are dialed. */
   private async joined(grant: unknown, holder: JoinerInfo, name?: string): Promise<void> {
+    // a PC accepted for the account (profile-pc.ts): the accepting PC is covered here too – before the dial, so its first ask finds it
+    if ((grant as { account?: unknown } | null)?.account === true) keepPcScope(this.deps.db, holder.pub, [], this.deps.clock.now());
     await applyGrant({
       db: this.deps.db, log: this.deps.log, company: this.deps.company, numbers: () => this.deps.numbers(), selfId: this.deps.identity.deviceId,
       named: (company, person) => { try { this.deps.joinedCompany?.(company, person); } catch (error) { this.deps.log.warn('first run not finished', { error: errorText(error) }); } },

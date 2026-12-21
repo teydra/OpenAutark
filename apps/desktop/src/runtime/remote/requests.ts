@@ -5,7 +5,8 @@
 // carries this device's certificate, so the new device checks that the code is really this company's. After remote2 the
 // request shows here and on every device that may accept (remote/shown.ts) with the 4-digit code the new device shows too.
 // A phone names its account in remote2 itself, so nobody can accept before the name is here; `new` never becomes someone
-// who is in the company already. A PC names its person after it (remoteName).
+// who is in the company already. A PC names its person after it (remoteName). A My ID join whose device says it can take
+// the account (a phone's accountPhone, a PC's account in remote1) may be accepted for the account (profile-phone.ts, profile-pc.ts).
 // The new device is stored only when it collects the acceptance with its session key (remote3): one that gave up never
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
 // row, the lists), sealed under the session key. The meeting server passes frames of 16 KB at most, and an account with
@@ -63,7 +64,8 @@ interface Request {
   acceptedAt?: number;
   /** The pieces of it collected so far: only a new one keeps the answer longer. */
   collected?: Set<number>;
-  accountPhone?: boolean;
+  /** A My ID join that may cover this person's account here: a phone's `accountPhone`, a PC's `account` (profile-phone.ts, profile-pc.ts). */
+  account?: boolean;
   proposedName?: string;
   /** The joining phone made a new account: it never joins as someone who is here. */
   newAccount?: boolean;
@@ -165,8 +167,9 @@ export class TargetRequests {
       this.deps.changed(); // the row as it is now
       throw new WorkforceError('conflict', 'Who joins has changed. Check the name and accept again.');
     }
-    if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(naming.except && request.accountPhone && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
+    // a PC takes the account's companies itself once it is in (profile-pc.ts): only a phone's grant carries them
+    if (naming.accountLink && (!personal || !request.account || request.info.kind !== 'phone' || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.account ? { alone: true } : {}), ...(naming.except && request.account && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
     request.acceptedAt = this.deps.now();
     this.hold(request);
     this.end(request, 'accepted');
@@ -232,7 +235,7 @@ export class TargetRequests {
     if (open.some((request) => request.info.id === info.id || request.info.pub === info.pub)) return fail('conflict', 'A request from this device already waits for an answer.');
     if (open.length >= MAX_OPEN) return fail('rate_limited', 'Other devices are already asking here. Try again in a few minutes.');
     const request: Request = {
-      ...(info.kind === 'phone' && body.accountPhone === true && meaning.kind === 'personal' ? { accountPhone: true } : {}),
+      ...((info.kind === 'phone' ? body.accountPhone : body.account) === true && meaning.kind === 'personal' ? { account: true } : {}),
       id: `rr_${randomBytes(8).toString('hex')}`, session: randomBytes(16).toString('base64url'), meaning, info,
       label: plainLabel(info.name) || (info.kind === 'pc' ? 'PC' : 'Phone'), mine: self,
       address: /^(127\.|::1$|$)/.test(address) ? '' : address, eph: eph.privateKey, ephA: eph.pub, ephB, na, commit,
@@ -432,7 +435,7 @@ export class TargetRequests {
     return {
       id: request.id, kind: request.meaning.kind, deviceKind: request.info.kind, deviceId: request.info.id, name: request.label,
       fingerprint: fingerprintOf(fromB64url(request.info.pub)), code: request.code ?? '', ...(request.address ? { address: request.address } : {}),
-      ...(request.accountPhone ? { accountPhone: true } : {}),
+      ...(request.account ? { account: true } : {}),
       expiresAt: request.expiresAt, ...(request.proposedName ? { proposedName: request.proposedName } : {}), as: this.shownAs(request),
       ...(user !== undefined ? { user: { n: user, name: plainLabel(this.deps.person(user), 80) || `Person ${user}` } } : {}),
     };

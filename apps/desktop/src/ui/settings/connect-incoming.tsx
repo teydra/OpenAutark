@@ -73,7 +73,7 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
       )}
       <div class="remote-accept-actions">
         <Button type="button" variant="secondary" class="small" onClick={props.onClose}>Back</Button>
-        {!company && request.accountPhone && !request.via && platform === 'desktop'
+        {!company && request.account && !request.via && platform === 'desktop'
           ? <ProfileAccept busy={busy} accept={accept} />
           : <Button type="button" variant="primary" class="small" busy={busy} autoFocus onClick={() => void accept({})}>Accept</Button>}
       </div>
