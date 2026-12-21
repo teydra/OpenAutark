@@ -9,6 +9,13 @@ import type { IpcDeps, IpcEventLike, IpcMainLike } from '../../../src/main/ipc.t
 import * as args from '../../../src/main/ipc-args.ts';
 
 const WINDOW_ID = 3;
+
+/** Runs one call as if the app ran on that platform; the handler reads process.platform at call time. */
+async function onPlatform<T>(platform: NodeJS.Platform, run: () => Promise<T>): Promise<T> {
+  const was = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...was, value: platform });
+  try { return await run(); } finally { Object.defineProperty(process, 'platform', was); }
+}
 const STATE: UpdateState = { status: 'development', version: '0.2.0', percent: 0, automaticInstall: true };
 
 class FakeIpcMain implements IpcMainLike {
@@ -147,7 +154,9 @@ test('argument validation: bad input never reaches the action', async () => {
   ipc.send(e.app, IPC.updateReady, true);
   assert.deepEqual(await ipc.invoke(e.app, IPC.filesOpen, 'a'.repeat(64), true), { ok: true, value: null });
   assert.deepEqual(await ipc.invoke(e.app, IPC.openExternal, 'https://example.com'), { ok: true, value: null });
-  assert.deepEqual(await ipc.invoke(e.app, IPC.openSystemSettings, 'disk-access'), { ok: true, value: null });
+  // System Settings exists only on a Mac: elsewhere even the right pane name is refused, on a Mac it opens
+  await onPlatform('linux', () => bad(IPC.openSystemSettings, 'disk-access'));
+  assert.deepEqual(await onPlatform('darwin', () => ipc.invoke(e.app, IPC.openSystemSettings, 'disk-access')), { ok: true, value: null });
   assert.deepEqual(calls, ['ack:4:true', 'ready:true', 'open:true', 'external:https://example.com/', 'external:x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles']);
 });
 
