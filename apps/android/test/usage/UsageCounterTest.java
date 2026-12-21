@@ -40,7 +40,7 @@ public final class UsageCounterTest {
         oneCountPerHour();
         noUseNoCount();
         switchOff();
-        oneValueWithThePc();
+        theSwitchIsThePhonesOwn();
         devOnlyOnTheFirstCountOfTheDay();
         daysUsedOfTheLastSeven();
         olderAndDamagedState();
@@ -93,29 +93,28 @@ public final class UsageCounterTest {
         same(0, off.posts.size(), "a phone that has it off never sends");
     }
 
-    /** 10.12.2026: the phone's switch is a copy of the PC's one value: adopt follows it, a tick or an old 'off' is pending until carried. */
-    private static void oneValueWithThePc() {
+    /** 21.12.2026 (task 2.1.75): the switch is this phone's own – a PC hands it no value, so an off stays off until the person taps it on. */
+    private static void theSwitchIsThePhonesOwn() {
         Rig fresh = new Rig();
-        check(fresh.counter.on() && !fresh.counter.pending(), "a new phone: on by default, nothing to carry over (the default is unchanged)");
-        fresh.counter.adopt(false);
-        check(!fresh.counter.on() && !fresh.counter.pending(), "off on another device: the phone follows and has nothing pending");
-        fresh.counter.touch();
-        same(0, fresh.posts.size(), "off on another device: this phone sends no count");
-        fresh.counter.adopt(true);
-        fresh.counter.touch();
-        same(1, fresh.posts.size(), "on again: it counts again");
-        Rig older = new Rig();
-        older.prefs.put(UsageCounter.ON, "0"); // an 'off' from before the shared value
-        check(older.counter.pending(), "an old off is to be carried over to the PC once");
-        older.counter.adopt(false);
-        check(!older.counter.pending(), "carried: no longer pending");
-        older.counter.adopt(true);
-        check(older.counter.on() && !older.counter.pending(), "later turned on at the PC: the phone follows, the old off does not come back");
-        Rig tick = new Rig();
-        tick.counter.set(true);
-        check(tick.counter.pending(), "a tick on the phone's first screen is pending, also when it is on");
-        tick.counter.adopt(true);
-        check(!tick.counter.pending(), "and carried");
+        check(fresh.counter.on(), "a new phone: on by default");
+        for (String name : new String[] { "adopt", "pending" }) {
+            boolean found = false;
+            for (java.lang.reflect.Method method : UsageCounter.class.getMethods()) found |= method.getName().equals(name);
+            check(!found, "no " + name + "(): nothing outside the person's tap moves the switch");
+        }
+        Rig older = new Rig(); // an off of 0.3.70–0.3.72 with the keys of the copy it kept then
+        older.prefs.put(UsageCounter.ON, "0");
+        older.prefs.put("pending", "1");
+        older.prefs.put("synced", "1");
+        older.counter.touch();
+        older.now = T0 + 3 * 3_600_000L;
+        older.counter.touch();
+        check(!older.counter.on() && older.posts.isEmpty(), "an off from an older app stays off and sends nothing, whatever it kept beside it");
+        older.counter.set(false);
+        check(older.prefs.get("pending") == null && older.prefs.get("synced") == null && "0".equals(older.prefs.get(UsageCounter.ON)), "a tap drops the old copy's keys");
+        older.counter.set(true);
+        older.counter.touch();
+        same(1, older.posts.size(), "on again by the person's tap: it counts again");
     }
 
     private static void devOnlyOnTheFirstCountOfTheDay() {
