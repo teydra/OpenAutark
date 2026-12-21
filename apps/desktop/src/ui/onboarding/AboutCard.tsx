@@ -36,6 +36,8 @@
 
 import { useDevices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
+import { uploadFile } from '../lib/files.ts';
+import { CLEAR } from '../settings/controls.tsx';
 import { companyList } from '../settings/settings-lists.ts';
 import { Photo } from '../shell/LocalProfile.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -105,6 +107,7 @@ export function AboutCard() {
 
   const account = companyList.items.value.find((row) => row.current)?.profile;
   const [photo, setPhoto] = useState<string | undefined | null>(null);
+  const [original, setOriginal] = useState<File>();
   const canStart = busy === null && !!name.trim() && !!company.trim();
   const start = async (pick?: SecurityMode) => {
     if (!canStart) return;
@@ -114,8 +117,12 @@ export function AboutCard() {
     setError(undefined);
     try {
       const patch = profilePatch(settings.value?.profile, name, company);
+      // 21.12.2026: the photo picked here is also the picture of Settings › Profile – one for all the person's companies –
+      // and a removed one is removed there too, so the profile's thumbnail (shell/LocalProfile.tsx) never shows another
+      const picked = photo && original ? await uploadFile(original).then((file) => file.fileId, () => undefined) : undefined;
+      if (picked || photo === undefined) await updateSettings({ profile: { avatarFileId: picked ?? CLEAR } });
       if (account && (!account.name || name.trim() !== account.name || photo !== null || !profile?.name)) {
-        await rpc.call('profiles.save', { name, ...(photo !== null ? { photo: photo ?? null } : {}) });
+        await rpc.call('profiles.save', { name, ...(photo !== null ? { photo: photo ?? null } : {}), ...(picked ? { photoOf: picked } : {}) });
         companyList.reload();
       }
       const library = libraryPatch(settings.value?.library, share);
@@ -163,7 +170,7 @@ export function AboutCard() {
           <small id="first-run-company-help" class="first-run-access-note">Your agents use this name to know who they work for.</small>
         </div>
       </div>}
-      {names && account && <Photo name={name} photo={photo === null ? account.photo : photo} change={setPhoto} />}
+      {names && account && <Photo name={name} photo={photo === null ? account.photo : photo} change={(value, file) => { setPhoto(value); setOriginal(file); }} />}
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
       <DiskAccessNote />
       {secureNote && (

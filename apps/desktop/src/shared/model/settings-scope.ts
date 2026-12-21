@@ -52,7 +52,8 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
  */
 export const KEPT_PER_COMPANY: Readonly<Record<string, string>> = {
   'profile.name': 'the local profile carries the name to the person\'s companies (runtime/root/profiles.ts)',
-  'profile.avatarFileId': 'names a file stored in this company',
+  // 21.12.2026 (Stanislaus: one picture in all his companies): profile.avatarFileId is shared; a company that lacks the
+  // file's bytes takes them from another of the person's companies here (runtime/root/own-picture.ts).
 };
 
 /** The scope of 'section.key' (undefined: no such section or key is declared). */

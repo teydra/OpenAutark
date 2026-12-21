@@ -145,23 +145,28 @@ test('a person\'s change reaches their other PC also when another person\'s PC a
   assert.equal(part(mia, 'preferences')!.theme, 'light');
 });
 
-/** Two PCs with the same two companies (each its own net) of one person, on the real store and its shared folder. */
-function twoByTwo(t: TestContext) {
+type Id = 'x' | 'y';
+interface Company { pc: Pc; store: SettingsStore; theme: () => string; picture: () => string | undefined }
+
+/** PCs of one person, each with some of the companies x and y (each its own net), on the real store and its shared folder. */
+function pcs(t: TestContext) {
   const nets = { x: new Net(), y: new Net() };
   const looks: (() => void)[] = [];
-  const pcOf = (n: 1 | 2) => {
+  let made = 0;
+  const pcOf = <I extends Id>(...ids: I[]): Record<I, Company> => {
+    const n = ++made;
     const temp = tempDir();
     t.after(() => temp.cleanup());
     const dir = path.join(temp.dir, 'companies');
-    for (const id of ['x', 'y']) {
+    for (const id of ids) {
       mkdirSync(path.join(dir, id), { recursive: true });
       writeFileSync(path.join(dir, id, 'settings.json'), JSON.stringify({ profile: { name: 'Alex', company: id }, preferences: { theme: 'light' } }));
     }
-    const open = (id: 'x' | 'y') => {
+    const open = (id: I): Company => {
       const pc = makePc(nets[id], `dev_${id}${n}`);
       const store = new SettingsStore({
         db: pc.h.db, bus: pc.h.bus, clock: pc.h.clock, env: { locale: 'en-US', timezone: 'Europe/Vienna' }, dataDir: path.join(dir, id),
-        app: { dataDir: path.join(dir, id), companies: { first: path.join(dir, 'x'), dir } },
+        app: { dataDir: path.join(dir, id), companies: { first: path.join(dir, ids[0]!), dir } },
         sharedWatcher: (root: string) => {
           const watcher = new RootWatcher({ root, clock: clock(), watch: false, debounceMs: 1, maxWaitMs: 5 });
           looks.push(() => { watcher.nudge('device'); watcher.nudge('people'); watcher.flush(); });
@@ -172,16 +177,22 @@ function twoByTwo(t: TestContext) {
       store.get();
       Object.assign(pc.h.services, { settings: store });
       pc.restart();
-      return { pc, store, theme: () => store.get().preferences.theme };
+      return { pc, store, theme: () => store.get().preferences.theme, picture: () => store.get().profile.avatarFileId };
     };
-    return { x: open('x'), y: open('y') };
+    return Object.fromEntries(ids.map((id) => [id, open(id)])) as Record<I, Company>;
   };
-  const one = pcOf(1); const two = pcOf(2);
-  link(one.x.pc, two.x.pc);
-  link(one.y.pc, two.y.pc);
   /** What the shared folders and the links have to say is heard, a few times over. */
   const rest = async () => { for (let i = 0; i < 4; i++) { for (const look of looks) look(); await settled(); } };
   const rows = () => [nets.x, nets.y].flatMap((net) => net.calls.filter((call) => call.method === 'rows')).length;
+  return { pcOf, rest, rows };
+}
+
+/** Two PCs with the same two companies of one person. */
+function twoByTwo(t: TestContext) {
+  const { pcOf, rest, rows } = pcs(t);
+  const one = pcOf('x', 'y'); const two = pcOf('x', 'y');
+  link(one.x.pc, two.x.pc);
+  link(one.y.pc, two.y.pc);
   return { one, two, rest, rows, all: [one.x, one.y, two.x, two.y] };
 }
 
@@ -208,4 +219,47 @@ test('two companies on two PCs follow one change and come to rest: what a compan
   const quiet = rows();
   await rest();
   assert.equal(rows(), quiet, 'nothing goes on');
+});
+
+// Task 2.1.86, review of PR 907: the person's picture is one in all their companies on every PC – it is carried on by the
+// company that took it over from the person's change here (settings/shared-values.ts CARRIED), and comes to rest.
+const pictureOf = (letter: string) => letter.repeat(64);
+
+test('review 907: a picture changed on one PC reaches a PC that holds only the person\'s other company, both ways, and comes to rest', async (t) => {
+  const { pcOf, rest, rows } = pcs(t);
+  const one = pcOf('x', 'y'); const two = pcOf('y');
+  link(one.y.pc, two.y.pc);
+  await rest();
+  one.x.pc.h.clock.advance(10);
+  one.x.store.update({ profile: { avatarFileId: pictureOf('a') } }); // x is on this PC only
+  await rest();
+  assert.deepEqual([one.x, one.y, two.y].map((company) => company.picture()), [pictureOf('a'), pictureOf('a'), pictureOf('a')]);
+  const quiet = rows();
+  await rest();
+  assert.equal(rows(), quiet, 'nothing goes on');
+
+  two.y.pc.h.clock.advance(50);
+  two.y.store.update({ profile: { avatarFileId: pictureOf('b') } });
+  await rest();
+  assert.deepEqual([one.x, one.y, two.y].map((company) => company.picture()), [pictureOf('b'), pictureOf('b'), pictureOf('b')], 'back to the company on the first PC alone');
+  const after = rows();
+  await rest();
+  assert.equal(rows(), after, 'nothing goes on');
+});
+
+test('review 907: two companies on two PCs follow the picture changed in either and come to rest', async (t) => {
+  const { one, two, rest, rows, all } = twoByTwo(t);
+  await rest();
+  one.x.pc.h.clock.advance(10);
+  one.x.store.update({ profile: { avatarFileId: pictureOf('a') } });
+  await rest();
+  assert.deepEqual(all.map((company) => company.picture()), [pictureOf('a'), pictureOf('a'), pictureOf('a'), pictureOf('a')]);
+  two.y.pc.h.clock.advance(50);
+  two.y.store.update({ profile: { avatarFileId: pictureOf('b') } });
+  await rest();
+  assert.deepEqual(all.map((company) => company.picture()), [pictureOf('b'), pictureOf('b'), pictureOf('b'), pictureOf('b')]);
+  const quiet = rows();
+  await rest();
+  assert.equal(rows(), quiet, 'nothing goes on');
+  assert.deepEqual(all.map((company) => company.theme()), ['light', 'light', 'light', 'light'], 'the other values as they were');
 });
