@@ -29,7 +29,7 @@ import { dictated } from '../media/dictation.ts';
 import { effectivePolicy } from '../routing/policies.ts';
 import { storedForAgent, storeHearing } from './hear-file.ts';
 import { CONTEXT_CHARS, LISTEN_TIMEOUT_MS, listenSkip, listenWords, NO_SPEECH } from './listen-transcribe.ts';
-import { isNotTranscript } from './not-transcript.ts';
+import { doubtedWords, isNotTranscript } from './not-transcript.ts';
 
 /** A message older than this is not heard again (rows a linked PC brings later, old edits). */
 export const RETAKE_FRESH_MS = 10 * 60_000;
@@ -254,11 +254,14 @@ export class VoiceRetake {
     const avoid = retakeAvoid(s) ?? [];
     const listen = this.listener ?? createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS });
     try {
-      return await listenWords(listen, { // 2.1.84: an answer about the recording is no text – the fast one stays
+      // 2.1.84: an answer about the recording is no text unless the fast one says the same – then the fast one stays
+      return await listenWords(listen, {
         audio: { path: await s.files.local(file.id), name: file.name, mime: file.mime }, allowPaid: false, use: 'stt', avoid, effort: 'low',
         system: RETAKE_SYSTEM, prompt: retakePrompt(context),
       }, context.fast);
     } catch (error) {
+      const doubted = context.fast.trim() ? undefined : doubtedWords(error); // nothing heard before: words a person may have said stand
+      if (doubted !== undefined) return doubted;
       s.log[isNotTranscript(error) ? 'info' : 'debug']('recording not heard again', { fileId: file.id, error: String((error as Error)?.message ?? error).slice(0, 120) });
       return undefined;
     }

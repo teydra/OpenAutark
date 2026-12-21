@@ -168,6 +168,10 @@ test('2.1.84: a hearing again that answers about the file keeps the fast text â€
   await file.settle();
   assert.equal(await job, false);
   assert.equal(storedHearing(file.db, MEMO), 'Ruf den Vermieter an', 'the stored text stays');
+  const doubt = setup({ answer: 'Ich kann den Anhang nicht Ã¶ffnen. Bitte schick ihn mir nochmal.' });
+  const other = doubt.voice();
+  await doubt.settle();
+  assert.equal(doubt.row(other.id).body, FAST, 'a sentence a person may say, but not what the fast way heard: the fast text stays');
 });
 
 const MEMO = 'm'.repeat(64);

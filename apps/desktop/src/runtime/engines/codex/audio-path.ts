@@ -1,10 +1,12 @@
-// Task 2.1.84 (21.12.2026, a 41 s voice message whose text became "Die Audiodatei konnte nicht angehängt werden …"): Codex
-// tells a recording's format by its path's extension ("unsupported audio format; use wav, mp3, m4a, webm, or ogg") and
-// otherwise leaves the sound out of the request – a stored file's path has none (files/store.ts names a file by its bytes), so
-// the model got no sound and wrote about the file instead of its words. For a turn whose model hears, each recording goes as
-// a copy <tempDir>/codex-audio-<uuid>.<ext> (the extension of its type, else of its name), removed after the turn; what a crash
-// leaves goes with own-leftovers.ts. A path that already ends in one of those extensions goes as it is; so does one whose
-// format nobody can tell or whose copy fails (Codex then says so, and voice/not-transcript.ts keeps such an answer out of a message).
+// Task 2.1.84 (21.12.2026, two voice messages – 41 s / 1.3 MB at 16:33 and 2:09 / 4.1 MB at 19:32 – whose text became "Die
+// Audiodatei konnte nicht angehängt werden …"): Codex tells a recording's format by its path's extension ("audio content
+// omitted because its format is not supported; use wav, mp3, m4a, webm, or ogg") and otherwise leaves the sound out of the
+// request – a stored file's path has none (files/store.ts names a file by its bytes), so the model of the hearing again
+// (voice/retake.ts) got no sound and put that note into words. Not the length: both went the same way, far below any limit.
+// For a turn whose model hears, each recording goes as a copy <tempDir>/codex-audio-<uuid>.<ext> (the extension of its
+// type, else of its name), removed after the turn; what a crash leaves goes with own-leftovers.ts. A path that already ends
+// in one of those extensions (lower case) goes as it is; so does one whose format nobody can tell or whose copy fails (Codex
+// then says so, and voice/not-transcript.ts keeps such an answer out of a message).
 // Owns: a recording's extension for Codex and its copy. Never: converts audio or decides who hears (reads.ts codexHearsAudioNow).
 
 import { randomUUID } from 'node:crypto';
@@ -50,7 +52,8 @@ export class CodexAudio {
     const out: EngineTurnInput['input'] = [];
     for (const item of input) {
       const extension = item.type === 'audio' ? codexAudioExtension(item) : undefined;
-      if (item.type !== 'audio' || !extension || extensionOf(path.basename(item.path)) === extension) { out.push(item); continue; }
+      // as it is only with the lower-case extension Codex is told of (X.WAV may not count for it: copied too)
+      if (item.type !== 'audio' || !extension || path.basename(item.path).endsWith(`.${extension}`)) { out.push(item); continue; }
       const copy = path.join(this.tempDir, `codex-audio-${randomUUID()}.${extension}`);
       try {
         await mkdir(this.tempDir, { recursive: true });

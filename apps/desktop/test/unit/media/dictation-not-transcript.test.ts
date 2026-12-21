@@ -2,7 +2,8 @@
 // werden …") got that answer as its text. Now: the answer is no text (voice/not-transcript.ts) – another account is
 // asked, then the chain's other ways; when none heard words the message is marked heard-nothing at once (meta.dictation
 // failed: the page shows "Transcribe again" beside the player, agents get the recording), its recording stays attached
-// and nothing is stored as its transcript.
+// and nothing is stored as its transcript. A sentence a person may dictate too ("Ich kann den Anhang nicht öffnen …") is
+// never overruled by a guess: with no other way to hear the recording, it is the message's text.
 // Owns: these assertions only. Never: a network, a real model or a person's recording (a made-up WAV).
 
 import { test } from 'node:test';
@@ -48,7 +49,7 @@ async function until(check: () => boolean, label: string): Promise<void> {
 }
 
 test('a voice message whose every hearing answered about the file: marked transcript missing at once, recording kept, no refusal as text', async () => {
-  const t = listening({ acc_a: REFUSAL, acc_b: 'The audio could not be attached. Please upload it again.' });
+  const t = listening({ acc_a: REFUSAL, acc_b: 'The audio could not be attached. Please upload it as WAV, MP3, M4A, WebM or OGG.' });
   try {
     const file = await t.put(voicedWav(1000), 'Dictation 2026-12-21 16-32.wav', 'audio/wav');
     const message = t.h.chats.send({ conversationId: t.chat.id, body: '', authorId: 'human', attachments: [asAttachment(file)] });
@@ -75,5 +76,20 @@ test('a voice message whose first hearing answered about the file and the second
     assert.equal(stored.body, 'Bitte buche den Zug für Montag.');
     assert.deepEqual(stored.meta.dictation, { fileId: file.id });
     assert.equal(storedHearing(t.h.db, file.id), 'Bitte buche den Zug für Montag.');
+  } finally { t.temp.cleanup(); }
+});
+
+test('a voice message whose words read like an answer about a file, with no other way to hear it: the person\'s words are its text', async () => {
+  const words = 'Ich kann den Anhang nicht öffnen. Bitte schick ihn mir nochmal.';
+  const t = listening({ acc_a: words, acc_b: 'Bitte buche den Zug für Montag.' });
+  try {
+    const file = await t.put(voicedWav(1000), 'Dictation 2026-12-21 19-30.wav', 'audio/wav');
+    const message = t.h.chats.send({ conversationId: t.chat.id, body: '', authorId: 'human', attachments: [asAttachment(file)] });
+    await until(() => Boolean(t.h.chats.message(message.id)?.body), 'the words arrive in the body');
+    const stored = t.h.chats.message(message.id)!;
+    assert.equal(stored.body, words, 'never lost as text');
+    assert.deepEqual(stored.meta.dictation, { fileId: file.id });
+    assert.equal(storedHearing(t.h.db, file.id), words);
+    assert.deepEqual(t.asked, [[]], 'one hearing: a person may say it, no second account asked to overrule it');
   } finally { t.temp.cleanup(); }
 });

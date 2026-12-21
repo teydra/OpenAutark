@@ -10,8 +10,9 @@
 // A dictation (owner 07.11.2026) also gets the rule for unsure places (ALTERNATIVES_RULES: "Kasse [oder: Tasse]", 29.11.2026
 // in place of the inline marks) and, as data, the chat's last agent message, the learned words and (B-082) the take's
 // earlier text – so names and topics are recognized and unsure places shown.
-// 2.1.84: an answer about the recording instead of its words is no transcript (not-transcript.ts): asked once more on another
-// account (listenWords), then the way fails and the chain goes on.
+// 2.1.84: an answer about the recording instead of its words is no transcript (not-transcript.ts): one only a model gives
+// is asked once more on another account (listenWords); then the way fails and the chain goes on – one a person may say too
+// fails carrying its words, which stand when no other way hears the recording.
 // Owns: the prompt, the gate (listenSkip) and the answer's clean-up. Never: translates, summarises or
 // reads the key of an account.
 
@@ -21,7 +22,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { createListener, listenOptions, type ListenInput, type Listener } from '../decision/listener.ts';
 import { AUDIO_INPUT_BYTES, audioFormat } from '../engines/http/base.ts';
 import { HEARD_STAMPS, MARK_CLOSE, STAMP_OPEN } from '../../shared/voice/marks.ts';
-import { isNotTranscript, notTranscript, notTranscriptError } from './not-transcript.ts';
+import { answerKind, doubtedWords, isNotTranscript, notTranscriptError, saysTheSame } from './not-transcript.ts';
 import { NO_TEXT } from './transcribe-endpoint.ts';
 
 export const LISTEN_TIMEOUT_MS = 120_000;
@@ -93,27 +94,40 @@ export function transcriptionAsk(language: string | undefined, dictation?: Liste
 
 /**
  * A hearing model's answer as the transcript: '' for no speech, an error for an unusable one – 2.1.84: also for an answer
- * about the recording instead of its words (not-transcript.ts), unless `fast` (what a speech-to-text way heard) says the same.
+ * about the recording instead of its words (not-transcript.ts answerKind). Beside `fast` (what a speech-to-text way heard)
+ * such an answer is the text only when both say the same. Without it, one only a model gives fails outright; one a person
+ * may say too fails carrying its words (doubtedWords), so that another way hears the recording again – and when none
+ * does, they are the text (transcribe.ts).
  */
 export function spokenText(answer: string, fast?: string): string {
   const text = answer.trim().replace(/^["“„']+|["”']+$/g, '').trim();
   if (!text || text.toLowerCase() === NO_SPEECH) return '';
   if (text.length > MAX_TEXT || text.includes('\0')) throw new WorkforceError('unavailable', NO_TEXT);
-  if (notTranscript(text) && !(fast && notTranscript(fast))) throw notTranscriptError();
-  return text;
+  const kind = answerKind(text);
+  if (!kind) return text;
+  if (fast?.trim()) { if (saysTheSame(text, fast)) return text; throw notTranscriptError(); }
+  throw notTranscriptError(kind === 'doubt' ? text : undefined);
 }
 
+/** A hearing given up by its caller (the signal, a cancel, an abort) – never swallowed as "no other account". */
+const aborted = (error: unknown, signal?: AbortSignal): boolean =>
+  signal?.aborted === true || (error instanceof WorkforceError && error.code === 'cancelled') || (error as Error | undefined)?.name === 'AbortError';
+
 /**
- * 2.1.84: one listening turn's transcript (spokenText); an answer about the recording is asked once more on another account
- * (the route without the first one), and when that one cannot run or answers the same, the first failure stands.
+ * 2.1.84: one listening turn's transcript (spokenText); an answer only a model gives is asked once more on another account
+ * (the route without the first one), and when that one cannot run or answers the same, the first failure stands. One a
+ * person may say too is not asked here again: the chain's next way is its second hearing.
  */
 export async function listenWords(listen: Listener, input: ListenInput, fast?: string): Promise<string> {
   const first = await listen(input);
   try {
     return spokenText(first.text, fast);
   } catch (error) {
-    if (!isNotTranscript(error) || !first.accountId) throw error;
-    const again = await listen({ ...input, avoid: [...(input.avoid ?? []), first.accountId] }).catch(() => undefined);
+    if (!isNotTranscript(error) || doubtedWords(error) !== undefined || !first.accountId) throw error;
+    const again = await listen({ ...input, avoid: [...(input.avoid ?? []), first.accountId] }).catch((failed: unknown) => {
+      if (aborted(failed, input.signal)) throw failed;
+      return undefined;
+    });
     if (!again) throw error;
     return spokenText(again.text, fast);
   }

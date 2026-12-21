@@ -15,10 +15,10 @@ import { CodexAudio, codexAudioExtension } from '../../../src/runtime/engines/co
 import { encodeWav } from '../../../src/shared/voice/wav.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 
-/** One second of a 16 kHz mono 16-bit WAV, as the page records a voice message. */
-function voiceWav(): Uint8Array {
+/** A 16 kHz mono 16-bit WAV as the page records a voice message: one second, or `samples` long. */
+function voiceWav(samples = 16_000): Uint8Array {
   const rate = 16_000;
-  const wav = encodeWav(Float32Array.from({ length: rate }, (_, n) => 0.2 * Math.sin(n / 12)), rate);
+  const wav = encodeWav(Float32Array.from({ length: samples }, (_, n) => 0.2 * Math.sin(n / 12)), rate);
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   assert.equal(Buffer.from(wav.subarray(8, 12)).toString('latin1'), 'WAVE');
   assert.deepEqual([view.getUint16(22, true), view.getUint32(24, true), view.getUint16(34, true)], [1, 16_000, 16], 'mono, 16 kHz, 16 bit');
@@ -54,20 +54,35 @@ test('CodexAudio: an extensionless recording is copied once to a .wav for the tu
     const already = path.join(dir, 'listen-1.wav');
     writeFileSync(already, wav);
     assert.equal(((await audio.named([{ type: 'audio', path: already, name: 'a', mime: 'audio/wav' }], true))[0] as { path: string }).path, already);
+    const shouted = path.join(dir, 'TAKE.WAV');
+    writeFileSync(shouted, wav);
+    const upper = ((await audio.named([{ type: 'audio', path: shouted, name: 'TAKE.WAV', mime: 'audio/wav' }], true))[0] as { path: string }).path;
+    assert.match(path.basename(upper), /^codex-audio-[0-9a-f-]{36}\.wav$/, 'an upper-case extension is copied to a lower-case one too');
     const missing = await audio.named([{ type: 'audio', path: path.join(dir, 'gone'), name: 'gone.wav', mime: 'audio/wav' }], true);
     assert.equal((missing[0] as { path: string }).path, path.join(dir, 'gone'), 'a copy that fails keeps the path');
     await audio.release();
     assert.equal(existsSync(copy), false, 'removed when the turn ends');
+    assert.equal(existsSync(upper), false);
     assert.deepEqual(readdirSync(temp), []);
     assert.equal(existsSync(blob), true, 'the stored recording stays');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the default path: a 16 kHz WAV stored without extension goes to a model that hears as localAudio at a .wav, gone after the turn', async () => {
+  await defaultPathTurn(voiceWav(), ['blobs', '3e931cd9'], 'Dictation 2026-12-21 16-32.wav');
+});
+
+test('2.1.84, the second voice message (2:09, 4,132,908 bytes, at blobs/e4/a6/<sha256>): the same way – copied whole to a .wav, no length limit of ours', async () => {
+  const wav = voiceWav(2_066_432); // 129.15 s
+  assert.equal(wav.byteLength, 4_132_908, 'the size of the stored recording');
+  await defaultPathTurn(wav, ['blobs', 'e4', 'a6', `e4a6154024d31bd23e25151d0e5c87c5${'0'.repeat(32)}`], 'Dictation 2026-12-21 19-30.wav');
+});
+
+/** One Codex turn over a scripted app-server with `wav` stored at `at` (no extension): what turn/start sent, checked. */
+async function defaultPathTurn(wav: Uint8Array, at: string[], name: string): Promise<void> {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'codex-audio-turn-'));
   try {
-    const blob = path.join(dir, 'blobs', '3e931cd9');
-    const wav = voiceWav();
+    const blob = path.join(dir, ...at);
     mkdirSync(path.dirname(blob), { recursive: true });
     writeFileSync(blob, wav);
     const page = { request: async () => ({ data: [{ model: 'gpt-7-ear', displayName: 'Ear', inputModalities: ['text', 'audio'] }], nextCursor: null }) } as never;
@@ -93,12 +108,11 @@ test('the default path: a 16 kHz WAV stored without extension goes to a model th
     });
     const temp = path.join(dir, 'tmp');
     const engine = new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd', version: '0.2.0', realpath: async (at) => at, tempDir: temp });
-    const { input } = turnInput({ model: 'gpt-7-ear', input: [{ type: 'text', text: 'Transcribe this dictation.' }, { type: 'audio', path: blob, name: 'Dictation 2026-12-21 16-32.wav', mime: 'audio/wav' }] });
+    const { input } = turnInput({ model: 'gpt-7-ear', input: [{ type: 'text', text: 'Transcribe this dictation.' }, { type: 'audio', path: blob, name, mime: 'audio/wav' }] });
     assert.equal((await engine.run(input)).stop, 'done');
     await engine.dispose();
     const start = requests.find((r) => r.method === 'turn/start');
     const audio = start.params.input.at(-1);
-    console.log('turn/start input for the WAV:', JSON.stringify(start.params.input.map((item: any) => (item.type === 'localAudio' ? { ...item, path: path.relative(dir, item.path) } : item))));
     assert.equal(audio.type, 'localAudio');
     assert.match(audio.path, /codex-audio-[0-9a-f-]{36}\.wav$/, 'Codex reads the format from this name');
     assert.notEqual(audio.path, blob, 'not the extensionless blob path');
@@ -108,4 +122,4 @@ test('the default path: a 16 kHz WAV stored without extension goes to a model th
     assert.equal(existsSync(audio.path), false, 'and gone after it');
     assert.equal(existsSync(blob), true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+}
