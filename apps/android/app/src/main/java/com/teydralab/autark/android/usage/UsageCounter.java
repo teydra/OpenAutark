@@ -1,8 +1,8 @@
 // Owns: when this phone's anonymous usage count is due (owner 25.11.2026: "Pro Endgerät, vom Handy direkt … vielleicht
 // jede Stunde"). While the app is in front (MainActivity.onResume, and every 15 minutes while it stays there) it asks
 // touch(): the first ask of a UTC hour sends one count – at most once an hour, never from the background – by the phone
-// itself, never through a PC. The switch is this phone's copy of the one value of all the person's devices, the PC's
-// settings.usage.count (10.12.2026: the page hands it over, adopt; a tick on the phone's first screen is pending until the PC heard it).
+// itself, never through a PC. The switch is this phone's own and covers only its own count (21.12.2026, privacy page
+// "No switch on a computer": a computer always counts, so no PC hands this phone a value – only the person's tap changes it).
 // Off sends nothing and drops the one string that is kept: the last UTC hour counted and the
 // earlier days of the last 7 that had a count (UsageSignal.stateLine). A failed count is dropped: no retry in the same
 // hour, nothing queued, never awaited by the screen, nothing logged.
@@ -30,10 +30,8 @@ public final class UsageCounter {
     }
 
     public static final String ON = "on";
-    /** "1" while the person's own tick on this phone has not reached the PC's one value yet (10.12.2026). */
-    public static final String PENDING = "pending";
-    /** "1" once this phone's copy has been in step with the PC's value (an 'off' from before that is still to be carried over). */
-    public static final String SYNCED = "synced";
+    /** Keys of the 10.12.2026 copy of a PC's value (0.3.70–0.3.72); set() drops them, nothing reads them. */
+    static final String[] OLD = { "pending", "synced" };
     /** The key of the one stored line: the last hour counted and the earlier days (named when it held the hour alone). */
     public static final String HOUR = "hour";
 
@@ -60,33 +58,16 @@ public final class UsageCounter {
         return "ranchu".equals(hardware) || "goldfish".equals(hardware) || (fingerprint != null && fingerprint.startsWith("generic"));
     }
 
-    /** The switch: on unless the person turned it off (the default is on). This is the phone's copy of the PC's one value. */
+    /** The switch: on unless the person turned it off on this phone (the default is on). */
     public boolean on() {
         return !"0".equals(store.get(ON));
     }
 
-    /** The person set the switch on this phone (its first screen): the copy changes, and the PC's value has to hear it (pending). */
+    /** The person set the switch on this phone (its first screen or Settings › General): off drops the stored hour and days at once. */
     public void set(boolean on) {
-        keep(on);
-        store.put(PENDING, "1");
-    }
-
-    /** The PC's value, as the page hands it over: the copy follows it, nothing is pending any more. */
-    public void adopt(boolean on) {
-        keep(on);
-        store.put(PENDING, null);
-        store.put(SYNCED, "1");
-    }
-
-    /** Whether the PC has yet to hear this phone's value: the person set it here, or an 'off' of an older app was never carried over. */
-    public boolean pending() {
-        return "1".equals(store.get(PENDING)) || (!on() && store.get(SYNCED) == null);
-    }
-
-    /** Off drops the stored hour and days at once. */
-    private void keep(boolean on) {
         store.put(ON, on ? null : "0");
         if (!on) store.put(HOUR, null);
+        for (String old : OLD) store.put(old, null);
     }
 
     /** The app is in use now: counts this hour once if the switch is on. Never throws, never waits. */

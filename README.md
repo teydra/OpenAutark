@@ -279,9 +279,11 @@ is everything that is sent:
 - **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. An
   Android emulator never counts – it is a test device. Where
   only few devices of a platform count in an hour, the counters are small – they still carry no identity.
-- **No switch:** since 0.3.71 every install counts; the switch "Count my use anonymously" (0.3.49 to 0.3.70, `usage.count`
-  in `settings.json`) is gone and an old value of it is dropped on reading. The environment variable AUTARK_NO_COUNT stays
-  as a test override that forces the count off, so test runs and builds never count.
+- **No switch on a computer:** since 0.3.71 every install on a computer counts; the switch "Count my use anonymously"
+  (0.3.49 to 0.3.70, `usage.count` in `settings.json`) is gone and an old value of it is dropped on reading. The
+  environment variable AUTARK_NO_COUNT stays as a test override that forces the count off, so test runs and builds never
+  count. The Android app keeps its own switch "Count my use anonymously", on by default (its first screen, and Settings ›
+  General once it is paired): it covers only that phone's count, and no PC changes it.
 - **Where in the code:** desktop [`apps/desktop/src/runtime/usage/`](apps/desktop/src/runtime/usage) (`signal.ts` is the
   whole request, `service.ts` decides when), Android
   [`apps/android/app/src/main/java/com/teydralab/autark/android/usage/`](apps/android/app/src/main/java/com/teydralab/autark/android/usage)
