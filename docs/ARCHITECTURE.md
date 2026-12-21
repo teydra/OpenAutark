@@ -2561,11 +2561,17 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`chat/VoicePlayer.tsx`, levels from `chat/voice-peaks.ts`; one plays at a time); other recordings keep `<audio controls>`.
   Rule 1: every recording is heard plainly first and the text stored with the file (`voice/hear-file.ts`), so any later
   model has words. Rule 2: a turn model that hears (`decision/listener.ts hearsInTurn`, the one capability check) gets
-  the recordings of the new lines themselves beside that text (`context/voice-input.ts`, at most 4 per turn). Rule 3: a
-  model that cannot hear gets the recording heard again once in the background (`voice/retake.ts`) by a hearing model on a
-  free or plan account, low effort, with the chat's recent lines, the people's names, the learned words and the fast
-  transcript as context; background voices are left out, speakers tagged `⟦@Name⟧`, unsure places `⟦?reading|pct|alts|note⟧`
-  (the note: what was heard / the tone). A voice message's body is replaced (plain body, tags as `meta.marks`) and its
+  the recordings of the new lines themselves (`context/voice-input.ts`, at most 4 per turn); 2.1.84 (owner 21.12.2026):
+  in place of the plain text it reads each such recording's first and last words around `[recording N, m:ss, audio
+  attached]` (`context/render.ts heardBody`), typed text between takes as typed, the file line without its transcript.
+  Rule 3: a model that cannot hear gets the recording heard again once in the background (`voice/retake.ts`) by a hearing
+  model on a free or plan account – the strongest first (listener `best`; a fast failure goes on to the next account,
+  `LISTEN_TRIES`), low effort, with the chat's recent lines, the people's names, the learned words and the task's or named
+  chat's title as context, never the plain text as a hint; background voices are left out, speakers tagged `⟦@Name⟧`, unsure
+  places `⟦?reading|pct|alts|note⟧` (the note: what was heard / the tone) – every unsure name, place or term among them.
+  The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
+  gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
+  voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its
   delivery waits up to 60 s (`chat/delivery.ts`); for an attachment the tagged text replaces the stored transcript
   (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; any free or
   plan account, a $20 plan too), `off`; never a pay-per-use key. In a mixed message each take keeps its own

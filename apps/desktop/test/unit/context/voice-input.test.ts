@@ -2,6 +2,7 @@
 // along as audio beside its stored fast transcript only when the turn's model hears audio (hearsInTurn, the one check); a
 // model without ears gets the text alone; typed-only, agent and status lines carry none; the newest MAX_VOICE_INPUTS;
 // a file that cannot be fetched is left out; delta() names the recordings of the lines it shows, not older ones.
+// 2.1.84: for a model that hears, such a line reads as the recording's first and last words around its marker.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -93,6 +94,42 @@ test('a recording\'s tagged transcript (voice/retake.ts) reads with its marks an
   assert.match(delta.text, /Transcript:\n.*⟦\?Vermieter\|60%\|Vermesser 30%\|leise⟧/, 'the unsure place inline');
   assert.match(delta.text, /⟦\?morgen\|50%/);
   assert.equal(delta.text.split(MARKS_LEGEND).length, 2, 'the legend once');
+});
+
+// 2.1.84 (owner 21.12.2026, 1.1.2 #359): a model that hears does not read the plain service's long text of a recording it
+// gets as audio – only its first and last words, as the person sees them, around "[recording N, m:ss, audio attached]".
+test('delta() for a model that hears: a voice message reads as its ends around the recording marker, typed lines as typed', () => {
+  const f = fixture();
+  const chat = f.chats.create({ title: 'Voice', agentIds: [f.vid.id], createdBy: 'human' });
+  const long = 'Okay also ich wollte sagen dass wir morgen früh nach Verona fahren und dort das Paket für die Brille abholen müssen bevor der Laden schließt';
+  const take = { fileId: 'fil_long', name: 'take.wav', mime: 'audio/wav', size: 9000, durationMs: 101_000 };
+  const first = f.chats.send({ conversationId: chat.id, body: 'Vorher getippt', authorId: 'human' });
+  const voice = f.chats.send({ conversationId: chat.id, body: long, authorId: 'human', attachments: [take], meta: { dictation: { fileId: 'fil_long' } } });
+  f.chats.send({ conversationId: chat.id, body: 'Und noch getippt', authorId: 'human' });
+  const hears = f.context.delta({ agent: f.vid, conversationId: chat.id, sinceSeq: first.seq - 1, hears: true });
+  assert.match(hears.text, /Okay also ich wollte sagen dass … \[recording 1, 1:41, audio attached\] … abholen müssen bevor der Laden schließt/);
+  assert.doesNotMatch(hears.text, /Verona/, 'the long plain text stays out: the model hears the words itself');
+  assert.doesNotMatch(hears.text, /⟦Diktat⟧/);
+  assert.match(hears.text, /Vorher getippt/);
+  assert.match(hears.text, /Und noch getippt/, 'typed lines stand as typed');
+  assert.deepEqual(hears.voice, [{ fileId: 'fil_long', name: 'take.wav', mime: 'audio/wav', seq: voice.seq, spoken: true, n: 1 }]);
+  assert.match(voiceNote(voice.seq, 1), /recording 1, #\d+: the voice message itself – line #\d+ shows only its first and last words/);
+  const deafDelta = f.context.delta({ agent: f.vid, conversationId: chat.id, sinceSeq: first.seq - 1 });
+  assert.match(deafDelta.text, /nach Verona fahren/, 'a model without ears reads the whole text');
+  assert.doesNotMatch(deafDelta.text, /audio attached/);
+});
+
+test('delta() for a model that hears: a partly typed line keeps its typed words, each dictated span becomes its recording\'s ends', () => {
+  const f = fixture();
+  const chat = f.chats.create({ title: 'Mixed', agentIds: [f.vid.id], createdBy: 'human' });
+  const typed = 'Hallo Tim, ';
+  const said = 'bitte schau dir das Angebot für die Brille an und sag mir ob es sich lohnt';
+  const body = `${typed}${said}`;
+  const memo = { fileId: 'fil_said', name: 'take.wav', mime: 'audio/wav', size: 9000, durationMs: 5_000 };
+  f.chats.send({ conversationId: chat.id, body, authorId: 'human', attachments: [memo], meta: { marks: { dictated: [{ start: typed.length, end: body.length }] } } });
+  const hears = f.context.delta({ agent: f.vid, conversationId: chat.id, sinceSeq: 0, hears: true });
+  assert.match(hears.text, /Hallo Tim, bitte schau dir das Angebot … \[recording 1, 0:05, audio attached\] … mir ob es sich lohnt/);
+  assert.match(hears.text, /\(recording 1: attached as audio – heard by me, so its transcript is left out here\)/);
 });
 
 test('delta() names an attached recording of a person\'s line too (a to-do\'s, the float bar\'s, a call\'s)', () => {

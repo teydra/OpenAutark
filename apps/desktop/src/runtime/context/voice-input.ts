@@ -16,7 +16,7 @@ import { hearsInTurn } from '../decision/listener.ts';
 export const MAX_VOICE_INPUTS = 4;
 
 /** `spoken`: a voice message (its words are the line's text); else an attachment with its transcript in the line. */
-export interface VoiceRecording { fileId: string; name: string; mime: string; seq: number; spoken?: boolean }
+export interface VoiceRecording { fileId: string; name: string; mime: string; seq: number; spoken?: boolean; /** Its number in the turn's lines ("[recording N, …]", render.ts heardBody). */ n?: number }
 
 const isAudio = (mime: string) => mime.toLowerCase().startsWith('audio/');
 
@@ -37,10 +37,14 @@ export function voiceRecordings(messages: readonly Message[], max = MAX_VOICE_IN
   return found.slice(-max);
 }
 
-/** What the agent reads beside a voice message's recording: the line above holds its words already. */
-export const voiceNote = (seq: number): string => `(#${seq} as recorded: the voice message itself; the text of line #${seq} is its fast transcript)`;
-/** What the agent reads beside an attached recording: its transcript stands with the line. */
-export const recordingNote = (seq: number, name: string): string => `(#${seq} as recorded: ${name}, the recording itself; its transcript stands with line #${seq})`;
+/** What the agent reads beside a voice message's recording: 2.1.84 – line #seq shows only its first and last words. */
+export const voiceNote = (seq: number, n?: number): string => n
+  ? `(recording ${n}, #${seq}: the voice message itself – line #${seq} shows only its first and last words as the person sees them; what was said is this recording)`
+  : `(#${seq} as recorded: the voice message itself; the text of line #${seq} is its fast transcript)`;
+/** What the agent reads beside an attached recording. */
+export const recordingNote = (seq: number, name: string, n?: number): string => n
+  ? `(recording ${n}, #${seq}: ${name}, the recording itself)`
+  : `(#${seq} as recorded: ${name}, the recording itself; its transcript stands with line #${seq})`;
 
 /**
  * The recordings as audio inputs for a turn on `model` – none when it does not hear audio (the one check, hearsInTurn);
@@ -50,7 +54,7 @@ export async function voiceInputs(services: Pick<RuntimeServices, 'files'>, reco
   if (!recordings?.length || !model || !hearsInTurn(model)) return [];
   const items: Array<Extract<TurnInputItem, { type: 'audio' }>> = [];
   for (const recording of recordings) {
-    const text = recording.spoken ? voiceNote(recording.seq) : recordingNote(recording.seq, recording.name);
+    const text = recording.spoken ? voiceNote(recording.seq, recording.n) : recordingNote(recording.seq, recording.name, recording.n);
     try { items.push({ type: 'audio', path: await services.files.local(recording.fileId), name: recording.name, mime: recording.mime, text }); }
     catch { /* the words are in the line */ }
   }

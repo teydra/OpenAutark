@@ -15,11 +15,12 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ListenInput } from '../../../src/runtime/decision/listener.ts';
 import { DeliveryServiceImpl } from '../../../src/runtime/chat/delivery.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
-import { RETAKE_SYSTEM, retakeAvoid, retakeOf, VoiceRetake } from '../../../src/runtime/voice/retake.ts';
+import { RETAKE_SYSTEM, retakeAvoid, retakeOf, retakePrompt, VoiceRetake } from '../../../src/runtime/voice/retake.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { storedHearing, storedMarked } from '../../../src/runtime/voice/hear-file.ts';
 import { AttachmentTexts } from '../../../src/runtime/context/attachments.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 
 const HERE = fileURLToPath(import.meta.url); // a file that exists: "the recording's bytes are on this PC"
 const FILE = 'f'.repeat(64);
@@ -59,6 +60,14 @@ test('retakeAvoid: pay-per-use keys always out, every plan in (a $20 plan too), 
   assert.equal(retakeAvoid(models([KEY])), undefined, 'a key alone: never billed');
 });
 
+test('2.1.84 retakePrompt: the task\'s title and the chat as context, never the plain text as a hint', () => {
+  const prompt = retakePrompt({ fast: 'dass wir es nach Verona senden können', lines: ['Tim: Das Paket geht nach Freilassing.'], people: ['Stanislaus Hees', 'Tim'], topic: 'AR-Brille für den Betrieb' });
+  assert.match(prompt, /The chat's topic: "AR-Brille für den Betrieb"/);
+  assert.match(prompt, /Freilassing/);
+  assert.doesNotMatch(prompt, /Verona/);
+  assert.match(prompt, /Transcribe this voice message\.$/);
+});
+
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 function setup(options: { accounts?: Account[]; voice?: Record<string, unknown>; pin?: string; answer?: string | Error; waitMs?: number } = {}) {
@@ -66,6 +75,10 @@ function setup(options: { accounts?: Account[]; voice?: Record<string, unknown>;
   h.org.add(agent('ag_tom', 'Tom', options.pin ? { modelPolicy: { pin: options.pin } as never } : {}));
   const services = h.services as RuntimeServices & Record<string, unknown>;
   Object.assign(services, models(options.accounts ?? [LOCAL], options.voice));
+  const infos: Array<{ message: string; data?: Record<string, unknown> }> = [];
+  services.log = { ...services.log, info: (message: string, data?: Record<string, unknown>) => { infos.push({ message, data }); } } as RuntimeServices['log'];
+  /** 2.1.84: the one info line of a voice message whose text is not the hearing model's – its reason. */
+  const untaken = () => infos.filter((one) => one.message === 'voice message text not from the hearing model').map((one) => one.data);
   services.stt = { state: () => 'ready' } as unknown as RuntimeServices['stt'];
   services.files = {
     path: () => HERE, local: async () => HERE,
@@ -87,7 +100,7 @@ function setup(options: { accounts?: Account[]; voice?: Record<string, unknown>;
   const settle = async () => { gate(); for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 5)); };
   const woken = () => h.wakeRows().map((row) => row.agent_id);
   const row = (id: string) => new MessageRepo(h.db).get(id)!;
-  return { ...h, chat, voice, settle, woken, row, heard, retake, setAnswer: (next: string) => { answer = next; } };
+  return { ...h, chat, voice, settle, woken, row, heard, retake, untaken, setAnswer: (next: string) => { answer = next; } };
 }
 
 test('a voice message to a deaf agent is heard again at low effort, held until then, and its tagged text replaces the fast one', async () => {
@@ -104,7 +117,9 @@ test('a voice message to a deaf agent is heard again at low effort, held until t
   assert.equal(ask.use, 'stt');
   assert.deepEqual(ask.avoid, ['acc_key'], 'the pay-per-use key is kept out');
   assert.equal(ask.system, RETAKE_SYSTEM);
-  assert.match(ask.prompt, /Bitte buche den Zug/, 'the fast transcript as a hint');
+  assert.doesNotMatch(ask.prompt, /Bitte buche den Zug/, '2.1.84: the fast transcript is no hint (it pulled the model toward its mistakes, "Verona")');
+  assert.equal(ask.best, true, '2.1.84: the strongest model that hears first, not the cheapest');
+  assert.match(ask.system, /Names of people, places, companies and products/, 'unsure names and places always marked');
   assert.match(ask.prompt, /Tom/, 'the people of the chat');
   assert.match(ask.prompt, /Teydra/, 'the learned words');
   await h.settle();
@@ -122,12 +137,19 @@ test('a voice message to a deaf agent is heard again at low effort, held until t
 });
 
 test('an agent whose model hears gets no second hearing (the recording goes to it); off and key-only setups neither', async () => {
-  for (const options of [{ pin: 'ollama:hears' }, { voice: { retake: 'off' } }, { accounts: [KEY] }]) {
+  const reasons: Record<string, string> = {
+    '{"pin":"ollama:hears"}': 'every agent of the chat hears audio (gets the recording itself)',
+    '{"voice":{"retake":"off"}}': 'hearing again is off (Settings › Voice)',
+    '{"accounts":[KEY]}': 'only a pay-per-use key hears, and hearing again never bills one',
+  };
+  const cases: Array<[string, Parameters<typeof setup>[0]]> = [['{"pin":"ollama:hears"}', { pin: 'ollama:hears' }], ['{"voice":{"retake":"off"}}', { voice: { retake: 'off' } }], ['{"accounts":[KEY]}', { accounts: [KEY] }]];
+  for (const [name, options] of cases) {
     const h = setup(options);
-    h.voice();
+    const message = h.voice();
     await tick();
-    assert.deepEqual(h.woken(), ['ag_tom'], `delivered at once: ${JSON.stringify(options)}`);
-    assert.equal(h.heard.length, 0, JSON.stringify(options));
+    assert.deepEqual(h.woken(), ['ag_tom'], `delivered at once: ${name}`);
+    assert.equal(h.heard.length, 0, name);
+    assert.deepEqual(h.untaken(), [{ messageId: message.id, reason: reasons[name] }], `2.1.84: one info line with the reason: ${name}`);
   }
   const deaf = setup({ pin: 'codex:deaf' });
   deaf.voice();
@@ -145,13 +167,21 @@ test('words changed meanwhile stay; a failed hearing delivers the fast text', as
   assert.equal(h.row(message.id).body, 'Bitte buche den Zug für Dienstag', 'the edit is not overwritten');
   assert.equal((h.row(message.id).meta?.dictation as { retake?: boolean }).retake, undefined);
   assert.deepEqual(h.woken(), ['ag_tom']);
+  assert.deepEqual(h.untaken(), [{ messageId: message.id, reason: 'the words were changed meanwhile (kept as they are)' }]);
 
-  const failed = setup({ answer: new Error('engine down') });
+  const failed = setup({ answer: new WorkforceError('forbidden', 'PERMISSION_DENIED (code 403): no valid license', { details: { modelId: 'antigravity:gemini-helium', accountId: 'acc_xqyhdbnn' } }) });
   const sent = failed.voice();
   assert.deepEqual(failed.woken(), []);
   await failed.settle();
   assert.equal(failed.row(sent.id).body, FAST);
   assert.deepEqual(failed.woken(), ['ag_tom'], 'delivered with the fast transcript');
+  const line = failed.untaken();
+  assert.equal(line.length, 1, '2.1.84: the failure is one info line, no longer debug only (company-8)');
+  assert.deepEqual({ ...line[0], fileId: undefined }, {
+    messageId: sent.id, reason: 'the hearing failed', fileId: undefined, code: 'forbidden', error: 'PERMISSION_DENIED (code 403): no valid license',
+    modelId: 'antigravity:gemini-helium', accountId: 'acc_xqyhdbnn',
+  });
+  assert.doesNotMatch(JSON.stringify(line), /Bitte buche/, 'never words of the recording');
 });
 
 test('2.1.84: a hearing again that answers about the file keeps the fast text – as a message body and as a file\'s stored text', async () => {
@@ -195,7 +225,7 @@ test('a recording that is no voice message: heard again with the tags once, stor
   assert.equal(h.heard.length, 1);
   assert.equal(h.heard[0].effort, 'low');
   assert.equal(h.heard[0].allowPaid, false);
-  assert.match(h.heard[0].prompt, /Ruf den Vermieter an/, 'the fast transcript as a hint');
+  assert.doesNotMatch(h.heard[0].prompt, /Ruf den Vermieter an/, '2.1.84: the plain text is no hint');
   assert.match(h.heard[0].prompt, /Transcribe this recording\.$/);
   assert.match(h.heard[0].prompt, /Tom/, 'the people of its chat');
   await h.settle();

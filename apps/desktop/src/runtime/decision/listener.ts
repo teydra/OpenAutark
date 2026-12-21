@@ -11,6 +11,8 @@
 // paid use (accounts/paid-lock.ts) – else listening that only paid use could do is refused with the lock's words, and
 // engine-runner.ts checks once more right before the turn. Category 'cheap-chat' (economy)
 // until routing knows 'audio-analysis' (models/priors.ts CATEGORIES).
+// 2.1.84 (company-8's "Verona", 21.12.2026): a turn that fails on its account goes on to the next (LISTEN_TRIES), and a voice
+// message's hearing-again asks for the strongest model that hears first (`best`), not the router's cheapest helper.
 // Owns: which models can listen, what listening can run on now, and the listening turn.
 // Never: a recording sent to a model that cannot hear it, or to a pay-per-use account without allowPaid.
 
@@ -20,6 +22,7 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import { servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { PAID_HINT, paidAllowed, paidCause, paidOffError, paidOffText } from '../accounts/paid-lock.ts';
+import { tierRank } from '../routing/pool.ts';
 import { routeHelper, type EngineRunnerDeps } from './engine-runner.ts';
 import { runOn } from './run-on.ts';
 
@@ -124,6 +127,8 @@ export interface ListenInput {
   avoid?: readonly string[];
   /** The turn's effort (voice/retake.ts hears again at 'low'); without it the router's own. */
   effort?: Effort;
+  /** 2.1.84: the strongest model that hears goes first (voice/retake.ts – names and places matter more than a second); else the router's cheapest. */
+  best?: true;
   signal?: AbortSignal;
 }
 
@@ -141,27 +146,80 @@ export interface Heard {
 export type Listener = (input: ListenInput) => Promise<Heard>;
 
 /**
+ * 2.1.84 (company-8, 21.12.2026): how many accounts one listening tries. There, the hearing went to the cheapest model that
+ * hears – Antigravity's Gemini Helium on a login without a licence – which refused at once (403), and nothing else was
+ * tried while GPT-6.3-Astra on the person's plan could have heard it.
+ */
+export const LISTEN_TRIES = 3;
+
+/** A failure the next account cannot mend: the caller gave up (a cancel, the signal, the time limit) or the setup is wrong. */
+function final(error: unknown, signal: AbortSignal | undefined): boolean {
+  if (signal?.aborted || (error as Error | undefined)?.name === 'AbortError') return true;
+  const details = error instanceof WorkforceError ? error.details as { setup?: unknown; purpose?: unknown } | undefined : undefined;
+  return !(error instanceof WorkforceError) || error.code === 'cancelled' || Boolean(details?.setup) || details?.purpose === 'listening';
+}
+
+/** The account a failed listening turn ran on (listenOnce puts it into the error's details). */
+const failedOn = (error: unknown): string | undefined => {
+  const id = error instanceof WorkforceError ? (error.details as { accountId?: unknown } | undefined)?.accountId : undefined;
+  return typeof id === 'string' ? id : undefined;
+};
+
+/**
  * One listening turn. Fails with a user-safe WorkforceError: NO_LISTENER without a model,
  * the cost lock's PAID_OFF when only paid use could listen and Settings do not allow it, or a routed
  * account would cost money without `allowPaid`, the router's reason when none can run now, or the
- * engine's error with details { modelId, paid, billed } – billed: the provider reported tokens, so a paid turn was charged.
+ * engine's error with details { modelId, accountId, paid, billed } – billed: the provider reported tokens, so a paid turn was charged.
+ * 2.1.84: a turn that failed on its account (not cancelled, not timed out) is tried on the next one, at most LISTEN_TRIES in
+ * all; when none hears it, the first failure stands, with `tried` (model and account of each) in its details.
  */
 export function createListener(deps: ListenerDeps): Listener {
-  return async ({ audio, system, prompt, allowPaid, use, avoid = [], effort, signal }) => {
-    const options = listenOptions(deps, use);
-    const hearing = new Set(options.models.map((model) => model.id));
-    if (!hearing.size) throw new WorkforceError('unavailable', NO_LISTENER, { details: { setup: true } });
-    if (!options.free && options.paid.length && !paidAllowed(deps.settings)) throw paidOffError(ONLY_PAID, { purpose: 'listening' });
-    const keepOut = [...(allowPaid ? avoid : [...avoid, ...options.paid.map((account) => account.id)]), ...(options.scoped ?? [])];
-    const exclude = [...deps.catalog.list().filter((model) => !hearing.has(model.id)).map((model) => model.id), ...keepOut];
-    const route = await routeHelper(deps, { exclude, ...(use ? { alsoUse: use } : {}) }, effort);
-    const account = deps.accounts.get(route.accountId);
-    const model = deps.catalog.get(route.modelId);
-    if (!account || !model || !hearing.has(model.id) || !canListen(account.id, model.model, providerEntries(deps), use)) throw new WorkforceError('unavailable', NO_LISTENER);
-    const ran = await runOn(deps, route, {
-      system, input: [{ type: 'text', text: prompt }, { type: 'audio', ...audio }], allowPaid, purpose: 'listening', only: ONLY_PAID,
-      failed: 'The model could not listen to the recording.', engine: listenEngine(model), signal,
-    });
-    return { text: ran.text, modelId: ran.modelId, accountId: account.id, paid: ran.paid, ...(ran.costUsd !== undefined ? { costUsd: ran.costUsd } : {}) };
+  return async (input) => {
+    const failed: Array<{ modelId?: string; accountId: string; code: string }> = [];
+    let first: unknown;
+    for (let attempt = 0; attempt < LISTEN_TRIES; attempt += 1) {
+      try {
+        return await listenOnce(deps, attempt ? { ...input, avoid: [...(input.avoid ?? []), ...failed.map((one) => one.accountId)] } : input);
+      } catch (error) {
+        const on = failedOn(error);
+        if (attempt === 0) first = error;
+        if (!on || final(error, input.signal)) break;
+        failed.push({ ...(typeof (error as WorkforceError).details?.modelId === 'string' ? { modelId: (error as WorkforceError).details!.modelId as string } : {}), accountId: on, code: (error as WorkforceError).code });
+      }
+    }
+    if (failed.length && first instanceof WorkforceError) throw new WorkforceError(first.code, first.message, { retryAfterMs: first.retryAfterMs, details: { ...first.details, tried: failed } });
+    throw first;
   };
+}
+
+/** The strongest model that hears with an account left to run it (`best`: a voice message written down for a colleague). */
+function strongest(deps: Pick<ListenerDeps, 'accounts'>, models: readonly ModelInfo[], keepOut: ReadonlySet<string>): ModelInfo | undefined {
+  const runs = (model: ModelInfo) => deps.accounts.candidates(model.engine, model.model)
+    .some((account) => account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id)) && !keepOut.has(account.id));
+  return [...models].filter(runs).sort((a, b) => tierRank(b.tier) - tierRank(a.tier) || a.id.localeCompare(b.id))[0];
+}
+
+async function listenOnce(deps: ListenerDeps, { audio, system, prompt, allowPaid, use, avoid = [], effort, signal, best }: ListenInput): Promise<Heard> {
+  const options = listenOptions(deps, use);
+  const hearing = new Set(options.models.map((model) => model.id));
+  if (!hearing.size) throw new WorkforceError('unavailable', NO_LISTENER, { details: { setup: true } });
+  if (!options.free && options.paid.length && !paidAllowed(deps.settings)) throw paidOffError(ONLY_PAID, { purpose: 'listening' });
+  const keepOut = [...(allowPaid ? avoid : [...avoid, ...options.paid.map((account) => account.id)]), ...(options.scoped ?? [])];
+  const exclude = [...deps.catalog.list().filter((model) => !hearing.has(model.id)).map((model) => model.id), ...keepOut];
+  // `best`: the router's helper default is the cheapest model; for words a colleague acts on the strongest that hears goes first
+  const top = best ? strongest(deps, options.models, new Set(keepOut)) : undefined;
+  const others = top ? options.models.filter((model) => model.id !== top.id).map((model) => model.id) : [];
+  const route = await routeHelper(deps, { exclude: [...exclude, ...others], ...(use ? { alsoUse: use } : {}) }, effort)
+    .catch((error: unknown) => (others.length ? routeHelper(deps, { exclude, ...(use ? { alsoUse: use } : {}) }, effort) : Promise.reject(error)));
+  const account = deps.accounts.get(route.accountId);
+  const model = deps.catalog.get(route.modelId);
+  if (!account || !model || !hearing.has(model.id) || !canListen(account.id, model.model, providerEntries(deps), use)) throw new WorkforceError('unavailable', NO_LISTENER);
+  const ran = await runOn(deps, route, {
+    system, input: [{ type: 'text', text: prompt }, { type: 'audio', ...audio }], allowPaid, purpose: 'listening', only: ONLY_PAID,
+    failed: 'The model could not listen to the recording.', engine: listenEngine(model), signal,
+  }).catch((error: unknown) => {
+    if (!(error instanceof WorkforceError) || (error.details as { purpose?: unknown } | undefined)?.purpose === 'listening') throw error;
+    throw new WorkforceError(error.code, error.message, { retryAfterMs: error.retryAfterMs, details: { ...error.details, modelId: model.id, accountId: account.id } });
+  });
+  return { text: ran.text, modelId: ran.modelId, accountId: account.id, paid: ran.paid, ...(ran.costUsd !== undefined ? { costUsd: ran.costUsd } : {}) };
 }

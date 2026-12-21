@@ -1,8 +1,8 @@
 // A voice message for a model without ears (owner 20.12.2026): the fast transcript written while it was recorded is the
 // message's text at once. When the chat's agent runs on a model that cannot hear audio – it reads only that text – and a
 // model that hears runs on a free or plan account of the company, the recording is heard once more in the background, at
-// low effort, with everything that helps (the chat's recent lines, the people's names, the learned words, the fast
-// transcript as a hint): bad sound, background voices that do not belong (left out), more than one speaker (⟦@Name⟧) and
+// low effort, with everything that helps (the chat's recent lines, the people's names, the learned words, the task's or
+// named chat's title): bad sound, background voices that do not belong (left out), more than one speaker (⟦@Name⟧) and
 // the unsure places (⟦?reading|sure %|other readings %|note⟧, shared/voice/marks.ts). Its text replaces the stored one –
 // plain body, the tags as meta.marks, never seen in the field, the shown message or a copy – and is stored with the file.
 // The message's delivery waits for it up to a minute (chat/delivery.ts DictationWait, DICTATION_WAIT_MS). A model that hears gets the
@@ -13,6 +13,11 @@
 // the float bar's, a call's – each first heard plainly (voice/transcribe.ts) – is heard again the same way (file()) when the
 // model that reads it cannot hear; its tagged text replaces the stored transcript (context/attachments.ts waits for it, as
 // media.transcribe does); a model that hears gets the sound itself.
+// 2.1.84 (owner 21.12.2026; company-8's "Verona" for "Freilassing"): the person keeps seeing the plain service's text at once;
+// the hearing again asks for the strongest model that hears first (listener `best`, failover to the next account – there the
+// cheapest, Antigravity's Gemini Helium without a licence, refused at once and nothing else was tried), without the plain text
+// as a hint (it pulled the model toward its mistakes), and marks every unsure name, place or term. Every fresh voice message
+// whose text stays the plain service's gets one info line in runtime.log: its id and why (unheard / untaken), no words.
 // Owns: whether a voice message or recording is heard again, its prompt and the write of the tagged text. Never: bills a
 // pay-per-use key, hears a recording twice, overwrites words someone changed meanwhile, or logs a transcript.
 
@@ -23,7 +28,9 @@ import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { cleanMarks, MARK_CLOSE, SPEAKER_OPEN, spansFromInline } from '../../shared/voice/marks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
-import { memberName } from '../chat/titles.ts';
+import { chatTitleFor, memberName } from '../chat/titles.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import { createListener, hearsInTurn, listenOptions, type Listener } from '../decision/listener.ts';
 import { dictated } from '../media/dictation.ts';
 import { effectivePolicy } from '../routing/policies.ts';
@@ -95,16 +102,22 @@ export const RETAKE_SYSTEM = [
   'Only the people taking part count: a voice in the background that does not belong to the message (a TV, a radio, people passing by, another conversation) I leave out.',
   `When more than one person takes part, I put ${SPEAKER_OPEN}Name${MARK_CLOSE} right before the words each one starts to say – the name the context or the recording gives, else Speaker 1, Speaker 2; with one voice no such label.`,
   'Where I am unsure what was said (bad sound, a name, words that fit two ways), I mark that place – one word or several – as ⟦?likeliest words|sure %|other reading %; other reading %|note⟧: how sure I am in whole percent, up to three other readings with theirs, and a note of a few words on what sounded there or how it was said (muffled, whispered, ironic). A field I have nothing for stays empty; what is clearly understood stays plain.',
+  'Names of people, places, companies and products, and technical terms are where hearing goes wrong most: each one I did not hear clearly, or that the context does not confirm, always gets such a mark – a similar-sounding name or place the context gives among its other readings. A colleague acts on these words, and a wrong place read as sure sends them to the wrong place.',
   `If nobody speaks, I answer exactly ${NO_SPEECH}.`,
 ].join(' ');
 
-export interface RetakeContext { fast: string; lines: string[]; people: string[]; vocabulary?: string; what?: string }
+/**
+ * `fast`: what the plain speech service heard – never in the prompt (2.1.84: as a hint it pulled the model toward its mistakes,
+ * "Verona" for "Freilassing"); listenWords compares a refusal-like answer with it. `topic`: the chat's title (a task thread's is
+ * its task).
+ */
+export interface RetakeContext { fast: string; lines: string[]; people: string[]; vocabulary?: string; what?: string; topic?: string }
 
 /** The prompt: the context as data, then the ask (`what`: 'voice message' unless named). */
 export function retakePrompt(context: RetakeContext): string {
   const cap = (text: string) => text.trim().slice(0, CONTEXT_CHARS);
   const parts = [
-    context.fast.trim() ? `A fast recognizer heard this (it may be wrong; a hint only):\n"""${cap(context.fast)}"""` : '',
+    context.topic?.trim() ? `The chat's topic: "${cap(context.topic).slice(0, 200)}"` : '',
     context.lines.length ? `The chat's last lines before it:\n"""${cap(context.lines.join('\n'))}"""` : '',
     context.people.length ? `People in this chat: ${context.people.join(', ')}` : '',
     context.vocabulary?.trim() ? `Names and terms the person uses (spelled like this): ${cap(context.vocabulary)}` : '',
@@ -140,6 +153,8 @@ export class VoiceRetake {
   private readonly files = new Map<string, Promise<boolean>>();
   /** Messages and recordings (FILE_KEY) heard again already (or tried): never twice. */
   private readonly tried = new Set<string>();
+  /** Voice messages whose "not from the hearing model" line is in the log already: once each. */
+  private readonly told = new Set<string>();
 
   constructor(services: () => RuntimeServices, listener?: Listener) {
     this.services = services;
@@ -153,16 +168,36 @@ export class VoiceRetake {
   /** The message would be heard again here and now (cheap, no network): its delivery may wait for it. */
   wants(message: Message): boolean {
     if (this.running.has(message.id)) return true;
+    return spokenOf(message) !== undefined && !this.tried.has(message.id) && this.unheard(message) === undefined;
+  }
+
+  /**
+   * Why a fresh voice message is not heard again here (undefined: it is). 2.1.84: said once per message in the log
+   * (start), so a case like company-8's "Verona" reads from runtime.log – never with words of the recording.
+   */
+  private unheard(message: Message): string | undefined {
     const spoken = spokenOf(message);
-    if (!spoken || this.tried.has(message.id)) return false;
+    if (!spoken) return 'no voice message';
     const s = this.services();
     try {
-      if (s.clock.now() - message.createdAt > RETAKE_FRESH_MS) return false;
+      if (s.clock.now() - message.createdAt > RETAKE_FRESH_MS) return 'older than 10 minutes';
+      if (choice(s) === 'off') return 'hearing again is off (Settings › Voice)';
       const file = s.files.get(spoken.fileId);
       // only the PC the recording was made on hears it again: its bytes are here
-      if (!file || !existsSync(s.files.path(spoken.fileId)) || listenSkip(s, file, false) || !retakeAvoid(s)) return false;
-      return deafReceiver(s, message.conversationId);
-    } catch { return false; }
+      if (!file || !existsSync(s.files.path(spoken.fileId))) return 'the recording is not on this PC';
+      const skip = listenSkip(s, file, false);
+      if (skip) return /pay-per-use/.test(skip) ? 'only a pay-per-use key hears, and hearing again never bills one' : skip;
+      if (!retakeAvoid(s)) return 'no free or plan account may hear it';
+      return deafReceiver(s, message.conversationId) ? undefined : 'every agent of the chat hears audio (gets the recording itself)';
+    } catch (error) { return `the check failed: ${String((error as Error)?.message ?? error).slice(0, 80)}`; }
+  }
+
+  /** The one info line for a voice message whose text stays the plain service's (2.1.84): its id and why. */
+  private untaken(s: RuntimeServices, messageId: string, reason: string, data: Record<string, unknown> = {}): void {
+    if (this.told.has(messageId)) return;
+    this.told.add(messageId);
+    if (this.told.size > 500) this.told.delete(this.told.values().next().value!);
+    s.log.info('voice message text not from the hearing model', { messageId, reason, ...data });
   }
 
   /** Calls `done` once the message's hearing-again ended (with the updated message when its text changed); false: none runs. */
@@ -181,7 +216,12 @@ export class VoiceRetake {
 
   /** Starts the hearing-again of a message that wants one; true when it runs. */
   start(message: Message): boolean {
-    if (this.running.has(message.id) || !this.wants(message)) return false;
+    if (this.running.has(message.id)) return false;
+    if (!this.wants(message)) {
+      const why = spokenOf(message) && !this.tried.has(message.id) ? this.unheard(message) : undefined;
+      if (why && why !== 'older than 10 minutes') this.untaken(this.services(), message.id, why);
+      return false;
+    }
     this.running.set(message.id, []);
     this.remember(message.id);
     void this.hear(message).then((updated) => this.finish(message.id, updated), () => this.finish(message.id));
@@ -245,24 +285,38 @@ export class VoiceRetake {
   private async hear(message: Message): Promise<Message | undefined> {
     const s = this.services();
     const spoken = spokenOf(message)!;
-    const inline = await this.listenTo(s, s.files.get(spoken.fileId)!, this.context(s, message.conversationId, message.seq, spoken.body));
-    return inline ? this.write(s, message.id, spoken, inline) : undefined;
+    const inline = await this.listenTo(s, s.files.get(spoken.fileId)!, this.context(s, message.conversationId, message.seq, spoken.body), message.id);
+    if (inline === undefined) return undefined;
+    if (!inline.trim() || !spansFromInline(inline).text.trim()) { this.untaken(s, message.id, 'the hearing model heard no speech'); return undefined; }
+    const written = this.write(s, message.id, spoken, inline);
+    if (!written) this.untaken(s, message.id, 'the words were changed meanwhile (kept as they are)');
+    return written;
   }
 
-  /** The one hearing-again (a voice message's and a recording's): the listener at low effort, no pay-per-use key; '' or undefined: no text. */
-  private async listenTo(s: RuntimeServices, file: { id: string; name: string; mime: string }, context: RetakeContext): Promise<string | undefined> {
+  /**
+   * The one hearing-again (a voice message's and a recording's): the listener at low effort, the strongest model that hears
+   * first (2.1.84), no pay-per-use key; '' or undefined: no text. `messageId`: a voice message's failure is logged as its line.
+   */
+  private async listenTo(s: RuntimeServices, file: { id: string; name: string; mime: string }, context: RetakeContext, messageId?: string): Promise<string | undefined> {
     const avoid = retakeAvoid(s) ?? [];
     const listen = this.listener ?? createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS });
     try {
       // 2.1.84: an answer about the recording is no text unless the fast one says the same – then the fast one stays
       return await listenWords(listen, {
-        audio: { path: await s.files.local(file.id), name: file.name, mime: file.mime }, allowPaid: false, use: 'stt', avoid, effort: 'low',
+        audio: { path: await s.files.local(file.id), name: file.name, mime: file.mime }, allowPaid: false, use: 'stt', avoid, effort: 'low', best: true,
         system: RETAKE_SYSTEM, prompt: retakePrompt(context),
       }, context.fast);
     } catch (error) {
       const doubted = context.fast.trim() ? undefined : doubtedWords(error); // nothing heard before: words a person may have said stand
       if (doubted !== undefined) return doubted;
-      s.log[isNotTranscript(error) ? 'info' : 'debug']('recording not heard again', { fileId: file.id, error: String((error as Error)?.message ?? error).slice(0, 120) });
+      const details = error instanceof WorkforceError ? error.details ?? {} : {};
+      const failure = {
+        fileId: file.id, error: String((error as Error)?.message ?? error).slice(0, 160), code: (error as WorkforceError)?.code,
+        ...(typeof details.modelId === 'string' ? { modelId: details.modelId } : {}), ...(typeof details.accountId === 'string' ? { accountId: details.accountId } : {}),
+        ...(Array.isArray(details.tried) ? { tried: details.tried } : {}),
+      };
+      if (messageId) this.untaken(s, messageId, isNotTranscript(error) ? 'the hearing model gave no transcript' : 'the hearing failed', failure);
+      else s.log[isNotTranscript(error) ? 'info' : 'debug']('recording not heard again', failure);
       return undefined;
     }
   }
@@ -282,7 +336,13 @@ export class VoiceRetake {
     }
     let vocabulary: string | undefined;
     try { vocabulary = s.settings.get().voice?.vocabulary?.join(', '); } catch { /* none */ }
-    return { fast, lines, people: [...new Set(people)], ...(vocabulary ? { vocabulary } : {}) };
+    // a task's title, or a title someone gave the chat – a derived one may be this very message's plain text
+    let topic = '';
+    try {
+      const chat = conversationId ? s.chats.get(conversationId) : undefined;
+      topic = conversationId && s.tasks?.get(conversationId) ? chatTitleFor(s, conversationId, HUMAN_ID) : chat?.titleNamed ? chat.title ?? '' : '';
+    } catch { /* no title */ }
+    return { fast, lines, people: [...new Set(people)], ...(vocabulary ? { vocabulary } : {}), ...(topic.trim() ? { topic } : {}) };
   }
 
   /** The tagged text in place of the fast one – only while the body is still the one heard from (nobody changed it). */

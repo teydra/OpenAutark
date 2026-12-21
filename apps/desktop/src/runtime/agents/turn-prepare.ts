@@ -54,6 +54,7 @@ import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 import { planSplit, splitResults } from './split-turn.ts'; // B-057
 import { visionInputs } from '../media/vision-image.ts'; // B-058 G10 (T4): image inputs normalized for every engine
 import { voiceInputs } from '../context/voice-input.ts'; // owner 20.12.2026: a voice message as audio for a model that hears
+import { hearsInTurn } from '../decision/listener.ts';
 import { interruptionNote } from './interruption-context.ts';
 import { reminderSnapshot } from '../context/quest-text.ts'; // FIXREAL 5: a reminder's note carries its quest as it stands
 import { displayZone } from '../context/time.ts';
@@ -247,7 +248,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     try { await services.context.prepare?.({ agentId: plan.agent.id, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, ...(info && !plan.callId ? { model: info } : {}) }); } catch (error) {
       services.log.warn('attachment extraction failed; the delta only names the files', { agentId: plan.agent.id, error: String(error) });
     }
-    const query: DeltaInput = { agent: plan.agent, conversationId: plan.conversationId, sinceSeq: plan.memberCursor };
+    // 2.1.84: a model that hears reads a recording's first and last words and gets the sound (voiceInputs below)
+    const query: DeltaInput = { agent: plan.agent, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, ...(info && hearsInTurn(info) ? { hears: true } : {}) };
     delta = services.context.delta(query);
   }
   const timezone = services.settings.get().profile.timezone;
