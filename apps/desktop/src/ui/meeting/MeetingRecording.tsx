@@ -72,7 +72,7 @@ export function RecordSheet(props: { conversationId: string }) {
         <button type="button" class="icon-button small" aria-label="Close" onClick={close}><Icon name="x" size={16} /></button>
       </header>
       <form class="guest-sheet" onSubmit={(event) => { event.preventDefault(); start(); }}>
-        <p class="call-sheet-note">Everyone in the meeting sees that you are recording, guests too. Afterwards the recording, a transcript with who said what and a summary come into this chat.</p>
+        <p class="call-sheet-note">Everyone in the meeting sees that you are recording, guests too. Afterwards the recording, a transcript with who said what and a summary come into this chat. A copy of the recording and the transcript also goes into the workspace's media folder on the PC, where every agent of the company can read it, even after the message is deleted.</p>
         <label class="record-wish">
           <span>What should the summary hold? (optional)</span>
           <textarea
