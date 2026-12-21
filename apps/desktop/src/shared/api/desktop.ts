@@ -45,6 +45,7 @@ export const IPC = {
   clipboardWrite: 'clipboard:write',
   clipboardFile: 'clipboard:file', // a text as a .txt or .json file on the clipboard; false where the system has no way
   openExternal: 'shell:open-external',
+  openSystemSettings: 'shell:open-system-settings', // 2.1.90: a System Settings pane by name (host/mac-disk-access.ts systemSettingsUrl)
   navigate: 'app:navigate', // main → renderer (notification click)
   titleBarLayout: 'window:title-bar-layout', // renderer → main (send): TitleBarLayout, on change
   online: 'app:online', // renderer → main (send): the window's navigator 'online' event; main pushes host power 'online' (B-044)
@@ -156,6 +157,8 @@ export interface WorkforceDesktopApi {
   /** writeFile: a text as a .txt file to paste; false where this system cannot. */
   clipboard: { writeText(text: string): Promise<void>; writeFile?(name: string, text: string): Promise<boolean> };
   openExternal(url: string): Promise<void>;
+  /** 2.1.90, macOS: System Settings at Privacy & Security › Full Disk Access. */
+  openSystemSettings?(pane: 'disk-access'): Promise<void>;
   onNavigate(listener: (request: NavigateRequest) => void): () => void;
   /** A call, conversation or dictation of this page is live (true) or none is: main keeps the hidden window's page at full
    *  speed meanwhile (send on change). */

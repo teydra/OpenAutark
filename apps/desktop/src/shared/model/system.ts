@@ -254,6 +254,8 @@ export interface SystemInfo {
   sandboxOff?: SandboxOff;
   /** 16.12.2026, Windows: whether the power plan lets timers wake this PC, on mains and on battery (runtime/day/wake-timers.ts). */
   wakeTimers?: { ac: boolean; battery: boolean };
+  /** 2.1.90, macOS: whether Autark has Full Disk Access – without it macOS asks again and again for folders (host/mac-disk-access.ts). */
+  diskAccess?: 'granted' | 'missing';
   /** 19.12.2026: the last regular cleaning that closed programs on this PC (runtime/system/pc-cleanup.ts). */
   lastCleanup?: { at: number; names: string[]; bytes: number };
 }
