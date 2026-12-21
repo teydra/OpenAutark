@@ -24,7 +24,7 @@ import { PACE, againIn } from '../../shared/flow/again.ts';
 import { GRANT_MAX, certOk, companyIdOf, openGrant, personalIdOf, readAddress, readCode } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { parseJoiner, workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
-import { notFoundText, type Proven } from './find.ts';
+import { notFoundText, refuseHeld, type Proven } from './find.ts';
 import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, WAIT_MAX_MS, roleText, type Meaning, type Timers } from './requests.ts';
 import { sas } from '../../shared/link/index.ts';
 
@@ -115,10 +115,7 @@ export class RemoteJoiner {
     const at = readAddress(input.code);
     const found = await this.deps.find(code, at);
     if (!found.length) throw new WorkforceError('not_found', notFoundText());
-    for (const candidate of found) { // the devices found prove their company key: one already on this PC is not asked at all
-      const there = this.deps.alreadyHere?.(candidate.proof.company);
-      if (there) throw new WorkforceError('conflict', there);
-    }
+    refuseHeld(found, (company) => this.deps.alreadyHere?.(company)); // a company already on this PC: its devices are not asked at all
     await this.withdraw(); // one request at a time: the other device hears of the old one's end first
     this.last = undefined;
     const release = await this.deps.holdListener();

@@ -86,6 +86,24 @@ test('Enter a code: a company already on this PC is refused with one line and no
   assert.equal(b.company.keys.pub(), undefined, 'nothing of the company was taken');
 });
 
+test('"+" › Connect: the look before a new folder is made refuses a company already on this PC, a stopped copy too', async () => {
+  const world = new World();
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  const pub = a.company.keys.pub()!;
+  const looked: string[] = [];
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false, alreadyHere: (key) => { looked.push(key); return key === pub ? alreadyHereText('Alpha Co') : undefined; } });
+  await assert.rejects(b.remote.find(a.company.ids().companyId!), (error: Error & { code?: string }) => {
+    assert.equal(error.message, 'This company is already on this PC (Alpha Co). Open it there; to join it again, remove that copy first.');
+    assert.equal(error.code, 'conflict');
+    return true;
+  });
+  assert.deepEqual(looked, [pub], 'the found company\'s key is looked at once');
+  await settle();
+  assert.equal(a.remote.state().incoming.length, 0, 'nobody was asked');
+  const c = await world.add('Gamma', 'http://10.0.0.3:47812', { setUp: false, alreadyHere: () => undefined });
+  await c.remote.find(a.company.ids().companyId!); // a company not on this PC: found, nothing refused
+});
+
 test('a different company on this PC lets the join go through as before', async () => {
   const world = new World();
   const a = await world.add('Alpha', 'http://10.0.0.1:47812');

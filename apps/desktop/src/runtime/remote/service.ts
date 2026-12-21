@@ -27,7 +27,7 @@ import { isCeo, mayAccept, mayShow, type Company } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
 import { keepScope, type Later } from './profile-phone.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
-import { findCode, type Found } from './find.ts';
+import { findCode, refuseHeld, type Found } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
 import { ShownRequests, type Decision, type ShownMesh } from './shown.ts';
 import { TargetRequests, type Accepted, type Meaning, type Naming, type Timers } from './requests.ts';
@@ -212,8 +212,11 @@ export class RemoteService {
     this.deps.handed?.drop();
     return out;
   }
-  /** Is a device of the company `code` (nine digits) names reachable? None: not_found. Nobody is asked to accept. */
-  async find(code: string): Promise<void> { await this.search(code); }
+  /**
+   * Is a device of the company `code` (nine digits) names reachable? None: not_found. Nobody is asked to accept. A company
+   * another folder here holds already – a stopped copy too – is refused here, before "+" › Connect makes a new folder for it.
+   */
+  async find(code: string): Promise<void> { refuseHeld(await this.search(code), (company) => this.deps.alreadyHere?.(company)); }
   private search(code: string, at?: string) {
     const lan = this.deps.lan;
     return findCode({ self: this.deps.identity.deviceId, ...(lan ? { lan: () => lan(at ? [at] : undefined) } : {}), meeting: this.deps.meeting }, code);

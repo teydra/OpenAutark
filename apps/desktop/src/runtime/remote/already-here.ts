@@ -1,10 +1,12 @@
 // A company once per PC (CEO 21.12.2026: on the notebook ORENDA was joined twice, in two company folders – two devices of
-// it, one never synced – and the menu showed it twice). A join (join.ts, grant.ts) is refused when another company folder
+// it, one never synced – and the menu showed it twice). A join (join.ts, grant.ts) – and already the look before "+" ›
+// Connect makes a new folder (service.ts find, find.ts refuseHeld) – is refused when another company folder
 // here already holds that company's key: its stored key row (kv 'company'/'key', company/keys.ts – the public half only)
 // names it. Each other folder is read read-only under its shared lease, as accounts/company-homes.ts reads accounts; this
 // very folder (a join again after a reset) and a removed one (REMOVED_FILE, root/companies.ts listCompanies) do not count,
 // nor one that cannot be read right now – a busy file never blocks a join.
-// Owns: that look and its text. Never: writes into another company's folder, or reads its private half.
+// Owns: that look and its text. Never: changes another company's data (only SQLite's -wal/-shm files and the shared
+// lease's lock file may appear there, as for accounts/company-homes.ts), or reads its private half.
 
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
