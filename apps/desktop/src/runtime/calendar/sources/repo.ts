@@ -3,7 +3,8 @@
 // (`write_calendar_id`, the own "Workforce" calendar), the incremental sync token, status, last error (a user-safe sentence) and the last good sync. A source's mirrored
 // calendar_events rows are read and written with calendar/repo.ts (track A1: bySource, bySeries, byExternal) through
 // sources/apply.ts. A source's per-sync state that has no column (the Google window horizon, the client id used at
-// connect) lives in kv namespace 'calendar-sources'.
+// connect) lives in kv namespace 'calendar-sources'; the app calendar made for a Google account (by account, not by row) in
+// 'calendar-google-mirror-calendar'.
 // Owns: SQL for calendar_sources. Never: a secret value, emits events, or decides a sync.
 
 import { randomBytes } from 'node:crypto';
@@ -63,6 +64,8 @@ export interface SourceState {
 const KV_NS = 'calendar-sources';
 // Local crash journal, not a distributed lock across PCs.
 const CREATE_NS = 'calendar-google-mirror-create';
+// The app calendar made for an account, with the OAuth client that made it: Google lists it only to a calendarList scope Autark does not ask for.
+const MADE_NS = 'calendar-google-mirror-calendar';
 
 export function googleGeneration(ownerId: string, account: string | undefined): string | undefined {
   const key = accountKeyOf(ownerId, account);
@@ -187,7 +190,7 @@ export class SourcesRepo {
     return accountKeyOf(source.ownerId, this.state(source.id).account);
   }
 
-  /** Claim before POST; a surviving claim means its outcome must be checked (listed), never retried blindly. */
+  /** Claim before POST; a surviving claim means the answer was lost: no new insert before CREATE_SETTLE_MS (google-mirror.ts). */
   beginMirrorCreate(key: string, at: number): boolean {
     return this.kv.insert(CREATE_NS, key, { at }, at);
   }
@@ -203,12 +206,25 @@ export class SourcesRepo {
     this.kv.delete(CREATE_NS, key);
   }
 
-  finishMirrorCreate(source: SourceRecord, key: string, calendarId: string): void {
+  /** The app calendar of the account is known: the source writes to it, the claim is settled, and the calendar is remembered for the account. */
+  finishMirrorCreate(source: SourceRecord, key: string, calendarId: string, at: number): void {
     this.db.tx(() => {
       if (!this.current(source) || this.mirrorKey(source) !== key) throw new Error('Calendar connection changed during creation');
       this.patch(source.id, { writeCalendarId: calendarId });
       this.kv.delete(CREATE_NS, key);
+      this.kv.set(MADE_NS, key, { id: calendarId, clientId: this.state(source.id).clientId ?? null }, at);
     });
+  }
+
+  /** The app calendar once made for the account of `key` through the OAuth client `source` uses now (a calendar of another client is out of its reach). */
+  madeCalendar(source: Pick<SourceRecord, 'id'>, key: string): string | undefined {
+    const made = this.kv.get<{ id?: string; clientId?: string | null }>(MADE_NS, key);
+    return typeof made?.id === 'string' && (made.clientId ?? undefined) === this.state(source.id).clientId ? made.id : undefined;
+  }
+
+  /** The made calendar of `key` is gone in Google. */
+  forgetMadeCalendar(key: string): void {
+    this.kv.delete(MADE_NS, key);
   }
 
   delete(id: string): void {

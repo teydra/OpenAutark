@@ -179,7 +179,7 @@ for (const timing of ['before access', 'while awaiting access']) {
     const { sources, original, secrets, calls, lost } = await fixture(t, 60_000);
     const api = sources.googleClient.api(original);
     if (timing === 'before access') secrets.remove(original.secretId!);
-    const pending = api.listCalendars();
+    const pending = api.calendarExists('app-cal');
     if (timing === 'while awaiting access') secrets.remove(original.secretId!);
     await assert.rejects(pending, { name: 'ReconnectNeeded' });
     assert.deepEqual(calls, []);
@@ -236,8 +236,8 @@ test('a cached request can retry a 401 without rotation and reuse the renewed be
   fake.read = async () => { fake.read = read; return Response.json({}, { status: 401 }); };
   fake.refresh = async () => Response.json({ access_token: 'renewed' });
   const api = sources.googleClient.api(original);
-  await api.listCalendars();
-  await api.listCalendars();
+  await api.calendarExists('app-cal');
+  await api.calendarExists('app-cal');
   assert.deepEqual(calls, ['read', 'initial', 'read', 'read']);
   assert.equal(repo.get(original.id)?.generation, original.generation);
   assert.deepEqual(secrets.list().map((entry) => entry.id), [original.secretId]);
@@ -336,7 +336,7 @@ test('shared invalid_grant invalidates once before notifying, including for dire
   const seen: unknown[] = [];
   bus.on('calendar.sources', () => seen.push([db.raw.isTransaction, sources.repo.state(id).generation]));
   const api = sources.googleClient.api(original);
-  await Promise.all([assert.rejects(api.listEvents('primary', {})), assert.rejects(api.listCalendars())]);
+  await Promise.all([assert.rejects(api.listEvents('primary', {})), assert.rejects(api.calendarExists('app-cal'))]);
   lost();
   assert.deepEqual(seen, [[false, undefined]]);
   await restart().sync(id);

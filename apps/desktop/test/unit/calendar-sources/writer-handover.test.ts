@@ -114,7 +114,7 @@ test('changing the writer leaves one event per row in Google, whichever PC made 
   await b.sources.sync(sb);
   await settle();
   assert.deepEqual(pcs.google.mirrors().map((event) => event.id), [mirrorId(row.id)], 'one event for the row: the other writer\'s copy is not doubled, the legacy copy is deleted');
-  assert.equal(pcs.google.calendars.size, 1, 'and still one app calendar');
+  assert.equal(pcs.google.calendars.size, 1, 'and still one app calendar: the writer record carries its id to Laptop (Google lists none to Autark)');
   a.clock.advance(60_000);
   const before = changes(pcs.google).length;
   await a.sources.sync(sa);
