@@ -14,6 +14,7 @@
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
 // Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
+import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
@@ -154,9 +155,12 @@ function entryTaken(s: RuntimeServices, wire: Wire, from: Peer): boolean {
   const before = wire.k === 'users' ? numbers?.user(n) : numbers?.device(n);
   if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member');
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
-  const { name: _name, user: _user, ...rest } = wire.s; // whose it is travels on its own (kinds/assigned.ts) and stays as it is here
-  const { name: _before, user: _owner, ...kept } = JSON.parse(JSON.stringify(before)) as State;
-  return JSON.stringify(Object.entries(rest).sort()) === JSON.stringify(Object.entries(kept).sort());
+  const { name: _name, user: _user, security, ...rest } = wire.s; // whose it is travels on its own (kinds/assigned.ts) and stays as it is here
+  const { name: _before, user: _owner, security: held, ...kept } = JSON.parse(JSON.stringify(before)) as State;
+  // 2.1.83: a member's PC says its own security once, while its row holds none (security/pc-security.ts); after that it is
+  // a CEO's word. Without it (a PC before 151) the row keeps what it holds (numbers/lists.ts put).
+  const securityKept = security === undefined || held === undefined || sameSecurity(security, held);
+  return securityKept && JSON.stringify(Object.entries(rest).sort()) === JSON.stringify(Object.entries(kept).sort());
 }
 
 /** After a batch reached `to`: the task statuses a member's device has now (employee.ts heldStatus compares with them). */

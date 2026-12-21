@@ -5,6 +5,7 @@
 // part of these two: an entry brings them only when it is new here, after that their own kind decides (assigned.ts).
 // Owns: the two kinds. Never: hands out numbers or decides who may change an entry (access.ts).
 
+import { pcSecurityOf } from '../../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { assignedKind } from './assigned.ts';
@@ -27,7 +28,8 @@ function userOf(key: string, state: State): UserEntry {
 function deviceOf(key: string, state: State): DeviceEntry {
   const n = number(key);
   const ok = n !== undefined && state.n === n && Number.isSafeInteger(state.user) && (state.kind === 'pc' || state.kind === 'phone' || state.kind === 'web')
-    && typeof state.name === 'string' && typeof state.key === 'string' && typeof state.commOnly === 'boolean' && typeof state.addedAt === 'number';
+    && typeof state.name === 'string' && typeof state.key === 'string' && typeof state.commOnly === 'boolean' && typeof state.addedAt === 'number'
+    && (state.security === undefined || pcSecurityOf(state.security) !== undefined); // 2.1.83: a PC's security (security/pc-security.ts)
   if (!ok) throw new Error('not a device entry');
   return state as unknown as DeviceEntry;
 }

@@ -5,6 +5,7 @@
 // Owns: the device registry shapes shared by runtime and UI, phone/browser access state, and the app version order (compareAppVersions).
 // Never: carries private keys or one-time pairing secrets to the UI.
 
+import type { PcSecurity } from './security-settings.ts';
 import type { UpdateState } from './system.ts';
 
 export type DeviceKind = 'pc' | 'phone' | 'browser';
@@ -87,6 +88,13 @@ export interface Device {
   userName?: string;
   /** Agents off: the device's switch "Agents may work on this device" is off – nothing runs there for an agent (17.12.2026). */
   commOnly?: boolean;
+  /**
+   * 2.1.83 (21.12.2026): a PC's security mode – on a member's PC with its switches, a CEO's word – as the company's devices
+   * list says it (runtime/security/pc-security.ts), the same on every device; absent: not said yet (a PC before 0.3.75).
+   */
+  security?: PcSecurity;
+  /** 2.1.83: the device's user is a member, not a CEO – read when the row goes out (devices/mesh.ts view), never stored. */
+  member?: true;
   name: string; // "Laptop Küche"
   kind: DeviceKind;
   role: DeviceRole;

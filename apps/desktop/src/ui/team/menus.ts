@@ -1,6 +1,7 @@
 // The right-click menus of the team (lib/context-menu.tsx): one builder per object, used by the team list's rows and the
 // agent page. Agent: Message · Context (beside its 1:1) · Browser · Open in side panel · Pause / Resume · Archive (archived: Restore). Person:
-// Message · Remove access – for someone who never joined "Remove" instead (people.remove: they leave for good).
+// Message · Remove access – for someone who never joined, or (2.1.83) whose access ended, "Remove" instead (people.remove:
+// they leave for good).
 // Everything else about them is edited on their page.
 // Owns: which items an agent or a person offers, and removing a person. Never: draws a menu.
 
@@ -58,17 +59,24 @@ export function agentMenu(agent: Agent): MenuSection[] {
   ];
 }
 
-/** Whether removing is offered: never the owner, never a company colleague on an employee's PC, not twice. */
+/** Whether removing is offered: never the owner, never a company colleague on an employee's PC. */
 export function removable(person: Person): boolean {
-  return can('people.save') && !person.owner && !person.fromEmployer && (!hasJoined(person) || person.status !== 'revoked');
+  return can('people.save') && !person.owner && !person.fromEmployer;
 }
 
-/** Someone who never joined leaves for good (F14); a member loses their access and keeps their messages. */
+/** "Remove access" for a member whose access holds; "Remove" for one who never joined or whose access ended. */
+export const removeLabel = (person: Person): string => (hasJoined(person) && person.status !== 'revoked' ? 'Remove access' : 'Remove');
+
+/** Someone who never joined leaves for good (F14); a member loses their access first and keeps their messages – 2.1.83:
+ *  once it ended, they can go for good too (an empty or a second person of the same PC). */
 export async function removePerson(person: Person): Promise<void> {
-  const joined = hasJoined(person);
+  const joined = hasJoined(person) && person.status !== 'revoked';
+  const ended = hasJoined(person) && !joined;
   if (!(await confirm(joined
-    ? { title: `Remove ${person.name}'s access?`, body: 'Their devices are signed out at once, they leave their chats and their open work goes back to the team. Their messages stay.', confirmLabel: 'Remove access', danger: true }
-    : { title: `Remove ${person.name}?`, body: 'No device of theirs ever joined: they leave the team. Anyone who reported to them moves up.', confirmLabel: 'Remove', danger: true }))) return;
+    ? { title: `Remove ${person.name}'s access?`, body: 'Their devices are signed out at once and leave the devices list, they leave their chats and their open work goes back to the team. Their messages stay.', confirmLabel: 'Remove access', danger: true }
+    : ended
+      ? { title: `Remove ${person.name} for good?`, body: 'Their access ended already: they leave the team, and a device of theirs still in the devices list goes too. What they wrote stays, shown as from a former colleague.', confirmLabel: 'Remove', danger: true }
+      : { title: `Remove ${person.name}?`, body: 'No device of theirs ever joined: they leave the team. Anyone who reported to them moves up.', confirmLabel: 'Remove', danger: true }))) return;
   try {
     if (joined) { upsertPerson(await rpc.call('people.revoke', { id: person.id })); return; }
     await rpc.call('people.remove', { id: person.id });
@@ -82,6 +90,6 @@ export async function removePerson(person: Person): Promise<void> {
 export function personMenu(person: Person): MenuSection[] {
   return [
     { items: person.id !== 'human' && person.status === 'active' && !person.fromEmployer && directReachable() ? [{ label: 'Message', onSelect: () => void openDirect(person.id) }] : [] },
-    { items: removable(person) ? [{ label: hasJoined(person) ? 'Remove access' : 'Remove', danger: true, onSelect: () => void removePerson(person) }] : [] },
+    { items: removable(person) ? [{ label: removeLabel(person), danger: true, onSelect: () => void removePerson(person) }] : [] },
   ];
 }

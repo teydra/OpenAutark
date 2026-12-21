@@ -8,12 +8,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CRITICAL_TOPICS, securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { decide } from '../../../src/runtime/security/policy.ts';
+import type { Device } from '../../../src/shared/model/devices.ts';
 import { needsOf, webNeed } from '../../../src/runtime/security/tool-gate.ts';
 import { realTool } from '../security/declared.ts';
 import {
   addTo, answerOptions, changeOrigin, changeValues, choiceLabel, cleanApp, cleanFolder, cleanSite, COMMANDS_OPEN_HINT, confirmText, fieldName, firstRunSecurity, listInForce, listKey,
   lockedState, LOCK_WORD, MODE_ROWS, MONEY_CLOSED_HINT, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, opensToTexts, placeName, plainNote,
-  SWITCH_HINT, PC_USE_HINT, switchChoices, switchHint, switchMode, topicWrite,
+  SWITCH_HINT, PC_USE_HINT, switchChoices, switchHint, switchMode, topicWrite, memberPcs, rowSection, rowChange,
 } from '../../../src/ui/settings/security-model.ts';
 import { classifyBrowserCommit, commitSwitchOf } from '../../../src/runtime/browser/commit-classify.ts';
 
@@ -225,4 +226,20 @@ test('Who uses this PC (02.12.2026): two choices, a hint per value, labels in th
   assert.match(PC_USE_HINT.team, /the team's own machine/);
   assert.equal(fieldName('pcUse'), 'Who uses this PC');
   assert.equal(changeValues({ from: 'shared', to: 'team' }), 'You too → Only the team');
+});
+
+test('2.1.83: a CEO\'s device shows each member\'s PC by its row – the row\'s mode and switches, the rest its mode\'s defaults, pcUse never sent', () => {
+  const device = (id: string, more: Partial<Device>): Device => ({ id, name: id, kind: 'pc', role: 'node', fingerprint: id, addresses: [], caps: {}, status: 'online', self: false, ...more } as Device);
+  const list = [
+    device('own', { self: true, member: true }), device('lukas', { member: true }), device('ceo', {}),
+    device('phone', { kind: 'phone', member: true } as Partial<Device>), device('gone', { member: true, status: 'revoked' }),
+  ];
+  assert.deepEqual(memberPcs(list).map((pc) => pc.id), ['lukas'], 'only another member\'s PC that is still in the list');
+  assert.equal(rowSection({}), undefined, 'a PC that has not said its mode yet shows no guess');
+  assert.equal(rowSection({ security: { mode: 'odd' } as never }), undefined);
+  const shown = rowSection({ security: { mode: 'secure', commands: 'yes' } })!;
+  assert.deepEqual(shown, { ...securityDefaults('secure'), commands: 'yes' });
+  const sent = rowChange({ ...shown, pcUse: 'team' }, { web: 'chosen' });
+  assert.equal('pcUse' in sent, false, 'who uses the PC stays that PC\'s own');
+  assert.deepEqual(sent, { ...securityDefaults('secure'), commands: 'yes', web: 'chosen' }, 'the whole section with the change');
 });

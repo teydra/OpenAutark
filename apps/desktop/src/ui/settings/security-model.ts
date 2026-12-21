@@ -7,10 +7,11 @@
 // Owns: these words and rules. Never: reads signals, calls the runtime or renders.
 
 import {
-  CRITICAL_TOPICS, MAX_SCOPE_ITEMS, SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, securityDefaults, siteOfUrl,
-  type ApprovalAnswer, type PcUse, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
+  CRITICAL_TOPICS, MAX_SCOPE_ITEMS, SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, pcSecurityOf, securityDefaults, siteOfUrl,
+  type ApprovalAnswer, type PcSecurity, type PcUse, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
+import type { Device } from '../../shared/model/devices.ts';
 import { answerWords } from '../../shared/text/permission-words.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
 import { isStamp } from '../../shared/stamp.ts';
@@ -39,6 +40,34 @@ export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: s
 ];
 
 export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) => row.id === mode)?.title ?? mode;
+
+// ------------------------------------------------------------------ a member's PC (2.1.83)
+
+/** On a member's PC: who sets its mode and switches (runtime/security/pc-security.ts). */
+export const MEMBER_PC_NOTE = 'Set by a CEO of the company, from their device';
+/** The hint of the company's group on a member's PC. */
+export const MEMBER_PC_HINT = 'A CEO of the company sets the mode and switches of this PC from their device; you see them here';
+/** The first run's line on a member's PC, in place of the mode choice (onboarding/AboutCard.tsx). */
+export const MEMBER_PC_FIRST_RUN = 'A CEO of the company sets the security mode of this PC from their device; you see it in Settings › Security.';
+/** A member's PC whose row says no mode yet (its app is older than 2.1.83's, or it was not online since). */
+export const NOT_SAID = 'Not known yet: that PC says its mode once it runs the current Autark and is online';
+
+/** The PCs of members a CEO's device sets the security of: in the company, not this one. */
+export function memberPcs(list: readonly Device[]): Device[] {
+  return list.filter((device) => device.kind === 'pc' && device.member === true && !device.self && device.status !== 'revoked');
+}
+
+/** A PC's section as its row in the devices list says it, the rest from its mode's defaults; undefined: not said yet. */
+export function rowSection(device: Pick<Device, 'security'>): SecuritySettings | undefined {
+  const row = pcSecurityOf(device.security);
+  return row ? { ...securityDefaults(row.mode), ...row } : undefined;
+}
+
+/** What a CEO's device sends for a member's PC (devices.setSecurity): the whole section with the change, without pcUse. */
+export function rowChange(current: SecuritySettings, change: Partial<SecuritySettings>): PcSecurity {
+  const { pcUse: _pcUse, ...rest } = { ...current, ...change };
+  return rest;
+}
 
 /** The Security page's two-line explanation of the mode in force (the row's reserved hint). */
 export const MODE_TEXT: Readonly<Record<SecurityMode, string>> = {
