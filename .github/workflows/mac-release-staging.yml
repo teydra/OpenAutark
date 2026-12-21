@@ -128,6 +128,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
           test -f apps/desktop/dist/mac-universal/Autark.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :NSDesktopFolderUsageDescription' apps/desktop/dist/mac-universal/Autark.app/Contents/Info.plist
           test ! -e apps/desktop/dist/mac-universal/Autark.app/Contents/_CodeSignature/CodeResources
           shopt -s nullglob
           files=(apps/desktop/dist/*.zip)
