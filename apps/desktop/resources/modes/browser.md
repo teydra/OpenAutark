@@ -5,8 +5,7 @@ description: Web tasks in the agent's own browser profile - navigate, read, fill
 skills:
   - browser-accounts
   - research-report
-  - task-ownership
-  - human-minimal-handoff
+  - tasks
 tools:
   - "browser.*"
   - "computer.*"

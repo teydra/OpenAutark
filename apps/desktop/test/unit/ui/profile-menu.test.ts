@@ -60,7 +60,12 @@ test('B-084 the phone sheet inside the Android app and the native iPhone app: ph
   assert.match(source, /const ADD_COMPANY: MenuItem = \{ label: 'Add a company', icon: 'plus', description: 'Scan or type another company\\'s code', onSelect: \(\) => \{ addCompany\(\); \} \};/);
   assert.match(source, /<span class="profile-status">\{statusLine\(companyMenuName\(current\?\.name \?\? profile\?\.company\), phoneStatus\.value\)\}<\/span>/, 'the status line is words only: there is no PC picker (owner 27.11.2026)');
   assert.doesNotMatch(source, /showPcs/);
-  assert.match(source, /<HumanAvatar size=\{40\} \/>/);
+  // 21.12.2026 (one profile, task 2.1.86): the head's photo is the phone's kept card picture of this company's person at
+  // once, else the person's own face – never a stand-in while the page loads the picture itself.
+  assert.match(source, /const face = \(size: number\) => phone && current\?\.avatar \? <Badge name=\{current\.person \|\| name\} photo=\{current\.avatar\} size=\{size\} \/> : <OwnFace size=\{size\} \/>;/, 'the phone\'s card picture, else OwnFace');
+  assert.match(source, /<button type="button" class="profile-own" onClick=\{openOwnProfile\}>\n\s*\{face\(40\)\}/, 'the phone sheet\'s head');
+  assert.match(source, /aria-label="Profile menu"[^\n]*>\n\s*\{face\(props\.size \?\? 36\)\}/, 'and the profile button');
+  assert.doesNotMatch(source, /<HumanAvatar /, 'no stand-in initials of its own');
 });
 
 test('nothing shifts: the same fixed-width popover; icons only where a company is added', () => {

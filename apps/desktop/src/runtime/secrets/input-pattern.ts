@@ -2,7 +2,9 @@
 // sideways; the pattern is stored as dots and replayed through the live dot centres once the screen is still.
 // The phone no longer keeps the finger's trace over a pattern view. It reads which of the 3×3 dots the view marked
 // (cells 1–9 row by row, 1 top-left, 5 centre, 9 bottom-right, in drawing order, the cells the view filled in by itself
-// included), the view's element (host) and, where it could, the nine dot centres as shares of the view's box (grid). A
+// included), the view's element (host) and, where it could, the nine dot centres as shares of the view's box (grid). Where
+// the view exposes no dots (Samsung One UI, dotsFrom 'touch'), the person draws on Autark's pad over the view and the phone
+// maps the finger's path onto the view's grid; the stroke comes in the same shape, and it is replayed the same way. A
 // replay draws one straight line through the dot centres of the view as it is NOW, at a speed that gives every segment at
 // least SEGMENT_MS, so AOSP's LockPatternView registers exactly these dots (test/unit/secrets/input-sequence.test.ts
 // runs its hit test and gap rule along the planned path). The recorded grid wins over the plain formula: the view puts

@@ -281,6 +281,8 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 .avatar[data-color="4"] { background: var(--av-4-bg); color: var(--av-4-fg); }
 .avatar[data-color="5"] { background: var(--av-5-bg); color: var(--av-5-fg); }
 .avatar.human { background: var(--human-bg); color: var(--human-fg); }
+/* Stanislaus 21.12.2026: a picture still loading (or a self not known yet) keeps its place empty – never a coloured stand-in */
+.avatar.pending, .avatar.human.pending { background: var(--hover); color: transparent; }
 /* B-041: people round, AI agents a rounded square – images and emoji included (lib/avatar.tsx AGENT_RADIUS) */
 .avatar.agent, .avatar.agent img { border-radius: 30%; }
 button.avatar:hover { box-shadow: 0 0 0 2px var(--field); }

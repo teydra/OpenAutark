@@ -21,7 +21,7 @@ const POLL_MS = 3000;
 /** Notifications whose code was handed out already (serial:key): the next call waits for a new one. */
 const taken = new Set<string>();
 
-const NOT_SET_UP = 'Notifications need the Autark app on a phone (skill phone-access); none is set up on this PC.';
+const NOT_SET_UP = 'Notifications need the Autark app on a phone (knowledge.open devices/phone-app); none is set up on this PC.';
 const short = (value: unknown) => String(value ?? '').slice(0, 60);
 
 export function notificationTools(driver: NoticePhone): ToolDef[] {

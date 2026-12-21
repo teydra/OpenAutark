@@ -2,7 +2,8 @@
 // on – each by its number (`n`, as the legend and the tools' `device` take it; an ADB phone by its serial), name, online
 // state, capabilities, connection quality (`link`, link-quality.ts), load (load.ts), security mode, the person it belongs
 // to, `agentsOff` when agents may not work there, and its agents (`agents` run there now, `homeFor` are at home there).
-// Plus the agent's home device, the company's ID, my own ID and the meeting server's state.
+// Plus the agent's home device, the company's ID, my own ID, the meeting server's state and the join codes made here
+// (devices.invite: id, status, expiry – never the code).
 // Before it answers, every linked PC gets one ping at once (dialed first when it has no live link; the ping waits at most
 // PROBE_MS), so `online` means it answered just now. A PC below the version floor is not pinged and says `outdated`.
 // Owns: devices.list. Never: stores anything.
@@ -40,7 +41,20 @@ function meetingOf(link: DeviceLink): { meetingServer: 'connected' | 'connecting
   return { meetingServer: 'connecting', ...(state.error ? { meetingServerError: state.error } : {}) };
 }
 
-const DESCRIPTION = 'Lists this PC, the linked PCs and the linked phones, each with its number and state. Each line also says what the device can do, its load, security mode, link and the agents running there. A tool that takes device works on the device with that number; without it, on the PC I work on.';
+/** The join codes made here (devices.invite) – open, used, expired or revoked in the last day; never the code itself. */
+function invitesOf(link: DeviceLink): { invites?: Array<Record<string, unknown>> } {
+  const list = (() => { try { return link.remote.invites(); } catch { return []; } })();
+  if (!list.length) return {};
+  const at = (time: number | undefined) => (time ? new Date(time).toISOString() : undefined);
+  return {
+    invites: list.map((invite) => ({
+      id: invite.id, name: invite.name, role: invite.role, status: invite.status, expiresAt: at(invite.expiresAt),
+      ...(invite.usedAt ? { usedAt: at(invite.usedAt) } : {}), ...(invite.revokedAt ? { revokedAt: at(invite.revokedAt) } : {}), ...(invite.wrongTries ? { wrongTries: invite.wrongTries } : {}),
+    })),
+  };
+}
+
+const DESCRIPTION ='Lists this PC, the linked PCs and the linked phones, each with its number and state. Each line also says what the device can do, its load, security mode, link and the agents running there. A tool that takes device works on the device with that number; without it, on the PC I work on.';
 /** Said only where devices.connect is registered. */
 const LINK_HINT = ' The Company ID, my ID and the meeting server stand there too.';
 
@@ -81,7 +95,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
       }));
       return json({
         youAreOn: self.name, ...(self.n !== undefined ? { thisDevice: self.n } : {}),
-        ...(link ? { ...link.remote.ids(), ...meetingOf(link) } : {}),
+        ...(link ? { ...link.remote.ids(), ...meetingOf(link), ...invitesOf(link) } : {}),
         ...(home ? { homeDevice: home.name, note: `Without device, my device tools run on ${home.name}.` } : {}),
         devices: pcs.map((device) => {
           const thisPc = device.self || device.id === self.id;

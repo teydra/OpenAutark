@@ -25,7 +25,7 @@ export function untrustedLine(app: string): string {
 }
 
 export function signInLine(app: string): string {
-  return `${app} needs a sign-in or a key: put the key into its entry in <data>/connectors (skill connect-apps), or start the sign-in with apps.reconnect {"id":"<id>"} and ask the person to finish it in the browser.`;
+  return `${app} needs a sign-in or a key: put the key into its entry in <data>/connectors (knowledge.open autark/connected-apps), or start the sign-in with apps.reconnect {"id":"<id>"} and ask the person to finish it in the browser.`;
 }
 
 /** R64: a mailbox refused the login in this call – the server's reason, and that it is tried again by itself. */

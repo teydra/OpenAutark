@@ -408,7 +408,7 @@ test('one look in 10 minutes (a forced one any time); listeners hear only a look
 test('the shipped manifest names every AI text with its current sum (node scripts/texts-manifest.mjs writes it)', () => {
   execFileSync(process.execPath, [path.join(APP_DIR, 'scripts', 'texts-manifest.mjs'), '--check'], { cwd: APP_DIR, stdio: 'pipe' });
   const manifest = parseManifest(JSON.parse(readFileSync(path.join(APP_DIR, 'resources', 'texts.json'), 'utf8')))!;
-  for (const rel of ['prompts/work.md', 'prompts/work-undo.md', 'prompts/company-how.md', 'skills/system-prompt/SKILL.md']) {
+  for (const rel of ['prompts/work.md', 'prompts/work-undo.md', 'prompts/company-how.md', 'skills/team/SKILL.md', 'skills/team/system-md.md']) {
     assert.ok(manifest.texts[rel], `${rel} is in the manifest`);
   }
 });

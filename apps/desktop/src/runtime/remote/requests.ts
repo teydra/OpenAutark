@@ -16,100 +16,31 @@
 // does not gets its main company alone. An answer it could not take at all stores nothing (accept.ts measures first): both
 // sides hear why. Decline, cancel, 5 minutes or requests turned off end it. Limits: only
 // while findable; 3 open; 5 per address per 10 minutes; one per device; remote2 ≤ 60 s. The first answer wins.
+// A join code (2.1.87, 21.12.2026 – invites.ts, a person's Accept given ahead): remote1 names it by its public id, the
+// answer says `invite`, and the request never shows. After remote2 – both keys proven over the transcript – the new device
+// sends the code's secret sealed under the session key (remoteInvite); a secret that opens and is the code's accepts it
+// at once, under the same limits as any request. A seal made for another pairing opens nowhere else.
+// Its shapes (the request, TargetDeps, Naming, Accepted): request-types.ts; its limits: request-limits.ts.
 // Owns: the request lifecycle (in memory only), limits and waiters on this side.
-// Never: stores a device without a person's Accept, or keeps nonces/keys beyond the request.
+// Never: stores a device without a person's Accept (here, on another device, or ahead as a join code), or keeps nonces/keys beyond the request.
 
 import { randomBytes } from 'node:crypto';
-import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
+import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
-import { roleText, sealGrant, sealedLength, type Cert } from '../../shared/company/index.ts';
+import { openInvite, roleText, sealGrant, sealedLength } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
-import { sas, type Key } from '../../shared/link/index.ts';
+import { fail, parseJoiner, type Reply } from '../devices/pair-proof.ts';
+import { sas } from '../../shared/link/index.ts';
 import { REQUEST_TTL_MS, COMMIT_TTL_MS, MAX_OPEN, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, AddressHits, heldUntil, roomOf, type Way } from './request-limits.ts';
+import type { Naming, PairRequest as Request, Stage, TargetDeps } from './request-types.ts';
 
 export * from './request-limits.ts';
-
-type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
-
-/** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
-export type AccountLink = (info: JoinerInfo, wanted?: () => boolean) => Promise<unknown[]>;
-export interface Naming {
-  accountLink?: AccountLink;
-  /** The Accept covers the person's account on this PC, except these companies (profile-phone.ts keepScope). */
-  except?: string[];
-  /** A phone of the account was accepted for this company only. */
-  alone?: boolean;
-  /** A phone that pairs again: end its older rows (main 9b75c069). */
-  replace?: boolean;
-  /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
-  as?: string;
-  byAgent?: boolean; // an agent's Accept (devices.decide, here or from a linked PC): taken only in Trust AI mode here (2.1.82); absent: a person's
-}
-/** What the code typed means here. */
-export interface Meaning { kind: JoinKind; user?: number }
-/**
- * What `link` gets: the new device, what the code meant and the person's answer. `room`: the longest sealed grant the
- * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything. `wanted`: false once the
- * request ended (cancelled, expired) – asked after every wait, right before something is stored.
- */
-export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
-
-interface Request {
-  id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
-  /** This device's info as sent in the answer to remote1 (the transcript covers exactly that). */
-  mine: JoinerInfo;
-  eph: Key; ephA: Uint8Array; ephB: Uint8Array; na: Uint8Array; commit: string; t?: Uint8Array; key?: Uint8Array; code?: string;
-  stage: Stage; expiresAt: number; timer?: unknown; reason?: string; accepted?: Omit<Accepted, 'info' | 'kind'>; delivered?: boolean;
-  /** The sealed grant, repeated to a requester that asks again. */
-  grant?: string;
-  acceptedAt?: number;
-  /** The pieces of it collected so far: only a new one keeps the answer longer. */
-  collected?: Set<number>;
-  /** A My ID join that may cover this person's account here: a phone's `accountPhone`, a PC's `account` (profile-phone.ts, profile-pc.ts). */
-  account?: boolean;
-  proposedName?: string;
-  /** The joining phone made a new account: it never joins as someone who is here. */
-  newAccount?: boolean;
-  linking?: Promise<Reply | undefined>;
-  waiters: Set<() => void>;
-}
-
-export interface Timers { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void } // one-shot; tests pass fakes
-
-export interface TargetDeps {
-  now(): number;
-  timers: Timers;
-  /** Is this device accepting requests now (settings.devices.findable, the company exists, the key is here)? */
-  findable(): boolean;
-  self(): JoinerInfo;
-  signer: { sign(data: Uint8Array): Uint8Array };
-  /** What `code` means on this device (its Company ID, a Personal ID it answers for), else undefined. */
-  meaning(code: string): Promise<Meaning | undefined>;
-  /** This device's certificate (the requester checks it proves the code). */
-  cert(): Cert | undefined;
-  /** The company's name and – a My ID join – that person's name, told in the answer to remote1. */
-  company(): string;
-  person(user: number): string;
-  /** The company's people (humans) a Company ID join may join as; their names go to the joining side in the answer to remote1. */
-  people(): Array<{ n: number; name: string }>;
-  /** The user whose device the key `pub` already is here (a join whose answer got lost), else undefined. */
-  listedUser(pub: string): number | undefined;
-  /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). `agent`: an agent's Accept (Naming.byAgent), which this device takes only in Trust AI mode (2.1.82). A refusal text, else undefined. */
-  mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean, agent?: boolean): string | undefined;
-  /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
-  link(accepted: Accepted): Promise<unknown>;
-  /** An accepted device could not be added: tell the person here once, with the reason the device gets. */
-  notLinked(note: { title: string; body: string }): void;
-  /** A request is shown: tell the person once (a notification). */
-  shown(view: RemoteIncoming): void;
-  changed(): void;
-  log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
-}
+export type { AccountLink, Naming, Meaning, Accepted, Timers, TargetDeps } from './request-types.ts';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const isOpen = (request: Request) => request.stage === 'committed' || request.stage === 'shown';
+const isOpen = (request: Request) => request.stage === 'committed' || request.stage === 'proving' || request.stage === 'shown';
+const INVITE_INVALID = 'This join code is not valid.';
 /** A Company ID join that names nobody (2.1.83: each such Accept made one more nameless person called like the PC). */
 export const unnamedText = (device: string): string => `${device} has not said who joins yet. On ${device}, pick a person under Join as or type a new name, then accept here.`;
 export { roleText };
@@ -142,6 +73,7 @@ export class TargetRequests {
           return await this.onWait(body, { parts: body.parts === true, relayed: remote.address?.startsWith('relay:') === true });
         case 'remoteCancel': return await this.onCancel(body);
         case 'remoteName': return await this.onName(body);
+        case 'remoteInvite': return await this.onInvite(body);
         default: return fail('bad_request', 'Unknown request.');
       }
     } catch (error) {
@@ -229,6 +161,12 @@ export class TargetRequests {
     const meaning = typed ? await this.deps.meaning(typed) : undefined;
     const cert = this.deps.cert();
     if (!meaning || !cert) return fail('not_found', 'This is not a device of the company that code names.');
+    const invite = body.invite;
+    if (invite !== undefined) { // a join code: only a Company ID names it, and only the device that made it knows it
+      if (!this.deps.invites || meaning.kind !== 'company') return fail('not_found', 'This join code is not known on this device.');
+      const refused = this.deps.invites.known(invite, info.pub);
+      if (refused) return fail(refused.code, refused.message);
+    }
     // the asynchronous part first: every check and the new request below run in one synchronous stretch
     const eph = await sas.newEphemeral();
     const na = sas.newNonce();
@@ -242,6 +180,7 @@ export class TargetRequests {
     if (open.length >= MAX_OPEN) return fail('rate_limited', 'Other devices are already asking here. Try again in a few minutes.');
     const request: Request = {
       ...((info.kind === 'phone' ? body.accountPhone : body.account) === true && meaning.kind === 'personal' ? { account: true } : {}),
+      ...(typeof invite === 'string' ? { invite } : {}),
       id: `rr_${randomBytes(8).toString('hex')}`, session: randomBytes(16).toString('base64url'), meaning, info,
       label: plainLabel(info.name) || (info.kind === 'pc' ? 'PC' : 'Phone'), mine: self,
       address: /^(127\.|::1$|$)/.test(address) ? '' : address, eph: eph.privateKey, ephA: eph.pub, ephB, na, commit,
@@ -251,9 +190,9 @@ export class TargetRequests {
     request.timer = this.deps.timers.set(() => this.expire(request), COMMIT_TTL_MS);
     const company = plainLabel(this.deps.company(), 80);
     const person = meaning.kind === 'personal' ? plainLabel(this.deps.person(meaning.user!), 80) : '';
-    const people = meaning.kind === 'company' ? this.deps.people().map((entry) => plainLabel(entry.name, 80)).filter(Boolean).slice(0, 200) : [];
+    const people = meaning.kind === 'company' && !request.invite ? this.deps.people().map((entry) => plainLabel(entry.name, 80)).filter(Boolean).slice(0, 200) : [];
     return {
-      ok: true, session: request.session, device: self, eph: b64url(eph.pub), commit, kind: meaning.kind, cert,
+      ok: true, session: request.session, device: self, eph: b64url(eph.pub), commit, kind: meaning.kind, cert, ...(request.invite ? { invite: true } : {}),
       ...(meaning.user !== undefined ? { user: meaning.user } : {}), ...(company ? { company } : {}), ...(person ? { person } : {}), ...(people.length ? { people } : {}),
     };
   }
@@ -288,13 +227,20 @@ export class TargetRequests {
     }
     const key = await sas.sessionKey(request.eph, request.ephB, t);
     const code = await sas.matchCode(t, request.na, nb);
-    const named = request.meaning.kind === 'company' && body.name !== undefined;
+    const named = request.meaning.kind === 'company' && !request.invite && body.name !== undefined;
     const newAccount = body.new === true;
     if (named && (typeof body.name !== 'string' || body.name.length > 200 || !sas.macOk(await sas.mac(key, 'remote-name', request.session, body.name, newAccount), body.mac))) {
       this.drop(request);
       return fail('forbidden', 'Not your request.');
     }
     if (request.stage !== 'committed' || this.bySession.get(request.session) !== request) return fail('not_found', 'This request is no longer open.');
+    const sig = b64url(this.deps.signer.sign(sas.signedBytes('A', t)));
+    if (request.invite) { // shown nowhere: the sealed secret comes next (onInvite), or the request ends soon
+      Object.assign(request, { t, key, code, stage: 'proving' as Stage, expiresAt: this.deps.now() + COMMIT_TTL_MS });
+      this.deps.timers.clear(request.timer);
+      request.timer = this.deps.timers.set(() => this.expire(request), COMMIT_TTL_MS);
+      return { ok: true, na: b64url(request.na), sig };
+    }
     const proposedName = named ? plainLabel(body.name as string, 80) || undefined : undefined;
     const clash = this.clash(request.info.pub, proposedName, newAccount);
     if (clash) {
@@ -308,7 +254,40 @@ export class TargetRequests {
     try { this.deps.shown(view); } catch { /* the request still shows on the Devices page */ }
     this.deps.log.info('pairing request shown', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
     this.deps.changed();
-    return { ok: true, na: b64url(request.na), sig: b64url(this.deps.signer.sign(sas.signedBytes('A', t))), ...(named ? { named: true } : {}) };
+    return { ok: true, na: b64url(request.na), sig, ...(named ? { named: true } : {}) };
+  }
+
+  /**
+   * A join code's secret, sealed under this pairing's session key (only after remote2: both keys are proven by then, so
+   * nobody between the two devices could have put their own key in). It opens, is the code's and is not used up: the
+   * request is accepted as the device the code was made for, with no screen. Anything else ends the request.
+   */
+  private async onInvite(body: Record<string, unknown>): Promise<Reply> {
+    const request = this.bySession.get(String(body.session ?? ''));
+    if (!request?.key || !request.t || !request.invite || request.stage !== 'proving' || !this.deps.invites) return fail('not_found', 'This request is no longer open.');
+    const secret = await openInvite(request.key, request.t, body.sealed);
+    if (!secret) { // not sealed under this session's key: another pairing's, or changed on the way – the code stays open
+      this.drop(request);
+      return fail('forbidden', INVITE_INVALID);
+    }
+    const redeemed = await this.deps.invites.redeem(request.invite, secret, request.info.pub);
+    if (!('own' in redeemed)) {
+      this.drop(request);
+      return fail(redeemed.code, redeemed.message);
+    }
+    if ((request.stage as Stage) !== 'proving' || !this.live(request)) return fail('not_found', 'This request is no longer open.');
+    const forUser = redeemed.user ?? 'new';
+    const refusal = this.deps.mayAccept(undefined, forUser, redeemed.own) ?? (redeemed.own ? undefined : this.clash(request.info.pub, redeemed.newPerson?.name ?? this.deps.person(redeemed.user!), false));
+    if (refusal) {
+      this.drop(request);
+      return fail('conflict', refusal);
+    }
+    request.accepted = redeemed.user !== undefined ? { user: redeemed.user } : { newPerson: redeemed.newPerson! };
+    request.acceptedAt = this.deps.now();
+    this.hold(request);
+    this.end(request, 'accepted');
+    this.deps.log.info('pairing request accepted by a join code', { id: request.id, device: request.info.kind, own: redeemed.own });
+    return { ok: true, status: 'accepted' };
   }
 
   /** The requester's long wait for the decision (≤ 55 s; 'pending' → it asks again). Only its session key may ask. */

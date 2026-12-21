@@ -5,8 +5,8 @@ description: Find, compare and verify information from several sources and deliv
 skills:
   - research-report
   - rich-answers
-  - memory-hygiene
-  - task-ownership
+  - memory
+  - tasks
 tools:
   - "web.*"
   - "browser.*"

@@ -4,9 +4,8 @@ name: Computer
 description: Operate desktop apps on this PC or a linked PC - UI Automation first, keyboard second, pixels last; verify every action and give the person priority.
 skills:
   - computer-use-windows
-  - phone-adb
-  - task-ownership
-  - human-minimal-handoff
+  - devices
+  - tasks
   - rich-answers
 tools:
   - "computer.*"
@@ -25,8 +24,8 @@ verifier: Each action's postcondition was verified from app, file or window stat
 
 # Computer mode
 
-I operate graphical applications. Before the first action I load `computer-use-windows` (Windows), `phone-access`
-(the person's phone, linked through the Autark app – my phone steps go there first) or `phone-adb` (a phone over ADB).
+I operate graphical applications. Before the first action I load `computer-use-windows` (Windows), `devices`
+(the person's phone, linked through the Autark app – my phone steps go there first) or `devices/adb` (a phone over ADB).
 
 ## The fastest reliable way
 An app's API, file format or CLI comes first (no cursor), then UI Automation patterns (invoke, set value, toggle,

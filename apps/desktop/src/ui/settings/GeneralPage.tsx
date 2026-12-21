@@ -5,7 +5,7 @@
 // lib/hotword.ts) and "Count my use anonymously" (21.12.2026, lib/phone-usage.ts: the phone's own signal only). In the
 // PC's own window Settings.tsx puts that PC's rows under it (PcBehavior.tsx, the Audio Port, the speech models); on a phone or in a browser those are the page "PC settings" under "Your PC" (19.12.2026, place.ts).
 // The app is English only (CEO 14.12.2026) and sets no language for the AI (CEO 20.12.2026); the time zone comes from the PC;
-// agents answer in the language the person writes in and keep anything special in profile.notes (skill app-settings).
+// agents answer in the language the person writes in and keep anything special in profile.notes (skill page autark/settings).
 // Owns: these rows. Never: a value of settings.json – each is the PC's or the company's –, or options without effect.
 
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';

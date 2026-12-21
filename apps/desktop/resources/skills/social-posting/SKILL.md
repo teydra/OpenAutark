@@ -7,6 +7,10 @@ metadata:
     - writing
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Social posting
 
 ## 1. Prepare
@@ -49,7 +53,7 @@ first-week results. It keeps me from repeats and feeds reports.
 
 ## 5. Replies routine
 I schedule replies after ~1 h and ~24 h (longer for video platforms, see
-`proactive-follow-ups`). I answer questions, thank genuine comments briefly, let trolls be and hide
+`tasks/follow-ups`). I answer questions, thank genuine comments briefly, let trolls be and hide
 spam. Complaints, legal, press and partnership requests go with a short summary to whoever speaks for the company there.
 
 ## What keeps an account healthy

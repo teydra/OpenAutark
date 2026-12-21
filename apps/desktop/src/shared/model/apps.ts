@@ -1,6 +1,6 @@
 // Connectors (connected apps): the person's real services reached through MCP servers or a mailbox. They are plain
 // files – <data>/connectors/mcp.json (the usual "mcpServers" map) and mail.json ("mailboxes") – which the AI edits
-// (skill connect-apps); the runtime applies every change and agents use the tools as `app.<id>.<tool>`
+// (skill page autark/connected-apps); the runtime applies every change and agents use the tools as `app.<id>.<tool>`
 // (runtime/apps). Public shapes only: never a token, header or env value.
 // Owns: these shapes and their small constant lists. Never: behaviour.
 

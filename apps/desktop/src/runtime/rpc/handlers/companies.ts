@@ -64,10 +64,15 @@ export function register(table: HandlerTable): void {
   table.add('profiles.save', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'Renames the profile this company belongs to on this PC, or changes its picture, in all its companies. From an agent only in Trust AI mode, when the person asked for it.',
-    properties: { name: { type: 'string', maxLength: 120 }, photo: { type: ['string', 'null'], maxLength: 48000 } }, required: ['name'], additionalProperties: false,
+    properties: {
+      name: { type: 'string', maxLength: 120 }, photo: { type: ['string', 'null'], maxLength: 48000 },
+      photoOf: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'The file of profile.avatarFileId the photo was made from.' },
+    }, required: ['name'], additionalProperties: false,
   } }, (params, ctx) => {
     if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Edit profiles on the PC.');
-    const saved = saveProfile(ctx.services.host.app, params.name, params.photo);
+    // A thumbnail of a picture that is no longer this company's (a slow window) does not replace the current one's.
+    const stale = params.photoOf !== undefined && params.photoOf !== ctx.services.settings.get().profile?.avatarFileId;
+    const saved = stale ? saveProfile(ctx.services.host.app, params.name) : saveProfile(ctx.services.host.app, params.name, params.photo, params.photoOf);
     ctx.services.settings.update({ profile: { name: saved.name } });
     return saved;
   });

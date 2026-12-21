@@ -96,7 +96,7 @@ function useModelList(s: RuntimeServices): string {
   });
   return [
     ...(now ? [`Now: ${now}`] : []),
-    lines.length ? 'Decision models connected (settings.json routing.decision takes the id):' : 'Decision models connected: none (skill ai-providers shows the ways to add one).',
+    lines.length ? 'Decision models connected (settings.json routing.decision takes the id):' : 'Decision models connected: none (knowledge.open autark/models-and-providers shows the ways to add one).',
     ...lines,
   ].join('\n');
 }

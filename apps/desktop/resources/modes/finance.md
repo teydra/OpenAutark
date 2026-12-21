@@ -4,9 +4,9 @@ name: Finance
 description: Bookkeeping and money matters - record income and expenses, collect receipts, prepare invoices and reports, and handle payments.
 skills:
   - bookkeeping-basics
-  - task-ownership
+  - tasks
   - rich-answers
-  - memory-hygiene
+  - memory
 tools:
   - "files.*"
   - "browser.*"

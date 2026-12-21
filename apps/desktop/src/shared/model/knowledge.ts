@@ -105,6 +105,8 @@ export interface SkillInfo {
   main?: true;
   /** B-066: `metadata.always: true` – name and description stand in every prompt its route reaches. */
   always?: true;
+  /** 2.1.89 `metadata.replaces`: old skill names this one took in → the page each became ('' = the skill itself). */
+  replaces?: Record<string, string>;
 }
 
 /** A mode: declarative bundle that turns an agent into a specialist for one kind of work. */

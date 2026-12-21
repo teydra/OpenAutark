@@ -78,7 +78,11 @@ export interface LocalProfile {
   name: string;
   /** The name as a handle, only shown: two profiles of one name share it – `id` tells them apart. */
   username: string;
+  /** A small square JPEG (data URL) of the picture – what the PC's lists show for every company of this account. */
   photo?: string;
+  /** The company file `photo` was made from: the picture (settings.profile.avatarFileId, one for all the person's companies
+   *  of this PC – shared/model/settings-scope.ts) it still shows while they are the same. */
+  photoOf?: string;
 }
 
 export interface CompanyEntry {
@@ -250,9 +254,10 @@ declare module '../api/methods.ts' {
     /**
      * B-072: the companies on this PC, the first one first; empty where there are none (a test profile, headless). B-075:
      * the current one with its role and linked PCs. 16.11.2026: `facts` – each other company says whether it runs, and a
-     * running one its own role and linked PCs (asked from it over loopback).
+     * running one its own role and linked PCs (asked from it over loopback). `photoOf`: the company file a `photo`
+     * thumbnail was made from (taken only while that is still this company's picture).
      */
-    'profiles.save': { params: { name: string; photo?: string | null }; result: LocalProfile };
+    'profiles.save': { params: { name: string; photo?: string | null; photoOf?: string }; result: LocalProfile };
     /** This company is the person's too: it goes to their other profile on this PC; its accounts stay where they are. */
     'profiles.join': { params: { profileId: string }; result: LocalProfile };
     'profiles.createCompany': { params: ProfileCompanyInput; result: { ok: true; id: string | null } };

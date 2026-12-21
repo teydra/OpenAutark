@@ -1,0 +1,96 @@
+// The accepting side's shapes (requests.ts, split off 21.12.2026 to stay under the size limit): a request's stages and
+// what it holds in memory, what an Accept carries (Naming, Accepted) and what requests.ts needs from the runtime
+// (TargetDeps – the company, the people, the join codes, storing an accepted device).
+// Owns: these types. Never: logic.
+
+import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
+import type { Cert } from '../../shared/company/index.ts';
+import type { Redeemed, Refusal } from './invites.ts';
+import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
+import type { Key } from '../../shared/link/index.ts';
+
+/** 'proving': a join code's request after remote2, until its sealed secret comes (it never shows). */
+export type Stage = 'committed' | 'proving' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
+
+/** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
+export type AccountLink = (info: JoinerInfo, wanted?: () => boolean) => Promise<unknown[]>;
+export interface Naming {
+  accountLink?: AccountLink;
+  /** The Accept covers the person's account on this PC, except these companies (profile-phone.ts keepScope). */
+  except?: string[];
+  /** A phone of the account was accepted for this company only. */
+  alone?: boolean;
+  /** A phone that pairs again: end its older rows (main 9b75c069). */
+  replace?: boolean;
+  /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
+  as?: string;
+  byAgent?: boolean; // an agent's Accept (devices.decide, here or from a linked PC): taken only in Trust AI mode here (2.1.82); absent: a person's
+}
+/** What the code typed means here. */
+export interface Meaning { kind: JoinKind; user?: number }
+/**
+ * What `link` gets: the new device, what the code meant and the person's answer. `room`: the longest sealed grant the
+ * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything. `wanted`: false once the
+ * request ended (cancelled, expired) – asked after every wait, right before something is stored.
+ */
+export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+
+/** One request in memory on the accepting side (requests.ts). */
+export interface PairRequest {
+  id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
+  /** This device's info as sent in the answer to remote1 (the transcript covers exactly that). */
+  mine: JoinerInfo;
+  eph: Key; ephA: Uint8Array; ephB: Uint8Array; na: Uint8Array; commit: string; t?: Uint8Array; key?: Uint8Array; code?: string;
+  stage: Stage; expiresAt: number; timer?: unknown; reason?: string; accepted?: Omit<Accepted, 'info' | 'kind'>; delivered?: boolean;
+  /** The sealed grant, repeated to a requester that asks again. */
+  grant?: string;
+  acceptedAt?: number;
+  /** The pieces of it collected so far: only a new one keeps the answer longer. */
+  collected?: Set<number>;
+  /** A My ID join that may cover this person's account here: a phone's `accountPhone`, a PC's `account` (profile-phone.ts, profile-pc.ts). */
+  account?: boolean;
+  proposedName?: string;
+  /** The joining phone made a new account: it never joins as someone who is here. */
+  newAccount?: boolean;
+  linking?: Promise<Reply | undefined>;
+  /** The join code's public id this request proves (invites.ts). */
+  invite?: string;
+  waiters: Set<() => void>;
+}
+
+export interface Timers { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void } // one-shot; tests pass fakes
+
+export interface TargetDeps {
+  now(): number;
+  timers: Timers;
+  /** Is this device accepting requests now (settings.devices.findable, the company exists, the key is here)? */
+  findable(): boolean;
+  self(): JoinerInfo;
+  signer: { sign(data: Uint8Array): Uint8Array };
+  /** What `code` means on this device (its Company ID, a Personal ID it answers for), else undefined. */
+  meaning(code: string): Promise<Meaning | undefined>;
+  /** This device's certificate (the requester checks it proves the code). */
+  cert(): Cert | undefined;
+  /** The company's name and – a My ID join – that person's name, told in the answer to remote1. */
+  company(): string;
+  person(user: number): string;
+  /** The company's people (humans) a Company ID join may join as; their names go to the joining side in the answer to remote1. */
+  people(): Array<{ n: number; name: string }>;
+  /** The user whose device the key `pub` already is here (a join whose answer got lost), else undefined. */
+  listedUser(pub: string): number | undefined;
+  /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). `agent`: an agent's Accept (Naming.byAgent), which this device takes only in Trust AI mode (2.1.82). A refusal text, else undefined. */
+  mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean, agent?: boolean): string | undefined;
+  /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
+  link(accepted: Accepted): Promise<unknown>;
+  /** An accepted device could not be added: tell the person here once, with the reason the device gets. */
+  notLinked(note: { title: string; body: string }): void;
+  /** A request is shown: tell the person once (a notification). */
+  shown(view: RemoteIncoming): void;
+  changed(): void;
+  log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
+  /** The join codes made here (invites.ts); absent: a request that names one is refused. */
+  invites?: {
+    known(id: unknown, pub: string): Refusal | undefined;
+    redeem(id: string, secret: Uint8Array, pub: string): Promise<Redeemed | Refusal>;
+  };
+}
