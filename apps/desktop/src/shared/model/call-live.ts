@@ -21,8 +21,8 @@ export type CallScope =
 
 /** in: the voice speaks for it and the Bridge feeds its turns · listening: background, no turns · knocking: asked to join · out. */
 export type CallRole = 'in' | 'listening' | 'knocking' | 'out';
-/** Who set a role: the call's start, the person (a tap), the Gate, or an agent (call.invite / call.leave / its own knock). */
-export type CallRoleBy = 'start' | 'person' | 'gate' | `agent:${string}`;
+/** Who set a role: the call's start, the call's chat (an agent joined or left it while the call runs, roster.ts), the person (a tap), the Gate, or an agent (call.invite / call.leave / its own knock). */
+export type CallRoleBy = 'start' | 'chat' | 'person' | 'gate' | `agent:${string}`;
 
 export interface CallAgentState {
   agentId: string;
@@ -142,7 +142,7 @@ export interface CallLiveState {
   scope: CallScope['kind'];
   state: CallState;
   startedAt: number;
-  /** The agent whose voice picks up first. */
+  /** The agent whose voice picks up first; '' while the call has no agent (a call of people only) – never an agent id then. */
   lead: string;
   agents: CallAgentState[];
   people: CallPersonState[];
