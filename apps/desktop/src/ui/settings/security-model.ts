@@ -7,7 +7,7 @@
 // Owns: these words and rules. Never: reads signals, calls the runtime or renders.
 
 import {
-  CRITICAL_TOPICS, MAX_SCOPE_ITEMS, SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, pcSecurityOf, securityDefaults, siteOfUrl,
+  CRITICAL_TOPICS, MAX_SCOPE_ITEMS, SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, enterMode, pcSecurityOf, securityDefaults, siteOfUrl,
   type ApprovalAnswer, type PcSecurity, type PcUse, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
@@ -177,7 +177,11 @@ export function topicWrite(loaded: { text: string }, draft: string): string | nu
 
 /** The reserved line while the field waits for "Yes, change it". */
 export function confirmText(mode: SecurityMode, field: SecurityTopic | 'mode'): string {
-  if (field === 'mode') return mode === 'secure' ? 'Trust AI opens everything to the team. Change the mode?' : 'Secure closes what you set to Ask until you answer. Change the mode?';
+  if (field === 'mode') { // what switchMode (enterMode) writes
+    return mode === 'secure'
+      ? 'Trust AI opens everything to the team, money, publishing and outside messages included. Change the mode?'
+      : 'Secure closes money and asks before publishing, outside messages and what you set to Ask. Change the mode?';
+  }
   if (field === 'money') return mode === 'secure' ? 'This text goes with money staying closed. Change it?' : 'This text decides how the team spends money. Change it?';
   return CONFIRM_TOPIC[field] ?? 'This is one of the key agreements. Change it?';
 }
@@ -189,17 +193,18 @@ const CONFIRM_TOPIC: Partial<Record<SecurityTopic, string>> = {
 };
 
 /**
- * What a mode switch on the Security page writes: the person's own values stay (Trust mode reads only its three
- * switches, so Secure mode's values wait there for the way back). A company that has only ever been in Trust AI mode
- * holds Trust's open values everywhere; switching it to Secure starts from Secure's defaults instead, so "Secure"
- * never arrives with everything open.
+ * What a mode switch on the Security page (and a permission card's "Switch to Trust AI") writes: the person's own
+ * values stay – Trust mode reads only its three switches, so Secure mode's values wait there for the way back – and
+ * those three start at the new mode's defaults (enterMode, CEO 21.12.2026: Trust AI does it, Secure asks again).
+ * A company that has only ever been in Trust AI mode holds Trust's open values everywhere; switching it to Secure
+ * starts from Secure's defaults instead, so "Secure" never arrives with everything open.
  */
 export function switchMode(current: SecuritySettings, to: SecurityMode): SecuritySettings {
-  if (to === 'trust') return { ...current, mode: 'trust' };
+  if (to === 'trust') return enterMode(current, 'trust');
   const open = securityDefaults('trust');
   const untouched = SECURITY_SWITCHES.every((key) => TRUST_SWITCHES.includes(key) || current[key] === open[key])
     && !current.readFolders.length && !current.writeFolders.length && !current.computerApps.length && !current.webDomains?.length;
-  return untouched ? { ...securityDefaults('secure'), ...(current.feedback ? { feedback: current.feedback } : {}) } : { ...current, mode: 'secure' }; // feedback: both modes
+  return untouched ? { ...securityDefaults('secure'), ...(current.feedback ? { feedback: current.feedback } : {}) } : enterMode(current, 'secure'); // feedback: both modes
 }
 
 /** The first run's write: that mode's defaults, unless the company already is in that mode (Set up again keeps it). */

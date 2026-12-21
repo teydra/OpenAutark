@@ -116,16 +116,24 @@ test('the choices per switch, the values\' words and the lists', () => {
   assert.equal(plainNote('trust', 'publish'), false);
 });
 
-test('a mode switch keeps the person\'s values; a company only ever in Trust AI mode starts Secure from its defaults', () => {
+test('a mode switch keeps the person\'s values but takes the new mode\'s three Trust switches; a company only ever in Trust AI mode starts Secure from its defaults', () => {
   const trust = securityDefaults('trust');
+  const open = { money: 'yes', publish: 'yes', message: 'yes' } as const;
+  const asks = { money: 'ask', publish: 'ask', message: 'ask' } as const;
   assert.deepEqual(switchMode(trust, 'secure'), securityDefaults('secure'), 'never "Secure" with everything open');
   assert.deepEqual(switchMode({ ...trust, money: 'ask' }, 'secure'), securityDefaults('secure'), 'a Trust switch alone keeps it untouched');
   assert.deepEqual(switchMode({ ...trust, feedback: 'no' }, 'secure'), { ...securityDefaults('secure'), feedback: 'no' }, 'feedback counts in both modes and stays');
   const own = { ...securityDefaults('secure'), read: 'all' as const, readFolders: ['D:\\Work'] };
   const back = switchMode(own, 'trust');
-  assert.deepEqual(back, { ...own, mode: 'trust' }, 'Secure values wait for the way back');
+  // 21.12.2026: Secure's Ask on money (which Secure keeps closed anyway), publish and message never arrives in Trust AI mode
+  // as the person's choice there – Trust AI opens them like a new company's, and the confirm question says so.
+  assert.deepEqual(back, { ...own, ...open, mode: 'trust' }, 'Secure\'s other values wait for the way back');
   assert.deepEqual(switchMode(back, 'secure'), own);
-  assert.deepEqual(switchMode({ ...trust, computerApps: ['excel'] }, 'secure'), { ...trust, computerApps: ['excel'], mode: 'secure' });
+  assert.deepEqual(switchMode({ ...trust, computerApps: ['excel'] }, 'secure'), { ...trust, ...asks, computerApps: ['excel'], mode: 'secure' }, 'Trust\'s open messages never open Secure mode');
+  assert.deepEqual(switchMode({ ...own, message: 'yes' }, 'trust'), back);
+  assert.deepEqual(switchMode(switchMode({ ...own, message: 'yes' }, 'trust'), 'secure'), own, 'a Secure Yes on messages comes back as Ask: the safe side');
+  assert.deepEqual(switchMode({ ...own, feedback: 'no' }, 'trust'), { ...back, feedback: 'no' }, 'feedback stays');
+  assert.match(confirmText('secure', 'mode'), /money, publishing and outside messages/, 'the question names what opens');
 });
 
 test('the first run writes the chosen mode\'s defaults, but Set up again keeps a company\'s own switches in the same mode', () => {
