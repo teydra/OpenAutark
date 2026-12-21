@@ -2,7 +2,8 @@
 // is heard once more, at low effort, by a model that hears on a free account or any plan, $20 plans too (owner 21.12.2026)
 // – never on a pay-per-use key, under 'off' never; its delivery waits for the tagged text (chat/delivery.ts);
 // the text replaces the fast one as a plain body with speakers and unsure places in meta.marks, unless someone changed
-// the words meanwhile. A chat whose agent hears gets no second hearing (it gets the recording itself). Any other recording
+// the words meanwhile. A chat whose agents all hear gets the hearing model's text too (2.1.84 review); an answer that only
+// repeats an earlier line of the chat is no hearing of this one. Any other recording
 // (file()): heard again once for a reader that cannot hear, the tagged text stored with the file; a turn waits for it.
 // Owns: these assertions only. Never: real engines or speech to text.
 
@@ -75,6 +76,9 @@ test('2.1.84 sureMarksOff: a mark of 95 % or more without another reading become
   const doubt = 'nach ⟦?Freilassing|92%|Verlassing 8%|Anfang undeutlich⟧ senden, ⟦?in|55%|im 35%|abgebrochen⟧';
   assert.equal(sureMarksOff(doubt), doubt, 'below 95 % or with another reading: kept');
   assert.equal(sureMarksOff('⟦?Verona|98 %|Verena 2 %|deutlich⟧'), '⟦?Verona|98 %|Verena 2 %|deutlich⟧', 'another reading: kept');
+  // review n1: a mark with its two first fields only
+  assert.equal(sureMarksOff('von dem ⟦?Thomas|98%⟧, soweit'), 'von dem Thomas, soweit');
+  assert.equal(sureMarksOff('von dem ⟦?Thomas|80%⟧, soweit'), 'von dem ⟦?Thomas|80%⟧, soweit', 'unsure: kept');
 });
 
 test('2.1.84: a plan kept out only for a missing quota reading is read first; the delivery waits, then it is heard', async () => {
@@ -108,6 +112,13 @@ test('2.1.84: a plan kept out only for a missing quota reading is read first; th
   assert.deepEqual(g.woken(), ['ag_tom'], 'delivered with the plain text');
   assert.match(String(g.untaken()[0]?.reason), /quota was read again first/);
   assert.equal(g.untaken()[0]?.messageId, sent.id);
+  assert.doesNotMatch(String(g.untaken()[0]?.reason), /pay-per-use/, 'review n3: a plan whose quota was not read is no pay-per-use key');
+
+  const unreadable = setup({ accounts: [acc('acc_old', 'codex', { plan: 'plus' })] }); // no way to read its quota now
+  (unreadable.services.settings.get().routing as { allowPaidFallback?: boolean }).allowPaidFallback = false;
+  const late = unreadable.voice();
+  await tick();
+  assert.deepEqual(unreadable.untaken(), [{ messageId: late.id, reason: 'a plan that hears is kept out until its quota is read (no fresh reading yet)' }]);
 });
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -178,15 +189,19 @@ test('a voice message to a deaf agent is heard again at low effort, held until t
   assert.equal(h.heard.length, 1, 'never heard twice');
 });
 
-test('an agent whose model hears gets no second hearing (the recording goes to it); off and key-only setups neither', async () => {
+test('off, key-only setups and a take over 10 MB get no second hearing – one info line says why', async () => {
   const reasons: Record<string, string> = {
-    '{"pin":"ollama:hears"}': 'every agent of the chat hears audio (gets the recording itself)',
     '{"voice":{"retake":"off"}}': 'hearing again is off (Settings › Voice)',
     '{"accounts":[KEY]}': 'only a pay-per-use key hears, and hearing again never bills one',
+    '{"large":true}': 'the recording is larger than 10 MB (about 5 min 27 s of dictation), more than the hearing model takes – the plain text stays',
   };
-  const cases: Array<[string, Parameters<typeof setup>[0]]> = [['{"pin":"ollama:hears"}', { pin: 'ollama:hears' }], ['{"voice":{"retake":"off"}}', { voice: { retake: 'off' } }], ['{"accounts":[KEY]}', { accounts: [KEY] }]];
+  const cases: Array<[string, Parameters<typeof setup>[0]]> = [['{"voice":{"retake":"off"}}', { voice: { retake: 'off' } }], ['{"accounts":[KEY]}', { accounts: [KEY] }], ['{"large":true}', {}]];
   for (const [name, options] of cases) {
     const h = setup(options);
+    if (name.includes('large')) { // review finding 4: the known limit, said plainly
+      const get = h.services.files.get;
+      (h.services.files as { get: unknown }).get = (id: string) => ({ ...get(id), size: 10 * 1024 * 1024 + 1 });
+    }
     const message = h.voice();
     await tick();
     assert.deepEqual(h.woken(), ['ag_tom'], `delivered at once: ${name}`);
@@ -197,6 +212,46 @@ test('an agent whose model hears gets no second hearing (the recording goes to i
   deaf.voice();
   await tick();
   assert.equal(deaf.heard.length, 1, 'a pinned model that cannot hear: heard again');
+});
+
+test('2.1.84 review: in a chat where every agent hears, the body becomes the hearing model\'s plain text with its marks', async () => {
+  const h = setup({ pin: 'ollama:hears' });
+  const message = h.voice();
+  assert.deepEqual(h.woken(), [], 'held while it is heard again, as for a deaf agent');
+  await tick();
+  assert.equal(h.heard.length, 1, 'heard again although the agent hears');
+  await h.settle();
+  const stored = h.row(message.id);
+  assert.equal(stored.body, 'Bitte buche den Zug für Montag. Und ein Hotel.');
+  const marks = stored.meta?.marks as { speakers?: Array<{ name: string }>; uncertain?: Array<{ start: number; end: number; pct: number }> };
+  assert.deepEqual(marks.speakers?.map((one) => one.name), ['Stan', 'Anna']);
+  assert.equal(stored.body.slice(marks.uncertain![0].start, marks.uncertain![0].end), 'Zug');
+  assert.deepEqual(stored.meta?.dictation, { fileId: FILE, retake: true });
+  assert.deepEqual(h.woken(), ['ag_tom']);
+  assert.deepEqual(h.untaken(), []);
+});
+
+test('2.1.84 review: an answer that repeats an earlier voice message of the chat keeps the plain text, as the line and as the file\'s words', async () => {
+  const h = setup();
+  const first = h.voice();
+  await h.settle();
+  assert.equal(h.row(first.id).body, 'Bitte buche den Zug für Montag. Und ein Hotel.', 'the first is heard again');
+  const SECOND = 's'.repeat(64);
+  new FileRepo(h.db).insert({ id: SECOND, name: 'voice.wav', mime: 'audio/wav', size: 64_000, createdAt: 1 });
+  const plain = 'Schick mir bitte die Rechnung bis Freitag';
+  const second = h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: plain, attachments: [{ ...VOICE[0], fileId: SECOND }], speech: { source: 'endpoint', recording: SECOND } } as never);
+  await h.settle(); // the listener answers the first message's words once more: it got no sound and wrote its context
+  assert.equal(h.heard.length, 2);
+  assert.equal(h.row(second.id).body, plain, 'the plain text stays');
+  assert.equal((h.row(second.id).meta?.dictation as { retake?: boolean }).retake, undefined);
+  assert.equal(storedHearing(h.db, SECOND), undefined, 'review n2: nor is the echo stored as the recording\'s words');
+  assert.deepEqual(h.untaken(), [{ messageId: second.id, reason: 'the hearing model wrote an earlier line of the chat, not this recording (the plain text stays)' }]);
+  assert.doesNotMatch(JSON.stringify(h.untaken()), /Rechnung|Hotel/, 'no words of the recording in the log');
+  // the same words as the plain service heard: a person may say a thing twice
+  h.setAnswer('Bitte buche den Zug für Montag. Und ein Hotel. Danke dir.');
+  const again = h.voice('Bitte buche den Zug für Montag und ein Hotel, danke');
+  await h.settle();
+  assert.equal(h.row(again.id).body, 'Bitte buche den Zug für Montag. Und ein Hotel. Danke dir.');
 });
 
 test('words changed meanwhile stay; a failed hearing delivers the fast text', async () => {

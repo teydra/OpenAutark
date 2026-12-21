@@ -23,7 +23,7 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import type { Row } from '../db/database.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { voiceRecordings, type VoiceRecording } from './voice-input.ts';
+import { leftOutWords, voiceRecordings, type VoiceRecording } from './voice-input.ts';
 
 
 export const DELTA_LIMIT = 60;
@@ -151,7 +151,13 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   const inText = new Set(kept);
   const shown = freshLines.ids.flatMap((id, i) => !inText.has(freshLines.lines[i]) ? [] : freshLines.edits.has(i) ? [id, freshLines.edits.get(i)!] : [id]);
   const said = new Set(visible.filter((message) => shown.includes(message.id)).map((message) => message.seq));
-  const voice = recordings.filter((recording) => said.has(recording.seq));
+  // 2.1.84: each heard one carries the words its line leaves out, for wherever its sound does not go (voice-input.ts)
+  const bySeq = new Map(visible.map((message) => [message.seq, message]));
+  const voice = recordings.filter((recording) => said.has(recording.seq)).map((recording) => {
+    const message = recording.n === undefined ? undefined : bySeq.get(recording.seq);
+    const words = message ? leftOutWords(ctx, message, texts).get(recording.fileId) : undefined;
+    return words ? { ...recording, words } : recording;
+  });
   return {
     text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq, shown,
     ...(voice.length ? { voice } : {}),

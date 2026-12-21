@@ -152,7 +152,13 @@ export type Listener = (input: ListenInput) => Promise<Heard>;
  */
 export const LISTEN_TRIES = 3;
 
-/** A failure the next account cannot mend: the caller gave up (a cancel, the signal, the time limit) or the setup is wrong. */
+/**
+ * A failure the next account cannot mend: the caller gave up (a cancel, the signal, the time limit) or the setup is wrong.
+ * The listening's time limit (createListener's timeoutMs) is runOn's callSignal (decision/engine-runner.ts): it aborts
+ * the engine's turn, and the engines that hear – codex (engine.ts, turn.ts), claude (engine.ts), HTTP (common.ts
+ * turnError) – end an aborted turn as 'interrupted', which runOn makes code 'cancelled'. An engine's own shorter limit
+ * (Codex not opening its session in time: 'timeout') is that account's failure and goes on to the next one.
+ */
 function final(error: unknown, signal: AbortSignal | undefined): boolean {
   if (signal?.aborted || (error as Error | undefined)?.name === 'AbortError') return true;
   const details = error instanceof WorkforceError ? error.details as { setup?: unknown; purpose?: unknown } | undefined : undefined;
@@ -170,7 +176,7 @@ const failedOn = (error: unknown): string | undefined => {
  * the cost lock's PAID_OFF when only paid use could listen and Settings do not allow it, or a routed
  * account would cost money without `allowPaid`, the router's reason when none can run now, or the
  * engine's error with details { modelId, accountId, paid, billed } – billed: the provider reported tokens, so a paid turn was charged.
- * 2.1.84: a turn that failed on its account (not cancelled, not timed out) is tried on the next one, at most LISTEN_TRIES in
+ * 2.1.84: a turn that failed on its account (not cancelled, not past the listening's time limit – final()) is tried on the next one, at most LISTEN_TRIES in
  * all; when none hears it, the first failure stands, with `tried` (model and account of each) in its details.
  */
 export function createListener(deps: ListenerDeps): Listener {

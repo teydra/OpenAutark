@@ -26,6 +26,27 @@ function heardPiece(text: string, n: number | undefined, durationMs: number | un
  * as usual (none of its recordings goes along, or its dictated spans and recordings do not match).
  */
 export function heardBody(heard: ReadonlyMap<string, number>, message: Message, whole: boolean, duration: (fileId: string) => number | undefined): string | undefined {
+  const found = heardTakes(heard, message, whole);
+  if (!found) return undefined;
+  let text = '';
+  let at = 0;
+  found.forEach(({ span, file }) => {
+    text += message.body.slice(at, span.start) + heardPiece(message.body.slice(span.start, span.end), heard.get(file.fileId), file.durationMs ?? duration(file.fileId));
+    at = span.end;
+  });
+  return (text + message.body.slice(at)).trim();
+}
+
+/**
+ * The words heardBody leaves out of `message`, by recording (fileId → its plain words): what a model reads in place of the
+ * sound wherever the sound does not reach it (voice-input.ts `words`) – the words are the floor, the sound the extra.
+ */
+export function heardWords(heard: ReadonlyMap<string, number>, message: Message, whole: boolean): Map<string, string> {
+  return new Map((heardTakes(heard, message, whole) ?? []).map(({ span, file }) => [file.fileId, message.body.slice(span.start, span.end).trim()]));
+}
+
+/** Each recording of `message` in `heard` with the span of the body it was heard into, in order; undefined: the line reads as usual. */
+function heardTakes(heard: ReadonlyMap<string, number>, message: Message, whole: boolean): Array<{ span: { start: number; end: number }; file: Attachment }> | undefined {
   if (!heard.size || message.authorKind !== 'human' || message.kind !== 'text' || !message.body.trim()) return undefined;
   const audio = message.attachments.filter((file) => heard.has(file.fileId));
   if (!audio.length) return undefined;
@@ -34,12 +55,5 @@ export function heardBody(heard: ReadonlyMap<string, number>, message: Message, 
   const spans = take ? [{ start: 0, end: message.body.length }] : [...(message.meta?.marks?.dictated ?? [])].sort((a, b) => a.start - b.start);
   const files: Attachment[] = take ? [take] : audio;
   if (!spans.length || spans.length !== files.length) return undefined;
-  let text = '';
-  let at = 0;
-  spans.forEach((span, index) => {
-    const file = files[index];
-    text += message.body.slice(at, span.start) + heardPiece(message.body.slice(span.start, span.end), heard.get(file.fileId), file.durationMs ?? duration(file.fileId));
-    at = span.end;
-  });
-  return (text + message.body.slice(at)).trim();
+  return spans.map((span, index) => ({ span, file: files[index]! }));
 }

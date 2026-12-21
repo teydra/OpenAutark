@@ -152,7 +152,7 @@ export function agentBody(message: Message): string {
 
 /** A person's line spoken whole – dictated into the composer (meta.speech) or a recording heard into its body
  *  (meta.dictation) – and not said in a live call; a partly typed one keeps its own dictated spans. */
-function spokenWhole(message: Message): boolean {
+export function spokenWhole(message: Message): boolean {
   const meta = message.meta ?? {};
   const speech = meta.speech as { live?: unknown } | undefined;
   const dictation = meta.dictation as { failed?: unknown } | undefined;

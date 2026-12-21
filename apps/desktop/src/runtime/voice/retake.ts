@@ -1,12 +1,15 @@
-// A voice message for a model without ears (owner 20.12.2026): the fast transcript written while it was recorded is the
-// message's text at once. When the chat's agent runs on a model that cannot hear audio – it reads only that text – and a
-// model that hears runs on a free or plan account of the company, the recording is heard once more in the background, at
+// A voice message (owner 20.12.2026): the fast transcript written while it was recorded is the message's text at once.
+// When a model that hears runs on a free or plan account of the company, the recording is heard once more in the
+// background – in every chat (2.1.84 review, from the owner's "Können wir eigentlich immer nehmen"), also where each agent
+// hears and gets the sound itself beside these words – at
 // low effort, with everything that helps (the chat's recent lines, the people's names, the learned words, the task's or
 // named chat's title): bad sound, background voices that do not belong (left out), more than one speaker (⟦@Name⟧) and
 // the unsure places (⟦?reading|sure %|other readings %|note⟧, shared/voice/marks.ts). Its text replaces the stored one –
 // plain body, the tags as meta.marks, never seen in the field, the shown message or a copy – and is stored with the file.
 // The message's delivery waits for it up to a minute (chat/delivery.ts DictationWait, DICTATION_WAIT_MS). A model that hears gets the
-// recording itself (context/voice-input.ts): nothing is heard twice for it. settings.voice.retake: 'auto' (default) hears
+// recording itself besides (context/voice-input.ts). An answer that says the same as an earlier line of the chat and not
+// what the plain service heard is that line, not this recording (a model that got no sound wrote its context): the plain
+// text stays (echoesContext). A take over 10 MB (about 5 min 27 s of a dictation) is not heard again: its line says so. settings.voice.retake: 'auto' (default) hears
 // again on any free or plan account, a $20 plan too (owner 21.12.2026: "auch im 20-Dollar-Plan"); 'off' never. A stored
 // 'on' (the old "also on $20 plans") is 'auto' now.
 // The same rule holds for every other recording (owner 20.12.2026): an attached sound file, a task's or an answer's recording,
@@ -23,7 +26,6 @@
 
 import { existsSync } from 'node:fs';
 import type { Message } from '../../shared/model/chat.ts';
-import { chosenFor } from '../../shared/model/models-uses.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { cleanMarks, MARK_CLOSE, SPEAKER_OPEN, spansFromInline } from '../../shared/voice/marks.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -35,10 +37,9 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import { paidAllowed, paidCause } from '../accounts/paid-lock.ts';
 import { createListener, hearsInTurn, listenOptions, type Listener } from '../decision/listener.ts';
 import { dictated } from '../media/dictation.ts';
-import { effectivePolicy } from '../routing/policies.ts';
 import { storedForAgent, storeHearing } from './hear-file.ts';
 import { CONTEXT_CHARS, LISTEN_TIMEOUT_MS, listenSkip, listenWords, NO_SPEECH } from './listen-transcribe.ts';
-import { doubtedWords, isNotTranscript } from './not-transcript.ts';
+import { doubtedWords, isNotTranscript, saysTheSame } from './not-transcript.ts';
 
 /** A message older than this is not heard again (rows a linked PC brings later, old edits). */
 export const RETAKE_FRESH_MS = 10 * 60_000;
@@ -80,8 +81,8 @@ export const QUOTA_READ_MS = 8_000;
  * 2.1.84: plan accounts of models that hear, kept out only because their quota reading is missing or old (paid-lock.ts
  * 'extra_usage_unverified' while paid use is off) – a fresh reading may let them hear; [] when none, or no way to read.
  */
-export function unreadPlans(s: Retakes & Partial<Pick<RuntimeServices, 'clock'>>): string[] {
-  if (!s.accounts.checkNow || paidAllowed(s.settings)) return [];
+export function unreadPlans(s: Retakes & Partial<Pick<RuntimeServices, 'clock'>>, readable = true): string[] {
+  if ((readable && !s.accounts.checkNow) || paidAllowed(s.settings)) return [];
   const now = s.clock?.now() ?? Date.now();
   let options: ReturnType<typeof listenOptions>;
   try { options = listenOptions(s, 'stt'); } catch { return []; }
@@ -97,29 +98,33 @@ export function unreadPlans(s: Retakes & Partial<Pick<RuntimeServices, 'clock'>>
 
 /** A mark at least this sure with no other reading tells the reader nothing: its words stay plain (sureMarksOff). */
 export const SURE_MARK = 95;
-const MARK = /⟦\?([^|⟧]*)\|([^|⟧]*)\|([^|⟧]*)(?:\|[^⟧]*)?⟧/g;
+const MARK = /⟦\?([^|⟧]*)\|([^|⟧]*)(?:\|([^|⟧]*))?(?:\|[^⟧]*)?⟧/g; // the other readings and the note may be left out: ⟦?Thomas|98%⟧
 
 /** 2.1.84 (Astra marked names it was 95–98 % sure of, with no other reading): such marks become their plain words. */
 export function sureMarksOff(inline: string): string {
-  return inline.replace(MARK, (all, reading: string, sure: string, others: string) => {
+  return inline.replace(MARK, (all, reading: string, sure: string, others: string | undefined) => {
     const pct = Number(/(\d{1,3})/.exec(sure)?.[1]);
-    return Number.isFinite(pct) && pct >= SURE_MARK && !others.trim() ? reading : all;
+    return Number.isFinite(pct) && pct >= SURE_MARK && !(others ?? '').trim() ? reading : all;
   });
 }
 
-/** The model an agent most likely runs on: its own, else the company's work model (undefined: the router picks). */
-function modelOfAgent(s: RuntimeServices, agentId: string) {
-  const agent = s.org.get(agentId);
-  if (!agent) return undefined;
-  let id: string | undefined;
-  try { id = effectivePolicy(s, agent).pin ?? chosenFor(s.settings.get().routing, 'work'); } catch { id = undefined; }
-  return id ? s.catalog.get(id) : undefined;
+/** An answer shorter than this is not checked for an echo of the chat: a few words ("Ja, mach das") are said twice. */
+export const ECHO_WORDS = 8;
+
+/**
+ * 2.1.84 review: the answer says the same as one of the chat's lines before it (`lines` as the listener read them, "Name:
+ * words") and not what the plain service heard (`fast`): a hearing model that got no sound wrote its context down.
+ */
+export function echoesContext(text: string, lines: readonly string[], fast: string): boolean {
+  if ((text.match(/[\p{L}\p{N}]+/gu) ?? []).length < ECHO_WORDS || saysTheSame(text, fast)) return false;
+  return lines.some((line) => saysTheSame(text, line.slice(line.indexOf(': ') + 2)));
 }
 
-/** Some agent of the chat reads the message's text alone: its model does not hear audio (unknown counts as not). */
-export function deafReceiver(s: RuntimeServices, conversationId: string): boolean {
-  return s.chats.members(conversationId).some((member) => member.kind === 'agent' && !member.leftAt && !((model) => model && hearsInTurn(model))(modelOfAgent(s, member.memberId)));
-}
+/** The reason logged for an answer echoesContext caught. */
+const ECHOED = 'the hearing model wrote an earlier line of the chat, not this recording (the plain text stays)';
+
+/** The reason logged when a plan that hears is kept out only because its quota has not been read (paid-lock.ts). */
+const QUOTA_UNREAD = 'a plan that hears is kept out until its quota is read (no fresh reading yet)';
 
 interface Spoken { fileId: string; body: string }
 
@@ -222,9 +227,11 @@ export class VoiceRetake {
       // only the PC the recording was made on hears it again: its bytes are here
       if (!file || !existsSync(s.files.path(spoken.fileId))) return 'the recording is not on this PC';
       const skip = listenSkip(s, file, false);
-      if (skip) return /pay-per-use/.test(skip) ? 'only a pay-per-use key hears, and hearing again never bills one' : skip;
-      if (!retakeAvoid(s)) return 'no free or plan account may hear it';
-      return deafReceiver(s, message.conversationId) ? undefined : 'every agent of the chat hears audio (gets the recording itself)';
+      // 2.1.84 review: say what happened – a plan whose quota was not read is no pay-per-use key; a long take is too large
+      if (skip === 'recording too large') return 'the recording is larger than 10 MB (about 5 min 27 s of dictation), more than the hearing model takes – the plain text stays';
+      if (skip) return !/pay-per-use/.test(skip) ? skip : unreadPlans(s, false).length ? QUOTA_UNREAD : 'only a pay-per-use key hears, and hearing again never bills one';
+      if (!retakeAvoid(s)) return unreadPlans(s, false).length ? QUOTA_UNREAD : 'no free or plan account may hear it';
+      return undefined; // 2.1.84 review: also when every agent of the chat hears – the text is the hearing model's there too
     } catch (error) { return `the check failed: ${String((error as Error)?.message ?? error).slice(0, 80)}`; }
   }
 
@@ -271,9 +278,9 @@ export class VoiceRetake {
    */
   private afterReading(message: Message, why: string): boolean {
     const s = this.services();
-    if (!/pay-per-use|free or plan account/.test(why)) return false;
+    if (why !== QUOTA_UNREAD) return false;
     let plans: string[];
-    try { plans = deafReceiver(s, message.conversationId) ? unreadPlans(s) : []; } catch { plans = []; }
+    try { plans = unreadPlans(s); } catch { plans = []; }
     if (!plans.length) return false;
     this.running.set(message.id, []);
     this.remember(message.id);
@@ -322,8 +329,11 @@ export class VoiceRetake {
     const job = (async () => {
       const file = s.files.get(fileId)!;
       const fast = storedForAgent(s.db, fileId) ?? '';
-      const inline = await this.listenTo(s, file, { ...this.context(s, conversationId, undefined, fast), what: 'recording' });
-      if (!inline || !spansFromInline(inline).text.trim()) return false;
+      const context = { ...this.context(s, conversationId, undefined, fast), what: 'recording' };
+      const inline = await this.listenTo(s, file, context);
+      const text = inline ? spansFromInline(inline).text : '';
+      if (!inline || !text.trim()) return false;
+      if (echoesContext(text, context.lines, fast)) { s.log.info('recording not heard again', { fileId, reason: ECHOED }); return false; }
       storeHearing(s, fileId, inline);
       return true;
     })().catch(() => false).finally(() => this.files.delete(fileId));
@@ -345,9 +355,13 @@ export class VoiceRetake {
   private async hear(message: Message): Promise<Message | undefined> {
     const s = this.services();
     const spoken = spokenOf(message)!;
-    const inline = await this.listenTo(s, s.files.get(spoken.fileId)!, this.context(s, message.conversationId, message.seq, spoken.body), message.id);
+    const context = this.context(s, message.conversationId, message.seq, spoken.body);
+    const inline = await this.listenTo(s, s.files.get(spoken.fileId)!, context, message.id);
     if (inline === undefined) return undefined;
-    if (!inline.trim() || !spansFromInline(inline).text.trim()) { this.untaken(s, message.id, 'the hearing model heard no speech'); return undefined; }
+    const text = inline.trim() ? spansFromInline(inline).text : '';
+    if (!text.trim()) { this.untaken(s, message.id, 'the hearing model heard no speech'); return undefined; }
+    // before write() and its storeHearing: an echo of the chat is neither the line's words nor the file's (review n2)
+    if (echoesContext(text, context.lines, spoken.body)) { this.untaken(s, message.id, ECHOED); return undefined; }
     const written = this.write(s, message.id, spoken, inline);
     if (!written) this.untaken(s, message.id, 'the words were changed meanwhile (kept as they are)');
     return written;
