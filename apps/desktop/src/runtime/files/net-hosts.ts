@@ -49,5 +49,5 @@ export function checkNetHost(db: Db, target: unknown): void {
   if (typeof target !== 'string') return;
   const host = netHostOf(target);
   if (!host || confirmedHosts(db).includes(host)) return;
-  throw new WorkforceError('forbidden', `${host} is another computer on the network. Opening a file there signs this PC in to it, so Autark asks once before it goes there (files.allowHost confirms the host: the person, in Trust AI mode also this company's own agents).`, { details: { netHost: host } });
+  throw new WorkforceError('forbidden', `${host} is another computer on the network. Opening a file there signs this PC in to it, so Autark asks once before it goes there (files.allowHost confirms the host: the person, in Trust AI mode also this company's own agents with \`wf call files.allowHost '{"host":"${host}"}'\`).`, { details: { netHost: host } });
 }

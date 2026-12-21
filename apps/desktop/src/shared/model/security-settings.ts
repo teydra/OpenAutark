@@ -210,8 +210,9 @@ export function securityDefaults(mode: SecurityMode): SecuritySettings {
  * `current` switched to mode `to` (CEO 21.12.2026, task 2.1.82: a company switched from Secure to Trust AI kept Secure's
  * Ask on money, publishing and outside messages, so Trust AI still stopped there): the three TRUST_SWITCHES – the only
  * ones both modes read – start at the new mode's defaults, so Trust AI opens them and Secure closes them again; every
- * other value of the person's (folders, apps, sites, the switches only Secure reads, feedback) stays as it was. In
- * Trust AI mode the person sets any of the three to Ask afterwards.
+ * other value of the person's (folders, apps, sites, the switches only Secure reads, a feedback they chose) stays as
+ * it was; a feedback never chosen follows the new `message` (feedbackOf). In Trust AI mode the person sets any of the
+ * three to Ask afterwards.
  */
 export function enterMode(current: SecuritySettings, to: SecurityMode): SecuritySettings {
   const start = securityDefaults(to);
