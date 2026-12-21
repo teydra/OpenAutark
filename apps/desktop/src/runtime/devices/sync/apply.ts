@@ -49,7 +49,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
       if (line && !newer(wire, line, from, self)) continue;
-      const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, ...(line ? { local: { at: line.at } } : {}) };
+      const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}) };
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
       sync.stuck.clear('refused', wire.k, wire.id);
