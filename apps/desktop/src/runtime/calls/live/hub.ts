@@ -26,7 +26,7 @@ import { quiet } from '../call-row.ts';
 import { chatAgents } from './calls-chat.ts';
 import { callPeople, ownerHere, writePresent } from './call-people.ts';
 import { CallMouths } from './mouths.ts';
-import { followChats, writeCallSummary } from './roster.ts';
+import { followChats, voiceAgent, writeCallSummary } from './roster.ts';
 import { openingSeats } from './start-scope.ts';
 import { StopDetector, personSource, wordsFrom, type StopWords } from './stop-detector.ts';
 import { voiceSink } from './voice-events.ts';
@@ -152,7 +152,7 @@ export class CallLive implements CallLiveHub {
    * Undefined while the call has no agent: its empty lead is no agent to hand work to (no wake, no roster entry for '').
    */
   speaker(entry: LiveEntry): string | undefined {
-    if (entry.voices.has(SHARED_VOICE) && entry.state.voice?.agentId) return entry.state.voice.agentId;
+    const own = voiceAgent(entry); if (own) return own; // not one that left the chat (roster.ts)
     const ins = this.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId));
     return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === entry.state.floor?.next?.agentId) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? (entry.state.lead || undefined);
   }
