@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BooleanSupplier;
 
 final class PatternPad {
     /** What the pad tells the watch, on the main thread. */
@@ -50,8 +51,10 @@ final class PatternPad {
         /**
          * A try's replay ended: the dots it went through in order (none: the finger's own path was replayed), the grid
          * (PatternGrid shares), its source (PatternGrid.from), the touch-down and the replay's end (System.nanoTime's clock).
+         * `whole`: the replay reached the view to its end (onCompleted); false when Android cancelled it (a real finger came
+         * down) or it was never sent – then the keyguard never checked these dots (review of PR 910, F1).
          */
-        void drawn(List<Integer> dots, float[] grid, String from, long firstNs, long endNs);
+        void drawn(List<Integer> dots, float[] grid, String from, long firstNs, long endNs, boolean whole);
     }
 
     /** From finger up to the replay (ms): the pad's window is gone from the input by then. */
@@ -70,6 +73,7 @@ final class PatternPad {
     private final AccessibilityService service;
     private final WindowManager windows;
     private final Listener listener;
+    private final BooleanSupplier locked;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
 
@@ -86,9 +90,11 @@ final class PatternPad {
     private long downMs;
     private List<Integer> reached = new ArrayList<>();
 
-    PatternPad(AccessibilityService service, Listener listener) {
+    /** `locked`: whether the keyguard still shows – a replay after a fingerprint or face unlock is not sent. */
+    PatternPad(AccessibilityService service, BooleanSupplier locked, Listener listener) {
         this.service = service;
         this.windows = service.getSystemService(WindowManager.class);
+        this.locked = locked;
         this.listener = listener;
     }
 
@@ -132,7 +138,8 @@ final class PatternPad {
             if (!told) { told = true; listener.shown(); }
         } else if (moved) {
             fit();
-            try { windows.updateViewLayout(surface, params); } catch (RuntimeException gone) { state = State.HIDDEN; return; }
+            // review of PR 910, F3: a window that could not be moved is removed, never forgotten while still attached
+            try { windows.updateViewLayout(surface, params); } catch (RuntimeException gone) { remove(); state = State.HIDDEN; return; }
         }
         if (Build.VERSION.SDK_INT >= 30 && !secure && !shotAsked && still >= STILL_PLACES && !PatternGrid.sound(cells)) shoot();
     }
@@ -173,9 +180,16 @@ final class PatternPad {
     private void hideNow() {
         if (state == State.REPLAYING) return; // its window is gone already; it ends as HIDDEN by itself
         remove();
-        n = 0;
-        reached = new ArrayList<>();
+        forget();
         state = State.HIDDEN;
+    }
+
+    /** The finger's path goes, its coordinates too (review of PR 910, N3): nothing of it stays in memory. */
+    private void forget() {
+        n = 0;
+        Arrays.fill(xs, 0f);
+        Arrays.fill(ys, 0f);
+        reached = new ArrayList<>();
     }
 
     private void remove() {
@@ -328,33 +342,37 @@ final class PatternPad {
         long duration = Math.max(1, Math.min(ms, GestureDescription.getMaxGestureDuration()));
         long firstNs = downMs * PatternDots.MS;
         state = State.REPLAYING;
-        n = 0;
-        reached = new ArrayList<>();
+        forget();
         remove();
         listener.lifted();
         main.postDelayed(() -> replay(path, duration, got, grid, from, firstNs), LIFT_MS);
     }
 
     private void replay(Path path, long duration, List<Integer> got, float[] grid, String from, long firstNs) {
-        boolean sent;
+        if (closed) { state = State.HIDDEN; return; } // the recording ended meanwhile (review of PR 910, N1)
+        boolean sent = false;
         // The replay's end as planned: the injected finger lifts no sooner, so the unlock is never timed before it
         // (RecordRule.unlockedBy), however late the callback comes.
         long endNs = System.nanoTime() + duration * PatternDots.MS;
         try {
-            GestureDescription gesture = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0, duration)).build();
-            sent = service.dispatchGesture(gesture, new AccessibilityService.GestureResultCallback() {
-                @Override public void onCompleted(GestureDescription done) { replayed(got, grid, from, firstNs, endNs); }
-                // Android cancels an injected gesture when a real finger comes down meanwhile: what reached the view counts.
-                @Override public void onCancelled(GestureDescription done) { replayed(got, grid, from, firstNs, endNs); }
-            }, main);
+            // Unlocked meanwhile (a fingerprint, the face): no drag on the home screen; the try counts as not sent.
+            if (locked.getAsBoolean()) {
+                GestureDescription gesture = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0, duration)).build();
+                sent = service.dispatchGesture(gesture, new AccessibilityService.GestureResultCallback() {
+                    @Override public void onCompleted(GestureDescription done) { replayed(got, grid, from, firstNs, endNs, true); }
+                    // Android cancels an injected gesture when a real finger comes down meanwhile; that finger then draws on
+                    // the view, so these dots were never what the keyguard checked (review of PR 910, F1): not kept.
+                    @Override public void onCancelled(GestureDescription done) { replayed(got, grid, from, firstNs, endNs, false); }
+                }, main);
+            }
         } catch (RuntimeException refused) {
             sent = false;
         }
-        if (!sent) replayed(got, grid, from, firstNs, endNs);
+        if (!sent) replayed(got, grid, from, firstNs, endNs, false);
     }
 
-    private void replayed(List<Integer> got, float[] grid, String from, long firstNs, long endNs) {
-        listener.drawn(got, grid, from, firstNs, Math.min(endNs, System.nanoTime()));
+    private void replayed(List<Integer> got, float[] grid, String from, long firstNs, long endNs, boolean whole) {
+        listener.drawn(got, grid, from, firstNs, Math.min(endNs, System.nanoTime()), whole);
         main.postDelayed(() -> { if (state == State.REPLAYING) state = State.HIDDEN; }, REST_MS);
     }
 
@@ -394,7 +412,7 @@ final class PatternPad {
                     lifted(event);
                     return true;
                 case MotionEvent.ACTION_CANCEL: // Android took the touch away: nothing was drawn
-                    if (state == State.DRAWING) { state = State.IDLE; n = 0; reached = new ArrayList<>(); }
+                    if (state == State.DRAWING) { state = State.IDLE; forget(); }
                     break;
                 default:
                     return true;

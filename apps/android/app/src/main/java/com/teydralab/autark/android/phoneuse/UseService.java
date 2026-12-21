@@ -1208,16 +1208,20 @@ public final class UseService extends AccessibilityService {
         try {
             recordWatch = watch;
             // Task 2.1.74: on the lock screen a pattern is drawn on the pad over the pattern view, and replayed onto it from there.
-            PatternPad pad = new PatternPad(this, new PatternPad.Listener() {
+            PatternPad pad = new PatternPad(this, this::locked, new PatternPad.Listener() {
                 @Override public void shown() {
                     RecordOverlay shownLayer = layer.get();
                     if (shownLayer != null) shownLayer.tell("Draw your pattern over the dots now.");
                 }
                 @Override public void lifted() { watch.padLifted(); }
-                @Override public void drawn(List<Integer> dots, float[] grid, String from, long firstNs, long endNs) { watch.padDrawn(dots, grid, from, firstNs, endNs); }
+                @Override public void drawn(List<Integer> dots, float[] grid, String from, long firstNs, long endNs, boolean whole) { watch.padDrawn(dots, grid, from, firstNs, endNs, whole); }
             });
             padLayer.set(pad);
             watch.pad(pad);
+            watch.tell(words -> {
+                RecordOverlay shownLayer = layer.get();
+                if (shownLayer != null) shownLayer.tell(words);
+            });
             endRecording = () -> { unbound.set(true); if (session.cancel()) finish.countDown(); };
             RecordOverlay overlay = new RecordOverlay(this, session, new RecordOverlay.Listener() {
                 @Override public boolean starting() {
@@ -1318,9 +1322,9 @@ public final class UseService extends AccessibilityService {
         } finally {
             endRecording = null;
             recordWatch = null;
-            watch.close();
-            PatternPad shownPad = padLayer.get();
+            PatternPad shownPad = padLayer.get(); // the pad first: nothing that fails after it may leave it on the lock screen (PR 910, N2)
             if (shownPad != null) shownPad.close();
+            watch.close();
             RecordOverlay shownBar = layer.get();
             if (shownBar != null) shownBar.close();
             if (shown != null) { shown.passThrough(false); shown.showAfterShot(); }

@@ -253,9 +253,23 @@ public final class RecordSessionTest {
                 "the pad leaves screenshots from the first touch on, and a picture after it is ignored");
         check(pad.contains("ShotFail.LOCKED stays for every other caller") && service.contains("if (locked() || !interactive()) throw ShotFail.of(ShotFail.Why.LOCKED);"),
                 "only the pad's own picture is taken while locked");
-        check(watch.contains("if (padHeard(time)) return;") && watch.contains("&& !padHeard(time)) {") && watch.contains("drawn.size() < PatternDots.MIN_DOTS) return;")
+        check(watch.contains("if (padHeard(time)) return;") && watch.contains("&& !padHeard(time)) {")
+                && watch.contains("RecordRule.PadTry kept = RecordRule.padTry(whole, drawn.size(), screen.locked);\n        if (kept == RecordRule.PadTry.NOTHING) return;")
                 && watch.contains("dotsFrom = \"touch\";") && watch.contains("if (screen.locked) triedEnd = end;"),
-                "the view's echo of the replay is no second try; a short try keeps nothing; a kept one is timed by the replay's end");
+                "the view's echo of the replay is no second try; a short try keeps nothing (RecordRule.padTry); a kept one is timed by the replay's end");
+        // review of PR 910: only a replay that ended whole is kept (F1); a failed look never leaves the pad up (F2); a window
+        // that could not be moved is removed (F3); the pad goes off after two tries that left the phone locked (F4)
+        check(pad.contains("onCompleted(GestureDescription done) { replayed(got, grid, from, firstNs, endNs, true); }")
+                && pad.contains("onCancelled(GestureDescription done) { replayed(got, grid, from, firstNs, endNs, false); }")
+                && pad.contains("if (!sent) replayed(got, grid, from, firstNs, endNs, false);")
+                && watch.contains("if (kept == RecordRule.PadTry.DROP) {") && watch.contains("lose(true, RecordRule.REPLAY_CUT);"),
+                "a cancelled or unsent replay is never the try that unlocked: the take loses what it held");
+        check(watch.contains("} catch (RuntimeException failed) { // review of PR 910, F2") && watch.contains("padDown();\n        }\n        later(next, () -> padLook(round));"),
+                "a look for the pad that throws takes the pad down, and the looks go on");
+        check(pad.contains("catch (RuntimeException gone) { remove(); state = State.HIDDEN; return; }"), "a pad window that could not be moved is removed");
+        check(watch.contains("RecordRule.padSpent(padTries, padLast, System.nanoTime())") && watch.contains("tell.accept(RecordRule.PAD_OFF);"),
+                "after two pad tries that left the phone locked the pad stays off, and the text window says so");
+        check(pad.contains("if (closed) { state = State.HIDDEN; return; }") && pad.contains("if (locked.getAsBoolean()) {"), "no replay after the end or after another unlock");
         check(service.contains("RecordSession.busy() && RecordRule.TOUCHING.contains(op)"), "no touch of the AI mixes into the person's recording");
 
         // the windows show over the lock screen, keep it on, stay out of screenshots

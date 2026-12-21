@@ -107,6 +107,11 @@ final class RecordWatch {
     private long padQuiet = -1;
     private int padRound;
     private List<List<Object>> liftedOn;
+    /** Pad tries that went to the keyguard in this recording, the last one's end (ns), and whether the pad is off for good (F4). */
+    private int padTries;
+    private long padLast = -1;
+    private boolean padOff;
+    private volatile Consumer<String> tell = line -> {};
     /** How often the pad follows the view's bounds (ms), how long it waits when no pattern view shows, and the replay's echo (ms). */
     private static final long PAD_MS = 150, PAD_IDLE_MS = 500, PAD_QUIET_MS = 1_000;
     /** At most this many nodes of the lock screen are looked through for its pattern view. */
@@ -145,10 +150,13 @@ final class RecordWatch {
     }
 
     /** The pad's try was replayed (main thread): as a pattern stroke of the take, as settle keeps one read from the cells. */
-    void padDrawn(List<Integer> drawn, float[] grid, String from, long first, long end) {
+    void padDrawn(List<Integer> drawn, float[] grid, String from, long first, long end, boolean whole) {
         List<Integer> order = new ArrayList<>(drawn);
-        run(() -> padTry(order, grid, from, first, end));
+        run(() -> padTry(order, grid, from, first, end, whole));
     }
+
+    /** Where the watch says a short line in the text window (RecordOverlay.tell); set before begin. */
+    void tell(Consumer<String> line) { tell = line; }
 
     /** "Try again": the take goes, the events go off until the next Start. Then `after` (on the watch's thread). */
     void redo(Runnable after) {
@@ -482,17 +490,30 @@ final class RecordWatch {
      */
     private void padLook(int round) {
         if (round != padRound) return;
-        Screen at = screen;
-        PatternPad shown = pad;
-        if (shown == null || at == null || !at.locked || sealed || session.ended() || unlockedAt >= 0) { padDown(); return; }
-        Cells view = session.phase() == RecordSession.Phase.RECORDING && !dots.drawing() && locked.getAsBoolean() ? padView() : null;
-        if (view == null) {
+        long next = PAD_IDLE_MS;
+        try {
+            Screen at = screen;
+            PatternPad shown = pad;
+            if (shown == null || at == null || !at.locked || sealed || session.ended() || unlockedAt >= 0) { padDown(); return; }
+            if (padOff || RecordRule.padSpent(padTries, padLast, System.nanoTime())) { // F4: no more tries on his lock screen
+                padDown();
+                if (!padOff) tell.accept(RecordRule.PAD_OFF);
+                padOff = true;
+                return;
+            }
+            Cells view = session.phase() == RecordSession.Phase.RECORDING && !dots.drawing() && locked.getAsBoolean() ? padView() : null;
+            if (view == null) {
+                padDown();
+            } else {
+                padOn = true;
+                shown.place(view.host, PatternDots.read(0, 0, view.host, view.boxes, view.clickable).grid);
+            }
+            next = view == null && host == null ? PAD_IDLE_MS : PAD_MS;
+        } catch (RuntimeException failed) { // review of PR 910, F2: a look that failed takes the pad down and the loop goes on
+            Log.w("autark", "record pad not placed: " + failed.getClass().getSimpleName());
             padDown();
-        } else {
-            padOn = true;
-            shown.place(view.host, PatternDots.read(0, 0, view.host, view.boxes, view.clickable).grid);
         }
-        later(view == null && host == null ? PAD_IDLE_MS : PAD_MS, () -> padLook(round));
+        later(next, () -> padLook(round));
     }
 
     private void padDown() {
@@ -558,10 +579,19 @@ final class RecordWatch {
      * try on the lock screen, the screen it ended on, its dots, the view's element and the grid – timed to the replay's end,
      * which unlocked the phone or not (unlockRefusal). The log names the sources only, never a dot, a count or an order.
      */
-    private void padTry(List<Integer> drawn, float[] grid, String from, long first, long end) {
+    private void padTry(List<Integer> drawn, float[] grid, String from, long first, long end, boolean whole) {
         padReplay = false;
         padQuiet = Math.max(padQuiet, end + PAD_QUIET_MS * PatternDots.MS);
-        if (screen == null || sealed || drawn.size() < PatternDots.MIN_DOTS) return;
+        if (screen == null || sealed) return;
+        RecordRule.PadTry kept = RecordRule.padTry(whole, drawn.size(), screen.locked);
+        if (kept == RecordRule.PadTry.NOTHING) return;
+        padTries++; // each one went to the keyguard and may have cost a failed unlock attempt (F4)
+        padLast = end;
+        if (kept == RecordRule.PadTry.DROP) { // review of PR 910, F1: cancelled or never sent – the keyguard never checked it
+            Log.i("autark", "record dots: from=touch replay cut");
+            lose(true, RecordRule.REPLAY_CUT);
+            return;
+        }
         Log.i("autark", "record dots: from=touch grid=" + from);
         if (screen.locked && RecordRule.afterUnlock(first, unlockedAt)) return;
         RecordSession.Cover cover = session.covered(first, end);
@@ -591,14 +621,17 @@ final class RecordWatch {
      * replayed until the next try starts it over – after Save it ends as a conflict. `ended`: that try was whole (a drawing,
      * the keypad's confirm key), so the next stroke starts a new one.
      */
-    private void lose(boolean ended) {
+    private void lose(boolean ended) { lose(ended, RecordRule.IN_PAUSE); }
+
+    /** The same for another reason `why` (a RecordRule text): the pad's replay that did not reach the view whole (PR 910, F1). */
+    private void lose(boolean ended, String why) {
         if (sealed) return;
         if (session.live()) {
             over();
-            session.lost(RecordRule.IN_PAUSE, ended);
-            notice.accept(RecordRule.IN_PAUSE);
+            session.lost(why, ended);
+            notice.accept(why);
         } else if (session.phase() == RecordSession.Phase.DONE && late == null) {
-            late = RecordRule.IN_PAUSE;
+            late = why;
         }
     }
 
