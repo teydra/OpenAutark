@@ -40,9 +40,29 @@ test('F14 wiring: a person is added through the "+" window (Company ID), not by 
   assert.doesNotMatch(read('team/TeamNav.tsx'), /people\.save/, 'no name-only add');
   assert.match(read('team/TeamNav.tsx'), /<AddPanel kind="person"/, '"+" opens the small window');
   const menus = read('team/menus.ts');
-  assert.match(menus, /label: hasJoined\(person\) \? 'Remove access' : 'Remove'/);
+  assert.match(menus, /label: removeLabel\(person\)/);
+  assert.match(menus, /removeLabel = \(person: Person\): string => \(hasJoined\(person\) && person\.status !== 'revoked' \? 'Remove access' : 'Remove'\)/);
+  assert.match(menus, /body: accessGoesText\(person, devices\.value\)/, '2.1.83: "Remove access" names the devices that go');
   assert.match(menus, /rpc\.call\('people\.remove', \{ id: person\.id \}\)/);
   assert.match(read('lib/people.ts'), /rpc\.on\('person\.removed', \(\{ id \}\) => \{ if \(!fromStore\) dropPerson\(id\); \}\)/); // phone-local: a phone app's people are its store's
+});
+
+test('2.1.83 review: "Remove access" names the devices that go – their PCs, phones and browsers – or says their PCs leave', async () => {
+  const { accessGoesText } = await import('../../../src/ui/team/people-model.ts');
+  const lukas = person('per_lukas', 'Lukas', { status: 'active', joinedAt: 1, devices: [{ id: 'tok_1', name: 'Pixel 8', createdAt: 1 }] });
+  const pc = (name: string, extra: object) => ({ name, self: false, status: 'online' as const, ...extra });
+  const list = [
+    pc('DESKTOP-LUKAS', { personId: 'per_lukas' }),
+    pc('LAPTOP-LUKAS', { member: true as const, userName: 'Lukas' }),
+    pc('DESKTOP-OLD', { personId: 'per_lukas', status: 'revoked' as const }), // gone already
+    pc('DESKTOP-FIA', { personId: 'per_fia' }),
+    pc('CEO-PC', { self: true, userName: 'Lukas' }), // this PC never goes
+    pc('Lukas', { userName: 'Lukas' }), // a CEO's device under the same name: not a member's
+  ];
+  const body = accessGoesText(lukas, list);
+  assert.match(body, /^Their devices go: DESKTOP-LUKAS, LAPTOP-LUKAS, Pixel 8 – signed out at once and out of the company's devices list\. /);
+  assert.match(body, /Their messages stay\.$/);
+  assert.match(accessGoesText({ ...lukas, devices: [] }, []), /^Their devices are signed out at once and their PCs leave the company's devices list\. /, 'a list not loaded yet: their PCs leave the company');
 });
 
 test('identity-sync P5: no invite on a person\'s page or menu – a device joins with a code and Accept names whose it is', () => {

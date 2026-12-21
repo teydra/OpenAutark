@@ -19,6 +19,7 @@ import type { DeviceService } from '../../../src/runtime/contracts.ts';
 import type { Bus } from '../../../src/runtime/bus.ts';
 import type { DeviceEntry, Numbers, Renumbered, UserEntry } from '../../../src/runtime/numbers/types.ts';
 import type { Stamp } from '../../../src/shared/stamp.ts';
+import type { PcSecurity } from '../../../src/shared/model/security-settings.ts';
 
 export const record = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
   id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, publicKey: `key_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,
@@ -57,6 +58,12 @@ export class FakeNumbers implements Numbers {
     const device = this.deviceList.get(n);
     if (!device || device.commOnly === on) return;
     this.deviceList.set(n, { ...device, commOnly: on });
+    this.bus.emit('numbers.changed', { list: 'devices', n });
+  }
+  setSecurity(n: number, security: PcSecurity): void {
+    const device = this.deviceList.get(n);
+    if (!device || JSON.stringify(device.security) === JSON.stringify(security)) return;
+    this.deviceList.set(n, { ...device, security });
     this.bus.emit('numbers.changed', { list: 'devices', n });
   }
   legend() { return ''; }

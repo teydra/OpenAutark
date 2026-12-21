@@ -78,6 +78,7 @@ export class FakeNumbers implements Numbers {
   atLeast(): void { /* counters stay in memory here */ }
   put(): void { throw new Error('put is P6 – not in the pairing tests'); }
   setCommOnly(n: number, on: boolean): void { if (on) this.comm.add(n); else this.comm.delete(n); }
+  setSecurity(): void { /* a PC's security row is not in the pairing tests */ }
 
   take(theirs: { users: UserEntry[]; devices: DeviceEntry[] }): Renumbered {
     const out = none();

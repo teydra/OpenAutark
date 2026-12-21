@@ -15,29 +15,36 @@
 // (4) Changes, collapsed until "Show history" (security-changes.tsx). The public library switch is the company's: Skills &
 // memory (17.12.2026); the anonymous usage count is Profile's. A session that may not change the company's settings sees
 // everything read-only (canEditOwnerSettings, as on General).
+// 2.1.83 (21.12.2026: "On a member's PC the mode and its switches belong to the CEO, the member only sees them read-only, and
+// every device shows the same mode for each PC"): on a member's PC the mode, Full Autark and the switches are read-only
+// (MEMBER_PC_NOTE; the runtime refuses them too, security/pc-security.ts) – who uses this PC and the texts stay its own. A
+// CEO's device picks a member's PC at the top ("Shown PC") and sets that PC's mode and switches on its row of the devices
+// list (devices.setSecurity, SaveSecurity) – that PC takes them as soon as it is online.
 // Owns: the page's order and the topic texts it shows. Never: holds a switch's value of its own, edits an agent's text,
 // or decides what a switch does at run time.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { signal } from '@preact/signals';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import {
   SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, TRUST_TOPICS,
   type SecurityMode, type SecuritySettings, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
+import type { Device } from '../../shared/model/devices.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
-import { useThisPc } from '../lib/devices.ts';
+import { useDevices, useThisPc } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
-import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
+import { can, canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { AgentsHere } from './agents-here.tsx';
-import { Group, useAsync } from './controls.tsx';
+import { act, Group, Note, Row, Select, useAsync } from './controls.tsx';
 import { FullAutarkRow } from './full-autark-row.tsx';
 import { ChangesGroup } from './security-changes.tsx';
 import { ModeRow, TopicField } from './security-fields.tsx';
 import { pcTitle, thePc } from './place.ts';
-import { plainNote } from './security-model.ts';
+import { MEMBER_PC_HINT, MEMBER_PC_NOTE, memberPcs, NOT_SAID, plainNote, rowChange, rowSection, switchMode } from './security-model.ts';
 import { RequestsGroup } from './security-requests.tsx';
-import { ScopeList, SwitchRow } from './security-switches.tsx';
+import { SaveSecurity, ScopeList, SwitchRow, type SecuritySaver } from './security-switches.tsx';
 
 type Topics = Partial<Record<SecurityTopic, TopicText>>;
 
@@ -51,7 +58,8 @@ function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: Topic
   return [loaded.error ? null : now?.topics, (text) => { if (now) loaded.set({ mode, topics: { ...now.topics, [text.topic]: text } }); }];
 }
 
-interface Shown { mode: SecurityMode; security: SecuritySettings; topics: Topics | undefined; editable: boolean; saved: (text: TopicText) => void }
+/** `editable`: the texts; `switches`: the switches (on a member's PC a CEO's word, 2.1.83); `texts` false: none shown (another PC's). */
+interface Shown { mode: SecurityMode; security: SecuritySettings; topics: Topics | undefined; editable: boolean; switches: boolean; saved: (text: TopicText) => void; texts?: false }
 
 /** A text field of the shown mode; `under` = it sits under its switch. */
 function Topic(props: Shown & { topic: SecurityTopic; under?: boolean }) {
@@ -66,12 +74,19 @@ function Topic(props: Shown & { topic: SecurityTopic; under?: boolean }) {
 }
 
 function TrustGroups(props: Shown) {
+  if (props.texts === false) {
+    return (
+      <Group title="Switches" hint={OWN_TEXTS}>
+        {TRUST_SWITCHES.map((name) => <div key={name} class="sec-block"><SwitchRow mode="trust" name={name} settings={props.security} editable={props.switches} /></div>)}
+      </Group>
+    );
+  }
   return (
     <Group title="Agreements" hint="Agents work carefully on their own; write here only what you want differently or more exactly. These are written agreements, not access controls. The app enforces the switches separately; written agreements cannot override them. Your team changes a text only when you clearly want it.">
       {TRUST_TOPICS.map((topic) => (TRUST_SWITCHES as readonly string[]).includes(topic)
         ? (
           <div key={topic} class="sec-block">
-            <SwitchRow mode="trust" name={topic as typeof TRUST_SWITCHES[number]} settings={props.security} editable={props.editable} />
+            <SwitchRow mode="trust" name={topic as typeof TRUST_SWITCHES[number]} settings={props.security} editable={props.switches} />
             <Topic {...props} topic={topic} under />
           </div>
         )
@@ -83,50 +98,111 @@ function TrustGroups(props: Shown) {
 function SecureGroups(props: Shown) {
   return (
     <>
-      <Group title="What the team does on its own" hint="Its own folders are always open. For what you set to Ask, the app asks you first – once, always for that setting, or always for that place.">
+      <Group title="What the team does on its own" hint={props.texts === false ? OWN_TEXTS : 'Its own folders are always open. For what you set to Ask, the app asks you first – once, always for that setting, or always for that place.'}>
         {SECURITY_SWITCHES.map((name) => (
           <div key={name} class="sec-block">
-            <SwitchRow mode="secure" name={name} settings={props.security} editable={props.editable} />
-            <ScopeList name={name} settings={props.security} editable={props.editable} />
-            <Topic {...props} topic={name} under />
+            <SwitchRow mode="secure" name={name} settings={props.security} editable={props.switches} />
+            <ScopeList name={name} settings={props.security} editable={props.switches} />
+            {props.texts !== false && <Topic {...props} topic={name} under />}
           </div>
         ))}
       </Group>
-      <Group title="Agreements" hint="These are written agreements, not access controls. They do not override the switches above. Agents can suggest a change, but a person must apply it here.">
+      {props.texts !== false && <Group title="Agreements" hint="These are written agreements, not access controls. They do not override the switches above. Agents can suggest a change, but a person must apply it here.">
         {SECURE_EXTRA_TOPICS.map((topic) => <div key={topic} class="sec-block"><Topic {...props} topic={topic} /></div>)}
-      </Group>
+      </Group>}
     </>
+  );
+}
+
+/** The hint over another PC's switches: its texts are its own. */
+const OWN_TEXTS = 'Its agreements and notes are written on that PC itself';
+const THIS_PC = '';
+
+/**
+ * The PC a CEO's device shows here: THIS_PC, or a member's PC's id (Devices › its row › Security… sets it). Back to this
+ * PC when the page closes; a PC that left the list shows this one.
+ */
+export const shownPc = signal<string>(THIS_PC);
+
+/** "Shown PC": this one or a member's – on a CEO's device in a company with members' PCs. */
+function PcChoice(props: { pc: string | undefined; others: readonly Device[]; value: string }) {
+  const options = [
+    { value: THIS_PC, label: props.pc ? `${props.pc} (this PC)` : 'This PC' },
+    ...props.others.map((device) => ({ value: device.id, label: device.userName ? `${device.name} – ${device.userName}` : device.name })),
+  ];
+  return (
+    <Group>
+      <Row label="Shown PC" hint="You set the mode and switches of your members' PCs here; each takes them when it is online">
+        <Select label="Shown PC" value={props.value} options={options} onChange={(id) => { shownPc.value = id; }} />
+      </Row>
+    </Group>
+  );
+}
+
+/**
+ * A member's PC on a CEO's device: its mode and switches as its row in the devices list says them, each change written on
+ * that row (devices.setSecurity) – the PC takes it in when it is online (runtime/security/pc-security.ts). Its texts, who
+ * uses it, Full Autark, changes and requests stay on that PC.
+ */
+function MemberPcBody(props: { device: Device; company: string }) {
+  const { device } = props;
+  const security = rowSection(device);
+  const editable = canEditOwnerSettings() && can('devices.setSecurity');
+  const saver = useMemo<SecuritySaver>(() => ({
+    remote: true,
+    save: (current, change) => act(() => rpc.call('devices.setSecurity', { id: device.id, security: rowChange(current, change) }), 'Could not change the security setting'),
+  }), [device.id]);
+  const title = `${props.company} on ${device.name}`;
+  if (!security) return <Group title={title}><Note tone="muted">{NOT_SAID}</Note></Group>;
+  const shown: Shown = { mode: security.mode, security, topics: undefined, editable: false, switches: editable, saved: () => undefined, texts: false };
+  return (
+    <SaveSecurity.Provider value={saver}>
+      <Group title={title} hint={device.status === 'online' ? 'It takes a change at once' : 'It takes a change when it is online again'}>
+        <ModeRow mode={security.mode} editable={editable} lockNote={settingsLockNote()} onChoose={(to) => saver.save(security, switchMode(security, to))} />
+        {security.mode === 'trust' && <SwitchRow mode="trust" name="feedback" settings={security} editable={editable} />}
+      </Group>
+      {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}
+    </SaveSecurity.Provider>
   );
 }
 
 function SecurityBody(props: { settings: Settings }) {
   const security = securityOf(props.settings);
+  const list = useDevices();
+  const memberPc = list.find((device) => device.self)?.member === true; // a CEO sets this PC's mode and switches (2.1.83)
   const editable = canEditOwnerSettings();
-  const note = settingsLockNote();
+  const switches = editable && !memberPc;
+  const note = memberPc ? MEMBER_PC_NOTE : settingsLockNote();
   const [topics, saved] = useTopics(security.mode);
   const share = props.settings.library?.publish !== false;
-  const shown: Shown = { mode: security.mode, security, topics: topics ?? undefined, editable, saved };
+  const shown: Shown = { mode: security.mode, security, topics: topics ?? undefined, editable, switches, saved };
   const pc = useThisPc();
   const company = props.settings.profile.company || 'This company';
+  const others = memberPc ? [] : memberPcs(list);
+  const other = others.find((device) => device.id === shownPc.value);
   return (
     <>
-      <Group title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}>
-        <AgentsHere />
-        <SwitchRow mode={security.mode} name="pcUse" settings={security} editable={editable} />
-      </Group>
-      <Group title={`${company} on ${thePc}`} hint="Each company keeps its own security mode and switches on each PC">
-        <ModeRow mode={security.mode} editable={editable} lockNote={note} />
-        {security.mode === 'trust' && <FullAutarkRow editable={editable} />}
-        {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={editable} />}
-      </Group>
-      {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}
-      <ChangesGroup token={`${JSON.stringify(security)}|${share}`} topics={topics} />
-      <RequestsGroup /> {/* last: answering one changes only the page's end, nothing above it moves (review M5) */}
+      {others.length > 0 && <PcChoice pc={pc} others={others} value={other?.id ?? THIS_PC} />}
+      {other ? <MemberPcBody key={other.id} device={other} company={company} /> : <>
+        <Group title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}>
+          <AgentsHere />
+          <SwitchRow mode={security.mode} name="pcUse" settings={security} editable={editable} />
+        </Group>
+        <Group title={`${company} on ${thePc}`} hint={memberPc ? MEMBER_PC_HINT : 'Each company keeps its own security mode and switches on each PC'}>
+          <ModeRow mode={security.mode} editable={switches} lockNote={note} />
+          {security.mode === 'trust' && <FullAutarkRow editable={switches} />}
+          {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={switches} />}
+        </Group>
+        {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}
+        <ChangesGroup token={`${JSON.stringify(security)}|${share}`} topics={topics} />
+        <RequestsGroup /> {/* last: answering one changes only the page's end, nothing above it moves (review M5) */}
+      </>}
     </>
   );
 }
 
 export function SecurityPage() {
   const current = settings.value;
+  useEffect(() => () => { shownPc.value = THIS_PC; }, []);
   return current ? <SecurityBody settings={current} /> : null;
 }

@@ -127,6 +127,9 @@ export function acceptDeviceLine(request: { name: string; user?: { name: string 
   return `Adds ${device} as ${request.user?.name.trim() || 'this person'}’s device`;
 }
 
+/** In Accept's place while a Company ID join names nobody (2.1.83): the joining device picks its person first. */
+export const waitsForNameLine = (device: string): string => `${device.trim() || 'That device'} has not said who joins yet. On it, pick a person under Join as or type a new name – then accept here.`;
+
 /** Under Accept when a phone came with the Company ID: it makes a new person, the own phone takes the other code. */
 export const OWN_PHONE_HINT = 'Your own phone? Decline and scan My ID on it instead – it then uses your account.';
 
