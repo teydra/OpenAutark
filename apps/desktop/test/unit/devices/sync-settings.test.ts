@@ -47,6 +47,7 @@ test('21.12.2026: a PC that joins never clears the picture the company had – i
   const a = withStore(net, 'dev_a', { profile: { name: 'Alex', company: 'Berger' } });
   edit(a, { profile: { avatarFileId: AVATAR } }); // the person's picture, set long ago
   const b = withStore(net, 'dev_b', { profile: { name: '', company: '' } });
+  b.device.addedAt = a.device.addedAt + 1_000; // the accepting PC adds it at the join
   edit(b, { profile: { company: 'Berger' } }); // devices/connect.ts joinedCompany, before the first sync
   edit(b, { profile: { name: 'Alex' } }); // and finishFirstRun
   const line = (pc: SettingsPc) => pc.sync.core.feed.get('settings', 'profile')!.l;
@@ -59,6 +60,32 @@ test('21.12.2026: a PC that joins never clears the picture the company had – i
   edit(b, { profile: { avatarFileId: null } }, 10); // the person takes it out later, on the new PC
   await settled();
   for (const pc of [a, b]) assert.deepEqual(profileOf(pc), { name: 'Alex', company: 'Berger' }, `${pc.id}: the later clear travels`);
+});
+
+test('21.12.2026: a clear made on the joiner hours later reaches a PC that was away at the join – its first sync with the joiner brings nothing back', async () => {
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex', company: 'Berger' } });
+  const c = withStore(net, 'dev_c', { profile: { name: 'Alex', company: 'Berger' } });
+  edit(a, { profile: { avatarFileId: AVATAR } });
+  link(a, c);
+  await settled();
+  assert.equal(profileOf(c).avatarFileId, AVATAR);
+  net.part(a, c); // C is away
+  const b = withStore(net, 'dev_b', { profile: { name: '', company: '' } });
+  b.device.addedAt = a.device.addedAt + 1_000;
+  edit(b, { profile: { company: 'Berger', name: 'Alex' } });
+  link(a, b);
+  await settled();
+  edit(b, { profile: { avatarFileId: null } }, 2 * 3_600_000); // the person takes the picture out, hours after the join
+  await settled();
+  link(b, c); // C comes back and meets the joiner first
+  await settled();
+  const cleared = { name: 'Alex', company: 'Berger' };
+  for (const pc of [a, b, c]) assert.deepEqual(profileOf(pc), cleared, `${pc.id}: the clear stands`);
+  net.together(a, c);
+  relink(net);
+  await settled();
+  for (const pc of [a, b, c]) assert.deepEqual(profileOf(pc), cleared, `${pc.id}: after A and C meet again`);
 });
 
 test('a change in one unit never resets another: the later routing and the later name both win', async () => {
