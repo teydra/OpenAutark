@@ -65,6 +65,8 @@ export interface RemoteDeps {
   linkingWindow?(): void;
   /** The code this device's first run was made for (root/profiles.ts handedCode); `drop`: its request went out. */
   handed?: { code(): string | undefined; drop(): void };
+  /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
+  alreadyHere?(company: string): string | undefined;
   /** lso: addresses the hello probe goes to besides this network's broadcasts (a code typed with "@ <IPv4>"). */
   lan?(also?: string[]): Promise<Candidate[]>;
   meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
@@ -132,6 +134,7 @@ export class RemoteService {
       now, timers, log: deps.log, signer: deps.identity,
       self: () => this.self(),
       refusal: () => joinRefusal(deps.db, deps.company),
+      alreadyHere: (company) => deps.alreadyHere?.(company),
       holdListener: () => deps.holdListener?.() ?? Promise.resolve(undefined),
       post: deps.post,
       find: (code, at) => this.search(code, at),
@@ -343,6 +346,7 @@ export class RemoteService {
       db: this.deps.db, log: this.deps.log, company: this.deps.company, numbers: () => this.deps.numbers(), selfId: this.deps.identity.deviceId,
       named: (company, person) => { try { this.deps.joinedCompany?.(company, person); } catch (error) { this.deps.log.warn('first run not finished', { error: errorText(error) }); } },
       dial: (deviceId) => this.deps.mesh.linked(deviceId, 'joiner'),
+      alreadyHere: (company) => this.deps.alreadyHere?.(company),
     }, grant, holder, name);
     const company = this.deps.companyName() || 'the company'; // 03.12.2026: a company without a name of its own
     this.deps.linked?.({ title: `This device is now in ${company}`, body: `It joined through ${holder.name}. Its devices are in Settings › Devices.` });

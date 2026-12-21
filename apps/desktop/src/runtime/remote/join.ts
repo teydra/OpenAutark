@@ -11,6 +11,8 @@
 // accepting side only accepts or declines.
 // An agent's request (devices.connect) stops at 'confirm' until the person here says yes (`confirm`) or cancels.
 // Several devices found are asked in order until one answers (a stale entry does not end the search).
+// CEO 21.12.2026: a company already in another company folder on this PC (already-here.ts) is refused once the devices
+// found prove its key – before anything is sent to them.
 // Owns: the outgoing request and its waiting chain. Never: applies a grant that did not open with the session key, or
 // waits without a request in flight (no timer polling).
 
@@ -43,6 +45,8 @@ export interface JoinDeps {
   find(code: string, at?: string): Promise<Proven[]>;
   /** Why this device may not join (it is in another company with linked devices), else undefined. */
   refusal?(): string | undefined;
+  /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
+  alreadyHere?(company: string): string | undefined;
   /** Keeps the peer listener open while the request runs (the other device dials the addresses sent). */
   holdListener(): Promise<(() => void) | undefined>;
   /** POST JSON to `<address>/peer/pair` (or `relay:<fp>`); plain Error on network failure or timeout. */
@@ -111,6 +115,10 @@ export class RemoteJoiner {
     const at = readAddress(input.code);
     const found = await this.deps.find(code, at);
     if (!found.length) throw new WorkforceError('not_found', notFoundText());
+    for (const candidate of found) { // the devices found prove their company key: one already on this PC is not asked at all
+      const there = this.deps.alreadyHere?.(candidate.proof.company);
+      if (there) throw new WorkforceError('conflict', there);
+    }
     await this.withdraw(); // one request at a time: the other device hears of the old one's end first
     this.last = undefined;
     const release = await this.deps.holdListener();
