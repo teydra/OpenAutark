@@ -140,7 +140,9 @@ most every 15 min), 30 s after a wake and every 6 h in the background (failed ch
 streak; `updates/update-service.ts`, 30.11.2026); a broken download goes on by itself, after a pressed Update in 5 s up
 to 1 min. Beta versions (19.12.2026, X.Y.Z-beta.N, a GitHub
 prerelease): `preferences.betaVersions` is the person's setting (scope `user`), so it holds in all their companies and on
-their linked PCs; off, the updater asks for the official version only and refuses a beta already found, on, for the newest
+their linked PCs. The PC's one install has one channel: betas when any running company wants them, so the checking company
+does not decide it alone (21.12.2026; each company tells the checking one on connecting and when its switch changes,
+`UpdateShare.betas`); off, the updater asks for the official version only and refuses a beta already found, on, for the newest
 of both (a pushed tag whose files are not public yet is passed over: the PC takes the official version, the phone the
 next version below); an official version ranks above its betas, and switching off never goes back to an older version
 (`updates/release.ts`, `channelChanged`). macOS gets official versions only and shows no switch (`shared/model/autark-releases.ts`

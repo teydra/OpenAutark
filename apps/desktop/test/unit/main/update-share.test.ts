@@ -25,7 +25,7 @@ function testAddress(): string {
   return process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : `\0${name}`;
 }
 
-interface Options { installing?: () => boolean; faster?: number; script?: Parameters<typeof fakeUpdater>[0] }
+interface Options { installing?: () => boolean; faster?: number; script?: Parameters<typeof fakeUpdater>[0]; betas?: string[] }
 
 /** One company: its own updater and service (fake clock), connected over the real socket. `faster` shortens the link's waits. */
 function company(t: TestContext, address: string, id: string | null, name: string, options: Options = {}) {
@@ -36,9 +36,10 @@ function company(t: TestContext, address: string, id: string | null, name: strin
   const log: string[] = [];
   const can = { refuses: '', drain: Promise.resolve() };
   const faster = options.faster ?? 1;
+  const wish = { beta: options.betas?.includes(name) === true }; // this company's beta switch
   const service = new UpdateService(updater, {
     packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0',
-    autoDownload: () => true, beta: () => false,
+    autoDownload: () => true, beta: () => share.betas(),
     facts: () => share.facts(),
     prepareInstall: (to) => share.drainAll(to),
     cancelInstall: () => { share.resumeAll(); },
@@ -48,7 +49,7 @@ function company(t: TestContext, address: string, id: string | null, name: strin
   });
   const facts = { rendererReady: true, idleSeconds: 600, runtimeReady: true };
   const share: UpdateShare = new UpdateShare({
-    address, companyId: id, company: () => name, service,
+    address, companyId: id, company: () => name, beta: () => wish.beta, service,
     facts: async () => ({ ...facts }),
     drain: async (to) => { order.push(`drain:${to}`); await can.drain; if (can.refuses) throw new Error(can.refuses); },
     resume: () => { order.push('resume'); return true; },
@@ -61,7 +62,7 @@ function company(t: TestContext, address: string, id: string | null, name: strin
   });
   t.after(() => { share.leave(false); service.dispose(); });
   return {
-    share, service, clock, calls, fail, emit, updater, shown, order, log, can, facts,
+    share, service, clock, calls, fail, emit, updater, shown, order, log, can, facts, wish,
     owns: () => log.some((line) => line.includes('this company checks')),
     follows: () => shown.length > 0,
   };
@@ -136,6 +137,80 @@ test('one click before the download is there is enough, in any company', { skip 
   finish();
   await until(() => first.calls.install === 1, 'the install');
   assert.deepEqual(second.order, ['drain:0.3.0']);
+});
+
+test('clicks in every company during one download: one download, one install, and a company opened meanwhile shows it at once', { skip }, async (t) => {
+  const { address, all: [first, second] } = await running(t, ['Alpha', 'Beta']);
+  let finish = () => {};
+  first.updater.downloadUpdate = () => new Promise((resolve) => {
+    first.calls.download += 1;
+    first.emit('download-progress', { percent: 40 });
+    finish = () => { first.emit('update-downloaded', { version: '0.3.0' }); resolve(null); };
+  });
+  await checks(first);
+  await until(() => second.share.state.status === 'downloading', 'the download to show');
+  const third = company(t, address, 'c2', 'Gamma');
+  third.share.start();
+  await until(() => third.share.state.status === 'downloading', 'the company opened meanwhile to show the running download');
+  assert.equal(third.share.state.percent, 40);
+  await Promise.all([first.share.apply(), second.share.apply(), second.share.apply(), third.share.apply(), first.share.apply()]);
+  assert.equal(first.calls.download, 1, 'no click starts the download anew');
+  finish();
+  await until(() => first.calls.install === 1, 'the install');
+  await settle();
+  assert.equal(first.calls.install, 1, 'one restart for all');
+  for (const one of [second, third]) assert.deepEqual([one.calls.check, one.calls.download, one.calls.install], [0, 0, 0]);
+  for (const one of [first, second, third]) assert.deepEqual(one.order, ['drain:0.3.0'], 'every company stops once');
+});
+
+/** A feed whose only news is a beta: a check that allows prereleases finds it, any other one finds nothing. */
+function betaFeed(one: ReturnType<typeof company>): void {
+  one.updater.checkForUpdates = async () => {
+    one.calls.check += 1;
+    one.emit('checking-for-update');
+    if (one.updater.allowPrerelease) one.emit('update-available', { version: '0.3.0-beta.1' });
+    else one.emit('update-not-available');
+    return null;
+  };
+}
+
+test('one channel for the PC: the beta switch of a follower reaches the owner, and every company shows the same', { skip }, async (t) => {
+  const { all: [first, second] } = await running(t, ['ORENDA', 'Teydra']);
+  betaFeed(first);
+  await checks(first);
+  await until(() => second.share.state.status === 'current', 'no beta while no company wants one');
+  second.wish.beta = true;
+  second.share.channelChanged();
+  await until(() => first.share.state.status === 'downloaded' && second.share.state.status === 'downloaded', 'the beta in both');
+  assert.equal(second.share.state.availableVersion, '0.3.0-beta.1');
+  assert.deepEqual([first.calls.check, first.calls.download, second.calls.check, second.calls.download], [2, 1, 0, 0], 'the owner checks again at once, the follower never');
+  second.wish.beta = false;
+  second.share.channelChanged();
+  await until(() => first.share.state.status === 'current' && second.share.state.status === 'current', 'the beta let go in every company');
+  assert.equal(second.share.state.availableVersion, undefined);
+});
+
+test('the channel stays when a company without betas takes the updates over', { skip }, async (t) => {
+  const address = testAddress();
+  const first = company(t, address, null, 'Alpha');
+  first.share.start();
+  await until(first.owns, 'Alpha to own');
+  const second = company(t, address, 'c1', 'ORENDA', { faster: 10 }); // the first to take over
+  second.share.start();
+  await until(second.follows, 'ORENDA to follow');
+  const third = company(t, address, 'c2', 'Teydra', { betas: ['Teydra'] });
+  third.share.start();
+  await until(third.follows, 'Teydra to follow');
+  for (const one of [first, second, third]) betaFeed(one);
+  await checks(first);
+  await until(() => second.share.state.status === 'downloaded' && third.share.state.status === 'downloaded', 'the beta Teydra wants, in every company');
+  first.share.leave(false);
+  await until(second.owns, 'ORENDA to own');
+  await until(() => second.share.betas(), 'Teydra to tell the new owner');
+  await second.clock.advance(0);
+  await until(() => third.share.state.status === 'downloaded' && second.share.state.status === 'downloaded', 'the beta again');
+  assert.equal(third.share.state.availableVersion, '0.3.0-beta.1');
+  assert.deepEqual([second.calls.check, third.calls.check], [1, 0]);
 });
 
 test('a download that breaks off tries again by itself, and the click holds', { skip }, async (t) => {
