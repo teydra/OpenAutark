@@ -35,6 +35,7 @@ import { NewPill, UnreadDivider } from './UnreadDivider.tsx';
 import { CallTranscript } from './call/CallTranscript.tsx';
 import { TaskStart } from './TaskStart.tsx';
 import { fillsOlder, NEAR_TOP } from './list-fill.ts';
+import { fingerHold } from './finger-hold.ts';
 
 const WINDOW = 80; // rendered messages initially
 const STEP = 40; // widened by this when scrolling up
@@ -60,8 +61,9 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const anchor = useRef<{ height: number; top: number } | null>(null);
   /** A finger is on the list: the person holds it, and nothing sticks it to the newest line under them. */
   const touching = useRef(false);
-  /** The oldest rendered line. */
+  /** The oldest rendered line, and how many lines were rendered. */
   const first = useRef<string | null>(null);
+  const shownCount = useRef(0);
   /** Messages up to this seq were on screen: the pill counts only newer ones. */
   const seen = useRef(0);
   const [below, setBelow] = useState(0);
@@ -74,12 +76,18 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const live = listIsLive(conversationId);
   /** The room's first line is here: its history ended, or it holds none (a phone's own copy never says it ended). */
   const complete = historyComplete.has(conversationId) || (live && !list.some((message) => !isSending(message)));
-  // Away from the newest line the window keeps its oldest line: new lines below grow it instead of sliding it, which took a
-  // line off the top above the one being read – the browser's own scroll anchoring missed that at times (2.1.88).
-  const pinned = !atBottom.current && first.current ? list.findIndex((message) => message.id === first.current) : -1;
-  const start = pinned === -1 ? Math.max(0, list.length - windowSize) : Math.min(pinned, Math.max(0, list.length - windowSize));
+  // Away from the newest line, and under a finger, the window keeps its oldest line: new lines below grow it instead of
+  // sliding it, which took a line off the top above the one being read – the browser's own scroll anchoring missed that at
+  // times (2.1.88). It grows to MAX_WINDOW lines (or the window paged up to) and slides beyond; a kept line deleted keeps the count.
+  const slid = Math.max(0, list.length - windowSize);
+  let start = slid;
+  if ((!atBottom.current || touching.current) && first.current) {
+    const kept = list.findIndex((message) => message.id === first.current);
+    start = Math.max(0, list.length - Math.max(windowSize, MAX_WINDOW), Math.min(kept === -1 ? list.length - shownCount.current : kept, slid));
+  }
   const visible = list.slice(start);
   first.current = visible[0]?.id ?? null;
+  shownCount.current = visible.length;
   const rows = groupRows(visible);
   const lastSeq = list.length ? list[list.length - 1].seq : 0;
   const info = catchUp(list, props.start);
@@ -154,25 +162,25 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
 
   // 21.12.2026 (2.1.88): a finger on the list holds it. A phone draws the list again for every synced page, every streamed
   // part and receipt; each drawing stuck it back to the newest line under the finger, so scrolling up jittered a few pixels
-  // and a slow finger never got away. While the finger is down nothing sticks; lifted at the end, the list sticks again.
+  // and a slow finger never got away. While the finger is down nothing sticks; lifted at the end, the list sticks again. Any
+  // move up leaves the end, so a nudge that comes to rest within 16 px of it (a trackpad's tail, a thumb's slip) is the end again.
   // Passive listeners: the browser's scrolling never waits for them.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const hold = () => { touching.current = true; };
-    const release = (event: TouchEvent) => {
-      if (event.touches.length) return;
-      touching.current = false;
-      if (atBottom.current) scrollTo(el, el.scrollHeight);
+    const hold = fingerHold(el, window, (held) => {
+      touching.current = held;
+      if (!held && atBottom.current) scrollTo(el, el.scrollHeight);
+    });
+    const settle = () => {
+      if (atBottom.current || touching.current || el.scrollHeight - el.scrollTop - el.clientHeight > 16) return;
+      atBottom.current = true;
+      scrollTo(el, el.scrollHeight);
     };
-    const passive = { passive: true } as const;
-    el.addEventListener('touchstart', hold, passive);
-    el.addEventListener('touchend', release, passive);
-    el.addEventListener('touchcancel', release, passive);
+    el.addEventListener('scrollend', settle, { passive: true });
     return () => {
-      el.removeEventListener('touchstart', hold);
-      el.removeEventListener('touchend', release);
-      el.removeEventListener('touchcancel', release);
+      hold.stop();
+      el.removeEventListener('scrollend', settle);
     };
   }, []);
 
@@ -269,7 +277,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     else if (atBottom.current && !touching.current) { scrollTo(el, el.scrollHeight); return; }
     if (atBottom.current) seen.current = lastSeq;
     if (el.scrollTop < NEAR_TOP) void widen();
-    if (atBottom.current && windowSize > MAX_WINDOW) setWindowSize(WINDOW);
+    if (atBottom.current && !touching.current && windowSize > MAX_WINDOW) setWindowSize(WINDOW);
     measure();
   };
 
