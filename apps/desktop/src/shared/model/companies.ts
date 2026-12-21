@@ -190,6 +190,13 @@ declare module '../api/methods.ts' {
      */
     'companies.remove': { params: { id: string | null }; result: { ok: true } };
     /**
+     * 21.12.2026: the person leaves a company on all their devices – id as in companies.remove; the company must be running.
+     * A member leaves it (their access ends); the owner takes it off every device of theirs and the members keep theirs. A
+     * live PC of the company keeps the leave first and passes it to the person's devices that are off; without one in time
+     * nothing changes (`unavailable`). Then the company goes off this PC as with companies.remove (runtime/company/leaving.ts).
+     */
+    'companies.leave': { params: { id: string | null }; result: { ok: true } };
+    /**
      * 16.11.2026: exports a company (none = this one; another one exports itself while it runs) into a new folder inside
      * `dir`: a backup (system.backup) plus secrets.csv with the secrets' values readable (secrets.export), so another
      * Autark opens it with companies.import. `dir` is absolute and outside the company's data folder.

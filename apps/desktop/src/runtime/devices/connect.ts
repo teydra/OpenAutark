@@ -16,7 +16,8 @@ import { keepWakeFile } from './wake-keeper.ts';
 import { connectNotice, nudgesMeeting } from './connect-signals.ts';
 import { localGone, watchNetwork } from './net-change.ts';
 import { cutSockets } from '../http/keepalive.ts';
-import { createCompany } from '../company/compose.ts';
+import { createCompany, createLeaving } from '../company/compose.ts';
+import type { Leaving } from '../company/leaving.ts';
 import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
 import { grantFor } from '../remote/accept.ts';
@@ -80,6 +81,8 @@ export interface Devices {
   push: PushService;
   /** The company island: key, codes, certificates, removals, communication only (runtime/company). */
   company: Company;
+  /** 21.12.2026: leaving the company on all my devices, and what a leave from elsewhere does here (company/leaving.ts). */
+  leaving: Leaving;
   /** Pairing devices – PCs and phones – to the company (one flow, two codes). */
   remote: RemoteService;
   meeting: Meeting;
@@ -253,7 +256,9 @@ export function createDevices(input: DevicesInput): Devices {
       return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId);
     },
     companies: (deviceId, have) => laterCompanies({ app: s.host.app, numbers: s.numbers, scope: (key) => scopeOf(s.db, key) }, devicesRepo.get(deviceId), have),
+    left: (key) => company.leaves.namesKey(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
   });
+  const leaving = createLeaving({ s, company, mesh, tellPhones: (ids) => bridge.tellLeft(ids) });
   const listener = new PeerServer({
     pairing: http, mesh, phones: bridge, log: () => s.log, bus: s.bus, remember: rememberedPeerPort(() => s),
     config: () => ({ mode: peerMode(), port: s.settings.get().devices.peerPort }),
@@ -313,8 +318,8 @@ export function createDevices(input: DevicesInput): Devices {
   void phone.devices().then(() => announceCaps()).catch(() => undefined);
 
   return {
-    pwa, push, company, remote, meeting: meet, peer: listener, http,
+    pwa, push, company, leaving, remote, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); offScopes(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); offScopes(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

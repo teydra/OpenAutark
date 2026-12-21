@@ -51,9 +51,9 @@ export async function askText(options: { title: string; label: string; value?: s
   return text?.trim() || null;
 }
 
-/** Asks to pick one of a few options (radio buttons, `value` the one picked first); resolves the picked value, or null when cancelled. */
-export async function choose(options: { title: string; body?: string; choices: Array<{ value: string; label: string; hint?: string }>; value: string; confirmLabel?: string }): Promise<string | null> {
-  return ask({ title: options.title, ...(options.body ? { body: options.body } : {}), confirmLabel: options.confirmLabel ?? 'Confirm', choices: options.choices, choice: options.value });
+/** Asks to pick one of a few options (radio buttons, `value` the one picked first); resolves the picked value, or null when cancelled. `danger`: the yes destroys something. */
+export async function choose(options: { title: string; body?: string; choices: Array<{ value: string; label: string; hint?: string }>; value: string; confirmLabel?: string; danger?: boolean }): Promise<string | null> {
+  return ask({ title: options.title, ...(options.body ? { body: options.body } : {}), confirmLabel: options.confirmLabel ?? 'Confirm', choices: options.choices, choice: options.value, ...(options.danger ? { danger: true } : {}) });
 }
 
 /** Mounted once by the shell. */

@@ -35,7 +35,8 @@ const STUBS: Record<string, string> = {
   'feedback/popover-state.ts': 'export const openFeedback = () => {};',
   'settings/controls.tsx': 'export const act = async () => undefined;',
   'settings/ProfilePage.tsx': `import { h } from 'preact'; export const OwnProfilePanel = ({ open }) => open ? h('div', { class: 'own-profile-panel' }) : null;`,
-  'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';`,
+  'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';
+    export const deleteQuestion = () => ({ title: '', message: '', options: [] }); export const phoneDeleteQuestion = () => ({ title: '', message: '', options: [] });`,
   'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true; export const isPhoneApp = () => true;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
     export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);

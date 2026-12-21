@@ -3,7 +3,7 @@
 // employer's or an employee's), so the phone tunnels to one that is online. identity-sync P8: the steps are calls to the
 // phone on that same link (devices/phones), its answers their replies – no phoneUse.reply method. Only for the paired
 // phone app itself (secure transport, a phone row with its key); so is
-// phone.forget – the phone app removes its own row (its Forget).
+// phone.forget – the phone app removes its own row (its Forget) – and phone.leave (its person leaves the company everywhere).
 // (the QR of a pairing code is remote.qr: shared/company/codes.ts codeLink, the PHONE_PAIR_LINK of shared/api/methods-phone.ts.)
 // F29 stage 1: each PC comes with its peer listener addresses, so the Android app reaches it directly when one answers.
 // Owns: param checks. Never: drives the phone or decides what it does.
@@ -122,6 +122,21 @@ export function register(table: HandlerTable): void {
     const result = { ok: true as const };
     const { replyNow } = ctx;
     await ctx.extras.pwa.revoke(deviceId, replyNow && (() => replyNow(result)));
+    return result;
+  });
+
+  // 21.12.2026: "All my devices" in the phone app's company menu – the answer goes out once a PC keeps the leave, before
+  // this PC acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone).
+  table.add('phone.leave', { agent: 'setup', params: {
+    type: 'object',
+    description: 'The paired phone itself ("All my devices"): its person leaves this company on every device of theirs.',
+    properties: {},
+    additionalProperties: false,
+  } }, async (_params, ctx) => {
+    const key = new DevicesRepo(ctx.services.db).get(deviceOf(ctx))!.publicKey!; // deviceOf: a phone row with its key
+    const result = { ok: true as const };
+    const { replyNow } = ctx;
+    await ctx.extras.company.leaveForPhone(key, () => replyNow?.(result));
     return result;
   });
 }

@@ -43,6 +43,9 @@
 // SCREEN 19.12.2026: page → app screen.start, screen.next, screen.stop; app → page screen.started, screen.frame, screen.failed,
 // screen.stopped, each with the share's id; 'status' says screenShare:true (chat/call/phone-screen.ts).
 // AI DATA 18.12.2026: page → app ai.consent (the iPhone app shows its AI data question again); its 'status' says aiConsent:true.
+// LEAVE 21.12.2026: page → app leave {id, all} – the person asked in the profile sheet's ⋯ (shell/ProfileMenu.tsx): all false
+// is the app's Forget for that company, all true first asks a PC of it to carry the leave (phone.leave) and changes nothing
+// when none does; the app says how it ended. 'status' says leave:true (no ⋯ on an older app).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface

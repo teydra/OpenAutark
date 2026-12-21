@@ -181,6 +181,8 @@ export function createNetwork(options: NetworkOptions): Network {
       give: (input) => devices.company.give(input),
       giveBack: (deviceId) => devices.company.giveBack(deviceId),
       given: (deviceId) => devices.company.given(deviceId),
+      leaveAll: async () => { await devices.leaving.commit(await devices.leaving.offerAll()); },
+      leaveForPhone: (key, answer) => devices.leaving.forPhone(key, answer),
     },
     relay: { state: () => devices.meeting.state() }, // the meeting server
     ui: new StaticFiles(options.staticDir), // the `wf` helper of ```app frames (blocks.sandboxDoc)

@@ -9,8 +9,10 @@
 // this phone" lives in Settings › Devices now. 20.11.2026 (owner: "ein Drei-Punkte-Menü ... neben der Firma ... dass man da
 // austreten kann ... wie Account-Einstellung"): each company row has its ⋯ (MenuItem.more, its slot always there); it
 // opens that company's menu in the same place, like the "+": the open one's account pages, Export… and (CEO 17.12.2026)
-// one "Delete from this device" (settings/company-actions.ts) – one question, then companies.remove: its folder here goes
-// to the recycle bin once it has stopped, other devices keep it. Export… writes it into a picked folder (companies.export:
+// one "Delete…" (settings/company-actions.ts). Stanislaus 21.12.2026: it asks one question – only this device
+// (companies.remove: its folder here goes to the recycle bin once it has stopped, other devices keep it) or all my devices
+// (companies.leave: every PC and phone of the person deletes it, one that is off when it next connects). The phone's list
+// has the same ⋯ and question once the app can leave; the app does it ({t:'leave', id, all}). Export… writes it into a picked folder (companies.export:
 // a backup with its secrets readable); "+" › Import a company makes such a folder a new company here (companies.import).
 // CEO 19.12.2026: the own picture stands in the head on the PC too, with a pencil for the own name and picture (OwnProfilePanel).
 // Owns: the bubble and menu. Never: saves the profile itself (settings/ProfilePage.tsx does), opens or switches a company
@@ -31,15 +33,16 @@ import { shortcutHint } from '../lib/hotkeys.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { confirm } from '../lib/dialog.tsx';
+import { choose } from '../lib/dialog.tsx';
 import { act } from '../settings/controls.tsx';
 import { OwnProfilePanel } from '../settings/ProfilePage.tsx';
-import { companyLine, companyMenu, plural } from '../settings/company-actions.ts';
+import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural } from '../settings/company-actions.ts';
 import { companyList } from '../settings/settings-lists.ts';
 import type { CompanyAction } from '../settings/company-actions.ts';
 import { inNativeApp } from '../pwa/native.ts';
 import { addCompany, phoneCompanies, phoneStatus, statusLine, switchCompany } from '../pwa/phone-companies.ts';
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
+import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { QuotaRail } from './QuotaRail.tsx';
 
 const items = (): MenuItem[] => [ // read when shown: isMobile is set after this module loads
@@ -97,19 +100,27 @@ async function exportCompany(entry: CompanyEntry): Promise<void> {
   }
 }
 
-/** Delete from this device: one question, then companies.remove; a company that does not run is removed without telling linked devices. */
+/** Delete…: one question (deleteQuestion) – only here (companies.remove) or on all my devices (companies.leave: the runtime has
+ *  another PC keep the leave first and changes nothing when none does; its error says so). */
 async function deleteCompany(entry: CompanyEntry): Promise<void> {
-  const body = 'Its agents, chats, tasks and files on this device go to the recycle bin. Other devices that have it keep it – to keep a copy, use Export… first.'
-    + (entry.id === null ? ' Its workspace folder in your user folder stays.' : '')
-    + (entry.current ? ' This window closes and another company opens.' : '')
-    + (entry.running === false ? ' It does not run, so linked devices are not told – open it first to leave them cleanly.' : '');
-  if (!await confirm({ title: `Delete ${entry.label} from this device?`, body, confirmLabel: 'Delete', danger: true })) return;
-  if (!await act(() => rpc.call('companies.remove', { id: entry.id }), 'Could not remove the company')) return;
-  pushToast({ title: `${entry.label} is being removed`, body: 'Its folder goes to the recycle bin once it has stopped.' });
+  const where = await choose({ ...deleteQuestion(entry), value: 'here', confirmLabel: 'Delete', danger: true });
+  if (where === 'all') {
+    if (!await act(() => rpc.call('companies.leave', { id: entry.id }), 'Could not delete the company')) return;
+    pushToast({ title: `${entry.label} is being removed`, body: 'From your other devices too – one that is off now when it next connects.' });
+  } else if (where === 'here') {
+    if (!await act(() => rpc.call('companies.remove', { id: entry.id }), 'Could not remove the company')) return;
+    pushToast({ title: `${entry.label} is being removed`, body: 'Its folder goes to the recycle bin once it has stopped.' });
+  } else return;
   loadCompanies();
 }
 
-/** What a row of a company's ⋯ menu does: an account page of Settings, Export… or Delete from this device. */
+/** The phone list's Delete…: the same question; the app does it – its Forget here, or a PC of the company carries the leave first (phone.leave). */
+async function deletePhoneCompany(company: PhoneCompany): Promise<void> {
+  const where = await choose({ ...phoneDeleteQuestion(companyMenuName(company.name)), value: 'here', confirmLabel: 'Delete', danger: true });
+  if (where) sendNative({ t: 'leave', id: company.id, all: where === 'all' });
+}
+
+/** What a row of a company's ⋯ menu does: an account page of Settings, Export… or Delete…. */
 function companyAction(entry: CompanyEntry, action: CompanyAction): void {
   if (action === 'profile') go.settings('team');
   else if (action === 'devices') go.settings('devices');
@@ -120,8 +131,10 @@ function companyAction(entry: CompanyEntry, action: CompanyAction): void {
 
 const ADD_COMPANY: MenuItem = { label: 'Add a company', icon: 'plus', description: 'Scan or type another company\'s code', onSelect: () => { addCompany(); } };
 
-/** The phone sheet's sections: the paired companies with "Add a company" under them, then Settings. */
-function phoneSections(list: PhoneCompany[]): MenuSection[] {
+/** The phone sheet's sections: the paired companies (each with its ⋯ once the app can leave – its 'status' says leave:true)
+ *  with "Add a company" under them, then Settings. */
+function phoneSections(list: PhoneCompany[], more: (company: PhoneCompany) => void): MenuSection[] {
+  const canLeave = nativeCan('leave');
   const rows: MenuItem[] = list.map((company) => {
     const label = companyMenuName(company.name);
     return {
@@ -130,6 +143,7 @@ function phoneSections(list: PhoneCompany[]): MenuSection[] {
       lead: <span class="profile-pair"><Badge name={label} photo={company.logo} square /><Badge name={company.person || '?'} photo={company.avatar} /></span>,
       checked: company.current,
       onSelect: () => { if (!company.current) switchCompany(company.id); },
+      ...(canLeave ? { more: { label: `More for ${label}`, onSelect: () => more(company) } } : {}),
     };
   });
   return [{ items: [...rows, ADD_COMPANY] }, { items: items() }];
@@ -142,6 +156,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
+  const [phoneActing, setPhoneActing] = useState<PhoneCompany | null>(null); // on the phone
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
   const canAdd = companies.value.length > 0;
@@ -196,8 +211,11 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
             {isMobile.value && <div class="profile-quota"><QuotaRail /></div>}
           </>
         }
-        sections={phone ? phoneSections(phoneCompanies.value) : [...companySections(companies.value, setActing), { items: items() }]}
+        sections={phone ? phoneSections(phoneCompanies.value, setPhoneActing) : [...companySections(companies.value, setActing), { items: items() }]}
       />
+      <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}
+        header={phoneActing && <div class="company-head"><span class="profile-name">{companyMenuName(phoneActing.name)}</span>{phoneActing.person && <span class="profile-company">{phoneActing.person}</span>}</div>}
+        sections={phoneActing ? [{ items: [{ label: 'Delete…', description: 'From this phone or all your devices', danger: true, onSelect: () => { void deletePhoneCompany(phoneActing); } }] }] : []} />
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting, false)}</span></div>}
         sections={acting ? [{ items: companyMenu(acting, { only: companies.value.length < 2, canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action) })) }] : []} />

@@ -92,6 +92,22 @@ final class Companies {
 
     int size() { return list.size(); }
 
+    /** The name the company list shows for company `id` (Stanislaus 21.12.2026: what a Delete… says), or null: no such company. */
+    String nameOf(String id) {
+        Map<String, Object> row = byId(id);
+        return row == null ? null : shownName(row);
+    }
+
+    /** A row's name as the page shows it: the card's, else the company's own, else its first PC's. */
+    private String shownName(Map<String, Object> row) {
+        String name = (String) row.get("name");
+        if (name != null && !name.isEmpty()) return name;
+        List<PhoneConnection.Pc> pcs = pcs(row);
+        Object company = row.get("company");
+        String own = company instanceof Map ? Json.str(cast(company), "name") : null;
+        return own != null && !own.isEmpty() ? own : pcs.isEmpty() ? "Company" : pcs.get(0).name;
+    }
+
     /** The device id this phone has in company `id` (its bubble target is keyed by it), or null: no such company or none. */
     String deviceIdOf(String id) {
         Map<String, Object> row = byId(id);
@@ -256,12 +272,7 @@ final class Companies {
         List<Object> out = new ArrayList<>();
         for (Map<String, Object> row : list) {
             String id = (String) row.get("id");
-            String name = (String) row.get("name");
-            List<PhoneConnection.Pc> pcs = pcs(row);
-            Object company = row.get("company");
-            String own = company instanceof Map ? Json.str(cast(company), "name") : null;
-            if (name == null || name.isEmpty()) name = own != null && !own.isEmpty() ? own : pcs.isEmpty() ? "Company" : pcs.get(0).name;
-            Map<String, Object> item = Json.map("id", id, "name", name);
+            Map<String, Object> item = Json.map("id", id, "name", shownName(row));
             for (String field : new String[] {"avatar", "person", "logo"}) {
                 if (row.get(field) instanceof String) item.put(field, row.get(field));
             }

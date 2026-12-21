@@ -28,6 +28,8 @@
 // phone; WebRTC stays PC ↔ PC. The PC counts this phone's tunnel bytes and says in its STATUS.md when they pass a share
 // of the meeting server's daily budget.
 // W (19.11.2026): wake() sends a closed PC's wake over the same meeting-server link (Wake) – it needs no PC online.
+// Leave (Stanislaus 21.12.2026): a pinned PC's {t:'left'} on its authenticated channel – this phone's person left the company
+// on all their devices – goes to onLeft; a close code alone never means that.
 // Never: stores anything itself (the caller keeps Paired), polls the PC, or talks to a PC it does not pin.
 package com.teydralab.autark.android.relay;
 
@@ -178,6 +180,8 @@ public final class PhoneConnection {
     /** The account's companies this phone lacks, asked of its pinned PCs (MoreCompanies); onCompanies hears the pairings that gives. */
     private final MoreCompanies more;
     private volatile java.util.function.Consumer<List<Paired>> found;
+    /** 21.12.2026: a pinned PC said {t:'left'} – this phone's person left the company on all their devices (onLeft). */
+    private volatile Runnable left;
     /** P5: unpinned devices of the company whose channel failed on this server connection (another phone never answers one). */
     private final java.util.Set<String> unwilling = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -280,6 +284,17 @@ public final class PhoneConnection {
 
     /** Runs on the connection's thread when a PC let this phone into more of its account's companies: the caller stores them, then says have() again. */
     public void onCompanies(java.util.function.Consumer<List<Paired>> listener) { found = listener; }
+
+    /** Runs on the channel's thread when a pinned PC of this company said {t:'left'} over its authenticated channel: a leave
+     *  kept there names this phone (its person left the company on all their devices). Never on a close code or an error. */
+    public void onLeft(Runnable listener) { left = listener; }
+
+    /** {t:'left'} from a PC this channel authenticated (desktop runtime/devices/rendezvous/phone.ts tellLeft): true when heard. */
+    public static boolean heardLeft(Map<String, Object> message, Runnable listener) {
+        if (message == null || !"left".equals(Json.str(message, "t"))) return false;
+        if (listener != null) listener.run();
+        return true;
+    }
 
     /** The companies (their keys) this phone has or was told to forget; null: it does not ask for more (Companies.known). */
     public void have(List<String> companies) { if (more.have(companies)) nudge(); }
@@ -477,6 +492,12 @@ public final class PhoneConnection {
         return current == null ? null : current.mates().get(fp);
     }
 
+    /** One of this phone's own pinned PCs (not a device of the company the server showed, keyOf's P5 fallback). */
+    private boolean pinned(String fp) {
+        for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return true;
+        return false;
+    }
+
     private List<String> addressesOf(String fp) {
         for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return pc.addresses;
         return Collections.emptyList();
@@ -542,6 +563,7 @@ public final class PhoneConnection {
                 PeerChannel current = holder[0];
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
                 if (more.heard(current, message)) { nudge(); return; }
+                if (heardLeft(message, pinned(fp) ? left : null)) return; // 21.12.2026: the PC closes next; MainActivity forgets the company here – only a pinned PC's counts, never an unpinned mate's
                 PhoneFloor heard = PhoneFloor.heard(message, fp, nameOf(fp));
                 if (heard != null) { floor = heard; say(heard.text(), false); return; } // the PC closes next: this app is older than it links with
                 if (current != null) pageLink.fromPc(current, message); // P8: the one frame set

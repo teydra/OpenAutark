@@ -53,7 +53,7 @@ test('one section: the companies (the current one ticked), then Settings; B-078:
 
 test('B-084 the phone sheet inside the Android app and the native iPhone app: photo, name, one status line, the paired companies, Add a company, Settings', () => {
   assert.match(source, /const phone = inNativeApp\(\);/, 'the page is the app\'s own: no path for an app without the port');
-  assert.match(source, /sections=\{phone \? phoneSections\(phoneCompanies\.value\) : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: items\(\) \}\]\}/, 'the desktop path is unchanged');
+  assert.match(source, /sections=\{phone \? phoneSections\(phoneCompanies\.value, setPhoneActing\) : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: items\(\) \}\]\}/, 'the desktop path is unchanged');
   assert.match(source, /return \[\{ items: \[\.\.\.rows, ADD_COMPANY\] \}, \{ items: items\(\) \}\];/, 'companies, Add a company, then Settings');
   assert.match(source, /lead: <span class="profile-pair"><Badge name=\{label\} photo=\{company\.logo\} square \/><Badge name=\{company\.person .*?photo=\{company\.avatar\}/, 'square logo and round personal photo');
   assert.match(source, /checked: company\.current,\n\s*onSelect: \(\) => \{ if \(!company\.current\) switchCompany\(company\.id\); \}/, 'the current one ticked; a pick lets the app switch');

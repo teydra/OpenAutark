@@ -8,6 +8,10 @@
 // the drain (prune). A phone app below FRAMES_PROTOCOL hears {t:'floor', need, app} first, then its channel ends.
 // {t:'enrol'}: a phone paired before asks for its company certificate and rows ({t:'enrolled', …} or with error).
 // {t:'companies', have}: a linked phone asks for its account's other companies on this PC ({t:'companies', companies}).
+// {t:'left'} (21.12.2026): a leave kept here names this phone (runtime/company/leave.ts) – its person left the company on
+// all their devices. Its live channel hears it, then ends (tellLeft); a named phone that links later is let through the
+// handshake for this one frame, then refused (4003: an older phone app takes it as today's refusal). The phone app forgets
+// the company only on this frame from a PC it pins – never on a close code.
 // The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices, the daily log line and one
 // STATUS.md line when a phone goes over its daily share of the meeting server's tunnel budget.
 // Owns: accepting a phone's channel on a tunnel or direct socket and the enrol answer. Never: gives a phone the owner
@@ -37,6 +41,8 @@ export interface PhoneBridgeDeps {
   companies?(deviceId: string, have: unknown): Promise<unknown[]>;
   /** This PC's Autark version, named to a phone app below the floor. */
   version?(): string | undefined;
+  /** Whether a leave kept here names the phone with this key (base64url; runtime/company/leave.ts namesKey). */
+  left?(key: string): boolean;
 }
 
 /** A relay phone: a phone record carrying the key it pairs with. */
@@ -75,7 +81,7 @@ export class PhoneBridge {
   /** A tunnel a pinned phone opened: the handshake with exactly its key, then its frames. */
   async accept(tunnel: SocketLike, record: DeviceRecord): Promise<void> {
     const expected = fromB64url(record.publicKey!);
-    await this.serve(tunnel, 'relay', (pub) => (Buffer.compare(pub, expected) === 0 && this.deps.links.may?.(record.id) !== false ? record.id : undefined));
+    await this.serve(tunnel, 'relay', (pub) => (Buffer.compare(pub, expected) === 0 && (this.deps.links.may?.(record.id) !== false || this.deps.left?.(record.publicKey!) === true) ? record.id : undefined));
   }
 
   /** F29: a phone's own socket to the peer listener – a channel only for the key of an accepted phone (P5: or one its row admits); its device id. */
@@ -89,7 +95,7 @@ export class PhoneBridge {
   }
 
   private async acceptedOrRow(pub: Uint8Array, id: string, rows: unknown[]): Promise<string | undefined> {
-    return this.accepted(pub) ?? (rows.length && await this.deps.admit?.(rows, Buffer.from(pub).toString('base64url'), id) ? this.accepted(pub) : undefined);
+    return this.accepted(pub) ?? this.named(pub) ?? (rows.length && await this.deps.admit?.(rows, Buffer.from(pub).toString('base64url'), id) ? this.accepted(pub) : undefined);
   }
 
   /** Bytes per phone and path today, the way each phone's channel runs now, and whether it is over its tunnel share. */
@@ -107,6 +113,16 @@ export class PhoneBridge {
     for (const channel of [...this.channels]) if (this.accepted(channel.peerPub) !== channel.peerId) channel.close();
   }
 
+  /** These phones' live channels hear {t:'left'}, then end (the frame leaves first: shared/link/channel.ts close). */
+  tellLeft(deviceIds: readonly string[]): void {
+    const ids = new Set(deviceIds);
+    for (const channel of [...this.channels]) {
+      if (!ids.has(channel.peerId) || channel.closed) continue;
+      void channel.send({ t: 'left' }).catch(() => undefined);
+      channel.close();
+    }
+  }
+
   /** The bridge stops: every phone channel ends, and the day's traffic line is written. */
   closeAll(): void {
     for (const channel of [...this.channels]) channel.close();
@@ -122,12 +138,19 @@ export class PhoneBridge {
     return relayPhone(record) && Buffer.compare(fromB64url(record.publicKey!), pub) === 0 && this.deps.links.may?.(record.id) !== false ? record.id : undefined;
   }
 
+  /** The device id of a phone row with this key that a leave kept here names (it links only to hear {t:'left'}). */
+  private named(pub: Uint8Array): string | undefined {
+    const record = this.deps.phone?.(fingerprintOf(pub));
+    if (!record || record.kind !== 'phone' || record.self || !record.publicKey || Buffer.compare(fromB64url(record.publicKey), pub) !== 0) return undefined;
+    return this.deps.left?.(record.publicKey) === true ? record.id : undefined;
+  }
+
   private async serve(socket: SocketLike, path: PhonePath, trust: (pub: Uint8Array, id: string, rows: unknown[]) => string | undefined | Promise<string | undefined>): Promise<SecureChannel> {
     const meter = { id: '', early: 0 };
     const measured = counted(socket, (bytes) => { if (meter.id) this.traffic.add(meter.id, path, bytes); else meter.early += bytes; });
     const channel = await acceptSecure(measured, this.deps.identity, trust);
     // trust ran at the hello; a phone removed while its auth was on the way is refused now – prune() sees open channels only
-    if ((this.deps.phone ? this.accepted(channel.peerPub) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
+    if ((this.deps.phone ? this.accepted(channel.peerPub) ?? this.named(channel.peerPub) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
       measured.close(REFUSED_CLOSE, 'unknown device');
       throw new Error('The phone was removed during the handshake');
     }
@@ -137,6 +160,12 @@ export class PhoneBridge {
       if (!channel.closed) await channel.send({ t: 'floor', need: FRAMES_PROTOCOL, ...(app ? { app } : {}) }).catch(() => undefined); // sent before the close
       channel.close();
       throw new Error('The phone app is older than this PC links with');
+    }
+    if (this.deps.left?.(Buffer.from(channel.peerPub).toString('base64url')) === true) { // its person left: it hears it, then is refused
+      this.deps.log.info('a phone whose person left the company linked: it hears it', { deviceId: channel.peerId });
+      if (!channel.closed) await channel.send({ t: 'left' }).catch(() => undefined);
+      measured.close(REFUSED_CLOSE, 'left');
+      throw new Error('The phone\'s person left the company');
     }
     meter.id = channel.peerId;
     this.traffic.add(channel.peerId, path, meter.early);
