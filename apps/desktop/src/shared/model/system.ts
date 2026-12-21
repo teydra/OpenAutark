@@ -64,7 +64,7 @@ export interface NotificationSettings {
   pushFor: Array<'todo' | 'blocker' | 'important' | 'done' | 'reply'>;
 }
 
-/** Voice (skill app-settings explains every key). Hearing: this PC's model → a transcription service → the free listening model. */
+/** Voice (skill page autark/settings explains every key). Hearing: this PC's model → a transcription service → the free listening model. */
 export interface VoiceSettings {
   /** Names and terms the recognizer should know (≤ 1000, each ≤ 120 characters); old {term} objects read as their term. */
   vocabulary: string[];
@@ -254,6 +254,8 @@ export interface SystemInfo {
   sandboxOff?: SandboxOff;
   /** 16.12.2026, Windows: whether the power plan lets timers wake this PC, on mains and on battery (runtime/day/wake-timers.ts). */
   wakeTimers?: { ac: boolean; battery: boolean };
+  /** 2.1.90, macOS: whether Autark has Full Disk Access – without it macOS asks again and again for folders (host/mac-disk-access.ts). */
+  diskAccess?: 'granted' | 'missing';
   /** 19.12.2026: the last regular cleaning that closed programs on this PC (runtime/system/pc-cleanup.ts). */
   lastCleanup?: { at: number; names: string[]; bytes: number };
 }

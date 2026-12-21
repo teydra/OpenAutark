@@ -6,7 +6,7 @@ tags: [research, analysis]
 ---
 For recurring research: markets, competitors, tools, sources for content. The lead alone is enough
 while the work is small; the researcher joins once two questions run in parallel. The fact checker is
-a companion on the researcher's work (counter-role) – worth it for claims that will be published or
+a companion on the researcher's work (a counter-role, skill splitting/counter-role) – worth it for claims that will be published or
 decided on, not for quick lookups.
 
 ## Research lead

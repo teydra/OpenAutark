@@ -217,7 +217,7 @@ test('an agent of a linked PC or another company is never taken for this company
   // review of PR 838, finding 1: Trust AI opens the person's Secure-mode steps to this company's own agents only
   // (remote.decide itself now runs with devices.decide, pages-tool.ts OTHER_TOOL; remote.confirm is the same kind of step)
   const decide = { method: 'remote.confirm', params: {} };
-  for (const call of [decide, { method: 'system.restore', params: { path: path.resolve('no-such-backup-838.zip') } }]) {
+  for (const call of [decide, { method: 'system.restore', params: { path: path.resolve('no-such-backup-838.zip') } }, { method: 'remote.invite', params: { role: 'own' } }]) { // remote.invite: 2.1.87, a join code
     const far = { ...guest, args: { call }, callId: `c_${call.method}` }; // a call id of its own: a repeated one gets the earlier answer
     await assert.rejects(runRemoteTool(h.services, far as never, 'dev_note', new AbortController().signal), /own step/, `${call.method} from a linked PC`);
     await assert.rejects(runCompanyTool(h.services, { ...far, from: 'Side Shop' } as never, new AbortController().signal), /own step/, `${call.method} from another company`);

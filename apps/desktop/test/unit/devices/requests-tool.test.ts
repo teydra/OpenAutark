@@ -49,15 +49,23 @@ const PHONE: RemoteIncoming = {
 const AGAIN: RemoteIncoming = { ...PHONE, id: ID.again, via: undefined, replaces: [{ id: 'dev_pix_old', name: 'Pixel' }] };
 const WAITING: RemoteOutgoing = { id: 'ro_1', typed: '482913071', kind: 'company', company: 'Dojo', myName: 'Mia', deviceId: 'dev_tower', name: 'Tower', fingerprint: 'f'.repeat(64), code: '4821', status: 'waiting', expiresAt: ENDS };
 
-function rig(opts: { mode?: 'trust' | 'secure'; rows?: RemoteIncoming[]; app?: unknown; answer?: RemoteOutgoing; remote?: DeviceLink['remote'] } = {}) {
+/** PR 911's join codes play no part here (devices.invite has its own test). */
+const NO_INVITES = {
+  invite: async () => { throw new Error('no join codes here'); },
+  invites: () => [],
+  revokeInvite: () => 0,
+} satisfies Pick<DeviceLink['remote'], 'invite' | 'invites' | 'revokeInvite'>;
+
+function rig(opts: { mode?: 'trust' | 'secure'; rows?: RemoteIncoming[]; app?: unknown; answer?: RemoteOutgoing; remote?: Omit<DeviceLink['remote'], 'invite' | 'invites' | 'revokeInvite'> } = {}) {
   const decided: Array<[string, boolean, Record<string, unknown>]> = [];
   const asked: Array<Record<string, unknown>> = [];
-  const link: DeviceLink = opts.remote ? { remote: opts.remote, meeting: { state: () => ({ status: 'connected', peersOnline: 0, relayed: [] }) } } : {
+  const link: DeviceLink = opts.remote ? { remote: ('invite' in opts.remote ? opts.remote : { ...NO_INVITES, ...opts.remote }) as DeviceLink['remote'], meeting: { state: () => ({ status: 'connected', peersOnline: 0, relayed: [] }) } } : {
     remote: {
       ids: () => ({ companyId: '482913071' }),
       connect: async (input) => { asked.push({ ...input }); return opts.answer ?? WAITING; },
       state: () => ({ self: { deviceId: 'dev_desk', name: 'Desk', fingerprint: 'a', findable: true }, incoming: opts.rows ?? [NOTEBOOK, PHONE] }) as RemoteState,
       decide: (id, accept, naming) => { decided.push([id, accept, { ...naming }]); },
+      ...NO_INVITES,
     },
     meeting: { state: () => ({ status: 'connected', peersOnline: 0, relayed: [] }) },
   };

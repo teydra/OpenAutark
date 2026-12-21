@@ -32,8 +32,40 @@ export interface SkillImportInput {
   main?: boolean;
 }
 
+/** 2.1.89: a page beside a skill's SKILL.md – in no prompt, opened by `<skill>/<page>`; also an agent's notepad page. */
+export interface SkillPageSaveInput {
+  /** The skill (an old name a merged skill took in counts as that skill); a missing one is made with a short SKILL.md. */
+  name: string;
+  /** The page's name: lowercase letters, digits and hyphens. */
+  page: string;
+  /** Stored word for word. */
+  text: string;
+  /** One line for the page's front matter: when to open it. Absent keeps the page's current one. */
+  description?: string;
+  ownerAgentId?: string;
+}
+
+export interface SkillPage {
+  skill: string;
+  name: string;
+  file: string;
+  /** From the page's front matter, else its first heading and sentence. */
+  description: string;
+}
+
 declare module './models.ts' {
   interface SkillService {
+    /**
+     * 2.1.89, optional so simple fakes stay valid: the skill a name means for this viewer – its own, else the merged skill whose
+     * `metadata.replaces` took that old name in (with the page it became).
+     */
+    resolve?(name: string, viewerId?: string): { name: string; page?: string } | undefined;
+    /** 2.1.89: the skill's pages along the viewer's route, nearest copy first per page name, alphabetical. */
+    pages?(name: string, viewerId?: string): SkillPage[];
+    /** 2.1.89: one file of the skill's folders (a page `settings.md`, a script) by its relative path; undefined when none has it. */
+    file?(name: string, relative: string, viewerId?: string): string | undefined;
+    /** 2.1.89: writes a page into the viewer's own copy of the skill (beside a built-in or shared one: an own overlay folder). */
+    savePage?(input: SkillPageSaveInput): SkillPage & { created: boolean };
     /** One concrete copy by its SkillInfo.id (Settings › Skills where no file tab opens it); optional so simple fakes stay valid. */
     open?(id: string): { info: SkillInfo; body: string };
     /** Addition (CTX4): `modes` replaces the skill's modes ([] = every mode); absent keeps them. */

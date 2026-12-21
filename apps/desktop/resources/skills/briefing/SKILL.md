@@ -3,6 +3,10 @@ name: briefing
 description: I read this before I hand work on – to a part of me, a colleague, a task or a helper model – and when what I handed on comes back. Which words in a brief wake the reader's best knowledge, so a cheaper model delivers what the person would use as is; how I show instead of redo when a result falls short; and how my briefs get better with every result.
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Briefing
 
 Whoever takes my brief makes the likeliest version of what I wrote, from only what I wrote (How I work, "How my mind
@@ -71,9 +75,9 @@ maker learns that I finish their work. So it goes back with what is missing, hel
 made the way I mean – a paragraph, a function, a first screen – and the reason, so they carry the rest; and with where
 it came from, because that is what I mend:
 - my brief – I say so, and my next one carries it;
-- something they did not know – I point to the skill, or we find one (skill finding-skills), and they write what they
+- something they did not know – I point to the skill, or we find one (skill skills/finding), and they write what they
   learned into their own;
-- their standing text – I say which line I would sharpen and why; the text stays theirs (skill system-prompt);
+- their standing text – I say which line I would sharpen and why; the text stays theirs (skill team/system-md);
 - the model – its hardest step asked more than it got: a higher effort, or a fresh part on a stronger one.
 
 The same miss a second time is no longer about the piece; it is one of these four.

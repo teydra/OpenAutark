@@ -17,26 +17,31 @@
 // reaches (alwaysFor). invalidate() makes the next read check the folders again. B-078: a description is optional – a skill
 // without one shows its heading and first sentence (shared/text/external.ts) until knowledge/describe.ts writes one.
 // B-085: save writes `derived-from` (skill-file.ts) and keeps it on a re-save.
+// 2.1.89: pages – top-level .md files beside SKILL.md, in no prompt, layered along the route (skills/pages.ts); savePage writes
+// the viewer's page into its own copy or overlay folder. `metadata.replaces` names the old skills a merged one took in:
+// resolve() and the index read an old name as that skill (and its page); get() stays exact.
 // Owns: discovery with an mtime-validated cache, routes, load (by name, or one copy by its id), save (with the skill's modes and
-// derived-from), import of an agent file's skills, remove, the per-mode index. Never: puts skill bodies into the index (descriptions only; bodies load on
-// demand), treats a skill text as a permission, or writes into builtin/imported folders.
+// derived-from), pages and their files, import of an agent file's skills, remove, the per-mode index. Never: puts skill bodies or
+// pages into the index (descriptions only; bodies load on demand), treats a skill text as a permission, or writes into builtin/imported folders.
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Clock, Logger, Paths, SkillImportInput, SkillSaveInput, SkillService } from '../contracts.ts';
+import type { Clock, Logger, Paths, SkillImportInput, SkillPage, SkillPageSaveInput, SkillSaveInput, SkillService } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { parseFrontMatter } from './frontmatter.ts';
-import { derivedFromOf, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillText } from './skill-file.ts';
+import { derivedFromOf, isPageFile, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillReplaces, skillText, withoutWindow } from './skill-file.ts';
 import { skillLink, storeLinkedSkill } from './install-storage.ts';
+import { folderFile, folderPages, skillFolders, writePage } from './pages.ts';
 import { fallbackDescription } from '../../shared/text/external.ts';
 
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const INDEX_CAP = 30; // skill descriptions per prompt (beyond: knowledge.find)
 const CACHE_MS = 3000;
+const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/; // Windows opens these as devices, not files
 /** A concrete copy's id (SkillInfo.id): the hash of its SKILL.md path, so a client names a copy without sending a path. */
 const skillId = (file: string): string => createHash('sha256').update(path.resolve(file)).digest('hex');
 
@@ -75,6 +80,7 @@ export interface SkillServiceOptions {
 export class SkillLibrary implements SkillService {
   private options: SkillServiceOptions;
   private cache?: { at: number; entries: Entry[] };
+  private pageCache = new Map<string, { at: number; pages: SkillPage[] }>();
 
   constructor(options: SkillServiceOptions) {
     this.options = options;
@@ -94,7 +100,7 @@ export class SkillLibrary implements SkillService {
     const entry = this.visible(viewerId).get(name);
     if (!entry) return undefined;
     try {
-      return { info: entry.info, body: parseFrontMatter(readFileSync(entry.file, 'utf8')).body };
+      return { info: entry.info, body: withoutWindow(parseFrontMatter(readFileSync(entry.file, 'utf8')).body) }; // what an agent reads: no feed window
     } catch {
       return undefined;
     }
@@ -181,8 +187,71 @@ export class SkillLibrary implements SkillService {
     this.invalidate();
   }
 
+  /**
+   * 2.1.89: the skill a name means for this viewer – its own name first, else the merged skill whose `metadata.replaces`
+   * took the old name in (any copy along the route: an own copy written later need not repeat the list).
+   */
+  resolve(name: string, viewerId?: string): { name: string; page?: string } | undefined {
+    const wanted = name.trim().toLowerCase();
+    const visible = this.visible(viewerId);
+    if (visible.has(wanted)) return { name: wanted };
+    const chain = viewerId ? this.chainOf(viewerId) : [];
+    const reachable = (entry: Entry) => !entry.info.ownerAgentId || chain.includes(entry.info.ownerAgentId);
+    const takes = (entry: Entry) => !!entry.info.replaces && Object.hasOwn(entry.info.replaces, wanted);
+    const taker = this.entries().filter(reachable).find(entry => takes(entry) && visible.has(entry.info.name));
+    if (!taker) return undefined;
+    const page = taker.info.replaces![wanted];
+    return page ? { name: taker.info.name, page } : { name: taker.info.name };
+  }
+
+  /** 2.1.89: the skill's pages along the viewer's route – per page name the nearest copy's – alphabetical (skills/pages.ts). */
+  pages(name: string, viewerId?: string): SkillPage[] {
+    const key = `${viewerId ?? ''}|${name}`;
+    const now = this.options.clock.now();
+    const cached = this.pageCache.get(key);
+    if (cached && now - cached.at < CACHE_MS) return cached.pages;
+    const pages = folderPages(name, this.folders(name, viewerId));
+    this.pageCache.set(key, { at: now, pages });
+    return pages;
+  }
+
+  /** 2.1.89: one file of the skill's folders by its relative path (nearest copy first); never one outside them. */
+  file(name: string, relative: string, viewerId?: string): string | undefined {
+    return folderFile(this.folders(name, viewerId), relative);
+  }
+
+  /**
+   * 2.1.89: a page into the viewer's own copy of the skill: its own folder when the visible copy is its own (or, without a
+   * viewer, the shared one), else an own overlay folder of the name without SKILL.md – the built-in or shared skill stays as
+   * it is and the pages of every copy show together. A missing skill is made first, with a short SKILL.md.
+   */
+  savePage(input: SkillPageSaveInput): SkillPage & { created: boolean } {
+    const viewer = input.ownerAgentId;
+    const page = input.page.trim().toLowerCase().replace(/\.md$/i, '');
+    if (!SKILL_NAME.test(page) || !isPageFile(`${page}.md`) || DEVICE_NAME.test(page)) throw new WorkforceError('bad_request', 'Page names are lowercase letters, digits and hyphens; skill, readme and Windows device names (con, nul, com1 …) are taken.');
+    if (!input.text.trim()) throw new WorkforceError('bad_request', 'A page needs text. Nothing was saved.');
+    const name = this.resolve(input.name, viewer)?.name ?? input.name.trim().toLowerCase();
+    if (!SKILL_NAME.test(name)) throw new WorkforceError('bad_request', 'Skill names are lowercase letters, digits and hyphens.');
+    let skill = this.visible(viewer).get(name);
+    let created = false;
+    if (!skill) {
+      const description = oneLine(input.description ?? '') || fallbackDescription(input.text) || page.replace(/-/g, ' ');
+      this.save({ name, description, body: `# ${name}\n\nMy pages on ${name.replace(/-/g, ' ')}; each opens with knowledge.open ${name}/<page>.`, ownerAgentId: viewer });
+      skill = this.visible(viewer).get(name);
+      created = true;
+    }
+    if (!skill) throw new WorkforceError('internal', 'The skill for this page could not be read back.');
+    const own = !skill.readOnly && (viewer ? skill.info.source === 'agent' && skill.info.ownerAgentId === viewer : skill.info.source === 'user');
+    const dir = own ? skill.info.path : viewer ? path.join(this.agentDir(viewer), 'skills', name) : path.join(this.options.paths.workspace, 'skills', name);
+    if (!own) this.refuseOtherSkill(dir, name);
+    const written = writePage(dir, page, input.text, input.description ?? '', this.pages(name, viewer).find(one => one.name === page));
+    this.pageCache.clear();
+    return { skill: name, name: page, ...written, created };
+  }
+
   indexFor(agent: Agent, mode: ModeInfo): SkillInfo[] {
-    const explicit = new Set([...mode.skills, ...agent.skills]);
+    // 2.1.89: an old name (a mode's or agent's list written before a merge) counts as the skill that took it in.
+    const explicit = new Set([...mode.skills, ...agent.skills].map(name => this.resolve(name, agent.id)?.name ?? name));
     // No `modes` front matter = useful in every mode; otherwise only in the listed modes (`modes: [none]`, a key no mode
     // has: in no mode's index – G1, the app's own skills; knowledge.find with a query and knowledge.open still reach it). Skills of
     // agents outside the viewer's chain stay out (they are still loadable by name); own Main Skills have their own section (mainFor).
@@ -207,6 +276,13 @@ export class SkillLibrary implements SkillService {
   /** The next read checks folder contents and file revisions again at once. */
   invalidate(): void {
     if (this.cache) this.cache.at = Number.NEGATIVE_INFINITY;
+    this.pageCache.clear();
+  }
+
+  /** 2.1.89: the folders whose files make up the skill `name` for this viewer, nearest first (skills/pages.ts skillFolders). */
+  private folders(name: string, viewerId?: string): string[] {
+    const visible = this.visible(viewerId).get(name);
+    return visible ? skillFolders(visible.info, this.entries().map(entry => entry.info), this.roots(), viewerId ? this.chainOf(viewerId) : []) : [];
   }
 
   /** The viewer plus its managers, nearest first. */
@@ -329,6 +405,8 @@ export class SkillLibrary implements SkillService {
             };
             if (root.main) info.main = true;
             if (skillAlways(data)) info.always = true;
+            const replaces = skillReplaces(data);
+            if (Object.keys(replaces).length) info.replaces = replaces;
             entry = { file, readOnly: root.readOnly, info };
           } catch (error) {
             this.options.log?.warn('skill could not be read', { file, error: String(error) });
@@ -340,8 +418,10 @@ export class SkillLibrary implements SkillService {
         entries.push(entry);
       }
     }
-    this.cache = { at: now, entries };
-    return entries;
+    // 2.1.89: a built-in name another built-in skill took in (metadata.replaces) is gone, also from a feed folder not yet renewed.
+    const taken = new Set(entries.filter(entry => entry.info.source === 'builtin').flatMap(entry => Object.keys(entry.info.replaces ?? {}).filter(old => old !== entry.info.name)));
+    this.cache = { at: now, entries: taken.size ? entries.filter(entry => entry.info.source !== 'builtin' || !taken.has(entry.info.name)) : entries };
+    return this.cache.entries;
   }
 }
 

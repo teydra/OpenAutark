@@ -2,7 +2,7 @@
 // pairing-code validation, `adb mdns services` parsing, the fixed argument arrays of pair /
 // connect / disconnect, adb's answers turned into results or clear errors (never with the
 // code), phone info, the winget/SDK locations where adb is looked for, and (B-044) switching a
-// (a USB phone goes to Wi-Fi through the agent's shell – skill phone-adb).
+// (a USB phone goes to Wi-Fi through the agent's shell – skill devices/adb).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

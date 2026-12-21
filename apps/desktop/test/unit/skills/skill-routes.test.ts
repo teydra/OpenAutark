@@ -1,6 +1,6 @@
 // B-066: skill routes (a viewer sees its own, each manager's up its chain, shared, built in; an own copy hides nothing
 // from anyone outside its tree), always-visible skills in the prompt section, opening a skill by name and the shipped
-// money and writing-skills descriptions.
+// money and skills descriptions (skills holds what writing-skills said, 2.1.89).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -101,18 +101,18 @@ test('knowledge.open loads a skill by its bare name on my route, with its folder
   services.knowledge = new KnowledgeStore({ db: memoryDb(), clock: new ManualClock(), services: () => services as never });
   const ctx = { services, agent: agent('any'), mode: 'general' } as never;
   const open = findTools.find((entry) => entry.name === 'knowledge.open')!;
-  const text = JSON.stringify(await open.run({ id: 'writing-skills' } as never, ctx));
-  assert.match(text, /Skill writing-skills, loaded – how I work where it fits my task/);
-  assert.match(text, /\(folder: [^)]*writing-skills\)/);
+  const text = JSON.stringify(await open.run({ id: 'skills' } as never, ctx));
+  assert.match(text, /Skill skills, loaded – how I work where it fits my task/);
+  assert.match(text, /\(folder: [^)]*skills\W+skills\)/);
   const home = await open.run({ id: 'home:deploy' } as never, ctx) as { isError?: boolean; content: Array<{ text: string }> };
   assert.equal(home.isError, true);
   assert.match(home.content[0].text, /Home projects are not available/);
 });
 
-test('the shipped chats, money, writing-skills and writing-style skills are always visible and say when to read them', () => {
+test('the shipped chats, money, skills and writing-style skills are always visible and say when to read them', () => {
   const skills = new SkillLibrary({ paths: { workspace: path.join(os.tmpdir(), 'wf-no-workspace'), resources: RESOURCES }, clock: new ManualClock(), home: '' });
   const always = skills.alwaysFor(agent('any'), GENERAL_MODE);
-  assert.deepEqual(always.map((info) => info.name), ['chats', 'money', 'writing-skills', 'writing-style']);
+  assert.deepEqual(always.map((info) => info.name), ['chats', 'money', 'skills', 'writing-style']);
   // 11.12.2026 (task 23.1.106): a Manager on Haiku that never opened writing-style sent a letter as chat text with an unasked
   // legal claim – its description stands in every prompt and carries both rules, whole (always.ts cuts at 300 characters)
   assert.match(always[3].description, /^I read this before I write letters, forms/);

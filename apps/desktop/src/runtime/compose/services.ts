@@ -186,7 +186,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.rootWatcher = new RootWatcher({ root: paths.data, clock, log });
   s.rootWatcher.start();
 
-  // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the security section last applied (kv).
+  // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill autark/settings). `db`: the security section last applied (kv).
   const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher, app: host.app });
   s.settings = settings;
   // identity-sync P4: users and devices by number, this device's stamps, the legend (runtime/numbers) – before any hire or pairing.
@@ -288,7 +288,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // every save or delete is pushed as modes.changed, so the windows' and phones' cached mode lists load again.
   s.modes = new ModeLibrary({
     resources: paths.resources, data: paths.data, workspace: paths.workspace, clock, log,
-    skillNames: () => s.skills.list().map((skill) => skill.name),
+    skillNames: () => s.skills.list().flatMap((skill) => [skill.name, ...Object.keys(skill.replaces ?? {})]), // 2.1.89: an old merged name still resolves
     onChange: (key) => bus.emit('modes.changed', { key }),
   });
 

@@ -153,6 +153,7 @@ const api: WorkforceDesktopApi = {
   },
   clipboard: { writeText: text => invoke<void>(IPC.clipboardWrite, text), writeFile: (name, text) => invoke<boolean>(IPC.clipboardFile, name, text) },
   openExternal: url => invoke<void>(IPC.openExternal, url),
+  openSystemSettings: pane => invoke<void>(IPC.openSystemSettings, pane),
   onNavigate: listener => listen<[NavigateRequest]>(IPC.navigate, listener),
   voiceLive: on => { ipcRenderer.send(IPC.voiceLive, on === true); },
   bubbleCall: call => { ipcRenderer.send(IPC.bubbleCall, call ? { conversationId: String(call.conversationId), title: String(call.title) } : null); },

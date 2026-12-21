@@ -13,6 +13,7 @@ import { IPC } from '../shared/api/desktop.ts';
 import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleHome, IpcResult, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
 import { bubbleHomeOf } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
+import { systemSettingsUrl } from '../host/mac-disk-access.ts';
 import * as args from './ipc-args.ts';
 import { externalUrl, isTrustedSender } from './security.ts';
 import type { MediaKind } from './security.ts';
@@ -178,6 +179,11 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
     const safe = externalUrl(url, { mailto: true });
     if (!safe) throw new args.IpcArgError('link');
     return deps.openExternal(safe);
+  });
+  handle(IPC.openSystemSettings, pane => { // 2.1.90: only a pane's name crosses, never an address
+    const url = process.platform === 'darwin' ? systemSettingsUrl(pane) : undefined; // System Settings exists only on a Mac
+    if (!url) throw new args.IpcArgError('pane');
+    return deps.openExternal(url);
   });
 
   // window chrome: anything but 'compact' is the column layout

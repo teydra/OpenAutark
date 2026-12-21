@@ -120,7 +120,7 @@ export function placePhone(services: RuntimeServices, args: Record<string, unkno
   if (holder) return placeAt(holder, withPhone, ctx);
   const linked = relayPhone(safe(() => new DevicesRepo(services.db).get(listed.id)));
   const why = linked ? 'is not connected: the Autark app there holds no link to a PC right now' : 'is not linked for phone use: the person links it with the Autark app';
-  return { error: `${n} ${listed.name} ${why} (skill phone-access). A phone on ADB goes by its serial from phone.status.` };
+  return { error: `${n} ${listed.name} ${why} (knowledge.open devices/phone-app). A phone on ADB goes by its serial from phone.status.` };
 }
 
 /** A device's number, also written as text ("4"); no ADB serial is that short. */
