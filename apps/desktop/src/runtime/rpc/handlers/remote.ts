@@ -3,7 +3,9 @@
 // before a new company is made here for a code (remote.find, CEO 18.12.2026 – "+" › Connect to an existing company), deciding
 // requests waiting here or on another device (accept or decline only – CEO 17.12.2026: the joining side picks its person),
 // the codes' QR, and a new Company ID (a CEO's device).
-// The owner and the owner's phone on a secure transport, so Settings › Devices on the phone is the device's.
+// The owner and the owner's phone on a secure transport, so Settings › Devices on the phone is the device's. A waiting row's
+// code is the person's alone, and so is Accept here: an agent accepts with devices.decide and the joining side's code
+// (rpc/join-codes.ts, 2.1.82).
 // Whether other devices may ask at all is settings.devices.findable (settings.json).
 // Owns: param checks. Never: request logic, or returning keys or session secrets.
 
@@ -11,6 +13,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
 import { approvedPhone, acceptScope, linkProfile, takePhone } from '../../remote/profile-phone.ts';
 import { readDecide } from '../../remote/shown.ts';
+import { joinStateFor, refuseBlindAccept } from '../join-codes.ts';
 import { companyWithCode } from '../../root/companies.ts';
 import { input, optText, pairCode, text } from '../params.ts';
 import type { HandlerTable, MethodSpec } from '../table.ts';
@@ -24,7 +27,7 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: 'Owner: this device (name, codes, numbers, findable), the devices asking here, and this device\'s own request.',
     properties: {},
-  } }, (_params, ctx) => { const { remote } = ctx.extras; remote.codesShown(); return remote.state(); }); // 11.12.2026: the codes are on screen – the linking window
+  } }, (_params, ctx) => { const { remote } = ctx.extras; remote.codesShown(); return joinStateFor(ctx.scope, remote.state()); }); // 11.12.2026: the codes are on screen – the linking window
   table.add('remote.find', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'Owner: is a device of the company this code names reachable, and is it not on this PC already? Asks nobody to accept ("+" › Connect to an existing company, before a new company is made here).',
@@ -98,6 +101,7 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const { folders, ...decision } = params;
     const { id, accept, ...naming } = readDecide(decision);
+    refuseBlindAccept(ctx.scope, accept); // the code check is devices.decide's: from a wf this only declines
     if (folders?.length && (ctx.scope.kind !== 'owner' || !ctx.scope.desktop)) throw new WorkforceError('forbidden', 'Link a profile on its PC.');
     const app = ctx.services.host.app;
     // Only an Accept on this PC can cover the account; "This company only" is kept here and told to the phone (acceptScope)

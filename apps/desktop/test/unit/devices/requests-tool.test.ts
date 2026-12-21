@@ -142,6 +142,40 @@ test('a code that differs, or none, accepts nothing; the third declines the requ
   assert.deepEqual(again.decided, [['rq_again', true, { as: '2:', replace: true }]], 'the right code after a wrong one accepts');
 });
 
+test('a third wrong code whose decline fails keeps the count: no code accepts the row until the decline went through (review 2)', async () => {
+  const held: RemoteIncoming = { ...NOTEBOOK, id: 'rq_held' };
+  const decided: Array<[string, boolean]> = [];
+  let offline = true; // the holder of the request cannot be reached, so a decline throws; an accept would go through
+  const { run } = rig({ remote: {
+    ids: () => ({ companyId: '482913071' }),
+    connect: async () => WAITING,
+    state: () => ({ self: { deviceId: 'dev_desk', name: 'Desk', fingerprint: 'a', findable: true }, incoming: [held] }) as RemoteState,
+    decide: async (id, accept) => { if (!accept && offline) throw new Error('Tower is offline.'); decided.push([id, accept]); },
+  } });
+  for (const code of ['1111', '2222']) assert.equal((await run('devices.decide', { id: 'rq_held', accept: true, code })).isError, true);
+  await assert.rejects(run('devices.decide', { id: 'rq_held', accept: true, code: '3333' }), /Tower is offline/);
+  await assert.rejects(run('devices.decide', { id: 'rq_held', accept: true, code: '4821' }), /Tower is offline/, 'the right code after three wrong ones declines again');
+  assert.deepEqual(decided, [], 'nothing accepted while the decline fails');
+  offline = false;
+  const out = await run('devices.decide', { id: 'rq_held', accept: true, code: '4821' });
+  assert.match(textOf(out), /^Three codes that were not the one Notebook asked with came before, so I declined its request\./);
+  assert.deepEqual(decided, [['rq_held', false]]);
+});
+
+test('a count stays while its row is only gone for a moment and is forgotten once the row is gone and has ended (review 2)', async () => {
+  const rows: RemoteIncoming[] = [{ ...NOTEBOOK, id: 'rq_flap', expiresAt: Date.now() + 60_000 }, { ...NOTEBOOK, id: 'rq_ended' }];
+  const { decided, run } = rig({ rows });
+  for (const id of ['rq_flap', 'rq_ended']) for (const code of ['1111', '2222']) await run('devices.decide', { id, accept: true, code });
+  const [flap, ended] = rows.splice(0); // the holder's link dropped: both rows are gone for now, and rq_ended's end has passed
+  await run('devices.requests', {});
+  rows.push(flap!, ended!);
+  const third = await run('devices.decide', { id: 'rq_flap', accept: true, code: '3333' });
+  assert.match(textOf(third), /^That was the third code/, 'a reconnect gives no fresh tries');
+  const fresh = await run('devices.decide', { id: 'rq_ended', accept: true, code: '3333' });
+  assert.ok(textOf(fresh).startsWith('That is not the code Notebook asked with, so I accepted nothing (2 more tries).'), textOf(fresh));
+  assert.deepEqual(decided, [['rq_flap', false, {}]]);
+});
+
 test('over the real requests of two devices: the code the joining device shows accepts it, as the window\'s Accept does', async () => {
   const world = new World({ realNumbers: true });
   const alpha = await world.add('Alpha', 'http://10.0.0.1:47812');

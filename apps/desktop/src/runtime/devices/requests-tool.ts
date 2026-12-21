@@ -10,8 +10,8 @@
 // for this company only (the window's "This company only" – its "Link profile" stays a choice of the window).
 // Deciding needs Trust AI mode – in Secure mode it is the person's own step (decideText) – and only this company's own
 // agents list or decide (localAgentOnly): never a linked PC's agent, another company's or a paired phone.
-// Owns: devices.requests, devices.decide. Never: picks the person, shows keys or a waiting row's code, or accepts without
-// the matching code.
+// Owns: devices.requests, devices.decide, the wrong-code count per waiting row. Never: picks the person, shows keys or a
+// waiting row's code, or accepts without the matching code.
 
 import type { RemoteIncoming, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { acceptScope } from '../remote/profile-phone.ts';
@@ -27,9 +27,16 @@ export function decideText(name: string): string {
 
 const UNVERIFIED = 'devices.decide requires a verified agent of this company.';
 const digits = (value: unknown): string => (typeof value === 'string' ? value.replace(/\D/g, '') : '');
-/** Wrong codes per waiting row; the third declines it, so a guess of the 4 digits ends there. */
+/** Wrong codes per waiting row; the third declines it, so a guess of the 4 digits ends there. A count goes once that decline
+ * went through, or once its row is gone and has ended – a row that only vanished while its holder's link dropped keeps it,
+ * so a reconnect gives no fresh tries. */
 const TRIES = 3;
-const wrongCodes = new Map<string, number>();
+const wrongCodes = new Map<string, { tries: number; until: number }>();
+
+function forgetEnded(incoming: RemoteIncoming[], now = Date.now()): void {
+  const open = new Set(incoming.map((row) => row.id));
+  for (const [id, count] of wrongCodes) if (!open.has(id) && count.until <= now) wrongCodes.delete(id);
+}
 
 /** Whom Accept makes it a device of, as the window's Accept line says it. */
 function joinsAs(row: RemoteIncoming): string {
@@ -76,6 +83,7 @@ export function devicesRequests(link: DeviceLink): ToolDef {
     async run(_args, ctx) {
       if (!localAgentId(ctx)) return failure('devices.requests requires a verified agent of this company.');
       const state = link.remote.state();
+      forgetEnded(state.incoming);
       const waiting = state.incoming.map(rowOf);
       const how = trusted(ctx)
         ? 'devices.decide accepts one with the 4-digit code its device shows – the person reads it there, or the agent that ran devices.connect on that device has it – or declines it.'
@@ -110,28 +118,35 @@ export function devicesDecide(link: DeviceLink): ToolDef {
     async run(args, ctx) {
       if (!localAgentId(ctx)) return failure(UNVERIFIED);
       if (!trusted(ctx)) return failure(decideText(personName(ctx)));
-      const row = link.remote.state().incoming.find((entry) => entry.id === args.id);
+      const { incoming } = link.remote.state();
+      forgetEnded(incoming);
+      const row = incoming.find((entry) => entry.id === args.id);
       if (!row) return failure(`No device asks to join with the id ${args.id} any more – it was answered or has ended. devices.requests lists the open ones.`);
       if (!args.accept) {
         await link.remote.decide(row.id, false);
+        wrongCodes.delete(row.id);
         return json({ declined: row.name, next: `${row.name} hears that it was declined.` });
       }
       if (!row.code) return failure(`${row.name} shows no code yet. I call devices.requests again in a moment.`);
-      if (digits(args.code) !== row.code) {
-        const tries = (wrongCodes.get(row.id) ?? 0) + 1;
+      const wrong = wrongCodes.get(row.id)?.tries ?? 0;
+      if (wrong >= TRIES || digits(args.code) !== row.code) {
+        const tries = Math.min(wrong + 1, TRIES);
+        wrongCodes.set(row.id, { tries, until: row.expiresAt });
         if (tries < TRIES) {
-          wrongCodes.set(row.id, tries);
           return failure(`That is not the code ${row.name} asked with, so I accepted nothing (${TRIES - tries} more ${TRIES - tries === 1 ? 'try' : 'tries'}). I accept only with the 4-digit code the joining device itself shows, as the person or the joining side's agent tells it.`);
         }
-        wrongCodes.delete(row.id);
+        // the count goes only once the decline went through: while it fails (its holder is offline) no code accepts this row,
+        // and the next call declines again
         await link.remote.decide(row.id, false);
-        return failure(`That was the third code that is not the one ${row.name} asked with, so I declined its request. It can ask again; I tell the person.`);
+        wrongCodes.delete(row.id);
+        const why = wrong >= TRIES ? `Three codes that were not the one ${row.name} asked with came before` : `That was the third code that is not the one ${row.name} asked with`;
+        return failure(`${why}, so I declined its request. It can ask again; I tell the person.`);
       }
-      wrongCodes.delete(row.id);
       const ends = replaced(row) > 0 && args.replace !== false;
       // a phone of this PC's own account: "This company only", as the window's button of that name (acceptScope)
       const scope = row.accountPhone && !row.via ? acceptScope(ctx.services.host.app) : {};
       await link.remote.decide(row.id, true, { ...(row.as !== undefined ? { as: row.as } : {}), ...(ends ? { replace: true } : {}), ...scope });
+      wrongCodes.delete(row.id);
       return json({
         accepted: row.name, joinsAs: joinsAs(row), ...(ends ? { replacedOlder: replaced(row) } : {}),
         ...(scope.alone ? { only: 'this company: Settings › Devices would also have offered Link profile, which links it into this profile\'s other companies here' } : {}),
