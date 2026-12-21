@@ -109,7 +109,7 @@ export interface RemoteOutgoing {
   name: string;
   fingerprint: string;
   code: string;
-  /** 'confirm': an agent asked (devices.connect) – the person here says yes first (remote.confirm) or cancels. */
+  /** 'confirm': an agent asked (devices.connect) that is not this company's own in Trust AI mode – the person here says yes first (remote.confirm) or cancels. */
   status: 'confirm' | 'waiting' | 'accepted' | 'declined' | 'expired' | 'failed' | 'cancelled';
   reason?: string;
   expiresAt: number;

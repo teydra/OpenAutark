@@ -194,8 +194,8 @@
    ]
   },
   "skills/app-guide/SKILL.md": {
-   "v": 21,
-   "sha256": "c34f609366f3897574dd3dcfc2d7b6ddba201e08b4e5ef04a8a9c1f2d62e6dac",
+   "v": 22,
+   "sha256": "92d53b279a3b38a988c757b67f903303092223c261663af4ac4b6f3d6971d50c",
    "uses": [
     "agents.archive",
     "agents.create",
@@ -207,6 +207,8 @@
     "chat.update",
     "companies.list",
     "devices.connect",
+    "devices.decide",
+    "devices.requests",
     "files.read",
     "files.search",
     "files.send",
@@ -482,13 +484,15 @@
    ]
   },
   "skills/phone-access/SKILL.md": {
-   "v": 28,
-   "sha256": "80895267968f21d877ff943e77cd3de25d15a8e3e70f8b1323732cbfd941ad8c",
+   "v": 29,
+   "sha256": "872b9e30858b7a185148434bb0c31ff2abaa83920bb4db8a55316ecabd98203a",
    "minApp": "0.3.71",
    "uses": [
     "browser.save_totp",
     "devices.connect",
+    "devices.decide",
     "devices.list",
+    "devices.requests",
     "phone.act",
     "phone.code",
     "phone.enter_input",
