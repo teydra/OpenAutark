@@ -2570,7 +2570,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   model on a free or plan account – the strongest first (listener `best`; a fast failure goes on to the next account,
   `LISTEN_TRIES`), low effort, with the chat's recent lines, the people's names, the learned words and the task's or named
   chat's title as context, never the plain text as a hint; background voices are left out, speakers tagged `⟦@Name⟧`, unsure
-  places `⟦?reading|pct|alts|note⟧` (the note: what was heard / the tone) – every unsure name, place or term among them.
+  places `⟦?reading|pct|alts|note⟧` (the note: what was heard / the tone) – every unsure name, place or term among them;
+  a mark of 95 % or more without another reading becomes plain words (`sureMarksOff`). A plan kept out only for a missing
+  or old quota reading is read first (`accounts.checkNow`, at most 8 s, the delivery waits) and then hears.
   The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
   gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
   voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its

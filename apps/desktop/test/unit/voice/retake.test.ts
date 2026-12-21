@@ -15,7 +15,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ListenInput } from '../../../src/runtime/decision/listener.ts';
 import { DeliveryServiceImpl } from '../../../src/runtime/chat/delivery.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
-import { RETAKE_SYSTEM, retakeAvoid, retakeOf, retakePrompt, VoiceRetake } from '../../../src/runtime/voice/retake.ts';
+import { RETAKE_SYSTEM, retakeAvoid, retakeOf, retakePrompt, sureMarksOff, VoiceRetake } from '../../../src/runtime/voice/retake.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { storedHearing, storedMarked } from '../../../src/runtime/voice/hear-file.ts';
@@ -66,6 +66,48 @@ test('2.1.84 retakePrompt: the task\'s title and the chat as context, never the 
   assert.match(prompt, /Freilassing/);
   assert.doesNotMatch(prompt, /Verona/);
   assert.match(prompt, /Transcribe this voice message\.$/);
+});
+
+test('2.1.84 sureMarksOff: a mark of 95 % or more without another reading becomes plain words; real doubts stay', () => {
+  // Astra's answers on the three real takes (21.12.2026)
+  assert.equal(sureMarksOff('der Lukas ist ein Mitarbeiter von dem ⟦?Thomas|98%||leise gesprochen⟧, soweit ich weiß'), 'der Lukas ist ein Mitarbeiter von dem Thomas, soweit ich weiß');
+  assert.equal(sureMarksOff('von ⟦?Astra|95 %||klingt nach Astra⟧ transkribiert'), 'von Astra transkribiert');
+  const doubt = 'nach ⟦?Freilassing|92%|Verlassing 8%|Anfang undeutlich⟧ senden, ⟦?in|55%|im 35%|abgebrochen⟧';
+  assert.equal(sureMarksOff(doubt), doubt, 'below 95 % or with another reading: kept');
+  assert.equal(sureMarksOff('⟦?Verona|98 %|Verena 2 %|deutlich⟧'), '⟦?Verona|98 %|Verena 2 %|deutlich⟧', 'another reading: kept');
+});
+
+test('2.1.84: a plan kept out only for a missing quota reading is read first; the delivery waits, then it is heard', async () => {
+  const stale = acc('acc_stale', 'codex', { plan: 'plus' }); // no limits read yet: the cost lock calls it unverified
+  const h = setup({ accounts: [stale] });
+  (h.services.settings.get().routing as { allowPaidFallback?: boolean }).allowPaidFallback = false;
+  let reads = 0;
+  const now = h.services.clock.now();
+  (h.services.accounts as { checkNow?: (id: string) => Promise<void> }).checkNow = async (id) => {
+    reads += 1;
+    assert.equal(id, 'acc_stale');
+    stale.limits = { readAt: now, windows: [{ name: '5h', windowMinutes: 300, usedPercent: 10, resetsAt: now + 3_600_000 }] } as never;
+  };
+  const message = h.voice();
+  assert.deepEqual(h.woken(), [], 'held while the quota is read');
+  await tick();
+  await h.settle();
+  assert.equal(reads, 1);
+  assert.equal(h.heard.length, 1, 'heard once the plan may hear');
+  assert.equal(h.row(message.id).body, 'Bitte buche den Zug für Montag. Und ein Hotel.');
+  assert.deepEqual(h.woken(), ['ag_tom']);
+
+  const still = acc('acc_still', 'codex', { plan: 'plus' });
+  const g = setup({ accounts: [still] });
+  (g.services.settings.get().routing as { allowPaidFallback?: boolean }).allowPaidFallback = false;
+  (g.services.accounts as { checkNow?: (id: string) => Promise<void> }).checkNow = async () => undefined; // the reading did not come
+  const sent = g.voice();
+  await tick();
+  await g.settle();
+  assert.equal(g.heard.length, 0);
+  assert.deepEqual(g.woken(), ['ag_tom'], 'delivered with the plain text');
+  assert.match(String(g.untaken()[0]?.reason), /quota was read again first/);
+  assert.equal(g.untaken()[0]?.messageId, sent.id);
 });
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));

@@ -31,6 +31,8 @@ import { MessageRepo } from '../chat/message-repo.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { accountCharge } from '../../shared/model/charge.ts';
+import { paidAllowed, paidCause } from '../accounts/paid-lock.ts';
 import { createListener, hearsInTurn, listenOptions, type Listener } from '../decision/listener.ts';
 import { dictated } from '../media/dictation.ts';
 import { effectivePolicy } from '../routing/policies.ts';
@@ -69,6 +71,40 @@ export function retakeAvoid(s: Retakes): string[] | undefined {
     }
   }
   return open ? [...paid] : undefined;
+}
+
+/** How long a hearing again waits for fresh quota readings of the plans that could hear it (accounts.checkNow). */
+export const QUOTA_READ_MS = 8_000;
+
+/**
+ * 2.1.84: plan accounts of models that hear, kept out only because their quota reading is missing or old (paid-lock.ts
+ * 'extra_usage_unverified' while paid use is off) – a fresh reading may let them hear; [] when none, or no way to read.
+ */
+export function unreadPlans(s: Retakes & Partial<Pick<RuntimeServices, 'clock'>>): string[] {
+  if (!s.accounts.checkNow || paidAllowed(s.settings)) return [];
+  const now = s.clock?.now() ?? Date.now();
+  let options: ReturnType<typeof listenOptions>;
+  try { options = listenOptions(s, 'stt'); } catch { return []; }
+  const ids = new Set<string>();
+  for (const model of options.models) {
+    for (const account of s.accounts.candidates(model.engine, model.model)) {
+      if (account.provider !== model.provider || (model.accounts.length && !model.accounts.includes(account.id))) continue;
+      if (accountCharge(account) === 'plan' && paidCause(account, now, model.model) === 'extra_usage_unverified') ids.add(account.id);
+    }
+  }
+  return [...ids];
+}
+
+/** A mark at least this sure with no other reading tells the reader nothing: its words stay plain (sureMarksOff). */
+export const SURE_MARK = 95;
+const MARK = /⟦\?([^|⟧]*)\|([^|⟧]*)\|([^|⟧]*)(?:\|[^⟧]*)?⟧/g;
+
+/** 2.1.84 (Astra marked names it was 95–98 % sure of, with no other reading): such marks become their plain words. */
+export function sureMarksOff(inline: string): string {
+  return inline.replace(MARK, (all, reading: string, sure: string, others: string) => {
+    const pct = Number(/(\d{1,3})/.exec(sure)?.[1]);
+    return Number.isFinite(pct) && pct >= SURE_MARK && !others.trim() ? reading : all;
+  });
 }
 
 /** The model an agent most likely runs on: its own, else the company's work model (undefined: the router picks). */
@@ -219,12 +255,36 @@ export class VoiceRetake {
     if (this.running.has(message.id)) return false;
     if (!this.wants(message)) {
       const why = spokenOf(message) && !this.tried.has(message.id) ? this.unheard(message) : undefined;
+      if (why && this.afterReading(message, why)) return true;
       if (why && why !== 'older than 10 minutes') this.untaken(this.services(), message.id, why);
       return false;
     }
     this.running.set(message.id, []);
     this.remember(message.id);
     void this.hear(message).then((updated) => this.finish(message.id, updated), () => this.finish(message.id));
+    return true;
+  }
+
+  /**
+   * 2.1.84: no account may hear it only because the plans' quota readings are missing or old – they are read now (at most
+   * QUOTA_READ_MS; the delivery waits, as for a hearing) and the message is heard when one may then. True: that runs.
+   */
+  private afterReading(message: Message, why: string): boolean {
+    const s = this.services();
+    if (!/pay-per-use|free or plan account/.test(why)) return false;
+    let plans: string[];
+    try { plans = deafReceiver(s, message.conversationId) ? unreadPlans(s) : []; } catch { plans = []; }
+    if (!plans.length) return false;
+    this.running.set(message.id, []);
+    this.remember(message.id);
+    const read = Promise.all(plans.map((id) => s.accounts.checkNow!(id).catch(() => undefined)));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((done) => { timer = setTimeout(done, QUOTA_READ_MS); (timer as { unref?: () => void }).unref?.(); });
+    void Promise.race([read, late]).finally(() => clearTimeout(timer)).then(async () => {
+      const still = this.unheard(message);
+      if (still) { this.untaken(s, message.id, `${still} (the plans' quota was read again first)`); return undefined; }
+      return this.hear(message);
+    }).then((updated) => this.finish(message.id, updated), () => this.finish(message.id));
     return true;
   }
 
@@ -302,10 +362,10 @@ export class VoiceRetake {
     const listen = this.listener ?? createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS });
     try {
       // 2.1.84: an answer about the recording is no text unless the fast one says the same – then the fast one stays
-      return await listenWords(listen, {
+      return sureMarksOff(await listenWords(listen, {
         audio: { path: await s.files.local(file.id), name: file.name, mime: file.mime }, allowPaid: false, use: 'stt', avoid, effort: 'low', best: true,
         system: RETAKE_SYSTEM, prompt: retakePrompt(context),
-      }, context.fast);
+      }, context.fast));
     } catch (error) {
       const doubted = context.fast.trim() ? undefined : doubtedWords(error); // nothing heard before: words a person may have said stand
       if (doubted !== undefined) return doubted;
