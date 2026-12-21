@@ -48,6 +48,15 @@ public final class ShellWiringTest {
         check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4)\")"), "only capture names, never a path");
         String port = source("NativePort.java");
         check(port.contains("case \"refused\": listener.refused(); break;") && port.contains("case \"shot\": shot(); break;"), "the page's refused and shot");
+        // 21.12.2026 (task 2.1.75): a 0.3.71/0.3.72 PC answered the phone's "Count my use anonymously" off with on:true, carried:true,
+        // and the phone took it. The switch is the phone's own now: carried is dropped unanswered, only the person's tap (set) changes it.
+        int usageAt = port.indexOf("case \"usage\":");
+        String usageCase = usageAt < 0 ? "" : port.substring(usageAt, port.indexOf("break;", port.indexOf("sendUsage();", usageAt)));
+        check(usageCase.contains("if (in.optBoolean(\"carried\")) break;") && usageCase.indexOf("carried") < usageCase.indexOf("UsageCount.set(")
+                && usageCase.contains("if (in.has(\"on\") && in.optBoolean(\"set\")) UsageCount.set(activity, in.optBoolean(\"on\"));")
+                && !port.contains("UsageCount.adopt") && !port.contains("UsageCount.pending"), "a PC never hands the phone its usage switch; only the person's tap sets it");
+        check(port.contains(".put(\"own\", true).put(\"title\", UsageText.TITLE).put(\"text\", UsageText.SENTENCE)") && !port.contains(".put(\"pending\""), "the phone tells the page its switch is its own, with its words, for Settings › General");
+        check(!source("usage/UsageText.java").contains("all your devices"), "the switch's words claim no reach beyond this phone");
         check(!port.contains(".put(\"save\", true)") && !port.contains("case \"save\":") && port.contains("case \"download\": downloads.chunk("), "identity-sync P8: the page reads a stored file over the link and hands its bytes over; the app fetches nothing of its own");
         // Review of #67, point 7 (what 0.3.28 left of it): each start removes the cache parts a process left that ended mid-download, off the main thread.
         String opened = source("MainActivity.java"), downloads = source("PhoneDownloads.java");

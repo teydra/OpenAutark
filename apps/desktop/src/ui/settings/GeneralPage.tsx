@@ -1,15 +1,16 @@
 // Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it), in the group "This device": only what
 // belongs to the device it is opened on (the theme, Enter sends and the sound are the person's, Settings › Profile). Here:
 // appearance (21.11.2026 the Labels and Text sizes in px, kept on this device – lib/text-size.ts) and what the Android app
-// keeps itself, not settings.json: "Include phone audio" (28.11.2026, lib/phone-audio.ts) and "Hey Autark" (16.12.2026,
-// lib/hotword.ts). In the PC's own window Settings.tsx puts that PC's rows under it (PcBehavior.tsx, the Audio Port, the speech
-// models); on a phone or in a browser those are the page "PC settings" under "Your PC" (19.12.2026, place.ts).
+// keeps itself, not settings.json: "Include phone audio" (28.11.2026, lib/phone-audio.ts), "Hey Autark" (16.12.2026,
+// lib/hotword.ts) and "Count my use anonymously" (21.12.2026, lib/phone-usage.ts: the phone's own signal only). In the
+// PC's own window Settings.tsx puts that PC's rows under it (PcBehavior.tsx, the Audio Port, the speech models); on a phone or in a browser those are the page "PC settings" under "Your PC" (19.12.2026, place.ts).
 // The app is English only (CEO 14.12.2026) and sets no language for the AI (CEO 20.12.2026); the time zone comes from the PC;
 // agents answer in the language the person writes in and keep anything special in profile.notes (skill app-settings).
 // Owns: these rows. Never: a value of settings.json – each is the PC's or the company's –, or options without effect.
 
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
 import { setHotword, setHotwordAlways, useHotword } from '../lib/hotword.ts';
+import { setPhoneUsage, usePhoneUsage } from '../lib/phone-usage.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { Group, PxField, Row, Toggle } from './controls.tsx';
@@ -17,6 +18,7 @@ import { Group, PxField, Row, Toggle } from './controls.tsx';
 export function GeneralPage() {
   const phoneAudio = usePhoneAudio();
   const wake = useHotword();
+  const usage = usePhoneUsage();
   return (
     <>
       <Group title="Appearance">
@@ -28,7 +30,7 @@ export function GeneralPage() {
           <PxField label="Text size" value={textPx.value} min={TEXT.min} max={TEXT.max} onCommit={(px) => setSize(TEXT, px)} />
         </Row>
       </Group>
-      {(phoneAudio || wake) && (
+      {(phoneAudio || wake || usage) && (
         <Group title="Behavior">
           {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
             <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>
@@ -43,6 +45,11 @@ export function GeneralPage() {
           {wake?.on && wake.available && wake.always && ( // gap b1 G2: any voice starts listening, the app decides if it was meant for it
             <Row label={wake.always.title} hint={wake.always.text}>
               <Toggle label={wake.always.title} checked={wake.always.on} onChange={(on) => { setHotwordAlways(on); }} />
+            </Row>
+          )}
+          {usage && ( // 21.12.2026: the phone's own anonymous count, kept by the Android app – reachable after pairing (lib/phone-usage.ts)
+            <Row label={usage.title} hint={usage.text}>
+              <Toggle label={usage.title} checked={usage.on} onChange={(on) => { setPhoneUsage(on); }} />
             </Row>
           )}
         </Group>

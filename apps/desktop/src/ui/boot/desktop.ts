@@ -24,7 +24,6 @@ import { fieldTake, keepOf } from '../chat/composer/field-words.ts';
 import { cancelDictation, dictateIntoDraft, dictating, dictationStarting, stopVoice, transcribing } from '../chat/composer/voice.ts';
 import { realtimeChat, realtimePhase, stopRealtime } from '../chat/call/realtime-call.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
-import { watchUsageCount } from '../pwa/usage-sync.ts';
 import { watchBetaVersions } from '../lib/beta.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
 import { changeNotifier, isPhoneUpdateReady, isRestartReady } from './readiness.ts';
@@ -123,8 +122,9 @@ export function startDesktopBridge(): void {
     };
     reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected);
     onNative('voice.stop', stopAllVoice);
-    watchUsageCount(); // the Android app's copy of "Count my use anonymously" follows the PC's one value
-    watchBetaVersions(); // and its copy of "Beta versions"
+    // 21.12.2026: nothing follows the Android app's "Count my use anonymously" any more – it covers only the phone's own
+    // signal and the PC never tells it a value (Settings › General shows the phone's row, lib/phone-usage.ts).
+    watchBetaVersions(); // the Android app's copy of "Beta versions"
     // Answer the current native install check with fresh state, not the last voice/draft event it happened to see.
     onNative('update.idle', ({ id }) => {
       if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return;
