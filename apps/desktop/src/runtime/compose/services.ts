@@ -94,6 +94,7 @@ import { registerBuiltinTools } from '../tools/builtin/index.ts';
 import { TurnExecutor } from '../agents/turn.ts';
 import { DispatcherImpl } from '../agents/dispatcher.ts';
 import { addAppNote } from '../agents/app-notes.ts'; // CEO 19.12.2026: app notices beside the person's channel
+import { startReceiptNotes } from '../agents/read-receipt-notes.ts'; // Beta 21.12.2026: reads reach a running turn
 import { TurnMemoryGate, systemTurnMemory } from '../agents/dispatch-memory.ts';
 import { relieveMemory } from '../agents/memory-relief.ts'; // 08.12.2026
 import { HeavyApps, MemoryReadings } from '../system/memory-reading.ts'; // 08.12.2026
@@ -387,6 +388,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     runs: () => dispatcher.activity(), tell: async (_agentId, runId, text) => addAppNote(runId, text), // an app note, never a person's line
   });
   s.deviceInfo.start();
+  startReceiptNotes(s, { runs: () => dispatcher.activity(), note: addAppNote }); // as an app note with its next tool result, never a wake
   createSplits(s); // B-057: services.splits on the dispatcher's lanes (compose/splits.ts)
   // 21.10. 17:09: the person's emergency stop; a stored stop holds the dispatcher before it starts.
   const workStop = new WorkStop({ services });

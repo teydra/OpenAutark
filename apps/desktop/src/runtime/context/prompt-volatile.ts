@@ -103,8 +103,14 @@ function ownMode(services: RuntimeServices, input: VolatileInput): ModeInfo | un
   try { return services.modes.get(input.agent.mode); } catch { return undefined; }
 }
 
-/** One rendered section of the volatile prompt under its fixed name ('where', 'now', 'task' …); `failed`: its builder threw (text ''). */
-export interface VolatileSection { name: string; text: string; failed?: true }
+/**
+ * One rendered section of the volatile prompt under its fixed name ('where', 'now', 'task' …); `failed`: its builder threw
+ * (text ''). `once` with `given`: news told once (context/read-receipts.ts) – `given` marks it told once the turn holds it.
+ */
+export interface VolatileSection { name: string; text: string; failed?: true; once?: true; given?: () => void }
+
+/** A builder's text, or its text with what showing it tells (a section told once). */
+type Built = string | { text: string; once: true; given: () => void };
 
 /**
  * The volatile prompt's non-empty sections in order, each under its fixed name (B-049 F6: a resumed native session gets
@@ -117,7 +123,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
   const split = splitFacts(services, input.thread); // B-057: a split's turn (thread split:<id>)
   const reach = conversationId ?? split?.group?.conversationId; // B-057 S15: a split's pinned notes are its parent chat's
   const mode = ownMode(services, input);
-  const sections: Array<[string, () => string]> = [
+  const sections: Array<[string, () => Built]> = [
     ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],
     ['where', () => whereSection(services)], // this device with its state, this company, the others here
     ['around', () => aroundSection(services, { agent, mode, split: !!split })], // devices, people, folders, what needs a look, the security mode
@@ -128,7 +134,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
     ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
-    ['read', () => readReceiptsSection(services, agent.id)], // Beta 20.12.2026: which of my lines of the last day a person has read
+    ['read', () => readReceiptsSection(services, agent.id)], // Beta 20.12.2026: which of my lines of the last day a person has read, told once
     ['writing', () => writingNowSection(services, agent.id)], // gap b6 G2: colleagues working for a chat with a person right now, across chats
     ['splits', () => (split ? '' : activeSplitsLine(services, agent.id, input.thread, conversationId))], // B-057 R1-4: its split groups still at work (B-080: from every chat, this thread's first)
     ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words
@@ -143,8 +149,9 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
   for (const [name, build] of sections) {
     if (split && SPLIT_SKIP.has(name)) continue; // B-057: its main self's sections
     try {
-      const text = build();
-      if (text.trim()) out.push({ name, text });
+      const built = build();
+      const text = typeof built === 'string' ? built : built.text;
+      if (text.trim()) out.push(typeof built === 'string' ? { name, text } : { name, text, once: true, given: built.given });
     } catch (error) {
       services.log?.debug('volatile prompt section skipped', { section: name, error: String(error) });
       out.push({ name, text: '', failed: true });

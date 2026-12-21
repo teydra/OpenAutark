@@ -1,7 +1,7 @@
 // Who is calling, as one handler body sees it (Einfach-Runde 2, point 22: one handler per method – a person of the
 // organisation is data of the call, not a second handler). The checks that differ by kind of caller live here once:
 // whether the caller still holds (a person's token and access), which topics it may hear, how many topics one call may
-// name, and – through `actorOf` – who the call acts as, which chat it may read (the
+// name, the device a person reads on (`readerDevice`), and – through `actorOf` – who the call acts as, which chat it may read (the
 // owner every chat, a person theirs from their visible time on) and how it sees what comes back (ids projected for a
 // person). What a person may call at all stays the registration's statement (rpc/table.ts: `person`).
 // Owns: those per-kind checks and projections. Never: decides which methods a kind reaches, or holds a person's data rules
@@ -18,6 +18,7 @@ import { chatAccess, personUnreadCounts } from '../people/access.ts';
 import { personMaySubscribe } from '../people/events.ts';
 import { realId, viewId, viewMember, viewMessage, viewSummary } from '../people/perspective.ts';
 import { maySubscribe } from './scopes.ts';
+import { selfId } from '../devices/sync/home.ts';
 import type { HandlerContext } from './table.ts';
 
 /** Topics one subscribe call may name: a person's app, everyone else. */
@@ -36,6 +37,16 @@ export function stillHere(ctx: Pick<HandlerContext, 'scope' | 'services'>): void
 /** May this caller hear `topic`? (A subscription it can never use is dropped.) */
 export function mayHear(ctx: Pick<HandlerContext, 'scope' | 'services'>, topic: Topic): boolean {
   return ctx.scope.kind === 'person' ? personMaySubscribe(ctx.services, ctx.scope, topic) : maySubscribe(ctx.scope, topic);
+}
+
+/**
+ * Migration 150: the device a person reads or writes on in this call (a devices row id) – this PC for its own window, the phone's
+ * or browser's own for theirs; none for an agent's call, a shell's launch token or a link between my PCs (never a guess).
+ */
+export function readerDevice(ctx: Pick<HandlerContext, 'scope' | 'services'>): string | undefined {
+  const scope = ctx.scope;
+  if (scope.kind === 'owner') return scope.person && !scope.agentId && !scope.guest ? selfId(ctx.services.db) || undefined : undefined;
+  return scope.kind === 'device' || scope.kind === 'person' ? scope.deviceId || undefined : undefined;
 }
 
 /** The person of the organisation calling – their token and access checked now –, else undefined (the owner, his phones, the runtime). */

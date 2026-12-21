@@ -21,7 +21,7 @@ import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { actorOf, type Actor } from '../actor.ts';
+import { actorOf, readerDevice, type Actor } from '../actor.ts';
 import { membership } from '../../people/access.ts';
 import { rememberConversation } from './system.ts';
 import { attachedSecrets } from '../../secrets/chat-capture.ts';
@@ -183,7 +183,7 @@ export function registerMessages(table: HandlerTable): void {
     const message = ctx.services.chats.send({
       conversationId, body, attachments, mentions, ...level,
       replyTo: optId(o, 'replyTo'),
-      clientId: optText(o, 'clientId', { max: 100 }), authorId: HUMAN_ID, authorKind: 'human',
+      clientId: optText(o, 'clientId', { max: 100 }), authorId: HUMAN_ID, authorKind: 'human', readOn: readerDevice(ctx), // migration 150: where he read
       speech: o.speech as SendMessageInput['speech'], // SM8: validated and capped by the chat service (chat/speech-meta.ts)
       marks: o.marks as SendMessageInput['marks'], // B-082: checked against the body there too (cleanMarks)
       meta: { ...(via ? { via } : {}), ...(secrets.length ? { secrets } : {}), ...(ultra ? { ultra: true as const } : {}), ...(callId && device ? { call: { id: callId, participant: `device:${device.key}`, name: device.name } } : {}) },

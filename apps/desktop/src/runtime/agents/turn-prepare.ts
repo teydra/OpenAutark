@@ -303,6 +303,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   input.push(...await voiceInputs(services, delta.voice, info)); // a model that hears gets the recording beside its stored words, never heard twice
   const volatile = [shown ? shown.text : prompt.volatile, block].filter(Boolean).join('\n\n');
+  // News told once: the session holds it whether the delta sends it now or it came unchanged before.
+  const gives = (prompt.sections ?? []).flatMap((section) => (section.given && !section.failed ? [section.given] : []));
   // The standing news goes apart from the live block: the engine sends it as the system's own message (owner 20.12.2026: never as a person's words).
   return {
     route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile, ...(news ? { standing: news } : {}) }, tools: offer.native, hubTools: offer.hub, promptKey: key,
@@ -310,5 +312,6 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     ...(earlier ? { earlier } : {}), input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor),
     ...(shown || given || told ? { volatileSent: { sections: shown?.sections ?? {}, ...(given ? { orders: given } : {}), ...(told ? { told } : {}) } } : {}),
     ...(results ? { splitParts: results.splitIds } : {}), // B-057: these parts are gathered when this turn ends done
+    ...(gives.length ? { onGiven: () => { for (const give of gives) give(); } } : {}),
   };
 }

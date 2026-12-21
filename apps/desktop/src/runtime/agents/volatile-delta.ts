@@ -11,6 +11,7 @@
 // Forgotten (forgetSent) when the engine compacted the session by itself (the 'compacted' event, EngineTurnResult.compacted).
 // Whether a turn's live block carries a section (carries) lets a reminder's note bring its quest only when the live block
 // leaves the "## Current quest" out (agents/turn-prepare.ts – one copy).
+// A section told once (`once`, "## Read by" – context/read-receipts.ts) is news, not state: gone, it gets no "No longer current".
 // Owns: the deltas, their "No longer current" lines and that state. Never: leaves out a changed section, or records a turn that did not finish (its sections count as unsent, so the next turn sends them again – more, never less).
 
 import { createHash } from 'node:crypto';
@@ -21,7 +22,7 @@ import type { VolatileSection } from '../context/prompt-volatile.ts';
 
 export const VOLATILE_SENT_NS = 'volatile-sent';
 
-interface SentSection { hash: string; title: string }
+interface SentSection { hash: string; title: string; once?: true }
 export type SentSections = Record<string, SentSection>;
 export interface SentKey { agentId: string; conversationId: string; engine: EngineId }
 /** What a session holds: the volatile sections it was sent, the person's lines it was given (id or id@editedAt), and the hash of the standing text it was told of. */
@@ -75,10 +76,10 @@ export function volatileDelta(all: readonly VolatileSection[], sent: SentSection
     if (last) held[section.name] = last;
   }
   const sections = all.filter((section) => !section.failed);
-  for (const section of sections) held[section.name] = { hash: hashOf(section.text), title: sectionTitle(section) };
+  for (const section of sections) held[section.name] = { hash: hashOf(section.text), title: sectionTitle(section), ...(section.once ? { once: true as const } : {}) };
   if (!sent) return { text: sections.map((section) => section.text).join('\n\n'), sections: held };
   const changed = sections.filter((section) => sent[section.name]?.hash !== held[section.name]?.hash);
-  const gone = Object.entries(sent).filter(([name]) => !Object.hasOwn(held, name)).map(([, entry]) => entry.title);
+  const gone = Object.entries(sent).filter(([name, entry]) => !Object.hasOwn(held, name) && !entry?.once).map(([, entry]) => entry.title);
   const line = gone.length ? `No longer current: ${gone.join(', ')}.` : '';
   return { text: [...changed.map((section) => section.text), line].filter(Boolean).join('\n\n'), sections: held };
 }

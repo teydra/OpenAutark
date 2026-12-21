@@ -60,6 +60,16 @@ test('volatileDelta: a section whose builder threw keeps its last record – not
   assert.deepEqual(Object.keys(fresh.sections), ['now']);
 });
 
+test('volatileDelta: news told once ("## Read by") is shown while new and, gone, gets no "No longer current" line', () => {
+  const read: VolatileSection = { name: 'read', text: '## Read by\n- 1.1.2 #3 read 1.5', once: true, given: () => {} };
+  const first = volatileDelta([NOW_1, PERMS], undefined);
+  const told = volatileDelta([NOW_1, PERMS, read], first.sections);
+  assert.equal(told.text, read.text, 'a resumed session gets the new receipt');
+  assert.equal(told.sections.read?.once, true);
+  const after = volatileDelta([NOW_1], told.sections);
+  assert.equal(after.text, 'No longer current: Permissions.', 'the told receipt is no state that ended');
+});
+
 test('sentTo / recordSent: per agent, chat and engine, bound to the session ref', () => {
   const f = fixture();
   const key = { agentId: 'ag_1', conversationId: 'c_1', engine: 'codex' as const };
@@ -81,12 +91,13 @@ function setup() {
   const vic = f.vid;
   const chat = f.chats.create({ title: 'Desk', agentIds: [vic.id], createdBy: 'human' });
   const calls: EngineTurnInput[] = [];
-  const state: { fail?: boolean; compact?: boolean; sessions: number } = { sessions: 0 };
+  const state: { fail?: boolean; compact?: boolean; usage?: boolean; sessions: number } = { sessions: 0 };
   const caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: false, images: false, rebase: true, structured: false, ownTools: true };
   const engine = {
     id: 'codex', caps,
     async run(input: EngineTurnInput): Promise<EngineTurnResult> {
       calls.push(input);
+      if (state.usage) input.onEvent({ type: 'usage', inputTokens: 1, outputTokens: 1 }); // the first answer
       const session = input.session ?? { ref: `codex-s${++state.sessions}`, generation: 1 };
       if (state.fail) return { text: '', stop: 'error', session, error: { code: 'internal', message: 'model error' } };
       return { text: `answer ${calls.length}`, stop: 'done', session, ...(state.compact ? { compacted: true } : {}) };
@@ -213,4 +224,23 @@ test('carries: a section goes out on a new session, on a resumed one only when i
   assert.equal(carries([NOW_2, moved], volatileDelta([NOW_2, moved], first.sections), 'task'), true, 'changed: sent again');
   assert.equal(carries([NOW_1, s('task', '')], volatileDelta([NOW_1, s('task', '')], undefined), 'task'), false, 'no task this turn');
   assert.equal(carries(undefined, undefined, 'task'), false);
+});
+
+test('turn path (Beta): a read receipt reaches the turn once, is told from its first answer and never turns into "No longer current"', async () => {
+  const h = setup();
+  h.state.usage = true;
+  const settings = h.services.settings.get();
+  h.services.settings = { ...h.services.settings, get: () => ({ ...settings, preferences: { ...settings.preferences, betaVersions: true } }) } as never;
+  const mine = h.chats.send({ conversationId: h.chat.id, body: 'The draft is ready.', authorId: h.vic.id, authorKind: 'agent' });
+  h.clock.advance(1_000);
+  h.send('Hello'); // the person's own line moves their cursor past mine
+  assert.equal((await h.turn()).status, 'done');
+  assert.match(volatileOf(h.calls[0]), new RegExp(`## Read by\\n[^\\n]+\\n- \\S+ #${mine.seq} read \\S+`), 'told at the wake');
+  h.clock.advance(60_000);
+  h.send('Next');
+  await h.turn();
+  const next = volatileOf(h.calls[1]);
+  assert.equal(h.calls[1].session?.ref, 'codex-s1', 'the same session holds it');
+  assert.ok(!next.includes('## Read by'), 'told once');
+  assert.ok(!/No longer current:[^\n]*Read by/.test(next), 'news told, not a state that ended');
 });

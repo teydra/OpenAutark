@@ -134,6 +134,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
   let session = turn.session?.ref; // the engine's session this attempt runs in, for the recorded context (context/model-request.ts)
   let marked = !turn.volatileSent?.orders; // whether the session's mark names the person's lines this turn gives (volatile-delta.ts)
+  let given = !turn.onGiven; // whether the news its live block tells once is marked told (context/read-receipts.ts)
   const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id };
 
   const onEvent = (event: EngineEvent) => {
@@ -232,6 +233,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           }
           break;
         case 'usage':
+          if (!given) { given = true; turn.onGiven!(); } // the first answer: the model got the live block
           // The first answer: the session holds the person's lines this turn gives, also when the turn is cut before it ends
           // (turn-finish adds those it got on the way) – only the session the turn was built for.
           if (!marked && session && session === (turn.session?.ref ?? session)) {
