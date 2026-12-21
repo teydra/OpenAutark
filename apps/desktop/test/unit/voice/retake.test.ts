@@ -1,6 +1,6 @@
 // Tests for src/runtime/voice/retake.ts (owner 20.12.2026): a person's voice message to an agent whose model cannot hear
-// is heard once more, at low effort, by a model that hears on a free account or a plan above $20 – never on a pay-per-use
-// key, under 'auto' never on a $20 plan, under 'off' never; its delivery waits for the tagged text (chat/delivery.ts);
+// is heard once more, at low effort, by a model that hears on a free account or any plan, $20 plans too (owner 21.12.2026)
+// – never on a pay-per-use key, under 'off' never; its delivery waits for the tagged text (chat/delivery.ts);
 // the text replaces the fast one as a plain body with speakers and unsure places in meta.marks, unless someone changed
 // the words meanwhile. A chat whose agent hears gets no second hearing (it gets the recording itself). Any other recording
 // (file()): heard again once for a reader that cannot hear, the tagged text stored with the file; a turn waits for it.
