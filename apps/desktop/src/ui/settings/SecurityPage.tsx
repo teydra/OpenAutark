@@ -5,8 +5,9 @@
 // lines saying what the mode means; a change needs Edit and then
 // "Yes, change it" every time (security-fields.tsx ModeRow), and the Manager hears of it (onboarding/security-mode.ts).
 // (6, last so an answer moves nothing above it) Waiting requests – what agents need that is closed now (security-requests.tsx). (3) Trust AI: Agreements – one
-// text per topic (each a file, empty until someone writes it) – no switches since 21.12.2026 (CEO: "Da gibt's kein Allow
-// Once … Das ist automatisch immer erlaubt"): the app holds nothing in Trust AI, only the report switch in the head counts.
+// text per topic (shown in full and editable: its default until someone changes it, then its own file – owner 21.12.2026,
+// 1.1.2 #361) – no switches since 21.12.2026 (CEO: "Da gibt's kein Allow Once … Das ist automatisch immer erlaubt"): the
+// app holds nothing in Trust AI, only the report switch in the head counts.
 // Secure: What the team does on its own – one row per switch with its choices, the folder or app list where it has one
 // and an optional note under each (security-switches.tsx), money fixed closed; then the two remaining agreements. The
 // texts security-model.ts needsDoubleConfirm names are read-only until Edit and "Yes, change it", every time.
@@ -49,27 +50,46 @@ import { SaveSecurity, ScopeList, SwitchRow, type SecuritySaver } from './securi
 
 type Topics = Partial<Record<SecurityTopic, TopicText>>;
 
-/** The shown mode's topic texts (null: this session may not read them); again after a settings change or a reconnect. */
-function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: TopicText) => void] {
+/**
+ * The shown mode's topic texts (null: this session may not read them – `error` says why); again after a settings change or
+ * a reconnect.
+ */
+function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: TopicText) => void, string | null] {
   const [tick, setTick] = useState(0);
   useEffect(() => rpc.on('settings.updated', () => setTick((n) => n + 1)), []); // a reconnect: useAsync reads again itself
   const loaded = useAsync(() => rpc.call('security.topics', { mode })
     .then((list) => ({ mode, topics: Object.fromEntries(list.map((text) => [text.topic, text])) as Topics })), [mode, tick]);
   const now = loaded.data?.mode === mode ? loaded.data : undefined; // another mode's texts never show under this one
-  return [loaded.error ? null : now?.topics, (text) => { if (now) loaded.set({ mode, topics: { ...now.topics, [text.topic]: text } }); }];
+  return [loaded.error ? null : now?.topics, (text) => { if (now) loaded.set({ mode, topics: { ...now.topics, [text.topic]: text } }); }, loaded.error];
 }
 
-/** `editable`: the texts; `switches`: the switches (on a member's PC a CEO's word, 2.1.83); `texts` false: none shown (another PC's). */
-interface Shown { mode: SecurityMode; security: SecuritySettings; topics: Topics | undefined; editable: boolean; switches: boolean; saved: (text: TopicText) => void; texts?: false }
+/**
+ * `editable`: the texts; `switches`: the switches (on a member's PC a CEO's word, 2.1.83); `texts` false: none shown (another
+ * PC's); `failed`: why the texts could not be read – one plain line in their place and no field.
+ */
+interface Shown {
+  mode: SecurityMode; security: SecuritySettings; topics: Topics | undefined; editable: boolean; switches: boolean; saved: (text: TopicText) => void;
+  texts?: false; failed?: string | null;
+}
 
-/** A text field of the shown mode; `under` = it sits under its switch. */
+/** The line where the texts should be when they could not be read; a session that may not read them (a member) hears why. */
+const failedLine = (props: Shown) => (!props.failed ? null : can('security.topics')
+  ? <Note tone="error">{`Could not read the security texts: ${props.failed}`}</Note>
+  : <Note tone="muted">Only the owner of the organisation sees and changes these texts.</Note>);
+
+/** A text field of the shown mode; `under` = it sits under its switch. A text with a default is an agreement in both modes. */
 function Topic(props: Shown & { topic: SecurityTopic; under?: boolean }) {
   const { mode, topic } = props;
-  const plain = props.under && plainNote(mode, topic);
-  const label = !props.under ? SECURITY_LABELS[topic] : mode === 'trust' ? 'Agreement' : 'Note for the team';
+  if (props.failed) return null; // no empty grey fields that read as "nothing agreed" (review of PR 920)
+  const text = props.topics?.[topic];
+  const ruled = text?.hasDefault === true;
+  const plain = props.under && plainNote(mode, topic, ruled);
+  const label = !props.under ? SECURITY_LABELS[topic] : mode === 'trust' || ruled ? 'Agreement' : 'Note for the team';
+  const placeholder = ruled ? 'Empty – "Reset to default" brings the default text back'
+    : props.under ? 'Note for the team (optional)' : topic === 'general' ? 'Describe when agents should ask you first (optional)' : 'What holds here, in your words (optional)';
   return (
-    <TopicField mode={mode} topic={topic} text={props.topics?.[topic]} label={plain ? undefined : label} sub={props.under} plain={plain}
-      rows={props.under ? (plain ? 2 : 3) : topic === 'general' ? 8 : 4} placeholder={props.under ? 'Note for the team (optional)' : topic === 'general' ? 'Describe when agents should ask you first (optional)' : 'What holds here, in your words (optional)'}
+    <TopicField mode={mode} topic={topic} text={text} label={plain ? undefined : label} sub={props.under} plain={plain}
+      rows={props.under ? (plain ? 2 : ruled ? 5 : 3) : topic === 'general' ? 10 : 5} placeholder={placeholder}
       editable={props.editable} onSaved={props.saved} />
   );
 }
@@ -81,7 +101,8 @@ function Topic(props: Shown & { topic: SecurityTopic; under?: boolean }) {
 function TrustGroups(props: Shown) {
   if (props.texts === false) return null;
   return (
-    <Group title="Agreements" hint="Agents work carefully on their own; write here only what you want differently or more exactly. In Trust AI the app holds none of their steps for you, so these texts are what guides them. Your team changes a text only when you clearly want it.">
+    <Group title="Agreements" hint="These are written agreements, not access controls. In Trust AI the app holds none of the team's steps for you, so these texts are what guides them. Your team changes a text only when you clearly want it.">
+      {failedLine(props)}
       {TRUST_TOPICS.map((topic) => <div key={topic} class="sec-block"><Topic {...props} topic={topic} /></div>)}
     </Group>
   );
@@ -91,6 +112,7 @@ function SecureGroups(props: Shown) {
   return (
     <>
       <Group title="What the team does on its own" hint={props.texts === false ? OWN_TEXTS : 'Its own folders are always open. For what you set to Ask, the app asks you first – once, always for that setting, or always for that place.'}>
+        {props.texts !== false && failedLine(props)}
         {SECURITY_SWITCHES.map((name) => (
           <div key={name} class="sec-block">
             <SwitchRow mode="secure" name={name} settings={props.security} editable={props.switches} />
@@ -99,7 +121,7 @@ function SecureGroups(props: Shown) {
           </div>
         ))}
       </Group>
-      {props.texts !== false && <Group title="Agreements" hint="These are written agreements, not access controls. They do not override the switches above. Agents can suggest a change, but a person must apply it here.">
+      {props.texts !== false && !props.failed && <Group title="Agreements" hint="These are written agreements, not access controls. They do not override the switches above. Agents can suggest a change, but a person must apply it here.">
         {SECURE_EXTRA_TOPICS.map((topic) => <div key={topic} class="sec-block"><Topic {...props} topic={topic} /></div>)}
       </Group>}
     </>
@@ -165,9 +187,9 @@ function SecurityBody(props: { settings: Settings }) {
   const editable = canEditOwnerSettings();
   const switches = editable && !memberPc;
   const note = memberPc ? MEMBER_PC_NOTE : settingsLockNote();
-  const [topics, saved] = useTopics(security.mode);
+  const [topics, saved, failed] = useTopics(security.mode);
   const share = props.settings.library?.publish !== false;
-  const shown: Shown = { mode: security.mode, security, topics: topics ?? undefined, editable, switches, saved };
+  const shown: Shown = { mode: security.mode, security, topics: topics ?? undefined, editable, switches, saved, failed };
   const pc = useThisPc();
   const company = props.settings.profile.company || 'This company';
   const others = memberPc ? [] : memberPcs(list);

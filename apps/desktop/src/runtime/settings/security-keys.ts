@@ -28,11 +28,11 @@ export const SECURITY_SECTION: SectionDef = {
   title: 'Security – how far the team goes on its own on this PC (Settings › Security)',
   notes: [
     'This section is this PC\'s own: each of your PCs keeps its own mode and switches.',
-    'What you write for the team about a topic is a file: security/trust/<topic>.md or security/secure/<topic>.md beside this file. Without a file there is no text.',
+    'What you write for the team about a topic is a file: security/trust/<topic>.md or security/secure/<topic>.md beside this file. Without a file the app\'s default text of that topic stands; Settings › Security shows it in full.',
     'In Trust AI mode only feedback counts below and the app asks you for nothing; in Secure mode every key counts and spending money stays closed.',
   ],
   keys: [
-    pick('mode', 'trust = Trust AI mode: the team works everywhere and follows what you wrote in security/trust/; secure = Secure mode: the switches below hold closed what they close, and the app asks you when an agent needs it', SECURITY_MODES),
+    pick('mode', 'trust = Trust AI mode: the team works everywhere and follows the texts of security/trust/ (the default where none was written); secure = Secure mode: the switches below hold closed what they close, and the app asks you when an agent needs it', SECURITY_MODES),
     pick('read', 'Reading files outside the team\'s own folders: all = everywhere, chosen = in readFolders, elsewhere the app asks you (Secure mode)', ['all', 'chosen']),
     list('readFolders', 'Folders open for reading besides the team\'s own', 'absolute folder paths'),
     pick('write', 'Changing and deleting files outside the team\'s own folders: all = everywhere, chosen = in writeFolders, elsewhere the app asks you (Secure mode)', ['all', 'chosen']),

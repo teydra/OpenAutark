@@ -98,13 +98,13 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
  */
 export const COMMANDS_OPEN_HINT = 'Open: commands run without asking and can read any file or send data anywhere this user can, including keys';
 
-/** A row of the page's head: a switch of the gate, or `pcUse` (who uses this PC – agents read it, it gates nothing). */
+/** A row of the page's head: a switch of the gate, or `pcUse` (who uses this PC – it chooses default texts, it gates nothing). */
 export type RowKey = SecuritySwitch | 'pcUse';
 
-/** 02.12.2026: the line under "Who uses this PC", by value. */
+/** 02.12.2026: the line under "Who uses this PC", by value; both end with what the choice does to the default texts (21.12.2026: back with them). */
 export const PC_USE_HINT: Readonly<Record<PcUse, string>> = {
-  shared: 'You work on this PC too: the team treats your files, apps and windows as yours.',
-  team: 'This PC is the team\'s own machine: it sets it up and cleans it as it needs.',
+  shared: 'You work on this PC too: the team treats your files, apps and windows as yours. This chooses the default texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
+  team: 'This PC is the team\'s own machine: it sets it up and cleans it as it needs. This chooses the default texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
 };
 
 /** The line under a switch in this mode with this value. */
@@ -154,10 +154,11 @@ export function needsDoubleConfirm(mode: SecurityMode, field: SecurityTopic | 'm
 }
 
 /**
- * A Secure-mode note under a switch that needs no double confirm: it has no head line.
+ * A Secure-mode note under a switch that needs no double confirm and has no default (`hasDefault`, the runtime's
+ * TopicText): it has no head line and no "Reset to default". A text with a default (secure/computer.md) keeps its head.
  */
-export function plainNote(mode: SecurityMode, topic: SecurityTopic): boolean {
-  return mode === 'secure' && !SECURE_EXTRA_TOPICS.includes(topic) && !CRITICAL_TOPICS.secure.includes(topic);
+export function plainNote(mode: SecurityMode, topic: SecurityTopic, hasDefault = false): boolean {
+  return mode === 'secure' && !hasDefault && !SECURE_EXTRA_TOPICS.includes(topic) && !CRITICAL_TOPICS.secure.includes(topic);
 }
 
 /** A field's lock: 'locked' (read-only, Edit), 'confirm' (Yes, change it), 'open' (editable, Done). */
@@ -169,11 +170,14 @@ export const lockedState = (needed: boolean): LockState => (needed ? 'locked' : 
 /** The lock button's click: Edit → confirm, Yes, change it → open. */
 export const nextLock = (now: LockState): LockState => (now === 'locked' ? 'confirm' : 'open');
 
-/** What leaving a text field saves: the cleaned text, `null` for an emptied field (no text), or nothing (unchanged). */
-export function topicWrite(loaded: { text: string }, draft: string): string | null | undefined {
+/**
+ * What leaving a text field saves: the cleaned text, or nothing (unchanged). An emptied field saves '' where the topic has
+ * a default (`hasDefault`: no text there, by choice – "Reset to default" brings it back) and `null` where it has none.
+ */
+export function topicWrite(loaded: { text: string; hasDefault?: boolean }, draft: string): string | null | undefined {
   const next = draft.replace(/\r\n?/g, '\n').trim();
   if (next === loaded.text.trim()) return undefined;
-  return next || null;
+  return next || (loaded.hasDefault ? '' : null);
 }
 
 /** The reserved line while the field waits for "Yes, change it". */
