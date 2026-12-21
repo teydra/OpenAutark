@@ -2,13 +2,16 @@
 // AI-Modus doch jede solche Sache tun können"): the devices asking to join this company, as Settings › Devices shows them –
 // waiting here or on another device of the company (`via`) – with this device's own request; and Accept or Decline of one,
 // through the same remote.decide as the window's buttons. Accept takes the 4-digit code the joining device shows and is
-// refused when it differs: comparing it is what proves the device is the one that asked. Who joins is the joining side's
+// refused when it differs: comparing it is what proves the device is the one that asked, so the list never shows a waiting
+// row's code – the agent gets it from the joining side (the person reads it there, or the agent that ran devices.connect
+// there), and a third wrong code declines the row. Who joins is the joining side's
 // pick (CEO 17.12.2026), so the answer is yes or no, sent with the row's own `as` (who joins changed meanwhile: refused); a
 // phone that pairs again ends its older rows, as the window's ticked box does; a phone of this PC's own account is accepted
 // for this company only (the window's "This company only" – its "Link profile" stays a choice of the window).
 // Deciding needs Trust AI mode – in Secure mode it is the person's own step (decideText) – and only this company's own
 // agents list or decide (localAgentOnly): never a linked PC's agent, another company's or a paired phone.
-// Owns: devices.requests, devices.decide. Never: picks the person, shows keys, or accepts without the matching code.
+// Owns: devices.requests, devices.decide. Never: picks the person, shows keys or a waiting row's code, or accepts without
+// the matching code.
 
 import type { RemoteIncoming, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { acceptScope } from '../remote/profile-phone.ts';
@@ -24,6 +27,9 @@ export function decideText(name: string): string {
 
 const UNVERIFIED = 'devices.decide requires a verified agent of this company.';
 const digits = (value: unknown): string => (typeof value === 'string' ? value.replace(/\D/g, '') : '');
+/** Wrong codes per waiting row; the third declines it, so a guess of the 4 digits ends there. */
+const TRIES = 3;
+const wrongCodes = new Map<string, number>();
 
 /** Whom Accept makes it a device of, as the window's Accept line says it. */
 function joinsAs(row: RemoteIncoming): string {
@@ -41,7 +47,7 @@ function replaced(row: RemoteIncoming): number {
 function rowOf(row: RemoteIncoming) {
   const old = replaced(row);
   return {
-    id: row.id, device: row.name, deviceKind: row.deviceKind, joinsAs: joinsAs(row), code: row.code,
+    id: row.id, device: row.name, deviceKind: row.deviceKind, joinsAs: joinsAs(row), // never its code: that comes from the joining side
     endsAt: new Date(row.expiresAt).toISOString(),
     ...(row.via ? { waitsOn: row.via.name } : {}), ...(old ? { replacesOlder: old } : {}),
     ...(row.accountPhone && !row.via ? { accountPhone: true } : {}),
@@ -61,7 +67,7 @@ const trusted = (ctx: ToolContext): boolean => modeOf(ctx.services.security) ===
 export function devicesRequests(link: DeviceLink): ToolDef {
   return defineTool<Record<string, never>>({
     name: 'devices.requests',
-    description: 'Lists the devices asking to join this company – waiting here or on another of its devices (waitsOn) – each with its id, whom it joins as, its 4-digit code and when it ends; and this device\'s own request to join a company (mine), with the code it shows.',
+    description: 'Lists the devices asking to join this company – waiting here or on another of its devices (waitsOn) – each with its id, whom it joins as and when it ends, but not the code it shows: that comes from the joining side; and this device\'s own request to join a company (mine), with the code it shows.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     category: 'read',
     needs: {},
@@ -72,7 +78,7 @@ export function devicesRequests(link: DeviceLink): ToolDef {
       const state = link.remote.state();
       const waiting = state.incoming.map(rowOf);
       const how = trusted(ctx)
-        ? 'devices.decide accepts one with the code its device shows, or declines it.'
+        ? 'devices.decide accepts one with the 4-digit code its device shows – the person reads it there, or the agent that ran devices.connect on that device has it – or declines it.'
         : `In Secure mode ${personName(ctx)} accepts in Settings › Devices; I tell them which device asks.`;
       return json({ waiting, ...(state.outgoing ? { mine: mineOf(state.outgoing) } : {}), note: waiting.length ? how : 'No device asks to join right now.' });
     },
@@ -84,7 +90,7 @@ type DecideArgs = { id: string; accept: boolean; code?: string; replace?: boolea
 export function devicesDecide(link: DeviceLink): ToolDef {
   return defineTool<DecideArgs>({
     name: 'devices.decide',
-    description: "Accepts or declines a device asking to join this company (devices.requests lists them). Accept takes the 4-digit code the joining device shows and is refused when it differs; whom it joins as is that device's pick. Accepting gives it the company's key and what its person may open, so I accept a request I started myself with devices.connect from a PC of the same person, or one the person asked me to accept; any other I ask the person about first.",
+    description: "Accepts or declines a device asking to join this company (devices.requests lists them). Accept takes the 4-digit code the joining device shows – I get it from the joining side (the person reads it there, or the agent that ran devices.connect there returns it), never from this list – and is refused when it differs; the third wrong code declines the request. Whom it joins as is that device's pick. Accepting gives it the company's key and what its person may open, so I accept only a request the person asked me to accept, or one an agent of the same person started with devices.connect and gave me the code of; any other I ask the person about first.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -111,7 +117,17 @@ export function devicesDecide(link: DeviceLink): ToolDef {
         return json({ declined: row.name, next: `${row.name} hears that it was declined.` });
       }
       if (!row.code) return failure(`${row.name} shows no code yet. I call devices.requests again in a moment.`);
-      if (digits(args.code) !== row.code) return failure(`That is not the code ${row.name} asked with, so I accepted nothing. I accept only with the 4-digit code the joining device itself shows.`);
+      if (digits(args.code) !== row.code) {
+        const tries = (wrongCodes.get(row.id) ?? 0) + 1;
+        if (tries < TRIES) {
+          wrongCodes.set(row.id, tries);
+          return failure(`That is not the code ${row.name} asked with, so I accepted nothing (${TRIES - tries} more ${TRIES - tries === 1 ? 'try' : 'tries'}). I accept only with the 4-digit code the joining device itself shows, as the person or the joining side's agent tells it.`);
+        }
+        wrongCodes.delete(row.id);
+        await link.remote.decide(row.id, false);
+        return failure(`That was the third code that is not the one ${row.name} asked with, so I declined its request. It can ask again; I tell the person.`);
+      }
+      wrongCodes.delete(row.id);
       const ends = replaced(row) > 0 && args.replace !== false;
       // a phone of this PC's own account: "This company only", as the window's button of that name (acceptScope)
       const scope = row.accountPhone && !row.via ? acceptScope(ctx.services.host.app) : {};

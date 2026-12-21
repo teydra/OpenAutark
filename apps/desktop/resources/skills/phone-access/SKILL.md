@@ -159,8 +159,9 @@ Linking a PC: `devices.connect` with a code – the person's My ID for one of th
 person's (Settings › Devices on any device of the company shows both). In Secure mode the person enters the code
 themselves; in Trust AI mode my request goes out at once and returns the 4-digit code (from another caller the person
 here says yes first). On the company's side a person accepts with that code, or its own agent in Trust AI mode with
-`devices.requests` and `devices.decide` – when I started the request for the same person, or the person asked for it,
-I accept there with the code my `devices.connect` returned. On the same network the devices find each
+`devices.requests` and `devices.decide`. That agent is the company's own on the other side, not me: it accepts only
+with the code it gets from the joining side – the person reads it on the joining device, or I pass on the code my
+`devices.connect` returned – never from its list, and only for a request the person asked for. On the same network the devices find each
 other directly. In different networks they find each other by the code at the meeting server (`devices.relay`; by default Autark's own,
 `wss://telecoding-relay.onrender.com/autark`) and then talk directly where they can; a sealed tunnel through it is the
 last way and cannot read anything. The Android app and the iPhone app use the same server. `devices.list` shows `meetingServer`.

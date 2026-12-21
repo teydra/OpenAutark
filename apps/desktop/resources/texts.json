@@ -194,8 +194,8 @@
    ]
   },
   "skills/app-guide/SKILL.md": {
-   "v": 22,
-   "sha256": "92d53b279a3b38a988c757b67f903303092223c261663af4ac4b6f3d6971d50c",
+   "v": 23,
+   "sha256": "1ba89231b9ba26b9932526ed8a15ecaaa27d5653c6b2eab6746466663be52e78",
    "uses": [
     "agents.archive",
     "agents.create",
@@ -484,8 +484,8 @@
    ]
   },
   "skills/phone-access/SKILL.md": {
-   "v": 29,
-   "sha256": "872b9e30858b7a185148434bb0c31ff2abaa83920bb4db8a55316ecabd98203a",
+   "v": 30,
+   "sha256": "f0e5c0afb736dfb7608642fa972e88d1576a38c1892476f46ab7e78ec0f5c7d6",
    "minApp": "0.3.71",
    "uses": [
     "browser.save_totp",

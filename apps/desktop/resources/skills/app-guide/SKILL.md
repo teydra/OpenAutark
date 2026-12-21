@@ -96,8 +96,9 @@ would; a guess at how they would answer carries its sources.
 
 ## Devices, computer use and browser
 - A device joins with the Company ID or a person's My ID (Settings › Devices; `devices.connect`; skill `phone-access`).
-  `devices.requests` lists the devices asking to join with their codes; in Trust AI mode `devices.decide` accepts one
-  with the code its device shows (Secure mode: the person accepts in Settings › Devices).
+  `devices.requests` lists the devices asking to join; in Trust AI mode `devices.decide` accepts one with the code its
+  device shows, which I get from the joining side – the person reads it there – never from the list (Secure mode: the
+  person accepts in Settings › Devices).
   "Where I am" numbers the devices; `device: <n>` runs a tool on that PC, `files.send` moves a
   file there. A communication-only device runs no tools or agents. An agent stays on its PC, also while that PC
   is off – its work waits there; it moves to another of the person's PCs only when moved (`agents.update` device).

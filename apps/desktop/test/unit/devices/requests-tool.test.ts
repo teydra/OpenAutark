@@ -1,7 +1,7 @@
 // Trust AI mode accepts joins too (CEO 21.12.2026, 2.1.82 – "generell soll die KI mit Trust AI-Modus doch jede solche Sache
 // tun können"; devices/requests-tool.ts, connect-tool.ts): devices.requests lists the devices asking to join – here or on
-// another device (`via`) – with whom they join as, their code and end; devices.decide accepts with the code the joining
-// device shows, as the window's Accept does (`as`, the ticked "Replace", an account phone for this company only), and
+// another device (`via`) – with whom they join as and their end, never their code; devices.decide accepts with the code the
+// joining device shows (the third wrong one declines), as the window's Accept does (`as`, the ticked "Replace", an account phone for this company only), and
 // refuses a code that differs, Secure mode (in my own words) and anyone but this company's own agent. devices.connect from
 // this company's own agent in Trust AI mode asks as the window does – the profile name, no stop at 'confirm' –; anyone
 // else's still waits for the person's yes.
@@ -23,6 +23,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { RemoteIncoming, RemoteOutgoing, RemoteState } from '../../../src/shared/model/remote.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { localAgentTurn, type ToolContext, type ToolOutput } from '../../../src/runtime/tools/types.ts';
+import { World, settle } from '../company/rig.ts';
 
 const stubs = { computer: { activity: {} } as unknown as ComputerService, browser: {} as BrowserService, phone: {} as AdbPhone };
 const MIRA = { id: 'ag_mira', name: 'Mira' } as Agent;
@@ -33,17 +34,19 @@ const NOTEBOOK: RemoteIncoming = {
   id: 'rq_note', kind: 'company', deviceKind: 'pc', deviceId: 'dev_note', name: 'Notebook', fingerprint: 'f'.repeat(64), code: '4821',
   expiresAt: ENDS, proposedName: 'Stanislaus', user: { n: 1, name: 'Stanislaus' }, as: '1:Stanislaus',
 };
-/** Lena's phone pairing again with her My ID; the request waits on the Tower. */
+/** Lena's phone asking with her My ID; the request waits on the Tower (a row held elsewhere carries no `replaces`, remote/shown.ts). */
 const PHONE: RemoteIncoming = {
   id: 'rq_phone', kind: 'personal', deviceKind: 'phone', deviceId: 'dev_pix', name: 'Pixel', fingerprint: 'e'.repeat(64), code: '0937',
-  expiresAt: ENDS, user: { n: 2, name: 'Lena' }, as: '2:', via: { deviceId: 'dev_tower', name: 'Tower' }, replaces: [{ id: 'dev_pix_old', name: 'Pixel' }],
+  expiresAt: ENDS, user: { n: 2, name: 'Lena' }, as: '2:', via: { deviceId: 'dev_tower', name: 'Tower' },
 };
+/** The same phone pairing again on this PC: Accept ends its older row, as the window's ticked box. */
+const AGAIN: RemoteIncoming = { ...PHONE, id: 'rq_again', via: undefined, replaces: [{ id: 'dev_pix_old', name: 'Pixel' }] };
 const WAITING: RemoteOutgoing = { id: 'ro_1', typed: '482913071', kind: 'company', company: 'Dojo', myName: 'Mia', deviceId: 'dev_tower', name: 'Tower', fingerprint: 'f'.repeat(64), code: '4821', status: 'waiting', expiresAt: ENDS };
 
-function rig(opts: { mode?: 'trust' | 'secure'; rows?: RemoteIncoming[]; app?: unknown; answer?: RemoteOutgoing } = {}) {
+function rig(opts: { mode?: 'trust' | 'secure'; rows?: RemoteIncoming[]; app?: unknown; answer?: RemoteOutgoing; remote?: DeviceLink['remote'] } = {}) {
   const decided: Array<[string, boolean, Record<string, unknown>]> = [];
   const asked: Array<Record<string, unknown>> = [];
-  const link: DeviceLink = {
+  const link: DeviceLink = opts.remote ? { remote: opts.remote, meeting: { state: () => ({ status: 'connected', peersOnline: 0, relayed: [] }) } } : {
     remote: {
       ids: () => ({ companyId: '482913071' }),
       connect: async (input) => { asked.push({ ...input }); return opts.answer ?? WAITING; },
@@ -73,17 +76,18 @@ function rig(opts: { mode?: 'trust' | 'secure'; rows?: RemoteIncoming[]; app?: u
 
 const textOf = (output: ToolOutput) => output.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 
-test('devices.requests: who asks, as whom, its code and end – here and on another device – and per mode what happens next', async () => {
-  const { tools, run } = rig();
+test('devices.requests: who asks, as whom and its end – here and on another device – never its code, and per mode what happens next', async () => {
+  const { tools, run } = rig({ rows: [NOTEBOOK, PHONE, AGAIN] });
   const list = tools.get('devices.requests')!;
   assert.equal(list.localAgentOnly, true);
   assert.equal(list.remote, undefined, 'it runs on this device');
   const out = (await run('devices.requests', {})).structured as { waiting: Array<Record<string, unknown>>; note: string };
   assert.deepEqual(out.waiting, [
-    { id: 'rq_note', device: 'Notebook', deviceKind: 'pc', joinsAs: "Stanislaus's device – Stanislaus is in this company already, so it opens what Stanislaus can", code: '4821', endsAt: '2026-12-21T16:30:00.000Z' },
-    { id: 'rq_phone', device: 'Pixel', deviceKind: 'phone', joinsAs: "Lena's device", code: '0937', endsAt: '2026-12-21T16:30:00.000Z', waitsOn: 'Tower', replacesOlder: 1 },
-  ]);
-  assert.equal(out.note, 'devices.decide accepts one with the code its device shows, or declines it.');
+    { id: 'rq_note', device: 'Notebook', deviceKind: 'pc', joinsAs: "Stanislaus's device – Stanislaus is in this company already, so it opens what Stanislaus can", endsAt: '2026-12-21T16:30:00.000Z' },
+    { id: 'rq_phone', device: 'Pixel', deviceKind: 'phone', joinsAs: "Lena's device", endsAt: '2026-12-21T16:30:00.000Z', waitsOn: 'Tower' },
+    { id: 'rq_again', device: 'Pixel', deviceKind: 'phone', joinsAs: "Lena's device", endsAt: '2026-12-21T16:30:00.000Z', replacesOlder: 1 },
+  ], 'the code comes from the joining side: one copied from this list would prove nothing');
+  assert.equal(out.note, 'devices.decide accepts one with the 4-digit code its device shows – the person reads it there, or the agent that ran devices.connect on that device has it – or declines it.');
   const secure = (await rig({ mode: 'secure' }).run('devices.requests', {})).structured as { note: string };
   assert.equal(secure.note, 'In Secure mode Mia accepts in Settings › Devices; I tell them which device asks.');
   const none = (await rig({ rows: [] }).run('devices.requests', {})).structured as { waiting: unknown[]; note: string };
@@ -102,28 +106,61 @@ test('a Trust agent accepts with the code the joining device shows: the window\'
 });
 
 test('a request held on another device is decided there; a phone pairing again ends its older rows as the ticked box does', async () => {
-  const ticked = rig();
-  const out = await ticked.run('devices.decide', { id: 'rq_phone', accept: true, code: '0937' });
-  assert.deepEqual(ticked.decided, [['rq_phone', true, { as: '2:', replace: true }]]);
-  assert.deepEqual([(out.structured as Record<string, unknown>).replacedOlder, (out.structured as Record<string, string>).next], [1, 'Tower holds the request and hands Pixel the company\'s key when it asks next; devices.list shows it once it has joined.']);
-  const kept = rig();
-  await kept.run('devices.decide', { id: 'rq_phone', accept: true, code: '0937', replace: false });
-  assert.deepEqual(kept.decided, [['rq_phone', true, { as: '2:' }]], 'replace: false keeps them');
+  const held = rig();
+  const there = await held.run('devices.decide', { id: 'rq_phone', accept: true, code: '0937' });
+  assert.deepEqual(held.decided, [['rq_phone', true, { as: '2:' }]]);
+  assert.equal((there.structured as Record<string, string>).next, 'Tower holds the request and hands Pixel the company\'s key when it asks next; devices.list shows it once it has joined.');
+  const ticked = rig({ rows: [AGAIN] });
+  const out = await ticked.run('devices.decide', { id: 'rq_again', accept: true, code: '0937' });
+  assert.deepEqual(ticked.decided, [['rq_again', true, { as: '2:', replace: true }]]);
+  assert.equal((out.structured as Record<string, unknown>).replacedOlder, 1);
+  const kept = rig({ rows: [AGAIN] });
+  await kept.run('devices.decide', { id: 'rq_again', accept: true, code: '0937', replace: false });
+  assert.deepEqual(kept.decided, [['rq_again', true, { as: '2:' }]], 'replace: false keeps them');
 });
 
-test('a code that differs, or none, accepts nothing; Decline needs no code', async () => {
+test('a code that differs, or none, accepts nothing; the third declines the request; Decline needs no code', async () => {
   const { decided, run } = rig();
-  for (const code of ['1234', undefined, '48210']) {
+  for (const [code, left] of [['1234', '2 more tries'], [undefined, '1 more try']] as const) {
     const out = await run('devices.decide', { id: 'rq_note', accept: true, ...(code === undefined ? {} : { code }) });
     assert.equal(out.isError, true);
-    assert.match(textOf(out), /^That is not the code Notebook asked with, so I accepted nothing\./);
+    assert.ok(textOf(out).startsWith(`That is not the code Notebook asked with, so I accepted nothing (${left}).`), textOf(out));
   }
   assert.deepEqual(decided, []);
+  const third = await run('devices.decide', { id: 'rq_note', accept: true, code: '48210' });
+  assert.equal(third.isError, true);
+  assert.match(textOf(third), /^That was the third code that is not the one Notebook asked with, so I declined its request\./);
+  assert.deepEqual(decided, [['rq_note', false, {}]], 'a guess of the 4 digits ends at the third try');
   const gone = await run('devices.decide', { id: 'rq_gone', accept: true, code: '4821' });
   assert.match(textOf(gone), /No device asks to join with the id rq_gone any more/);
-  const declined = await run('devices.decide', { id: 'rq_note', accept: false });
+  const declined = await run('devices.decide', { id: 'rq_phone', accept: false });
   assert.equal(declined.isError, undefined);
-  assert.deepEqual(decided, [['rq_note', false, {}]]);
+  assert.deepEqual(decided, [['rq_note', false, {}], ['rq_phone', false, {}]]);
+  const again = rig({ rows: [AGAIN] });
+  await again.run('devices.decide', { id: 'rq_again', accept: true, code: '1111' });
+  await again.run('devices.decide', { id: 'rq_again', accept: true, code: '0937' });
+  assert.deepEqual(again.decided, [['rq_again', true, { as: '2:', replace: true }]], 'the right code after a wrong one accepts');
+});
+
+test('over the real requests of two devices: the code the joining device shows accepts it, as the window\'s Accept does', async () => {
+  const world = new World({ realNumbers: true });
+  const alpha = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const delta = await world.add('Delta', 'http://10.0.0.4:47812', { setUp: false });
+  const asking = await world.ask(delta, alpha.company.ids().myId!);
+  assert.match(asking.code ?? '', /^\d{4}$/, 'the joining device shows its code');
+  const { run } = rig({ remote: alpha.remote });
+  const listed = (await run('devices.requests', {})).structured as { waiting: Array<Record<string, unknown>> };
+  assert.equal(listed.waiting.length, 1);
+  assert.equal('code' in listed.waiting[0]!, false);
+  const id = String(listed.waiting[0]!.id);
+  const wrong = await run('devices.decide', { id, accept: true, code: asking.code === '0000' ? '0001' : '0000' });
+  assert.equal(wrong.isError, true);
+  assert.equal(alpha.remote.state().incoming.length, 1, 'a wrong code leaves the request waiting');
+  const ok = await run('devices.decide', { id, accept: true, code: asking.code });
+  assert.equal(ok.isError, undefined, textOf(ok));
+  await settle(20);
+  assert.equal(delta.remote.state().outgoing?.status, 'accepted', 'Delta joined');
 });
 
 test('Secure mode: devices.decide is the person\'s own step, said in my own words; nothing is decided', async () => {
@@ -186,7 +223,7 @@ test('devices.connect from this company\'s own agent in Trust AI mode asks as th
   assert.deepEqual(named.asked, [{ code: '482913071', name: 'Stanislaus' }]);
 });
 
-test('devices.connect from anyone else, or in Secure mode, still waits for the person\'s yes', async () => {
+test('devices.connect from anyone else, or in Secure mode at run level (through the registry the Secure gate refuses first, with connectText), still waits for the person\'s yes', async () => {
   const confirm: RemoteOutgoing = { ...WAITING, code: '', status: 'confirm' };
   const secure = rig({ mode: 'secure', answer: confirm });
   const out = await secure.run('devices.connect', { code: '482913071' });
