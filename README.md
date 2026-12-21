@@ -214,8 +214,8 @@ under a separate operating-system user or in a virtual machine, and connect only
 ## Network connections
 
 Autark has **no crash reporting and no tracking of what you do**. The one thing it counts is described in
-[What Autark counts](#what-autark-counts): an anonymous number of how often and how regularly Autark is used. It is
-always on and has no switch. These are the
+[What Autark counts](#what-autark-counts): an anonymous number of how often and how regularly Autark is used. On a computer it is
+always on and has no switch; the Android app has its own. These are the
 connections the app makes. Settings named below live in `settings.json` in Autark's data folder and in the Settings
 pages.
 
@@ -225,7 +225,7 @@ pages.
 |---|---|---|---|
 | GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: every minute while the window is open, every 15 minutes in the tray. Android: every 30 minutes | The check has no switch. Desktop downloads a new version by itself |
 | Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other by Remote ID; a phone that cannot reach the PC directly is tunnelled through it. It sees addresses and end-to-end encrypted bytes | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
-| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour; once a day also on how many of the last 7 days it was used (a number 1–7). See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch |
+| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour; once a day also on how many of the last 7 days it was used (a number 1–7). See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch on a computer; Android: its own switch \
 | STUN (`stun.cloudflare.com`) | Two of your PCs learn their public address for a direct WebRTC connection (phones have no WebRTC way since 02.12.2026) | When a PC links to another one that no address reaches | `devices.stun: []` or `devices.rtc: false` |
 | OpenRouter (`openrouter.ai/api/v1/models`) | Public price list of AI models | One GET a day, sends no data of yours | No switch |
 | `openautark.com/model-priors.json` (ours) | Our rating of AI models, a static file | One GET a day, sends no data of yours | No switch |
@@ -283,7 +283,7 @@ is everything that is sent:
   (0.3.49 to 0.3.70, `usage.count` in `settings.json`) is gone and an old value of it is dropped on reading. The
   environment variable AUTARK_NO_COUNT stays as a test override that forces the count off, so test runs and builds never
   count. The Android app keeps its own switch "Count my use anonymously", on by default (its first screen, and Settings ›
-  General once it is paired): it covers only that phone's count, and no PC changes it.
+  General once it is paired): it covers only that phone's count, and no PC changes it (phone app 0.3.73 or later).
 - **Where in the code:** desktop [`apps/desktop/src/runtime/usage/`](apps/desktop/src/runtime/usage) (`signal.ts` is the
   whole request, `service.ts` decides when), Android
   [`apps/android/app/src/main/java/com/teydralab/autark/android/usage/`](apps/android/app/src/main/java/com/teydralab/autark/android/usage)
