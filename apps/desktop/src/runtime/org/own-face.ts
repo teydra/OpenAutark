@@ -4,7 +4,7 @@
 // an update, for every agent that has none yet). The task is the agent's own (made by it, owned by it): it wakes only the agent,
 // no line in a chat and no ping to the person. Its key is stable – `face-voice:<agentId>` – so an agent gets it once, however
 // often a start runs, and a task the person dropped is not made again; one the agent finished is made once more (once, never again: faceTaskAgainKey) when the company opens and the agent has no face or voice – lost to a stale row, 10.12.2026. The agent does the work in its own run
-// with the agent-portrait skill: a look line (agents.update look) and the portrait (media.image or its engine's image tool).
+// with the skill page team/portrait: a look line (agents.update look) and the portrait (media.image or its engine's image tool).
 // No step of it needs a shell or a permission (Konrad 10.12.2026: in Secure mode a dice roll in the shell asked the person,
 // and their first question waited behind that ask): the app rolls the portrait's dice into the task and picks the voice
 // (agents.update voice "auto").
@@ -37,7 +37,7 @@ export const FACE_STAGGER_MS = 90_000;
 export const FACE_WAIT_WHY = 'it starts in a few minutes, so my first chat is not held up';
 
 /**
- * The portrait's dice (skill agent-portrait step 2): its lists and how many sparks each has. The app rolls them – a model
+ * The portrait's dice (team/portrait, step 2): its lists and how many sparks each has. The app rolls them – a model
  * picks the same few by itself, and a shell roll asks the person for permission in Secure mode.
  */
 export const PORTRAIT_DICE = { hair: 36, clothing: 32, artefact: 32, vibe: 16, age: 12, build: 12 } as const;
@@ -68,14 +68,14 @@ export function needsVoice(agent: Agent): boolean { return !agent.voice?.name; }
 export function needsFace(agent: Agent): boolean { return agent.avatar.kind !== 'image'; }
 
 /**
- * What the task says: only what the skill cannot know – to open agent-portrait – and why this task exists (the skill holds every
+ * What the task says: only what the skill cannot know – to open team/portrait – and why this task exists (the skill holds every
  * step: seeds, look line, the portrait, the photo that stays, no image model yet).
  */
 export function faceTaskNotes(asked: boolean, agent: Agent): string {
   const needs = [...(needsFace(agent) ? ['face'] : []), ...(needsVoice(agent) ? ['voice'] : [])].join(' and ');
   const why = asked ? 'The person asked me for a new portrait.' : `I have no ${needs} of my own yet; this task is mine, the person is not asked.`;
   const dice = asked || needsFace(agent) ? [`Dice the app rolled for my portrait: ${rollDice()}.`] : [];
-  return ['Open the skill agent-portrait and follow it.', why, ...dice].join('\n');
+  return ['Open team/portrait (knowledge.open team/portrait) and follow it.', why, ...dice].join('\n');
 }
 
 /**

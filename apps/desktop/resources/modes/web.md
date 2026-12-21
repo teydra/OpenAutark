@@ -4,10 +4,8 @@ name: Web
 description: Web development - scaffold or change sites and web apps, run the dev server, check the live preview, write and run tests, and prepare deploys with a checklist.
 skills:
   - web-dev-workflow
-  - task-ownership
+  - tasks
   - rich-answers
-  - proactive-follow-ups
-  - human-minimal-handoff
 tools:
   - "tasks.*"
   - "chat.*"

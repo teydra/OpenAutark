@@ -1,7 +1,7 @@
 // <data>/STATUS.md – the one generated page that says, per part of the app, whether it runs (ok), runs on a stand-in
 // (fallback), waits and goes on by itself (waits) or needs the person (needs you), plus the last problems from the log.
 // "Die KI muss genau wissen, was im System passiert, ohne überladen zu sein": every agent's prompt carries ONE line about
-// it ("System: …", the first part that is not ok and how many more), the skill system-doctor
+// it ("System: …", the first part that is not ok and how many more), the skill page autark/doctor
 // tells how to read and repair from it. Built like the README writer (root/readme.ts): a pure text builder, written
 // only when the text changed, as the app's own write, gathered for GATHER_MS after a bus event or a new log problem.
 // Einfach-Runde 29.11.2026: one facts function (statusFacts) feeds both the page and the prompt line – never a second check.
@@ -226,7 +226,7 @@ export function statusText(facts: StatusFacts): string {
   return [
     '# System status',
     '',
-    'Written by the app and kept current; an edit here is overwritten. Each line starts with: ok (runs), fallback (runs on a stand-in), waits (goes on by itself) or needs you (a person or an agent has to act). Diagnosis and repair: skill system-doctor.',
+    'Written by the app and kept current; an edit here is overwritten. Each line starts with: ok (runs), fallback (runs on a stand-in), waits (goes on by itself) or needs you (a person or an agent has to act). Diagnosis and repair: knowledge.open autark/doctor.',
     '',
     ...(lines.length ? lines.map((entry) => `${entry.word} – ${entry.part}: ${entry.reason}`) : ['No part could be read yet.']),
     '',

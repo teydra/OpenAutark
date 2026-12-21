@@ -5,8 +5,8 @@ description: Write and edit text in the person's or brand's voice - posts, scrip
 skills:
   - writing-style
   - rich-answers
-  - memory-hygiene
-  - task-ownership
+  - memory
+  - tasks
   - research-report
 tools:
   - "files.*"

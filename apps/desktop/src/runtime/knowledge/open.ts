@@ -1,11 +1,14 @@
 // Opening what the one search found, by its id, page by page: a note (a chat range's note brings its original lines, a range of
-// one's own runtime its turns), a skill, a
-// home-project text, a secret's catalog line, the chat lines around a hit or an earlier answer of one's own. A skill of the home
+// one's own runtime its turns), a skill (2.1.89: with its pages' names; a page or file by `<skill>/<page>`, an old merged name as
+// what it became), a home-project text, a secret's catalog line, the chat lines around a hit or an earlier answer of one's own. A skill of the home
 // project or of a folder is opened by the tool itself (tools/builtin/find.ts).
 // Owns: the ids and the paging. Never: returns a secret value, another chat than the agent's own or more than one page.
 
+import { readFileSync } from 'node:fs';
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { parseFrontMatter } from '../skills/frontmatter.ts';
+import { withoutWindow } from '../skills/skill-file.ts';
 import { externalMarker } from '../../shared/text/external.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import type { Row } from '../db/database.ts';
@@ -119,9 +122,55 @@ export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agent
     const file = home ? services.agentCore!.homes!.instructionsIn(home).find((item) => item.route === value) : undefined;
     return file ? paged(`${externalMarker({ kind: 'project', folder: 'my home project' })}\n\n${file.text}`, page) : gone();
   }
-  if (prefix === 'note' || (prefix !== 'skill' && /\.md$/i.test(id))) return openNote(services, tree, agentId, prefix === 'note' ? value : id, page);
-  const name = prefix === 'skill' ? value : id;
-  const skill = services.skills.get(name, agentId) ?? gone();
-  const opened = paged(skill.body, page);
-  return { ...opened, text: `${opened.page === 1 ? `Skill ${name}, loaded – how I work where it fits my task (folder: ${skill.info.path})\n\n` : ''}${opened.text}` };
+  if (prefix === 'note') return openNote(services, tree, agentId, value, page);
+  if (prefix !== 'skill' && /\.md$/i.test(id)) {
+    try {
+      return openNote(services, tree, agentId, id, page);
+    } catch (error) {
+      if (!(error instanceof WorkforceError) || error.code !== 'not_found' || !id.includes('/')) throw error; // 2.1.89: else maybe a skill's page, autark/settings.md
+    }
+  }
+  return openSkill(services, agentId, prefix === 'skill' ? value : id, page);
+}
+
+const readable = (body: string): string => withoutWindow(body).trim();
+
+/**
+ * 2.1.89: a skill by its name, one of its pages by `<skill>/<page>` (`<skill>/<file>` for any other file of its folders). An old
+ * name a merged skill took in opens what it became and says so. A skill's own text ends with its pages' names and
+ * descriptions – their text loads only when one is opened.
+ */
+function openSkill(services: RuntimeServices, agentId: string, ref: string, page?: number): Opened {
+  const slash = ref.indexOf('/');
+  const asked = (slash < 0 ? ref : ref.slice(0, slash)).trim();
+  const inner = slash < 0 ? '' : ref.slice(slash + 1).trim();
+  const skills = services.skills;
+  const resolved = skills.resolve?.(asked, agentId) ?? { name: asked };
+  const name = resolved.name;
+  const skill = skills.get(name, agentId) ?? gone();
+  const pages = skills.pages?.(name, agentId) ?? [];
+  const target = inner || resolved.page || '';
+  const moved = name === asked ? '' : resolved.page && !inner ? `(${asked} is now the page ${name}/${resolved.page})\n` : `(${asked} is now part of the skill ${name})\n`;
+  if (target) {
+    const pageName = target.replace(/\.md$/i, '').toLowerCase();
+    const found = target.includes('/') ? undefined : pages.find((one) => one.name === pageName);
+    const file = found?.file ?? skills.file?.(name, target, agentId);
+    if (file) {
+      const raw = readFileSync(file, 'utf8');
+      if (raw.includes('\u0000')) throw new WorkforceError('bad_request', `${target} is not a text file.`);
+      const shown = found || /\.md$/i.test(file) ? readable(parseFrontMatter(raw).body) : raw;
+      const opened = paged(shown, page);
+      const head = found ? `Skill ${name}, page ${found.name}, loaded for this work (file: ${file})` : `Skill ${name}, file ${target} (file: ${file})`;
+      return { ...opened, text: `${opened.page === 1 ? `${moved}${head}\n\n` : ''}${opened.text}` };
+    }
+    if (inner) {
+      const names = pages.map((one) => one.name).join(', ');
+      throw new WorkforceError('not_found', `The skill ${name} has no page or file ${inner}.${names ? ` Its pages: ${names}.` : ''}`);
+    }
+  }
+  const list = pages.length
+    ? `\n\nPages of ${name} (each opens with knowledge.open ${name}/<page>):\n${pages.map((one) => `- ${one.name}${one.description ? ` – ${one.description}` : ''}`).join('\n')}`
+    : '';
+  const opened = paged(`${readable(skill.body)}${list}`, page);
+  return { ...opened, text: `${opened.page === 1 ? `${moved}Skill ${name}, loaded – how I work where it fits my task (folder: ${skill.info.path})\n\n` : ''}${opened.text}` };
 }

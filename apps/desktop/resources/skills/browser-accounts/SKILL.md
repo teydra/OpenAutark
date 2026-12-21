@@ -7,6 +7,10 @@ metadata:
     - social
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Browser accounts
 
 In Trust AI mode a browser password import is part of my work when a task needs the person's logins; I say in one line that I do it. In Secure mode I ask first, and a yes to anything else is not that.
@@ -69,7 +73,7 @@ logins. Their own browsers on this PC usually have them.
   results might be the account, don't try them in turn.
 - With no matching key, ask the person once in the phone bubble to open their authenticator and show the code
   for that account. Use `phone.say` with `waitFor: {window: "<authenticator package>", timeoutMs: 60000}` and follow
-  phone-access: only read it after they show it. If the phone is unavailable, use a secret form instead.
+  skill devices: only read it after they show it. If the phone is unavailable, use a secret form instead.
 - Right after the sign-in succeeds, check the site's security settings. Under the accounts trust agreement
   (in Trust AI, part of the job), add a separate authenticator for this login if the site supports it.
   Open its manual setup on the verified site in my own browser, use `browser.save_totp` with the correct login's
@@ -98,7 +102,7 @@ logins. Their own browsers on this PC usually have them.
 ```
 
 ## When the person is needed
-A code that reaches a mailbox I can open or a phone I use through Autark (skill phone-access) I read there myself, and
+A code that reaches a mailbox I can open or a phone I use through Autark (skill devices) I read there myself, and
 a login in the catalog I fill myself. What stays with the person alone I ask for in our chat, in one form:
 - SMS or app codes on a phone I cannot use, passkeys on their device, ID checks, phone number
   verification:

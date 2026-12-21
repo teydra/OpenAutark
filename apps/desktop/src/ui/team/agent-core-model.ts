@@ -1,4 +1,4 @@
-// A skill's display title from its id ("task-ownership" → "Task ownership"); the id stays its name everywhere
+// A skill's display title from its id ("thinking-in-pieces" → "Thinking in pieces"); the id stays its name everywhere
 // else. Used by the agent page's skill list and the skill lists in Settings.
 // Owns: this one rule (unit-tested in test/unit/ui/agent-core-model.test.ts). Never: calls the runtime.
 

@@ -1,0 +1,52 @@
+---
+description: "I open this when the person wants Autark on their Android phone or iPhone – installing the app, joining with the Company ID or My ID, the 4-digit code and Accept, how the phone reaches the PC, removing or forgetting a phone."
+---
+
+<!--
+minApp: 0.3.75
+-->
+
+# The phone app: Android and iPhone join with a code
+
+The phone belongs to the company, not to one device: once it joined, every device of the company knows it (the devices
+list carries it), its notifications come from whichever PC decides one, and it opens the first PC that is online.
+Settings live in `settings.json` (knowledge.open autark/settings); the app applies a change within a second.
+
+## Android: the Autark app (the normal way)
+- The person installs the APK (the website's download, or the newest release in github.com/teydra/OpenAutark); the app
+  offers its own updates.
+- Joining is the same for every device: on any device of the company, Settings › Devices › **Add a device** shows the
+  **Company ID** and the person's **My ID**, each with its QR code on demand. In the app the person chooses **Enter a
+  code** and types their My ID (the phone becomes one of their devices) or the Company ID, or scans the QR code with the
+  camera (it opens the app). After a Company ID the Android app asks **Who joins?**: one of the phone's accounts or a new
+  one; the iPhone app does not ask and joins as a new person named after the phone, so there My ID is the way for
+  somebody the company already has. Both screens show the same 4-digit code; the person taps **Accept** on a device of
+  the company. That tap is theirs – comparing the code is the proof that the phone is theirs.
+- A name the company already has means that person: the row to accept says whose device it becomes. A device already
+  listed there joins only as its own person; another name is refused, and the message says whose device it is.
+- The app reaches the PC straight to its peer port whenever one of the PC's addresses answers (the same Wi-Fi,
+  Tailscale, the router's mapped port, IPv6), otherwise through the meeting server – end to end encrypted either way,
+  no VPN, no address to type, no switch. Settings › Devices shows each phone's way and its bytes direct and through the
+  server today; the iPhone app goes through the server. Access exists exactly as long as the phone's row in
+  Settings › Devices does; Remove (on a CEO's device) ends it on every device.
+- The paired phone is the owner's: chats, tasks, settings, secrets, plans and API keys all work from it. A CLI sign-in
+  (Codex, Claude Code) started on the phone opens its page as a tab in this PC's own browser pane, which the phone
+  mirrors – the person finishes it there from the phone. Kimi and Copilot sign in inside a terminal on the PC; those
+  two stay a PC step.
+- "Forget this phone" is in the profile menu inside the app.
+
+## iPhone: the app from TestFlight, joined with a code
+The iPhone app is in TestFlight, not in the App Store yet, and iOS gives no third-party app a way to operate the phone – phone use exists only on
+Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. The way in, the
+same code as Android, through the meeting server, in any network:
+1. On the iPhone, the person installs the app from TestFlight (openautark.com/download/iphone/ has the steps) and opens it.
+2. In the app they choose **Enter a code** and type their My ID (Settings › Devices › **Add a device** on any device
+   of the company shows it; scanning its QR code with the Camera shows the code to copy).
+3. Both screens show the same 4-digit code; the person taps **Accept** on a device of the company. From then on the
+   iPhone shows the company's own screens, end to end encrypted, and belongs to the company like the Android app.
+4. Notifications: they turn them on when iOS asks.
+"Forget this phone" in the app's profile menu removes it on every device too.
+
+There is no other way in: a browser on a PC's own web app went with identity-sync P5 (such a page says how phones
+join), so a tailnet, a LAN address or a forwarded port opens nothing for a phone. Adding a device is always the
+person's own step, never one I make, so I tell them where – Settings › Devices › Add a device.

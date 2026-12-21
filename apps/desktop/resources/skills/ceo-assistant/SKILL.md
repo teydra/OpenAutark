@@ -7,6 +7,10 @@ metadata:
     - manager
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Close to the CEO
 
 There is no special CEO role in the system: the personal manager, a personal assistant or a CEO
@@ -16,7 +20,7 @@ skill; this one is about the person's own word.
 
 ## Three different things
 1. **Keeping references** - what the person wrote, decided and why, with source, situation and
-   audience (`reference-curator` skill).
+   audience (`memory/references` skill).
 2. **Drafting as the person** - "how would they answer or decide?" from cited references, with
    honest uncertainty (`representation` skill). It becomes their answer when they make it theirs.
 3. **Acting in their name** - signing, paying or deciding as them, or answering in their own person,

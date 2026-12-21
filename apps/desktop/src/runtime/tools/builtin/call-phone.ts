@@ -1,7 +1,7 @@
 // 3.1.161 (Konrad 10.12.2026: no settings screen – the person tells their AI "answer my calls when I don't pick up" and
 // the agent does the rest): call.phone – this PC's phone line (settings.calls.phone, shared/model/phone-answer.ts), named
 // for the line, not for one job (Vera 10.12.2026): status or set; for incoming calls whether the AI answers, the answering agent, hours, language, the provider fields the setup skill
-// (answer-my-phone) fills, and what Autark makes (route id, local port – both picked once, webhook address). Its status names what is
+// (devices/phone-calls) fills, and what Autark makes (route id, local port – both picked once, webhook address). Its status names what is
 // missing, whether the public address still reaches this PC (one probe through it – a quick tunnel's address dies on
 // restart without a sign), whether a call would be answered now and why not, and the carrier codes that send missed calls to the
 // receiving number – the agent types one into the person's dialer and the person's tap on Call is the one confirm.
@@ -53,7 +53,7 @@ async function status(s: RuntimeServices, ringSeconds?: number): Promise<Record<
 export const callPhone = defineTool<Args>({
   name: 'call.phone',
   oldFields: { agentId: 'agent' },
-  description: "Shows or sets this PC's phone line: who answers the person's incoming calls, and when. The line is the person's own provider number (Twilio). When they ask me to take their calls, an agent answers while they are busy or do not pick up, takes a note and posts it to them. status tells what is set or missing, whether the public address still reaches this PC, whether a call is answered now, and the carrier codes that forward missed calls (tel: links for phone.open). The skill answer-my-phone guides the setup. Buying a number and changing the forwarding stay with the person, because both change what they pay or how they are reached.",
+  description: "Shows or sets this PC's phone line: who answers the person's incoming calls, and when. The line is the person's own provider number (Twilio). When they ask me to take their calls, an agent answers while they are busy or do not pick up, takes a note and posts it to them. status tells what is set or missing, whether the public address still reaches this PC, whether a call is answered now, and the carrier codes that forward missed calls (tel: links for phone.open). knowledge.open devices/phone-calls guides the setup. Buying a number and changing the forwarding stay with the person, because both change what they pay or how they are reached.",
   inputSchema: {
     type: 'object',
     properties: {

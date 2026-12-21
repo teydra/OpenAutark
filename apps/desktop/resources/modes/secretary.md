@@ -3,11 +3,9 @@ key: secretary
 name: Secretary
 description: Private life assistant - reminders, appointments, errands, personal admin and household paperwork; discreet and separate from company work.
 skills:
-  - task-ownership
-  - proactive-follow-ups
-  - human-minimal-handoff
+  - tasks
   - rich-answers
-  - memory-hygiene
+  - memory
 tools:
   - "*"
 category: personal-assistant

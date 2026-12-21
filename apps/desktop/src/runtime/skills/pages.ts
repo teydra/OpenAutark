@@ -1,0 +1,115 @@
+// 2.1.89: a skill's pages – top-level .md files beside SKILL.md (not SKILL.md or README.md), in no prompt, opened by
+// `<skill>/<page>` (knowledge/open.ts). They layer along the viewer's route: the copy it sees, then the other copies and the
+// overlay folders (a folder of the skill's name without SKILL.md in a writable root) of its own, its managers', the shared
+// and the first built-in root – per page name the nearest. A page the viewer saves goes into its own copy, else into its own
+// overlay folder, so a built-in or shared skill stays as it is (skills/service.ts savePage).
+// Owns: the folder layering, the page list, one file inside the folders, the page file's text. Never: discovery, routes or the
+// cache (skills/service.ts), or a file outside the skill's folders.
+
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync, type Stats } from 'node:fs';
+import path from 'node:path';
+import type { SkillPage } from '../contracts.ts';
+import type { SkillInfo } from '../../shared/model/knowledge.ts';
+import { parseFrontMatter } from './frontmatter.ts';
+import { isPageFile, oneLine, pageText } from './skill-file.ts';
+import { fallbackDescription } from '../../shared/text/external.ts';
+
+type Copy = Pick<SkillInfo, 'name' | 'path' | 'ownerAgentId' | 'source'>;
+interface WritableRoot { dir: string; readOnly: boolean; ownerAgentId?: string }
+
+/**
+ * The folders whose files make up the skill `visible.name` for a viewer with this chain (itself, then its managers), nearest
+ * first. Ranks: own 0, each manager 1…, shared and imported, then the first built-in copy (the feed's folder is a whole copy
+ * of the shipped one); another agent's copy counts only as the one the viewer sees.
+ */
+export function skillFolders(visible: Copy, copies: readonly Copy[], roots: readonly WritableRoot[], chain: readonly string[]): string[] {
+  const rank = (owner: string | undefined, builtin: boolean): number => (owner ? chain.indexOf(owner) : chain.length + (builtin ? 0.5 : 0));
+  const seen = rank(visible.ownerAgentId, visible.source === 'builtin');
+  const layers: Array<{ dir: string; rank: number }> = [{ dir: visible.path, rank: seen < 0 ? -1 : seen }];
+  let builtin = visible.source === 'builtin';
+  for (const copy of copies) {
+    const at = rank(copy.ownerAgentId, copy.source === 'builtin');
+    if (copy.name !== visible.name || copy.path === visible.path || at < 0) continue;
+    if (copy.source === 'builtin') {
+      if (builtin) continue;
+      builtin = true;
+    }
+    layers.push({ dir: copy.path, rank: at });
+  }
+  for (const root of roots) {
+    const at = rank(root.ownerAgentId, false);
+    if (root.readOnly || at < 0) continue;
+    const dir = path.join(root.dir, visible.name);
+    if (!safeStat(path.join(dir, 'SKILL.md')) && safeStat(dir)?.isDirectory()) layers.push({ dir, rank: at });
+  }
+  layers.sort((a, b) => a.rank - b.rank); // stable: the visible copy first inside its rank, then root order
+  return [...new Set(layers.map(layer => layer.dir))];
+}
+
+/** The pages in these folders, per page name the first folder's, alphabetical. */
+export function folderPages(skill: string, folders: readonly string[]): SkillPage[] {
+  const found = new Map<string, SkillPage>();
+  for (const dir of folders) {
+    for (const file of safeFiles(dir).filter(isPageFile)) {
+      const name = file.slice(0, -3).toLowerCase();
+      if (found.has(name)) continue;
+      const full = path.join(dir, file);
+      found.set(name, { skill, name, file: full, description: pageDescription(full) });
+    }
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One file by its relative path, the first folder that has it; never an absolute path, `..`, or a link out of the folder. */
+export function folderFile(folders: readonly string[], relative: string): string | undefined {
+  const parts = relative.replace(/\\/g, '/').split('/').filter(Boolean);
+  if (!parts.length || path.isAbsolute(relative) || parts.some(part => part === '..' || part === '.' || part.includes(':'))) return undefined;
+  for (const dir of folders) {
+    const candidate = path.join(dir, ...parts);
+    if (!safeStat(candidate)?.isFile()) continue;
+    try {
+      const real = realpathSync(candidate); // not .native: the built-in folders sit in app.asar
+      const base = realpathSync(dir);
+      if (real !== base && real.startsWith(base + path.sep)) return candidate;
+    } catch { /* next folder */ }
+  }
+  return undefined;
+}
+
+/**
+ * Writes `<dir>/<page>.md`. A text with its own front matter is the whole file; else a given description heads it, or the
+ * description of the page it replaces (`before`) is kept. Returns the file and the description it now has.
+ */
+export function writePage(dir: string, page: string, text: string, given: string, before?: SkillPage): { file: string; description: string } {
+  const file = path.join(dir, `${page}.md`);
+  const description = oneLine(given);
+  const ownHead = !description && /^\uFEFF?---\r?\n/.test(text);
+  const kept = description || (before && !ownHead ? pageDescription(before.file, false) : '');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, ownHead ? text : pageText(text, kept), 'utf8');
+  return { file, description: kept || pageDescription(file) };
+}
+
+/** A page's description: its front matter's, else (with `fallback`) its first heading and sentence. */
+function pageDescription(file: string, fallback = true): string {
+  try {
+    const { data, body } = parseFrontMatter(readFileSync(file, 'utf8'));
+    const given = typeof data.description === 'string' ? oneLine(data.description) : '';
+    return given || (fallback ? fallbackDescription(body) : '');
+  } catch {
+    return '';
+  }
+}
+
+function safeStat(file: string): Stats | undefined {
+  try { return statSync(file); } catch { return undefined; }
+}
+
+/** The plain files of a folder, sorted ([] when it cannot be read). */
+function safeFiles(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name).sort();
+  } catch {
+    return [];
+  }
+}
