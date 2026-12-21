@@ -15,7 +15,7 @@
 // "Blocked" line, the apps a "once" opened for the computer helper a moment and the text a model may see (redact: the
 // vault's known values, for the engines' one choke point, engines/registry.ts). Never: decides (policy.ts), maps tool calls (tool-gate.ts), lets an agent answer.
 // 08.12.2026 (Stanislaus, task 3.4.14: "wenn sie nicht wirklich autark arbeitet, dass es eben daran liegt"): a step held
-// because of Secure mode – Trust AI would let it through, or only ask where Secure refuses – says so: the "Blocked" line
+// because of Secure mode – Trust AI would let it through – says so: the "Blocked" line
 // names Secure mode, and the agent's refusal carries the reason with where to switch, in full the first time that kind of
 // step is held in a chat during this run, short after, so the person hears it once, not on every step.
 // 09.12.2026 (a tester's real-engine run: 0 of 4 held answers named Secure mode): the request's own to-do says it too
@@ -88,7 +88,7 @@ export class Security implements SecurityService {
 
   async gate(req: GateRequest): Promise<GateResult> {
     const decision = decide(this.current(), this.places(), req);
-    if (decision.verdict === 'open' && !req.confirm) return { ok: true };
+    if (decision.verdict === 'open') return { ok: true };
     const name = this.personName();
     if (decision.verdict === 'closed') {
       const where = this.whereFrom(req);
@@ -101,7 +101,7 @@ export class Security implements SecurityService {
     if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true }; // allowed for this job already
     if (allowsLateGrant(req) && store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
     const secure = this.bySecure(req, 'ask');
-    const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, req.confirm ? undefined : stepOf(req)); // a confirm keeps no step: no settings change answers it (releaseOpened)
+    const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name, secure ? this.reasonFor(req, decision.capability, name) : undefined) };
     if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), secure ? this.reasonFor(req, decision.capability, name) : undefined) };
@@ -283,7 +283,7 @@ export class Security implements SecurityService {
     return secureReasonText(capability, name);
   }
 
-  /** Whether Secure mode itself holds this step: in Trust AI mode the same switches would let it through, or only ask where Secure refuses. */
+  /** Whether Secure mode itself holds this step: Trust AI mode would let it through (a feedback set to no stays closed there too). */
   private bySecure(req: GateRequest, verdict: 'ask' | 'closed'): boolean {
     const trust = this.trustVerdict(req);
     return trust !== undefined && STRICT[trust] < STRICT[verdict];

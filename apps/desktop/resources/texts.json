@@ -463,9 +463,8 @@
    ]
   },
   "skills/money/SKILL.md": {
-   "v": 3,
-   "sha256": "a6b60ad68dcbf37961aec28bea0edf9d92a8f6720f55d9729fade8968d282b66",
-   "minApp": "0.3.69",
+   "v": 4,
+   "sha256": "efb051311b094449352b9a8652f466b62d0bd673706247fd15eb6eb93ec947dd",
    "uses": [
     "skills.save",
     "spend.note"

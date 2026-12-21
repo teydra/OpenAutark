@@ -1,6 +1,7 @@
 // The company's security mode (owner 19.11.2026, Settings › Security): settings.json section `security`.
-// 'trust' = Trust AI mode, the open system of today: the team works everywhere; the person explains each topic in a text
-// (a file per topic) and a few switches catch the gravest steps. 'secure' = Secure mode: switches per capability, the
+// 'trust' = Trust AI mode, the open system of today: the team works everywhere and the app holds nothing for the person
+// (CEO 21.12.2026: "Da gibt's kein Allow Once, da gibt's immer erlauben"); the person explains each topic in a text (a file
+// per topic), and only the feedback switch (yes / no) is read. 'secure' = Secure mode: switches per capability, the
 // runtime holds closed what a switch closes, and when an agent needs it the app asks the person – once, always for that
 // setting, or always for that place. In Secure mode spending money is closed for good and Autark's own window and its
 // security setup are never the agents' to operate or change.
@@ -73,7 +74,7 @@ export interface SecuritySettings {
   money: Allow;
   /** Who uses this PC, in both modes (absent = 'shared'; read it with pcUseOf). */
   pcUse?: PcUse;
-  /** Agents' feedback to Autark's maker, Trust AI mode only (absent = as `message` says; read it with feedbackOf). */
+  /** Agents' feedback to Autark's maker, Trust AI mode only (absent = yes; read it with feedbackOf). */
   feedback?: Feedback;
 }
 
@@ -99,14 +100,18 @@ const sorted = (value: unknown): unknown => (Array.isArray(value) ? value.map(so
 /** Two sections (or row values) say the same, whatever order their keys came in. */
 export const sameSecurity = (a: unknown, b: unknown): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
-/** 04.12.2026 (owner: an own switch, so nothing goes out against the person's will): send / ask before each / never. */
+/**
+ * 04.12.2026 (owner: an own switch, so nothing goes out against the person's will): send / never. 'ask' (before each one)
+ * is gone since 21.12.2026 – Trust AI holds nothing – and a stored 'ask' reads as 'no': nothing goes out that the person
+ * wanted to see first, and nothing waits.
+ */
 export type Feedback = 'yes' | 'ask' | 'no';
-export const FEEDBACK_CHOICES: readonly Feedback[] = ['yes', 'ask', 'no'];
+export const FEEDBACK_CHOICES: readonly Feedback[] = ['yes', 'no'];
 
-/** What agents' feedback may do. Secure mode and unreadable settings: nothing. Never chosen: follows the messages switch. */
-export function feedbackOf(settings: Pick<SecuritySettings, 'mode' | 'message' | 'feedback'> | undefined): Feedback {
+/** What agents' feedback may do: 'yes' or 'no', never 'ask'. Secure mode and unreadable settings: no. Never chosen: yes. */
+export function feedbackOf(settings: Pick<SecuritySettings, 'mode' | 'feedback'> | undefined): Feedback {
   if (settings?.mode !== 'trust') return 'no';
-  return settings.feedback ?? (settings.message === 'ask' ? 'ask' : 'yes');
+  return settings.feedback === 'no' || settings.feedback === 'ask' ? 'no' : 'yes';
 }
 
 /** Who uses this PC (absent: the person too). */
@@ -165,7 +170,10 @@ export function heldMoveText(site: string): string {
   return `Secure mode held back the move to ${site}: that site is not open to me yet. I open it with browser.open, and the app asks the person first.`;
 }
 
-/** The switches Trust mode keeps for the gravest steps (Yes / Ask). */
+/**
+ * The switches of the gravest steps: Trust AI mode opens them for good (it reads none of them, effective()), entering
+ * Secure mode closes them again (enterMode). The name stays from when Trust AI read them.
+ */
 export const TRUST_SWITCHES: readonly SecuritySwitch[] = ['money', 'publish', 'message'];
 
 /** Topic texts, one file each. Every switch has its topic (in Secure mode the optional note under it), plus two more. */
@@ -230,11 +238,10 @@ export function securityDefaults(mode: SecurityMode): SecuritySettings {
 
 /**
  * `current` switched to mode `to` (CEO 21.12.2026, task 2.1.82: a company switched from Secure to Trust AI kept Secure's
- * Ask on money, publishing and outside messages, so Trust AI still stopped there): the three TRUST_SWITCHES – the only
- * ones both modes read – start at the new mode's defaults, so Trust AI opens them and Secure closes them again; every
- * other value of the person's (folders, apps, sites, the switches only Secure reads, a feedback they chose) stays as
- * it was; a feedback never chosen follows the new `message` (feedbackOf). In Trust AI mode the person sets any of the
- * three to Ask afterwards.
+ * Ask on money, publishing and outside messages, so Trust AI still stopped there): the three TRUST_SWITCHES start at the
+ * new mode's defaults, so Secure closes them again on the way back; every other value of the person's (folders, apps,
+ * sites, the switches only Secure reads, a feedback they chose) stays as it was. Since 21.12.2026 Trust AI reads none of
+ * them anyway (effective()); what it writes for them is only what Secure finds when it is chosen next.
  */
 export function enterMode(current: SecuritySettings, to: SecurityMode): SecuritySettings {
   const start = securityDefaults(to);
@@ -244,16 +251,14 @@ export function enterMode(current: SecuritySettings, to: SecurityMode): Security
 }
 
 /**
- * What a switch says in the mode in force: Trust mode reads only TRUST_SWITCHES and feedback (everything else
- * 'yes'/'all'); Secure mode reads them all and money is always 'ask'-and-refused (runtime/security/policy.ts refuses it
- * without asking).
+ * What a switch says in the mode in force: Trust mode reads only feedback, yes or no (everything else 'yes'/'all',
+ * money, publishing and outside messages included – CEO 21.12.2026: in Trust AI nothing waits for an "Allow once",
+ * whatever an older Ask stored there says); Secure mode reads them all and money is always 'ask'-and-refused
+ * (runtime/security/policy.ts refuses it without asking).
  */
 export function effective(settings: SecuritySettings): SecuritySettings {
   if (settings.mode === 'secure') return settings;
-  const open = securityDefaults('trust');
-  for (const key of TRUST_SWITCHES) (open as unknown as Record<string, unknown>)[key] = settings[key];
-  open.feedback = feedbackOf(settings);
-  return open;
+  return { ...securityDefaults('trust'), feedback: feedbackOf(settings) };
 }
 
 /** What "always for this place" adds: a folder (read/write), an app (computer) or a site (web 'chosen', its webDomains). */

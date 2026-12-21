@@ -5,7 +5,8 @@
 // lines saying what the mode means; a change needs Edit and then
 // "Yes, change it" every time (security-fields.tsx ModeRow), and the Manager hears of it (onboarding/security-mode.ts).
 // (6, last so an answer moves nothing above it) Waiting requests – what agents need that is closed now (security-requests.tsx). (3) Trust AI: Agreements – one
-// text per topic (each a file, empty until someone writes it), the three switches for the gravest steps (Yes / Ask) with their texts under them.
+// text per topic (each a file, empty until someone writes it) – no switches since 21.12.2026 (CEO: "Da gibt's kein Allow
+// Once … Das ist automatisch immer erlaubt"): the app holds nothing in Trust AI, only the report switch in the head counts.
 // Secure: What the team does on its own – one row per switch with its choices, the folder or app list where it has one
 // and an optional note under each (security-switches.tsx), money fixed closed; then the two remaining agreements. The
 // texts security-model.ts needsDoubleConfirm names are read-only until Edit and "Yes, change it", every time.
@@ -27,7 +28,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import {
-  SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, TRUST_TOPICS,
+  SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_TOPICS,
   type SecurityMode, type SecuritySettings, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
 import type { Device } from '../../shared/model/devices.ts';
@@ -73,24 +74,15 @@ function Topic(props: Shown & { topic: SecurityTopic; under?: boolean }) {
   );
 }
 
+/**
+ * Trust AI: the agreements alone – no switch rows (CEO 21.12.2026: "Da gibt's kein Allow Once, da gibt's immer erlauben";
+ * the app holds nothing in Trust AI, only the report switch in the head counts). Another PC's texts are its own: nothing here.
+ */
 function TrustGroups(props: Shown) {
-  if (props.texts === false) {
-    return (
-      <Group title="Switches" hint={OWN_TEXTS}>
-        {TRUST_SWITCHES.map((name) => <div key={name} class="sec-block"><SwitchRow mode="trust" name={name} settings={props.security} editable={props.switches} /></div>)}
-      </Group>
-    );
-  }
+  if (props.texts === false) return null;
   return (
-    <Group title="Agreements" hint="Agents work carefully on their own; write here only what you want differently or more exactly. These are written agreements, not access controls. The app enforces the switches separately; written agreements cannot override them. Your team changes a text only when you clearly want it.">
-      {TRUST_TOPICS.map((topic) => (TRUST_SWITCHES as readonly string[]).includes(topic)
-        ? (
-          <div key={topic} class="sec-block">
-            <SwitchRow mode="trust" name={topic as typeof TRUST_SWITCHES[number]} settings={props.security} editable={props.switches} />
-            <Topic {...props} topic={topic} under />
-          </div>
-        )
-        : <div key={topic} class="sec-block"><Topic {...props} topic={topic} /></div>)}
+    <Group title="Agreements" hint="Agents work carefully on their own; write here only what you want differently or more exactly. In Trust AI the app holds none of their steps for you, so these texts are what guides them. Your team changes a text only when you clearly want it.">
+      {TRUST_TOPICS.map((topic) => <div key={topic} class="sec-block"><Topic {...props} topic={topic} /></div>)}
     </Group>
   );
 }

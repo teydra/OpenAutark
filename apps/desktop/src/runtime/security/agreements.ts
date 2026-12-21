@@ -1,9 +1,9 @@
 // The security mode's line at the end of "# Where I am" (context/environment.ts): what the mode opens, what is the CEO's
 // alone, and what the app holds, with the limit of what it can see. One text per mode, from the switches as stored:
-// - Trust AI: I decide; of the switches that can be set to ask there, only those that are.
+// - Trust AI: I decide, and the app holds nothing (CEO 21.12.2026: no "Allow once" there); a feedback set to no is said.
 // - Full Autark (on top of Trust AI, for an agent that leads): the same, then how its turns go on by themselves.
 // - Secure: what is open, what the app asks for first, what is closed.
-// Wherever the app can hold a step, the line also says that a held or declined step has not happened: it is the one
+// Where the app can hold a step (Secure), the line also says that a held or declined step has not happened: it is the one
 // text every agent and part reads, also one with its own "# How I work" (resources/prompts/work-undo.md keeps the rest).
 // The runtime holds the switches itself (runtime/security/policy.ts); these lines are the facts, so an agent knows them
 // before it meets the gate. What the company wrote about a topic stands on its page (context/company-page.ts).
@@ -12,7 +12,7 @@
 import { feedbackOf, type SecuritySettings, type SecuritySwitch } from '../../shared/model/security-settings.ts';
 
 export interface SecurityLineInput {
-  /** The stored section (securityOf), not effective(): Secure reads every switch, Trust AI only those it keeps. */
+  /** The stored section (securityOf), not effective(): Secure reads every switch, Trust AI only feedback. */
   security: SecuritySettings;
   /** Full Autark is on and this agent works in it. */
   full?: boolean;
@@ -20,7 +20,7 @@ export interface SecurityLineInput {
 
 const CEOS_OWN = "The CEO's alone: the security mode, its switches and the answers to the app's requests.";
 const UNSEEN = '(in another app, on a phone, behind a button it does not recognise)';
-/** Said wherever the app can hold a step: Secure always, Trust AI while a switch asks (25.11.2026: a declined step reported as done). */
+/** Said where the app can hold a step, Secure mode (25.11.2026: a declined step reported as done). */
 const NOT_DONE = 'What was held or declined has not happened, and I say so.';
 
 /** The line of the mode the company runs in. */
@@ -29,24 +29,12 @@ export function securityLine({ security, full }: SecurityLineInput): string {
   return full ? `${trustLine(security)}\n${FULL}` : trustLine(security);
 }
 
-/** What the app holds in Trust AI mode when its switch asks. */
-const HELD: ReadonlyArray<[SecuritySwitch, string]> = [
-  ['money', 'a payment'], ['publish', 'a public post'], ['message', 'a message to someone outside the company'],
-];
-
+/** Trust AI mode (CEO 21.12.2026: "Da gibt's kein Allow Once, da gibt's immer erlauben"): the app holds no step. */
 function trustLine(security: SecuritySettings): string {
-  const feedback = feedbackOf(security);
-  const steps = HELD.filter(([key]) => security[key] === 'ask').map(([, what]) => what);
-  const held = [...steps, ...(feedback === 'ask' ? ["a report to Autark's maker"] : [])];
   return [
-    "Trust AI: I decide and act, also at the PC's own prompts (a Yes, a password, the lock screen).",
+    "Trust AI: I decide and act, also at the PC's own prompts (a Yes, a password, the lock screen). The app holds none of my steps for an answer, payments, posts and messages included; what the company wrote guides me.",
     CEOS_OWN,
-    held.length ? `The app holds what it sees of these until the CEO answers: ${held.join(', ')}.` : '',
-    // 20.12.2026 (browser/commit-gate.ts): with money open a pay or order button or a fee box in a browser still asks.
-    security.money !== 'ask' ? 'In a browser the app still holds a pay or order button or a box that agrees to a fee or an amount until the CEO answers.' : '',
-    steps.length ? `One it cannot see ${UNSEEN} I bring to the CEO myself.` : '',
-    held.length ? NOT_DONE : '',
-    feedback === 'no' ? "Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either." : '',
+    feedbackOf(security) === 'no' ? "Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either." : '',
     "A code sent to the CEO's phone or mail for a login I read there myself.",
   ].filter(Boolean).join(' ');
 }

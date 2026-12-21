@@ -14,9 +14,9 @@ export const MAX_SCOPE_TEXT = 1024;
 
 const open = securityDefaults('trust');
 const ALLOW = ['yes', 'ask'] as const;
-const ASKS = 'yes = the team does it on its own, ask = the app asks you before each time (Secure mode';
+const ASKS = 'yes = the team does it on its own, ask = the app asks you before each time (Secure mode)';
 const pick = (key: keyof SecuritySettings & string, about: string, options: readonly string[]): KeyDef => ({ key, about, type: 'string', options, default: open[key] });
-const allow = (key: keyof SecuritySettings & string, what: string, trust = false): KeyDef => pick(key, `${what}: ${ASKS}${trust ? ', and Trust AI mode too' : ''})`, ALLOW);
+const allow = (key: keyof SecuritySettings & string, what: string): KeyDef => pick(key, `${what}: ${ASKS}`, ALLOW);
 const list = (key: keyof SecuritySettings & string, about: string, allowed: string): KeyDef => ({
   key, about, type: 'array', allowed: `a list of up to ${MAX_SCOPE_ITEMS} ${allowed}`, default: [],
   schema: { maxItems: MAX_SCOPE_ITEMS, items: { type: 'string', minLength: 1, maxLength: MAX_SCOPE_TEXT } },
@@ -29,7 +29,7 @@ export const SECURITY_SECTION: SectionDef = {
   notes: [
     'This section is this PC\'s own: each of your PCs keeps its own mode and switches.',
     'What you write for the team about a topic is a file: security/trust/<topic>.md or security/secure/<topic>.md beside this file. Without a file there is no text.',
-    'In Trust AI mode only money, publish, message and feedback count below; in Secure mode every key counts and spending money stays closed.',
+    'In Trust AI mode only feedback counts below and the app asks you for nothing; in Secure mode every key counts and spending money stays closed.',
   ],
   keys: [
     pick('mode', 'trust = Trust AI mode: the team works everywhere and follows what you wrote in security/trust/; secure = Secure mode: the switches below hold closed what they close, and the app asks you when an agent needs it', SECURITY_MODES),
@@ -43,14 +43,14 @@ export const SECURITY_SECTION: SectionDef = {
     pick('computer', 'Operating apps on this PC: yes = every app, chosen = the apps in computerApps, ask = the app asks you each time (Secure mode, where Autark\'s own window is never operated)', ['yes', 'chosen', 'ask']),
     list('computerApps', 'Apps open to operate when computer is chosen', 'process names in lower case without .exe, e.g. "excel"'),
     allow('phone', 'Operating your linked phone'),
-    allow('message', 'Messages to people outside the company', true),
-    allow('publish', 'Posting publicly', true),
+    allow('message', 'Messages to people outside the company'),
+    allow('publish', 'Posting publicly'),
     allow('accounts', 'Signing in, creating accounts, using stored passwords'),
     allow('setup', 'Autark\'s own setup: this file, other agents\' instructions, shared skills, modes, prompts, theme'),
     allow('team', 'Hiring, changing and archiving agents'),
-    allow('money', 'Spending money (closed in Secure mode whatever this says)', true),
+    allow('money', 'Spending money (closed in Secure mode whatever this says)'),
     { key: 'pcUse', about: 'Who uses this PC: shared = you work on it too, your files and apps stay yours; team = it is the AI team\'s own machine (agents read it in their prompt, both modes)', type: 'string', options: PC_USES, allowed: 'shared | team, or null (shared)' },
-    { key: 'feedback', about: 'Feedback from agents to Autark\'s maker (Trust AI mode; Secure mode sends none): yes = an agent sends it on its own, ask = the app asks you before each one, no = nothing is sent and nothing waits; your own Feedback button is separate', type: 'string', options: FEEDBACK_CHOICES, allowed: 'yes | ask | no, or null (as message says)' },
+    { key: 'feedback', about: 'Feedback from agents to Autark\'s maker (Trust AI mode; Secure mode sends none): yes = an agent sends it on its own, no = nothing is sent and nothing waits; your own Feedback button is separate', type: 'string', options: FEEDBACK_CHOICES, allowed: 'yes | no, or null (yes)' },
   ],
 };
 
@@ -82,7 +82,8 @@ export function validateSecurity(value: SecuritySettings, bad: (path: string, ex
     const path = `security.${def.key}`;
     const item = record[def.key];
     if (def.type === 'string') {
-      if ((item === undefined || (item === null && (def.key === 'pcUse' || def.key === 'feedback'))) && def.default === undefined) { if (item === null) delete record[def.key]; continue; } // pcUse: absent = shared; feedback: absent = as message
+      if ((item === undefined || (item === null && (def.key === 'pcUse' || def.key === 'feedback'))) && def.default === undefined) { if (item === null) delete record[def.key]; continue; } // pcUse: absent = shared; feedback: absent = yes
+      if (def.key === 'feedback' && item === 'ask') { record.feedback = 'no'; continue; } // 21.12.2026: Trust AI asks for nothing – an older "ask before each" keeps nothing going out (feedbackOf)
       if (!def.options!.includes(item as string)) bad(path, def.options!.join(' | '));
       continue;
     }

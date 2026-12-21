@@ -101,7 +101,7 @@ test('outside meeting, Secure mode with apps chosen: a share still asks – it s
 
 test('outside meeting: a yes to share is for the meeting I sit in when it is asked', async (t) => {
   const h = secured();
-  h.settings.update({ security: { ...securityDefaults('trust'), message: 'ask' } } as never);
+  h.settings.update({ security: { ...securityDefaults('trust'), mode: 'secure', message: 'ask' } } as never); // only Secure asks (21.12.2026)
   const seat = sittingIn(h, t);
   const { ran, step } = outsideMeeting(h);
   seat.url = MEET;
@@ -117,7 +117,7 @@ test('outside meeting: a yes to share is for the meeting I sit in when it is ask
 
 test('outside meeting: a step that waited for the yes does not go to a meeting named meanwhile', async (t) => {
   const h = secured(2_000);
-  h.settings.update({ security: { ...securityDefaults('trust'), message: 'ask' } } as never);
+  h.settings.update({ security: { ...securityDefaults('trust'), mode: 'secure', message: 'ask' } } as never); // only Secure asks (21.12.2026)
   const seat = sittingIn(h, t);
   const { ran, step, said } = outsideMeeting(h);
   const asked = async (doing: Promise<boolean>, meanwhile: () => void) => {
@@ -148,20 +148,19 @@ test('outside meeting, Secure mode: joining and sharing wait for the person, lea
   assert.deepEqual(ran, ['stop_sharing', 'leave']);
 });
 
-test('outside meeting, Trust AI mode: joining and sharing follow the switch for messages to other people', async () => {
+test('outside meeting, Trust AI mode: joining and sharing just run, also with an old Ask stored for messages (CEO 21.12.2026)', async () => {
   const h = secured();
-  const { ran, step } = outsideMeeting(h);
+  const { ran, step, held } = outsideMeeting(h);
   h.settings.update({ security: { ...securityDefaults('trust'), message: 'ask' } } as never);
-  for (const args of [{ action: 'join', link: MEET }, { action: 'share' }]) assert.equal(await step(args), false, args.action);
-  assert.deepEqual(ran, []);
+  for (const args of [{ action: 'join', link: MEET }, { action: 'share' }]) assert.equal(await step(args), true, args.action);
   h.settings.update({ security: securityDefaults('trust') } as never);
   for (const args of [{ action: 'join', link: MEET }, { action: 'share' }]) assert.equal(await step(args), true, args.action);
-  assert.deepEqual(ran, ['join', 'share']);
+  assert.deepEqual([ran, held()], [['join', 'share', 'join', 'share'], []]);
 });
 
 test('outside meeting: a late yes is for that meeting and that picture only', async () => {
   const h = secured();
-  h.settings.update({ security: { ...securityDefaults('trust'), message: 'ask' } } as never);
+  h.settings.update({ security: { ...securityDefaults('trust'), mode: 'secure', message: 'ask' } } as never); // only Secure asks (21.12.2026)
   const { ran, step } = outsideMeeting(h);
   const allow = () => h.services.security.answer(h.services.security.requests()[0].id, 'once');
   const here = (outsideLink: string) => h.chats.update(h.chat.id, { settings: { outsideLink } }, 'human');

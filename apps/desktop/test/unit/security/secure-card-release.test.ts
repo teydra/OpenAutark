@@ -3,7 +3,7 @@
 // (1) a step Secure mode holds says so on the request's own to-do – the person does not depend on the model; every other
 //     hold keeps its old line; (2) the refusal the model reads names Secure mode first, with the app's English labels;
 // (3) a settings change that opens a held step ends its request and to-do and wakes the agent once (carefully: it may have
-//     done the step already), leaves a step that still asks, and never switches anything itself.
+//     done the step already), and never switches anything itself (21.12.2026: Trust AI mode leaves no step asking).
 // (4) 10.12.2026: its card offers "Switch to Trust AI" only for a step Secure mode alone holds.
 // Owns: these assertions only.
 
@@ -16,6 +16,7 @@ import { Security } from '../../../src/runtime/security/service.ts';
 import { SECURITY_LABELS, securityDefaults, type SecurityMode, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import { securityOf } from '../../../src/shared/model/system.ts';
 import { offersTrust } from '../../../src/ui/settings/security-model.ts';
+import { approvalNotes } from '../../../src/runtime/tasks/approval-todo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -53,14 +54,15 @@ test('a hold Secure mode causes: the to-do says Secure mode is the reason, in on
 });
 
 // 2.1.82 (CEO 21.12.2026): the switch to Trust AI takes Trust's Yes on money, publishing and messages (enterMode), so an Ask
-// there in Secure mode is Secure mode's own hold; only an Ask the person set in Trust AI mode keeps the old line.
-test('a switch the person set to Ask in Trust AI mode keeps the old line on its to-do; the same Ask in Secure mode is Secure mode\'s', async () => {
+// there in Secure mode is Secure mode's own hold. 3.1.17 (CEO 21.12.2026: "Da gibt's kein Allow Once … Das ist automatisch
+// immer erlaubt"): an Ask still stored from earlier holds nothing in Trust AI mode – no request, no to-do.
+test('an Ask in Secure mode is Secure mode\'s hold; the same Ask stored in Trust AI mode holds nothing', async () => {
   const secure = setup('secure', { message: 'ask' });
   await textOf(secure.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
   assert.deepEqual(notesOf(secure), ['Secure mode is on for your computer, so Autark asks you first.']);
-  const trust = setup('trust', { message: 'ask' });
-  await textOf(trust.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.deepEqual(notesOf(trust), [`${SECURITY_LABELS.message} is closed on your computer until you answer.`]);
+  const trust = setup('trust', { message: 'ask', publish: 'ask', money: 'ask' });
+  for (const capability of ['message', 'publish', 'money'] as const) assert.equal((await trust.sec.gate(step({ capability, summary: 'Send it' }))).ok, true, capability);
+  assert.deepEqual([notesOf(trust), trust.sec.requests()], [[], []]);
 });
 
 // 3.1.230 (a tester's 0.3.52 on a Linux PC: "Secure mode is on for <host name>, so Autark asks you first"): the to-do's text
@@ -85,10 +87,8 @@ test('Secure card: with another PC linked the PC keeps its name – it is what t
   withPcs(h, pc('my-pc-1234', true), pc('my-pc-5678', false));
   await textOf(h.sec, step());
   assert.match(notesOf(h)[0], /^Secure mode is on for my-pc-1234, so Autark asks you first\./);
-  const closed = setup('trust', { message: 'ask' }); // a hold of the person's own Ask in Trust AI mode
-  withPcs(closed, pc('my-pc-1234', true), pc('my-pc-5678', false));
-  await textOf(closed.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.deepEqual(notesOf(closed), [`${SECURITY_LABELS.message} is closed on my-pc-1234 until you answer.`]);
+  // a hold that is not Secure mode's keeps its old line with the name (21.12.2026: Trust AI mode itself holds no step any more)
+  assert.equal(approvalNotes({ capability: 'message' }, 'my-pc-1234', false), `${SECURITY_LABELS.message} is closed on my-pc-1234 until you answer.`);
 });
 
 test('Secure card stays English (CEO 14.12.2026): "your computer" for the one computer', async () => {
@@ -116,7 +116,7 @@ test('a step Secure mode closes with no ask names Secure mode and the English la
   assert.match(text, /Trust AI mode does not close it/);
 });
 
-test('only a step Secure mode alone holds offers "Switch to Trust AI" on its card; one Trust AI would ask too does not', async () => {
+test('a step Secure mode holds offers "Switch to Trust AI" on its card; in Trust AI mode the same step makes no card', async () => {
   const h = setup('secure', { commands: 'ask', message: 'ask' });
   await textOf(h.sec, step());
   await textOf(h.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
@@ -126,12 +126,12 @@ test('only a step Secure mode alone holds offers "Switch to Trust AI" on its car
   // enterMode), so Secure's Ask on messages is no reason for Trust AI to ask: the card offers it.
   assert.equal(offersTrust(h.sec.requests(), message.id), true, 'Trust AI mode opens this message');
   assert.deepEqual(h.sec.requests().map((r) => [r.todoId, r.trustOpens]), [[commands.id, true], [message.id, true]]);
-  const trust = setup('trust', { message: 'ask' });
-  await textOf(trust.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.equal(offersTrust(trust.sec.requests(), trust.tasks.todos(50)[0].id), false, 'already in Trust AI mode');
+  const trust = setup('trust', { message: 'ask' }); // an old Ask stored from earlier (CEO 21.12.2026)
+  assert.equal((await trust.sec.gate(step({ capability: 'message', summary: 'Send a mail to Anna' }))).ok, true);
+  assert.deepEqual([trust.sec.requests(), trust.tasks.todos(50)], [[], []], 'Trust AI mode holds nothing');
 });
 
-test('switching to Trust AI ends the held requests it opens (to-do done, quiet) and leaves the one that still asks', async () => {
+test('switching to Trust AI ends every held request (to-do done, quiet), also one whose switch still stores an Ask', async () => {
   const h = setup('secure', { commands: 'ask', message: 'ask' });
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   const stop = h.sec.follow();
@@ -141,10 +141,12 @@ test('switching to Trust AI ends the held requests it opens (to-do done, quiet) 
   assert.equal(h.sec.requests().length, 2);
   h.switchTo('trust');
   await h.later();
-  assert.deepEqual(h.sec.requests().map((r) => r.capability), ['message'], 'Trust AI mode still asks before a message');
-  assert.equal(h.tasks.get(commands.id)?.status, 'done');
-  assert.equal(h.tasks.get(commands.id)?.result?.summary, 'Trust AI allows it');
-  assert.equal(h.tasks.get(message.id)?.status, 'open');
+  assert.deepEqual(h.sec.requests(), [], 'Trust AI mode asks before nothing (CEO 21.12.2026)');
+  for (const todo of [commands, message]) {
+    assert.equal(h.tasks.get(todo.id)?.status, 'done');
+    assert.equal(h.tasks.get(todo.id)?.result?.summary, 'Trust AI allows it');
+  }
+  assert.equal(securityOf(h.settings.get()).message, 'ask', 'the stored Ask is left as it was');
   assert.equal(securityOf(h.settings.get()).mode, 'trust', 'closing a to-do never changes a setting');
   stop();
 });
