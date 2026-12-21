@@ -63,9 +63,12 @@ export interface TopicsDeps {
 /** The text as files and the accepted record keep it: LF, no white space around it. */
 const norm = (text: string): string => text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').trim();
 
-/** `{{name}}` filled with the person's name ("the person" without one). */
+/** `{{name}}` filled with the person's name ("the person" without one, "The person" where a sentence starts). */
 export function fillName(text: string, name: string): string {
-  return text.replaceAll('{{name}}', name.trim() || 'the person');
+  const who = name.trim();
+  if (who) return text.replaceAll('{{name}}', who);
+  return text.replace(/([.!?]\s+|\n\s*)?\{\{name\}\}/g, (_match, lead: string | undefined, at: number) =>
+    (lead !== undefined || at === 0 ? `${lead ?? ''}The person` : 'the person'));
 }
 
 /** 'security/<mode>/<topic>.md' → its mode and topic; undefined for any other path. */
