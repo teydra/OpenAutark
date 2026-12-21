@@ -107,7 +107,7 @@ export function gateLine(state: Pick<CallLiveState, 'gate'>): string | undefined
 /** Why an agent came in, as its face says it. The Gate's reason stands alone: a name said asks no model at all. */
 export function whyLine(agent: Pick<CallAgentState, 'by' | 'why'>): string | undefined {
   if (!agent.why || agent.by === 'start') return undefined;
-  if (agent.by === 'gate') return agent.why;
+  if (agent.by === 'gate' || agent.by === 'chat') return agent.why; // the chat's own change: "joined the chat during the call"
   return `${agent.by.startsWith('agent:') ? 'brought in' : 'added'} – ${agent.why}`;
 }
 
