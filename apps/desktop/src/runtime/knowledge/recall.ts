@@ -7,12 +7,15 @@
 // Owns: the fusion, the pieces' shape and their budget. Never: calls a model, reads a file or decides who may see what (the
 // Searcher's reach does).
 
-import { queryTerms } from './words.ts';
+import { QUERY_WORDS, queryTerms } from './words.ts';
 
 export type { RecallLine, RecallPiece } from '../../shared/model/knowledge.ts';
 
 /** Pieces a turn gets at most, and their characters together; one piece's at most, a line shown whole at most. */
 export const RECALL_PIECES = 5;
+/** Pieces recall finds by default: three times as many, since the turn drops those whose lines it already shows – above all the
+ *  person's new line itself, which matches its own words best – and then keeps the first RECALL_PIECES (fresh-start.ts). */
+export const RECALL_FETCH = 3 * RECALL_PIECES;
 export const RECALL_CHARS = 6000;
 export const PIECE_CHARS = 1600;
 export const WHOLE_LINE = 1200;
@@ -20,8 +23,9 @@ export const WHOLE_LINE = 1200;
 export const RANGE_LINES = 4;
 /** Reciprocal rank fusion: a place's vote is 1 / (K + rank); a small K trusts each list's top more. */
 export const FUSE_K = 5;
-/** Words of the focus searched at most, the rarest first (tuned on the tune half of the recall bench: 60 beat 20, 40 and 80). */
-export const FOCUS_WORDS = 60;
+/** Words of the focus searched at most, the rarest first: as many as a word search takes (QUERY_WORDS). On the recall bench's tune
+ *  half (49 cases) 20 to 80 words moved the target hits by two to three cases; 48 with K 5 had the most. */
+export const FOCUS_WORDS = QUERY_WORDS;
 
 /** A vote of one search for one piece: its rank in that search's list (0 = best). */
 export interface Vote { piece: string; rank: number }

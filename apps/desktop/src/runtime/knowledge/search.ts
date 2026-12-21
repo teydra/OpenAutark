@@ -15,7 +15,7 @@ import { foldText, matchAt } from '../../shared/text/normalize.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { profileZone } from '../context/time.ts';
-import { focusWords, fuse, RANGE_LINES, RECALL_PIECES, type Vote } from './recall.ts';
+import { FOCUS_WORDS, focusWords, fuse, RANGE_LINES, RECALL_FETCH, type Vote } from './recall.ts';
 import { skillDocs } from './skill-docs.ts';
 import { KEY_LINES, NOTHING_LATER, RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts';
 import { handleText, secretFinds } from '../secrets/metadata.ts';
@@ -98,7 +98,7 @@ export class Searcher {
    *  what existed then (the recall benchmark replays earlier moments). */
   async recall(focus: string, by: SearchBy, options: { limit?: number; until?: number } = {}): Promise<RecallPiece[]> {
     if (!queryTerms(focus).length) return [];
-    return this.afterWalk(() => this.recallNow(focus, by, Math.max(1, Math.min(options.limit ?? RECALL_PIECES, MAX_LIMIT)), options.until ?? Infinity));
+    return this.afterWalk(() => this.recallNow(focus, by, Math.max(1, Math.min(options.limit ?? RECALL_FETCH, MAX_LIMIT)), options.until ?? Infinity));
   }
 
   /** Share only a walk that has not started: even a search just after a direct file edit gets a fresh snapshot. Queue the
@@ -221,9 +221,11 @@ export class Searcher {
       if (doc.kind !== 'note') return { id: hitId(id), kind: doc.kind, title: text.title, line: lineFor(query, text.description, text.body), score };
       const rel = id.slice(5);
       const mate = mateOf(id);
+      // A tagged range's description holds the situations the tagger imagined for later ("Later: …"): its line is what happened.
+      const tagged = RANGE_NOTE.test(rel) || RUNTIME_NOTE.test(rel);
       return {
         id: hitId(id), kind: 'note' as const, title: mate ? `${text.title} (${mate}'s note)` : text.title,
-        line: lineFor(query, this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score,
+        line: lineFor(query, tagged ? undefined : this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score,
       };
     });
   }
@@ -232,13 +234,13 @@ export class Searcher {
    *  together (recall.ts fuse); a line inside a tagged range votes for that range. Never a pinned note or an always-on skill (the
    *  turn has them already), never a range the tagger marked as nothing for later, nor a line in one. */
   private recallNow(focus: string, by: SearchBy, limit: number, until: number): RecallPiece[] {
-    const { now, reach, byId, keep, hitId, weigh } = this.scope(by);
+    const { now, reach, byId, keep, hitId, mateOf, weigh } = this.scope(by);
     const always = new Set((this.routedSkills.get(by.agentId) ?? []).filter((info) => info.always).map((info) => `skill:${info.path}`));
     const nothing = (rel: string) => this.notes.get(rel)?.description?.trim() === NOTHING_LATER;
     const usable = (rel: string) => { const note = this.notes.get(rel); return !!note && !isPinned(rel) && !nothing(rel) && note.updated <= until; };
     const words = focusWords(focus, (word) => this.knowledge.found(word), this.knowledge.size);
     const query = words.join(' ');
-    const known = words.length ? this.knowledge.search(query, 30, (id) => keep(id) && !always.has(id) && (!id.startsWith('note:') || usable(id.slice(5))), weigh) : [];
+    const known = words.length ? this.knowledge.search(query, 30, (id) => keep(id) && !always.has(id) && (!id.startsWith('note:') || usable(id.slice(5))), weigh, FOCUS_WORDS) : [];
     const ranges = new Map<string, Array<{ from: number; to: number; rel: string }>>();
     for (const [rel, note] of this.notes) {
       const range = RANGE_NOTE.exec(rel);
@@ -266,7 +268,7 @@ export class Searcher {
     for (const [key, score] of [...fused].sort((a, b) => b[1] - a[1])) {
       if (pieces.length >= limit) break;
       const piece = quiet(() => {
-        const one = this.pieceOf(key, query || focus, matched.get(key) ?? [], lone.get(key), byId, hitId);
+        const one = this.pieceOf(key, query || focus, matched.get(key) ?? [], lone.get(key), { byId, hitId, mateOf, agentId: by.agentId });
         return one ? [{ ...one, score: Number(score.toFixed(4)) }] : [];
       })[0];
       if (piece) pieces.push(piece);
@@ -275,7 +277,8 @@ export class Searcher {
   }
 
   /** One recalled piece, ready but for rendering its chat lines (context/fresh-start.ts does, with the turn's labels). */
-  private pieceOf(key: string, query: string, matched: RecallLine[], lone: Message | undefined, byId: Map<string, Doc>, hitId: (id: string) => string): Omit<RecallPiece, 'score'> | undefined {
+  private pieceOf(key: string, query: string, matched: RecallLine[], lone: Message | undefined,
+    { byId, hitId, mateOf, agentId }: { byId: Map<string, Doc>; hitId: (id: string) => string; mateOf: (id: string) => string | undefined; agentId: string }): Omit<RecallPiece, 'score'> | undefined {
     if (lone) {
       return { id: `chat:${lone.conversationId}:${lone.seq}`, kind: 'line', title: `chat line #${lone.seq}`, text: '', when: lone.createdAt,
         lines: [{ messageId: lone.id, conversationId: lone.conversationId, seq: lone.seq }] };
@@ -287,6 +290,8 @@ export class Searcher {
     const rel = key.slice(5);
     const note = this.notes.get(rel)!;
     const summary = note.text.body.split('\n')[0]?.trim() ?? '';
+    const mate = mateOf(key);
+    const title = mate ? `${note.text.title} (${mate}'s note)` : note.text.title; // as a find hit says it: not read as one's own
     const range = RANGE_NOTE.exec(rel);
     if (range) {
       const [, conversationId, from, to] = range;
@@ -295,8 +300,10 @@ export class Searcher {
         `SELECT id, seq, length(body) AS chars FROM messages WHERE conversation_id = ? AND seq BETWEEN ? AND ? AND state = 'final' AND kind IN ('text', 'answer') AND body != ''`,
         [conversationId, Number(from), Number(to)]);
       const bySeq = new Map(rows.map((row) => [row.seq, row]));
-      // Key lines first, then the matching ones; a range tagged before key lines existed shows its longest lines.
-      const picked = [...keys.filter((seq) => bySeq.has(seq)).map((seq) => ({ seq, key: true })), ...matched.map((line) => ({ seq: line.seq, key: false }))];
+      // Key lines first, then the matching ones (a task line or one that is only a file's name matched too, but is no line to show);
+      // a range tagged before key lines existed shows its longest lines.
+      const picked = [...keys.filter((seq) => bySeq.has(seq)).map((seq) => ({ seq, key: true })),
+        ...matched.filter((line) => bySeq.has(line.seq)).map((line) => ({ seq: line.seq, key: false }))];
       if (!picked.length) picked.push(...rows.toSorted((a, b) => b.chars - a.chars).slice(0, 2).map((row) => ({ seq: row.seq, key: false })));
       const first = new Map<number, boolean>(); // a key line that also matched stays a key line
       for (const line of picked) if (!first.has(line.seq)) first.set(line.seq, line.key);
@@ -305,6 +312,8 @@ export class Searcher {
       return { id: hitId(key), kind: 'range', title: note.text.title, text: summary, lines, when: note.updated };
     }
     const runtime = RUNTIME_NOTE.exec(rel);
+    // A teammate's runtime range shows its summary only, as knowledge.open does (open.ts); one's own brings its best turns.
+    if (runtime && runtime[1] !== agentId) return { id: hitId(key), kind: 'runtime', title, text: summary, lines: [], when: note.updated };
     if (runtime) {
       const zone = quiet(() => { const services = this.services?.(); return services ? [profileZone(services)] : []; })[0];
       const wanted = queryTerms(query, 1000);
@@ -316,7 +325,7 @@ export class Searcher {
     }
     const description = note.description?.trim();
     const body = excerpt(note.text.body, 700, query);
-    return { id: hitId(key), kind: 'note', title: note.text.title, text: description && !body.includes(description) ? `${description}\n${body}` : body, lines: [], when: note.updated };
+    return { id: hitId(key), kind: 'note', title, text: description && !body.includes(description) ? `${description}\n${body}` : body, lines: [], when: note.updated };
   }
 
   /** Hit id → when the agent last opened it, this week; a skill opened by its bare name counts as `skill:<name>`. */

@@ -11,7 +11,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RecallPiece } from '../../shared/model/knowledge.ts';
-import { PIECE_CHARS, RECALL_CHARS, WHOLE_LINE } from '../knowledge/recall.ts';
+import { PIECE_CHARS, RECALL_CHARS, RECALL_PIECES, WHOLE_LINE } from '../knowledge/recall.ts';
 import type { EarlierTurn } from '../engines/types.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
@@ -80,7 +80,8 @@ export function freshStart(services: RuntimeServices, input: FreshStart): Earlie
     marked && MARKS_LEGEND,
     input.answers,
     before.record && `My earlier items, oldest first (each starts with its id, a message with its chat and number; originals: context.restore):\n${before.record}`,
-    input.recalled ? recalledText(services, input, input.recalled, before.shown) : hitLines(services, input, before.shown),
+    // Recall that brought nothing this turn does not show yet (a lone rare word, only lines shown already) leaves it to the plain search.
+    (input.recalled && recalledText(services, input, input.recalled, before.shown)) || hitLines(services, input, before.shown),
   ].filter(Boolean).join('\n\n');
   if (!fold?.handover && !before.turns.length && !record) return [];
   const first = [input.head, fold?.handover && `${WHERE_I_STAND}\n${fold.handover}`].filter(Boolean).join('\n\n');
@@ -191,6 +192,7 @@ function recalledText(services: RuntimeServices, input: FreshStart, pieces: read
     const out: string[] = [];
     let used = 0;
     for (const piece of pieces) {
+      if (out.length >= RECALL_PIECES) break;
       const messages = piece.lines
         .filter((line) => !shown.has(line.messageId) && !replaced.has(line.messageId) && !taken.has(line.messageId) && !(line.conversationId === unseen?.conversationId && line.seq > unseen.after))
         .flatMap((line) => services.chats.message(line.messageId) ?? []);
@@ -199,16 +201,22 @@ function recalledText(services: RuntimeServices, input: FreshStart, pieces: read
       const parts = head ? [head] : [];
       let size = head.length;
       const rendered = messages.length ? renderMessages(ctx, messages, { images: false, whole: true }) : { ids: [], lines: [] };
+      const byId = new Map(messages.map((message) => [message.id, message]));
+      const ids: string[] = [];
       rendered.lines.forEach((line, index) => {
         const room = PIECE_CHARS - size;
         if (room < 200) return;
-        const text = clip(line.replace(`\n${MARKS_LEGEND}`, ''), Math.min(WHOLE_LINE, room));
+        const whole = line.replace(`\n${MARKS_LEGEND}`, '');
+        const message = byId.get(rendered.ids[index]);
+        const most = Math.min(WHOLE_LINE, room);
+        const text = whole.length <= most || !message ? clip(whole, most) : `${clip(whole, most - 50)} ${marker(messageRef(message), 'shortened')}`;
         parts.push(text);
         size += text.length + 1;
-        taken.add(rendered.ids[index]);
+        ids.push(rendered.ids[index]);
       });
       if (!parts.length || used + size > RECALL_CHARS) continue;
       used += size;
+      for (const id of ids) taken.add(id); // only a piece kept takes its lines: a later one may still bring a line of a dropped one
       out.push(parts.join('\n'));
     }
     return out.length ? `${RECALLED_HEADER}\n\n${out.join('\n\n')}` : undefined;

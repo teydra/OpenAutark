@@ -95,6 +95,13 @@ test('an agent\'s turns are tagged once enough of them wait; a hit opens its tur
   const mate = await knowledge.search('Fähre', 5, { agentId: 'ag_mia' });
   assert.equal(mate[0]?.id, hit.id, 'a teammate finds the note too');
   assert.doesNotMatch(knowledge.open('ag_mia', hit.id).text, /My turns then/, 'but not the turns themselves');
+  // Recall keeps to what knowledge.open shows: my own runtime range brings its best turns, a teammate's its summary only.
+  const own = (await knowledge.recall('Fähre Schiff', { agentId: 'ag_tom' })).find((piece) => piece.id === hit.id);
+  assert.match(own?.text ?? '', /boat leaves Split/);
+  const theirs = (await knowledge.recall('Fähre Schiff', { agentId: 'ag_mia' })).find((piece) => piece.id === hit.id);
+  assert.equal(theirs?.text, 'A split part on a small model booked the ferry; check its times.');
+  assert.match(theirs?.title ?? '', /\(Tom's note\)$/, 'and named as Tom\'s, as a find hit is: it is not read as Mia\'s own');
+  assert.doesNotMatch(own?.title ?? '', /'s note\)/);
 });
 
 test('a reply that leaves turns out writes nothing; at most TURN_BATCH turns go in one call', async (t) => {

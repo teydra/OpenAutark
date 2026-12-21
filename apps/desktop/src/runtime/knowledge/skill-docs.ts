@@ -1,7 +1,7 @@
 // Skills as the one search (search.ts) indexes them: each skill's SKILL.md, and each of its pages on its own, so "skill:<name>/<page>"
 // is found and opened (open.ts) without the whole skill. For an agent's own skills the pages come as the library lists them for it
-// (SkillService.pages, nearest copy first – its notepad's pages among them, which live beside no SKILL.md); for any other skill, and
-// before the library lists pages, the top-level .md files beside its SKILL.md.
+// (SkillService.pages, nearest copy first – its notepad's pages among them, which live beside no SKILL.md) and only they are its
+// hits; for any other skill, and before the library lists pages, the top-level .md files beside its SKILL.md are indexed only.
 // Owns: which skill texts are indexed, their ids and versions. Never: writes a skill or decides which skills an agent has.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -34,14 +34,17 @@ export function skillDocs(skills: RuntimeServices['skills'], agentId: string, ca
       },
     });
     if (own.has(info.path)) mine.set(id, { id: `skill:${info.name}` });
-    const pages = (own.has(info.path) ? listedPages(skills, info, agentId) : undefined) ?? pagesOf(info.path, id, cache)
+    const listed = own.has(info.path) ? listedPages(skills, info, agentId) : undefined;
+    const pages = listed ?? pagesOf(info.path, id, cache)
       .map((page): SkillPageFile => ({ name: page.file.replace(/\.md$/i, ''), file: path.join(info.path, page.file), version: page.version }));
     for (const page of pages) {
       const pageId = `${id}/${page.file}`;
       if (added.has(pageId)) continue;
       added.add(pageId);
       docs.push({ id: pageId, kind: 'skill', version: page.version, text: () => pageText(info.name, page.file, page.description) });
-      if (own.has(info.path)) mine.set(pageId, { id: `skill:${info.name}/${page.name}` });
+      // A page is a hit only where the library lists pages: knowledge.open opens "<skill>/<page>" from that same release on, never
+      // before – a hit it cannot open would only send the agent to "does not exist".
+      if (listed) mine.set(pageId, { id: `skill:${info.name}/${page.name}` });
     }
   }
   return { docs, mine, routed };

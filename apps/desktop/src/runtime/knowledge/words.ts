@@ -83,10 +83,11 @@ export class WordIndex {
       `SELECT sum(doc) AS n FROM words_vocab WHERE term >= ? AND term < ?`, [form, `${form}\u{10FFFF}`])?.n ?? 0), 0);
   }
 
-  /** The best `limit` texts for `text` among those `keep` lets through, best first; `weigh` re-ranks them all before the cut. */
-  search(text: string, limit: number, keep: (id: string) => boolean = () => true, weigh: (id: string, score: number) => number = (_, score) => score): WordHit[] {
+  /** The best `limit` texts for `text` among those `keep` lets through, best first; `weigh` re-ranks them all before the cut. Of
+   *  `text` the first `most` words count (recall passes its chosen words and so its own number). */
+  search(text: string, limit: number, keep: (id: string) => boolean = () => true, weigh: (id: string, score: number) => number = (_, score) => score, most = QUERY_WORDS): WordHit[] {
     if (!this.rows.size) return [];
-    const words = queryTerms(text);
+    const words = queryTerms(text, most);
     const rare = this.size < COMMON_FROM ? words : words.filter((word) => spelled(word).every((form) => this.df(form) <= this.size / 2));
     const rowsOf = (list: string[]): Array<{ id: string; s: number }> => {
       const terms = new Set(list.flatMap(spelled).map(stem));

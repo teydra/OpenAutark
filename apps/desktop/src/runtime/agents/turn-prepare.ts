@@ -215,15 +215,28 @@ function previousAttempt(services: RuntimeServices, plan: TurnPlan, request: Tur
   }
 }
 
+/** How long a turn waits for recall at most: one queued behind a first read of all notes or other agents' searches must not hold
+ *  the turn back – the plain search stands in, and the read it waited for serves the next turn. */
+export const RECALL_WAIT = 3000;
+
 /** What a turn without a session starts with from before beside its history: recall's pieces for its focus (knowledge/recall.ts);
- *  undefined when there is no recall here or it failed – then a plain search of my chats stands in (context/fresh-start.ts). */
-async function recallFor(services: RuntimeServices, plan: TurnPlan): Promise<RecallPiece[] | undefined> {
+ *  undefined when there is no recall here, it failed or took too long – then a plain search of my chats stands in (context/fresh-start.ts). */
+export async function recallFor(services: RuntimeServices, plan: Pick<TurnPlan, 'focus' | 'agent' | 'conversationId'>): Promise<RecallPiece[] | undefined> {
   const focus = plan.focus?.trim();
   const knowledge = services.knowledge as RuntimeServices['knowledge'] | undefined; // a bare runtime (tests, a call bridge) has none
   if (!focus || !knowledge?.recall) return undefined;
-  try { return await knowledge.recall(focus, { agentId: plan.agent.id, ...(plan.conversationId ? { conversationId: plan.conversationId } : {}) }); } catch (error) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), RECALL_WAIT); });
+  try {
+    const pieces = await Promise.race([knowledge.recall(focus, { agentId: plan.agent.id, ...(plan.conversationId ? { conversationId: plan.conversationId } : {}) }), late]);
+    if (pieces !== 'late') return pieces;
+    services.log.warn('recall took too long; the turn starts with a plain search', { agentId: plan.agent.id, waitedMs: RECALL_WAIT });
+    return undefined;
+  } catch (error) {
     services.log.warn('recall failed; the turn starts with a plain search', { agentId: plan.agent.id, error: String(error) });
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

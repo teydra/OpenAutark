@@ -15,6 +15,7 @@ import { chatNote, NOTHING_LATER, schema, SYSTEM, Tagger } from '../../../src/ru
 import { focusWords, fuse } from '../../../src/runtime/knowledge/recall.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { freshStart, freshText, RECALLED_HEADER } from '../../../src/runtime/context/fresh-start.ts';
+import { RECALL_WAIT, recallFor } from '../../../src/runtime/agents/turn-prepare.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -90,6 +91,14 @@ test('a line inside a tagged range brings the range; a line in a range marked as
   assert.ok(!all.some((id) => id.includes('000016-000030') || id === '#20'), `nothing of the routine range: ${all.join(', ')}`);
 });
 
+test('a matching line that is no chat line to show (a task line, a file name only) still lets its range come', async (t) => {
+  const { knowledge, h, range } = await tagged(t);
+  h.db.run(`UPDATE messages SET kind = 'task' WHERE conversation_id = ? AND seq = 3`, [h.chat.id]);
+  const [first] = await knowledge.recall('Ghostscript Larsen', by);
+  assert.equal(first?.id, range, 'line #3 still votes for its range');
+  assert.ok(first.lines.length && !first.lines.some((line) => line.seq === 3), 'the range shows its other lines');
+});
+
 test('weighted chat search: my own lines only, rare words first', (t) => {
   const { h, say } = world(t);
   for (let i = 0; i < 25; i++) say(`the build is green again ${i}`);
@@ -122,12 +131,17 @@ test('recall leaves out pinned notes and always-on skills, and finds a skill\'s 
     { name: 'autark', path: folder, description: 'The Autark app', rev: '1', updatedAt: 0 },
     { name: 'house', path: always, description: 'The colour theme of the house', rev: '1', updatedAt: 0, always: true },
   ] as unknown as SkillInfo[];
-  const { knowledge } = world(t, { list: () => infos, every: () => infos });
+  const pages = () => [{ skill: 'autark', name: 'settings', file: path.join(folder, 'settings.md') }];
+  const { knowledge } = world(t, { list: () => infos, every: () => infos, pages });
   const note = knowledge.memoryWrite({ folder: 'agents/ag_tom', title: 'Colour theme', text: 'The colour theme is dark.' });
   knowledge.pin(note.path, true);
   const ids = (await knowledge.recall('change the colour theme', by)).map((piece) => piece.id);
   assert.equal(ids[0], 'skill:autark/settings');
   assert.ok(!ids.includes('skill:house') && !ids.some((id) => /colour-theme/.test(id)), `no always-on skill, no pinned note: ${ids.join(', ')}`);
+  // A library that lists no pages has no knowledge.open for one either: the skill comes, never a page that would not open.
+  const before = (await world(t, { list: () => infos, every: () => infos }).knowledge.recall('change the colour theme', by)).map((piece) => piece.id);
+  assert.equal(before[0], 'skill:autark');
+  assert.ok(!before.some((id) => id.includes('/')), `no page without SkillService.pages: ${before.join(', ')}`);
 });
 
 // Part #4 of 2.1.89 (skill system): my notepad's pages of a built-in skill live in a folder beside no SKILL.md; SkillService.pages
@@ -172,4 +186,44 @@ test('a fresh start shows recalled pieces whole under their header, never a line
   assert.ok(!text.includes('invoice step 5'), 'a line the turn shows already is left out, and so is a lone piece of it');
   const plain = freshText(freshStart(services, { agentId: 'ag_tom', thread: MAIN_THREAD, focus: 'Ghostscript' }));
   assert.match(plain, /Older lines that may belong to this/, 'without recall the plain search stands in');
+  for (const recalled of [[], [{ id: `chat:${h.chat.id}:5`, kind: 'line' as const, title: 'chat line #5', text: '', lines: [piece(5)], score: 1 }]]) {
+    const none = freshText(freshStart(services, { agentId: 'ag_tom', thread: MAIN_THREAD, focus: 'Ghostscript', given: [line(5).id], recalled }));
+    assert.match(none, /Older lines that may belong to this/, `recall that brings nothing new (${recalled.length} pieces) leaves it to the plain search`);
+  }
+  // Recall finds RECALL_FETCH pieces: the person's new line (shown, it matches its own words best) takes no place of the five.
+  const many = freshText(freshStart(services, {
+    agentId: 'ag_tom', thread: MAIN_THREAD, given: [line(5).id],
+    recalled: [5, 6, 7, 8, 9, 10, 11, 12].map((seq) => ({ id: `chat:${h.chat.id}:${seq}`, kind: 'line' as const, title: `chat line #${seq}`, text: '', lines: [piece(seq)], score: 1 / seq })),
+  }));
+  const steps = [...many.matchAll(/invoice step (\d+)\b/g)].map((m) => Number(m[1])).filter((seq) => seq > 1); // 1: the chat's name in each label
+  assert.deepEqual(steps, [6, 7, 8, 9, 10], 'five pieces, the shown line skipped');
+});
+
+test('recalled pieces keep to the budget: a line cut short says so, and a piece dropped for room leaves its lines to a later one', (t) => {
+  const { h, services, say } = world(t);
+  say('Reports of the week');
+  const short = say('the short line X-RAY-7');
+  const reports = [1, 2, 3, 4, 5, 6].map((n) => say(`long report ${n}: ${'every figure checked twice. '.repeat(50)}`));
+  const at = (message: typeof short) => ({ messageId: message.id, conversationId: h.chat.id, seq: message.seq });
+  const range = (n: number, lines: Array<ReturnType<typeof at>>) => ({ id: `note:r${n}`, kind: 'range' as const, title: `Reports ${n}`, text: '', lines, score: 1 });
+  const text = freshText(freshStart(services, { agentId: 'ag_tom', thread: MAIN_THREAD, recalled: [
+    ...[0, 1, 2, 3].map((i) => range(i, [at(reports[i])])),
+    range(4, [at(short), at(reports[4]), at(reports[5])]), // a fifth full piece passes RECALL_CHARS
+    { id: `chat:${h.chat.id}:${short.seq}`, kind: 'line' as const, title: '', text: '', lines: [at(short)], score: 0.5 },
+  ] }));
+  assert.ok([1, 2, 3, 4].every((n) => text.includes(`long report ${n}:`)) && !text.includes('long report 5'), 'four full pieces fit, the fifth does not');
+  assert.match(text, new RegExp(`\\[shortened – restore: ${h.chat.id} #${reports[0].seq}\\]`), 'a line cut short says so');
+  assert.ok(text.includes('X-RAY-7'), 'the dropped piece\'s short line still comes on its own');
+});
+
+test('a turn waits for recall at most RECALL_WAIT; then the plain search stands in', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const warned: string[] = [];
+  const slow = { knowledge: { recall: () => new Promise(() => {}) }, log: { warn: (text: string) => warned.push(text) } } as unknown as RuntimeServices;
+  const waiting = recallFor(slow, { focus: 'the invoice', agent: { id: 'ag_tom' } } as never);
+  t.mock.timers.tick(RECALL_WAIT);
+  assert.equal(await waiting, undefined);
+  assert.match(warned[0] ?? '', /took too long/);
+  const quick = { knowledge: { recall: async () => [] }, log: { warn() {} } } as unknown as RuntimeServices;
+  assert.deepEqual(await recallFor(quick, { focus: 'the invoice', agent: { id: 'ag_tom' } } as never), []);
 });
