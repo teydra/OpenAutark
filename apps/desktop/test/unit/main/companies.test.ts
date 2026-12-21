@@ -11,7 +11,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -270,6 +270,43 @@ test('21.12.2026 a folder that holds no company (only logs\\ a wake helper wrote
   assert.deepEqual(openCompany({ create: true }, b.deps), { ok: true, id: 'company-3' }, 'the "+" makes an empty folder');
   assert.equal(startingCompany('company-3', companies), 'company-3', 'empty, but young: a company in creation starts');
   assert.deepEqual(remainingCompanies(companies), [null, 'company-2', 'company-3']);
+});
+
+// 21.12.2026: a wake registration started "Autark.exe --company=person-memory --background" and a whole runtime ran there,
+// listed as "Unnamed company (person-memory)". logins and person-memory lie beside the companies but are none – whatever
+// they hold (a db, a run-state that says running, a logon opt-in), nothing starts, wakes, opens or lists them.
+test('21.12.2026 logins and person-memory are no companies: a start for them ends at once; never woken, opened, listed or started at logon', () => {
+  const first = path.join(tmp, 'reserved', 'Autark');
+  const dir = companiesDir(first);
+  const companies = { first, dir };
+  const on = '{"preferences": {"openAtLogin": true}}';
+  for (const id of ['company-2', 'logins', 'person-memory']) {
+    const folder = path.join(dir, id);
+    mkdirSync(path.join(folder, 'references'), { recursive: true });
+    writeFileSync(path.join(folder, 'workforce.db'), 'db');
+    writeFileSync(path.join(folder, 'settings.json'), on);
+    writeFileSync(path.join(folder, 'run-state.json'), JSON.stringify({ state: 'running', at: 1 }));
+  }
+  writeFileSync(path.join(dir, 'person-memory', 'references', 'note.md'), 'the person\'s own words');
+  mkdirSync(first, { recursive: true });
+  writeFileSync(path.join(first, 'settings.json'), on);
+
+  for (const id of ['logins', 'person-memory']) {
+    assert.equal(companyFlag(['Autark.exe', `--company=${id}`, '--background']), id, `${id}: read as asked, never mistaken for the first company`);
+    assert.equal(startingCompany(companyFlag(['Autark.exe', `--company=${id}`, '--background']), companies), undefined, `${id}: its start ends at once (index.ts quits)`);
+    const b = bench(null, `reserved-open-${id}`);
+    b.deps.dir = dir;
+    assert.throws(() => openCompany({ id }, b.deps), (error: WorkforceError) => error.code === 'bad_request' || error.code === 'not_found', id);
+    assert.deepEqual(b.calls, [], `${id}: nothing spawned`);
+  }
+  assert.deepEqual(remainingCompanies(companies), [null, 'company-2']);
+  const woken: string[][] = [];
+  assert.deepEqual(wakeCompanies(companies, null, (args) => { woken.push(args); }), ['company-2']);
+  assert.deepEqual(woken, [['--company=company-2', '--background']], 'after an update of the first: only the other company, though all three say running');
+  const logon: string[][] = [];
+  launchWindowsCompanies({ companies, current: null, dataDir: first, bootAt: 1000, start: (args) => logon.push(args) });
+  assert.ok(logon.every((args) => !args.some((arg) => /logins|person-memory/.test(arg))), JSON.stringify(logon));
+  assert.equal(readFileSync(path.join(dir, 'person-memory', 'references', 'note.md'), 'utf8'), 'the person\'s own words', 'its files stay as they are');
 });
 
 test('the emergency stop reaches every other running company through its runtime.json; never this one, a gone or a broken one', async () => {

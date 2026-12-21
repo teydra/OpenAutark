@@ -10,7 +10,7 @@
 // that holds it (phone/linked.ts holdingPc) and carries it as `serial`. `device` with a PC's number, and `serial` with or
 // without a PC beside it, mean what they always did.
 // B-075 (owner 04.11.2026: an agent could not reach "Company 2"): any call may carry `company` – another company on this
-// PC by its name or folder from companies.list (tools.call declares it beside the target's arguments; no tool schema
+// PC by its name from companies.list (tools.call declares it beside the target's arguments; no tool schema
 // grows) – and then runs in that company's runtime (registry.ts forwards it, its effect journaled as external; it refuses
 // there where the person is an employee: builtin/companies.ts). No call runs on a device whose switch "Agents may work
 // on this device" is off – another PC or this one, a call a linked PC forwards here too (devices/comm-only.ts).
@@ -22,6 +22,7 @@ import type { Device } from '../../shared/model/devices.ts';
 import type { ActionDescription, JsonSchema, ToolContext, ToolDef } from './types.ts';
 import { DEVICE_ARG, DEVICE_PROPERTY, PHONE_PROPERTY } from './types.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
+import { companiesNamed, companyNames, withNote, type CompanyEntry } from '../../shared/model/companies.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { toolRefusal } from '../devices/comm-only.ts';
 import { relayPhone } from '../devices/rendezvous/phone.ts';
@@ -174,27 +175,30 @@ export interface CompanyTarget { dir: string; name: string; from: string }
 const THIS_COMPANY = /^this(?: company| one)?$/i;
 
 /**
- * Resolves a `company` value – 'this', a folder from companies.list or a company's exact name (case and surrounding
- * spaces ignored) – against the company folders of this PC: null for this company, else the target. Unknown and
- * ambiguous names are errors that say what to pass.
+ * Resolves a `company` value – 'this', or a company's name as companies.list gives it (shared/model/companies.ts
+ * companiesNamed: case ignored; two of the same name by when each was made, "another …" for the one that is not this;
+ * an old folder id still works, unadvertised) – against the companies of this PC: null for this company, else the
+ * target. Unknown and ambiguous names are errors that list the names to pass – never a folder (CEO 21.12.2026).
  */
 function resolveCompany(services: RuntimeServices, value: string): CompanyTarget | null | { error: string } {
   const wanted = value.trim().toLowerCase();
   if (THIS_COMPANY.test(wanted)) return null;
   const app = safe(() => services.host.app);
   const companies = (app && safe(() => listCompanies(app))) || [];
-  const byFolder = companies.filter((entry) => entry.folder === wanted);
-  const matches = byFolder.length ? byFolder : companies.filter((entry) => entry.label.trim().toLowerCase() === wanted);
+  const names = companyNames(companies);
+  const nameOf = (entry: CompanyEntry) => names[companies.indexOf(entry)];
+  const shownName = (entry: CompanyEntry) => (!entry.current ? nameOf(entry) : nameOf(entry) === entry.label.trim() ? `${nameOf(entry)} (this one)` : withNote(nameOf(entry), 'this one'));
+  const matches = companiesNamed(companies, value, names);
   const shown = value.trim().length > 60 ? `${value.trim().slice(0, 60)}…` : value.trim();
   if (!matches.length) {
     if (companies.length < 2) return { error: `There is no other company on this PC, so "${shown}" names none (companies.list).` };
-    return { error: `No company on this PC is called "${shown}". Companies here: ${companies.map((entry) => `${entry.label} (folder ${entry.folder}${entry.current ? ', this one' : ''})`).join(', ')}.` };
+    return { error: `No company on this PC is called "${shown}". Companies here: ${companies.map(shownName).join(', ')}.` };
   }
-  if (matches.length > 1) return { error: `Several companies on this PC are called "${shown}": pass the folder instead (${matches.map((entry) => entry.folder).join(', ')}).` };
+  if (matches.length > 1) return { error: `Several companies on this PC are called "${shown}"; name one as companies.list does: ${matches.map(shownName).join(' or ')}.` };
   const company = matches[0];
   const dir = app && companyFolder(app, company.id);
   if (company.current || !dir) return null;
-  return { dir, name: company.label, from: companies.find((entry) => entry.current)?.label ?? 'another company' };
+  return { dir, name: nameOf(company), from: companies.find((entry) => entry.current)?.label ?? 'another company' };
 }
 
 /**
@@ -212,7 +216,7 @@ export function placeCompany(services: RuntimeServices, tool: ToolDef, args: unk
     wanted = value;
     input = rest;
   }
-  if (typeof wanted !== 'string' || !wanted.trim() || wanted.length > 200) return { error: `${COMPANY_ARG}: a company's name or folder from companies.list, or "this".` };
+  if (typeof wanted !== 'string' || !wanted.trim() || wanted.length > 200) return { error: `${COMPANY_ARG}: a company's name as companies.list gives it, or "this".` };
   const target = resolveCompany(services, wanted);
   if (target && 'error' in target) return target;
   return target ? { input, target } : { input };
