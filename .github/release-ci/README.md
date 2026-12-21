@@ -26,6 +26,11 @@ installs, starts and removes the `.deb` first. Both files belong in the release'
 updates itself from the same `latest-linux.yml` entry: the app asks for the system password and installs the package
 after root checked it against that sha512 (`src/main/updates/deb-self-update.ts`).
 
+The same run packs the headless runtime for cloud PCs, `autark-runtime-linux-x64.tar.gz` with its `.sha256`, and
+uploads it with `install-runtime.sh`, after `runtime-tarball-check.sh` started it from the tarball alone under Node
+22.16 and installed, started and restarted it with the script. `install-runtime.sh` checks the tarball against the
+`.sha256` beside it; the tarball belongs in `SHA256SUMS.txt` too.
+
 ### macOS public release gate
 
 The Mac packages found in the initial draft are build/test outputs, not public downloads.

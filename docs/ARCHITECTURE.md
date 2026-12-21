@@ -3363,7 +3363,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
 | Feedback | `shared/feedback.ts`, `ui/feedback/*`, `runtime/feedback/*`, `runtime/tools/builtin/feedback.ts`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
-| Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
+| Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging; plus the headless runtime tarball for cloud PCs, `scripts/runtime-tarball.mjs`) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
 
 ## 15. Build, run, test
 
@@ -3374,6 +3374,7 @@ All commands run in `code/apps/desktop`.
 | Bundle everything into `app/` | `npm run build` |
 | Start the desktop app | `npx electron .` (demo engine and an isolated profile: `WORKFORCE_FAKE_ENGINE=1 WORKFORCE_TEST_DATA=<dir>`) |
 | Headless runtime | `node app/runtime-cli.mjs --data <dir> [--port n] [--fake] [--log] [--peer lan\|tailscale\|off]` – prints `{port, token}` |
+| Headless runtime for Linux PCs | `node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
 | Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |
@@ -3385,6 +3386,24 @@ All commands run in `code/apps/desktop`.
 
 `--fake` / `WORKFORCE_FAKE_ENGINE=1` is a strict demo mode: one "Demo engine" account on the deterministic fake engine;
 real CLI logins are never detected or used. Typecheck runs in four projects (`tsconfig.shared/runtime/main/ui.json`).
+
+**Cloud PC / headless Linux.** A Linux x64 PC without the desktop app (a Claude Code or Codex cloud VM, a server) runs
+the headless runtime on its own Node, 22.16 or newer (its `node:sqlite` has `isTransaction` and the busy `timeout`):
+the `cli` target is built for `node22`, with `scripts/runtime-node22-shim.mjs` (the `DisposableStack` Node 22 lacks)
+as its banner. `scripts/runtime-tarball.mjs` packs `autark-runtime-linux-x64.tar.gz` (about 2.8 MB; 11 MB unpacked):
+`app/runtime-cli.mjs`, `resources/`, `install-runtime.sh` and in `node_modules` only pdf.js's legacy build and
+`@thednp/dommatrix` (PDF text). Not inside: `app/ui` (such a PC is driven from a linked PC; `GET /` answers 404),
+`playwright-core` and `sherpa-onnx-node` (the browser tool and local voice do not work there). Each Linux release run attaches
+the tarball, its `.sha256` and `install-runtime.sh` to the draft. On the VM:
+`curl -fsSLO https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh && AUTARK_START=1 AUTARK_JOIN=<code> sh install-runtime.sh`
+downloads through `HTTPS_PROXY`, checks the sha256, installs to `/opt/autark-runtime` (root) or
+`~/.local/share/autark-runtime`, writes the launcher `autark-runtime` (`--data ~/.autark-runtime-data --peer off` unless
+given) and starts it in the background (`runtime-cli.log` and `.pid` in the data folder; stdout with the person token
+goes nowhere; `AUTARK_JOIN` only through the environment). Where the network blocks GitHub, copy the tarball and its
+`.sha256` to the VM and set `AUTARK_TARBALL=<path>`; `AUTARK_VERSION` picks a release, `AUTARK_BASE_URL` another
+host. Rerunning replaces the files and the running runtime. `.github/workflows/runtime-tarball.yml` checks the tarball
+under Node 22 on pull requests that touch it (`.github/release-ci/runtime-tarball-check.sh`).
+
 The meeting server
 (`code/services/remote-relay`) has its own package, tests and `Dockerfile`; `node scripts/build.mjs --only meet` bundles
 it into the app as `app/meet.mjs`. Feedback uses Firestore directly; its runtime, UI and
