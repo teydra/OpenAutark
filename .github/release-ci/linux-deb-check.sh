@@ -44,7 +44,7 @@ policy=/usr/share/polkit-1/actions/com.teydralab.workforce.update.policy
 test "$(stat -c '%U:%G %a' "$policy")" = 'root:root 644'
 cmp "$policy" resources/linux/com.teydralab.workforce.update.policy
 python3 -c 'import sys, xml.etree.ElementTree as xml; xml.parse(sys.argv[1])' "$policy"
-dpkg-query -W -f='${Depends}' autark | tr ',' '\n' | grep -qx ' *curl' # the root helper reads the release feed with it
+grep -qx ' *curl' <<< "$(dpkg-query -W -f='${Depends}' autark | tr ',' '\n')" # the root helper reads the release feed with it; a here-string, as grep -q into a pipe can end it with Broken pipe under pipefail
 ls -l /opt/Autark/chrome-sandbox
 sysctl kernel.apparmor_restrict_unprivileged_userns || true
 ls -l /etc/apparmor.d/autark || true
