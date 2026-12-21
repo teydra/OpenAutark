@@ -2008,7 +2008,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `devices.list` also shows `meetingServer` (connected | connecting | off).
 * **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
   (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
-  (`JoinCodeRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
+  (`InviteRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
   9 digits, then 16 bytes of `SHA-256(company key)` (the bind, so no other key that grinds the same 9 digits is asked)
   and a 128-bit secret. Only the maker's device answers it and keeps only the id (`ai_…`, a hash of the secret, sent in
   remote1) and a verifier hash, in kv `remote.invites` – never synced, never the secret. The joining device runs the

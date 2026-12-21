@@ -65,7 +65,7 @@ export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses My ID';
 export const TEAM_ADD_HELP = 'New people join with the Company ID (+). More devices of the same person join with that person’s My ID – open your own entry.';
 export const PRIVACY_URL = 'https://openautark.com/privacy/#meeting-server';
 
-// ------------------------------------------------------------------ join codes (2.1.87, JoinCodeRows.tsx)
+// ------------------------------------------------------------------ join codes (2.1.87, InviteRows.tsx)
 
 /** The "Join code" row: what a CEO's code makes (a member "Cloud PC"), and what a member's makes (one more own device). */
 export const joinCodeHint = (ceo: boolean): string => `For a PC with nobody at it, such as a cloud VM: it joins with the code, nobody accepts. Works once, for 30 minutes. ${ceo

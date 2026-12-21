@@ -28,7 +28,7 @@ function InviteRow(props: { invite: InviteView; onRevoked: () => Promise<void> }
   );
 }
 
-export function JoinCodeRows(props: { ceo: boolean }) {
+export function InviteRows(props: { ceo: boolean }) {
   const inline = useInline();
   const list = useAsync<InviteView[]>(() => (can('remote.invites') ? rpc.call('remote.invites') : Promise.resolve([])), []);
   const [made, setMade] = useState<{ code: string; id: string } | null>(null);

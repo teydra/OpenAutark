@@ -17,6 +17,7 @@
 // key the code's bind names are asked, remote1 names the code by its public id, and after remote2 the secret goes sealed
 // under the session key (remoteInvite). Nothing shows: the device that made the code accepts at once, and the wait
 // collects the grant as always. The secret stays in memory for that one step and in no view or log.
+// Its types and pure helpers (the certificate proof, the bind filter): join-parts.ts.
 // Owns: the outgoing request and its waiting chain. Never: applies a grant that did not open with the session key, or
 // waits without a request in flight (no timer polling).
 
@@ -25,14 +26,13 @@ import type { JoinKind, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import {
-  GRANT_MAX, bindsTo, certOk, companyIdOf, inviteIdOf, isInvite, openGrant, personalIdOf, readAddress, readCode, readInvite, sealInvite, type InviteCode,
-} from '../../shared/company/index.ts';
+import { GRANT_MAX, inviteIdOf, isInvite, openGrant, readAddress, readCode, readInvite, sealInvite, type InviteCode } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { parseJoiner, workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
+import { parseJoiner } from '../devices/pair-proof.ts';
 import { notFoundText, refuseHeld, type Proven } from './find.ts';
-import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, WAIT_MAX_MS, roleText, type Meaning, type Timers } from './requests.ts';
+import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, WAIT_MAX_MS, roleText, type Meaning } from './requests.ts';
 import { sas } from '../../shared/link/index.ts';
+import { NO_INVITE_DEVICE, bound, directFirst, labelOfReason, provesCode, type ConnectInput, type JoinDeps, type Outgoing } from './join-parts.ts';
 
 const STEP_TIMEOUT_MS = 15_000;
 /** A long grant comes in pieces (requests.ts GRANT_PART), up to what openGrant takes. */
@@ -42,43 +42,7 @@ const PART_TRIES = 4;
 const PART_PAUSE_MS = 2_500;
 const KNOWN_CODES: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'conflict', 'forbidden', 'rate_limited', 'unavailable']);
 
-export interface JoinDeps {
-  now(): number;
-  timers: Timers;
-  self(): JoinerInfo;
-  signer: { sign(data: Uint8Array): Uint8Array };
-  /** Devices of the company `code` names (remote/find.ts findCode); none: rejects not_found. */
-  find(code: string, at?: string): Promise<Proven[]>;
-  /** Why this device may not join (it is in another company with linked devices), else undefined. */
-  refusal?(): string | undefined;
-  /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
-  alreadyHere?(company: string): string | undefined;
-  /** Keeps the peer listener open while the request runs (the other device dials the addresses sent). */
-  holdListener(): Promise<(() => void) | undefined>;
-  /** POST JSON to `<address>/peer/pair` (or `relay:<fp>`); plain Error on network failure or timeout. */
-  post(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
-  /** Applies the opened grant from the device that accepted (grant.ts) and dials the company; throws to fail. */
-  joined(grant: unknown, holder: JoinerInfo, name?: string): Promise<void>;
-  changed(): void;
-  log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
-}
-
-/**
- * `code`: a Company ID, My ID, the QR's link or a join code (AJ1-…); `name`: the name I propose for my person (a Company
- * ID join – a join code names it itself); `agent`: an agent asked – the person says yes first.
- */
-export interface ConnectInput { code: string; name?: string; agent?: boolean }
-
-interface Outgoing {
-  view: RemoteOutgoing; address: string; session: string; key: Uint8Array; t: Uint8Array; info: JoinerInfo;
-  ephA: Uint8Array; ephB: Uint8Array; commit: string; abort: AbortController; release?: () => void; yes?: unknown;
-  /** A name on its way (rename): resolves once it is settled. */
-  naming?: Promise<void>;
-  /** A join code's secret, until it went (remoteInvite). */
-  invite?: InviteCode;
-}
-
-export const NO_INVITE_DEVICE ='No device of the company that made this join code is online. Start that device, or check that this one reaches the meeting server.';
+export { NO_INVITE_DEVICE, type ConnectInput, type JoinDeps } from './join-parts.ts';
 
 /** How long a person's yes may take: within the other device's time for remote2, with a margin for the way. */
 export const CONFIRM_MS = COMMIT_TTL_MS - 10_000;
@@ -91,14 +55,6 @@ const refused = (error: unknown) => error instanceof WorkforceError && (error.co
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const labelOf = (name: string) => plainLabel(name) || 'Device';
-
-/** True when `cert` (checked for `pub`) proves `code` with this meaning. */
-async function provesCode(cert: unknown, pub: string, code: string, meaning: Meaning): Promise<string | undefined> {
-  const proof = await certOk(cert, pub);
-  if (!proof) return undefined;
-  const ok = meaning.kind === 'company' ? (await companyIdOf(proof.company)) === code : meaning.user !== undefined && (await personalIdOf(proof.company, meaning.user)) === code;
-  return ok ? proof.company : undefined;
-}
 
 export class RemoteJoiner {
   private readonly deps: JoinDeps;
@@ -455,19 +411,4 @@ export class RemoteJoiner {
     this.deps.log.warn('pairing request: no address answered', { error: errorText(last) });
     throw new WorkforceError('unavailable', 'The other device is not reachable.');
   }
-}
-
-/** The devices found whose company key the join code's bind names. */
-async function bound(found: readonly Proven[], invite: InviteCode): Promise<Proven[]> {
-  const ok = await Promise.all(found.map((candidate) => bindsTo(invite, candidate.proof.company)));
-  return found.filter((_, index) => ok[index]);
-}
-
-function labelOfReason(reason: string): string {
-  return reason.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || 'The other device declined.';
-}
-
-/** The http(s) address that answered first, then the other device's own list (a meeting-server route is no address to store). */
-function directFirst(address: string, reported: readonly string[]): string[] {
-  return /^https?:\/\//.test(address) ? workingFirst(address, reported) : [...reported].slice(0, 8);
 }

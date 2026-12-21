@@ -18,104 +18,23 @@
 // answer says `invite`, and the request never shows. After remote2 – both keys proven over the transcript – the new device
 // sends the code's secret sealed under the session key (remoteInvite); a secret that opens and is the code's accepts it
 // at once, under the same limits as any request. A seal made for another pairing opens nowhere else.
+// Its shapes (the request, TargetDeps, Naming, Accepted): request-types.ts; its limits: request-limits.ts.
 // Owns: the request lifecycle (in memory only), limits and waiters on this side.
 // Never: stores a device without a person's Accept (here, on another device, or ahead as a join code), or keeps nonces/keys beyond the request.
 
 import { randomBytes } from 'node:crypto';
-import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
+import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
-import { openInvite, roleText, sealGrant, sealedLength, type Cert } from '../../shared/company/index.ts';
-import type { Redeemed, Refusal } from './invites.ts';
+import { openInvite, roleText, sealGrant, sealedLength } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
-import { sas, type Key } from '../../shared/link/index.ts';
+import { fail, parseJoiner, type Reply } from '../devices/pair-proof.ts';
+import { sas } from '../../shared/link/index.ts';
 import { REQUEST_TTL_MS, COMMIT_TTL_MS, MAX_OPEN, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, AddressHits, heldUntil, roomOf, type Way } from './request-limits.ts';
+import type { Naming, PairRequest as Request, Stage, TargetDeps } from './request-types.ts';
 
 export * from './request-limits.ts';
-
-/** 'proving': a join code's request after remote2, until its sealed secret comes (it never shows). */
-type Stage = 'committed' | 'proving' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
-
-/** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
-export type AccountLink = (info: JoinerInfo, wanted?: () => boolean) => Promise<unknown[]>;
-export interface Naming {
-  accountLink?: AccountLink;
-  /** The Accept covers the person's account on this PC, except these companies (profile-phone.ts keepScope). */
-  except?: string[];
-  /** A phone of the account was accepted for this company only. */
-  alone?: boolean;
-  /** A phone that pairs again: end its older rows (main 9b75c069). */
-  replace?: boolean;
-  /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
-  as?: string;
-}
-/** What the code typed means here. */
-export interface Meaning { kind: JoinKind; user?: number }
-/**
- * What `link` gets: the new device, what the code meant and the person's answer. `room`: the longest sealed grant the
- * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything. `wanted`: false once the
- * request ended (cancelled, expired) – asked after every wait, right before something is stored.
- */
-export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
-
-interface Request {
-  id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
-  /** This device's info as sent in the answer to remote1 (the transcript covers exactly that). */
-  mine: JoinerInfo;
-  eph: Key; ephA: Uint8Array; ephB: Uint8Array; na: Uint8Array; commit: string; t?: Uint8Array; key?: Uint8Array; code?: string;
-  stage: Stage; expiresAt: number; timer?: unknown; reason?: string; accepted?: Omit<Accepted, 'info' | 'kind'>; delivered?: boolean;
-  /** The sealed grant, repeated to a requester that asks again. */
-  grant?: string;
-  acceptedAt?: number;
-  /** The pieces of it collected so far: only a new one keeps the answer longer. */
-  collected?: Set<number>;
-  accountPhone?: boolean;
-  proposedName?: string;
-  /** The joining phone made a new account: it never joins as someone who is here. */
-  newAccount?: boolean;
-  linking?: Promise<Reply | undefined>;
-  /** The join code's public id this request proves (invites.ts). */
-  invite?: string;
-  waiters: Set<() => void>;
-}
-
-export interface Timers { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void } // one-shot; tests pass fakes
-
-export interface TargetDeps {
-  now(): number;
-  timers: Timers;
-  /** Is this device accepting requests now (settings.devices.findable, the company exists, the key is here)? */
-  findable(): boolean;
-  self(): JoinerInfo;
-  signer: { sign(data: Uint8Array): Uint8Array };
-  /** What `code` means on this device (its Company ID, a Personal ID it answers for), else undefined. */
-  meaning(code: string): Promise<Meaning | undefined>;
-  /** This device's certificate (the requester checks it proves the code). */
-  cert(): Cert | undefined;
-  /** The company's name and – a My ID join – that person's name, told in the answer to remote1. */
-  company(): string;
-  person(user: number): string;
-  /** The company's people (humans) a Company ID join may join as; their names go to the joining side in the answer to remote1. */
-  people(): Array<{ n: number; name: string }>;
-  /** The user whose device the key `pub` already is here (a join whose answer got lost), else undefined. */
-  listedUser(pub: string): number | undefined;
-  /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). A refusal text, else undefined. */
-  mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
-  /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
-  link(accepted: Accepted): Promise<unknown>;
-  /** An accepted device could not be added: tell the person here once, with the reason the device gets. */
-  notLinked(note: { title: string; body: string }): void;
-  /** A request is shown: tell the person once (a notification). */
-  shown(view: RemoteIncoming): void;
-  changed(): void;
-  log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
-  /** The join codes made here (invites.ts); absent: a request that names one is refused. */
-  invites?: {
-    known(id: unknown, pub: string): Refusal | undefined;
-    redeem(id: string, secret: Uint8Array, pub: string): Promise<Redeemed | Refusal>;
-  };
-}
+export type { AccountLink, Naming, Meaning, Accepted, Timers, TargetDeps } from './request-types.ts';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const isOpen = (request: Request) => request.stage === 'committed' || request.stage === 'proving' || request.stage === 'shown';
