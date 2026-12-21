@@ -64,6 +64,7 @@ export class RemoteService {
       db: deps.db, now, numbers, listedUser,
       companyPub: () => deps.company.keys.pub(),
       companyId: () => deps.company.ids().companyId,
+      devicePub: () => deps.mesh.selfInfo().pub,
     });
     this.target = new TargetRequests({
       now, timers, log: deps.log, signer: deps.identity,

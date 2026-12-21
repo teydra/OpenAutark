@@ -42,6 +42,7 @@ export function devicesConnect(link: DeviceLink): ToolDef {
     },
     category: 'device',
     needs: { gate: 'setup', personal: connectText },
+    hideArgs: ['code'], // a join code (AJ1-…) is a one-time secret: never in the journal
     describe: (args) => ({ summary: `Ask to join the company of code ${shownCode(args.code)}`, resource: shownCode(args.code), reversible: true, external: true }),
     async run(args) {
       const out = await link.remote.connect({ code: args.code, agent: true });

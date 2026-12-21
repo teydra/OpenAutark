@@ -40,6 +40,9 @@ export function devicesInvite(link: DeviceLink): ToolDef {
     },
     category: 'device',
     needs: { gate: 'setup', personal: inviteText },
+    // Only this company's own agents: Trust AI opens a person's own step to them alone (PR 838). An agent of another
+    // company on this PC, or of a linked PC, would otherwise get a code that makes a device of this company's CEO.
+    localAgentOnly: true,
     describe: (args) => args.revoke !== undefined
       ? { summary: args.revoke === 'all' ? 'Revoke all open join codes' : `Revoke join code ${args.revoke}`, resource: args.revoke, reversible: true, external: false }
       : { summary: `Make a join code for ${args.name?.trim() || 'a cloud PC'} (${args.role ?? 'worker'})`, reversible: true, external: false },

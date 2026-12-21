@@ -123,7 +123,7 @@ test('a guess at the secret of a code whose id is known counts as a wrong try an
   const { code, invite } = await a.remote.invite({});
   const invites = new Invites({
     db: a.db, now: () => a.clock.now(), numbers: () => a.numbers, listedUser: () => undefined,
-    companyPub: () => a.company.keys.pub(), companyId: () => a.company.ids().companyId,
+    companyPub: () => a.company.keys.pub(), companyId: () => a.company.ids().companyId, devicePub: () => a.mesh.selfInfo().pub,
   });
   const guess = await invites.redeem(invite.id, new Uint8Array(16), 'pub-x');
   assert.deepEqual(guess, { code: 'forbidden', message: 'This join code is not valid.' });
@@ -177,6 +177,26 @@ test('key bind: a device whose company key is not the one the code binds is neve
   await assert.rejects(b.remote.connect({ code: other }), failure('not_found', NO_INVITE_DEVICE));
   assert.deepEqual(sent.map((body) => body.kind), [], 'not even remote1 went');
   assert.equal(a.remote.invites()[0].status, 'open');
+});
+
+test('device bind (review of PR 911): another device of the same company is never asked, even when it is found first', async () => {
+  const { world, a } = await companyOf();
+  const own = await a.remote.invite({ role: 'own', name: 'Build box' });
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  await b.remote.connect({ code: own.code });
+  await settle(20);
+  assert.equal(b.remote.state().outgoing?.status, 'accepted', b.remote.state().outgoing?.reason);
+  b.remote.refresh();
+  await settle(20);
+  const { code } = await b.remote.invite({ role: 'own', name: 'Cloud' }); // made on the second device: the first one is found first
+  const c = await world.add('Gamma', 'http://10.0.0.3:47812', { setUp: false });
+  const to: string[] = [];
+  c.via = async (address, body) => { to.push(`${String(body.kind)} ${address}`); return world.post(c, address, body); };
+  await c.remote.connect({ code });
+  await settle(20);
+  assert.equal(c.remote.state().outgoing?.status, 'accepted', c.remote.state().outgoing?.reason);
+  assert.ok(to.length > 0 && to.every((line) => line.endsWith(b.address)), `only the device that made the code is asked: ${to.join(', ')}`);
+  assert.equal(b.numbers.deviceByKey(c.company.selfKey)?.user, b.numbers.self()?.user, "the new device is the maker's own");
 });
 
 test("role 'own': the new device is the maker's own; a member cannot make a worker code; at most five open", async () => {

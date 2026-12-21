@@ -1,8 +1,10 @@
 // The join code (2.1.87, 21.12.2026): a single-use code a company device makes ahead (devices.invite), so a device with
 // no person at it – a cloud PC – joins without anyone accepting. Its text: `AJ1-<Company ID>-<43 characters>`, the
-// characters the base64url of 16 bytes that bind the company key (sha256 of it, cut) and 16 random bytes, the secret.
-// The Company ID finds the company's devices as always (remote/find.ts); the key bind tells the joining side which
-// company key the device that answers must prove, so a key ground to the same 9-digit Company ID gets nothing. The
+// characters the base64url of 16 bytes that bind the company key and the key of the device that made the code (a sha256
+// of both, cut) and 16 random bytes, the secret. The Company ID finds the company's devices as always (remote/find.ts);
+// the bind tells the joining side which company key and which device key the device that answers must prove, so a key
+// ground to the same 9-digit Company ID gets nothing, and neither does another device of the company (review of PR 911:
+// a member PC with a changed client could otherwise take the code and redeem it at the maker as itself). The
 // secret never travels in clear: remote1 names the invite by a hash of it (`inviteIdOf`), and only after both sides
 // proved their keys over the transcript (remote2) does it go – sealed under that pairing's session key, with an HKDF
 // label of its own (the grant's key serves the grant alone). The device that made the code keeps another hash of the
@@ -43,14 +45,14 @@ export function readInvite(input: string): InviteCode {
   return { companyId, bind: bytes.slice(0, BIND), secret: bytes.slice(BIND) };
 }
 
-/** The 16 bytes of a company key (raw Ed25519, base64url) a join code carries. */
-export async function bindOf(companyPub: string): Promise<Bytes> {
-  return (await sha256(fromB64url(companyPub))).slice(0, BIND);
+/** The 16 bytes a join code carries: the company key and the key of the device that made it (raw Ed25519, base64url). */
+export async function bindOf(companyPub: string, devicePub: string): Promise<Bytes> {
+  return (await sha256(concat(utf8('wf-invite-v1|bind|'), fromB64url(companyPub), utf8('|'), fromB64url(devicePub)))).slice(0, BIND);
 }
 
-/** True when `companyPub` is the key this code's bind names. */
-export async function bindsTo(code: Pick<InviteCode, 'bind'>, companyPub: string): Promise<boolean> {
-  try { return same(await bindOf(companyPub), code.bind); } catch { return false; }
+/** True when `companyPub` and `devicePub` are the keys this code's bind names. */
+export async function bindsTo(code: Pick<InviteCode, 'bind'>, companyPub: string, devicePub: string): Promise<boolean> {
+  try { return same(await bindOf(companyPub, devicePub), code.bind); } catch { return false; }
 }
 
 const digest = async (label: string, secret: Uint8Array): Promise<Bytes> => sha256(concat(utf8(`wf-invite-v1|${label}|`), secret));

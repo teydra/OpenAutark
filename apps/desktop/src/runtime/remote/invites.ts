@@ -45,6 +45,8 @@ export interface InviteDeps {
   /** The company key (base64url) and Company ID, absent until this device holds them. */
   companyPub(): string | undefined;
   companyId(): string | undefined;
+  /** This device's own key (base64url): a code binds it, so only this device is ever asked to answer it. */
+  devicePub(): string;
   /** The user whose device the key `pub` already is here, else undefined. */
   listedUser(pub: string): number | undefined;
 }
@@ -84,7 +86,7 @@ export class Invites {
     const id = await inviteIdOf(secret);
     const stored: Stored = { verifier: await inviteVerifierOf(secret), role, name, createdAt: now, expiresAt: now + INVITE_TTL_MS, by: mine.user };
     if (!this.kv.insert(NS, id, stored, now)) throw new WorkforceError('conflict', 'Try again.');
-    return { code: inviteText(companyId, await bindOf(pub), secret), invite: this.view(id, stored, now) };
+    return { code: inviteText(companyId, await bindOf(pub, this.deps.devicePub()), secret), invite: this.view(id, stored, now) };
   }
 
   /** The codes made here, newest first (used, expired and revoked ones for a day). */

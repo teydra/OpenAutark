@@ -55,9 +55,9 @@ export async function provesCode(cert: unknown, pub: string, code: string, meani
   return ok ? proof.company : undefined;
 }
 
-/** The devices found whose company key the join code's bind names. */
+/** The device found whose company key and own key the join code's bind names – the one that made it (ask() checks the answer is that key). */
 export async function bound(found: readonly Proven[], invite: InviteCode): Promise<Proven[]> {
-  const ok = await Promise.all(found.map((candidate) => bindsTo(invite, candidate.proof.company)));
+  const ok = await Promise.all(found.map((candidate) => bindsTo(invite, candidate.proof.company, candidate.pub)));
   return found.filter((_, index) => ok[index]);
 }
 
