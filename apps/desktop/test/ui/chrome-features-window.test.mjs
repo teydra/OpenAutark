@@ -76,11 +76,13 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
       const data = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
       await writeFile(file, Buffer.from(data, 'base64'));
     } catch (error) {
-      // Even with --disable-gpu, the compositor on GitHub-hosted Xvfb sometimes refuses capturePage (runs of #889, #901).
+      // Even with --disable-gpu, the compositor on GitHub-hosted Xvfb sometimes refuses capturePage (run 50870327525, attempt 1, on PR #889; again on #901).
       // The picture is evidence, not what this test checks: there the page's own CDP picture is the second way, as in side-driver/read.ts.
       if (!hostedLinux || !/UnknownVizError/.test(String(error?.message ?? error))) throw error;
-      step(`shot ${name}: capturePage refused (UnknownVizError), page screenshot instead`);
-      await page.screenshot({ path: file, timeout: 10_000 }).catch((second) => step(`shot ${name}: no picture (${second.message.split('\n')[0]})`));
+      // progress.log lies in the temp profile and is deleted after the test: the job log is where a fallback stays visible.
+      const say = (line) => { step(line); t.diagnostic(line); };
+      say(`shot ${name}: capturePage refused (UnknownVizError), page screenshot instead`);
+      await page.screenshot({ path: file, timeout: 10_000 }).catch((second) => say(`shot ${name}: no picture (${String(second?.message ?? second).split('\n')[0]})`));
     }
   };
   const until = async (what, check, ms = 20_000) => {
