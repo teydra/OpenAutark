@@ -64,6 +64,18 @@ async function provenAll(list: readonly Found[], code: string, self: string): Pr
   return out.sort((a, b) => Number(a.kind === 'personal' && a.proof.user !== a.user) - Number(b.kind === 'personal' && b.proof.user !== b.user));
 }
 
+/**
+ * CEO 21.12.2026, a company once per PC: the devices found prove their company key, and one another company folder here
+ * holds already (`held`, remote/already-here.ts) is refused with its line – each key looked at once.
+ */
+export function refuseHeld(found: readonly Proven[], held: ((company: string) => string | undefined) | undefined): void {
+  if (!held) return;
+  for (const company of new Set(found.map((candidate) => candidate.proof.company))) {
+    const there = held(company);
+    if (there) throw new WorkforceError('conflict', there);
+  }
+}
+
 /** The devices of the company `code` names: on this network, else at the meeting server; none: not_found. */
 export async function findCode(deps: FindDeps, code: string): Promise<Proven[]> {
   const near = await provenAll(await (deps.lan?.().catch((): Found[] => []) ?? Promise.resolve([])), code, deps.self);

@@ -9,7 +9,8 @@
 // F13: Accept of a device in Settings › Devices may make the person (remote.decide newPerson → save) when that device
 // links; an employee's PC that linked marks its person joined (joinedWith), as a phone's pairing does (pwa/service.ts).
 // F14: a person who never joined is removed for good (remove: offboarded like a revocation, then `forget` – row, audit
-// lines, tokens – and person.removed, which my other PCs apply the same way, devices/sync/tables.ts).
+// lines, tokens – and person.removed, which my other PCs apply the same way, devices/sync/tables.ts); 2.1.83: one who
+// joined, once their access ended, too.
 // F13: `role` 'ceo' – a CEO beside the owner: every space, chats and tasks for agents always (CEO_SCOPES), at the top of
 // the org unless a manager is named, and their devices' scope carries the role (authenticate).
 // Owns: people rows, revocation and removal, authentication of person tokens, audit, events.
@@ -188,15 +189,22 @@ export class PeopleService {
 
   /**
    * F14: a person who never joined leaves the organisation for good – their reports move up, they leave their chats and
-   * their open work goes back (offboard), then the row goes with its tokens and audit lines. Someone who joined
-   * keeps their row; their access ends with revoke. So does someone a device was given to on another PC whose row has not
-   * come yet: a removal would take the person from under their device.
+   * their open work goes back (offboard), then the row goes with its tokens and audit lines. Someone who joined goes so
+   * once their access ended (revoke) – 2.1.83: an empty or a second person of the same PC is not kept for ever; the lines
+   * they wrote stay, by a former colleague. `devicesGo`: the caller takes a revoked person's devices that are still in the
+   * company's devices list out of it first (rpc/handlers/people.ts). Someone a device was given to on another PC whose row
+   * has not come yet stays: a removal would take the person from under their device.
    */
-  remove(id: string): void {
+  remove(id: string, devicesGo?: () => void): void {
     const person = this.require(id);
     if (person.owner) throw new WorkforceError('bad_request', 'The owner cannot be removed.');
-    if (hasJoined(person)) throw new WorkforceError('conflict', `${person.name} has joined already: remove their access instead.`);
-    if (holdsDevice(this.deps.services()?.numbers, id)) throw new WorkforceError('conflict', `${person.name} has a device in the company already: remove their access instead.`);
+    if (hasJoined(person) && person.status !== 'revoked') throw new WorkforceError('conflict', `${person.name} has joined: remove their access first.`);
+    if (person.status === 'revoked') devicesGo?.();
+    if (holdsDevice(this.deps.services()?.numbers, id)) {
+      throw new WorkforceError('conflict', person.status === 'revoked'
+        ? `${person.name}'s devices are still in the company's devices list: a CEO's PC removes them (Settings › Devices), then ${person.name} can go.`
+        : `${person.name} has a device in the company already: remove their access instead.`);
+    }
     const now = this.deps.clock.now();
     const reports = this.repo.reports(id).map((entry) => entry.id);
     this.tokens.revokeAll(id);
@@ -233,10 +241,13 @@ export class PeopleService {
     return this.emit(id);
   }
 
-  /** Removes one device of a person (its token ends; the connection closes). */
-  removeDevice(id: string, deviceId: string, by: string = HUMAN_ID): Person {
+  /** Removes one device of a person (its token ends; the connection closes). 2.1.83: `elsewhere` – a PC that joined for
+   *  them: whether the caller took it out of the company's devices list. Both always run: one device can be both. */
+  removeDevice(id: string, deviceId: string, by: string = HUMAN_ID, elsewhere?: () => boolean): Person {
     this.require(id);
-    if (!this.tokens.revokeDevice(id, deviceId)) throw new WorkforceError('not_found', 'Device not found.', { details: { deviceId } });
+    const revoked = this.tokens.revokeDevice(id, deviceId) > 0;
+    const left = elsewhere?.() ?? false;
+    if (!revoked && !left) throw new WorkforceError('not_found', 'Device not found.', { details: { deviceId } });
     this.record(id, by, 'device_removed', { deviceId });
     return this.emit(id);
   }

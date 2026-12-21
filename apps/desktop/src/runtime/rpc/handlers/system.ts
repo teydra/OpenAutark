@@ -38,6 +38,7 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { settingsNeed } from '../../security/rpc-needs.ts';
 import { endFullAutark } from '../../security/full-autark.ts';
+import { refuseOnMemberPc } from '../../security/pc-security.ts';
 import { offerMoment } from '../../offers/offers.ts';
 import { SETTINGS_SCOPE, scopeOf } from '../../../shared/model/settings-scope.ts';
 
@@ -106,6 +107,7 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   }
   // 16.11.2026: the Security tab's two settings are logged with the caller (settings/security-log.ts)
   const { services } = ctx;
+  refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse is a CEO's word (security/pc-security.ts)
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
   const mode = securityOf(services.settings.get()).mode;
   const updated = actingAs(by, patch, () => services.settings.update(patch));

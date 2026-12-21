@@ -5,7 +5,8 @@
 // mode's defaults (firstRunSecurity: Secure starts with much closed; Set up again keeps a company's own switches when
 // the mode stays) and ends the first run: onboarding.start has the runtime post the app's start text in the Manager's
 // chat as the person's own line, and the Manager answers it.
-// The mode can be changed later in Settings › Security.
+// The mode can be changed later in Settings › Security. On a member's PC a CEO sets it from their device (2.1.83): the card
+// says so in place of the mode rows and Start writes no security (the runtime would refuse it, security/pc-security.ts).
 // No dictation button here: the app's dictation hooks belong to their own fields (chat, the Tasks page's line, feedback).
 // 17.11.2026 (owner 06.11.: sharing stays on by default; it must be seen and easy to turn off): under the mode rows one
 // box, "Public library" – ticked by default (CEO 14.12.2026; aboutDefaults); Start writes settings.library.publish false when unticked (Settings › Security has the switch).
@@ -32,6 +33,7 @@
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company), security and library.publish, or
 // draws the tour.
 
+import { useDevices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
 import { uploadFile } from '../lib/files.ts';
 import { CLEAR } from '../settings/controls.tsx';
@@ -45,7 +47,7 @@ import { agents, conversations, models, settings, updateSettings } from '../lib/
 import { toastError } from '../lib/toasts.ts';
 import { AgentModelPicker } from '../team/AgentModelPicker.tsx';
 import { Button } from '../lib/ui.tsx';
-import { firstRunSecurity, MODE_ROWS, SECURE_WEAKER } from '../settings/security-model.ts';
+import { firstRunSecurity, MEMBER_PC_FIRST_RUN, MODE_ROWS, SECURE_WEAKER } from '../settings/security-model.ts';
 import { USAGE_LINE } from '../settings/usage-count.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { aboutDefaults, asksNames, cannotUseTools, libraryPatch, noToolsLine, secureAsks, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
@@ -89,7 +91,8 @@ export function AboutCard() {
   const [noted, setNotedState] = useState(draft.noted ?? false); // in the draft too: a resize to the phone layout remounts the card
   const setNoted = (next: boolean) => { draft.noted = next; setNotedState(next); };
   const firstRun = !ranBefore(settings.value, conversations.value);
-  const asks = secureAsks({ firstRun, mode });
+  const memberPc = useDevices().find((device) => device.self)?.member === true; // a CEO sets this PC's mode (2.1.83)
+  const asks = !memberPc && secureAsks({ firstRun, mode });
   const secureNote = noted && asks; // shown once said, until the person picks Trust AI
   const noteLine = useRef<HTMLParagraphElement>(null);
   useEffect(() => { if (secureNote) noteLine.current?.scrollIntoView({ block: 'nearest' }); }, [secureNote]); // once, not on every keystroke
@@ -121,7 +124,9 @@ export function AboutCard() {
         companyList.reload();
       }
       const library = libraryPatch(settings.value?.library, share);
-      const security = firstRunSecurity(settings.value?.security, pick ?? mode);
+      // the list may not have answered yet: asked once more, so a member's PC never writes a mode the runtime refuses
+      const member = memberPc || await rpc.call('devices.list', undefined).then((list) => list.find((device) => device.self)?.member === true, () => false);
+      const security = member ? undefined : firstRunSecurity(settings.value?.security, pick ?? mode);
       if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
       await finishFirstRun(); // the last card: the Manager's chat opens
       delete draft.name; delete draft.company; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
@@ -139,7 +144,7 @@ export function AboutCard() {
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
       <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>{secureNote ? SECURE_START : 'Start'}</Button>
     </>}>
-      <fieldset class="first-run-access first-run-mode">
+      {memberPc ? <p class="first-run-access-note">{MEMBER_PC_FIRST_RUN}</p> : <fieldset class="first-run-access first-run-mode">
         <legend class="field-label">{MODE_QUESTION} <span class="first-run-access-note">{MODE_LATER}</span></legend>
         {MODE_ROWS.map((row) => (
           <label key={row.id} class={`first-run-access-row${mode === row.id ? ' chosen' : ''}`}>
@@ -147,7 +152,7 @@ export function AboutCard() {
             <span class="first-run-access-text"><span class="first-run-access-title">{row.title}</span><span class="first-run-mode-summary">{row.summary}</span></span>
           </label>
         ))}
-      </fieldset>
+      </fieldset>}
       <label class={`first-run-access-row first-run-share${share ? ' chosen' : ''}`}>
         <input type="checkbox" checked={share} onChange={(event) => setShare(event.currentTarget.checked)} />
         <span class="first-run-access-text"><span class="first-run-access-title">{SHARE_TITLE}</span> – {SHARE_TEXT}</span>

@@ -48,6 +48,7 @@ export interface MeshDeps {
   random?: () => number; // the retries' ±20 % spread (Math.random; tests pass 0.5 for exact steps)
   load?(): DeviceLoad; // this PC's load, answered with every ping (load.ts; devices.list shows it)
   userName?(n: number): string | undefined; // P4: user n as the numbers island names them (the legend's) – whose a device is (Device.userName)
+  userRole?(n: number): 'ceo' | 'member' | undefined; // 2.1.83: user n's role as the numbers island has it (Device.member)
 }
 
 /** Two links attached this close together count as simultaneous dials (tie-break below). */
@@ -414,8 +415,7 @@ export class DeviceMesh implements DeviceService {
     return record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing' && record.joinedAs !== 'colleague';
   }
 
-  /** The one way a retry is armed (mesh-retry.ts has the rule); returns what comes next, for the log line. */
-  private retry(deviceId: string, reason: RetryReason): string {
+  private retry(deviceId: string, reason: RetryReason): string { // the one way a retry is armed (mesh-retry.ts has the rule); returns what comes next, for the log line
     const record = this.closed ? undefined : this.repo.get(deviceId);
     if (!record || !this.linkable(record)) return 'none: not linked';
     return this.retries.after(deviceId, reason, { smaller: this.deps.identity.deviceId < deviceId, pairedAt: record.pairedAt, now: this.deps.clock.now() });
@@ -428,14 +428,13 @@ export class DeviceMesh implements DeviceService {
   emit(deviceId: string): void { const record = this.repo.get(deviceId); if (record) this.deps.bus.emit('device.upserted', this.view(record)); } // as clients see it – a phone's link change too (connect.ts)
 
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
-    const userName = record.user === undefined ? undefined : this.deps.userName?.(record.user);
-    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
+    const user = record.user, userName = user === undefined ? undefined : this.deps.userName?.(user), member = user !== undefined && this.deps.userRole?.(user) === 'member'; // 2.1.83: a member's security is the CEO's word
+    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...(member ? { member: true as const } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
     const link = this.links.get(record.id), shown = link?.via && !link.peer.channel.closed ? { ...device, via: link.via } : device; // 7-2.4: direct, WebRTC or the meeting tunnel
     return this.updateOnly(record.id) ? { ...shown, outdated: record.caps.version ? { version: record.caps.version } : {} } : shown;
   }
 
-  /** The link to `deviceId` is up and update-only (the other PC is below the floor). */
-  private updateOnly(deviceId: string): boolean { const link = this.links.get(deviceId); return Boolean(link?.outdated && !link.peer.channel.closed); }
+  private updateOnly(deviceId: string): boolean { const link = this.links.get(deviceId); return Boolean(link?.outdated && !link.peer.channel.closed); } // the link is up and update-only (the other PC is below the floor)
 
   private statusOf(record: DeviceRecord): Device['status'] {
     if (record.revokedAt) return 'revoked';

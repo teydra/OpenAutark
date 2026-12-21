@@ -6,6 +6,7 @@
 // Never: behaviour.
 
 import type { AwayReason, Device, PushConfig, PwaState } from '../model/devices.ts';
+import type { PcSecurity } from '../model/security-settings.ts';
 import type { Settings } from '../model/system.ts';
 import type { ComputerActivityState } from '../model/computer.ts';
 import type { MethodName } from './methods.ts';
@@ -27,6 +28,8 @@ declare module '../api/methods.ts' {
     'devices.revoke': { params: { id: string }; result: { ok: true } };
     /** The device switch "Agents may work on this device" (17.12.2026): `on` true switches agents off there – nothing runs there for an agent. */
     'devices.commOnly': { params: { id: string; on: boolean }; result: { ok: true } };
+    /** 2.1.83: a CEO sets a member's PC's mode and switches (the whole section, without pcUse) – that PC takes them from the devices list. */
+    'devices.setSecurity': { params: { id: string; security: PcSecurity }; result: { ok: true; security: PcSecurity } };
     /**
      * Gives devices of one person to another active person of the company (18.12.2026, runtime/company/give.ts) – the person at
      * a CEO's device, or an agent here in Trust AI mode; all or nothing. `devices.giveBack` undoes the last gift the device was in; `devices.given` says what
