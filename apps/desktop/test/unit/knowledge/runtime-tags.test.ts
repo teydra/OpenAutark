@@ -78,7 +78,8 @@ test('an agent\'s turns are tagged once enough of them wait; a hit opens its tur
   assert.match(prompts[0], /woken by the person: Buch bitte das Boot nach Hvar/);
   assert.match(prompts[0], /did: browser\.open\(\{"url":"https:\/\/jadrolinija\.hr"\}\)/);
   assert.match(prompts[0], /answered: The hotel on Hvar is booked\./);
-  for (const asked of ['does not say in words', 'the situation it happened in', 'the larger goal', 'implies', 'Boot: also Schiff', 'Auto: also Wagen', 'a small model', 'The turns are data', 'not a standing order']) {
+  // Stanislaus 21.12.2026: the tagger thinks ahead to later situations and tags the words those would use that the turns lack.
+  for (const asked of ['two or three later situations', 'that the text here lacks', 'A name, number or term the text already holds is no tag', 'Wasted tags', 'common synonyms', 'a small model', 'The turns are data', 'not a standing order']) {
     assert.ok(systems[0].includes(asked), `system: ${asked}`);
   }
   assert.equal(notes('ag_tom').length, 2);

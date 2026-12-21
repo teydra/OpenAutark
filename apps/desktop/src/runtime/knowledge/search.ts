@@ -5,15 +5,19 @@
 // are read. open.ts opens a hit.
 // Owns: the sources, their ids and the ranking. Never: calls a model, grants anything or keeps a query.
 
-import { readFileSync, statSync } from 'node:fs';
-import path from 'node:path';
+import { statSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import type { Clock, RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
-import type { SearchBy, SearchHit, SkillInfo } from '../../shared/model/knowledge.ts';
-import { matchAt } from '../../shared/text/normalize.ts';
+import type { RecallLine, RecallPiece, SearchBy, SearchHit, SkillInfo } from '../../shared/model/knowledge.ts';
+import type { Message } from '../../shared/model/chat.ts';
+import { foldText, matchAt } from '../../shared/text/normalize.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
+import { profileZone } from '../context/time.ts';
+import { focusWords, fuse, RANGE_LINES, RECALL_PIECES, type Vote } from './recall.ts';
+import { skillDocs } from './skill-docs.ts';
+import { KEY_LINES, NOTHING_LATER, RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts';
 import { handleText, secretFinds } from '../secrets/metadata.ts';
 import '../contracts/agent-core.ts';
 import { reaches, teammates } from './acl.ts';
@@ -35,6 +39,8 @@ const OPENED_SPAN = 7 * 24 * 3600_000;
 /** WS7 C: a hint's length at most; an id in it is whole, on one line. */
 export const HINT_CHARS = 320;
 const SAFE_ID = /^[\w:.\-/]{1,160}$/;
+/** A chat line recall passes on holds at least this many of the focus's rarer words: one shared word is chance. */
+const MIN_LINE_WORDS = 2;
 
 interface Note { mtime: number; text: WordText; description?: string; updated: number; validFrom?: number; validTo?: number }
 interface Doc extends WordDoc { kind: SearchHit['kind'] }
@@ -72,6 +78,8 @@ export class Searcher {
   private readonly knowledge = new WordIndex();
   /** One index of earlier answers per agent. */
   private readonly turns = new Map<string, WordIndex>();
+  /** Per skill: its folder's mtime and the pages it held then. */
+  private readonly skillPages = new Map<string, { at: number; files: string[] }>();
 
   constructor(deps: { db: Db; clock: Clock; tree: MemoryTree; services?: () => RuntimeServices }) {
     this.db = deps.db;
@@ -83,8 +91,19 @@ export class Searcher {
   async search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]> {
     const max = Math.max(1, Math.min(limit, MAX_LIMIT));
     if (!queryTerms(query).length) return [];
-    // Share only a walk that has not started: even a search just after a direct file edit gets a fresh
-    // snapshot. Queue the synchronous ranking per caller (its own permissions), yielding to the hub between them.
+    return this.afterWalk(() => this.rank(query, max, by));
+  }
+
+  /** Recall (knowledge/recall.ts): the earlier pieces most likely to belong to `focus`, best first, at most `limit`. `until`: only
+   *  what existed then (the recall benchmark replays earlier moments). */
+  async recall(focus: string, by: SearchBy, options: { limit?: number; until?: number } = {}): Promise<RecallPiece[]> {
+    if (!queryTerms(focus).length) return [];
+    return this.afterWalk(() => this.recallNow(focus, by, Math.max(1, Math.min(options.limit ?? RECALL_PIECES, MAX_LIMIT)), options.until ?? Infinity));
+  }
+
+  /** Share only a walk that has not started: even a search just after a direct file edit gets a fresh snapshot. Queue the
+   *  synchronous ranking per caller (its own permissions), yielding to the hub between them. */
+  private afterWalk<T>(work: () => T): Promise<T> {
     const walk = this.queuedWalk ??= this.tail.then(() => {
       this.queuedWalk = undefined;
       return this.refresh();
@@ -92,7 +111,7 @@ export class Searcher {
     const result = this.tail.then(async () => {
       await walk;
       await setImmediate();
-      return this.rank(query, max, by);
+      return work();
     });
     this.tail = result.then(() => {}, () => {}); // a failed search must not poison the next batch
     return result;
@@ -165,7 +184,8 @@ export class Searcher {
     }
   }
 
-  private knowledgeHits(query: string, limit: number, by: SearchBy): SearchHit[] {
+  /** The knowledge index synced for `by`, and what it may find there: its notes it reaches that hold now, its skills and home. */
+  private scope(by: SearchBy) {
     const now = this.clock.now();
     const mates = teammates(this.db, by.agentId);
     const reach = reaches(this.db, by.agentId, mates);
@@ -190,6 +210,11 @@ export class Searcher {
       const at = opened.get(hitId(id));
       return (mateOf(id) ? score * TEAMMATE : score) + (at ? OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) : 0);
     };
+    return { now, reach, byId, keep, hitId, mateOf, weigh };
+  }
+
+  private knowledgeHits(query: string, limit: number, by: SearchBy): SearchHit[] {
+    const { byId, keep, hitId, mateOf, weigh } = this.scope(by);
     return this.knowledge.search(query, limit, keep, weigh).map(({ id, score }) => {
       const doc = byId.get(id)!;
       const text = doc.text();
@@ -201,6 +226,97 @@ export class Searcher {
         line: lineFor(query, this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score,
       };
     });
+  }
+
+  /** Recall's ranking: the knowledge index searched with the focus's rarer words and the agent's own lines weighted by rarity vote
+   *  together (recall.ts fuse); a line inside a tagged range votes for that range. Never a pinned note or an always-on skill (the
+   *  turn has them already), never a range the tagger marked as nothing for later, nor a line in one. */
+  private recallNow(focus: string, by: SearchBy, limit: number, until: number): RecallPiece[] {
+    const { now, reach, byId, keep, hitId, weigh } = this.scope(by);
+    const always = new Set((this.routedSkills.get(by.agentId) ?? []).filter((info) => info.always).map((info) => `skill:${info.path}`));
+    const nothing = (rel: string) => this.notes.get(rel)?.description?.trim() === NOTHING_LATER;
+    const usable = (rel: string) => { const note = this.notes.get(rel); return !!note && !isPinned(rel) && !nothing(rel) && note.updated <= until; };
+    const words = focusWords(focus, (word) => this.knowledge.found(word), this.knowledge.size);
+    const query = words.join(' ');
+    const known = words.length ? this.knowledge.search(query, 30, (id) => keep(id) && !always.has(id) && (!id.startsWith('note:') || usable(id.slice(5))), weigh) : [];
+    const ranges = new Map<string, Array<{ from: number; to: number; rel: string }>>();
+    for (const [rel, note] of this.notes) {
+      const range = RANGE_NOTE.exec(rel);
+      if (!range || !reach(rel) || !holdsAt(note, now) || note.updated > until) continue;
+      if (!ranges.has(range[1])) ranges.set(range[1], []);
+      ranges.get(range[1])!.push({ from: Number(range[2]), to: Number(range[3]), rel });
+    }
+    const matched = new Map<string, RecallLine[]>();
+    const lone = new Map<string, Message>();
+    const lineVotes: Vote[] = [];
+    for (const { message, words: held } of quiet(() => new MessageRepo(this.db).weighted(focus, { memberId: by.agentId, limit: 40 }))) {
+      if (message.createdAt > until || held < MIN_LINE_WORDS) continue;
+      const range = ranges.get(message.conversationId)?.find((r) => message.seq >= r.from && message.seq <= r.to);
+      if (range && nothing(range.rel)) continue;
+      const line: RecallLine = { messageId: message.id, conversationId: message.conversationId, seq: message.seq };
+      let piece = `line:${message.id}`;
+      if (range && usable(range.rel)) {
+        piece = `note:${range.rel}`;
+        matched.set(piece, [...(matched.get(piece) ?? []), line]);
+      } else lone.set(piece, message);
+      lineVotes.push({ piece, rank: lineVotes.length });
+    }
+    const fused = fuse([known.map(({ id }, rank) => ({ piece: id, rank })), lineVotes]);
+    const pieces: RecallPiece[] = [];
+    for (const [key, score] of [...fused].sort((a, b) => b[1] - a[1])) {
+      if (pieces.length >= limit) break;
+      const piece = quiet(() => {
+        const one = this.pieceOf(key, query || focus, matched.get(key) ?? [], lone.get(key), byId, hitId);
+        return one ? [{ ...one, score: Number(score.toFixed(4)) }] : [];
+      })[0];
+      if (piece) pieces.push(piece);
+    }
+    return pieces;
+  }
+
+  /** One recalled piece, ready but for rendering its chat lines (context/fresh-start.ts does, with the turn's labels). */
+  private pieceOf(key: string, query: string, matched: RecallLine[], lone: Message | undefined, byId: Map<string, Doc>, hitId: (id: string) => string): Omit<RecallPiece, 'score'> | undefined {
+    if (lone) {
+      return { id: `chat:${lone.conversationId}:${lone.seq}`, kind: 'line', title: `chat line #${lone.seq}`, text: '', when: lone.createdAt,
+        lines: [{ messageId: lone.id, conversationId: lone.conversationId, seq: lone.seq }] };
+    }
+    const doc = byId.get(key);
+    if (!doc) return undefined;
+    const text = doc.text();
+    if (doc.kind !== 'note') return { id: hitId(key), kind: doc.kind === 'skill' ? 'skill' : 'document', title: text.title, text: text.description.trim() || excerpt(text.body, 300, query), lines: [] };
+    const rel = key.slice(5);
+    const note = this.notes.get(rel)!;
+    const summary = note.text.body.split('\n')[0]?.trim() ?? '';
+    const range = RANGE_NOTE.exec(rel);
+    if (range) {
+      const [, conversationId, from, to] = range;
+      const keys = [...(KEY_LINES.exec(note.text.body)?.[1].matchAll(/#(\d+)/g) ?? [])].map((m) => Number(m[1]));
+      const rows = this.db.all<{ id: string; seq: number; chars: number }>(
+        `SELECT id, seq, length(body) AS chars FROM messages WHERE conversation_id = ? AND seq BETWEEN ? AND ? AND state = 'final' AND kind IN ('text', 'answer') AND body != ''`,
+        [conversationId, Number(from), Number(to)]);
+      const bySeq = new Map(rows.map((row) => [row.seq, row]));
+      // Key lines first, then the matching ones; a range tagged before key lines existed shows its longest lines.
+      const picked = [...keys.filter((seq) => bySeq.has(seq)).map((seq) => ({ seq, key: true })), ...matched.map((line) => ({ seq: line.seq, key: false }))];
+      if (!picked.length) picked.push(...rows.toSorted((a, b) => b.chars - a.chars).slice(0, 2).map((row) => ({ seq: row.seq, key: false })));
+      const first = new Map<number, boolean>(); // a key line that also matched stays a key line
+      for (const line of picked) if (!first.has(line.seq)) first.set(line.seq, line.key);
+      const lines = [...first].slice(0, RANGE_LINES).sort((a, b) => a[0] - b[0])
+        .map(([seq, isKey]) => ({ messageId: bySeq.get(seq)!.id, conversationId, seq, ...(isKey ? { key: true } : {}) }));
+      return { id: hitId(key), kind: 'range', title: note.text.title, text: summary, lines, when: note.updated };
+    }
+    const runtime = RUNTIME_NOTE.exec(rel);
+    if (runtime) {
+      const zone = quiet(() => { const services = this.services?.(); return services ? [profileZone(services)] : []; })[0];
+      const wanted = queryTerms(query, 1000);
+      // The turns that hold the most of the focus's words, in their order.
+      const turns = turnsBetween(this.db, runtime[1], Number(runtime[2]), Number(runtime[3])).map((turn) => turnDigest(this.db, turn, zone))
+        .map((digest, at) => { const folded = foldText(digest); return { digest, at, fit: wanted.filter((word) => folded.includes(word)).length }; });
+      const best = turns.toSorted((a, b) => b.fit - a.fit || a.at - b.at).slice(0, 2).sort((a, b) => a.at - b.at).map((turn) => turn.digest);
+      return { id: hitId(key), kind: 'runtime', title: note.text.title, text: [summary, ...best].join('\n'), lines: [], when: note.updated };
+    }
+    const description = note.description?.trim();
+    const body = excerpt(note.text.body, 700, query);
+    return { id: hitId(key), kind: 'note', title: note.text.title, text: description && !body.includes(description) ? `${description}\n${body}` : body, lines: [], when: note.updated };
   }
 
   /** Hit id → when the agent last opened it, this week; a skill opened by its bare name counts as `skill:<name>`. */
@@ -226,21 +342,10 @@ export class Searcher {
   private addSkills(agentId: string, docs: Doc[], mine: Map<string, { id: string }>): void {
     const skills = this.services?.().skills;
     if (!skills) return;
-    const list = skills.list(agentId);
-    this.routedSkills.set(agentId, list);
-    const routed = new Map(list.map((info) => [info.path, info.name]));
-    for (const info of skills.every?.() ?? skills.list(agentId)) {
-      const id = `skill:${info.path}`;
-      docs.push({
-        id, kind: 'skill', version: info.rev ?? String(info.updatedAt),
-        text: () => {
-          let body = '';
-          try { body = readFileSync(path.join(info.path, 'SKILL.md'), 'utf8'); } catch { /* its name and description still count */ }
-          return { title: info.name, description: info.description, body };
-        },
-      });
-      if (routed.has(info.path)) mine.set(id, { id: `skill:${info.name}` });
-    }
+    const found = skillDocs(skills, agentId, this.skillPages);
+    this.routedSkills.set(agentId, found.routed);
+    docs.push(...found.docs);
+    for (const [id, hit] of found.mine) mine.set(id, hit);
   }
 
   private addHome(agentId: string, docs: Doc[], mine: Map<string, { id: string }>): void {
