@@ -119,7 +119,7 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
 
   /** Never a model the person excluded for this agent. */
   const allowed = (model: ModelInfo) => model.available && !exclude.has(model.id) && !policy.avoid.includes(model.id);
-  const rank = (model: ModelInfo) => model.smarts ?? model.aaIndex ?? -1;
+  const rank = (model: ModelInfo) => model.smarts ?? model.scores?.overall ?? -1;
 
   /** The best connected model at the top tier (at least `floor`): a plan's provider chosen as the company default first. */
   const best = (floor: number, lead: string): Choice => {
