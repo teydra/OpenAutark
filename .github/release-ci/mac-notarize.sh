@@ -86,7 +86,7 @@ resume_fetch() { # kind filename target
   local run sha file
   read -r run sha <<< "$(resume_line "$1")"
   gh run download "$run" --repo "$GITHUB_REPOSITORY" --name mac-notarize-unfinished --dir "$WORK/resume-$1"
-  file="$(find "$WORK/resume-$1" -type f -name "$2" | head -1)"
+  file="$(find "$WORK/resume-$1" -type f -name "$2" | sed -n 1p)" # sed reads to the end: no early exit, no Broken pipe under pipefail
   printf '%s  %s\n' "$sha" "$file" | shasum -a 256 -c -
   mv "$file" "$3"
   rm -rf "$WORK/resume-$1"
@@ -135,7 +135,7 @@ case "${1:?step}" in
     security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
     say "identities"
     security find-identity -v -p codesigning "$KEYCHAIN" | tee "$LOG/identity.txt"
-    grep "Developer ID Application: .*($APPLE_TEAM_ID)" "$LOG/identity.txt" | head -1 | awk '{print $2}' > "$WORK/identity"
+    grep "Developer ID Application: .*($APPLE_TEAM_ID)" "$LOG/identity.txt" | awk 'NR == 1 {print $2}' > "$WORK/identity" # awk reads to the end: no Broken pipe under pipefail
     test -s "$WORK/identity"
     ;;
 
@@ -176,9 +176,11 @@ case "${1:?step}" in
     while IFS= read -r f; do
       d="$(codesign -dvv "$f" 2>&1)"
       ok=ok
-      printf '%s' "$d" | grep -q "TeamIdentifier=$APPLE_TEAM_ID" || ok=NO-TEAM
-      printf '%s' "$d" | grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' || ok=NO-RUNTIME
-      printf '%s' "$d" | grep -q '^Timestamp=' || ok=NO-TIMESTAMP
+      # Here-strings, not printf | grep -q: under pipefail a printf cut off by grep's early exit ("Broken pipe")
+      # would mark a good signature as bad at random.
+      grep -q "TeamIdentifier=$APPLE_TEAM_ID" <<< "$d" || ok=NO-TEAM
+      grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$d" || ok=NO-RUNTIME
+      grep -q '^Timestamp=' <<< "$d" || ok=NO-TIMESTAMP
       codesign --verify --strict "$f" > /dev/null 2>&1 || ok=INVALID
       echo "$ok ${f#"$APP"/}" | tee -a "$LOG/signatures.txt"
       [ "$ok" = ok ] || bad=$((bad + 1))
