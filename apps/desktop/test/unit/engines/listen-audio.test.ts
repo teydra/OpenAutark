@@ -43,7 +43,7 @@ async function codexListener(models: Array<{ model: string; audioIn?: boolean }>
 test('createListener: a Codex plan model that hears audio listens on the Codex engine with the recording', async () => {
   const { listen, runs } = await codexListener([{ model: 'gpt-7-ear', audioIn: true }, { model: 'gpt-6-luna', audioIn: false }]);
   const heard = await listen({ audio: AUDIO, system: 'Listen.', prompt: 'What do you hear?', allowPaid: false });
-  assert.deepEqual(heard, { text: 'Rain.', modelId: 'codex:gpt-7-ear', paid: false });
+  assert.deepEqual(heard, { text: 'Rain.', modelId: 'codex:gpt-7-ear', accountId: 'acc_codex', paid: false });
   assert.equal(runs[0].engine, 'codex');
   assert.equal(runs[0].input.model, 'gpt-7-ear');
   assert.deepEqual(runs[0].input.input, [{ type: 'text', text: 'What do you hear?' }, { type: 'audio', ...AUDIO }]);

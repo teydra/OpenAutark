@@ -262,7 +262,7 @@ export class CodexEngine implements Engine {
       // The thread's instructions are the stable prompt only: the live context (time, task …) is the first block of every turn's input.
       const access = turnAccess(input, this.deps.cwd);
       let result: EngineTurnResult = await runCodexTurn({
-        server, rpc, threadId, input,
+        server, rpc, threadId, input, tempDir: this.deps.tempDir, // 2.1.84: the turn's recordings named for Codex (audio-path.ts)
         effort, names, control, now: this.now, context: input.system.volatile, standing: input.system.standing, ...(developer ? { developer } : {}),
         access, secure: codexSecure(this.deps.security, { agentId: input.agentId, runId: input.runId }, access, input.signal), // Sicher-Runde 19.11.2026: Secure mode
         summary: helper ? 'none' : 'auto', // D5: an agent turn shows its reasoning summaries; a helper turn pays for none
