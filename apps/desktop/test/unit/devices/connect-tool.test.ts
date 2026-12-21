@@ -67,7 +67,7 @@ test('devices.connect only where pairing is wired; one code; it says what happen
   const held = rig();
   held.answer({ id: 'ro_1', typed: '482913071', kind: 'company', company: 'Dojo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '', status: 'confirm', expiresAt: 1 });
   const confirm = (await held.tools.get('devices.connect')!.run({ code: '482913071' }, held.ctx)).structured as Record<string, string>;
-  assert.match(confirm.next, /^This device would join Dojo as a device of a person of that company\. The person here says yes in Settings › Devices \(or cancels\); then Tower and this device show the same code and a person there accepts\.$/);
+  assert.match(confirm.next, /^This device would join Dojo as a device of a person of that company\. The person here says yes in Settings › Devices \(or cancels\); then Tower and this device show the same code, and a person there – or their agent in Trust AI mode, with devices\.decide – accepts with it\.$/);
   assert.equal('code' in confirm, false, 'no code before the yes');
   assert.deepEqual(tool.describe?.({ code: '482 913 071' }, ctx), { summary: 'Ask to join the company of code 482 913 071', resource: '482 913 071', reversible: true, external: true });
 });

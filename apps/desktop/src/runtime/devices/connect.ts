@@ -57,6 +57,7 @@ import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
 import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
+import { modeOf } from '../security/policy.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
@@ -202,6 +203,7 @@ export function createDevices(input: DevicesInput): Devices {
   const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId) => { void pwa.revoke(deviceId); } });
   const remote = new RemoteService({
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
+    trustAi: () => modeOf(s.security) === 'trust', // 2.1.82: in Secure mode an agent's Accept is refused here, also from a linked PC
     // 11.12.2026: LAN answers only while the peer listener is open; looking at the codes opens it for a while (Windows Firewall)
     lanOpen: () => peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },

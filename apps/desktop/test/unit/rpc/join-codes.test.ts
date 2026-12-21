@@ -83,7 +83,9 @@ test('remote.decide accepts only for the person; a wf declines there and is poin
     assert.equal(refused.error?.code, 'forbidden', who);
   }
   const wf = new TestClient(f.server, NOT_PERSON.agentWf!);
-  assert.match((await wf.request('remote.decide', { id: ROW.id, accept: true })).error!.message, /devices\.decide and the 4-digit code the joining device shows/);
+  const why = (await wf.request('remote.decide', { id: ROW.id, accept: true })).error!.message;
+  assert.match(why, /Settings › Devices in the window or on their paired phone\. An agent of this company accepts with devices\.decide and the 4-digit code the joining device shows/);
+  assert.doesNotMatch(why, /\bI\b/, 'neutral: a person\'s own wf reads it too, not only an agent');
   assert.deepEqual(f.decided, [], 'nothing accepted');
   assert.deepEqual(await wf.call('remote.decide', { id: ROW.id, accept: false }), { ok: true }, 'a decline needs no code');
   assert.deepEqual(await new TestClient(f.server, OWNER).call('remote.decide', { id: ROW.id, accept: true }), { ok: true });

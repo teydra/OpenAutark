@@ -54,7 +54,7 @@ export function devicesConnect(link: DeviceLink): ToolDef {
       const company = out.company || 'that company';
       const as = out.kind === 'personal' ? `one of ${out.person || 'that person'}'s devices` : out.myName ? `a device of ${out.myName}` : 'a device of a person of that company';
       const next = out.status === 'confirm'
-        ? `This device would join ${company} as ${as}. The person here says yes in Settings › Devices (or cancels); then ${out.name} and this device show the same code and a person there accepts.`
+        ? `This device would join ${company} as ${as}. The person here says yes in Settings › Devices (or cancels); then ${out.name} and this device show the same code, and a person there – or their agent in Trust AI mode, with devices.decide – accepts with it.`
         : out.status === 'waiting'
           ? `This device asks to join ${company} as ${as}. Whoever accepts there needs the code ${out.code}: a person of ${company} in Settings › Devices, or their agent in Trust AI mode with devices.decide. devices.requests shows how it stands.`
           : out.reason || `The request is ${out.status}.`;

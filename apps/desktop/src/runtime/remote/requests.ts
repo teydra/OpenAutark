@@ -25,7 +25,7 @@ import { roleText, sealGrant, sealedLength, type Cert } from '../../shared/compa
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
 import { sas, type Key } from '../../shared/link/index.ts';
-import { REQUEST_TTL_MS, COMMIT_TTL_MS, MAX_OPEN, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, AddressHits, heldUntil, roomOf, type Way } from './request-limits.ts';
+import { REQUEST_TTL_MS, COMMIT_TTL_MS, MAX_OPEN, WAIT_MAX_MS, GRANT_PART, PAIR_PROTOCOL, IDENTITY_FAILED, secureHolderText, AddressHits, heldUntil, roomOf, type Way } from './request-limits.ts';
 
 export * from './request-limits.ts';
 
@@ -43,6 +43,8 @@ export interface Naming {
   replace?: boolean;
   /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
   as?: string;
+  /** An agent's Accept (devices.decide, here or from a linked PC): taken only in Trust AI mode here (2.1.82). Absent: a person's. */
+  byAgent?: boolean;
 }
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
@@ -94,6 +96,7 @@ export interface TargetDeps {
   listedUser(pub: string): number | undefined;
   /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). A refusal text, else undefined. */
   mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
+  trustAi?(): boolean; // is this device in Trust AI mode? Only then does an agent's Accept (Naming.byAgent) go through; absent: never
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
   link(accepted: Accepted): Promise<unknown>;
   /** An accepted device could not be added: tell the person here once, with the reason the device gets. */
@@ -162,6 +165,7 @@ export class TargetRequests {
     const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
+    if (naming.byAgent && this.deps.trustAi?.() !== true) throw new WorkforceError('forbidden', secureHolderText(this.deps.self().name || 'This PC'));
     if (!personal && user === undefined && !request.proposedName) throw new WorkforceError('conflict', unnamedText(request.label));
     const clash = personal ? undefined : this.clash(request.info.pub, request.proposedName, request.newAccount);
     if (clash) throw new WorkforceError('conflict', clash);

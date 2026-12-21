@@ -39,5 +39,5 @@ export function joinEventFor(scope: ClientScope, event: EventName, data: unknown
 /** remote.decide: an accept from a caller that is not the person is refused (a decline needs no code, as devices.decide's). */
 export function refuseBlindAccept(scope: ClientScope | undefined, accept: boolean): void {
   if (!accept || seesJoinCodes(scope)) return;
-  throw new WorkforceError('forbidden', 'remote.decide accepts a device only for the person, who compares its code on both screens. I accept with devices.decide and the 4-digit code the joining device shows (devices.requests lists the requests); a decline works here too.');
+  throw new WorkforceError('forbidden', 'remote.decide accepts a device only from the person\'s own screen, where they compare its code on both devices: Settings › Devices in the window or on their paired phone. An agent of this company accepts with devices.decide and the 4-digit code the joining device shows (devices.requests lists the requests). A decline works here too.');
 }

@@ -8,11 +8,15 @@
 // pick (CEO 17.12.2026), so the answer is yes or no, sent with the row's own `as` (who joins changed meanwhile: refused); a
 // phone that pairs again ends its older rows, as the window's ticked box does; a phone of this PC's own account is accepted
 // for this company only (the window's "This company only" – its "Link profile" stays a choice of the window).
-// Deciding needs Trust AI mode – in Secure mode it is the person's own step (decideText) – and only this company's own
-// agents list or decide (localAgentOnly): never a linked PC's agent, another company's or a paired phone.
+// Deciding needs Trust AI mode – in Secure mode it is the person's own step (decideText) – on this PC and, for an Accept,
+// on the PC that holds the request: the Accept says it is an agent's (`byAgent`), and a holder in Secure mode refuses it
+// (remote/requests.ts decide). Only this company's own agents list or decide (localAgentOnly): never a linked PC's
+// agent, another company's or a paired phone. An Accept without a 4-digit code is a plain failure; only a 4-digit code
+// that differs counts as a wrong try.
 // Owns: devices.requests, devices.decide, the wrong-code count per waiting row. Never: picks the person, shows keys or a
 // waiting row's code, or accepts without the matching code.
 
+import { WorkforceError } from '../../shared/errors.ts';
 import type { RemoteIncoming, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { acceptScope } from '../remote/profile-phone.ts';
 import { modeOf, personName } from '../security/policy.ts';
@@ -20,10 +24,19 @@ import { failure, json, localAgentId, type ToolContext, type ToolDef } from '../
 import { defineTool } from '../tools/builtin/util.ts';
 import type { DeviceLink } from './connect-tool.ts';
 
-/** devices.decide in Secure mode, in my own words: the device gets the company's key, so accepting it is the person's step. */
+/** devices.decide while this PC is in Secure mode, in my own words: the device gets the company's key, so accepting it is the person's step. */
 export function decideText(name: string): string {
-  return `A device that joins holds the company's key and gets its chats, settings and secrets as its person may, so in Secure mode accepting it is ${name}'s own step: they compare the code and accept in Settings › Devices. I tell ${name} which device asks and as whom.`;
+  return `A device that joins holds the company's key and gets its chats, settings and secrets as its person may. This PC is in Secure mode, so accepting or declining it is ${name}'s own step here: they compare the code and accept in Settings › Devices. I tell ${name} which device asks and as whom.`;
 }
+
+/** An Accept without the code, or with one that is not 4 digits: nothing is counted. */
+export function codeNeededText(device: string): string {
+  return `Accept needs the 4-digit code ${device} shows, as code – the person reads it there, or the agent that ran devices.connect on that device has it. Nothing was accepted, and this counts as no wrong try.`;
+}
+
+/** A holder from before 2.1.82 does not know an agent's Accept, so it takes none. */
+const olderHolderText = (holder: string): string =>
+  `${holder} holds this request and runs an older Autark that takes no agent's accept. The person accepts it in Settings › Devices; once ${holder} is updated and in Trust AI mode, I can.`;
 
 const UNVERIFIED = 'devices.decide requires a verified agent of this company.';
 const digits = (value: unknown): string => (typeof value === 'string' ? value.replace(/\D/g, '') : '');
@@ -98,7 +111,7 @@ type DecideArgs = { id: string; accept: boolean; code?: string; replace?: boolea
 export function devicesDecide(link: DeviceLink): ToolDef {
   return defineTool<DecideArgs>({
     name: 'devices.decide',
-    description: "Accepts or declines a device asking to join this company (devices.requests lists them). Accept takes the 4-digit code the joining device shows – I get it from the joining side (the person reads it there, or the agent that ran devices.connect there returns it), never from this list – and is refused when it differs; the third wrong code declines the request. Whom it joins as is that device's pick. Accepting gives it the company's key and what its person may open, so I accept only a request the person asked me to accept, or one an agent of the same person started with devices.connect and gave me the code of; any other I ask the person about first.",
+    description: "Accepts or declines a device asking to join this company (devices.requests lists them). Accept takes the 4-digit code the joining device shows – I get it from the joining side (the person reads it there, or the agent that ran devices.connect there returns it), never from this list – and is refused when it differs; the third wrong code declines the request. A request another PC holds (waitsOn) is accepted there, and only while that PC is in Trust AI mode too; in Secure mode the person accepts. Whom it joins as is that device's pick. Accepting gives it the company's key and what its person may open, so I accept only a request the person asked me to accept, or one an agent of the same person started with devices.connect and gave me the code of; any other I ask the person about first.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -129,7 +142,10 @@ export function devicesDecide(link: DeviceLink): ToolDef {
       }
       if (!row.code) return failure(`${row.name} shows no code yet. I call devices.requests again in a moment.`);
       const wrong = wrongCodes.get(row.id)?.tries ?? 0;
-      if (wrong >= TRIES || digits(args.code) !== row.code) {
+      const code = digits(args.code);
+      // a missing or malformed code is a slip, not a guess: it costs the person no fresh join (review of PR 904)
+      if (wrong < TRIES && code.length !== 4) return failure(codeNeededText(row.name));
+      if (wrong >= TRIES || code !== row.code) {
         const tries = Math.min(wrong + 1, TRIES);
         wrongCodes.set(row.id, { tries, until: row.expiresAt });
         if (tries < TRIES) {
@@ -145,7 +161,15 @@ export function devicesDecide(link: DeviceLink): ToolDef {
       const ends = replaced(row) > 0 && args.replace !== false;
       // a phone of this PC's own account: "This company only", as the window's button of that name (acceptScope)
       const scope = row.accountPhone && !row.via ? acceptScope(ctx.services.host.app) : {};
-      await link.remote.decide(row.id, true, { ...(row.as !== undefined ? { as: row.as } : {}), ...(ends ? { replace: true } : {}), ...scope });
+      try {
+        // byAgent: the holder – this PC or the one the row waits on – takes it only in Trust AI mode
+        await link.remote.decide(row.id, true, { ...(row.as !== undefined ? { as: row.as } : {}), ...(ends ? { replace: true } : {}), ...scope, byAgent: true });
+      } catch (error) {
+        if (!(error instanceof WorkforceError)) throw error;
+        if (error.code === 'forbidden') return failure(error.message); // refused there, nothing accepted
+        if (row.via && error.code === 'bad_request' && error.message.includes('params.byAgent')) return failure(olderHolderText(row.via.name));
+        throw error;
+      }
       wrongCodes.delete(row.id);
       return json({
         accepted: row.name, joinsAs: joinsAs(row), ...(ends ? { replacedOlder: replaced(row) } : {}),
