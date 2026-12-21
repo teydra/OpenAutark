@@ -3,7 +3,7 @@
 // that record a change
 // (members, name, archive) stay; it archives a room of agents only, or one it started with the person, with one line
 // naming it – never a chat of the person it merely leads, a default 1:1 (K1: the person still finds it), a chat with
-// colleagues or an app-owned chat; it sets its own reply mode in a group, each change with one line naming it (so a
+// colleagues (in Trust AI mode one with colleagues when the person asked for it) or an app-owned chat; it sets its own reply mode in a group, each change with one line naming it (so a
 // mode the person set is not changed unseen).
 // Owns: these assertions only. Never: real engines, timers or network.
 
@@ -14,7 +14,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { findDirect, findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { setReplyMode } from '../../../src/runtime/chat/reply-modes.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
-import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const ANNA = 'per_anna000000';
@@ -24,10 +24,10 @@ function setup() {
   (h.services as { settings?: unknown }).settings = { get: () => ({ profile: { name: 'Sam' } }) };
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_ben', 'Ben'));
-  const run = async (agentId: string, name: string, args: Record<string, unknown>) => {
-    const ctx = {
-      agent: h.org.get(agentId)!, runId: '', mode: 'general',
-      services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {},
+  const run = async (agentId: string, name: string, args: Record<string, unknown>, extra: Partial<ToolContext> = {}) => {
+    const ctx = { // the agent's own turn here, as turn-attempt.ts starts it; `extra` makes a guest of it
+      ...localAgentTurn(h.services as RuntimeServices, h.org.get(agentId)!, `run_${agentId}`), mode: 'general',
+      services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {}, ...extra,
     } as ToolContext;
     const out = await chatTools.find((item) => item.name === name)!.run(args as never, ctx);
     return { failed: out.isError === true, text: (out.content[0] as { text: string }).text };
@@ -149,6 +149,25 @@ test('chat.update archive never takes the person\'s chat its agent leads, a defa
 
   const app = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, settings: { system: 'todo' } });
   assert.match((await h.run('ag_ava', 'chat.update', { chat: app.id, archive: true })).text, /belongs to the app/);
+  (h.services as { security?: unknown }).security = { current: () => ({ mode: 'secure' }) };
+  assert.match((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true, asked: true })).text, /Colleagues or outside members are in this chat/, 'Secure mode: not even when asked');
+  assert.equal(h.chats.get(withAnna.id)!.archivedAt, undefined);
+});
+
+test('chat.update archive in Trust AI mode (CEO 21.12.2026): a chat with colleagues goes when the person asked for it – this company\'s own agent only, never a guest', async () => {
+  const h = setup();
+  (h.services as { security?: unknown }).security = { current: () => ({ mode: 'trust' }) };
+  h.db.run(`INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES (?, 'Anna Berg', 'active', '{"spaces":"all"}', 0, 0)`, [ANNA]);
+  const withAnna = h.chats.create({ title: 'Design questions', agentIds: ['ag_ava'], people: [ANNA], humans: true, createdBy: 'ag_ava', lead: 'ag_ava' });
+  assert.match((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true })).text, /Colleagues or outside members are in this chat.*asked: true/);
+  assert.match((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true, asked: true }, { fromPc: 'Laptop' })).text, /Colleagues or outside members are in this chat.*only the person/, 'a linked PC\'s call');
+  const standIn = { ...h.org.get('ag_ava')!, name: 'Ava (Other Co)' }; // tools/guest.ts: another company's agent, its id named by that company
+  assert.match((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true, asked: true }, { agent: standIn })).text, /only the person/, 'another company\'s agent');
+  assert.equal(h.chats.get(withAnna.id)!.archivedAt, undefined);
+  assert.equal((await h.run('ag_ava', 'chat.update', { chat: withAnna.id, archive: true, asked: true })).failed, false);
+  assert.ok(h.chats.get(withAnna.id)!.archivedAt !== undefined);
+  const line = h.chats.messages(withAnna.id).find((message) => message.meta.status?.details?.archived === true)!;
+  assert.equal(line.body, 'Archived by Ava');
 });
 
 test('chat.update replyMode: the agent sets and clears its own mode in a group, each change with one line naming it', async () => {

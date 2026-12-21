@@ -52,10 +52,12 @@ test('a hold Secure mode causes: the to-do says Secure mode is the reason, in on
   assert.ok(push?.body?.includes('Secure mode is on for your computer') && !push.body.includes('Settings › Security'), 'the push says the reason only: ' + push?.body);
 });
 
-test('a switch the person set to Ask in Trust AI mode too (and Trust AI mode itself) keeps the old line on its to-do', async () => {
-  const both = setup('secure', { message: 'ask' });
-  await textOf(both.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.deepEqual(notesOf(both), [`${SECURITY_LABELS.message} is closed on your computer until you answer.`]);
+// 2.1.82 (CEO 21.12.2026): the switch to Trust AI takes Trust's Yes on money, publishing and messages (enterMode), so an Ask
+// there in Secure mode is Secure mode's own hold; only an Ask the person set in Trust AI mode keeps the old line.
+test('a switch the person set to Ask in Trust AI mode keeps the old line on its to-do; the same Ask in Secure mode is Secure mode\'s', async () => {
+  const secure = setup('secure', { message: 'ask' });
+  await textOf(secure.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
+  assert.deepEqual(notesOf(secure), ['Secure mode is on for your computer, so Autark asks you first.']);
   const trust = setup('trust', { message: 'ask' });
   await textOf(trust.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
   assert.deepEqual(notesOf(trust), [`${SECURITY_LABELS.message} is closed on your computer until you answer.`]);
@@ -83,7 +85,7 @@ test('Secure card: with another PC linked the PC keeps its name – it is what t
   withPcs(h, pc('my-pc-1234', true), pc('my-pc-5678', false));
   await textOf(h.sec, step());
   assert.match(notesOf(h)[0], /^Secure mode is on for my-pc-1234, so Autark asks you first\./);
-  const closed = setup('secure', { message: 'ask' });
+  const closed = setup('trust', { message: 'ask' }); // a hold of the person's own Ask in Trust AI mode
   withPcs(closed, pc('my-pc-1234', true), pc('my-pc-5678', false));
   await textOf(closed.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
   assert.deepEqual(notesOf(closed), [`${SECURITY_LABELS.message} is closed on my-pc-1234 until you answer.`]);
@@ -120,8 +122,10 @@ test('only a step Secure mode alone holds offers "Switch to Trust AI" on its car
   await textOf(h.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
   const [commands, message] = h.tasks.todos(50);
   assert.equal(offersTrust(h.sec.requests(), commands.id), true);
-  assert.equal(offersTrust(h.sec.requests(), message.id), false, 'Trust AI mode asks before this message too');
-  assert.deepEqual(h.sec.requests().map((r) => [r.todoId, r.trustOpens]), [[commands.id, true], [message.id, undefined]]);
+  // 21.12.2026: the switch to Trust AI takes Trust's own message, publish and money switches (security-settings.ts
+  // enterMode), so Secure's Ask on messages is no reason for Trust AI to ask: the card offers it.
+  assert.equal(offersTrust(h.sec.requests(), message.id), true, 'Trust AI mode opens this message');
+  assert.deepEqual(h.sec.requests().map((r) => [r.todoId, r.trustOpens]), [[commands.id, true], [message.id, true]]);
   const trust = setup('trust', { message: 'ask' });
   await textOf(trust.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
   assert.equal(offersTrust(trust.sec.requests(), trust.tasks.todos(50)[0].id), false, 'already in Trust AI mode');
