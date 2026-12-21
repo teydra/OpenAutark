@@ -15,6 +15,7 @@ import { quiet } from '../call-row.ts';
 import { isCallsChat } from './calls-chat.ts';
 import type { Digest } from './digest.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
+import { voiceAgent } from './roster.ts';
 import { callParticipants } from './speakers.ts';
 
 /** The voice's standing rules (§5.4) – the same for every engine. */
@@ -66,7 +67,7 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
   const mouth = key === SHARED_VOICE ? undefined : key;
   // an agent's own mouth (M-1) speaks for that agent only; the shared voice for every agent in without a mouth of its own
   const mine = mouth ? [] : hub.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId));
-  const self = mouth ?? as ?? (entry.voices.has(SHARED_VOICE) ? entry.state.voice?.agentId : undefined) ?? (mine.find((agent) => agent.agentId === entry.state.lead) ?? mine[0])?.agentId ?? entry.state.lead ?? '';
+  const self = mouth ?? as ?? voiceAgent(entry) ?? (mine.find((agent) => agent.agentId === entry.state.lead) ?? mine[0])?.agentId ?? entry.state.lead ?? '';
   const others = mine.filter((agent) => agent.agentId !== self).map((agent) => ({ name: agent.name, role: quiet(() => s.org.get(agent.agentId)?.role?.trim().slice(0, 120), undefined) }));
   const several = mouth !== undefined || [...entry.voices.keys()].some((other) => other !== SHARED_VOICE);
   const rules = several ? [SEVERAL_VOICES_RULE, ...VOICE_RULES.slice(1)] : VOICE_RULES;

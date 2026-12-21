@@ -1,22 +1,22 @@
 // Checks the model table's raw figures against the sources as they stand now (20.12.2026): for the models in CHECKED, each
-// source's figures as the table was built from them – table.json's `sources`; AA's from the answer given with --aa, as AA's
-// figures are never kept (its free access allows no redistribution) – beside the same source read now, and the table's Arena
-// first places beside Arena's. Each raw value is printed with its link; exit 1 when one differs or a source cannot be read.
-//   node scripts/model-priors/check.mts [--table <table.json>] [--aa <AA answer the table was built from>] [--model <name>]…
+// source's figures as the table was built from them – table.json's `sources`; AA's from the answer given with --aa (the
+// openrouter-aa.json a table.mts --save run kept on this PC), as no AA figure is published (21.12.2026) – beside the same
+// source read now, and the table's Arena first places beside Arena's. Each raw value is printed with its link; exit 1 when
+// one differs or a source cannot be read.
+//   node scripts/model-priors/check.mts [--table <table.json>] [--aa <openrouter-aa.json>] [--model <name>]…
 //   --live <dir>  read "now" from a recorded folder (table.mts --recorded) instead of the network
-// AA now needs ARTIFICIAL_ANALYSIS_API_KEY (AA's free API: one request per page, 100 a day); the key is never printed.
-// Without --aa, AA is not checked, which fails the check: no source passes unchecked. An --aa answer whose figures do not
-// match the table's aaDigest fails as well. A source that lists a model neither then nor now marks nothing ("–"); a model no
-// source lists fails.
+// AA comes via OpenRouter as in table.mts: with OPENROUTER_API_KEY from its Data API, else from its public model list; the
+// key is never printed. Without --aa, AA is not checked, which fails the check: no source passes unchecked. An --aa answer
+// whose figures do not match the table's aaDigest fails as well. A source that lists a model neither then nor now marks
+// nothing ("–"); a model no source lists fails.
 // Owns: the comparison and its exit code. Never: writes a file, or changes the table.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { fetchAa, KEY_ENV } from './generate.mts';
-import { fetchText, FIRSTS, matchModels, readAa, RECORDS, SOURCE_IDS, SOURCES, URLS } from './sources.mts';
-import type { Answer, Answers, Figure, First, OpenId, SourceId } from './sources.mts';
+import { AA_VIA, fetchText, FIRSTS, matchModels, RECORDS, SOURCE_IDS, SOURCES, URLS } from './sources.mts';
+import type { Answer, Answers, Env, Figure, First, SourceId } from './sources.mts';
 import { aaDigest, firstsText, readLast } from './table.mts';
 import type { Row } from './table.mts';
 
@@ -29,7 +29,7 @@ const TRIES = 4;
 const WAIT_MS = 5000;
 
 /** A source's link for its raw values. */
-export const linkOf = (id: SourceId) => (id === 'aa' ? 'https://artificialanalysis.ai/' : URLS[id]);
+export const linkOf = (id: SourceId) => (id === 'aa' ? AA_VIA.models : URLS[id]);
 /** One raw figure as the source gave it: its score, cost per task and cost per solved task. */
 export const figureText = (figure: Figure) => [`${figure.score}`, ...(figure.cost !== undefined ? [`$${figure.cost} per task`] : []), ...(figure.solved !== undefined ? [`$${figure.solved} per solved task`] : [])].join(', ');
 
@@ -103,29 +103,26 @@ async function reading<T>(read: () => Promise<T>, tries = 1): Promise<Now<T>> {
 }
 
 /** The command; returns the exit code. */
-export async function main(args: readonly string[], env: Record<string, string | undefined>, print: (line: string) => void = console.log): Promise<number> {
+export async function main(args: readonly string[], env: Env, print: (line: string) => void = console.log): Promise<number> {
   const { values } = parseArgs({ args: [...args], options: { table: { type: 'string' }, aa: { type: 'string' }, live: { type: 'string' }, model: { type: 'string', multiple: true } } });
   const file = path.resolve(values.table ?? path.join(HERE, 'model-table.json'));
   const stored: Answers = readLast(file);
   const { rows = [], aaDigest: digest } = JSON.parse(readFileSync(file, 'utf8')) as { rows?: Row[]; aaDigest?: string };
-  const today = new Date().toISOString().slice(0, 10);
   const recorded = values.live && path.resolve(values.live);
   const now: Partial<Record<SourceId, Now<Answer>>> = {};
   let notBuiltFrom = false;
   if (values.aa) {
-    stored.aa = readAa(JSON.parse(readFileSync(values.aa, 'utf8')), today);
+    stored.aa = RECORDS.aa.read(readFileSync(values.aa, 'utf8'));
     // the table keeps only a digest of AA's figures: it shows whether --aa is the answer the table was built from
     notBuiltFrom = digest !== aaDigest(stored.aa);
-    const key = env[KEY_ENV]?.trim();
-    now.aa = await reading(async () => {
-      if (recorded) return readAa(JSON.parse(readFileSync(path.join(recorded, 'aa.json'), 'utf8')), today);
-      if (!key) throw new Error(`${KEY_ENV} is not set`);
-      return readAa(await fetchAa(key), today);
-    });
-  } else now.aa = { error: 'no --aa: the AA answer the table was built from is not kept beside it' };
-  for (const id of Object.keys(RECORDS) as OpenId[]) {
+  }
+  for (const id of SOURCE_IDS) {
+    if (id === 'aa' && !values.aa) {
+      now.aa = { error: 'no --aa: the AA answer the table was built from is not kept beside it' };
+      continue;
+    }
     const { file: recordedFile, read } = RECORDS[id];
-    now[id] = await reading(async () => read(recorded ? readFileSync(path.join(recorded, recordedFile), 'utf8') : await fetchText(id)), recorded ? 1 : TRIES);
+    now[id] = await reading(async () => read(recorded ? readFileSync(path.join(recorded, recordedFile), 'utf8') : await fetchText(id, undefined, env)), recorded ? 1 : TRIES);
   }
   const firsts = await reading(async () => FIRSTS.read(recorded ? readFileSync(path.join(recorded, FIRSTS.file), 'utf8') : await FIRSTS.text()), recorded ? 1 : TRIES);
   const compared = compare(stored, now, values.model?.length ? values.model : CHECKED, rows, firsts);

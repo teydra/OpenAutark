@@ -1,6 +1,7 @@
 // The global model rating (14.11., Unterbewusstsein v1 point 4): every 2 h, alongside the catalog's daily price list
 // (catalog.ts), one GET of https://openautark.com/model-priors.json – our judgement per model (tier, strengths, smarts,
-// notes) with Artificial Analysis list prices, built by scripts/model-priors/generate.mts – read with the priors parser
+// notes) with the model table's averaged scores and each test's own costs (no Artificial Analysis column, 21.12.2026),
+// built by scripts/model-priors/generate.mts – read with the priors parser
 // (Priors.parse) and kept in kv ('model-priors', 'feed') as the last good copy, raw, so a newer app parses it anew.
 // A copy counts when it has a dated version (YYYY-MM-DD…) and at least one model. It replaces the priors in use in place
 // (Priors.adopt) when its version is not older than theirs – the catalog, routing and turn pricing read it at once. The

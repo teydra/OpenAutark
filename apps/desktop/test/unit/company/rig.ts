@@ -55,6 +55,8 @@ export interface Dev {
   refused: string[];
   /** People an accept marked as joined. */
   joined: string[];
+  /** The company keys this device joined by a code entered here (RemoteDeps.rejoined). */
+  rejoins: string[];
 }
 
 /** A few event-loop turns: the link core's math is asynchronous WebCrypto. */
@@ -68,13 +70,13 @@ export class World {
   constructor(options: { realNumbers?: boolean } = {}) { this.realNumbers = options.realNumbers === true; }
 
   /** A device; `ceo`: its user (1, the owner) is a CEO and its company exists (it makes the company key). */
-  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; companyHost?: Pick<Host, 'encrypt' | 'decrypt'> } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere'> = {}): Promise<Dev> {
+  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; companyHost?: Pick<Host, 'encrypt' | 'decrypt'> } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi'> = {}): Promise<Dev> {
     const db = options.db ?? memoryDb(); // `db`: the same device started again (5.1.7)
     const bus = recordingBus().bus;
     const clock = new ManualClock();
     const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock, name });
     const timers = new HandTimers();
-    const dev = { name, address, db, bus, clock, identity, findable: true, off: false, shown: [], notes: [], refused: [], joined: [], repo: new DevicesRepo(db) } as unknown as Dev;
+    const dev = { name, address, db, bus, clock, identity, findable: true, off: false, shown: [], notes: [], refused: [], joined: [], rejoins: [], repo: new DevicesRepo(db) } as unknown as Dev;
     dev.mesh = new DeviceMesh({ db, identity, clock, log: silentLog, bus, timers, random: () => 0.5, dial: async (target) => this.dial(dev, target) });
     dev.mesh.updateSelf({ addresses: [address] });
     const fake = this.realNumbers ? undefined : new FakeNumbers(db, `${name}'s owner`);
@@ -92,6 +94,7 @@ export class World {
       companyName: () => `${name} Co`,
       joinedCompany: () => undefined,
       joinedPc: (personId) => { dev.joined.push(personId); },
+      rejoined: (key) => { dev.rejoins.push(key); },
       createPerson: (person) => {
         const id = `per_${Math.random().toString(36).slice(2, 12)}`;
         if (fake) { fake.addUser(id, person.name, person.role === 'ceo' ? 'ceo' : 'member'); return id; }
@@ -106,7 +109,7 @@ export class World {
       findable: () => dev.findable && !dev.off,
       responder: { answer: (hello) => { dev.hello = hello; } },
       ...(options.lanOpen ? { lanOpen: options.lanOpen } : {}), ...(options.linkingWindow ? { linkingWindow: options.linkingWindow } : {}), ...(options.handed ? { handed: options.handed } : {}),
-      ...(options.alreadyHere ? { alreadyHere: options.alreadyHere } : {}),
+      ...(options.alreadyHere ? { alreadyHere: options.alreadyHere } : {}), ...(options.trustAi ? { trustAi: options.trustAi } : {}),
       lan: async () => [...this.devs.values()].filter((other) => other !== dev && !other.off && other.hello).map((other) => other.hello!()).filter((found): found is Candidate => Boolean(found)).map((found) => json(found)),
       notify: (view) => dev.shown.push(view),
       linked: (note) => dev.notes.push(note),

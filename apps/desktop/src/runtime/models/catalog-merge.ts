@@ -17,7 +17,7 @@ import { connectService } from '../../shared/model/providers-connect.ts';
 import type { EngineModel } from '../engines/types.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { json, toJson } from '../db/database.ts';
-import { CATEGORIES, TIERS, relCostOfPrices, type AaDetail, type PriorEntry, type Priors } from './priors.ts';
+import { CATEGORIES, TIERS, relCostOfPrices, type PriorEntry, type Priors } from './priors.ts';
 import { feedKey, type FeedPrices } from './price-feed.ts';
 import { clampEffort, normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { staticMediaModel } from '../media/providers/models.ts';
@@ -180,32 +180,24 @@ export function relCostFor(input: { local: boolean; prior?: PriorEntry; tier: Ti
   return input.price ? relCostOfPrices(input.price.inputPerM, input.price.outputPerM) : TIER_COST[input.tier];
 }
 
-/** B-078: the list price – the curated one, else AA or the daily OpenRouter list's (price-feed.ts); none for local models. */
-export function priceFor(input: { local: boolean; prior?: PriorEntry; model: string; feed?: FeedPrices; aa?: AaDetail }): ModelPrice | undefined {
+/** B-078: the list price – the curated one, else the daily OpenRouter list's (price-feed.ts); none for local models. */
+export function priceFor(input: { local: boolean; prior?: PriorEntry; model: string; feed?: FeedPrices }): ModelPrice | undefined {
   if (input.local) return undefined;
   const { prior } = input;
   if (prior?.priceInputPerM !== undefined && prior.priceOutputPerM !== undefined) return { inputPerM: prior.priceInputPerM, outputPerM: prior.priceOutputPerM, source: 'priors' };
-  const { aa } = input;
-  if (aa?.inputPerM !== undefined && aa.outputPerM !== undefined) return { inputPerM: aa.inputPerM, outputPerM: aa.outputPerM, source: 'feed' };
   const fed = input.feed?.get(feedKey(input.model));
   return fed ? { inputPerM: fed.inputPerM, outputPerM: fed.outputPerM, source: 'feed' } : undefined;
 }
 
-/** smarts, AA index, the model table's scores, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
-function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'aaIndex' | 'aaByEffort' | 'aaCostByEffort' | 'aaTaskCost' | 'scores' | 'note' | 'price'> {
+/** smarts, the model table's scores, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
+function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'scores' | 'note' | 'price'> {
   const local = LOCAL_PROVIDERS.has(input.provider);
   const media = staticMediaModel(input.provider, input.model);
-  const aa = input.priors.aaDetailOf(input.model);
-  const aaIndex = input.priors.aaIndexOf(input.model);
   const scores = input.priors.scoresOf(input.model);
-  const price = media ? undefined : priceFor({ local, prior: input.prior, model: input.model, feed: input.feed, aa });
+  const price = media ? undefined : priceFor({ local, prior: input.prior, model: input.model, feed: input.feed });
   return {
     relCost: media?.relCost ?? relCostFor({ local, prior: input.prior, tier: input.tier, price }),
     ...(input.prior?.smarts !== undefined ? { smarts: input.prior.smarts } : {}),
-    ...(aaIndex !== undefined ? { aaIndex } : {}),
-    ...(aa?.costByEffort ? { aaCostByEffort: aa.costByEffort } : {}),
-    ...(aa?.taskCost !== undefined ? { aaTaskCost: aa.taskCost } : {}),
-    ...(aa?.byEffort ? { aaByEffort: aa.byEffort } : {}),
     ...(scores ? { scores } : {}),
     ...(input.prior?.note ? { note: input.prior.note } : {}),
     ...(price ? { price } : {}),

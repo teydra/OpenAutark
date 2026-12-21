@@ -130,6 +130,8 @@ export interface ListenInput {
 export interface Heard {
   text: string;
   modelId: string;
+  /** The account the turn ran on (2.1.84: an answer that was no transcript is asked again on another, voice/listen-transcribe.ts listenWords). */
+  accountId?: string;
   /** The turn ran on a pay-per-use account (shared/model/charge.ts accountCharge). */
   paid: boolean;
   /** The provider's own price of the turn (OpenRouter), when it reported one. */
@@ -160,6 +162,6 @@ export function createListener(deps: ListenerDeps): Listener {
       system, input: [{ type: 'text', text: prompt }, { type: 'audio', ...audio }], allowPaid, purpose: 'listening', only: ONLY_PAID,
       failed: 'The model could not listen to the recording.', engine: listenEngine(model), signal,
     });
-    return { text: ran.text, modelId: ran.modelId, paid: ran.paid, ...(ran.costUsd !== undefined ? { costUsd: ran.costUsd } : {}) };
+    return { text: ran.text, modelId: ran.modelId, accountId: account.id, paid: ran.paid, ...(ran.costUsd !== undefined ? { costUsd: ran.costUsd } : {}) };
   };
 }
