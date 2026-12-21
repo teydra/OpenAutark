@@ -9,7 +9,9 @@
 // shows no mic where dictation gives no text at all. useDictationField puts the caret after the inserted words.
 // `onHoldEnd` (the chat composer with an empty field, owner's wish 20.12.2026 "press and hold records, release sends"):
 // the take starts at the press; let go after HOLD_MS and it goes out (a voice message); a short tap leaves it recording
-// (Stop or Send end it), and so do a finger slid away or a cancelled touch. Keyboard activation still toggles.
+// (Stop or Send end it), and so do a finger slid away or a cancelled touch. Keyboard activation still toggles. While
+// held, no long-press menu opens anywhere (21.12.2026: Send's, which slides under the finger). A second tap within
+// DOUBLE_TAP_MS of a take's start (a double tap) neither stops it here nor sends it from Send (justStarted).
 // Owns: the cell, its hold gesture and the caret hand-over. Never: dictation itself (chat/composer/voice.ts).
 
 import { iosStoreTextOnly } from '../store-text-only.ts';
@@ -58,9 +60,30 @@ export function holdSends(heldMs: number, slidPx: number, cancelled = false): bo
   return !cancelled && heldMs >= HOLD_MS && slidPx < HOLD_SLIDE_PX;
 }
 
+/** After letting go, a long press's late `contextmenu` is still the hold's for this long. */
+export const MENU_GRACE_MS = 500;
+
+/** A tap this soon after the one that started the take is the same gesture's second tap: it neither stops nor sends.
+ *  Counted from the first tap's release (a click without a press: from the click); Android's double tap allows 300 ms
+ *  between the taps, 500 covers it with the second touch's own time. */
+export const DOUBLE_TAP_MS = 500;
+let startedTake: { key: string; at: number } | null = null;
+
+/** 21.12.2026 (owner, S23): a fast double tap started the take and its second tap ended it at once ("Nothing heard"). */
+export function justStarted(key: string, now = Date.now()): boolean {
+  return startedTake?.key === key && now - startedTake.at < DOUBLE_TAP_MS;
+}
+
 function startHold(event: PointerEvent, key: string, start: () => unknown, end: () => void): void {
   if (event.button !== 0 || !event.isPrimary) return;
   const down = { at: Date.now(), x: event.clientX, y: event.clientY };
+  // 21.12.2026 (owner, S23): the take makes the draft sendable, so Send slides into the mic's place under the finger, and
+  // Android hands the long press's contextmenu to it – its "Send as important" sheet opened mid-hold and took the finger.
+  // No menu while held: on the window, capture, before any element's own handler (each hold its own, a quick second
+  // hold's is never removed by the first one's grace).
+  const noMenu = (menu: Event) => { menu.preventDefault(); menu.stopPropagation(); };
+  window.addEventListener('contextmenu', noMenu, true);
+  startedTake = { key, at: down.at };
   const started = Promise.resolve(start());
   handledPress = { key, until: Number.POSITIVE_INFINITY };
   // On the window: while the microphone opens the cell is a spinner, and a finger may slide off the button.
@@ -68,9 +91,12 @@ function startHold(event: PointerEvent, key: string, start: () => unknown, end: 
     if (up.pointerId !== event.pointerId) return;
     window.removeEventListener('pointerup', release);
     window.removeEventListener('pointercancel', release);
+    setTimeout(() => window.removeEventListener('contextmenu', noMenu, true), MENU_GRACE_MS);
     handledPress = { key, until: Date.now() + 500 };
+    const heldMs = Date.now() - down.at;
+    if (heldMs < HOLD_MS) startedTake = { key, at: Date.now() }; // a tap: a double tap's second one counts from here
     const slid = Math.hypot(up.clientX - down.x, up.clientY - down.y);
-    if (!holdSends(Date.now() - down.at, slid, up.type === 'pointercancel')) return;
+    if (!holdSends(heldMs, slid, up.type === 'pointercancel')) return;
     void started.then(() => { if (dictating.peek() === key) end(); });
   };
   window.addEventListener('pointerup', release);
@@ -103,6 +129,8 @@ export function MicCell(props: MicCellProps) {
         const press = handledPress;
         handledPress = null;
         if (press?.key === key && Date.now() < press.until) return; // the press already started the take
+        if (active && justStarted(key)) return; // a double tap's second tap: the take keeps recording
+        if (!active) startedTake = { key, at: Date.now() };
         void props.onToggle();
       }} />
   );
