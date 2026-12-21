@@ -22,6 +22,8 @@
 .sec-topic-text { resize: vertical; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .sec-topic-text[readonly] { background: var(--hover); color: var(--secondary); }
 .sec-topic-text[readonly]:focus { border-color: var(--field); }
+/* the inert copy of "Reset to default" while a text has no file of its own: the same box, nothing to see or press */
+.sec-reset.inert { border-color: transparent; background: transparent; color: transparent; pointer-events: none; user-select: none; }
 
 /* ---------------------------------------------------------------- the mode marker and double confirm */
 .sec-mode .segmented button { display: inline-flex; align-items: center; gap: 4px; }

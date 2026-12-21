@@ -3,7 +3,9 @@
 // Done; one width for all three words), the mode row and a topic text field. A field that needs it (security-model.ts
 // needsDoubleConfirm) is read-only until the person clicks Edit and then "Yes, change it" – every time it is opened;
 // focus leaving the field locks it again (a text is saved then). Other topic fields are plain fields saved on leaving
-// them. A topic text is one file (security.saveTopic); an emptied field has none (`null`).
+// them. A topic text is one file (security.saveTopic); without one the field shows the default in full, editable
+// (owner 21.12.2026, 1.1.2 #361). `null` = back to the default: "Reset to default" while the text has a file of its own and
+// the topic has a default; it waits behind the same double confirm as the field.
 // Owns: these fields and their lock state. Never: decides which field is critical (security-model.ts) or holds a
 // value beyond the field being edited.
 
@@ -68,7 +70,7 @@ export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote
 
 /**
  * One topic text. `label`: the head line's name (`sub`: the quieter name of a text under a switch). `plain`: a note
- * without a head line (security-model.ts plainNote). `editable`: this session may change the settings.
+ * without a default and without a head line (security-model.ts plainNote). `editable`: this session may change the settings.
  */
 export function TopicField(props: {
   mode: SecurityMode; topic: SecurityTopic; text: TopicText | undefined; label?: string; sub?: boolean; rows: number; placeholder?: string;
@@ -78,7 +80,7 @@ export function TopicField(props: {
   const critical = needsDoubleConfirm(mode, topic);
   const lock = useDoubleConfirm(critical);
   const [draft, setDraft] = useState(text?.text ?? '');
-  const [, run] = useBusy();
+  const [busy, run] = useBusy();
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const dropped = useRef(false); // Escape: leave without saving
@@ -96,14 +98,26 @@ export function TopicField(props: {
     dropped.current = false;
     lock.lock();
   };
+  const reset = () => {
+    if (document.activeElement === area.current) { dropped.current = true; area.current?.blur(); } // the edit goes with the reset
+    write(null);
+    lock.lock();
+  };
+  const hasDefault = text?.hasDefault === true;
   const confirming = lock.state === 'confirm';
   return (
     <div ref={box} class={`sec-topic${confirming ? ' sec-confirming' : ''}`} onFocusOut={(event) => { if (leftBox(event, box.current)) leave(); }}>
       {!props.plain && (
         <div class="sec-topic-head">
           <span class={props.sub ? 'sec-topic-sub' : 'sec-topic-label'}>{props.label}</span>
-          {props.editable && critical && (
-            <span class="sec-topic-actions"><LockButton state={lock.state} onStep={lock.step} onDone={() => area.current?.blur()} /></span>
+          {props.editable && (hasDefault || critical) && (
+            <span class="sec-topic-actions">
+              {hasDefault && (text?.isDefault
+                ? <span class="button ghost small sec-reset inert" aria-hidden="true">Reset to default</span> // keeps the head's height
+                : <Button variant="ghost" class="small sec-reset" disabled={busy || (critical && lock.state !== 'open')}
+                  onMouseDown={(event) => event.preventDefault()} onClick={reset}>Reset to default</Button>)}
+              {critical && <LockButton state={lock.state} onStep={lock.step} onDone={() => area.current?.blur()} />}
+            </span>
           )}
         </div>
       )}
