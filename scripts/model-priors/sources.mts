@@ -18,9 +18,11 @@ import { baseOf, effortOf } from '../../apps/desktop/src/runtime/models/priors.t
 
 const HUGGING = 'https://datasets-server.huggingface.co';
 const OPENROUTER = 'https://openrouter.ai/api/v1';
-/** AA through OpenRouter: the Data API with a key (every model AA scored on the index, the best first), else the public list. */
+/** The most models one answer of OpenRouter's Data API carries (its max_results, 1–100, default 50); it has no pages. */
+export const AA_API_MOST = 100;
+/** AA through OpenRouter: the Data API with a key (the best AA_API_MOST models AA scored on the index), else the public list. */
 export const AA_VIA = {
-  benchmarks: `${OPENROUTER}/benchmarks?source=artificial-analysis&task_type=intelligence`,
+  benchmarks: `${OPENROUTER}/benchmarks?source=artificial-analysis&task_type=intelligence&max_results=${AA_API_MOST}`,
   models: `${OPENROUTER}/models`,
   keyEnv: 'OPENROUTER_API_KEY',
 } as const;
@@ -249,18 +251,31 @@ export function readAaVia(text: string): Answer {
   return { ...whole('Artificial Analysis', [...top.values()], models.length, day), ...(via === 'models' ? { licence: AA_LIST_LICENCE } : {}) };
 }
 
+/** AA's index from OpenRouter's Data API (aaText), dated by the answer's `as_of`. */
+async function aaFromApi(get: Get, key: string): Promise<string> {
+  const { data, meta } = record(JSON.parse(String(await get(AA_VIA.benchmarks, MAX_BYTES, { Authorization: `Bearer ${key}` }))));
+  const about = record(meta);
+  if (about.source !== 'artificial-analysis' || !Array.isArray(data)) throw new Error('an answer of another shape');
+  if (data.length >= AA_API_MOST) console.log(`::warning::Artificial Analysis via OpenRouter's Data API: ${data.length} models, the most one answer carries – the models below them have no AA figure in this run`);
+  const models = data.map(record).map((item) => ({ id: item.model_permaslug, name: item.display_name, score: item.intelligence_index }));
+  return JSON.stringify({ via: 'benchmarks', date: about.as_of, citation: about.citation, models });
+}
+
 /**
- * AA's index through OpenRouter as one text (readAaVia): with a key from its Data API, dated by the answer's `as_of`; else
- * from its public model list, dated today. The key goes into the request header only, never into the text or an error.
+ * AA's index through OpenRouter as one text (readAaVia): with a key from its Data API, dated by the answer's `as_of`; else,
+ * and when the Data API fails (a lapsed key, a new shape), from its public model list, dated the day it was read, so a
+ * broken key never freezes the table on the committed one. The key goes into the request header only, never into the text
+ * or an error.
  */
 async function aaText(get: Get, env: Env = {}): Promise<string> {
   const key = env[AA_VIA.keyEnv]?.trim();
   if (key) {
-    const { data, meta } = record(JSON.parse(String(await get(AA_VIA.benchmarks, MAX_BYTES, { Authorization: `Bearer ${key}` }))));
-    const about = record(meta);
-    if (about.source !== 'artificial-analysis' || !Array.isArray(data)) throw new Error('Artificial Analysis via OpenRouter: an answer of another shape');
-    const models = data.map(record).map((item) => ({ id: item.model_permaslug, name: item.display_name, score: item.intelligence_index }));
-    return JSON.stringify({ via: 'benchmarks', date: about.as_of, citation: about.citation, models });
+    try {
+      return await aaFromApi(get, key);
+    } catch (error) {
+      const why = (error instanceof Error ? error.message : 'failed').replaceAll(key, '[key]').slice(0, 200);
+      console.log(`::warning::Artificial Analysis via OpenRouter's Data API: ${why} – read from OpenRouter's public model list instead`);
+    }
   }
   const { data } = record(JSON.parse(String(await get(AA_VIA.models, MAX_BYTES))));
   if (!Array.isArray(data)) throw new Error("Artificial Analysis via OpenRouter: no list in OpenRouter's models");

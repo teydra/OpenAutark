@@ -46,7 +46,7 @@ jobs:
           node-version: '24.22.2'
       - name: Place the feed file # the runner context exists only inside steps
         run: echo "FEED=$RUNNER_TEMP/model-priors.json" >> "$GITHUB_ENV"
-      - name: Build the model table # all sources averaged on one 0–100 scale (table.mts); a failure keeps the committed last good table
+      - name: Build the model table # all sources averaged on one 0–100 scale (table.mts); a failure ships the committed last good table, then ends the run red
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
@@ -55,6 +55,7 @@ jobs:
           else
             echo "::warning::the model table was not built: the committed last good one goes into the feed"
             echo "TABLE=scripts/model-priors/model-table.json" >> "$GITHUB_ENV"
+            echo "TABLE_FAILED=1" >> "$GITHUB_ENV"
           fi
       - name: Build the rating
         run: |
@@ -105,3 +106,12 @@ jobs:
             sleep 10
           done
           echo "::error::$FEED_URL does not serve the uploaded file (want $want, got $got)"; exit 1
+      - name: Fail on an unbuilt model table # the feed went out with the committed table; a red run makes a broken source seen before the scores go stale
+        if: env.TABLE_FAILED == '1'
+        run: |
+          node -e '
+            const built = JSON.parse(require("node:fs").readFileSync(process.env.TABLE, "utf8")).built;
+            const days = (Date.now() - Date.parse(built)) / 86400000;
+            console.error("::error::the model table was not built (see the step Build the model table): the feed carries the committed one of " + built + (Number.isFinite(days) ? ", " + days.toFixed(1) + " days old" : "") + ". A source, or the secret OPENROUTER_API_KEY, needs a look.");
+            process.exit(1);
+          '

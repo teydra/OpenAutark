@@ -135,7 +135,30 @@ test("AA's index comes through OpenRouter: its Data API with a key, else its pub
   assert.ok(!text.includes('test-key'), 'the key goes into the request alone, never into the recorded answer');
   const keyed = readAaVia(text);
   assert.deepEqual([keyed.date, keyed.figures.length, keyed.licence], ['2026-12-20', 20, undefined], "dated by the Data API's as_of");
-  await assert.rejects(FETCH.aa(serve({ ...api, meta: { source: 'other' } }), { OPENROUTER_API_KEY: 'test-key' }), /an answer of another shape/);
+  assert.match(AA_VIA.benchmarks, /&max_results=100$/, 'the most one answer carries: its default of 50 would cut the list');
+
+  // a lapsed key or a new shape: the public list instead, never the committed table day after day, and the warning names no key
+  const said: string[] = [];
+  const log = console.log;
+  console.log = (line: unknown) => { said.push(String(line)); };
+  try {
+    const route = (byUrl: Record<string, () => unknown>): Get => async (url, _bytes, headers) => {
+      asked.push([url, headers]);
+      return Buffer.from(JSON.stringify(byUrl[url]()));
+    };
+    asked.length = 0;
+    const lapsed = await FETCH.aa(route({ [AA_VIA.benchmarks]: () => { throw new Error('HTTP 401 for Bearer test-key'); }, [AA_VIA.models]: () => models }), { OPENROUTER_API_KEY: 'test-key' });
+    assert.deepEqual([asked.map(([url, headers]) => [url, Boolean(headers)]), lapsed.figures.length, lapsed.licence], [[[AA_VIA.benchmarks, true], [AA_VIA.models, false]], 20, AA_LIST_LICENCE], 'a failed Data API: the public list, without the key');
+    assert.ok(said.length === 1 && said[0].startsWith('::warning::') && said[0].includes('HTTP 401') && !said[0].includes('test-key'), `one warning without the key: ${said.join(' | ')}`);
+    const shaped = await FETCH.aa(route({ [AA_VIA.benchmarks]: () => ({ ...api, meta: { source: 'other' } }), [AA_VIA.models]: () => models }), { OPENROUTER_API_KEY: 'test-key' });
+    assert.ok(shaped.licence === AA_LIST_LICENCE && /an answer of another shape/.test(said[1] ?? ''), 'an answer of another shape: the public list, warned');
+    said.length = 0;
+    const full = { ...api, data: Array.from({ length: 100 }, (_, index) => ({ model_permaslug: `maker/m-${index}`, display_name: `M ${index}`, intelligence_index: 20 + index / 2 })) };
+    assert.equal((await FETCH.aa(route({ [AA_VIA.benchmarks]: () => full }), { OPENROUTER_API_KEY: 'test-key' })).figures.length, 100);
+    assert.ok(said.some((line) => line.startsWith('::warning::') && /100 models, the most one answer carries/.test(line)), 'a full answer is named: the models below it have no AA figure');
+  } finally {
+    console.log = log;
+  }
 });
 
 test("Arena's first places: board by board, its categories counted, only the board's own release", () => {
