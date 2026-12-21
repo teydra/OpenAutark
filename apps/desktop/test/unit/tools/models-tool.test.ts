@@ -53,7 +53,7 @@ async function list(services: RuntimeServices, who: Agent, modeKey: string, args
   return textOf(out);
 }
 
-test('models.list: what runs now, best first, facts per line, the AA index and our note; no fit per kind of work', async () => {
+test('models.list: what runs now, best first, facts per line and our note; an old copy\'s AA index shows nowhere; no fit per kind of work', async () => {
   const raw = TEST_PRIORS.data;
   const priors = Priors.parse({
     ...raw,
@@ -63,24 +63,25 @@ test('models.list: what runs now, best first, facts per line, the AA index and o
   const h = await standardSetup({ priors });
   const text = await list(h.services, agent('ag_ada'), 'general');
   assert.match(text, /^Models that run now, best first:/);
-  assert.match(lineOf(text, OPUS), /\(Claude Opus 5\.5\) · frontier · plan · low–max · smarts 94 · AA 59 · ours: Good for: leading\.$/);
+  assert.match(lineOf(text, OPUS), /\(Claude Opus 5\.5\) · frontier · plan · low–max · smarts 94 · ours: Good for: leading\.$/);
+  assert.doesNotMatch(text, /\bAA\b|59\.04/, 'no AA column, also from a copy that still carries one');
   assert.ok(text.indexOf(`- ${OPUS} `) < text.indexOf('- codex:gpt-6-luna '), text);
   assert.doesNotMatch(text, /fit [+-]|ceiling/);
   assert.match(text, /Accounts, in the order a turn takes them:\n- acc_/);
   assert.match(text, /I have no model of my own: .* models\.set names another model, effort or account for me/);
 });
 
-test('models.list separates measured effort scores from the overall score and labels missing data', async () => {
+test('models.list: the model table\'s scores per effort and each test\'s own costs, its legend once above; a model without a row has none', async () => {
   const h = await standardSetup();
-  const catalog = h.services.catalog.list().map((entry) => entry.id === OPUS
-    ? { ...entry, aaIndex: 59, aaByEffort: { medium: 50, high: 56 }, aaCostByEffort: { medium: 0.23 } }
-    : { ...entry, aaIndex: undefined, aaByEffort: undefined });
+  const scores = { overall: 59, effort: 'high' as const, by: {}, efforts: [{ effort: 'medium' as const, overall: 50 }],
+    taskCosts: [{ test: 'arena' as const, effort: 'medium' as const, dollars: 0.23 }], solved: [] };
+  const catalog = h.services.catalog.list().map((entry) => entry.id === OPUS ? { ...entry, scores } : { ...entry, scores: undefined });
   Object.assign(h.services.catalog, { list: () => catalog });
   const text = await list(h.services, agent('ag_ada'), 'general');
-  assert.match(text, /Data: Artificial Analysis/);
-  assert.ok(text.includes('AA $/task: benchmark only, not a forecast'));
-  assert.ok(lineOf(text, OPUS).includes('AA 59 (medium 50/$0.23, high 56)'));
-  assert.match(lineOf(text, SOL), /AA: no data yet/);
+  assert.match(text, / · \$\/task: one agent task, solved or not, in each test's own dollars .* · compare costs only inside one test · /);
+  assert.ok(lineOf(text, OPUS).includes(' · overall 59 (high), 50 (medium) · '));
+  assert.ok(lineOf(text, OPUS).includes(' · $/task Arena medium $0.23 · $/solved –'));
+  assert.doesNotMatch(lineOf(text, SOL), /overall|\$\/task/);
 });
 
 test('models.list: my own model and account are named; a model without a usable account only with includeUnavailable', async () => {

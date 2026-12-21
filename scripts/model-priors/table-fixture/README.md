@@ -13,5 +13,6 @@ files without network. They are small excerpts for `apps/desktop/test/unit/model
   credit under the Creative Commons Attribution license. Changed: shortened.
 - `llmbenchmark.html`: rows picked from <https://llmbenchmark.ai/cost-per-task>. Source: LLMBenchmark.ai, licensed
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: shortened to five columns.
-- `aa.json`, `deepswe.csv`, `swerebench.html`: the shape of Artificial Analysis' free model list, of DeepSWE's results in Epoch
-  AI's benchmark archive and of SWE-rebench's page, with **invented** scores and prices; none of their data.
+- `openrouter-aa.json`, `deepswe.csv`, `swerebench.html`: the shape table.mts records of Artificial Analysis' Intelligence
+  Index as OpenRouter's Data API passes it on, of DeepSWE's results in Epoch AI's benchmark archive and of SWE-rebench's
+  page, with **invented** scores and prices; none of their data.

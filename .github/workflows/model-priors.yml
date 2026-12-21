@@ -1,10 +1,13 @@
 # The daily model rating every Autark app reads (08.12.2026): our judgement (apps/desktop/resources/model-priors.json)
-# with Artificial Analysis' list prices and intelligence index and the model table of all sources (table.mts, 20.12.2026), built by scripts/model-priors/generate.mts, checked,
+# with the model table of all sources (table.mts, 20.12.2026), built by scripts/model-priors/generate.mts, checked,
 # put into the R2 bucket openautark-feeds and read back from https://openautark.com/model-priors.json
 # (apps/website/worker/worker.mjs serves it; apps/desktop/src/runtime/models/priors-feed.ts fetches it once a day).
 # A failed fetch, an odd file or a failed upload stops here: the last good copy stays live.
-# Secrets: ARTIFICIAL_ANALYSIS_API_KEY (free AA data API, attribution required – the file's $source and models.list
-# name it), CLOUDFLARE_R2_TOKEN (Cloudflare API token with R2 edit on the openautark account, nothing else).
+# Artificial Analysis' Intelligence Index comes through OpenRouter and is published only inside the averaged scores, never
+# as a column of its own (Stanislaus, 21.12.2026); the check below fails on any AA field.
+# Secrets: OPENROUTER_API_KEY (optional, a free OpenRouter key: AA's figures then come from its Data API under CC BY 4.0,
+# without it from its public model list), CLOUDFLARE_R2_TOKEN (Cloudflare API token with R2 edit on the openautark
+# account, nothing else).
 name: Model ratings feed
 on:
   schedule:
@@ -14,7 +17,6 @@ on:
     paths:
       - 'apps/desktop/resources/model-priors.json'
       - 'scripts/model-priors/generate.mts'
-      - 'apps/desktop/src/runtime/models/aa-names.ts'
       - 'scripts/model-priors/table.mts'
       - 'scripts/model-priors/sources.mts'
       - 'scripts/model-priors/model-table.json'
@@ -44,9 +46,9 @@ jobs:
           node-version: '24.22.2'
       - name: Place the feed file # the runner context exists only inside steps
         run: echo "FEED=$RUNNER_TEMP/model-priors.json" >> "$GITHUB_ENV"
-      - name: Build the model table # all sources on AA's scale (table.mts); a failure keeps the committed last good table
+      - name: Build the model table # all sources averaged on one 0–100 scale (table.mts); a failure keeps the committed last good table
         env:
-          ARTIFICIAL_ANALYSIS_API_KEY: ${{ secrets.ARTIFICIAL_ANALYSIS_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           if node scripts/model-priors/table.mts --out "$RUNNER_TEMP/table" --last scripts/model-priors/model-table.json; then
             echo "TABLE=$RUNNER_TEMP/table/table.json" >> "$GITHUB_ENV"
@@ -55,10 +57,7 @@ jobs:
             echo "TABLE=scripts/model-priors/model-table.json" >> "$GITHUB_ENV"
           fi
       - name: Build the rating
-        env:
-          ARTIFICIAL_ANALYSIS_API_KEY: ${{ secrets.ARTIFICIAL_ANALYSIS_API_KEY }}
         run: |
-          if [ -z "$ARTIFICIAL_ANALYSIS_API_KEY" ]; then echo "::error::secret ARTIFICIAL_ANALYSIS_API_KEY is missing"; exit 1; fi
           node scripts/model-priors/generate.mts --out "$FEED" --table "$TABLE" | tee "$RUNNER_TEMP/report.txt"
           { echo '### Model ratings feed'; echo '```'; cat "$RUNNER_TEMP/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Check the file
@@ -70,13 +69,24 @@ jobs:
             const fail = (why) => { console.error("::error::" + why); process.exit(1); };
             if (!/^\d{4}-\d{2}-\d{2}/.test(feed.version)) fail("no dated version");
             if (!Array.isArray(feed.models) || feed.models.length !== shipped.models.length) fail("model count differs from our judgement");
-            if (!String(feed.$source).includes("Artificial Analysis")) fail("no AA attribution: the prices were not merged");
-            const table = feed.aaIndex || {};
-            const rated = Object.keys(table).length;
-            if (rated < 20) fail("only " + rated + " models in the AA index table – the AA answer looks broken");
-            const scored = Object.keys(feed.scores || {}).length;
+            // no figure of Artificial Analysis of its own: AA lives only inside the averaged scores (Stanislaus, 21.12.2026)
+            const aaKeys = Object.keys(feed).filter((key) => /^aa/i.test(key));
+            if (aaKeys.length) fail("the feed carries AA data of its own: " + aaKeys.join(", "));
+            const scores = feed.scores || {};
+            for (const [name, row] of Object.entries(scores)) {
+              const keys = [...Object.keys(row || {}), ...Object.keys((row && row.by) || {})];
+              const aa = keys.filter((key) => /^aa/i.test(key));
+              if (aa.length) fail("the scores of " + name + " carry AA data of its own: " + aa.join(", "));
+            }
+            // credits name the sources the scores rest on, AA with OpenRouter, the way its figures came
+            const source = String(feed.$source);
+            const names = { epoch: "Epoch", arena: "Arena", swerebench: "SWE-rebench", deepswe: "DeepSWE", llmbenchmark: "LLMBenchmark" };
+            const used = new Set(Object.values(scores).flatMap((row) => Object.keys((row && row.by) || {})));
+            for (const id of used) if (!names[id] || !source.includes(names[id])) fail("the scores rest on " + id + " but $source does not credit it");
+            if (!source.includes("Artificial Analysis") || !source.includes("OpenRouter")) fail("no credit of Artificial Analysis via OpenRouter: the table looks broken");
+            const scored = Object.keys(scores).length;
             if (scored < 20) fail("only " + scored + " models in the model table – the table looks broken");
-            console.log("ok: version " + feed.version + ", " + feed.models.length + " models, AA index for " + rated + " model bases, model table for " + scored);
+            console.log("ok: version " + feed.version + ", " + feed.models.length + " models, model table for " + scored + ", credits for " + [...used].join(", "));
           '
       - name: Upload to R2
         working-directory: apps/website

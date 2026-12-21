@@ -143,8 +143,8 @@ declare module './providers.ts' {
  * Addition (PR9, runtime/models/pricing.ts): how a run's cost was judged. Only pay-per-use
  * connections (API key, env key, a Claude Code/Codex API-key login) cost real money – their
  * `costUsd` is booked as the agent's spend: 'provider' = the provider or engine reported it
- * (OpenRouter usage.cost, Claude Code's total_cost_usd), 'list-price' = tokens × Artificial
- * Analysis list prices, 'prior-price' = tokens × the curated price in model-priors.json,
+ * (OpenRouter usage.cost, Claude Code's total_cost_usd), 'list-price' = tokens × the daily
+ * OpenRouter list price (ModelInfo.price from the feed), 'prior-price' = tokens × the curated price in model-priors.json,
  * 'unpriced' = no price is known (amount 0 – a price is never invented). 'plan' = a subscription
  * plan: no charge, `notionalUsd` = what the turn would have cost at list price ("plan, no
  * charge"); 'free' = a local runtime or a server without a key.
