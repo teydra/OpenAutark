@@ -69,7 +69,7 @@ public final class ForgetJournalTest {
             @Override public void put(String key, String value) { order.add(key); if (value == null) m.remove(key); else m.put(key, value); }
         });
         watched.begin("c3", a, null);
-        check(order.equals(Arrays.asList(ForgetJournal.WIPE, ForgetJournal.ORIGIN, ForgetJournal.DEVICE, ForgetJournal.COMPANY)), "begin writes the origin's listing first, the company last");
+        check(order.equals(Arrays.asList(ForgetJournal.WIPE, ForgetJournal.ORIGIN, ForgetJournal.DEVICE, ForgetJournal.ALONE, ForgetJournal.COMPANY)), "begin writes the origin's listing first, the company last (a leftover alone name is cleared with it)");
         watched.begin("c3", a, null);
         check(watched.wipes().size() == 1, "an origin is listed once");
 

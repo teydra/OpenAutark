@@ -90,7 +90,7 @@ test('the question: only this device or all my devices, each in one plain senten
   assert.equal(workspace.body, 'Its agents, chats, tasks and files on this PC go to the recycle bin. Its workspace folder in your user folder stays. This window closes and another company opens.');
   const phone = phoneDeleteQuestion('Side Shop');
   assert.deepEqual(phone.choices.map((choice) => [choice.value, choice.label]), [['here', 'Only this phone'], ['all', 'All my devices']]);
-  assert.match(phone.choices[1].hint, / A PC of yours in it has to be online\.$/);
+  assert.match(phone.choices[1].hint, / If no PC of yours confirms it, it goes from this phone only\.$/);
 });
 
 test('nothing shifts: the ⋯ slot is always kept; the dots show on hover or keyboard focus, always on touch', () => {
