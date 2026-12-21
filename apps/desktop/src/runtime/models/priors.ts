@@ -10,13 +10,14 @@
 // pricing hold it –, and a newer global copy from openautark.com (priors-feed.ts) replaces its entries in place (adopt).
 // Owns: loading/validating the file, glob matching of model ids, the category list, the price and smarts
 // fields, the predecessor lookup and the once-per-process priors object (Priors.shipped).
-// Never: the shipped file carries third-party benchmark data (the global copy carries Artificial Analysis list prices,
-// attributed, scripts/model-priors/generate.mts).
+// Never: the shipped file carries third-party benchmark data; the global copy carries no Artificial Analysis data, only the
+// model table's averaged scores and each test's own costs, attributed (scripts/model-priors/generate.mts; 21.12.2026,
+// Stanislaus: the feed publishes no AA column). An older copy's aaIndex/aaDetails are ignored.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { SCORE_SOURCES, type Effort, type ModelCaps, type ModelInfo, type ModelScores } from '../../shared/model/providers.ts';
-import { EFFORT_ORDER, normalizeEffort, normalizeEfforts } from './efforts.ts';
+import { COST_TESTS, SCORE_SOURCES, type Effort, type ModelCaps, type ModelInfo, type ModelScores } from '../../shared/model/providers.ts';
+import { normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { compareVersions, familyOf } from '../../shared/model/family.ts';
 
 export interface PriorEntry {
@@ -49,21 +50,10 @@ export function relCostOfPrices(inputPerM: number, outputPerM: number): number {
   return Math.round(Math.max(0, Math.min(1, blended / FULL_PRICE_PER_M)) * 1000) / 1000;
 }
 
-export interface AaDetail {
-  byEffort?: ModelInfo['aaByEffort'];
-  costByEffort?: ModelInfo['aaCostByEffort'];
-  taskCost?: number;
-  inputPerM?: number;
-  outputPerM?: number;
-}
-
 export interface PriorsData {
   version: string;
   categories: Record<string, string>;
   models: PriorEntry[];
-  /** 08.12.2026 (model ratings feed): Artificial Analysis' intelligence index per model base (baseOf below) – the best effort variant – for every model AA rates; only the daily feed carries it. Beside our smarts, never replacing them. */
-  aaIndex?: Record<string, number>;
-  aaDetails?: Record<string, AaDetail>;
   /** 20.12.2026: the model table's row per model base (scripts/model-priors/table.mts, written into the feed by generate.mts); only the feed carries it. */
   scores?: Record<string, ModelScores>;
 }
@@ -159,19 +149,7 @@ export class Priors {
     return inherited;
   }
 
-  /** AA's intelligence index of a model (its id as the engine lists it, e.g. "gpt-6.2-sol" or "anthropic/claude-opus-5-5"), from the feed's table; undefined when AA rates no model of that base. */
-  aaIndexOf(model: string): number | undefined {
-    const table = this.data.aaIndex;
-    if (!table) return undefined;
-    const bare = model.slice(model.lastIndexOf('/') + 1);
-    return table[baseOf(bare)];
-  }
-
-  aaDetailOf(model: string): AaDetail | undefined {
-    return this.data.aaDetails?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
-  }
-
-  /** The model table's row of a model (looked up like aaIndexOf); undefined when the table has none. */
+  /** The model table's row of a model (its id as the engine lists it, e.g. "gpt-6.2-sol" or "anthropic/claude-opus-5-5", by its base); undefined when the table has none. */
   scoresOf(model: string): ModelScores | undefined {
     return this.data.scores?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
   }
@@ -214,30 +192,7 @@ export class Priors {
         ...(smarts !== undefined ? { smarts } : {}),
       });
     }
-    const aaIndex: Record<string, number> = {};
-    const table = raw.aaIndex && typeof raw.aaIndex === 'object' && !Array.isArray(raw.aaIndex) ? raw.aaIndex as Record<string, unknown> : {};
-    for (const [base, index] of Object.entries(table)) {
-      if (/^[a-z0-9]{1,80}$/.test(base) && typeof index === 'number' && Number.isFinite(index) && index > 0 && index <= 100) aaIndex[base] = Math.round(index * 10) / 10;
-    }
-    const aaDetails: Record<string, AaDetail> = Object.create(null);
-    for (const [base, detail] of Object.entries(raw.aaDetails ?? {})) {
-      if (!/^[a-z0-9]{1,80}$/.test(base) || !detail || typeof detail !== 'object') continue;
-      const clean: AaDetail = {};
-      const taskCost = price(detail.taskCost);
-      if (taskCost !== undefined) clean.taskCost = taskCost;
-      for (const effort of EFFORT_ORDER) {
-        const cost = price(detail.costByEffort?.[effort]);
-        if (cost !== undefined) (clean.costByEffort ??= {})[effort] = cost;
-        const score = detail.byEffort?.[effort];
-        if (typeof score === 'number' && score > 0 && score <= 100) (clean.byEffort ??= {})[effort] = Math.round(score * 10) / 10;
-      }
-      const input = price(detail.inputPerM), output = price(detail.outputPerM);
-      if (input !== undefined && output !== undefined) {
-        clean.inputPerM = input;
-        clean.outputPerM = output;
-      }
-      if (Object.keys(clean).length) aaDetails[base] = clean;
-    }
+    // an older copy's aaIndex/aaDetails (before 21.12.2026) are not read: the app carries no Artificial Analysis column
     const scores: Record<string, ModelScores> = Object.create(null);
     for (const [base, row] of Object.entries(raw.scores && typeof raw.scores === 'object' ? raw.scores : {})) {
       const clean = /^[a-z0-9]{1,80}$/.test(base) ? scoresRow(row) : undefined;
@@ -247,8 +202,6 @@ export class Priors {
       version: typeof raw.version === 'string' ? raw.version : 'unknown',
       categories: raw.categories && typeof raw.categories === 'object' ? raw.categories as Record<string, string> : {},
       models,
-      ...(Object.keys(aaDetails).length ? { aaDetails } : {}),
-      ...(Object.keys(aaIndex).length ? { aaIndex } : {}),
       ...(Object.keys(scores).length ? { scores } : {}),
     });
   }
@@ -272,7 +225,7 @@ export class Priors {
   }
 }
 
-/** A score on AA's scale: at most 100, below 0 allowed (under the end of the scale), rounded to a tenth. */
+/** A score on the model table's 0–100 scale: at most 100, below 0 allowed (under the end of the scale), rounded to a tenth. */
 function scoreValue(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= -100 && value <= 100 ? Math.round(value * 10) / 10 : undefined;
 }
@@ -305,10 +258,17 @@ function scoresRow(value: unknown): ModelScores | undefined {
     if (score !== undefined) by[id] = score;
   }
   const list = (items: unknown) => (Array.isArray(items) ? items : []).filter((item): item is Record<string, unknown> => !!item && typeof item === 'object');
-  const costs = list(row.costs).flatMap((item): ModelScores['costs'] => {
-    const dollars = price(item.dollars), at = normalizeEffort(item.effort);
-    return dollars === undefined ? [] : [{ ...(at ? { effort: at } : {}), dollars, ...(item.derived === true ? { derived: true as const } : {}) }];
-  });
+  // each test's own dollars; a row from before 21.12.2026 has only `costs`, Arena's – its items marked derived were worked
+  // out from DeepSWE and are another scheme, so they are dropped (one column, one scheme)
+  const taskCosts = Array.isArray(row.taskCosts)
+    ? list(row.taskCosts).flatMap((item): ModelScores['taskCosts'] => {
+      const dollars = price(item.dollars), at = normalizeEffort(item.effort), test = COST_TESTS.find((id) => id === item.test);
+      return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
+    })
+    : list(row.costs).flatMap((item): ModelScores['taskCosts'] => {
+      const dollars = price(item.dollars), at = normalizeEffort(item.effort);
+      return dollars === undefined || item.derived === true ? [] : [{ test: 'arena', ...(at ? { effort: at } : {}), dollars }];
+    });
   const solved = list(row.solved).flatMap((item): ModelScores['solved'] => {
     const dollars = price(item.dollars), at = normalizeEffort(item.effort), test = SCORE_SOURCES.find((id) => id === item.test);
     return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
@@ -321,7 +281,7 @@ function scoresRow(value: unknown): ModelScores | undefined {
   const note = noteText(row.note), firsts = noteText(row.firsts);
   return {
     overall, ...(intelligence !== undefined ? { intelligence } : {}), ...(effort ? { effort } : {}), ...(efforts.length ? { efforts } : {}), ...(note ? { note } : {}),
-    by, costs, solved, ...(votes !== undefined ? { votes } : {}), ...(firsts ? { firsts } : {}),
+    by, taskCosts, solved, ...(votes !== undefined ? { votes } : {}), ...(firsts ? { firsts } : {}),
   };
 }
 
@@ -336,10 +296,10 @@ function pricesOf(value: Record<string, unknown>): Pick<PriorEntry, 'priceInputP
   };
 }
 
-// Model names as Artificial Analysis writes them and as our engines list them, brought to one base (08.12.2026, model
-// ratings feed): "GPT-6.2 Sol (Xhigh)", "gpt-6-2-sol-xhigh" and our id "gpt-6.2-sol" are all gpt62sol. The generator
-// (scripts/model-priors/generate.mts) keys the feed's AA index table by it, and the app looks a model up by it (priors.ts
-// aaIndexOf), so a new model AA rates carries its index before we rate it ourselves.
+// Model names as the benchmark sources write them and as our engines list them, brought to one base (08.12.2026, model
+// ratings feed): "GPT-6.2 Sol (Xhigh)", "gpt-6-2-sol-xhigh" and our id "gpt-6.2-sol" are all gpt62sol. The table scripts
+// (scripts/model-priors/*) match one model's names across their sources by it and key the feed's model table by it, and
+// the app looks a model's row up by it (Priors.scoresOf).
 // Owns: the base and the effort word of a name. Never: fetches, or decides what a model is worth.
 const EFFORT_WORDS = new Set(['max', 'maximum', 'xhigh', 'x-high', 'high', 'medium', 'low', 'minimal', 'none']);
 const NOISE_WORDS = new Set(['fallback', 'reasoning', 'non', 'thinking', 'adaptive', 'with', 'default']);
@@ -351,7 +311,7 @@ export function baseOf(text: string): string {
   return tokens.join('');
 }
 
-/** The effort an AA name or slug names: "(max, fallback)" → max, "(Non-reasoning)" → none, "…-xhigh" → xhigh. */
+/** The effort a source's model name or slug names: "(max, fallback)" → max, "(Non-reasoning)" → none, "…-xhigh" → xhigh. */
 export function effortOf(text: string): Effort | undefined {
   const lower = text.toLowerCase();
   if (/non[-\s]?reasoning/.test(lower)) return 'none';
