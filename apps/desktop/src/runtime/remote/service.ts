@@ -28,7 +28,7 @@ import { acceptDevice, grantFor } from './accept.ts';
 import { keepScope, type Later } from './profile-phone.ts';
 import { keepPcScope, type PcApproval, type PcGrant } from './profile-pc.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
-import { findCode, type Found } from './find.ts';
+import { findCode, refuseHeld, type Found } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
 import { ShownRequests, type Decision, type ShownMesh } from './shown.ts';
 import { TargetRequests, type Accepted, type Meaning, type Naming, type Timers } from './requests.ts';
@@ -66,6 +66,8 @@ export interface RemoteDeps {
   linkingWindow?(): void;
   /** The code this device's first run was made for (root/profiles.ts handedCode); `drop`: its request went out. */
   handed?: { code(): string | undefined; drop(): void };
+  /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
+  alreadyHere?(company: string): string | undefined;
   /** lso: addresses the hello probe goes to besides this network's broadcasts (a code typed with "@ <IPv4>"). */
   lan?(also?: string[]): Promise<Candidate[]>;
   meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
@@ -140,6 +142,7 @@ export class RemoteService {
       now, timers, log: deps.log, signer: deps.identity,
       self: () => this.self(),
       refusal: () => joinRefusal(deps.db, deps.company),
+      alreadyHere: (company) => deps.alreadyHere?.(company),
       holdListener: () => deps.holdListener?.() ?? Promise.resolve(undefined),
       post: deps.post,
       find: (code, at) => this.search(code, at),
@@ -217,8 +220,11 @@ export class RemoteService {
     this.deps.handed?.drop();
     return out;
   }
-  /** Is a device of the company `code` (nine digits) names reachable? None: not_found. Nobody is asked to accept. */
-  async find(code: string): Promise<void> { await this.search(code); }
+  /**
+   * Is a device of the company `code` (nine digits) names reachable? None: not_found. Nobody is asked to accept. A company
+   * another folder here holds already – a stopped copy too – is refused here, before "+" › Connect makes a new folder for it.
+   */
+  async find(code: string): Promise<void> { refuseHeld(await this.search(code), (company) => this.deps.alreadyHere?.(company)); }
   private search(code: string, at?: string) {
     const lan = this.deps.lan;
     return findCode({ self: this.deps.identity.deviceId, ...(lan ? { lan: () => lan(at ? [at] : undefined) } : {}), meeting: this.deps.meeting }, code);
@@ -404,6 +410,7 @@ export class RemoteService {
       db: this.deps.db, log: this.deps.log, company: this.deps.company, numbers: () => this.deps.numbers(), selfId: this.deps.identity.deviceId,
       named: (company, person) => { try { this.deps.joinedCompany?.(company, person); } catch (error) { this.deps.log.warn('first run not finished', { error: errorText(error) }); } },
       dial: (deviceId) => { cover(); this.deps.mesh.linked(deviceId, 'joiner'); }, // before the dial, so the accepting PC's first ask finds it
+      alreadyHere: (company) => this.deps.alreadyHere?.(company),
     }, grant, holder, how.name);
     cover();
     const key = how.typed ? this.deps.company.keys.pub() : undefined;

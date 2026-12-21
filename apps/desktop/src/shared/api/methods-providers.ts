@@ -32,9 +32,9 @@ declare module '../api/methods.ts' {
     'accounts.detect': { params: { force?: boolean } | void; result: DetectionReport };
     'accounts.add': { params: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string; envVar?: string; detected?: boolean; planAccountId?: string }; result: Account & { signInUrl?: string } & AwaySignIn }; // planAccountId: the plan account a key is shown under (display only); apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI's sign-in printed (when it did within a few seconds)
     'accounts.update': { params: { id: string; label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; apiKey?: string }; result: Account }; // apiKey (24.4.82): a new key (typed, or secret://<id>) for a key connection – same account, checked at once // B-083 credits: the key holds a plan's monthly API credits (used like a plan)
-    /** 17.11.2026: "Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; only the person (a window, the phone, a `wf` by hand), never an agent. */
+    /** 17.11.2026: "Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; the person (a window, the phone, a `wf` by hand) – in Trust AI mode an agent too (providers.ts personOnly). */
     'accounts.useFound': { params: { key: string }; result: Account };
-    /** "Not here" – the offered login is dismissed in this company (it stays on the PC; "Add again" brings it back). Only the person. */
+    /** "Not here" – the offered login is dismissed in this company (it stays on the PC; "Add again" brings it back). The person – in Trust AI mode an agent too. */
     'accounts.declineFound': { params: { key: string }; result: { ok: true } };
     /** 23.11.2026: "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits (one open per plan). Only the person. */
     'accounts.login': { params: { id: string }; result: { started: boolean; url?: string } & AwaySignIn };

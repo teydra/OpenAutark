@@ -5,6 +5,7 @@
 // every device row gets its relation and addresses (company/rows.ts), the row and the removals are kept, the company's
 // name becomes this company's (a fresh folder finishes its first run), and every PC of the list is dialed – each takes
 // this device by the row it shows in the hello (company/trust.ts). Sync brings everything else.
+// CEO 21.12.2026: nor one for a company another company folder on this PC holds already (already-here.ts).
 // Owns: checking and applying a grant on a PC. Never: applies a grant whose certificate or row does not hold, or one for
 // another key.
 
@@ -29,6 +30,8 @@ export interface GrantDeps {
   named(company: string, person?: string): void;
   /** Dials a PC of the list now (devices/mesh.ts linked 'joiner'). */
   dial(deviceId: string): void;
+  /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
+  alreadyHere?(company: string): string | undefined;
 }
 
 const fail = (why: string) => new WorkforceError('forbidden', `The company's answer does not hold: ${why}.`);
@@ -47,6 +50,8 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
   const numbers = deps.numbers();
   if (!numbers) throw new WorkforceError('unavailable', 'This device has no numbers yet.');
   const companyPub = typeof grant.company?.key?.pub === 'string' ? grant.company.key.pub : '';
+  const there = companyPub ? deps.alreadyHere?.(companyPub) : undefined; // checked again here: nothing of it is kept
+  if (there) throw new WorkforceError('conflict', there);
   const cert = await certOk(grant.cert, deps.company.selfKey);
   const row = await rowOk(grant.row);
   const me = { user: Number(grant.me?.user), device: Number(grant.me?.device) };

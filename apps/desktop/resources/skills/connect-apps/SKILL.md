@@ -3,6 +3,10 @@ name: connect-apps
 description: I read this before I send or read email through a mailbox, or connect, change, sign in to or remove a connected app or mailbox, or call a REST API. The person's services (Notion, GitHub, Linear, Slack, Google, Zapier, a database, any MCP server) and mailboxes become agent tools when I edit the connector files in <data>/connectors - mcp.json for MCP servers, mail.json for mailboxes - with keys kept in the secrets catalog.
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Connecting apps: two files and the secrets catalog
 
 Every connected app is one entry in a file in the Autark data folder (`<data>/connectors/`). I add,
@@ -24,8 +28,10 @@ The data folder is the folder of `runtime.json` (Windows: `%APPDATA%\Autark`).
   or the vendor's docs ("<vendor> MCP server"). The vendor's own remote server (an `https://` address) is my first pick.
 - Home Assistant: `{"url": "https://<their Home Assistant address>/api/mcp/assist"}` – lights, switches and sensors
   they expose to Assist; the sign-in opens in the browser, no token. A plain `http://` home address
-  (`http://homeassistant.local:8123`, `http://192.168.x.x:8123`) works only when the person adds it themselves in
-  Settings › Apps › Add by address, not through a file or call of mine: I give them the full address to paste there.
+  (`http://homeassistant.local:8123`, `http://192.168.x.x:8123`) works only when it is added through `apps.add`: by the
+  person in Settings › Apps › Add by address, or in Trust AI mode by me:
+  `settings.change {call: {method: "apps.add", params: {entries: [{name: "Home Assistant", entry: {url: "http://<address>:8123/api/mcp/assist"}}]}}}`. A
+  connector file I write never counts; in Secure mode I give them the full address to paste there.
 - No MCP server? I call the REST API directly with `web.fetch` (header `Authorization: Bearer secret://<id>`)
   or a small script with `shell.exec` and the token in its `env` – no connector needed.
 - GitHub (sign-in type `github` in the list): the person signs in once in Settings › Apps › GitHub; its token is `secret://sec_github-signin` – for git, `gh`
