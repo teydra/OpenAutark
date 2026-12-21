@@ -136,6 +136,17 @@ test('tools.find: "companies list" and "other company" find companies.list first
   assert.ok(rankTools(specs, 'space area', 6).some((spec) => spec.name.startsWith('spaces.')), 'spaces keep their words');
 });
 
+// CEO 21.12.2026 ("company-3 … soll nirgendswo mal verwendet werden"): no tool text names a company by its folder.
+test('no tool description or argument offers a company folder id; tools.call takes the name companies.list gives', () => {
+  const tools = builtinTools();
+  for (const entry of tools) {
+    const text = JSON.stringify({ description: entry.description, inputSchema: entry.inputSchema });
+    assert.doesNotMatch(text, /company-\d|name or folder|its folder \(companies/i, entry.name);
+  }
+  const call = tools.find((entry) => entry.name === 'tools.call');
+  assert.match(JSON.stringify(call?.inputSchema), /by its name as companies\.list gives it/);
+});
+
 test('secrets.export, secrets.delete and companies.list are offered in every mode and found by their words', () => {
   for (const name of ['secrets.export', 'secrets.delete', 'companies.list']) {
     assert.ok(registryA.allowed(tool(name, 'read'), a.org.require('ag_tom'), TASKS_ONLY), `${name} in a tasks-only mode`);
@@ -176,7 +187,7 @@ test('unknown, not running and refused companies are plain failures; nothing ran
   seen.length = 0;
   const unknown = await registryA.call('notes.jot', { text: 'x', company: 'Ernst' }, base(), 'u1');
   assert.ok(unknown.isError);
-  assert.match(textOf(unknown), /No company on this PC is called "Ernst"\. Companies here: Teydra lab \(folder first, this one\), Side Shop \(folder company-2\), Unnamed company \(folder company-3\)\./);
+  assert.equal(textOf(unknown), 'No company on this PC is called "Ernst". Companies here: Teydra lab (this one), Side Shop, Unnamed company.', 'by name, never the folder (CEO 21.12.2026)');
   const idle = await registryA.call('notes.jot', { text: 'x', company: 'company-3' }, base(), 'u2');
   assert.ok(idle.isError && !idle.effect);
   assert.match(textOf(idle), /^Unnamed company: That company does not run right now, so nothing ran there\./);
@@ -189,11 +200,12 @@ test('unknown, not running and refused companies are plain failures; nothing ran
 test('companies.list names each company, this one, the role, whether it runs and its linked PCs; an employee company takes no calls', BOUNDED, async () => {
   const listed = JSON.parse(textOf(await registryA.call('companies.list', {}, base(), 'l1'))) as { companies: Array<Record<string, unknown>>; note: string };
   assert.deepEqual(listed.companies, [
-    { name: 'Teydra lab', folder: 'first', current: true, running: true, role: 'owner' },
-    { name: 'Side Shop', folder: 'company-2', running: true, role: 'owner', linkedPcs: [{ name: 'office-pc', online: true }] },
-    { name: 'Unnamed company', folder: 'company-3', running: false },
+    { name: 'Teydra lab', current: true, running: true, role: 'owner' },
+    { name: 'Side Shop', running: true, role: 'owner', linkedPcs: [{ name: 'office-pc', online: true }] },
+    { name: 'Unnamed company', running: false },
   ]);
   assert.match(listed.note, /tools\.call with company/);
+  assert.doesNotMatch(JSON.stringify(listed), /company-\d|folder/i, 'CEO 21.12.2026: no folder ids');
 
   // Side Shop joins another firm's PC as an employee: its data is that firm's.
   new DevicesRepo(b.db).upsert({ id: 'dev_firm', name: 'firm-pc', kind: 'pc', role: 'home', fingerprint: 'fp_firm', addresses: [], caps: {}, status: 'online', self: false, joinedAs: 'employee' });

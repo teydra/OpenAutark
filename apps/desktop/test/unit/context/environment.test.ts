@@ -72,7 +72,9 @@ test("a PC that is the team's own says so; a shared one says nothing", () => {
   assert.doesNotMatch(whereSection(setup().services, WIN), /own machine/);
 });
 
-test('the other companies on this PC by name and folder, only when there are any; one of the same name is another one', (t) => {
+// CEO 21.12.2026 ("company-3 … soll nirgendswo mal verwendet werden"): by name only, never the folder; two of the same
+// name by when each was made; logins and person-memory beside them are no companies.
+test('the other companies on this PC by name, never by folder, only when there are any; one of the same name is another one', (t) => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-env-companies-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const first = path.join(tmp, 'Autark');
@@ -86,9 +88,14 @@ test('the other companies on this PC by name and folder, only when there are any
   Object.assign(f.services as unknown as Record<string, unknown>, { host: { app: { dataDir: first, companies: { first, dir } } } });
   assert.match(whereSection(f.services, WIN), /in the company Acme\.$/);
   company(path.join(dir, 'company-2'), 'Globex');
-  assert.match(whereSection(f.services, WIN), /in the company Acme\. This Autark system holds 2 companies on this PC; the other is Globex \(company-2\)\.$/);
+  company(path.join(dir, 'logins'), 'Logins');
+  company(path.join(dir, 'person-memory'), 'Person memory');
+  writeFileSync(path.join(dir, 'person-memory', 'workforce.db'), '');
+  assert.match(whereSection(f.services, WIN), /in the company Acme\. This Autark system holds 2 companies on this PC; the other is Globex\.$/);
   company(path.join(dir, 'company-3'), 'Acme');
-  assert.match(whereSection(f.services, WIN), /holds 3 companies on this PC; the others are Globex \(company-2\) and another Acme \(company-3\)\.$/);
+  const three = whereSection(f.services, WIN);
+  assert.match(three, /in the company Acme \((created|made) [^)]+\)\. This Autark system holds 3 companies on this PC; the others are Globex and another Acme \((created|made) [^)]+\)\.$/);
+  assert.doesNotMatch(three, /company-\d|logins|person-memory|Unnamed/i);
 });
 
 test('devices by kind, each with its number; none is the main one; removed ones are gone, a colleague\'s names its owner', () => {

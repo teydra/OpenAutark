@@ -13,7 +13,7 @@
 // Owns: the list, a company's folder, the logins folder's place, another company's workspace folder and that loopback
 // call. Never: writes into a company's folder, starts a company (main does: main/companies.ts), logs, returns or keeps a token.
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { request } from 'node:http';
 import path from 'node:path';
 import { holdsCompanyAt } from '../../host/company-folder.ts';
@@ -48,12 +48,24 @@ export function loginsFolder(app: Pick<AppInfo, 'companies'>): string | undefine
   return app.companies ? path.join(app.companies.dir, LOGINS_FOLDER) : undefined;
 }
 
-/** Every company on this PC, the first one first, the others by id, none being removed; empty without AppInfo.companies (a test profile, headless). */
+/** When the folder `dir` was made (ms), undefined where the file system cannot say. */
+function createdAt(dir: string): number | undefined {
+  try { const at = statSync(dir).birthtimeMs; return Number.isFinite(at) && at > 0 ? Math.round(at) : undefined; } catch { return undefined; }
+}
+
+/**
+ * Every company on this PC, the first one first, the others by id, none being removed and none of the reserved folders
+ * beside them (logins, person-memory); empty without AppInfo.companies (a test profile, headless). Texts name them by
+ * companyNames, never by folder.
+ */
 export function listCompanies(app: CompanyApp): CompanyEntry[] {
   const info = app.companies;
   if (!info) return [];
   const here = path.resolve(app.dataDir);
-  const entry = (id: string | null, dir: string): CompanyEntry => ({ id, label: companyLabel(profileOf(dir)), folder: folderOf({ id }), current: path.resolve(dir) === here });
+  const entry = (id: string | null, dir: string): CompanyEntry => {
+    const created = createdAt(dir);
+    return { id, label: companyLabel(profileOf(dir)), folder: folderOf({ id }), current: path.resolve(dir) === here, ...(created ? { created } : {}) };
+  };
   let ids: string[] = [];
   try {
     ids = readdirSync(info.dir, { withFileTypes: true }).filter((item) => item.isDirectory() && isCompanyId(item.name)).map((item) => item.name);

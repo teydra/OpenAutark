@@ -45,7 +45,7 @@ test('the root map names every entry, the app-managed ones, the workspace and ho
   assert.match(text, /\/home\/ada\/Workforce – projects/);
   assert.match(text, /wf call <method>/);
   assert.match(text, /POST http:\/\/127\.0\.0\.1:<port>\/rpc with the header "Authorization: Bearer <token>"/);
-  assert.match(text, /An agent acts in another of these companies right from its own chat: tools\.call \{"name":"<tool>","args":\{…\},"company":"<name or folder from companies\.list>"\}/); // B-075
+  assert.match(text, /An agent acts in another of these companies right from its own chat: tools\.call \{"name":"<tool>","args":\{…\},"company":"<its name as companies\.list gives it>"\}/); // B-075, CEO 21.12.2026: by name only
   assert.doesNotMatch(text, /password|sk-|only in the app|may not|private/i);
 });
 

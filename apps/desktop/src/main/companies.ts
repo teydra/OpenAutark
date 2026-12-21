@@ -27,7 +27,7 @@ import { request } from 'node:http';
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
-import { isCompanyId, isCompanyStart, nextCompanyId, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyStart } from '../shared/model/companies.ts';
+import { isCompanyId, isCompanyStart, isReservedFolder, nextCompanyId, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyStart } from '../shared/model/companies.ts';
 import { BACKGROUND_FLAG, readRunState } from './launcher.ts';
 
 export const COMPANY_FLAG = '--company=';
@@ -35,12 +35,16 @@ export const COMPANY_FLAG = '--company=';
 export const START_FLAG = '--start=';
 const CALL_TIMEOUT_MS = 5_000;
 
-/** The company this start is for (`--company=<id>`, the last valid one); null = the first company. */
+/**
+ * The company this start is for (`--company=<id>`, the last valid one); null = the first company. A reserved folder
+ * (logins, person-memory) counts as asked for, so startingCompany starts nothing for it – never the first company in its
+ * place (21.12.2026: a wake helper's `--company=person-memory --background` ran a runtime there).
+ */
 export function companyFlag(argv: readonly string[]): string | null {
   let id: string | null = null;
   for (const arg of argv) {
     const value = arg.startsWith(COMPANY_FLAG) ? arg.slice(COMPANY_FLAG.length) : null;
-    if (isCompanyId(value)) id = value;
+    if (isCompanyId(value) || isReservedFolder(value)) id = value;
   }
   return id;
 }
@@ -84,11 +88,11 @@ export function remainingCompanies(companies: { first: string; dir: string }): A
 
 /**
  * The company this start opens (16.11.2026): the flagged one, else the first. A removed first company hands a plain start
- * to the next one left; undefined – a flagged company that is gone or being removed (its own start at sign-in, say) –
- * means nothing to start.
+ * to the next one left; undefined – a flagged company that is gone or being removed (its own start at sign-in, say), or
+ * a reserved folder beside the companies (logins, person-memory), whatever it holds – means nothing to start.
  */
 export function startingCompany(flag: string | null, companies: { first: string; dir: string }): string | null | undefined {
-  if (flag !== null) return isCompany(path.join(companies.dir, flag)) ? flag : undefined;
+  if (flag !== null) return isCompanyId(flag) && isCompany(path.join(companies.dir, flag)) ? flag : undefined;
   return isRemoved(companies.first) ? remainingCompanies(companies)[0] ?? null : null;
 }
 

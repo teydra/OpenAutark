@@ -12,9 +12,10 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
+import { PC_MEMORY_FOLDER } from '../../shared/model/companies.ts'; // a reserved folder: never listed, started or woken as a company
 
 /** This PC's folder of person notes beside the companies. */
-export const PC_MEMORY_FOLDER = 'person-memory';
+export { PC_MEMORY_FOLDER };
 /** The memory folders that are about the person, not about one company. */
 export const PERSON_AREAS = ['people', 'references'] as const;
 /** In a company's memory folder: it brought the PC's person notes in once (a dot name: search never sees it). */

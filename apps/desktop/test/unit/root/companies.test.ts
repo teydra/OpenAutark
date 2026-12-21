@@ -18,7 +18,7 @@ import path from 'node:path';
 import { CREATING_FILE } from '../../../src/host/company-folder.ts';
 import { companyWorkspace, listCompanies, loginsFolder, withOtherFacts, withPictures } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { companyLabel, isCompanyId, REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
+import { companyLabel, isCompanyId, REMOVED_FILE, RUNTIME_FILE, type CompanyEntry } from '../../../src/shared/model/companies.ts';
 import { validRemoteId } from '../../../src/shared/model/remote.ts';
 import type { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -37,11 +37,16 @@ writeFileSync(path.join(dir, 'company-3', CREATING_FILE), '{"at":1}\n');
 settingsIn(path.join(dir, 'broken'), 'not json');
 mkdirSync(path.join(dir, 'Not An Id'), { recursive: true });
 mkdirSync(path.join(dir, 'logins', 'claude'), { recursive: true }); // 16.11.2026: this PC's plan logins beside the companies, no company
+mkdirSync(path.join(dir, 'person-memory', 'references'), { recursive: true }); // 21.12.2026: the PC's person notes, no company – even with a db a runtime once left
+writeFileSync(path.join(dir, 'person-memory', 'workforce.db'), 'db');
 writeFileSync(path.join(dir, 'notes.txt'), 'a file, no company');
+
+/** An entry without its birth time (21.12.2026: `created`, a number where the folder has one). */
+const plain = ({ created, ...entry }: CompanyEntry): CompanyEntry => { assert.ok(created === undefined || (Number.isFinite(created) && created > 0), String(created)); return entry; };
 
 test('the list: the first company first, the others by id, each named from its profile, the current one ticked', () => {
   const companies = { first, dir };
-  assert.deepEqual(listCompanies({ dataDir: first, companies }), [
+  assert.deepEqual(listCompanies({ dataDir: first, companies }).map(plain), [
     { id: null, label: 'Teydra Lab', folder: 'first', current: true },
     { id: 'broken', label: 'Unnamed company', folder: 'broken', current: false },
     { id: 'company-2', label: 'Side Shop', folder: 'company-2', current: false },
@@ -50,7 +55,7 @@ test('the list: the first company first, the others by id, each named from its p
   ]);
   const fromThird = listCompanies({ dataDir: path.join(dir, 'company-3'), companies });
   assert.deepEqual(fromThird.filter((entry) => entry.current).map((entry) => entry.id), ['company-3']);
-  assert.deepEqual(listCompanies({ dataDir: first, companies: { first, dir: path.join(tmp, 'none yet') } }), [{ id: null, label: 'Teydra Lab', folder: 'first', current: true }]);
+  assert.deepEqual(listCompanies({ dataDir: first, companies: { first, dir: path.join(tmp, 'none yet') } }).map(plain), [{ id: null, label: 'Teydra Lab', folder: 'first', current: true }]);
   assert.deepEqual(listCompanies({ dataDir: first }), [], 'a test profile or headless: no companies');
 });
 
@@ -61,7 +66,7 @@ test('labels and ids: the company name, else "Unnamed company" without a number;
   assert.equal(companyLabel(null), 'Unnamed company');
   assert.equal(companyLabel({ company: 'x'.repeat(200) }).length, 80);
   for (const id of ['company-2', 'teydra', 'a', '9x']) assert.ok(isCompanyId(id), id);
-  for (const id of ['', '-a', 'A', 'a b', '../a', 'a/b', 'a\\b', 'a.b', 'a'.repeat(41), 7, null, 'con', 'nul', 'com1', 'lpt9', 'logins']) assert.ok(!isCompanyId(id), String(id));
+  for (const id of ['', '-a', 'A', 'a b', '../a', 'a/b', 'a\\b', 'a.b', 'a'.repeat(41), 7, null, 'con', 'nul', 'com1', 'lpt9', 'logins', 'person-memory']) assert.ok(!isCompanyId(id), String(id));
   assert.equal(loginsFolder({ companies: { first: path.join(tmp, 'Autark'), dir } }), path.join(dir, 'logins'), 'the logins folder beside the companies');
   assert.equal(loginsFolder({}), undefined, 'a test profile or headless: <data>/accounts');
 });

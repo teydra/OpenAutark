@@ -10,11 +10,11 @@ import type { CompanyEntry } from '../../shared/model/companies.ts';
 
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** The line under the name: the folder, "this one" or whether it runs, the role and the linked PCs. */
-export function companyLine(entry: CompanyEntry, showFolder = true): string {
+/** The line under the name: "this one" or whether it runs, the role and the linked PCs – never the folder (CEO 21.12.2026). */
+export function companyLine(entry: CompanyEntry): string {
   const pcs = entry.linkedPcs?.length ?? 0;
   const state = entry.current ? 'this one' : entry.running === false ? 'not running' : '';
-  return [showFolder ? entry.folder : undefined, state, entry.role === 'employee' ? 'employee' : '', pcs ? plural(pcs, 'linked PC') : ''].filter(Boolean).join(' · ');
+  return [state, entry.role === 'employee' ? 'employee' : '', pcs ? plural(pcs, 'linked PC') : ''].filter(Boolean).join(' · ');
 }
 
 /** One row of a company's ⋯ menu; `action` names what the caller does with it. */

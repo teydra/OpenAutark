@@ -1,6 +1,6 @@
 // B-075 (owner 04.11.2026: an agent asked back instead of finding "Company 2" – "grundlegend ... dass es in solchen
-// Situationen da richtig arbeitet"): the companies on this PC for agents. companies.list names each one – which one is
-// this, its folder, the person's role there (owner, or employee of another firm), whether it runs, its linked PCs (asked
+// Situationen da richtig arbeitet"): the companies on this PC for agents. companies.list names each one – by its name,
+// never its folder (CEO 21.12.2026), which one is this, the person's role there (owner, or employee of another firm), whether it runs, its linked PCs (asked
 // from its own runtime) – and runCompanyTool is the receiving side of tools.call with company (tools/placement.ts →
 // registry.ts → this runtime's companies.tool): one tool runs here for an agent of another company on this PC through the
 // registry's guest door (Einfach-Runde 2, point 24: tools/guest.ts) like a call of this company's own agent – a stand-in
@@ -13,7 +13,7 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { CompanyEntry, CompanyRole, CompanyToolCall } from '../../../shared/model/companies.ts';
+import { companyNames, type CompanyEntry, type CompanyRole, type CompanyToolCall } from '../../../shared/model/companies.ts';
 import type { ToolDef, ToolOutput } from '../types.ts';
 import { json, text } from '../types.ts';
 import { callAsGuest } from '../guest.ts'; // Einfach-Runde 2, point 24: the registry's one pipeline for a guest
@@ -53,7 +53,7 @@ export function withOwnFacts(services: RuntimeServices, entries: CompanyEntry[])
   });
 }
 
-const NOTE = 'A tool runs in another of these companies through tools.call with company (its name or folder): {"name": …, "args": {…}, "company": "…"}; the result names the company that acted. Where the role is "employee" the person works for another firm, and calls from other companies are not taken there; a company that does not run takes calls once it is opened.';
+const NOTE = 'A tool runs in another of these companies through tools.call with company (its name as given here): {"name": …, "args": {…}, "company": "…"}; the result names the company that acted. Where the role is "employee" the person works for another firm, and calls from other companies are not taken there; a company that does not run takes calls once it is opened.';
 
 const list = defineTool<Record<string, never>>({
   name: 'companies.list',
@@ -66,8 +66,9 @@ const list = defineTool<Record<string, never>>({
     const app = ctx.services.host.app;
     const entries = await withOtherFacts(app, withOwnFacts(ctx.services, listCompanies(app)), { signal: ctx.signal, timeoutMs: FACTS_MS });
     if (!entries.length) return text('This app has no company folders here (a test profile or headless), so this company is the only one.');
-    const companies = entries.map((entry) => ({
-      name: entry.label, folder: entry.folder, ...(entry.current ? { current: true } : {}), running: entry.current || entry.running === true, role: entry.role, linkedPcs: entry.linkedPcs,
+    const names = companyNames(entries); // CEO 21.12.2026: by name, never by folder; two of the same name by when each was made
+    const companies = entries.map((entry, i) => ({
+      name: names[i], ...(entry.current ? { current: true } : {}), running: entry.current || entry.running === true, role: entry.role, linkedPcs: entry.linkedPcs,
     }));
     return json({ companies, note: NOTE });
   },
