@@ -12,6 +12,7 @@ import { MEETING_LIMITS, WRITABLE_CALENDARS, type CalendarEvent, type CalendarSo
 import type { Logger } from '../../contracts.ts';
 import type { SourceOccurrence, SourceRows } from './apply.ts';
 import { googleFailureText } from './google-api.ts';
+import { grantsEveryScope } from './google.ts';
 import { HttpFailure } from './http.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
 import type { Provider } from './provider.ts';
@@ -31,10 +32,10 @@ const nameOf = (kind: string): string => NAMES[kind as CalendarSourceKind] ?? 'T
 /** The sentence of an expired sign-in of `kind`. */
 export const signInExpired = (kind: string): string => `${kind === 'microsoft' ? 'Microsoft' : kind === 'google' ? 'Google' : 'The calendar'} sign-in expired. Connect again.`;
 
-/** A user-safe sentence for a failed sync or write (never a URL, a token or a response body). */
-export function failureText(error: unknown, kind: string, doing: 'read' | 'written'): string {
+/** A user-safe sentence for a failed sync or write (never a URL, a token or a response body); `granted`: the source's granted scopes. */
+export function failureText(error: unknown, kind: string, doing: 'read' | 'written', granted?: readonly string[]): string {
   if (error instanceof WorkforceError) return error.message;
-  if (error instanceof HttpFailure) return kind === 'google' ? googleFailureText(error) : `${nameOf(kind)} answered with HTTP ${error.status}.`;
+  if (error instanceof HttpFailure) return kind === 'google' ? googleFailureText(error, grantsEveryScope(granted)) : `${nameOf(kind)} answered with HTTP ${error.status}.`;
   return `${nameOf(kind)} could not be ${doing}.`;
 }
 
@@ -169,7 +170,7 @@ export class SourceWrites {
       this.d.log?.warn('calendar entry not written', { sourceId: record.id, kind: record.kind, code: error instanceof WorkforceError ? error.code : error instanceof HttpFailure ? error.status : 'error' });
       if (error instanceof ReconnectNeeded) { this.d.needsReconnect(record); throw new WorkforceError('unavailable', signInExpired(record.kind)); }
       if (error instanceof WorkforceError) throw error;
-      throw new WorkforceError('unavailable', failureText(error, record.kind, 'written'));
+      throw new WorkforceError('unavailable', failureText(error, record.kind, 'written', this.d.repo.state(record.id).scopes));
     }
   }
 

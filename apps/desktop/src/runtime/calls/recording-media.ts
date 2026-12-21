@@ -9,8 +9,9 @@
 // Neither step may cost the message: a copy or a tag that fails is logged and the recording still comes into its chat.
 // Owns: the folder's name, the names in it and the tags. Never: who may read the chat's attachments, the recording itself.
 
-import { constants } from 'node:fs';
-import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { constants, createReadStream } from 'node:fs';
+import { copyFile, link, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -37,21 +38,29 @@ function nth(file: string, attempt: number): string {
   return `${file.slice(0, file.length - ext.length)} ${attempt}${ext}`;
 }
 
+/** The SHA-256 of a file (read in parts: a sound can be 90 MB) or of bytes. */
+async function digest(from: string | Uint8Array): Promise<string> {
+  const hash = createHash('sha256');
+  if (typeof from !== 'string') return hash.update(from).digest('hex');
+  for await (const chunk of createReadStream(from)) hash.update(chunk as Buffer);
+  return hash.digest('hex');
+}
+
 /**
- * Puts `from` (a file's path, or the bytes) into `folder` as `file`, under the first free name; an earlier copy of the same
- * size under one of these names counts as this one, so a recording finished again after a restart is not there twice.
- * Returns the path it is at.
+ * Puts `from` (a file's path, or the bytes) into `folder` as `file`, under the first free name; an earlier copy with the same
+ * bytes under one of these names counts as this one, so a recording finished again after a restart is not there twice –
+ * another recording of the same name and size is not taken for it. Returns the path it is at.
  */
 export async function keepCopy(folder: string, file: string, from: string | Uint8Array): Promise<string> {
   await mkdir(folder, { recursive: true });
   const size = typeof from === 'string' ? (await stat(from)).size : from.byteLength;
+  let mine: string | undefined; // read only when a file of that size is there
   for (let attempt = 1; attempt <= NAME_TRIES; attempt++) {
     const target = path.join(folder, nth(file, attempt));
     const there = await stat(target).catch(() => undefined);
-    if (there) { if (there.isFile() && there.size === size) return target; continue; }
+    if (there) { if (there.isFile() && there.size === size && (mine ??= await digest(from)) === await digest(target)) return target; continue; }
     try {
-      if (typeof from === 'string') await copyFile(from, target, constants.COPYFILE_EXCL);
-      else await writeFile(target, from, { flag: 'wx' });
+      await place(target, from);
       return target;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -60,24 +69,40 @@ export async function keepCopy(folder: string, file: string, from: string | Uint
   throw new Error(`no free name for ${file} in ${folder}`);
 }
 
-/** What a posted recording brought into its chat: its name, the named sound file and the transcript where there are, and their stored ids. */
-export interface Made { name: string; named?: string; transcript?: string; soundId?: string; transcriptId?: string }
+/**
+ * Writes `target` whole or not at all: first into a part file beside it, then linked under its name, which fails with EEXIST
+ * where a file came meanwhile – a crash in the middle leaves no half file under the real name. The part file's name is fixed,
+ * so the next try writes over what a crash left; a disk without hard links gets a plain copy that takes no file's place.
+ */
+async function place(target: string, from: string | Uint8Array): Promise<void> {
+  const part = path.join(path.dirname(target), `.${path.basename(target)}.part`);
+  try {
+    if (typeof from === 'string') await copyFile(from, part); else await writeFile(part, from);
+    await link(part, target).catch(async (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EEXIST') throw error;
+      await copyFile(part, target, constants.COPYFILE_EXCL);
+    });
+  } finally { await rm(part, { force: true }).catch(() => undefined); }
+}
+
+/** A file a posted recording brought into its chat: its stored id and its name there. */
+export interface Kept { fileId: string; name: string }
 
 /**
  * A posted recording among the person's media: the tags on its rows – once the message has linked them to the chat, so
- * they stay the chat's – and a copy in the workspace's media folder. Neither may cost the message.
+ * they stay the chat's – and a copy of the very files of the message, under their names, in the workspace's media folder.
+ * Neither may cost the message.
  */
-export async function keepRecording(s: RuntimeServices, recording: string, made: Made): Promise<void> {
+export async function keepRecording(s: RuntimeServices, recording: string, made: { sound?: Kept; transcript?: Kept }): Promise<void> {
   try {
-    if (made.soundId) tagMedia(s, made.soundId, SOUND_TAGS);
-    if (made.transcriptId) tagMedia(s, made.transcriptId, TRANSCRIPT_TAGS);
+    if (made.sound) tagMedia(s, made.sound.fileId, SOUND_TAGS);
+    if (made.transcript) tagMedia(s, made.transcript.fileId, TRANSCRIPT_TAGS);
   } catch (error) { s.log.warn('call recording not tagged', { recording, error: String(error) }); }
   const folder = recordingsFolder(s.paths);
-  if (!folder || (!made.named && made.transcript === undefined)) return;
+  if (!folder || (!made.sound && !made.transcript)) return;
   try {
     const kept: string[] = [];
-    if (made.named) kept.push(await keepCopy(folder, `${made.name}.webm`, made.named));
-    if (made.transcript !== undefined) kept.push(await keepCopy(folder, `${made.name} transcript.md`, Buffer.from(made.transcript, 'utf8')));
+    for (const file of [made.sound, made.transcript]) if (file) kept.push(await keepCopy(folder, file.name, await s.files.local(file.fileId)));
     s.log.info('call recording kept in the media folder', { recording, files: kept.map((file) => path.basename(file)) });
   } catch (error) { s.log.warn('call recording not copied into the media folder', { recording, folder, error: String(error) }); }
 }

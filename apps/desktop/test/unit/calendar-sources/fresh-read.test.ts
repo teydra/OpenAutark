@@ -61,6 +61,9 @@ test("Google's refusals say their cause and the way out", async () => {
   const off = googleFailureText(new HttpFailure(403, 'accessNotConfigured', '4711'));
   assert.match(off, /Calendar API is switched off .*calendar-json\.googleapis\.com\?project=4711\)/);
   assert.match(googleFailureText(new HttpFailure(403, 'insufficientPermissions')), /write access.*Connect Google Calendar again/);
+  const granted = googleFailureText(new HttpFailure(403, 'insufficientPermissions'), true); // every scope Autark asks for is held
+  assert.match(granted, /fault in Autark/);
+  assert.doesNotMatch(granted, /tick every|Connect Google Calendar again/, 'no reconnect that cannot help');
   assert.match(googleFailureText(new HttpFailure(403, 'rateLimitExceeded')), /limiting requests/);
   assert.equal(googleFailureText(new HttpFailure(403, 'forbiddenForNonOrganizer')), 'Google Calendar answered with HTTP 403 (forbiddenForNonOrganizer).');
   assert.equal(googleFailureText(new HttpFailure(500, 'backendError')), 'Google Calendar answered with HTTP 500.');
