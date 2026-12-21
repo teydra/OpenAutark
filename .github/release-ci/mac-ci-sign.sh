@@ -150,9 +150,11 @@ while IFS= read -r -d '' f; do
   kind="$(file -b "$f")"
   case "$kind" in *Mach-O*) ;; *) continue ;; esac
   d="$(codesign -dvv "$f" 2>&1)"
-  printf '%s\n' "$d" | grep -Fx "TeamIdentifier=$APPLE_TEAM_ID" >/dev/null
-  printf '%s\n' "$d" | grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime'
-  printf '%s\n' "$d" | grep -q '^Timestamp='
+  # Here-strings, not printf | grep -q: grep -q stops at its first match, and under pipefail the printf still
+  # writing into the closed pipe ("write error: Broken pipe") would fail the run at random.
+  grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<< "$d"
+  grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$d"
+  grep -q '^Timestamp=' <<< "$d"
   codesign --verify --strict --all-architectures "$f"
 done < "$PRIVATE/files"
 notary_json() {
