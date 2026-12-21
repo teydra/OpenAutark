@@ -5,7 +5,7 @@
 // Owns: the person route and these settings. Never: invites a new person, creates a chat.
 import { useEffect, useState } from 'preact/hooks';
 import type { Person, PersonRole, PersonScopes } from '../../shared/model/people.ts';
-import { hasJoined, CEO_SCOPES } from '../../shared/model/people.ts';
+import { CEO_SCOPES } from '../../shared/model/people.ts';
 import { Button, Icon, Select, Spinner } from '../lib/ui.tsx';
 import { personLabel } from '../lib/chat-naming.ts';
 import { AddPanel } from '../settings/AddPanel.tsx';
@@ -22,7 +22,7 @@ import { withSelf } from '../lib/self-identity.ts';
 import { relative } from '../lib/format.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { managerOptions, ROLE_OPTIONS, roleHint } from './people-model.ts';
-import { removable, removePerson } from './menus.ts';
+import { removable, removeLabel, removePerson } from './menus.ts';
 import { ensureSpaces, spaces } from './org-state.ts';
 import { Profile } from './Profile.tsx';
 
@@ -115,7 +115,7 @@ function PersonSettings({ person }: { person: Person }) {
         </div>)}
       </div>}
       {removable(person) && <div class="profile-divider">
-        <Button variant="ghost" onClick={() => { void removePerson(person); }}>{hasJoined(person) ? 'Remove access' : 'Remove'}</Button>
+        <Button variant="ghost" onClick={() => { void removePerson(person); }}>{removeLabel(person)}</Button>
       </div>}
     </>
   );
