@@ -200,7 +200,7 @@ public final class UseLink {
 
     /** Stanislaus 21.12.2026: "Delete › All my devices" – the device the link is on takes this phone's person out of the
      *  company on all their devices (phone.leave, no params: it names only the caller's own person; it answers once another PC
-     *  of the company kept the leave, or it was the last one). True only on {ok: true} within `ms`; anything else changes nothing. */
+     *  of the company kept the leave, or it was the last one). True only on {ok: true} within `ms`; anything else is no PC's yes. */
     public boolean leaveHere(long ms) throws InterruptedException {
         try {
             Object answer = request(LEAVE_METHOD, Json.map(), ms);
