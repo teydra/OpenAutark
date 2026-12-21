@@ -234,16 +234,18 @@
 .usage-stack.more-above { mask-image: var(--mask-fade-stack-above); }
 .usage-stack.more-above.more-below { mask-image: var(--mask-fade-stack-both); }
 .usage-badge { --ui-text: 1; /* 21.11.2026: the rail's compact badge keeps its size (the number sits inside the ring) */
- 
-  --plan: var(--provider-codex); --plan-bar: var(--provider-codex-bar);
   display: flex; flex-direction: column; align-items: center; flex: none;
   width: 46px; height: 50px; padding: 0 1px; border-radius: var(--r-sm); color: var(--text); /* 28 + 11 + 11: every slot whole */
 }
-.usage-badge.provider-claude, .usage-card.provider-claude { --plan: var(--provider-claude); --plan-bar: var(--provider-claude-bar); }
-.usage-badge.other-0, .usage-card.other-0 { --plan: var(--provider-other-0); --plan-bar: var(--provider-other-0); }
-.usage-badge.other-1, .usage-card.other-1 { --plan: var(--provider-other-1); --plan-bar: var(--provider-other-1); }
-.usage-badge.other-2, .usage-card.other-2 { --plan: var(--provider-other-2); --plan-bar: var(--provider-other-2); }
-.usage-badge.other-3, .usage-card.other-3 { --plan: var(--provider-other-3); --plan-bar: var(--provider-other-3); }
+/* a plan's colour wherever its usage shows (lib/plan-ink.ts, 20.12.2026): the rail's badge and details card, the bars and
+   used-up daily lines in Settings › Models – one class per plan kind on the element that holds them */
+.ink-claude { --plan: var(--provider-claude); --plan-bar: var(--provider-claude-bar); }
+.ink-codex { --plan: var(--provider-codex); --plan-bar: var(--provider-codex-bar); }
+.ink-other-0 { --plan: var(--provider-other-0); --plan-bar: var(--provider-other-0); }
+.ink-other-1 { --plan: var(--provider-other-1); --plan-bar: var(--provider-other-1); }
+.ink-other-2 { --plan: var(--provider-other-2); --plan-bar: var(--provider-other-2); }
+.ink-other-3 { --plan: var(--provider-other-3); --plan-bar: var(--provider-other-3); }
+.ink-other-4 { --plan: var(--provider-other-4); --plan-bar: var(--provider-other-4); }
 .usage-badge:hover, .usage-badge[aria-expanded=true] { background: var(--hover); }
 .usage-badge.stale > * { opacity: .55; }
 .usage-dial { position: relative; display: grid; place-items: center; width: 28px; height: 28px; flex: none; }
@@ -257,7 +259,6 @@
 .usage-wait { color: var(--secondary); }
 .usage-name { color: var(--muted); }
 .usage-popover { padding: 14px 16px; font-size: calc(12px * var(--ui-text, 1)); }
-.usage-card { --plan: var(--provider-codex); --plan-bar: var(--provider-codex-bar); }
 .usage-card h4 { margin: 0 0 8px; color: var(--plan); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
 .usage-window + .usage-window { margin-top: 10px; }
 .usage-row { display: flex; justify-content: space-between; gap: 12px; color: var(--text); }

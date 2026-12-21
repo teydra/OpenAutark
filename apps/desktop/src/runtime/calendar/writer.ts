@@ -183,6 +183,20 @@ export class CalendarWriter {
     };
   }
 
+  /** The app calendars the owner's PCs wrote to for the account of `source` (synced with the record), this PC's first. */
+  appCalendars(source: SourceRecord): string[] {
+    const identity = this.identity(source);
+    const pcs = linkedPcs(this.s);
+    return source.kind === 'google' && identity && pcs ? this.record.calendars(source.ownerId, identity, pcs.self.key) : [];
+  }
+
+  /** This PC writes the account of `source` into the app calendar `calendarId`: its unit tells the owner's other PCs. */
+  useCalendar(source: SourceRecord, calendarId: string): void {
+    const identity = this.identity(source);
+    const pcs = linkedPcs(this.s);
+    if (source.kind === 'google' && identity && pcs) this.record.useCalendar(source.ownerId, identity, pcs.self.key, calendarId);
+  }
+
   /** This PC dropped the connection: a tombstone against any stale copy. */
   withdraw(source: SourceRecord, afterCommit: Array<() => void>): void {
     const identity = this.identity(source);
