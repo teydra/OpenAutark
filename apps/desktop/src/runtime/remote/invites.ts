@@ -125,12 +125,12 @@ export class Invites {
    * whoever sees its id end it.
    */
   async redeem(id: string, secret: Uint8Array, pub: string): Promise<Redeemed | Refusal> {
-    const verifier = await inviteVerifierOf(secret);
+    const [named, verifier] = await Promise.all([inviteIdOf(secret), inviteVerifierOf(secret)]);
     // from here one synchronous stretch: two requests with the code cannot both take it
     const stored = this.kv.get<Stored>(NS, id);
     if (!stored) return { code: 'not_found', message: TEXT.notFound };
     const now = this.deps.now();
-    if (!timingSafe(verifier, stored.verifier)) {
+    if (named !== id || !timingSafe(verifier, stored.verifier)) { // a guess at the secret of a code whose id it knows
       this.kv.set(NS, id, { ...stored, failures: (stored.failures ?? 0) + 1 }, now);
       return { code: 'forbidden', message: TEXT.wrong };
     }

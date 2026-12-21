@@ -2006,6 +2006,27 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (`grant.ts`, `shared/company/proofs.ts`); the new device links. The meeting server drops a control frame over 16 KB, which an account of about three used companies exceeds: a requester that says `parts` in remote3 collects a long sealed grant in MAC'd pieces (`requests.ts` GRANT_PART, since 0.3.68); an older one gets its main company alone. The answer is measured before the device is stored (`accept.ts` refuseTooLong; at most `GRANT_MAX` = 400,000 sealed characters, what every app opens): one the device cannot take stores no device and no person, and the PC (a notification) and the device show the same reason. A phone is paired by the same flow (QR from `remote.qr`).
   Agents link with `devices.connect {code}` (`devices/connect-tool.ts`: "enter a code"; the person here confirms first);
   `devices.list` also shows `meetingServer` (connected | connecting | off).
+* **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
+  (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
+  (`JoinCodeRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
+  9 digits, then 16 bytes of `SHA-256(company key)` (the bind, so no other key that grinds the same 9 digits is asked)
+  and a 128-bit secret. Only the maker's device answers it and keeps only the id (`ai_…`, a hash of the secret, sent in
+  remote1) and a verifier hash, in kv `remote.invites` – never synced, never the secret. The joining device runs the
+  same exchange without anyone comparing the 4 digits; after both signatures are checked it sends `remoteInvite {sealed}`,
+  the secret sealed under a key from that session's key and transcript (`sealInvite`), so a copied proof opens in no other
+  pairing. A seal that opens and matches takes the request as accepted (`requests.ts` onInvite → `accept.ts`); the grant
+  follows as for an Accept. A code lives 30 minutes, works once (the same device key may take it again; any other gets "was
+  used already"), at most 5 open per device, `revoke` (one id or all) takes it back; a proof that opens but does not match
+  counts `wrongTries` and leaves the code open; the limits of every request (5 per address in 10 minutes, 3 open) hold.
+  Closed codes stay listed 24 h (`devices.list` `invites`). Roles: **worker** (default; a CEO user's device only) – a member
+  person named after the code ("Cloud PC"; a second code of that name adds a device to the same person): CEO agents run
+  their work there, it gets no secrets and no CEO chats (Roles below); **own** – one more device of the maker's person.
+  Security need: like `devices.connect` (gate `setup`; in Secure mode a person's own step – the tool refuses and names the
+  Settings row; the RPC is `person-secure`). The joining side: `autark-runtime --join <code>` or `AUTARK_JOIN` (read once,
+  then removed from the environment, so no agent shell inherits it; `remote/headless-join.ts`): already in the company –
+  nothing to do; otherwise it tries for 3 minutes while the maker's device is not reachable, says why, and never prints
+  the code; a refused code ("expired", "used already", "not valid") ends at once with that reason and the runtime stays
+  up. A runtime started with a code makes no Manager of its own (`start: 'join'`). See *Cloud PC / headless Linux* (§15).
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
   (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes
@@ -3401,7 +3422,10 @@ downloads through `HTTPS_PROXY`, checks the sha256, installs to `/opt/autark-run
 given) and starts it in the background (`runtime-cli.log` and `.pid` in the data folder; stdout with the person token
 goes nowhere; `AUTARK_JOIN` only through the environment). Where the network blocks GitHub, copy the tarball and its
 `.sha256` to the VM and set `AUTARK_TARBALL=<path>`; `AUTARK_VERSION` picks a release, `AUTARK_BASE_URL` another
-host. Rerunning replaces the files and the running runtime. `.github/workflows/runtime-tarball.yml` checks the tarball
+host. Rerunning replaces the files and the running runtime; a runtime that joined already ignores the code (§8 *Join
+codes*: make it with `devices.invite` or Settings › Devices › Join code on a device of the company, which must stay on
+until the VM joined). Behind a re-signing proxy set `NODE_EXTRA_CA_CERTS` to its CA; the meeting server's host must be
+allowed by the VM's network (peer dials and WebRTC do not go through the proxy). `.github/workflows/runtime-tarball.yml` checks the tarball
 under Node 22 on pull requests that touch it (`.github/release-ci/runtime-tarball-check.sh`).
 
 The meeting server

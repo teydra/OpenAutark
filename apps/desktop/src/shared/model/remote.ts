@@ -135,6 +135,10 @@ export type InviteStatus = 'open' | 'used' | 'expired' | 'revoked';
 /** A join code made here, as lists show it – never the code. `wrongTries`: proofs that did not match it. */
 export interface InviteView { id: string; name: string; role: InviteRole; status: InviteStatus; createdAt: number; expiresAt: number; usedAt?: number; revokedAt?: number; wrongTries?: number }
 
+/** How a cloud PC installs the runtime and joins with a join code (scripts/install-runtime.sh): devices.invite and Settings › Devices › Join code. */
+export const INSTALL_URL = 'https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh';
+export const joinCommand = (code: string) => `curl -fsSL ${INSTALL_URL} -o install-runtime.sh && AUTARK_JOIN=${code} AUTARK_START=1 sh install-runtime.sh`;
+
 declare module '../api/methods.ts' {
   interface Methods {
     /** Owner: this device (name, codes, numbers, findable), the devices asking here, and this device's own request. */

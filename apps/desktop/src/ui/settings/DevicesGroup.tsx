@@ -3,6 +3,7 @@
 // "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
 // others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
+// Last, "Join code" (JoinCodeRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
 // "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Belongs to (BelongsTo.tsx), Wake, Remove.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
@@ -29,6 +30,7 @@ import { useConnectState } from './connect-rows.tsx';
 import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
+import { JoinCodeRows } from './JoinCodeRows.tsx';
 import { hereTitle } from './place.ts';
 
 /** The device list: the window's one list (lib/devices.ts – live from the device, again whenever the connection opens, kept
@@ -141,12 +143,14 @@ function BrowserRows() {
   );
 }
 
-/** The devices asking to join first, then the two codes with their QR, and what each code is for. */
+/** The devices asking to join first, then the two codes with their QR, and what each code is for; a join code for a cloud PC last. */
 function AddRows(props: { remote?: RemoteState; relay?: RelayState }) {
   const privacy = <>End-to-end encrypted. <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>;
+  const self = props.remote?.self;
   return (
     <Group title="Add a device" id="settings-add-device" hint={<>{OWN_CODES_HINT} {IDS_HELP} {privacy}</>}>
       <AddBody remote={props.remote} relay={props.relay} />
+      {self?.findable && self.companyId && can('remote.invite') && <JoinCodeRows ceo={self.ceo === true} />}
     </Group>
   );
 }

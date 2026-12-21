@@ -6,12 +6,12 @@
 // device" / "as a device of the company", "waits on Tower"). Texts say "a device", never one device as the main one.
 // Also the hint of each device row (B-084 a phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye, G 22.11.2026 its
 // round trip, identity-sync P4 whose it is – its user by the legend's name), the Notifications row of a phone or browser,
-// "Forget this phone".
+// "Forget this phone". 2.1.87: the "Join code" rows (a code for a cloud PC, each made code's state).
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
 
 import type { DeviceGift } from '../../shared/api/methods-devices.ts';
 import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
-import { validRemoteId, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
+import { validRemoteId, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { PushStatus } from '../pwa/install.ts';
@@ -64,6 +64,25 @@ export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans thi
 export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses My ID';
 export const TEAM_ADD_HELP = 'New people join with the Company ID (+). More devices of the same person join with that person’s My ID – open your own entry.';
 export const PRIVACY_URL = 'https://openautark.com/privacy/#meeting-server';
+
+// ------------------------------------------------------------------ join codes (2.1.87, JoinCodeRows.tsx)
+
+/** The "Join code" row: what a CEO's code makes (a member "Cloud PC"), and what a member's makes (one more own device). */
+export const joinCodeHint = (ceo: boolean): string => `For a PC with nobody at it, such as a cloud VM: it joins with the code, nobody accepts. Works once, for 30 minutes. ${ceo
+  ? 'It joins as the member “Cloud PC”: agents work there, it gets no secrets and no CEO chats.'
+  : 'It joins as one more device of yours.'}`;
+/** Under the command once a code is made: it shows only now. */
+export const JOIN_MADE_HINT = 'Shown only now. Run it on the cloud PC (Linux x64, Node.js 22.16 or newer); with Autark there already: AUTARK_JOIN=<code> autark-runtime. This device must stay on until it joined.';
+
+const INVITE_STATE: Record<InviteView['status'], string> = { open: 'Open', used: 'Used', expired: 'Expired', revoked: 'Revoked' };
+
+/** A join code's row hint: "Open until 14:32 · 2 wrong tries", "Used 14:05", "Expired 14:32", "Revoked 14:10". */
+export function inviteHint(invite: InviteView, time: (at: number) => string, now = Date.now()): string {
+  const status = invite.status === 'open' && invite.expiresAt <= now ? 'expired' : invite.status;
+  const at = status === 'open' ? `until ${time(invite.expiresAt)}` : time(status === 'used' ? invite.usedAt ?? invite.expiresAt : status === 'revoked' ? invite.revokedAt ?? invite.expiresAt : invite.expiresAt);
+  const tries = invite.wrongTries ? `${invite.wrongTries} wrong ${invite.wrongTries === 1 ? 'try' : 'tries'}` : '';
+  return [`${INVITE_STATE[status]} ${at}`, invite.role === 'own' ? 'own device' : 'member', tries].filter(Boolean).join(' · ');
+}
 
 /** An ID row's hint with how other devices find this one: through the meeting server, or only on this network. */
 export function idHint(relay: RelayState | undefined, findable: boolean | undefined, base: string): string {

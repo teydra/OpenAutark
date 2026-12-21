@@ -24,7 +24,7 @@ import { randomBytes } from 'node:crypto';
 import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
-import { inviteIdOf, openInvite, roleText, sealGrant, sealedLength, type Cert } from '../../shared/company/index.ts';
+import { openInvite, roleText, sealGrant, sealedLength, type Cert } from '../../shared/company/index.ts';
 import type { Redeemed, Refusal } from './invites.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
@@ -340,7 +340,7 @@ export class TargetRequests {
     const request = this.bySession.get(String(body.session ?? ''));
     if (!request?.key || !request.t || !request.invite || request.stage !== 'proving' || !this.deps.invites) return fail('not_found', 'This request is no longer open.');
     const secret = await openInvite(request.key, request.t, body.sealed);
-    if (!secret || (await inviteIdOf(secret)) !== request.invite) {
+    if (!secret) { // not sealed under this session's key: another pairing's, or changed on the way – the code stays open
       this.drop(request);
       return fail('forbidden', INVITE_INVALID);
     }

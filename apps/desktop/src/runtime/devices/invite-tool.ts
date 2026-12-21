@@ -11,10 +11,7 @@
 import { json, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { DeviceLink } from './connect-tool.ts';
-
-/** How a cloud PC installs the runtime and joins with the code (install-runtime.sh, scripts/runtime-tarball.mjs). */
-export const INSTALL_URL = 'https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh';
-export const joinCommand = (code: string) => `curl -fsSL ${INSTALL_URL} -o install-runtime.sh && AUTARK_JOIN=${code} AUTARK_START=1 sh install-runtime.sh`;
+import { joinCommand } from '../../shared/model/remote.ts';
 
 /** devices.invite in Secure mode, in my own words: a join code lets a device in without anyone accepting it. */
 export function inviteText(name: string): string {
