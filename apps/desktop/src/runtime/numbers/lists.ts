@@ -15,7 +15,8 @@ import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { deviceEntries } from './entries.ts';
 import { mergeNumbers } from './merge.ts';
 import { restamp } from './restamp.ts';
-import { USER_LIST, deviceRow, moveIn, moveNumbers, nextDeviceNumber, nextUserNumber, raiseCounter, selfNumbers, userByNumber, userByRef, userRows, writeFacts, type DeviceRow } from './store.ts';
+import { pcSecurityOf } from '../../shared/model/security-settings.ts';
+import { USER_LIST, deviceRow, moveIn, moveNumbers, nextDeviceNumber, nextUserNumber, raiseCounter, selfNumbers, userByNumber, userByRef, userRows, writeFacts, writeSecurity, type DeviceRow } from './store.ts';
 import type { DeviceEntry, Renumbered, UserEntry } from './types.ts';
 
 type Announce = (list: 'users' | 'devices', n: number) => void;
@@ -158,6 +159,7 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
     } else {
       addDevice(db, entry, entry.n, { user: (n) => n, device: (n) => n });
     }
+    writeSecurity(db, entry.n, pcSecurityOf(entry.security)); // 2.1.83: absent (a PC before 151) keeps what the row says
     changed.push(['devices', entry.n]);
     return restamp(db, new Map(), pcs).moved;
   });

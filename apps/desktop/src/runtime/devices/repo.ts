@@ -11,6 +11,7 @@
 
 import { bool, int, json, toJson, type Db } from '../db/database.ts';
 import type { Device, DeviceCaps, DeviceKind, DeviceRole } from '../../shared/model/devices.ts';
+import { pcSecurityOf } from '../../shared/model/security-settings.ts';
 import { giveDevice } from '../numbers/index.ts';
 import { storedAway } from './away.ts';
 
@@ -36,6 +37,7 @@ interface DeviceRow {
   n?: number | null; // migration 120: the device's number (runtime/numbers)
   user_n?: number | null;
   comm_only?: number;
+  security?: string | null; // migration 151 (2.1.83): a PC's security as the devices list says it (runtime/numbers writes it)
 }
 
 function toRecord(row: DeviceRow): DeviceRecord {
@@ -53,6 +55,8 @@ function toRecord(row: DeviceRow): DeviceRecord {
   if (row.n !== null && row.n !== undefined) record.n = Number(row.n);
   if (row.user_n !== null && row.user_n !== undefined) record.user = Number(row.user_n);
   if (Number(row.comm_only ?? 0) === 1) record.commOnly = true;
+  const security = record.kind === 'pc' && row.security ? pcSecurityOf(json<unknown>(row.security, undefined)) : undefined;
+  if (security) record.security = security;
   if (row.public_key) record.publicKey = row.public_key;
   if (row.paired_at !== null) record.pairedAt = Number(row.paired_at);
   if (row.last_seen_at !== null) record.lastSeenAt = Number(row.last_seen_at);

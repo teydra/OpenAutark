@@ -63,7 +63,7 @@ test('the first group names this PC and holds what counts for every company on i
   const page = read('settings/SecurityPage.tsx');
   assert.ok(page.includes('title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}'));
   assert.match(page, /<AgentsHere \/>\s*<SwitchRow [^>]*name="pcUse"/, 'one fixed place in the head, whatever the mode');
-  assert.match(page, /title=\{`\$\{company\} on \$\{thePc\}`\} hint="Each company keeps its own security mode and switches on each PC">\s*<ModeRow /);
+  assert.match(page, /title=\{`\$\{company\} on \$\{thePc\}`\} hint=\{memberPc \? MEMBER_PC_HINT : 'Each company keeps its own security mode and switches on each PC'\}>\s*<ModeRow /);
   const row = read('settings/agents-here.tsx');
   assert.equal(AGENTS_TEXT.exec(row)?.[0], "`Agents may work on ${PLACE === 'pc' ? 'this device' : thePc}`", 'on a phone "this device" would be the phone');
   assert.match(row, /rpc\.call\('devices\.commOnly', \{ id: self\.id, on: !value \}\)/, 'on = agents may work: the flag is its opposite');
@@ -76,4 +76,20 @@ test('no UI reads profile.pcAccess or profile.forEveryAgent any more (one name: 
     // (the Changes group still names the two old fields for log entries written before the bridge)
     assert.doesNotMatch(text, /\.(?:pcAccess|forEveryAgent)\b|profile: \{ (?:pcAccess|forEveryAgent)|PcAccess/, path.relative(SRC, file));
   }
+});
+
+test('2.1.83: on a member\'s PC the mode and its switches are a CEO\'s – shown read-only there, set from a CEO\'s device', () => {
+  const page = read('settings/SecurityPage.tsx');
+  assert.match(page, /const switches = editable && !memberPc;/, 'a member\'s PC shows its mode and switches read-only');
+  assert.match(page, /const note = memberPc \? MEMBER_PC_NOTE : settingsLockNote\(\);/, 'and says who sets them');
+  assert.match(page, /<ModeRow [^>]*editable=\{switches\}/, 'the mode too');
+  assert.match(page, /rpc\.call\('devices\.setSecurity', \{ id: device\.id, security: rowChange\(current, change\) \}\)/, 'a CEO\'s device writes that PC\'s row');
+  assert.match(page, /const others = memberPc \? \[\] : memberPcs\(list\);/, 'a member\'s PC offers no other PCs');
+  const devices = read('settings/DevicesGroup.tsx');
+  assert.match(devices, /const securable = props\.ceo && device\.kind === 'pc' && device\.member === true/, 'Security… only on a CEO\'s device, for a member\'s PC');
+  assert.match(devices, /shownPc\.value = device\.id; navigate\(\{ view: 'settings', section: 'security' \}\)/);
+  assert.match(devices, /device\.security \? modeTitle\(device\.security\.mode\)/, 'every device names each PC\'s mode from the same list');
+  const card = read('onboarding/AboutCard.tsx');
+  assert.match(card, /const security = member \? undefined : firstRunSecurity\(/, 'the first run on a member\'s PC writes no mode');
+  assert.match(card, /memberPc \? <p class="first-run-access-note">\{MEMBER_PC_FIRST_RUN\}<\/p>/, 'and says who sets it instead of offering the choice');
 });

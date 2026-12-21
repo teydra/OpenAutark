@@ -21,6 +21,7 @@ import type { Leaving } from '../company/leaving.ts';
 import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
 import { grantFor } from '../remote/accept.ts';
+import { alreadyHere } from '../remote/already-here.ts';
 import { laterCompanies, scopeOf } from '../remote/profile-phone.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { CompanyStart } from '../../shared/model/companies.ts';
@@ -204,6 +205,7 @@ export function createDevices(input: DevicesInput): Devices {
     // 11.12.2026: LAN answers only while the peer listener is open; looking at the codes opens it for a while (Windows Firewall)
     lanOpen: () => peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
+    alreadyHere: (key) => alreadyHere(s.host.app, key), // CEO 21.12.2026: a company once per PC
     addPhone: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),

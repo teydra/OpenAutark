@@ -44,7 +44,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   for (const wire of wires) {
     const key = `${wire.k}/${wire.id}`;
     try {
-      const took = taken(s, wire, self, from);
+      const took = taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by);
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
