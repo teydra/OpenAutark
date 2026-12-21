@@ -5,6 +5,6 @@
 
 export { codeLink, companyIdOf, personalIdOf, readAddress, readCode, roleText } from './codes.ts';
 export {
-  GRANT_MAX, certOk, certText, openGrant, removalOk, removalText, rowOk, rowText, sealGrant, sealedLength,
-  type Cert, type Removal, type RowBody, type RowDevice, type RowUser, type SignedRow,
+  GRANT_MAX, LEAVE_KEYS_MAX, certOk, certText, leaveOk, leaveText, openGrant, removalOk, removalText, rowOk, rowText, sealGrant, sealedLength,
+  type Cert, type Leave, type Removal, type RowBody, type RowDevice, type RowUser, type SignedRow,
 } from './proofs.ts';

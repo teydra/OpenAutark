@@ -154,6 +154,30 @@ test('phone.forget: the phone app removes its own row (Forget there), never anot
   await rejects(call('phone.forget', undefined, OWNER), 'forbidden');
 });
 
+test('phone.leave (21.12.2026): only the paired phone itself, with its own key; the answer goes out before the leave is carried out', async () => {
+  const asked: string[] = [];
+  const order: string[] = [];
+  const table = new HandlerTable();
+  registerPhoneUse(table);
+  const db = memoryDb();
+  new DevicesRepo(db).upsert({ id: 'dev_phone0000001', name: 'iPhone', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
+  const company = { leaveForPhone: async (key: string, answer: () => void) => { asked.push(key); answer(); order.push('left'); } };
+  const leave = (params: unknown, scope: ClientScope) => {
+    const entry = table.get('phone.leave')!;
+    if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
+    const ctx = { scope, services: { db }, extras: { company }, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope), replyNow: (value: unknown) => order.push(`reply ${JSON.stringify(value)}`) } as unknown as HandlerContext;
+    return Promise.resolve().then(() => entry.handler(params as never, ctx));
+  };
+  await rejects(leave(undefined, OWNER), 'forbidden');
+  await rejects(leave(undefined, LAN), 'forbidden');
+  await rejects(leave(undefined, { ...PHONE, deviceId: 'dev_other000001' }), 'forbidden');
+  await rejects(leave({ id: 'cmp_1' }, PHONE), 'bad_request');
+  assert.deepEqual(asked, []);
+  assert.deepEqual(await leave(undefined, PHONE), { ok: true });
+  assert.deepEqual(asked, ['B'.repeat(43)], 'the leave is for the phone\'s own key');
+  assert.deepEqual(order, ['reply {"ok":true}', 'left'], 'the phone hears its answer before this PC acts on the leave');
+});
+
 test('identity-sync P8: no phoneUse.reply method – a step is a call on the phone\'s own link; phoneUse.request reaches no client as an event', async () => {
   const { call } = setup();
   await rejects(Promise.resolve().then(() => call('phoneUse.reply', { id: 'pu_1', result: { ok: 1 } }, PHONE)), 'not_found');

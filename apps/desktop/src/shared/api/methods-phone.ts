@@ -122,6 +122,12 @@ declare module '../api/methods.ts' {
     'phone.log': { params: { id: string; at: string; event: string; fields: Record<string, string | number | boolean> }; result: { ok: true } };
     /** The paired phone itself ("Forget this phone"): its own row and push subscriptions end, on every device of the company. */
     'phone.forget': { params: void; result: { ok: true } };
+    /**
+     * 21.12.2026: the paired phone itself, "All my devices": its person leaves this company on every device of theirs
+     * (companies.leave's way, runtime/company/leaving.ts). The answer comes once a PC keeps the leave and before anything
+     * changes; then the phone forgets the company. Refused (nothing changed) when no PC keeps it in time.
+     */
+    'phone.leave': { params: void; result: { ok: true } };
   }
 }
 

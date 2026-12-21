@@ -2,7 +2,8 @@
 // – the company key's signature over {device n, user n, device key}, signed here by every key holder for itself –, the two
 // codes (Company ID, this device's user's Personal ID), the rows other devices signed about this device (state.ts), trust
 // for a device I have not heard of (trust.ts: its row signed by a device of my list), removals (a CEO user's device signs
-// them; they reach every linked device and the meeting server), communication only, and what the meeting server is told
+// them; they reach every linked device and the meeting server), leaves (a person who left on all their devices, leave.ts –
+// kept and passed on at every link-up like removals), communication only, and what the meeting server is told
 // (relay(): the certificate, the Personal IDs this device answers for, removed fingerprints).
 // The company key is made with the company: on a CEO user's device once its first run is done and none came from another
 // device – which is also the one-time switch of an installation from before (the next link-up hands it on, state.ts).
@@ -27,9 +28,11 @@ import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts
 import type { PeopleService } from '../people/service.ts';
 import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import { give, giveBack, givenWith, type GiveDeps } from './give.ts';
-import { removalText } from '../../shared/company/index.ts';
+import { removalText, type Leave } from '../../shared/company/index.ts';
+import { LEAVE_METHOD, Leaves } from './leave.ts';
 
 export { STATE_METHOD } from './state.ts';
+export { LEAVE_METHOD, names, trusted } from './leave.ts';
 export { companyIdOfKey, type KeyGrant } from './keys.ts';
 export { mayAccept, mayRemove, mayLead, mayShow, relationOf, isCeo, isCeoDevice, liveDevice, userOfKey, type Relation } from './rules.ts';
 
@@ -49,7 +52,7 @@ export interface CompanyDeps {
   /** The linked devices: its peer methods, calls and who is online (devices/mesh.ts). */
   mesh: {
     register(method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly ('ceo' | 'employee' | 'employer')[]): void;
-    call(deviceId: string, method: string, params: unknown): Promise<unknown>;
+    call(deviceId: string, method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
     online(deviceId: string): boolean;
     /** The device's line goes to the clients again (its person changed). */
     show?(deviceId: string): void;
@@ -74,10 +77,13 @@ export function linkKindOf(db: Db, key: string): 'ceo' | 'employee' | 'employer'
 export class Company {
   readonly keys: CompanyKeys;
   readonly state: CompanyState;
+  /** The leaves this device keeps and passes on (leave.ts; what they do here is leaving.ts'). */
+  readonly leaves: Leaves;
   private readonly deps: CompanyDeps;
   readonly selfKey: string;
   private myId?: { of: string; code: string };
   private readonly listeners = new Set<() => void>();
+  private readonly leftListeners = new Set<(leave: Leave) => void>();
   private offs: Array<() => void> = [];
 
   constructor(deps: CompanyDeps) {
@@ -88,17 +94,23 @@ export class Company {
       db: deps.db, log: deps.log, keys: this.keys, numbers: () => deps.numbers(), selfKey: this.selfKey,
       removeHere: (key, at) => deps.removeHere(key, at), linkKind: (key) => linkKindOf(deps.db, key),
     });
+    this.leaves = new Leaves({ db: deps.db, selfKey: this.selfKey, now: () => deps.clock.now(), sign: (text) => b64url(deps.identity.sign(Buffer.from(text, 'utf8'))) });
   }
 
   /** Loads the key, makes it where this is a CEO user's company without one, and hands it on at every link-up. */
   async start(): Promise<void> {
     await this.keys.load();
     this.deps.mesh.register(STATE_METHOD, async (params, from) => {
-      const changed = await this.state.receive(params, this.keyOf(from) ?? '');
+      const key = this.keyOf(from) ?? '';
+      const changed = await this.state.receive(params, key);
       if (changed.key || changed.rows || changed.removed) this.changed();
       if (changed.key) this.broadcast(); // a key that won here goes on to my other links
+      const left = (params as { left?: unknown } | null)?.left; // after the rows: a leave's signer may have come with them
+      for (const value of (Array.isArray(left) ? left : []).slice(0, 64)) await this.takeLeave(value, key);
       return { ok: true };
     }, EVERY);
+    // 21.12.2026: a leave offered by its maker, which goes on only once another PC keeps it (an older PC does not know this method)
+    this.deps.mesh.register(LEAVE_METHOD, async (params, from) => ({ ok: true, kept: await this.takeLeave((params as { left?: unknown } | null)?.left, this.keyOf(from) ?? '') }), EVERY);
     this.offs.push(
       this.keys.onChange(() => this.changed()),
       this.deps.bus.on('device.upserted', (device) => { if (device && !device.self && device.kind === 'pc' && device.status === 'online') void this.linkUp(device.id); }),
@@ -109,6 +121,25 @@ export class Company {
   }
 
   stop(): void { for (const off of this.offs.splice(0)) off(); }
+
+  /** Called once for each leave this device takes in (leaving.ts decides what it does here). */
+  onLeft(listener: (leave: Leave) => void): () => void {
+    this.leftListeners.add(listener);
+    return () => { this.leftListeners.delete(listener); };
+  }
+
+  /** A leave from the device with key `from`: kept when trusted (leave.ts), its listeners hear a new one; whether it is kept here. */
+  async takeLeave(value: unknown, from: string): Promise<boolean> {
+    const numbers = this.deps.numbers();
+    const taken = numbers ? await this.leaves.take(numbers, value, from) : undefined;
+    if (taken?.fresh) for (const listener of [...this.leftListeners]) { try { listener(taken.leave); } catch (error) { this.deps.log.warn('a leave was not acted on', { error: errorText(error) }); } }
+    return taken !== undefined;
+  }
+
+  /** Offers `leave` to the linked PC `deviceId`: whether it answers that it keeps it within `timeoutMs`. */
+  async offerLeave(deviceId: string, leave: Leave, timeoutMs: number): Promise<boolean> {
+    try { return ((await this.deps.mesh.call(deviceId, LEAVE_METHOD, { left: leave }, timeoutMs)) as { kept?: unknown } | null)?.kept === true; } catch { return false; }
+  }
 
   /** Called when the codes, the certificate or the rows change (the meeting server registration and the UI follow). */
   onChange(listener: () => void): () => void {
@@ -222,11 +253,12 @@ export class Company {
     this.broadcast(); // the rows signed about my devices name their person
   }
 
-  /** A link came up: the other device hears the key, a row about it signed here, and my removals. */
+  /** A link came up: the other device hears the key, a row about it signed here, my removals and my leaves. */
   async linkUp(deviceId: string): Promise<void> {
     const key = this.keyOf(deviceId);
     if (!key || !this.deps.mesh.online(deviceId)) return;
-    try { await this.deps.mesh.call(deviceId, STATE_METHOD, this.state.message(this.rowFor(key))); } catch (error) {
+    const left = this.leaves.list();
+    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key)), ...(left.length ? { left } : {}) }); } catch (error) {
       this.deps.log.debug('company state not sent', { deviceId, error: errorText(error) });
     }
   }

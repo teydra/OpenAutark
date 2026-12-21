@@ -37,6 +37,8 @@ final class CompanyLink {
         void enrolled(String company, PhoneConnection.Paired paired);
         /** A PC let this phone into more companies of its account: the caller stores them. */
         void companies(List<PhoneConnection.Paired> more);
+        /** Stanislaus 21.12.2026: a pinned PC of `company` said this phone's person left it on all their devices: it goes here too. */
+        void left(String company);
     }
 
     final String company;
@@ -88,6 +90,7 @@ final class CompanyLink {
         connection.onLinked(events::linked);
         connection.onEnrolled(next -> events.enrolled(company, next));
         connection.onCompanies(events::companies);
+        connection.onLeft(() -> events.left(company));
         String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
         UseLink use = new UseLink(app, origin, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {
             connection.updatePcs(pcs);
@@ -123,6 +126,21 @@ final class CompanyLink {
             catch (RuntimeException error) { android.util.Log.w("Autark", "forget on the PC failed: " + error.getClass().getName()); }
             done.accept(revoked);
         }, "autark-forget");
+        asker.setDaemon(true);
+        asker.start();
+    }
+
+    /** Stanislaus 21.12.2026: "Delete › All my devices" asks the device the link is on to take this phone's person out of the
+     *  company everywhere (phone.leave over the link) on a thread of its own; `done` hears true once a PC kept the leave,
+     *  false when it refused, was not reached or not within `ms` – then nothing changes on this phone. */
+    void leaveOnPc(long ms, java.util.function.Consumer<Boolean> done) {
+        Thread asker = new Thread(() -> {
+            boolean kept = false;
+            try { kept = use.leaveHere(ms); }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+            catch (RuntimeException error) { android.util.Log.w("Autark", "leave on the PC failed: " + error.getClass().getName()); }
+            done.accept(kept);
+        }, "autark-leave");
         asker.setDaemon(true);
         asker.start();
     }

@@ -111,6 +111,28 @@ export async function removalOk(value: unknown): Promise<Removal | undefined> {
   return (await signedBy(removal.by, removalText(removal), removal.sig)) ? removal : undefined;
 }
 
+// ------------------------------------------------------------------ signed leaves
+
+/**
+ * 21.12.2026: "person `user` (their user's record id – stable across renumbering) left the company on all their devices
+ * at T", with the keys of their devices then, signed by the device that made it (one of theirs, or a CEO's). Whether
+ * that signer is trusted, and which device it names, is the runtime's (runtime/company/leave.ts).
+ */
+export interface Leave { user: string; keys: string[]; at: number; by: string; sig: string }
+/** The most device keys one leave names. */
+export const LEAVE_KEYS_MAX = 64;
+export const leaveText = (l: Omit<Leave, 'sig'>): string => `wf-left-v1|${l.user}|${l.keys.join(',')}|${l.at}|${l.by}`;
+const LEAVE_USER = /^[^|,]{1,128}$/; // no separator of the signed text: one text reads one way
+
+/** The leave when it is well-formed and `by` signed it; else undefined. */
+export async function leaveOk(value: unknown): Promise<Leave | undefined> {
+  const l = value as Partial<Leave> | null;
+  if (!l || typeof l !== 'object' || typeof l.user !== 'string' || !LEAVE_USER.test(l.user) || !isKey(l.by) || !isTime(l.at) || !isSig(l.sig)) return undefined;
+  if (!Array.isArray(l.keys) || l.keys.length === 0 || l.keys.length > LEAVE_KEYS_MAX || !l.keys.every(isKey)) return undefined;
+  const leave: Leave = { user: l.user, keys: [...l.keys], at: l.at, by: l.by, sig: l.sig };
+  return (await signedBy(leave.by, leaveText(leave), leave.sig)) ? leave : undefined;
+}
+
 // ------------------------------------------------------------------ the sealed grant
 
 const grantKey = async (sessionKey: Uint8Array, t: Uint8Array) => aesKey(await hkdf(sessionKey, t, 'wf-pair-v2 grant', 32));
