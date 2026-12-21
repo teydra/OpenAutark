@@ -47,7 +47,7 @@ export function noPhoneHere(named: string | undefined, services: Pick<RuntimeSer
     : 'No phone with the Autark app is attached to this PC, and a notification watch reads only phones attached to the PC it is made on, so it would never fire.';
   const where = held.length ? ` ${held.map((phone) => `${label(phone.id, phone.name)} is attached to ${phone.pc}`).join('; ')}: make the watch from that PC.` : '';
   const ids = rename ? ` "phone" takes the phone's id: ${rename.id}.` : '';
-  return `${lead}${attached.length ? ` Attached here: ${attached.join(', ')}.` : ''}${where}${ids}${!attached.length && !held.length ? ' No phone is linked to any PC right now; the person links one with the Autark app (skill phone-access).' : ''}`;
+  return `${lead}${attached.length ? ` Attached here: ${attached.join(', ')}.` : ''}${where}${ids}${!attached.length && !held.length ? ' No phone is linked to any PC right now; the person links one with the Autark app (knowledge.open devices/phone-app).' : ''}`;
 }
 
 /** Whether a notification matches a watch's words (all that are given). */

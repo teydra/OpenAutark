@@ -2,7 +2,7 @@
 // profiles), exactly as the desktop window and the CLI reach them over WebSocket RPC:
 //  1. Backup → later changes → staged restore → restart: the next start brings the backed-up
 //     state back (chat, attached file) and keeps the replaced data as a fallback copy.
-//  2. (An agent's export file went: nobody called agents.export; Duplicate is the skill agent-duplicate.)
+//  2. (An agent's export file went: nobody called agents.export; Duplicate is the skill page team/duplicate.)
 //  3. Media library: an attachment is measured, an agent describes it with its media tool, and
 //     the person finds it by that description.
 //  4. MM7: a backup restored into a second installation (another data folder = another PC): the data comes back,

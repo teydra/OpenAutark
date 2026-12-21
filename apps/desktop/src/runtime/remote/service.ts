@@ -6,83 +6,33 @@
 // answered with this device's key, certificate and the users it answers for (devices/discovery.ts). 11.12.2026: a device
 // with nothing linked keeps both closed (no Windows Firewall question on a fresh install) – requests reach it through the
 // meeting server – until the person looks at its codes (codesShown: a short linking window, http/peer-server.ts holdFor).
-// Turning requests off ends every open request. stop() ends the LAN answers for good (shutdown).
+// Turning requests off ends every open request. stop() ends the LAN answers for good (shutdown). 21.12.2026 (2.1.87): the
+// join codes made here (invites.ts) – an Accept given ahead, for a device with nobody at it (a cloud PC).
+// What it needs from the runtime (RemoteDeps): service-deps.ts.
 // Owns: wiring of these parts, the state the Devices page shows and `remote.updated`.
-// Never: stores a device without a person's Accept, or answers probes while not findable.
+// Never: stores a device without a person's Accept (or their join code), or answers probes while not findable.
 
-import type { NewPerson, RemoteIncoming, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
+import type { RemoteIncoming, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { Device } from '../../shared/model/devices.ts';
 import { personalIdOf } from '../../shared/company/index.ts';
-import type { Bus } from '../bus.ts';
-import type { Clock, Logger } from '../contracts.ts';
-import type { Db } from '../db/database.ts';
-import type { Candidate, HelloAnswer } from '../devices/discovery.ts';
-import type { DeviceIdentity } from '../devices/identity.ts';
-import type { JoinerInfo, PeerInfo, Reply } from '../devices/pair-proof.ts';
+import type { Candidate } from '../devices/discovery.ts';
+import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import type { Numbers } from '../numbers/types.ts';
-import { isCeo, mayAccept, mayShow, type Company } from '../company/index.ts';
+import { isCeo, mayAccept, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
 import { keepScope, type Later } from './profile-phone.ts';
 import { keepPcScope, type PcApproval, type PcGrant } from './profile-pc.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
-import { findCode, refuseHeld, type Found } from './find.ts';
+import { findCode, refuseHeld } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
-import { ShownRequests, type Decision, type ShownMesh } from './shown.ts';
-import { TargetRequests, secureHolderText, type Accepted, type Meaning, type Naming, type Timers } from './requests.ts';
+import { ShownRequests, type Decision } from './shown.ts';
+import { TargetRequests, type Accepted, type Meaning, type Naming, type Timers } from './requests.ts';
+import { secureHolderText } from './request-limits.ts';
+import { Invites, type InviteRole, type InviteView } from './invites.ts';
+import type { RemoteDeps } from './service-deps.ts';
 
-export interface RemoteDeps {
-  db: Db;
-  identity: Pick<DeviceIdentity, 'deviceId' | 'fingerprint' | 'sign'>;
-  clock: Clock;
-  bus: Bus;
-  log: Logger;
-  company: Company;
-  numbers(): Numbers | undefined;
-  /** The linked devices: this device's info, storing a proven PC and dialing it; with peer methods the requests show on other devices too. */
-  mesh: { selfInfo(): PeerInfo; add(info: PeerInfo, options: { side: 'joiner' | 'inviter'; personId?: string; joinedAs?: 'employee' | 'colleague'; user?: number }): Device; list(): Device[]; linked(deviceId: string, side: 'joiner' | 'inviter'): void }
-    & Partial<Pick<ShownMesh, 'register' | 'call'>>;
-  /** This company's name (its profile), told to a device that asks to join ("Joining Dojo"). */
-  companyName(): string;
-  /** A company's name and the name proposed for my person arrived with a grant: kept, and a first run finishes (devices/connect.ts). */
-  joinedCompany?(company: string, person?: string): void;
-  /** Makes the person Accept named (people.save) and returns their id. */
-  createPerson?(input: NewPerson): string;
-  joinedPc?(personId: string, device: { id: string; name: string }): void;
-  /** Stores an accepted phone (pwa/service.ts pairPhone; P8: no token). */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string };
-  /** Older rows of a phone with this name that its pairing could replace (pwa/service.ts twinsOf; main 9b75c069). */
-  twins?(name: string): NonNullable<RemoteIncoming['replaces']>;
-  /** settings.devices.findable, the peer listener may open, the company exists. */
-  findable(): boolean;
-  /** This PC is in Trust AI mode: an agent's Accept (devices.decide, here or from a linked PC) is taken here (2.1.82). Absent: never. */
-  trustAi?(): boolean;
-  /** POST JSON to `<address>/peer/pair` (or the meeting server's `relay:<fp>` route) with a timeout. */
-  post(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
-  responder?: { answer(answer: HelloAnswer | undefined): void };
-  /** The peer listener is open (a hello answer names its addresses; closed: no UDP socket either). Absent: always. */
-  lanOpen?(): boolean;
-  /** The person looks at this device's codes: the linking window opens (http/peer-server.ts holdFor). */
-  linkingWindow?(): void;
-  /** The code this device's first run was made for (root/profiles.ts handedCode); `drop`: its request went out. */
-  handed?: { code(): string | undefined; drop(): void };
-  /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
-  alreadyHere?(company: string): string | undefined;
-  /** lso: addresses the hello probe goes to besides this network's broadcasts (a code typed with "@ <IPv4>"). */
-  lan?(also?: string[]): Promise<Candidate[]>;
-  meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
-  holdListener?(): Promise<(() => void) | undefined>;
-  peerPort?(): number | undefined;
-  /** A request is shown here: one notification for the person. */
-  notify?(view: RemoteIncoming): void;
-  /** A device is now in (here, or this device joined), or an accepted one could not be added: one important notification. */
-  linked?(note: { title: string; body: string }): void;
-  /** This device joined the company of `key` by a code the person entered: removed from this PC before, it may follow again (company-keys.ts forgetRemoved). */
-  rejoined?(key: string): void;
-  timers?: Timers;
-}
+export type { RemoteDeps } from './service-deps.ts';
 
 const realTimers: Timers = {
   set: (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; },
@@ -90,7 +40,7 @@ const realTimers: Timers = {
 };
 
 /** Request kinds of POST /peer/pair. */
-export const REMOTE_KINDS: ReadonlySet<string> = new Set(['remote1', 'remote2', 'remote3', 'remoteCancel', 'remoteName']);
+export const REMOTE_KINDS: ReadonlySet<string> = new Set(['remote1', 'remote2', 'remote3', 'remoteCancel', 'remoteName', 'remoteInvite']);
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 const sameName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -98,6 +48,7 @@ export class RemoteService {
   private readonly deps: RemoteDeps;
   private readonly target: TargetRequests;
   private readonly joiner: RemoteJoiner;
+  private readonly invitesHere: Invites;
   private readonly shown?: ShownRequests;
   private answers?: { of: string; map: Map<string, number> };
   private lastFindable?: boolean;
@@ -109,6 +60,13 @@ export class RemoteService {
     const timers = deps.timers ?? realTimers;
     const now = () => deps.clock.now();
     const numbers = () => deps.numbers();
+    const listedUser = (pub: string) => { const listed = numbers()?.deviceByKey(pub); return listed?.removedAt === undefined ? listed?.user : undefined; };
+    this.invitesHere = new Invites({
+      db: deps.db, now, numbers, listedUser,
+      companyPub: () => deps.company.keys.pub(),
+      companyId: () => deps.company.ids().companyId,
+      devicePub: () => deps.mesh.selfInfo().pub,
+    });
     this.target = new TargetRequests({
       now, timers, log: deps.log, signer: deps.identity,
       findable: () => this.findable(),
@@ -118,7 +76,8 @@ export class RemoteService {
       company: () => deps.companyName(),
       person: (user) => numbers()?.user(user)?.name ?? '',
       people: () => (numbers()?.users() ?? []).filter((user) => user.kind === 'human' && user.status !== 'removed'),
-      listedUser: (pub) => { const listed = numbers()?.deviceByKey(pub); return listed?.removedAt === undefined ? listed?.user : undefined; },
+      listedUser,
+      invites: this.invitesHere,
       mayAccept: (decider, forUser, own, agent) => { const n = numbers(); return agent && deps.trustAi?.() !== true ? secureHolderText(this.self().name || 'This PC') : n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; }, // agent: an agent's Accept, only in Trust AI mode (2.1.82)
       link: async (accepted) => {
         const grant = await this.link(accepted);
@@ -215,6 +174,20 @@ export class RemoteService {
 
   /** 5.1.7: a stored company key the keychain was slow to open is loaded again (remote.qr); true once it is here. */
   keyReady(): Promise<boolean> { return this.deps.company.keys.ready(); }
+
+  /**
+   * A join code (devices.invite, remote.invite): a device that proves it within 30 minutes joins with no Accept – a
+   * person's yes given now. Its text is returned once; this device keeps only a hash, and must accept requests then.
+   */
+  async invite(input: { name?: string; role?: InviteRole } = {}): Promise<{ code: string; invite: InviteView }> {
+    await this.deps.company.keys.ready();
+    if (!this.findable()) throw new WorkforceError('unavailable', 'This device does not accept requests to join now (Settings › Devices, or it holds no company key yet): a join code could not be used here.');
+    return this.invitesHere.create(input);
+  }
+  /** The join codes made here (open, and used, expired or revoked ones for a day). */
+  invites(): InviteView[] { return this.invitesHere.list(); }
+  /** Revokes a join code by its id, or 'all' open ones: how many. */
+  revokeInvite(id: string): number { return this.invitesHere.revoke(id); }
 
   /** "Enter a code": this device asks to join the company the code names. */
   async connect(input: ConnectInput): Promise<RemoteOutgoing> {

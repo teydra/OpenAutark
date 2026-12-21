@@ -63,7 +63,7 @@ test('models.setUse: one call writes the use and starts a missing local model\'s
 });
 
 test('the AI\'s guide names the one call that sets a use and the plan\'s dictation', () => {
-  const skill = readFileSync(path.join(process.cwd(), 'resources', 'skills', 'ai-providers', 'SKILL.md'), 'utf8');
+  const skill = readFileSync(path.join(process.cwd(), 'resources', 'skills', 'autark', 'models-and-providers.md'), 'utf8');
   assert.match(skill, /`wf call models\.setUse '\{"use":"stt","value":"codex"\}'` sets one use to one value in one call/);
   assert.match(skill, /on `routing\.stt` the plan's dictation/);
 });

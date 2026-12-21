@@ -11,7 +11,7 @@ import type { Clock, KnowledgeService, Logger, RuntimeServices } from '../contra
 import type { RootEvent, RootWatcher } from '../root/watcher.ts';
 import type { OwnWrites } from '../root/text-doc.ts';
 import type { Db } from '../db/database.ts';
-import type { KnowledgeItem, KnowledgeListFilter, SearchBy, SearchHit } from '../../shared/model/knowledge.ts';
+import type { KnowledgeItem, KnowledgeListFilter, RecallPiece, SearchBy, SearchHit } from '../../shared/model/knowledge.ts';
 import type { MemoryFile, MemoryWriteInput, MemoryWriteResult } from '../../shared/model/memory.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { agentReach } from './acl.ts';
@@ -119,6 +119,11 @@ export class KnowledgeStore implements KnowledgeService {
   /** WS7 C: a new request's pointers (one skill, one note of its chat) as one line, from what the search already holds. */
   hint(query: string, by: SearchBy): Promise<string | undefined> {
     return this.searcher.hint(query, by);
+  }
+
+  /** The earlier pieces a fresh turn starts with (knowledge/recall.ts). */
+  recall(focus: string, by: SearchBy, options?: { limit?: number; until?: number }): Promise<RecallPiece[]> {
+    return this.searcher.recall(focus, by, options);
   }
 
   /** One page of what a search hit's id (or a skill's name) stands for. */

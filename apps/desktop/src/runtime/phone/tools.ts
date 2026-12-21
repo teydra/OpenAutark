@@ -2,7 +2,7 @@
 // its device id, phone/drivers.ts) or one connected to a PC over ADB (USB or wireless debugging) – and connect an ADB
 // one: phone.pair with the 6-digit code from the phone's pairing dialog, phone.connect (with off it ends the link);
 // phone.status also lists phones nearby. Remote-capable: `device` names the phone, and the call runs on the PC that holds
-// it (tools/placement.ts), which puts it into the arguments as `serial`. The skills phone-access (the app) and phone-adb
+// it (tools/placement.ts), which puts it into the arguments as `serial`. The skill devices (the app) and its page devices/adb
 // (adb) say how each is set up. phone.act (act-tool.ts) is the one tool that acts on the screen; phone.tap, swipe, type and
 // key do its work and stay callable, unlisted, like phone.disconnect. Every output of an action says to look again (no
 // blind chains); typing through the app shows what the field reads afterwards instead (masked like any readback).

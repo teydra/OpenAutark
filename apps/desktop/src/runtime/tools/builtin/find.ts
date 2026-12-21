@@ -8,9 +8,9 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import type { SearchHit } from '../../../shared/model/knowledge.ts';
 import type { Agent } from '../../../shared/model/org.ts';
-import type { ModeInfo, SkillInfo } from '../../../shared/model/knowledge.ts';
-import { excerpt } from '../../../shared/text/chat-names.ts';
+import type { ModeInfo } from '../../../shared/model/knowledge.ts';
 import { wallOf } from '../../../shared/text/when.ts';
+import { catalogueLines } from '../../knowledge/catalogue.ts';
 import { profileZone } from '../../context/time.ts';
 import { MAX_LIMIT } from '../../knowledge/search.ts';
 import { loadHomeSkill } from '../../agent-core/home-read.ts';
@@ -22,18 +22,9 @@ import '../../contracts/agent-core.ts';
 
 const hitLine = (hit: SearchHit, zone: string): string => `- [${hit.id}] ${hit.title}${hit.when ? ` (${wallOf(hit.when, zone).date})` : ''} – ${hit.line}`;
 
-/** The agent's own main skills, then the mode's, one line each. */
+/** The agent's own main skills, then the mode's, one line each with its pages' names – the catalogue's lines, the always-skills among them. */
 function skillLines(services: RuntimeServices, agent: Agent, mode: ModeInfo): string[] {
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  const add = (info: SkillInfo) => {
-    if (seen.has(info.name) || !info.description.trim()) return;
-    seen.add(info.name);
-    lines.push(`- ${info.name} – ${excerpt(info.description, 240)}`);
-  };
-  for (const info of services.skills.list(agent.id)) if (info.main && info.ownerAgentId === agent.id) add(info);
-  for (const info of services.skills.indexFor(agent, mode)) add(info);
-  return lines;
+  return catalogueLines(services, agent, mode, false);
 }
 
 /** library.find's call as knowledge.find takes it: words → query, kind/noScripts/page inside public. */
@@ -80,7 +71,7 @@ const find = defineTool<{ query?: string; limit?: number; public?: boolean | Pub
     const query = args.query?.trim();
     if (!query) {
       const lines = skillLines(ctx.services, ctx.agent, ctx.services.modes.get(ctx.mode));
-      return text(lines.length ? `My skills (knowledge.open <name> loads one):\n${lines.join('\n')}` : 'No skills for this mode.');
+      return text(lines.length ? `My skills (knowledge.open <name> loads one, knowledge.open <name>/<page> one of its pages):\n${lines.join('\n')}` : 'No skills for this mode.');
     }
     const found = await ctx.services.knowledge.search(query, args.limit ?? 8, { agentId: ctx.agent.id, conversationId: readChat(ctx) });
     const zone = profileZone(ctx.services);
@@ -99,12 +90,12 @@ const open = defineTool<{ id: string; file?: string; page?: number }>({
   name: 'knowledge.open',
   // library.open's ids carry no prefix; knowledge.open reads a bare one as a skill's name, so the old call gets it.
   replaces: { 'library.open': (args) => (typeof args.id === 'string' && !args.id.trim().startsWith(PUBLIC_PREFIX) ? { ...args, id: publicId(args.id.trim()) } : args) },
-  description: 'Opens a hit of knowledge.find by its id, or a skill by its name, page by page. Opening a skill loads it for this work.',
+  description: 'Opens a hit of knowledge.find by its id, a skill by its name, or one of a skill\'s pages by <skill>/<page>, page by page. Opening a skill loads it for this work and lists its pages; a page loads only when I open it.',
   inputSchema: {
     type: 'object',
     properties: {
-      id: { type: 'string', minLength: 1, maxLength: 1200, description: "An id from knowledge.find, or a skill's name." },
-      file: { type: 'string', minLength: 1, maxLength: 512, description: "One file of a skill's folder." },
+      id: { type: 'string', minLength: 1, maxLength: 1200, description: "An id from knowledge.find, a skill's name, or <skill>/<page>." },
+      file: { type: 'string', minLength: 1, maxLength: 512, description: "One file of a skill's folder, e.g. a page (settings.md) or a script." },
       page: { type: 'integer', minimum: 1, maximum: 1000 },
     },
     required: ['id'], additionalProperties: false,
@@ -118,9 +109,11 @@ const open = defineTool<{ id: string; file?: string; page?: number }>({
     const id = args.id.trim();
     if (id.startsWith(PUBLIC_PREFIX)) return openPublic(ctx, id, args.file);
     if (id.startsWith('home:')) return openHome(ctx, id.slice(5), args.file);
-    if (args.file) return failure('file goes with a home:<name> or library:<id> id; a skill of mine opens by its name without file.');
+    // 2.1.89: {id: "autark", file: "settings.md"} is the page autark/settings (any other file of the skill's folders by its path).
+    const file = args.file?.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    if (file && /^(secret|chat|turn|doc|note):/.test(id)) return failure('file goes with a skill, a home:<name> or a library:<id> id.');
     try {
-      const opened = ctx.services.knowledge.open(ctx.agent.id, id, args.page);
+      const opened = ctx.services.knowledge.open(ctx.agent.id, file ? `skill:${id.replace(/^skill:/, '')}/${file}` : id, args.page);
       return text(opened.pages > 1 ? `${opened.text}\n\n(page ${opened.page} of ${opened.pages})` : opened.text);
     } catch (error) {
       return failure((error as Error).message);

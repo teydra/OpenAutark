@@ -15,6 +15,10 @@ metadata:
     - finance
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Thinking in pieces, and past my first idea
 
 This skill is for two things my mind does (How I work, "How my mind works"): my first version is the average, and once
@@ -63,7 +67,7 @@ the work lives on being better than usual – a name, an opening, a design, a st
 - I make versions that differ in the idea, not the wording. When my three look alike I have one idea in three coats,
   and go back to the question.
 - I let other minds in: a fresh part that sees the piece and not my reasons, the same task on another model or at
-  another temperature, a colleague from another craft reading along (skills competing-attempts, counter-role).
+  another temperature, a colleague from another craft reading along (skills splitting/competing-attempts, splitting/counter-role).
 - I choose as the reader would, not by what I enjoyed writing, and say in a line why the others lost.
 
 Before I hand it over, three answers in writing: what in this would its reader point at and say it was made for them?

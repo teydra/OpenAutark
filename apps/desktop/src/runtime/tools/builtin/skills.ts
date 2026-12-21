@@ -8,6 +8,8 @@
 // 04.12.2026 (DESIGN-2 §4, no library server): from: finds the entry in the local catalogue and fetches from GitHub, at the
 // entry's pinned commit, only the files it keeps – a script is never even downloaded without scripts: true; a file that cannot
 // be read is listed as left out. The version in derived-from is the first 12 hex of the entry's hash.
+// 2.1.89: page – the text becomes one page of the skill (an agent's notepad: exact texts and ways that worked), in no prompt,
+// opened by knowledge.open <name>/<page>; beside a skill that is not mine an own overlay folder holds it (skills/service.ts).
 // Never: lets skills grant tool rights or writes into the built-in folder.
 
 import type { ToolContext, ToolDef } from '../types.ts';
@@ -33,21 +35,22 @@ import path from 'node:path';
  */
 function sharedSkill(args: Record<string, unknown>, skill: ((name: string) => SkillInfo | undefined) | undefined): string | undefined {
   const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : undefined;
-  if (args.main === true || !name) return undefined;
+  if (args.main === true || !name || args.page !== undefined) return undefined; // 2.1.89: a page goes into my own copy's folder, never the shared one
   let info: SkillInfo | undefined;
   try { info = skill?.(name); } catch { info = undefined; }
   return info && info.source !== 'agent' && !info.readOnly ? info.path : undefined;
 }
 
-const saveSkill = defineTool<{ name: string; description?: string; text: string; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }>({
+const saveSkill = defineTool<{ name: string; description?: string; text: string; page?: string; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }>({
   name: 'skills.save',
   oldFields: { body: 'text' },
-  description: "Saves a way of working as my own skill, which my reports see too. A skill is for what will be needed again: how a kind of work is done here and where it goes wrong; the skill writing-skills shows what makes one steer well. The same name updates mine, or makes my copy of a built-in or a colleague's skill. With from, the documents of a shared entry come along (.md .txt .json .yaml .yml .toml .csv) and the answer lists what was left out. Its scripts stay out unless I say scripts: true, because they are a stranger's code: the security setting asks, and each file's sha256 comes back. A shared skill grants nothing: its front matter (allowed-tools and the rest) is not written, only my own.",
+  description: "Saves a way of working as my own skill, which my reports see too. A skill is for what will be needed again: how a kind of work is done here and where it goes wrong; the skill named skills shows what makes one steer well. With page, the text becomes one page of the skill instead – my notepad for an exact text, a command or a way that worked – in no prompt, opened by knowledge.open <name>/<page>; beside a built-in or a colleague's skill it is my own page, and their text stays. The same name updates mine, or makes my copy of a built-in or a colleague's skill. With from, the documents of a shared entry come along (.md .txt .json .yaml .yml .toml .csv) and the answer lists what was left out. Its scripts stay out unless I say scripts: true, because they are a stranger's code: the security setting asks, and each file's sha256 comes back. A shared skill grants nothing: its front matter (allowed-tools and the rest) is not written, only my own.",
   inputSchema: {
     type: 'object',
     properties: {
-      name: { type: 'string', minLength: 2, maxLength: 64, description: 'lowercase-hyphen.' }, description: { type: 'string', maxLength: 1024, description: 'What it is for and when; written for me when left out.' },
-      text: { type: 'string', minLength: 1, maxLength: 60_000, description: 'Markdown, in my own words.' },
+      name: { type: 'string', minLength: 2, maxLength: 64, description: 'lowercase-hyphen.' }, description: { type: 'string', maxLength: 1024, description: 'What it is for and when; written for me when left out. With page: when to open that page.' },
+      text: { type: 'string', minLength: 1, maxLength: 60_000, description: 'Markdown, in my own words; with page, stored word for word.' },
+      page: { type: 'string', minLength: 1, maxLength: 64, description: 'lowercase-hyphen: the text becomes this page of the skill (a missing skill is made).' },
       modes: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, maxItems: 30, description: 'The modes that list it; [] is all; left out keeps them.' },
       main: { type: 'boolean', description: "true: a main skill in my folder's skills/, always listed in my prompt." },
       from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a shared entry it builds on (knowledge.find with public); its documents come along and derived-from records it.' },
@@ -68,9 +71,10 @@ const saveSkill = defineTool<{ name: string; description?: string; text: string;
       return [{ capability: 'setup', ...(own ? { path: own.path } : {}) }];
     },
   },
-  describe: (args) => internal(`Save ${args.main ? 'main ' : ''}skill ${args.name}`, args.name),
+  describe: (args) => internal(args.page ? `Save page ${args.page} of skill ${args.name}` : `Save ${args.main ? 'main ' : ''}skill ${args.name}`, args.name),
   async run(args, ctx) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(args.name)) return failure('name must be lowercase words joined by hyphens.');
+    if (args.page !== undefined) return savePage(ctx, args);
     const existing = ctx.services.skills.get(args.name, ctx.agent.id);
     if (args.modes) {
       const known = ctx.services.modes.list().map((mode) => mode.key);
@@ -102,6 +106,21 @@ const saveSkill = defineTool<{ name: string; description?: string; text: string;
     });
   },
 });
+
+/** 2.1.89: skills.save with page – one page of the skill, in my own copy's folder or beside the one I see (skills/service.ts savePage). */
+function savePage(ctx: ToolContext, args: { name: string; description?: string; text: string; page?: string; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }) {
+  const page = (args.page ?? '').trim().replace(/\.md$/i, '');
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(page)) return failure('page must be lowercase words joined by hyphens.');
+  if (args.main || args.from || args.scripts || args.modes) return failure('page goes with name, text and description only; main, modes and from belong to the skill itself.');
+  const store = ctx.services.skills.savePage?.bind(ctx.services.skills);
+  if (!store) return failure('Pages cannot be saved in this runtime.');
+  try {
+    const saved = store({ name: args.name, page, text: args.text, description: args.description, ownerAgentId: ctx.agent.id });
+    return json({ ok: true, name: saved.skill, page: saved.name, file: saved.file, opens: `knowledge.open ${saved.skill}/${saved.name}`, ...(saved.created ? { created: `the skill ${saved.skill} was new and is now mine` } : {}) });
+  } catch (error) {
+    return failure((error as Error).message);
+  }
+}
 
 /** The local catalogue's entry of `from`, or why there is none, in words. */
 async function fromEntry(ctx: ToolContext, id: string): Promise<CatalogRow | string> {

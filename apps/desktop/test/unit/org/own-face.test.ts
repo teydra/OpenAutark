@@ -51,7 +51,7 @@ test('a hire gets its own face task: its own, once, and no ping to the person', 
   assert.equal(rows[0].created_by, dev.id, 'the agent made it for itself');
   const view = h.tasks.get(rows[0].id)!;
   assert.equal(view.title, FACE_TASK_TITLE);
-  assert.match(view.notes, /^Open the skill agent-portrait and follow it\.\nI have no face and voice of my own yet; this task is mine, the person is not asked\.\nDice the app rolled for my portrait: [^\n]+\.$/, 'the skill holds the steps; the note holds only the way in, the reason and the dice');
+  assert.match(view.notes, /^Open team\/portrait \(knowledge\.open team\/portrait\) and follow it\.\nI have no face and voice of my own yet; this task is mine, the person is not asked\.\nDice the app rolled for my portrait: [^\n]+\.$/, 'the skill holds the steps; the note holds only the way in, the reason and the dice');
   assert.deepEqual(h.notified, [], 'the person hears nothing');
   assert.equal(view.status, 'waiting', 'it starts in a short wait: the first chat is not held up behind a portrait');
   assert.equal(view.at, h.clock.now() + FACE_START_MS);
@@ -192,7 +192,7 @@ test('"Make a new portrait" twice: two tasks (fresh keys), each starting now, ea
   for (const view of asked) {
     assert.equal(view.title, NEW_PORTRAIT_TITLE);
     assert.equal(view.assigneeId, dev.id);
-    assert.match(view.notes, /^Open the skill agent-portrait and follow it\.\nThe person asked me for a new portrait\.\nDice the app rolled for my portrait: [^\n]+\.$/);
+    assert.match(view.notes, /^Open team\/portrait \(knowledge\.open team\/portrait\) and follow it\.\nThe person asked me for a new portrait\.\nDice the app rolled for my portrait: [^\n]+\.$/);
     assert.equal(view.waitingOn, undefined, 'no wait: it starts now');
   }
   assert.equal(new Set(h.db.all<{ client_id: string }>("SELECT client_id FROM tasks WHERE client_id LIKE 'new-portrait:%'").map((row) => row.client_id)).size, 2);
@@ -208,7 +208,7 @@ test('agents.newPortrait: the owner\'s click makes the task for that agent; an a
   const view = r.tasks.get(made.taskId)!;
   assert.equal(view.title, NEW_PORTRAIT_TITLE);
   assert.equal(view.assigneeId, 'ag_research');
-  assert.match(view.notes, /^Open the skill agent-portrait and follow it\./);
+  assert.match(view.notes, /^Open team\/portrait \(knowledge\.open team\/portrait\) and follow it\./);
   r.clock.advance(1000);
   assert.notEqual((await r.owner.call<{ taskId: string }>('agents.newPortrait', { id: 'ag_research' })).taskId, made.taskId, 'a second click, a second task');
   r.org.require('ag_research').archivedAt = r.clock.now();
@@ -247,11 +247,11 @@ test('Agent.look round-trips: agents.update sets it, agents.list shows it, a new
   assert.equal(org.get(manager.id)!.look, undefined);
 });
 
-test('the cut-paper style lives once, in the agent-portrait skill; a copy makes its own portrait by its own task', () => {
-  const skill = readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8');
+test('the cut-paper style lives once, on the skill page team/portrait; a copy makes its own portrait by its own task', () => {
+  const skill = readFileSync(path.join(RESOURCES, 'skills', 'team', 'portrait.md'), 'utf8');
   assert.match(skill, /Cut-paper editorial portrait/);
   assert.match(skill, /Picture yourself on a team good enough to take on the job nobody else wants/, 'the invitation, verbatim');
-  assert.doesNotMatch(readFileSync(path.join(RESOURCES, 'skills', 'agent-duplicate', 'SKILL.md'), 'utf8'), /skill `agent-portrait`/, 'no portrait step in the copy skill');
+  assert.doesNotMatch(readFileSync(path.join(RESOURCES, 'skills', 'team', 'duplicate.md'), 'utf8'), /team\/portrait|skill `agent-portrait`/, 'no portrait step in the copy skill');
   assert.doesNotMatch(skill, /\bnever\b/i);
 });
 
@@ -275,7 +275,7 @@ test('the one task is "a face and a voice": a picture without a voice gets the v
   assert.deepEqual(title(voiceOnly.id), [FACE_TASK_TITLE]);
   assert.deepEqual(title(faceOnly.id), [FACE_ONLY_TITLE], 'a voice that is set stays');
   assert.deepEqual(title(manager.id), [FACE_TASK_TITLE]);
-  assert.equal(h.tasks.get(faceTasks(photo.id)[0].id)!.notes, 'Open the skill agent-portrait and follow it.\nI have no voice of my own yet; this task is mine, the person is not asked.');
+  assert.equal(h.tasks.get(faceTasks(photo.id)[0].id)!.notes, 'Open team/portrait (knowledge.open team/portrait) and follow it.\nI have no voice of my own yet; this task is mine, the person is not asked.');
   const before = faceTasks().length;
   giveTeamFaceTasks(h.services);
   assert.equal(faceTasks().length, before, 'run again: still one per agent');
@@ -294,7 +294,7 @@ test('a hire gets face and voice in ONE task, once; an agent that picked its voi
 });
 
 test('the skill leaves the voice to the app (agents.update voice "auto") – the list lives only in the catalog', () => {
-  const skill = readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8');
+  const skill = readFileSync(path.join(RESOURCES, 'skills', 'team', 'portrait.md'), 'utf8');
   assert.match(skill, /`agents\.update` with `voice: \{ name: "auto" \}`/);
   assert.doesNotMatch(skill, /wf call/);
   assert.doesNotMatch(skill, /\bnever\b/i);
@@ -304,7 +304,7 @@ test('the skill leaves the voice to the app (agents.update voice "auto") – the
 // ----------------------------------------------------------------------- 10.12.2026: the first answer never waits on a face
 
 test('no step of the face and voice path needs a shell or a permission', async () => {
-  const skill = readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8');
+  const skill = readFileSync(path.join(RESOURCES, 'skills', 'team', 'portrait.md'), 'utf8');
   assert.doesNotMatch(skill, /shuf|Get-Random|shell roll|wf call|shell\.exec/i);
   // the dice the app rolls fit the lists the skill holds
   for (const [list, sparks] of Object.entries(PORTRAIT_DICE)) {

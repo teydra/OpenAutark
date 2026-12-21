@@ -1,5 +1,5 @@
 // RPC contract part (connectors, shared/model/apps.ts). Connectors are files the AI edits (<data>/connectors/,
-// skill connect-apps); the Settings UI uses named mutations and reads redacted state. Handlers:
+// skill page autark/connected-apps); the Settings UI uses named mutations and reads redacted state. Handlers:
 // runtime/rpc/handlers/connected-apps.ts, delegating to services.apps ('unavailable' while it is missing).
 // Merged into Methods by module augmentation (methods.ts is at its size limit).
 // Owns: these method shapes. Never: behaviour.

@@ -130,6 +130,14 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: bash ../../.github/release-ci/linux-deb-check.sh
+      # 21.12.2026: cloud PCs (a Claude Code or Codex cloud VM) join with the headless runtime alone, from this tarball and
+      # install-runtime.sh on the same release (docs/ARCHITECTURE.md, Cloud PC / headless Linux).
+      - name: Pack and check the headless runtime for cloud PCs
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          node scripts/runtime-tarball.mjs
+          bash ../../.github/release-ci/runtime-tarball-check.sh
       - name: Verify packaged runtime and desktop on macOS
         if: runner.os == 'macOS'
         run: node scripts/native-release-check.cjs
@@ -140,7 +148,7 @@ jobs:
         run: |
           bash ../../.github/release-ci/check-desktop-draft.sh
           if ($LASTEXITCODE) { throw 'Refusing to upload: tag or draft changed' }
-          $assets = @(Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -match '\.(AppImage|deb|dmg|zip)(\.blockmap)?$|^latest-(linux|mac)\.yml$' })
+          $assets = @(Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -match '\.(AppImage|deb|dmg|zip)(\.blockmap)?$|^latest-(linux|mac)\.yml$|^autark-runtime-linux-x64\.tar\.gz(\.sha256)?$|^install-runtime\.sh$' })
           if (-not $assets.Count) { throw 'No packages produced' }
           $assets += @(Get-ChildItem -Path test-results/native-* -File)
           $uploadArgs = @('release', 'upload', $env:RELEASE_TAG, '--repo', $env:GITHUB_REPOSITORY, '--clobber') + @($assets.FullName)

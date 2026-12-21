@@ -31,7 +31,7 @@ test('the root map names every entry, the app-managed ones, the workspace and ho
   assert.match(text, /This folder holds the app's data on this PC: \/data/);
   assert.match(text, /changed by the person and by agents/);
   assert.match(text, /\| settings\.json \| Every setting of the app with its current value: .*Above each key a comment line names what it does, the allowed values and the default, and it or its section whom it counts for .*\. settings\.schema\.json beside it/);
-  assert.match(text, /null or a missing key means the default\)\. An invalid value keeps its last good value.*Skill: app-settings\./);
+  assert.match(text, /null or a missing key means the default\)\. An invalid value keeps its last good value.*Every key explained: knowledge\.open autark\/settings\./);
   assert.match(text, /\| theme\.css \| The app's look/);
   // What is Autark's and what is the company's are told apart: one page is ours, an older copy still stands while it lies there.
   assert.match(text, /\| prompts\/ \| company-how\.md is the company page: [^|]*Copies of Autark's texts from before \(standard\.md, language\.md, identity\.md, skills\.md\) still stand while they lie here\./);

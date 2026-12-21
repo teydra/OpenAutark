@@ -1,7 +1,7 @@
 // B-081 (owner 08.11.2026: shape a look live with the person, pins, the AI rings the person): the standard skill
 // design-together is tagged for the modes that offer every tool it names (registry rule), names only tools that exist,
 // and is reached from web-dev-workflow as an offer the agent makes itself when a look comes down to taste; the call
-// sentence stands in team-coordination's "Reaching the person"; chat areas and global read as decision 5 says, and the
+// sentence stands in chats/team-chats's "Reaching the person"; chat areas and global read as decision 5 says, and the
 // logins stay the ones the person made in those tabs (one sign-in for every area).
 // The lines the skill quotes (a pin's first line, the person's pointer line and its 5 minutes) are checked against the
 // code once that code is in (page-pick.ts, POINTER_PERSON_TTL_MS).
@@ -25,6 +25,8 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const RESOURCES = path.join(APP, 'resources');
 const skill = (name: string) => parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', name, 'SKILL.md'), 'utf8'));
+/** A page of a skill (`knowledge.open <skill>/<page>`): a top-level .md beside its SKILL.md. */
+const page = (id: string) => parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', `${id}.md`), 'utf8'));
 const design = skill('design-together');
 const tagged = (design.data.metadata as { modes?: string[] } | undefined)?.modes ?? [];
 const named = (spaces: Set<string>) => [...design.body.matchAll(/`([a-z]+\.[a-z_]+)`/g)].map((match) => match[1]!).filter((name) => spaces.has(name.split('.')[0]!));
@@ -58,8 +60,11 @@ test('design-together names only tools the runtime has (call.ring: T6, registere
   assert.ok(used.length >= 5, used.join(', '));
   assert.deepEqual(used.filter((name) => !names.has(name) && !WAVE_3.has(name)), []);
   for (const name of ['browser.show', 'browser.eval', 'browser.screenshot', 'browser.tabs', 'call.ring']) assert.ok(used.includes(name), name);
-  // the skills it points to exist
-  for (const match of design.body.matchAll(/skill ([a-z][a-z-]+[a-z])/g)) assert.ok(existsSync(path.join(RESOURCES, 'skills', match[1]!, 'SKILL.md')), match[1]);
+  // the skills and pages it points to exist (`skill autark/look` is the page look.md of the skill autark)
+  for (const match of design.body.matchAll(/skill ([a-z][a-z-]+[a-z](?:\/[a-z][a-z-]*[a-z])?)/g)) {
+    const id = match[1]!;
+    assert.ok(existsSync(path.join(RESOURCES, 'skills', ...(id.includes('/') ? [`${id}.md`] : [id, 'SKILL.md']))), id);
+  }
 });
 
 test('every mode the skill is tagged for offers each tool it names (device tools: the registry rule)', () => {
@@ -99,18 +104,18 @@ test('design-together: the loop as one principle, the offer, pins, the pointer l
   assert.doesNotMatch(body, /Lukas|Buy now|localhost:\d|2 px|\?v=|## Pitfalls/);
 });
 
-test('web-dev-workflow offers design-together when a look is taste; team-coordination rings the person with call.ring', () => {
+test('web-dev-workflow offers design-together when a look is taste; chats/team-chats rings the person with call.ring', () => {
   const web = skill('web-dev-workflow').body;
   assert.match(web, /When a look comes down to taste, I offer to shape it with the person while they watch/);
   assert.match(web, phrase('when they ask for it themselves, I load design-together.'));
   assert.doesNotMatch(web, /2 px smaller/);
-  const reaching = /## Reaching the person\n([\s\S]*?)\n## /.exec(skill('team-coordination').body)?.[1] ?? '';
+  const reaching = /## Reaching the person\n([\s\S]*?)\n## /.exec(page('chats/team-chats').body)?.[1] ?? '';
   assert.match(reaching, phrase('When talking settles it faster than writing and they likely have time, I ring them with `call.ring`'));
 });
 
 test("decision 5: a chat's work goes in its area, global is the person's own across chats, logins made there hold in every area", () => {
-  const guide = skill('app-guide').body;
-  const model = skill('app-data-model').body;
+  const guide = page('autark/guide').body;
+  const model = page('autark/building-on-autark').body;
   assert.match(guide, /each chat's area above its messages \(where I\s+put that chat's work – everyone in it finds it there, `where: 'chat'`\) and the global pane \(`where: 'global'`, the\s+person's own across chats\)/);
   assert.match(guide, /a login the person makes once in any of them holds in all of them/);
   assert.match(model, /A tab for a chat's work – a page, file, folder or media – I put in that chat's space \(`chat:<id>`/);

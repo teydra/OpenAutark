@@ -1,7 +1,7 @@
 // Wireless debugging over ADB: pairing with the phone's 6-digit code, connecting to and
 // disconnecting from a paired phone, and the phones announcing themselves nearby (`adb mdns
 // services`). A USB phone without a pairing code (Android 10 and older) goes over Wi-Fi with
-// `adb tcpip 5555` in the agent's shell (skill phone-adb).
+// `adb tcpip 5555` in the agent's shell (skill devices/adb).
 // Owns: validation of host:port and the pairing code, the fixed argument arrays, reading adb's
 // answers into results or clear errors, pair-then-connect (the connect port found nearby) and
 // which nearby phones are not connected yet. AdbPhone (adb.ts) runs these with its own adb.

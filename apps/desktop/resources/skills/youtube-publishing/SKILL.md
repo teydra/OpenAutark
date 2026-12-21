@@ -7,6 +7,10 @@ metadata:
     - social
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # YouTube publishing
 
 ## 1. Before upload
@@ -42,7 +46,7 @@ metadata:
 - I check Studio for copyright claims or restrictions.
 
 ## 5. Follow-ups (always)
-I schedule the comment routine (`proactive-follow-ups`):
+I schedule the comment routine (`tasks/follow-ups`):
 ```
 after 2 h: first comments - answer questions, heart good ones, pin a helpful comment
 daily for 7 days, then weekly x4: new comments, spam cleanup, escalate sensitive ones

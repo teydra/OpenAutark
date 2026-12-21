@@ -13,7 +13,7 @@ import type {
 import type {
   CreateTaskInput, Task, TaskFilter, TaskResult, TaskStatus, TaskView,
 } from '../../shared/model/tasks.ts';
-import type { Handoff, KnowledgeItem, KnowledgeListFilter, ModeInfo, SearchBy, SearchHit, SkillInfo } from '../../shared/model/knowledge.ts';
+import type { Handoff, KnowledgeItem, KnowledgeListFilter, ModeInfo, RecallPiece, SearchBy, SearchHit, SkillInfo } from '../../shared/model/knowledge.ts';
 import type { MemoryFile, MemoryWriteInput, MemoryWriteResult } from '../../shared/model/memory.ts';
 import type {
   Account, AccountHold, AccountLimits, DetectionReport, Effort, EngineId, InstallableCli, ModelInfo, ProviderId, RouteDecision, UsageSummary,
@@ -157,6 +157,8 @@ export interface KnowledgeService {
   search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]>;
   /** WS7 C: a new request's pointers – one routed skill, one note of its chat – as one line, from the warm search (knowledge/search.ts). */
   hint?(query: string, by: SearchBy): Promise<string | undefined>;
+  /** The earlier pieces most likely to belong to what a fresh turn is about, best first (knowledge/recall.ts). */
+  recall?(focus: string, by: SearchBy, options?: { limit?: number; until?: number }): Promise<RecallPiece[]>;
   /** One page of what a hit's id (or a skill's name) stands for (knowledge/open.ts). */
   open(agentId: string, id: string, page?: number): { text: string; page: number; pages: number };
   memoryRead(path: string): MemoryFile | undefined;
