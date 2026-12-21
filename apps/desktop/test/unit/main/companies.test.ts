@@ -6,11 +6,12 @@
 // start command (the AppImage on Linux), the wake after an update from run-state.json, and the emergency stop of the
 // other companies against a local test server standing in for their runtimes. 16.11.2026: a company with the removal
 // mark is neither opened, woken nor started, and a plain start with the first one removed opens the next one left.
+// 21.12.2026: nor is a folder that holds no company (only logs\, not young), while a new one from "+" is.
 // Owns: these assertions only. Never: starts a process or touches the real data folders.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -247,6 +248,28 @@ test('16.11.2026 a removed company is never opened, woken or started; a plain st
   mark(first);
   assert.equal(startingCompany(null, companies), 'company-3', 'the first one removed: a plain start opens the next one left');
   assert.deepEqual(remainingCompanies(companies), ['company-3', 'company-10']);
+});
+
+test('21.12.2026 a folder that holds no company (only logs\\ a wake helper wrote, no longer young) is no company: not listed, started or opened; a new one is', () => {
+  const first = path.join(tmp, 'leftover', 'Autark');
+  const dir = companiesDir(first);
+  const companies = { first, dir };
+  mkdirSync(path.join(dir, 'company-2'), { recursive: true });
+  writeFileSync(path.join(dir, 'company-2', 'workforce.db'), 'db');
+  mkdirSync(path.join(dir, 'company-7', 'logs'), { recursive: true });
+  writeFileSync(path.join(dir, 'company-7', 'logs', 'sleeper.log'), 'wake helper started\n');
+  const old = new Date(Date.now() - 60 * 60_000);
+  for (const entry of [path.join(dir, 'company-7', 'logs', 'sleeper.log'), path.join(dir, 'company-7', 'logs'), path.join(dir, 'company-7')]) utimesSync(entry, old, old);
+  mkdirSync(first, { recursive: true });
+  assert.deepEqual(remainingCompanies(companies), [null, 'company-2']);
+  assert.equal(startingCompany('company-7', companies), undefined, 'its helper\'s start of it ends at once');
+  const b = bench(null, 'unused-leftover');
+  b.deps.dir = dir;
+  assert.throws(() => openCompany({ id: 'company-7' }, b.deps), (error: WorkforceError) => error.code === 'not_found');
+  assert.deepEqual(b.calls, []);
+  assert.deepEqual(openCompany({ create: true }, b.deps), { ok: true, id: 'company-3' }, 'the "+" makes an empty folder');
+  assert.equal(startingCompany('company-3', companies), 'company-3', 'empty, but young: a company in creation starts');
+  assert.deepEqual(remainingCompanies(companies), [null, 'company-2', 'company-3']);
 });
 
 test('the emergency stop reaches every other running company through its runtime.json; never this one, a gone or a broken one', async () => {

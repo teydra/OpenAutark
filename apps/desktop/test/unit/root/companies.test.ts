@@ -4,11 +4,12 @@
 // profile, headless) the list is empty. Another company's workspace is its own <data>/workspace. The RPC methods are
 // owner scope; companies.open checks the id and hands over to the host (unavailable without one).
 // 18.12.2026 remote.find ("+" › Connect to an existing company): the code of this company, or of one running beside it, is told.
+// 21.12.2026: a folder holding only logs\ and no longer young is no company (host/company-folder.ts), unless it is the one asking.
 // Owns: these assertions only. Never: starts a company or reads the real data folders.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -100,6 +101,22 @@ test('16.11.2026 a company being removed is no longer listed – the first one t
   rmSync(path.join(pcFirst, REMOVED_FILE));
   const facts = await withOtherFacts(app, listCompanies(app), { timeoutMs: 500 });
   assert.deepEqual(facts.map((entry) => [entry.folder, entry.running]), [['first', false], ['company-2', undefined]], 'not running: no role or linked PCs; this one stays as it is');
+});
+
+test('21.12.2026 a folder a wake helper left (only logs\\, no longer young) is no company and not listed; a new empty one and the open one are', () => {
+  const pcFirst = path.join(tmp, 'pc4', 'Autark');
+  const pcDir = path.join(tmp, 'pc4', 'Autark Companies');
+  settingsIn(pcFirst, '{ "profile": { "company": "Teydra Lab" } }');
+  const old = new Date(Date.now() - 60 * 60_000);
+  for (const id of ['company-2', 'company-7']) {
+    mkdirSync(path.join(pcDir, id, 'logs'), { recursive: true });
+    writeFileSync(path.join(pcDir, id, 'logs', 'sleeper.log'), 'wake helper started\n');
+    for (const entry of [path.join(pcDir, id, 'logs', 'sleeper.log'), path.join(pcDir, id, 'logs'), path.join(pcDir, id)]) utimesSync(entry, old, old);
+  }
+  mkdirSync(path.join(pcDir, 'company-9'), { recursive: true }); // just made by "+": no files yet
+  const app = { dataDir: pcFirst, companies: { first: pcFirst, dir: pcDir } };
+  assert.deepEqual(listCompanies(app).map((entry) => entry.folder), ['first', 'company-9']);
+  assert.deepEqual(listCompanies({ ...app, dataDir: path.join(pcDir, 'company-7') }).map((entry) => entry.folder), ['first', 'company-7', 'company-9'], 'the company asking is always in its own list');
 });
 
 test("another company's workspace is its own folder; the first keeps the default", () => {

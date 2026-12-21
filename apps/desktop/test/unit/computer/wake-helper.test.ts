@@ -5,13 +5,14 @@
 // 2. The source rules: one start of one program, the registered one; no shell, no regex, no ClientWebSocket.
 // 3. End to end, on Windows, with a stand-in meeting server (ws on 127.0.0.1) and a stand-in app: wakes made with THIS repository's
 //    TypeScript (signWake, toBox, sealJson) reach the C# helper; the stand-in app starts for a real wake only, with the registered
-//    arguments only; unsigned, wrongly signed, stale, repeated and foreign-session wakes start nothing and get no answer.
+//    arguments only; unsigned, wrongly signed, stale, repeated and foreign-session wakes start nothing and get no answer; a removed
+//    company (wake file gone, removal mark, data folder moved away) ends the helper with 0 and its folder is never made again.
 // Owns: these assertions and their throwaway data folders. Never: touches the person's Autark, its data folders or the broker service.
 
 import { test, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -470,6 +471,48 @@ test('idle: a server that only pings and answers nothing is still dropped at the
   assert.match(readFileSync(path.join(s.data, 'logs', 'sleeper.log'), 'utf8'), /connection ended: IOException: ended/);
   assert.equal(s.exited(), false);
   s.helper!.kill();
+});
+
+// 21.12.2026: helpers that outlived "Remove company" brought the company's folder back (logs\sleeper.log only), and the list showed
+// it again as "Unnamed company". A helper whose company is gone ends with 0 and never makes its data folder again.
+test('a removed company: the wake file deleted or the removal mark written while the helper waits ends it with 0, without starting the app', { skip: !windows }, async (t) => {
+  const deleted = await session(t);
+  startHelper(deleted);
+  await waitFor('the helper at the meeting server', () => deleted.relay.hello !== undefined);
+  rmSync(path.join(deleted.data, 'wake.json'));
+  await waitFor('the helper to end after its wake file went', () => deleted.exited(), 5_000);
+  assert.equal(deleted.exitCode(), 0);
+  assert.equal(existsSync(path.join(deleted.data, 'sleeper.json')), false, 'its mark is gone');
+  const marked = await session(t);
+  startHelper(marked);
+  await waitFor('the second helper at the meeting server', () => marked.relay.hello !== undefined);
+  writeFileSync(path.join(marked.data, 'company-removed.json'), JSON.stringify({ id: 'company-9', at: Date.now() }));
+  await waitFor('the helper to end after the removal mark', () => marked.exited(), 5_000);
+  assert.equal(marked.exitCode(), 0);
+  assert.equal(deleted.relay.connections + marked.relay.connections, 2, 'no reconnect');
+  assert.deepEqual([...deleted.stubLog(), ...marked.stubLog()], [], 'the app never started');
+  // a start for a company already marked removed ends at once, before any connection
+  const late = await session(t);
+  writeFileSync(path.join(late.data, 'company-removed.json'), '{}');
+  startHelper(late);
+  await waitFor('the helper of a removed company to end', () => late.exited(), 5_000);
+  assert.equal(late.exitCode(), 0);
+  assert.equal(late.relay.connections, 0);
+});
+
+test('a removed company: its data folder moved away (like the recycle bin does) while the helper waits ends it with 0, and the folder is not made again', { skip: !windows }, async (t) => {
+  const s = await session(t);
+  startHelper(s, ['--company=company-9'], undefined, SHORT);
+  await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+  const binned = `${s.data}-binned`;
+  renameSync(s.data, binned);
+  s.relay.socket!.terminate(); // a dropped connection: the old helper logged it and so made <data>\logs again
+  await waitFor('the helper to end', () => s.exited(), 8_000);
+  assert.equal(s.exitCode(), 0);
+  await sleep(1_000);
+  assert.equal(existsSync(s.data), false, 'the data folder stays gone');
+  assert.equal(s.relay.connections, 1, 'no reconnect for a company that is gone');
+  assert.deepEqual(s.stubLog(), [], 'the app never started');
 });
 
 // ------------------------------------------------------------------------------------------------ the real meeting server

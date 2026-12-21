@@ -13,6 +13,8 @@
 // before the bin. The only company on this PC stays.
 // Owns: the mark, the order of these steps and the sweep. Never: imports electron (desktop.ts passes the bin, the
 // start registration and the notice), deletes a file itself, or moves a company that still runs.
+// 21.12.2026: before the bin its wake helper ends too (unwake, wake-cleanup.ts): a helper still running made the folder
+// again for its log, and the company came back in the list as "Unnamed company".
 
 import { companyOwnership } from '../host/company-ownership.ts';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
@@ -74,6 +76,8 @@ export interface SweepDeps {
   now(): number;
   trash(folder: string): Promise<void>; // shell.trashItem
   unregister(id: string | null, dir: string): Promise<void>; // its start at sign-in off (launcher-tasks.ts applyLauncher)
+  /** 21.12.2026: its wake helper ends and the broker's registration of it goes (wake-cleanup.ts unwake) – else it makes the folder again. */
+  unwake?(dir: string): Promise<void>;
   notify(title: string, body: string): void;
   log(line: string): void;
   /** How long a company may take to end and its folder to move (default 2 min), the pause between tries, the pause after its runtime ended. */
@@ -142,6 +146,7 @@ async function sweepOne(id: string | null, deps: SweepDeps): Promise<boolean> {
   await sleep(deps.graceMs ?? 3_000); // its app closes after its runtime
   using ownership = companyOwnership(dir, 'exclusive');
   await deps.unregister(id, dir).catch((error: unknown) => deps.log(`company ${folderOf({ id })}: start at sign-in not removed: ${(error as Error)?.message ?? 'error'}`));
+  try { await deps.unwake?.(dir); } catch (error) { deps.log(`company ${folderOf({ id })}: wake helper not ended: ${(error as Error)?.message ?? 'error'}`); }
   let holder: string | undefined;
   for (;;) {
     try {
