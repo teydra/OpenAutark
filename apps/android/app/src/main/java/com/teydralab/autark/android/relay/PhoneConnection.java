@@ -492,6 +492,12 @@ public final class PhoneConnection {
         return current == null ? null : current.mates().get(fp);
     }
 
+    /** One of this phone's own pinned PCs (not a device of the company the server showed, keyOf's P5 fallback). */
+    private boolean pinned(String fp) {
+        for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return true;
+        return false;
+    }
+
     private List<String> addressesOf(String fp) {
         for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return pc.addresses;
         return Collections.emptyList();
@@ -557,7 +563,7 @@ public final class PhoneConnection {
                 PeerChannel current = holder[0];
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
                 if (more.heard(current, message)) { nudge(); return; }
-                if (heardLeft(message, left)) return; // 21.12.2026: the PC closes next; MainActivity forgets the company here
+                if (heardLeft(message, pinned(fp) ? left : null)) return; // 21.12.2026: the PC closes next; MainActivity forgets the company here – only a pinned PC's counts, never an unpinned mate's
                 PhoneFloor heard = PhoneFloor.heard(message, fp, nameOf(fp));
                 if (heard != null) { floor = heard; say(heard.text(), false); return; } // the PC closes next: this app is older than it links with
                 if (current != null) pageLink.fromPc(current, message); // P8: the one frame set

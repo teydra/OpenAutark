@@ -165,8 +165,13 @@ test('the company\'s last PC needs no confirm: its phones hear it and it goes; a
   await settle();
   const twice = leavingOn(a, true);
   await settle();
-  assert.equal(only.removed + twice.removed, 2);
+  assert.equal(only.removed, 1);
+  assert.equal(twice.removed, 0, 'once told, a later start does not go again');
   assert.deepEqual([...only.notes, ...twice.notes], ['You left the company']);
+  // another company added since: still nothing goes by itself – the person deletes it in the profile menu, as told
+  const later = leavingOn(a);
+  await settle();
+  assert.equal(later.removed, 0, 'never removed without the person');
 });
 
 test('false leaves are never taken: another person\'s, a tampered one, an outsider\'s, a removed signer\'s, the owner left out by a CEO', async () => {

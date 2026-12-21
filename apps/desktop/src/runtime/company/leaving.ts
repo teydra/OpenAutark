@@ -71,11 +71,12 @@ export class Leaving {
 
   stop(): void { for (const off of this.offs.splice(0)) off(); }
 
-  /** A kept leave names this device: it goes now. */
+  /** A kept leave names this device: it goes now – unless it went here already and stayed as the only company (told()):
+   *  that one the person deletes in the profile menu, as their notice says; it never goes by itself at a later start. */
   resume(): void {
     const numbers = this.deps.numbers();
     const leave = numbers ? this.deps.company.leaves.mine(numbers) : undefined;
-    if (leave) void this.go(leave).catch((error: unknown) => this.deps.log.warn('a kept leave was not carried out here', { error: errorText(error) }));
+    if (leave && !this.told(leave)) void this.go(leave).catch((error: unknown) => this.deps.log.warn('a kept leave was not carried out here', { error: errorText(error) }));
   }
 
   /**
@@ -171,7 +172,11 @@ export class Leaving {
     if (numbers) this.tell(numbers, leave);
     await Promise.all(this.livePcs().map((id) => this.deps.company.linkUp(id))); // they keep it before my goodbye drops me
     await this.deps.mesh.bye(LEFT);
-    const result = await this.deps.removeHere();
+    let result: LeftHere;
+    try { result = await this.deps.removeHere(); } catch (error) { // the leave holds and is kept: the next start finishes it
+      this.deps.log.warn('left, but the company is still on this PC', { error: errorText(error) });
+      throw new WorkforceError('unavailable', `You left ${this.deps.name()} on all your devices. This PC could not remove it yet; it does so at the next start.`);
+    }
     this.deps.log.info('left the company on this device', { result });
     if (result === 'kept' && this.firstTold(leave)) {
       this.deps.notify({
@@ -201,10 +206,11 @@ export class Leaving {
 
   /** True the first time for this leave (the only company's notice comes once, not at every start). */
   private firstTold(leave: Leave): boolean {
-    const kv = new KvRepo(this.deps.db);
-    const mark = `${leave.user}|${leave.at}`;
-    if (kv.get<string>('company', 'left-told') === mark) return false;
-    kv.set('company', 'left-told', mark, Date.now());
+    if (this.told(leave)) return false;
+    new KvRepo(this.deps.db).set('company', 'left-told', `${leave.user}|${leave.at}`, Date.now());
     return true;
   }
+
+  /** This leave went here and the company stayed as the only one (the person was told). */
+  private told(leave: Leave): boolean { return new KvRepo(this.deps.db).get<string>('company', 'left-told') === `${leave.user}|${leave.at}`; }
 }

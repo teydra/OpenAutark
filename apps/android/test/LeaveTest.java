@@ -64,8 +64,9 @@ public final class LeaveTest {
 
         // Only a pinned PC's authenticated channel says {t:'left'}; a close or an error never does.
         String channel = between(conn, "public void message(Map<String, Object> message)", "@Override public void closed()");
-        check(channel.contains("if (heardLeft(message, left)) return;") && channel.indexOf("heardLeft(") < channel.indexOf("pageLink.fromPc("), "{t:'left'} is taken on the channel before the page's frames");
-        check(count(conn, "heardLeft(") == 2 && count(conn, ", left)") == 1 && !conn.contains("left.run"), "nothing else in the connection starts it (no close code, no refusal)");
+        check(channel.contains("if (heardLeft(message, pinned(fp) ? left : null)) return;") && channel.indexOf("heardLeft(") < channel.indexOf("pageLink.fromPc("), "{t:'left'} is taken on the channel before the page's frames");
+        check(between(conn, "private boolean pinned(String fp)", "return false;").contains("for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return true;"), "only a pinned PC's {t:'left'} starts it, never an unpinned mate's (keyOf's fallback)");
+        check(count(conn, "heardLeft(") == 2 && count(conn, "? left : null)") == 1 && !conn.contains("left.run"), "nothing else in the connection starts it (no close code, no refusal)");
         check(between(conn, "@Override public void closed()", ";").contains("channelEnded("), "a closed channel only ends the channel");
         check(link.contains("connection.onLeft(() -> events.left(company));"), "the link names its own company");
         check(main.contains("@Override public void left(String company) { on(shown -> shown.leftHeard(company)); }"), "the activity on screen hears it");
