@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
@@ -460,6 +460,47 @@ test('a second recording of the same minute gets its own name in the media folde
   await h.recordings.settled();
   assert.equal(h.posted().length, 3, 'the message came all the same');
   assert.ok(h.logger.entries.some((entry) => entry.message === 'call recording not copied into the media folder'));
+}));
+
+test('a crash after the message still brings the recording into the media folder at the next start, and nothing there twice', () => within(async (h) => {
+  const workspace = path.join(h.temp.dir, 'workspace');
+  Object.assign(h.s.paths, { workspace });
+  const folder = path.join(workspace, 'media', 'recordings');
+  const { id } = await recorded(h);
+  let go = (): void => undefined;
+  h.state.summary = () => new Promise<string>((resolve) => { go = () => resolve('too late'); }); // the app goes before the summary
+  await h.recordings.stop(id, 'pc');
+  while (!h.asked.length) await new Promise((resolve) => { setImmediate(resolve); });
+  h.recordings.close();
+  go();
+  await h.recordings.settled();
+  const log = path.join(h.folder, id, 'log.jsonl');
+  const lines = readFileSync(log, 'utf8').split('\n');
+  const posted = lines.findIndex((line) => line.startsWith('{"posted"'));
+  assert.ok(posted >= 0 && lines.indexOf('{"kept":true}') > posted, 'its own line, after the message');
+  // as if the app had crashed between the message and the copy: the line is not there, nor the transcript's copy and tags;
+  // and the words in the log read differently now, which the copy does not take in: it is the message's own file
+  const heard = lines.filter((line) => line.startsWith('{"heard"') && line.includes('"text":"')).length;
+  assert.ok(heard > 0);
+  writeFileSync(log, lines.filter((line) => line !== '{"kept":true}').map((line) => line.startsWith('{"heard"') ? line.replace('"text":"', '"text":"changed ') : line).join('\n'));
+  const transcript = readdirSync(folder).find((name) => name.endsWith(' transcript.md'))!;
+  rmSync(path.join(folder, transcript));
+  const notes = h.posted()[0]!.attachments.find((file) => /transcript\.md$/.test(file.name))!.fileId;
+  new MediaRepo(h.db).describe(notes, { tags: [] }, h.clock.now());
+  assert.deepEqual(new MediaRepo(h.db).get(notes)?.tags ?? [], []);
+  h.state.summary = async () => 'Written later.';
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  const [message, ...more] = h.posted();
+  assert.equal(more.length, 0);
+  const kept = readdirSync(folder).sort();
+  assert.equal(kept.length, 2, `the sound once, the transcript made again: ${kept.join(', ')}`);
+  assert.equal(readFileSync(path.join(folder, transcript), 'utf8'), h.read(message!, /transcript\.md$/).toString('utf8'));
+  assert.deepEqual(readFileSync(path.join(folder, kept.find((name) => name.endsWith('.webm'))!)), h.read(message!, /\.webm$/));
+  assert.deepEqual(new MediaRepo(h.db).get(message!.attachments.find((file) => /transcript\.md$/.test(file.name))!.fileId)?.tags, ['media', 'recording', 'meeting', 'transcript']);
+  assert.match(message!.body, /Written later\.$/);
+  assert.deepEqual(h.left(), []);
 }));
 
 test('a phone of the person\'s that is in the call records it: the recording is made and kept on this PC', () => within(async (h) => {
