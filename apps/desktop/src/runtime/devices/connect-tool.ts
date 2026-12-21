@@ -4,18 +4,24 @@
 // joins its sync. Because an agent asked, the request stops at 'confirm' until the person here says yes in Settings ›
 // Devices (remote.confirm); then both screens show the same 4-digit code and a person there accepts. This tool only asks.
 // Its security need: setup, and in Secure mode the person's own step (connectText).
+// A join code (AJ1-…, devices.invite on a device of the company) works here too, the person's yes first as always; its
+// secret part shows in no summary.
 // Owns: devices.connect and DeviceLink (what the device tools read of pairing). Never: says yes or accepts for anyone, or returns keys.
 
 import type { RemoteService } from '../remote/service.ts';
+import { isInvite } from '../../shared/company/index.ts';
 import { json, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { Meeting } from './rendezvous/service.ts';
 
-/** Pairing for devices.connect and devices.list (devices/connect.ts passes them). */
+/** Pairing for devices.connect, devices.invite and devices.list (devices/connect.ts passes them). No decide: no tool accepts a request. */
 export interface DeviceLink {
-  remote: Pick<RemoteService, 'ids' | 'connect'>;
+  remote: Pick<RemoteService, 'ids' | 'connect' | 'invite' | 'invites' | 'revokeInvite'>;
   meeting: Pick<Meeting, 'state'>;
 }
+
+/** A code as a summary may say it: a join code without its secret. */
+const shownCode = (code: string) => (isInvite(code) ? `${code.trim().slice(0, 14)}…` : code);
 
 /** devices.connect in Secure mode, in my own words: a device that joins a company holds its key and gets its data, so joining is the person's step. */
 export function connectText(name: string): string {
@@ -36,7 +42,7 @@ export function devicesConnect(link: DeviceLink): ToolDef {
     },
     category: 'device',
     needs: { gate: 'setup', personal: connectText },
-    describe: (args) => ({ summary: `Ask to join the company of code ${args.code}`, resource: args.code, reversible: true, external: true }),
+    describe: (args) => ({ summary: `Ask to join the company of code ${shownCode(args.code)}`, resource: shownCode(args.code), reversible: true, external: true }),
     async run(args) {
       const out = await link.remote.connect({ code: args.code, agent: true });
       const as = out.kind === 'personal' ? `one of ${out.person || 'that person'}'s devices` : 'a device of a person of that company';

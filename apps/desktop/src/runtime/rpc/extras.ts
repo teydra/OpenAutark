@@ -15,7 +15,7 @@ import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark, Stamp } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
-import type { RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
+import type { InviteRole, InviteView, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
 import type { Naming } from '../remote/requests.ts';
 
@@ -128,6 +128,10 @@ export interface RemoteApi {
   decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
   /** A new Company ID (a CEO's device): every device takes the new key. */
   newCompanyId(): Promise<string>;
+  /** 2.1.87: a single-use join code (remote/invites.ts) – its text is in this answer only. */
+  invite(input: { name?: string; role?: InviteRole }): Promise<{ code: string; invite: InviteView }>;
+  invites(): InviteView[];
+  revokeInvite(id: string): number;
 }
 
 /** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices. */

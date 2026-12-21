@@ -100,7 +100,7 @@ export function joinLine(out: RemoteOutgoing): JoinLine {
     case 'confirm': return { title: `An agent asks to join ${joins(out)} with this device`, hint: 'Say yes only if this device should join – the code shows after it', act: 'confirm' };
     case 'waiting': return {
       title: out.kind ? `Joining ${joins(out)}` : `Looking for ${groupDigits(out.typed)}…`,
-      hint: out.code ? 'Accept on a device of the company when it shows the same code' : 'Asking a device of the company…',
+      hint: out.invite ? 'Joining with a join code – nobody needs to accept' : out.code ? 'Accept on a device of the company when it shows the same code' : 'Asking a device of the company…',
       ...(out.code ? { code: out.code } : {}), act: 'cancel',
     };
     case 'accepted': return { title: `Joined ${joins(out)}`, hint: 'This device is part of the company now', tone: 'ok', act: 'close' };

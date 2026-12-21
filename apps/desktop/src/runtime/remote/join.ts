@@ -13,6 +13,10 @@
 // Several devices found are asked in order until one answers (a stale entry does not end the search).
 // CEO 21.12.2026: a company already in another company folder on this PC (already-here.ts) is refused once the devices
 // found prove its key – before anything is sent to them.
+// A join code (2.1.87, 21.12.2026 – shared/company/invite.ts): its Company ID finds the devices, only those whose company
+// key the code's bind names are asked, remote1 names the code by its public id, and after remote2 the secret goes sealed
+// under the session key (remoteInvite). Nothing shows: the device that made the code accepts at once, and the wait
+// collects the grant as always. The secret stays in memory for that one step and in no view or log.
 // Owns: the outgoing request and its waiting chain. Never: applies a grant that did not open with the session key, or
 // waits without a request in flight (no timer polling).
 
@@ -21,7 +25,9 @@ import type { JoinKind, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { GRANT_MAX, certOk, companyIdOf, openGrant, personalIdOf, readAddress, readCode } from '../../shared/company/index.ts';
+import {
+  GRANT_MAX, bindsTo, certOk, companyIdOf, inviteIdOf, isInvite, openGrant, personalIdOf, readAddress, readCode, readInvite, sealInvite, type InviteCode,
+} from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { parseJoiner, workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
 import { notFoundText, refuseHeld, type Proven } from './find.ts';
@@ -57,7 +63,10 @@ export interface JoinDeps {
   log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
 }
 
-/** `name`: the name I propose for my person (a Company ID join); `agent`: an agent asked – the person says yes first. */
+/**
+ * `code`: a Company ID, My ID, the QR's link or a join code (AJ1-…); `name`: the name I propose for my person (a Company
+ * ID join – a join code names it itself); `agent`: an agent asked – the person says yes first.
+ */
 export interface ConnectInput { code: string; name?: string; agent?: boolean }
 
 interface Outgoing {
@@ -65,7 +74,11 @@ interface Outgoing {
   ephA: Uint8Array; ephB: Uint8Array; commit: string; abort: AbortController; release?: () => void; yes?: unknown;
   /** A name on its way (rename): resolves once it is settled. */
   naming?: Promise<void>;
+  /** A join code's secret, until it went (remoteInvite). */
+  invite?: InviteCode;
 }
+
+export const NO_INVITE_DEVICE ='No device of the company that made this join code is online. Start that device, or check that this one reaches the meeting server.';
 
 /** How long a person's yes may take: within the other device's time for remote2, with a margin for the way. */
 export const CONFIRM_MS = COMMIT_TTL_MS - 10_000;
@@ -109,18 +122,23 @@ export class RemoteJoiner {
 
   private async start(input: ConnectInput): Promise<RemoteOutgoing> {
     let code: string;
-    try { code = readCode(input.code); } catch (error) { throw new WorkforceError('bad_request', errorText(error)); }
+    let invite: InviteCode | undefined;
+    try {
+      if (isInvite(input.code)) code = (invite = readInvite(input.code)).companyId;
+      else code = readCode(input.code);
+    } catch (error) { throw new WorkforceError('bad_request', errorText(error)); }
     const refusal = this.deps.refusal?.();
     if (refusal) throw new WorkforceError('conflict', refusal);
-    const at = readAddress(input.code);
-    const found = await this.deps.find(code, at);
-    if (!found.length) throw new WorkforceError('not_found', notFoundText());
+    const at = invite ? undefined : readAddress(input.code);
+    let found = await this.deps.find(code, at);
+    if (invite) found = await bound(found, invite); // a key ground to the same Company ID is not asked
+    if (!found.length) throw new WorkforceError('not_found', invite ? NO_INVITE_DEVICE : notFoundText());
     refuseHeld(found, (company) => this.deps.alreadyHere?.(company)); // a company already on this PC: its devices are not asked at all
     await this.withdraw(); // one request at a time: the other device hears of the old one's end first
     this.last = undefined;
     const release = await this.deps.holdListener();
     try {
-      const out = await this.askFirst(found, code, input.name);
+      const out = await this.askFirst(found, code, invite ? undefined : input.name, invite);
       out.release = release;
       if (input.agent) return this.holdForYes(out);
       await this.reveal(out);
@@ -226,6 +244,7 @@ export class RemoteJoiner {
     const out = this.current;
     const label = plainLabel(name, 80);
     if (!out || out.view.kind !== 'company' || !label) throw new WorkforceError('not_found', 'No request of this device asks a company by its Company ID.');
+    if (out.view.invite) throw new WorkforceError('conflict', 'A join code names whom this device joins as.');
     if (out.view.status === 'waiting') await this.rename(out, label);
     else out.view = { ...out.view, myName: label };
     this.deps.changed();
@@ -238,10 +257,10 @@ export class RemoteJoiner {
 
   // ---------------------------------------------------------------- the exchange
 
-  private async askFirst(found: readonly Proven[], code: string, name: string | undefined): Promise<Outgoing> {
+  private async askFirst(found: readonly Proven[], code: string, name: string | undefined, invite?: InviteCode): Promise<Outgoing> {
     let first: unknown;
     for (const candidate of found) {
-      try { return await this.ask(candidate, code, name); } catch (error) {
+      try { return await this.ask(candidate, code, name, invite); } catch (error) {
         if (!(error instanceof WorkforceError) || !NEXT_ON.has(error.code)) throw error;
         first ??= error;
         this.deps.log.warn('pairing request: next device found', { deviceId: candidate.deviceId, error: errorText(error) });
@@ -251,10 +270,11 @@ export class RemoteJoiner {
   }
 
   /** remote1: the other device's identity, its commitment, what the code means there and its certificate proving it. */
-  private async ask(candidate: Proven, code: string, name: string | undefined): Promise<Outgoing> {
+  private async ask(candidate: Proven, code: string, name: string | undefined, invite?: InviteCode): Promise<Outgoing> {
     const mine = this.deps.self();
     const eph = await sas.newEphemeral();
-    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code });
+    const named = invite ? { invite: await inviteIdOf(invite.secret) } : {};
+    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code, ...named });
     const reply = first.reply;
     const info = parseJoiner(reply.device);
     const ephA = sas.bytesOf(reply.eph);
@@ -271,15 +291,21 @@ export class RemoteJoiner {
     const companyName = plainLabel(reply.company, 80);
     const person = kind === 'personal' ? plainLabel(reply.person, 80) : '';
     const myName = kind === 'company' ? plainLabel(name, 80) : '';
-    const people = kind === 'company' && Array.isArray(reply.people) ? reply.people.map((entry) => plainLabel(entry, 80)).filter(Boolean).slice(0, 200) : [];
+    const people = kind === 'company' && !invite && Array.isArray(reply.people) ? reply.people.map((entry) => plainLabel(entry, 80)).filter(Boolean).slice(0, 200) : [];
     const view: RemoteOutgoing = {
-      id: `ro_${randomBytes(8).toString('hex')}`, typed: code, kind, ...(companyName ? { company: companyName } : {}), ...(person ? { person } : {}), ...(myName ? { myName } : {}), ...(people.length ? { people } : {}),
+      id: `ro_${randomBytes(8).toString('hex')}`, typed: code, kind, ...(companyName ? { company: companyName } : {}), ...(person ? { person } : {}), ...(myName ? { myName } : {}), ...(people.length ? { people } : {}), ...(invite ? { invite: true } : {}),
       deviceId: info.id, name: labelOf(info.name), fingerprint: fingerprintOf(fromB64url(info.pub)), code: '', status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS,
     };
-    return {
+    const out: Outgoing = {
       view, address: first.address, session, key: await sas.sessionKey(eph.privateKey, ephA, t), t,
       info: { ...info, addresses: directFirst(first.address, info.addresses) }, ephA, ephB: eph.pub, commit, abort: new AbortController(),
+      ...(invite ? { invite } : {}),
     };
+    if (invite && (reply.invite !== true || kind !== 'company')) { // an Autark before join codes: it would show the request – not this way
+      void this.tellCancel(out);
+      throw new WorkforceError('not_found', 'The device that answered does not know join codes. Update Autark on the device that made the code.');
+    }
+    return out;
   }
 
   /** remote2: both sides prove their keys and reveal their nonces – the code shows on both screens. */
@@ -290,8 +316,22 @@ export class RemoteJoiner {
     if (!na || (await sas.commitment(out.ephA, out.ephB, na)) !== out.commit || !(await sas.verifySide(out.info.pub, 'A', out.t, second.sig))) {
       throw new WorkforceError('forbidden', IDENTITY_FAILED);
     }
+    if (out.invite) return this.prove(out);
     out.view = { ...out.view, code: await sas.matchCode(out.t, na, nb), status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS };
     this.deps.log.info('pairing request sent', { id: out.view.id, kind: out.view.kind });
+  }
+
+  /**
+   * A join code's secret, sealed under this request's key – both keys are proven by now, so only the device that answered
+   * opens it. Its answer: accepted (the wait collects the grant), or why not (used, expired, revoked, not valid).
+   */
+  private async prove(out: Outgoing): Promise<void> {
+    const secret = out.invite!.secret;
+    out.invite = undefined; // it goes once
+    const reply = await this.call(out.address, { kind: 'remoteInvite', session: out.session, sealed: await sealInvite(out.key, out.t, secret) }, STEP_TIMEOUT_MS);
+    if (reply.status !== 'accepted') throw new WorkforceError('bad_request', 'Update Autark on the device that made the join code.');
+    out.view = { ...out.view, status: 'waiting', expiresAt: this.deps.now() + REQUEST_TTL_MS };
+    this.deps.log.info('pairing request sent with a join code', { id: out.view.id });
   }
 
   /** One remote3 at a time until the other side decides or the request ends; network failures on the link pace. */
@@ -415,6 +455,12 @@ export class RemoteJoiner {
     this.deps.log.warn('pairing request: no address answered', { error: errorText(last) });
     throw new WorkforceError('unavailable', 'The other device is not reachable.');
   }
+}
+
+/** The devices found whose company key the join code's bind names. */
+async function bound(found: readonly Proven[], invite: InviteCode): Promise<Proven[]> {
+  const ok = await Promise.all(found.map((candidate) => bindsTo(invite, candidate.proof.company)));
+  return found.filter((_, index) => ok[index]);
 }
 
 function labelOfReason(reason: string): string {

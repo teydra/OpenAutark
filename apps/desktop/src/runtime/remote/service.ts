@@ -6,9 +6,10 @@
 // answered with this device's key, certificate and the users it answers for (devices/discovery.ts). 11.12.2026: a device
 // with nothing linked keeps both closed (no Windows Firewall question on a fresh install) – requests reach it through the
 // meeting server – until the person looks at its codes (codesShown: a short linking window, http/peer-server.ts holdFor).
-// Turning requests off ends every open request. stop() ends the LAN answers for good (shutdown).
+// Turning requests off ends every open request. stop() ends the LAN answers for good (shutdown). 21.12.2026 (2.1.87): the
+// join codes made here (invites.ts) – an Accept given ahead, for a device with nobody at it (a cloud PC).
 // Owns: wiring of these parts, the state the Devices page shows and `remote.updated`.
-// Never: stores a device without a person's Accept, or answers probes while not findable.
+// Never: stores a device without a person's Accept (or their join code), or answers probes while not findable.
 
 import type { NewPerson, RemoteIncoming, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -31,6 +32,7 @@ import { findCode, refuseHeld, type Found } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
 import { ShownRequests, type Decision, type ShownMesh } from './shown.ts';
 import { TargetRequests, type Accepted, type Meaning, type Naming, type Timers } from './requests.ts';
+import { Invites, type InviteRole, type InviteView } from './invites.ts';
 
 export interface RemoteDeps {
   db: Db;
@@ -85,7 +87,7 @@ const realTimers: Timers = {
 };
 
 /** Request kinds of POST /peer/pair. */
-export const REMOTE_KINDS: ReadonlySet<string> = new Set(['remote1', 'remote2', 'remote3', 'remoteCancel', 'remoteName']);
+export const REMOTE_KINDS: ReadonlySet<string> = new Set(['remote1', 'remote2', 'remote3', 'remoteCancel', 'remoteName', 'remoteInvite']);
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 const sameName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -93,6 +95,7 @@ export class RemoteService {
   private readonly deps: RemoteDeps;
   private readonly target: TargetRequests;
   private readonly joiner: RemoteJoiner;
+  private readonly invitesHere: Invites;
   private readonly shown?: ShownRequests;
   private answers?: { of: string; map: Map<string, number> };
   private lastFindable?: boolean;
@@ -104,6 +107,12 @@ export class RemoteService {
     const timers = deps.timers ?? realTimers;
     const now = () => deps.clock.now();
     const numbers = () => deps.numbers();
+    const listedUser = (pub: string) => { const listed = numbers()?.deviceByKey(pub); return listed?.removedAt === undefined ? listed?.user : undefined; };
+    this.invitesHere = new Invites({
+      db: deps.db, now, numbers, listedUser,
+      companyPub: () => deps.company.keys.pub(),
+      companyId: () => deps.company.ids().companyId,
+    });
     this.target = new TargetRequests({
       now, timers, log: deps.log, signer: deps.identity,
       findable: () => this.findable(),
@@ -113,7 +122,8 @@ export class RemoteService {
       company: () => deps.companyName(),
       person: (user) => numbers()?.user(user)?.name ?? '',
       people: () => (numbers()?.users() ?? []).filter((user) => user.kind === 'human' && user.status !== 'removed'),
-      listedUser: (pub) => { const listed = numbers()?.deviceByKey(pub); return listed?.removedAt === undefined ? listed?.user : undefined; },
+      listedUser,
+      invites: this.invitesHere,
       mayAccept: (decider, forUser, own) => { const n = numbers(); return n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; },
       link: async (accepted) => {
         const grant = await this.link(accepted);
@@ -205,6 +215,20 @@ export class RemoteService {
 
   /** 5.1.7: a stored company key the keychain was slow to open is loaded again (remote.qr); true once it is here. */
   keyReady(): Promise<boolean> { return this.deps.company.keys.ready(); }
+
+  /**
+   * A join code (devices.invite, remote.invite): a device that proves it within 30 minutes joins with no Accept – a
+   * person's yes given now. Its text is returned once; this device keeps only a hash, and must accept requests then.
+   */
+  async invite(input: { name?: string; role?: InviteRole } = {}): Promise<{ code: string; invite: InviteView }> {
+    await this.deps.company.keys.ready();
+    if (!this.findable()) throw new WorkforceError('unavailable', 'This device does not accept requests to join now (Settings › Devices, or it holds no company key yet): a join code could not be used here.');
+    return this.invitesHere.create(input);
+  }
+  /** The join codes made here (open, and used, expired or revoked ones for a day). */
+  invites(): InviteView[] { return this.invitesHere.list(); }
+  /** Revokes a join code by its id, or 'all' open ones: how many. */
+  revokeInvite(id: string): number { return this.invitesHere.revoke(id); }
 
   /** "Enter a code": this device asks to join the company the code names. */
   async connect(input: ConnectInput): Promise<RemoteOutgoing> {

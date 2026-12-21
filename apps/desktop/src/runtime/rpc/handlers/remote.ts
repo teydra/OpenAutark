@@ -105,6 +105,30 @@ export function register(table: HandlerTable): void {
     await ctx.extras.remote.decide(id, accept, { ...naming, ...scope, ...(folders?.length ? { accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : {}) });
     return { ok: true as const };
   });
+  // 2.1.87: join codes for a device with nobody at it (a cloud PC) – an Accept given ahead, answered by this device only
+  table.add('remote.invite', { agent: 'person-secure', secure: true, params: {
+    type: 'object',
+    description: 'Owner: a single-use join code (30 minutes) for a PC with nobody at it; `role` worker (default, a CEO\'s device: a member person of its own) or own (one more device of this device\'s person). The code is in this answer only.',
+    properties: { name: { type: 'string', maxLength: 60 }, role: { type: 'string', enum: ['worker', 'own'] } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const name = optText(o, 'name', { max: 60, allowEmpty: true })?.trim();
+    const role = o.role === 'own' || o.role === 'worker' ? o.role : undefined;
+    return ctx.extras.remote.invite({ ...(name ? { name } : {}), ...(role ? { role } : {}) });
+  });
+  table.add('remote.invites', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'Owner: the join codes made here – open, used, expired or revoked in the last day (never the code itself).',
+    properties: {},
+  } }, (_params, ctx) => ctx.extras.remote.invites());
+  table.add('remote.revokeInvite', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Owner: takes a join code back (its id), or every open one ("all").',
+    properties: { id: { type: 'string', maxLength: 40 } },
+    required: ['id'],
+    additionalProperties: false,
+  } }, (params, ctx) => ({ revoked: ctx.extras.remote.revokeInvite(text(input(params), 'id', { max: 40 })) }));
   table.add('remote.qr', { agent: 'open', secure: true, params: {
     type: 'object',
     description: 'Owner: the Company ID and My ID with their QR codes (absent until this device has them).',
