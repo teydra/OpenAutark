@@ -53,7 +53,8 @@ export interface RemoteSelf {
 
 /** A device asking to join, waiting for a person's answer. */
 export interface RemoteIncoming {
-  accountPhone?: boolean;
+  /** A My ID join of this device's own person: Accept may cover the account's other companies here (a phone or a PC). */
+  account?: boolean;
   id: string;
   kind: JoinKind;
   deviceKind: JoinDevice;
@@ -144,6 +145,11 @@ declare module '../api/methods.ts' {
     'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object; later?: { person: string; have: string[] }; except?: string[] } };
     'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object } };
     'profiles.linkLater': { params: { ticket: string; folder: string }; result: { grant: object } };
+    'profiles.takePc': { params: { ticket: string; folder: string }; result: { pc: object; person: string; except: string[] } };
+    'profiles.linkPc': { params: { ticket: string; folder: string }; result: { grant: object; holder: object } };
+    'profiles.mayLinkPc': { params: { folder: string; person: string }; result: { ok: boolean } };
+    'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };
+    'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };
     /** Owner: accept or decline a request waiting here or on another device (`via`) – the joining side names its person. */
     'remote.decide': { params: { folders?: string[]; id: string; accept: boolean; replace?: boolean; as?: string }; result: { ok: true } };
     /** Owner: the Company ID and My ID with their QR codes (absent until this device has them). */

@@ -6,7 +6,7 @@
 // row's code – the agent gets it from the joining side (the person reads it there, or the agent that ran devices.connect
 // there), and a third wrong code declines the row. Who joins is the joining side's
 // pick (CEO 17.12.2026), so the answer is yes or no, sent with the row's own `as` (who joins changed meanwhile: refused); a
-// phone that pairs again ends its older rows, as the window's ticked box does; a phone of this PC's own account is accepted
+// phone that pairs again ends its older rows, as the window's ticked box does; a phone or PC of this PC's own account is accepted
 // for this company only (the window's "This company only" – its "Link profile" stays a choice of the window).
 // Deciding needs Trust AI mode – in Secure mode it is the person's own step (decideText) – on this PC and, for an Accept,
 // on the PC that holds the request: the Accept says it is an agent's (`byAgent`), and a holder in Secure mode refuses it
@@ -70,7 +70,7 @@ function rowOf(row: RemoteIncoming) {
     id: row.id, device: row.name, deviceKind: row.deviceKind, joinsAs: joinsAs(row), // never its code: that comes from the joining side
     endsAt: new Date(row.expiresAt).toISOString(),
     ...(row.via ? { waitsOn: row.via.name } : {}), ...(old ? { replacesOlder: old } : {}),
-    ...(row.accountPhone && !row.via ? { accountPhone: true } : {}),
+    ...(row.account && !row.via ? { account: true } : {}),
   };
 }
 
@@ -159,8 +159,8 @@ export function devicesDecide(link: DeviceLink): ToolDef {
         return failure(`${why}, so I declined its request. It can ask again; I tell the person.`);
       }
       const ends = replaced(row) > 0 && args.replace !== false;
-      // a phone of this PC's own account: "This company only", as the window's button of that name (acceptScope)
-      const scope = row.accountPhone && !row.via ? acceptScope(ctx.services.host.app) : {};
+      // a phone or PC of this PC's own account: "This company only", as the window's button of that name (acceptScope)
+      const scope = row.account && !row.via ? acceptScope(ctx.services.host.app) : {};
       try {
         // byAgent: the holder – this PC or the one the row waits on – takes it only in Trust AI mode
         await link.remote.decide(row.id, true, { ...(row.as !== undefined ? { as: row.as } : {}), ...(ends ? { replace: true } : {}), ...scope, byAgent: true });

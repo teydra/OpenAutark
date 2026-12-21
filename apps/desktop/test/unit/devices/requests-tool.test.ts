@@ -2,7 +2,7 @@
 // tun können"; devices/requests-tool.ts, connect-tool.ts): devices.requests lists the devices asking to join – here or on
 // another device (`via`) – with whom they join as and their end, never their code; devices.decide accepts with the code the
 // joining device shows (the third wrong one declines; a missing or malformed code is no try), as the window's Accept does
-// (`as`, the ticked "Replace", an account phone for this company only), says it is an agent's (`byAgent`) so a holder in
+// (`as`, the ticked "Replace", an account phone or PC for this company only), says it is an agent's (`byAgent`) so a holder in
 // Secure mode refuses it – also from a linked PC –, and refuses a code that differs, Secure mode (in my own words) and
 // anyone but this company's own agent. devices.connect from this company's own agent in Trust AI mode asks as the window
 // does – the profile name, no stop at 'confirm' –; anyone else's still waits for the person's yes.
@@ -307,13 +307,13 @@ test('a phone of this PC\'s own account is accepted for this company only, as th
     }
     const app = { dataDir: first, companies };
     profileLogins(app); // both companies on one profile
-    const mine: RemoteIncoming = { ...PHONE, id: ID.mine, user: { n: 1, name: 'Mia' }, as: '1:', accountPhone: true, via: undefined, replaces: undefined };
+    const mine: RemoteIncoming = { ...PHONE, id: ID.mine, user: { n: 1, name: 'Mia' }, as: '1:', account: true, via: undefined, replaces: undefined };
     const { decided, run } = rig({ rows: [mine], app });
     const out = await run('devices.decide', { id: ID.mine, accept: true, code: '0937' });
     assert.deepEqual(decided, [[ID.mine, true, { as: '1:', alone: true, byAgent: true }]]);
     assert.match((out.structured as Record<string, string>).only, /^this company: Settings › Devices would also have offered Link profile/);
     const listed = (await run('devices.requests', {})).structured as { waiting: Array<Record<string, unknown>> };
-    assert.equal(listed.waiting[0]!.accountPhone, true);
+    assert.equal(listed.waiting[0]!.account, true);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -52,8 +52,8 @@ export interface JoinDeps {
   holdListener(): Promise<(() => void) | undefined>;
   /** POST JSON to `<address>/peer/pair` (or `relay:<fp>`); plain Error on network failure or timeout. */
   post(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
-  /** Applies the opened grant from the device that accepted (grant.ts) and dials the company; throws to fail. */
-  joined(grant: unknown, holder: JoinerInfo, name?: string): Promise<void>;
+  /** Applies the opened grant from the device that accepted (grant.ts) and dials the company; throws to fail. `kind`: what the code was. */
+  joined(grant: unknown, holder: JoinerInfo, name?: string, kind?: JoinKind): Promise<void>;
   changed(): void;
   log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
 }
@@ -255,7 +255,8 @@ export class RemoteJoiner {
   private async ask(candidate: Proven, code: string, name: string | undefined): Promise<Outgoing> {
     const mine = this.deps.self();
     const eph = await sas.newEphemeral();
-    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code });
+    // account: this PC takes the account's other companies itself once it is in (profile-pc.ts) – the other side offers them only to its own person
+    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code, account: true });
     const reply = first.reply;
     const info = parseJoiner(reply.device);
     const ephA = sas.bytesOf(reply.eph);
@@ -339,7 +340,7 @@ export class RemoteJoiner {
     while (out.naming) await out.naming;
     if (this.current !== out) return; // withdrawn while the answer was checked, or its name stayed unconfirmed
     try {
-      await this.deps.joined(grant, { ...out.info, name: labelOf(info.name) }, out.view.myName || undefined);
+      await this.deps.joined(grant, { ...out.info, name: labelOf(info.name) }, out.view.myName || undefined, out.view.kind);
     } catch (error) {
       this.deps.log.warn('company answer not applied', { error: errorText(error), stack: (error as Error)?.stack?.slice(0, 600) });
       return this.end(out, 'failed', `This device could not take the company's answer: ${errorText(error)}`);

@@ -55,6 +55,8 @@ export interface Dev {
   refused: string[];
   /** People an accept marked as joined. */
   joined: string[];
+  /** The company keys this device joined by a code entered here (RemoteDeps.rejoined). */
+  rejoins: string[];
 }
 
 /** A few event-loop turns: the link core's math is asynchronous WebCrypto. */
@@ -74,7 +76,7 @@ export class World {
     const clock = new ManualClock();
     const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock, name });
     const timers = new HandTimers();
-    const dev = { name, address, db, bus, clock, identity, findable: true, off: false, shown: [], notes: [], refused: [], joined: [], repo: new DevicesRepo(db) } as unknown as Dev;
+    const dev = { name, address, db, bus, clock, identity, findable: true, off: false, shown: [], notes: [], refused: [], joined: [], rejoins: [], repo: new DevicesRepo(db) } as unknown as Dev;
     dev.mesh = new DeviceMesh({ db, identity, clock, log: silentLog, bus, timers, random: () => 0.5, dial: async (target) => this.dial(dev, target) });
     dev.mesh.updateSelf({ addresses: [address] });
     const fake = this.realNumbers ? undefined : new FakeNumbers(db, `${name}'s owner`);
@@ -92,6 +94,7 @@ export class World {
       companyName: () => `${name} Co`,
       joinedCompany: () => undefined,
       joinedPc: (personId) => { dev.joined.push(personId); },
+      rejoined: (key) => { dev.rejoins.push(key); },
       createPerson: (person) => {
         const id = `per_${Math.random().toString(36).slice(2, 12)}`;
         if (fake) { fake.addUser(id, person.name, person.role === 'ceo' ? 'ceo' : 'member'); return id; }
