@@ -64,7 +64,7 @@ export interface NotificationSettings {
   pushFor: Array<'todo' | 'blocker' | 'important' | 'done' | 'reply'>;
 }
 
-/** Voice (skill app-settings explains every key). Hearing: this PC's model → a transcription service → the free listening model. */
+/** Voice (skill page autark/settings explains every key). Hearing: this PC's model → a transcription service → the free listening model. */
 export interface VoiceSettings {
   /** Names and terms the recognizer should know (≤ 1000, each ≤ 120 characters); old {term} objects read as their term. */
   vocabulary: string[];

@@ -9,11 +9,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, codeDigits, deviceHint, groupDigits, idHint, incomingWords, joinLine, readCode, typedCode,
-  COMPANY_ID_HINT, ENTER_CODE_HINT, MY_ID_HINT, UPDATE_BACK_MS,
+  acceptDeviceLine, awayText, codeDigits, deviceHint, groupDigits, idHint, incomingWords, inviteHint, joinCodeHint, joinLine, readCode, typedCode,
+  COMPANY_ID_HINT, ENTER_CODE_HINT, JOIN_MADE_HINT, MY_ID_HINT, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
-import { luhnDigit, type RemoteIncoming, type RemoteOutgoing } from '../../../src/shared/model/remote.ts';
+import { luhnDigit, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 
 const CODE = `48291307${luhnDigit('48291307')}`; // a valid code: eight digits and their check digit
 const typo = CODE.slice(0, 8) + String((Number(CODE[8]) + 1) % 10);
@@ -99,9 +99,23 @@ test('a My ID Accept says what it does, so its box is never empty (2.1.28)', () 
   assert.equal(acceptDeviceLine({ name: 'Tower' }, 'Lena'), 'Adds Tower for a new person, Lena', 'a Company ID join naming a new person');
 });
 
+test('a join code row: open until, used, expired, revoked, wrong tries – never the code (2.1.87)', () => {
+  const time = (at: number) => `t${at}`;
+  const invite = (extra: Partial<InviteView>): InviteView => ({ id: 'ai_x', name: 'Cloud PC', role: 'worker', status: 'open', createdAt: 0, expiresAt: 100, ...extra });
+  assert.equal(inviteHint(invite({}), time, 50), 'Open until t100 · member');
+  assert.equal(inviteHint(invite({ wrongTries: 1 }), time, 50), 'Open until t100 · member · 1 wrong try');
+  assert.equal(inviteHint(invite({ wrongTries: 3, role: 'own' }), time, 50), 'Open until t100 · own device · 3 wrong tries');
+  assert.equal(inviteHint(invite({}), time, 100), 'Expired t100 · member', 'its time ran out since the list was read');
+  assert.equal(inviteHint(invite({ status: 'used', usedAt: 70 }), time, 200), 'Used t70 · member');
+  assert.equal(inviteHint(invite({ status: 'revoked', revokedAt: 60 }), time, 200), 'Revoked t60 · member');
+  assert.match(joinCodeHint(true), /once, for 30 minutes.*member “Cloud PC”.*no secrets/);
+  assert.match(joinCodeHint(false), /one more device of yours/);
+  assert.match(JOIN_MADE_HINT, /^Shown only now\..*Node\.js 22\.16/);
+});
+
 test('no join text names one device "the PC" or "your PC"', () => {
   const texts = [
-    ENTER_CODE_HINT, COMPANY_ID_HINT, MY_ID_HINT,
+    ENTER_CODE_HINT, COMPANY_ID_HINT, MY_ID_HINT, joinCodeHint(true), joinCodeHint(false), JOIN_MADE_HINT,
     ...(['confirm', 'waiting', 'accepted', 'declined', 'expired', 'cancelled', 'failed'] as const).flatMap((status) => {
       const line = joinLine(out(status, { kind: 'company' }));
       return [line.title, line.hint];

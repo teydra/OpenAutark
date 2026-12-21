@@ -1,4 +1,4 @@
-// Device tools for agents (computer.*, browser.*, phone.*, devices.list, files.send; devices.connect, .requests, .decide where wired)
+// Device tools for agents (computer.*, browser.*, phone.*, devices.list, files.send; devices.connect, .requests, .decide, .invite where wired)
 // and the peer handlers that let a linked PC run them here: 'tools.call' (a call whose `device` or the agent's home names
 // another PC), 'files.put' (receive-file.ts), 'security.answer' (security/answer-relay.ts) and 'computer.preview'. A
 // call from a linked PC goes through the registry's guest door (tools/registry.ts callAsGuest) – mode, arguments,
@@ -27,6 +27,7 @@ import { phoneInputTools } from '../phone/input-tools.ts';
 import { detectChannel } from '../browser/channel.ts';
 import { bindComputerActivity, type ComputerActivity } from '../computer/activity.ts';
 import { devicesConnect, type DeviceLink } from './connect-tool.ts';
+import { devicesInvite } from './invite-tool.ts';
 import { devicesDecide, devicesRequests } from './requests-tool.ts';
 import { devicesList } from './list-tool.ts';
 import { sendFile } from './send-file.ts';
@@ -46,7 +47,7 @@ export interface DeviceToolDeps {
 export function deviceTools(deps: DeviceToolDeps): ToolDef[] {
   const computer = [...computerTools(deps.computer), ...computerInputTools(deps.computer)].map((tool) => watched(tool, deps.computer.activity));
   // B-080: browser.open where: 'chrome' works in the person's own Chrome through this PC's computer use.
-  const link = deps.link ? [devicesConnect(deps.link), devicesRequests(deps.link), devicesDecide(deps.link)] : [];
+  const link = deps.link ? [devicesConnect(deps.link), devicesRequests(deps.link), devicesDecide(deps.link), devicesInvite(deps.link)] : [];
   return [...computer, ...browserTools(deps.browser, deps.computer), ...phoneTools(deps.phone), ...phoneInputTools(deps.phone), devicesList(deps.link), sendFile, ...link];
 }
 

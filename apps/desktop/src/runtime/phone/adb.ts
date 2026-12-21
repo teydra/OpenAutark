@@ -310,7 +310,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
 
   private async run(args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean }, check?: () => void): Promise<ExecResult> {
     const adb = await this.locate();
-    if (!adb) throw new WorkforceError('unavailable', 'adb (Android platform tools) is not installed on this PC. Install "Android SDK Platform-Tools" (winget install Google.PlatformTools – skill phone-adb) and put adb on the PATH.');
+    if (!adb) throw new WorkforceError('unavailable', 'adb (Android platform tools) is not installed on this PC. Install "Android SDK Platform-Tools" (winget install Google.PlatformTools – knowledge.open devices/adb) and put adb on the PATH.');
     check?.();
     const result = await this.exec(adb, args, { timeoutMs: options.timeoutMs, maxBytes: options.maxBytes ?? 4 * 1024 * 1024 });
     if (result.code !== 0 && !(options.allowFailure && result.code !== null)) {
@@ -349,7 +349,7 @@ export function pickAdbDevice(devices: PhoneDevice[], serial?: string): PhoneDev
   if (usable.length === 1) return usable[0];
   if (usable.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${usable.map((d) => `${d.serial}${d.model ? ` ${d.model}` : ''}`).join(', ')}); pass one as device.`);
   if (devices.length) return ready(devices[0]);
-  throw new WorkforceError('unavailable', 'No Android phone is connected over ADB. Pair one with wireless debugging (phone.pair, skill phone-adb), or connect it by USB with USB debugging on.');
+  throw new WorkforceError('unavailable', 'No Android phone is connected over ADB. Pair one with wireless debugging (phone.pair, knowledge.open devices/adb), or connect it by USB with USB debugging on.');
 }
 
 function ready(device: PhoneDevice): PhoneDevice {

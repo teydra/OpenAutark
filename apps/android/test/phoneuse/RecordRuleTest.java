@@ -109,6 +109,16 @@ public final class RecordRuleTest {
         check(RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, end + 1_900 * ms), false) == null, "opened 1.9 s after the try, looked at later: kept");
         check(RecordRule.UNLOCKED_OTHERWISE.equals(RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, end + 2_100 * ms), false)), "opened 2.1 s after the try: refused");
         check(RecordRule.STILL_LOCKED.equals(RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, -1), true)), "never opened, still locked: refused");
+        // Review of PR 910, F1: only a replay that ended whole is kept; a cancelled or unsent one on the lock screen drops the take.
+        check(RecordRule.padTry(true, 4, true) == RecordRule.PadTry.KEEP, "completed: kept, the unlock proves it");
+        check(RecordRule.padTry(false, 5, true) == RecordRule.PadTry.DROP, "cancelled (a real finger came down) or not sent: the take goes");
+        check(RecordRule.padTry(false, 3, true) == RecordRule.PadTry.NOTHING && RecordRule.padTry(true, 3, true) == RecordRule.PadTry.NOTHING, "under four dots: the keyguard counts nothing, nothing changes");
+        check(RecordRule.padTry(false, 6, false) == RecordRule.PadTry.NOTHING, "off the lock screen: not this rule's");
+        // F4: after two pad tries that left the phone locked, the pad stays off.
+        check(!RecordRule.padSpent(1, end, end + 5_000 * ms), "one try: the pad comes back");
+        check(!RecordRule.padSpent(2, end, end + 1_900 * ms), "two tries, the second may still unlock: wait");
+        check(RecordRule.padSpent(2, end, end + 2_100 * ms), "two tries, still locked after the second: off");
+        for (String why : new String[] { RecordRule.REPLAY_CUT, RecordRule.PAD_OFF }) check(!why.matches(".*\\d.*") && why.contains("✕"), "the line names no number and the way out");
         // F4: a try that began after the lock screen opened is no part of the unlock.
         check(RecordRule.afterUnlock(end + 1, end), "began after the unlock: not kept");
         check(!RecordRule.afterUnlock(end, end), "began at the unlock reading: still the lock screen's");

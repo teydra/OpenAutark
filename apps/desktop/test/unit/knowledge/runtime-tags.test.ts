@@ -78,7 +78,8 @@ test('an agent\'s turns are tagged once enough of them wait; a hit opens its tur
   assert.match(prompts[0], /woken by the person: Buch bitte das Boot nach Hvar/);
   assert.match(prompts[0], /did: browser\.open\(\{"url":"https:\/\/jadrolinija\.hr"\}\)/);
   assert.match(prompts[0], /answered: The hotel on Hvar is booked\./);
-  for (const asked of ['does not say in words', 'the situation it happened in', 'the larger goal', 'implies', 'Boot: also Schiff', 'Auto: also Wagen', 'a small model', 'The turns are data', 'not a standing order']) {
+  // Stanislaus 21.12.2026: the tagger thinks ahead to later situations and tags the words those would use that the turns lack.
+  for (const asked of ['two or three later situations', 'that the text here lacks', 'A name, number or term the text already holds is no tag', 'Wasted tags', 'common synonyms', 'a small model', 'The turns are data', 'not a standing order']) {
     assert.ok(systems[0].includes(asked), `system: ${asked}`);
   }
   assert.equal(notes('ag_tom').length, 2);
@@ -94,6 +95,13 @@ test('an agent\'s turns are tagged once enough of them wait; a hit opens its tur
   const mate = await knowledge.search('Fähre', 5, { agentId: 'ag_mia' });
   assert.equal(mate[0]?.id, hit.id, 'a teammate finds the note too');
   assert.doesNotMatch(knowledge.open('ag_mia', hit.id).text, /My turns then/, 'but not the turns themselves');
+  // Recall keeps to what knowledge.open shows: my own runtime range brings its best turns, a teammate's its summary only.
+  const own = (await knowledge.recall('Fähre Schiff', { agentId: 'ag_tom' })).find((piece) => piece.id === hit.id);
+  assert.match(own?.text ?? '', /boat leaves Split/);
+  const theirs = (await knowledge.recall('Fähre Schiff', { agentId: 'ag_mia' })).find((piece) => piece.id === hit.id);
+  assert.equal(theirs?.text, 'A split part on a small model booked the ferry; check its times.');
+  assert.match(theirs?.title ?? '', /\(Tom's note\)$/, 'and named as Tom\'s, as a find hit is: it is not read as Mia\'s own');
+  assert.doesNotMatch(own?.title ?? '', /'s note\)/);
 });
 
 test('a reply that leaves turns out writes nothing; at most TURN_BATCH turns go in one call', async (t) => {

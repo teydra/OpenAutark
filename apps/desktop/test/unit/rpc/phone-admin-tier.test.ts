@@ -15,7 +15,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { HTTPS_NOTE, blockedNote, can, session } from '../../../src/ui/lib/session.ts';
 import { ANDROID_APP_NOTIFY, pushHint } from '../../../src/ui/settings/connect-text.ts';
 
-const ADMIN = ['remote.state', 'remote.decide', 'remote.connect', 'remote.confirm', 'remote.cancel', 'remote.relay', 'remote.qr', 'remote.newCompanyId',
+const ADMIN = ['remote.state', 'remote.decide', 'remote.connect', 'remote.confirm', 'remote.cancel', 'remote.relay', 'remote.qr', 'remote.newCompanyId', 'remote.invite', 'remote.invites', 'remote.revokeInvite',
   'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'voice.pullLocal'] as const;
 const EVENTS = ['remote.updated', 'relay.updated', 'device.upserted'] as const;
 

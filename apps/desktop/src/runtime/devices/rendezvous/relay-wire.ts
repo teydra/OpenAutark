@@ -17,6 +17,10 @@ export const today = (at: number) => new Date(at).toISOString().slice(0, 10);
 
 export function socketError(error: unknown): string {
   const code = (error as { code?: unknown })?.code;
+  // 2.1.87: a proxy from the environment (http/env-proxy.ts) refused the tunnel or did not answer – its own words, and what helps
+  const message = String((error as { message?: unknown })?.message ?? '');
+  if (code === 'EPROXY' && /^proxy refused \S+: 403\b/.test(message)) return `The meeting server is not reachable: ${message.slice(0, 200)} – allow this host in the network settings of the cloud environment or proxy`;
+  if (message.startsWith('proxy ')) return `The meeting server is not reachable: ${message.slice(0, 200)}`;
   return typeof code === 'string' && /^E[A-Z]+$/.test(code) ? `The meeting server is not reachable (${code})` : 'The meeting server is not reachable';
 }
 

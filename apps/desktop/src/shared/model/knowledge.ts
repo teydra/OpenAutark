@@ -70,6 +70,23 @@ export interface SearchHit {
   score: number;
 }
 
+/** A chat line a recalled piece shows (runtime/knowledge/recall.ts); `key`: one of its range's key lines. */
+export interface RecallLine { messageId: string; conversationId: string; seq: number; key?: boolean }
+
+/** One earlier piece a fresh turn starts with (runtime/knowledge/recall.ts): a tagged chat range with its lines, a runtime range
+ *  with its best turns, a note, a skill or skill page, a document, or a lone chat line. */
+export interface RecallPiece {
+  /** What knowledge.open opens it by. */
+  id: string;
+  kind: 'range' | 'runtime' | 'note' | 'skill' | 'document' | 'line';
+  title: string;
+  /** Its summary, description or the words around the match; never a chat line itself (those are `lines`, rendered by the caller). */
+  text: string;
+  lines: RecallLine[];
+  when?: number;
+  score: number;
+}
+
 /** A skill in the agentskills.io format (SKILL.md with name + description front matter). */
 export interface SkillInfo {
   /** Concrete library copy, not its name: the key of skills.open. Set by the skill library on every copy it finds. */
@@ -88,6 +105,8 @@ export interface SkillInfo {
   main?: true;
   /** B-066: `metadata.always: true` – name and description stand in every prompt its route reaches. */
   always?: true;
+  /** 2.1.89 `metadata.replaces`: old skill names this one took in → the page each became ('' = the skill itself). */
+  replaces?: Record<string, string>;
 }
 
 /** A mode: declarative bundle that turns an agent into a specialist for one kind of work. */

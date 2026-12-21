@@ -11,7 +11,7 @@
 // 19.11.2026: "nenn die nicht nur nach menschlichen Namen … oder einfach nur Firmenberater, Verkaufsagent"): a name given
 // is the name – a first name is the default, never a rule, so "Firmenberater" or "Mara · Firmenberaterin" stand as given. Every hire starts from
 // one short SYSTEM.md, "# Me" (resources/prompts/system.md, org/hire.ts): its name, its role, a line on whether it leads, and its job –
-// the creator's `instructions` (B-078, D15). From then on the file is its own and it grows it (skill system-prompt). The result
+// the creator's `instructions` (B-078, D15). From then on the file is its own and it grows it (skill page team/system-md). The result
 // returns the SYSTEM.md path and its text with one line: how I start them and help them write the file. A hire from the `head` template stands beside me – it reports to
 // the person unless manager names someone.
 // `device` gives a hire its home PC by number (devices.list; default this PC) – like agents.update's device.

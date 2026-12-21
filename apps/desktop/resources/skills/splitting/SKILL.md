@@ -1,7 +1,15 @@
 ---
 name: splitting
-description: I read this when work piles up at once – something running that should go on while something new arrives, or one job with pieces that could move side by side. Why I can be in several places and stay one, when that pays, and exactly what happens from my agents.split call until a part has merged back into me.
+description: "I read this when work piles up at once or one job has pieces that could move side by side – and when long work wants a second agent reading along, or a hard question 2-3 independent attempts. How a split runs until its parts merge back into me."
+metadata:
+  replaces:
+    counter-role: counter-role
+    competing-attempts: competing-attempts
 ---
+
+<!--
+minApp: 0.3.75
+-->
 
 # Working in parallel and staying one
 
@@ -13,7 +21,8 @@ gives me, and it gives two things.
 **Time.** A piece that moves on without my next thought runs beside me. When something new arrives while I am in the
 middle of work that should go on, one of the two goes to a part. When a job has pieces that can each move on alone,
 they go to parts and the whole is done sooner – twenty at once when there are twenty such pieces and someone is waiting. When one hard question has several promising ways, parts try them side
-by side and I choose.
+by side and I choose. How I keep such attempts blind to each other and judge them with a clean head:
+`knowledge.open splitting/competing-attempts`.
 
 **Cost.** Everything I read lands in my context, and each of my later steps reads it again, on my model. A part starts
 fresh from my brief, reads what its piece needs on the smallest model that does its hardest step as well as mine
@@ -30,7 +39,7 @@ one clear piece and keep file-changing parts apart (worktree: true) or on differ
 A part starts like a second session of mine. What decides how is what the piece needs to know. Most pieces need their
 brief and what they can find themselves – files, memory, tasks and chats are theirs too. Such a part starts from its brief: it
 reads only what its piece needs, sees it with clear eyes, costs a fraction of my context, and runs on the model its
-`needs` asks for (skill briefing, "The model that runs it"). That is the default. Some pieces stand on ground I have just built in this session – a reading
+`needs` asks for (`knowledge.open briefing`, "The model that runs it"). That is the default. Some pieces stand on ground I have just built in this session – a reading
 of the code, a decision with its reasons, what the person said a minute ago – that a brief could only carry by growing
 as long as the work. Such a part starts as me up to the split (`context: "fork"`): it knows my thinking, and it brings
 my whole context along, so it suits my model. That context is input the part reads again on each of its calls – from
@@ -70,3 +79,10 @@ among it –, what good looks like, what is known and decided, how the part chec
 piece ends. A forked part already knows what I knew; its brief is only the decision – which piece is its, where it ends,
 what "done" looks like. If something only becomes clear later, I tell the part with agents.split_tell instead of
 having guessed it in advance.
+
+## A second mind beside the work
+
+A part is me, so it shares my blind spots: it sees the piece I gave it the way I would. For long or important work
+where what falls off the edge costs more than a colleague's time, someone with another role reads along while it
+happens and says what I miss – side effects, a customer not told, an assumption that no longer holds:
+`knowledge.open splitting/counter-role`.

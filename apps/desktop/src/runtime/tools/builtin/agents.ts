@@ -79,8 +79,8 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
         worksOn: severalPcs || agent.deviceId ? deviceName(ctx, agent.deviceId) : undefined,
         archivedAt: agent.archivedAt, // E1256AE5: with includeArchived an archived colleague says so
         ...(agent.archivedAt && traced && !traced.has(agent.id) ? { untouched: UNTOUCHED } : {}),
-        avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill agent-portrait
-        ...(agent.look ? { look: agent.look } : {}), // 3.4.24: the team's look lines – skill agent-portrait reads them for the mix-up check
+        avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill page team/portrait
+        ...(agent.look ? { look: agent.look } : {}), // 3.4.24: the team's look lines – team/portrait reads them for the mix-up check
         ...(agent.voice?.name ? { voice: agent.voice.name } : {}), // 3.4.24: its own voice – the skill picks one no teammate has
       };
     });
@@ -132,7 +132,7 @@ const updateAgent = defineTool<UpdateArgs>({
         type: 'object', properties: { color: { type: 'integer', minimum: 0, maximum: 5 }, emoji: { type: 'string', maxLength: 16 }, fileId: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, additionalProperties: false,
         description: '{emoji} ("" shows the initials), {color: 0–5} or {fileId} of a portrait my run made; a photo the person chose stays.',
       },
-      look: { type: 'string', maxLength: 240, description: 'My look in one line: at least two things visible at thumbnail size (hair outline, face shape or age, collar). "" clears it. The skill agent-portrait shows how.' },
+      look: { type: 'string', maxLength: 240, description: 'My look in one line: at least two things visible at thumbnail size (hair outline, face shape or age, collar). "" clears it. knowledge.open team/portrait shows how.' },
       voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 }, tone: { type: 'string', enum: ['low', 'high'] } }, additionalProperties: false, description: '{name, speed, tone}. A name from agents.voices, or "auto": the app picks one no teammate has, with tone "low" for a name that reads as a man\'s, "high" for a woman\'s. {} restores the defaults. Speed (0.25–1.5) works on OpenAI Realtime; Live and Gemini ignore it. A shared voice speaks with the session owner\'s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
     },
     additionalProperties: false,

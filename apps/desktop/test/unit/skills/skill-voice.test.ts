@@ -1,6 +1,7 @@
 // B-075 (owner 04.11.2026, "the AI acts"): shipped skills
 // speak in the reading AI's own voice. Each description says when I read it ("I read this …"), and no description
-// addresses the reader as "you" or hands out a rule ("Use when", "must", "may"). Covers every shipped skill.
+// addresses the reader as "you" or hands out a rule ("Use when", "must", "may"). Covers every shipped skill and each of its pages
+// (a top-level .md beside its SKILL.md that knowledge.open <skill>/<page> loads; its description says when I open it).
 // B-080 (owner 07.11.2026 22:17: "Ihr sollt jetzt autonom versenden"; live 07.11.: bot checks put on his day): no mode,
 // agent template, standing text or skill holds a show-first send gate, and no passage about a captcha hands it
 // to the person's day.
@@ -16,6 +17,11 @@ import { RESOURCES } from '../store/helpers.ts';
 const SKILLS = readdirSync(path.join(RESOURCES, 'skills'), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 
 const read = (name: string) => parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', name, 'SKILL.md'), 'utf8'));
+/** Every page of every shipped skill, as "<skill>/<page>". */
+const PAGES = SKILLS.flatMap((name) => readdirSync(path.join(RESOURCES, 'skills', name)).filter((file) => file.endsWith('.md') && file !== 'SKILL.md').map((file) => `${name}/${file.replace(/\.md$/, '')}`));
+const page = (id: string) => parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', `${id}.md`), 'utf8'));
+/** A skill's SKILL.md and its pages, as one text. */
+const whole = (name: string) => [read(name).body, ...PAGES.filter((id) => id.startsWith(`${name}/`)).map((id) => page(id).body)].join('\n');
 
 test('each description says when I read the skill, in my own voice', () => {
   for (const name of SKILLS) {
@@ -25,11 +31,17 @@ test('each description says when I read the skill, in my own voice', () => {
     assert.match(description, /^I read this /, `${name}: starts with "I read this"`);
     assert.doesNotMatch(description, /\b(you|your|yourself|Use when|Use it when|must|may|allowed|never|only if|ask only)\b/i, `${name}: ${description}`);
   }
+  assert.ok(PAGES.length > 20, PAGES.join(', '));
+  for (const id of PAGES) {
+    const description = String(page(id).data.description);
+    assert.match(description, /^I (open|read) this /, `${id}: starts with "I open this"`);
+    assert.doesNotMatch(description, /\b(you|your|yourself|Use when|Use it when|must|may|allowed|never|only if|ask only)\b/i, `${id}: ${description}`);
+  }
 });
 
 test('the bodies speak as I, not to a "you", outside quoted examples for the person', () => {
-  for (const name of SKILLS) {
-    const prose = read(name).body
+  for (const name of [...SKILLS, ...PAGES]) {
+    const prose = (name.includes('/') ? page(name) : read(name)).body
       .replace(/```[\s\S]*?```/g, '') // ui blocks and code: texts for the person or the machine
       .replace(/`[^`]*`/g, '') // paths, placeholders and app strings stay exact
       .replace(/"[^"]*"/g, ''); // quoted lines the person or the app sees
@@ -40,25 +52,25 @@ test('the bodies speak as I, not to a "you", outside quoted examples for the per
 
 test('lines the app and other tests rely on stay in the skills', () => {
   const body = (name: string) => read(name).body;
-  assert.match(body('ai-providers'), /Every signed-in plan of a provider takes turns/);
+  assert.match(page('autark/models-and-providers').body, /Every signed-in plan of a provider takes turns/);
   assert.match(body('browser-accounts'), /`•••• \(2FA setup key – save it with browser\.save_totp\)`/);
   assert.match(body('browser-accounts'), /"The person has taken over my browser"/);
   assert.match(body('computer-use-windows'), /"Stopped by the person"/);
-  assert.match(body('import-agent-system'), /from "# Me" on \(older files: "## My role" or "## Your role"\) is its own/);
+  assert.match(page('team/import').body, /from "# Me" on \(older files: "## My role" or "## Your role"\) is its own/);
   assert.match(body('money'), /`spend\.note` books what was bought/);
   // identity-sync P5: every phone joins with a code (Company ID or My ID) and Accept; the browser way over a tailnet went
-  assert.match(body('phone-access'), /\*\*Enter a\s+code\*\*/);
-  assert.match(body('phone-access'), /Settings › Devices › \*\*Add a device\*\*/);
-  assert.doesNotMatch(body('phone-access'), /Remote ID|roster|tailscale serve/);
+  assert.match(page('devices/phone-app').body, /\*\*Enter a\s+code\*\*/);
+  assert.match(page('devices/phone-app').body, /Settings › Devices › \*\*Add a device\*\*/);
+  assert.doesNotMatch(whole('devices'), /Remote ID|roster|tailscale serve/);
   // Owner 04.11. (Nachricht 3): no "ask back only when two candidates remain" rule. Like rules.md, I list, then I do it,
   // and one line names what reaches further than the person likely sees.
-  assert.doesNotMatch(body('app-guide'), /two real candidates|goes past the request/);
-  assert.match(body('app-guide'), /by listing them, then I do it; when what I find reaches further than the person likely sees/);
+  assert.doesNotMatch(page('autark/guide').body, /two real candidates|goes past the request/);
+  assert.match(page('autark/guide').body, /by listing them, then I do it; when what I find reaches further than the person likely sees/);
 });
 
 test('B-080: no shipped text holds a send gate, and no passage about a captcha puts it on the person\'s day', () => {
   const md = (dir: string) => readdirSync(path.join(RESOURCES, dir)).filter((name) => name.endsWith('.md')).map((name) => path.join(RESOURCES, dir, name));
-  const files = [...md('modes'), ...md('agents'), ...md('prompts'), ...SKILLS.map((name) => path.join(RESOURCES, 'skills', name, 'SKILL.md'))];
+  const files = [...md('modes'), ...md('agents'), ...md('prompts'), ...SKILLS.map((name) => path.join(RESOURCES, 'skills', name, 'SKILL.md')), ...PAGES.map((id) => path.join(RESOURCES, 'skills', `${id}.md`))];
   assert.ok(files.length > 40, String(files.length));
   for (const file of files) {
     const text = readFileSync(file, 'utf8');

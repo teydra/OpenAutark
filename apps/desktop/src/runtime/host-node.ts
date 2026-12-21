@@ -73,6 +73,8 @@ export interface NodeHostOptions {
   version: string;
   /** Called for notifications (CLI prints them; tests collect them). */
   onNotify?(input: { title: string; body: string }): void;
+  /** 2.1.87: started to join a company (`--join`): its agents come with the link, so no Manager of its own is made. */
+  start?: 'join';
 }
 
 export function createNodeHost(options: NodeHostOptions): Host {
@@ -104,6 +106,6 @@ export function createNodeHost(options: NodeHostOptions): Host {
     onPower: () => () => {},
     idleSeconds: async () => 3600, // nobody sits at a headless runtime
     keepAwake: () => () => {},
-    app: { version: options.version, packaged: false, resourcesDir: options.resourcesDir, dataDir: options.dataDir, executable: process.execPath },
+    app: { version: options.version, packaged: false, resourcesDir: options.resourcesDir, dataDir: options.dataDir, executable: process.execPath, ...(options.start ? { start: options.start } : {}) },
   };
 }
