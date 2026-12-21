@@ -1,6 +1,6 @@
 // Tests for src/runtime/voice/retake.ts (owner 20.12.2026): a person's voice message to an agent whose model cannot hear
-// is heard once more, at low effort, by a model that hears on a free account or a plan above $20 – never on a pay-per-use
-// key, under 'auto' never on a $20 plan, under 'off' never; its delivery waits for the tagged text (chat/delivery.ts);
+// is heard once more, at low effort, by a model that hears on a free account or any plan, $20 plans too (owner 21.12.2026)
+// – never on a pay-per-use key, under 'off' never; its delivery waits for the tagged text (chat/delivery.ts);
 // the text replaces the fast one as a plain body with speakers and unsure places in meta.marks, unless someone changed
 // the words meanwhile. A chat whose agent hears gets no second hearing (it gets the recording itself). Any other recording
 // (file()): heard again once for a reader that cannot hear, the tagged text stored with the file; a turn waits for it.
@@ -15,7 +15,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ListenInput } from '../../../src/runtime/decision/listener.ts';
 import { DeliveryServiceImpl } from '../../../src/runtime/chat/delivery.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
-import { RETAKE_SYSTEM, retakeAvoid, retakeOf, smallPlan, VoiceRetake } from '../../../src/runtime/voice/retake.ts';
+import { RETAKE_SYSTEM, retakeAvoid, retakeOf, VoiceRetake } from '../../../src/runtime/voice/retake.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { storedHearing, storedMarked } from '../../../src/runtime/voice/hear-file.ts';
@@ -47,22 +47,16 @@ function models(accounts: Account[], voice: Record<string, unknown> = {}) {
   } as unknown as Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'>;
 }
 
-test('smallPlan: the $20 plans of Codex and Claude, nothing else', () => {
-  assert.equal(smallPlan(PLUS), true);
-  assert.equal(smallPlan(acc('a', 'codex', { plan: 'Go' })), true);
-  assert.equal(smallPlan(acc('b', 'claude', { plan: 'pro' })), true);
-  assert.equal(smallPlan(MAX), false);
-  assert.equal(smallPlan(acc('c', 'codex', { plan: 'pro' })), false);
-  assert.equal(smallPlan(acc('d', 'codex')), false, 'an unknown tier is not a small one');
-});
-
-test('retakeAvoid: pay-per-use keys always out, $20 plans out under auto, in under on, nothing under off', () => {
-  assert.equal(retakeAvoid(models([PLUS, KEY])), undefined, 'auto: only a $20 plan and a key hear – nothing is heard again');
-  assert.deepEqual(retakeAvoid(models([PLUS, KEY], { retake: 'on' })), ['acc_key'], 'on: the $20 plan may');
-  assert.deepEqual(retakeAvoid(models([PLUS, MAX, KEY]))?.sort(), ['acc_key', 'acc_plus'], 'auto: the larger plan hears, the small one is kept out');
+test('retakeAvoid: pay-per-use keys always out, every plan in (a $20 plan too), nothing under off', () => {
+  assert.deepEqual(retakeAvoid(models([PLUS, KEY])), ['acc_key'], 'auto: a $20 Codex plan hears again (owner 21.12.2026), the key stays out');
+  assert.deepEqual(retakeAvoid(models([acc('acc_go', 'codex', { plan: 'Go' })])), [], 'Codex go too');
+  assert.deepEqual(retakeAvoid(models([acc('acc_pro', 'claude', { plan: 'pro' })])), [], 'Claude pro too');
+  assert.deepEqual(retakeAvoid(models([PLUS, MAX, KEY])), ['acc_key'], 'auto: small and large plans hear, only the key is kept out');
+  assert.deepEqual(retakeAvoid(models([PLUS, KEY], { retake: 'on' })), ['acc_key'], 'an older stored on reads as auto');
   assert.deepEqual(retakeAvoid(models([LOCAL])), [], 'a local model hears for free');
   assert.equal(retakeAvoid(models([LOCAL, MAX], { retake: 'off' })), undefined, 'off: never');
-  assert.equal(retakeAvoid(models([KEY], { retake: 'on' })), undefined, 'a key alone: never billed');
+  assert.equal(retakeAvoid(models([PLUS], { retake: 'off' })), undefined, 'off: never, a $20 plan neither');
+  assert.equal(retakeAvoid(models([KEY])), undefined, 'a key alone: never billed');
 });
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -127,8 +121,8 @@ test('a voice message to a deaf agent is heard again at low effort, held until t
   assert.equal(h.heard.length, 1, 'never heard twice');
 });
 
-test('an agent whose model hears gets no second hearing (the recording goes to it); off and $20-only setups neither', async () => {
-  for (const options of [{ pin: 'ollama:hears' }, { voice: { retake: 'off' } }, { accounts: [PLUS, KEY] }]) {
+test('an agent whose model hears gets no second hearing (the recording goes to it); off and key-only setups neither', async () => {
+  for (const options of [{ pin: 'ollama:hears' }, { voice: { retake: 'off' } }, { accounts: [KEY] }]) {
     const h = setup(options);
     h.voice();
     await tick();
