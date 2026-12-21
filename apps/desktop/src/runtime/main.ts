@@ -36,6 +36,7 @@ import { startDataTasks } from './db/quarantine-task.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
+import { startOwnPicture } from './root/own-picture.ts';
 import { askedStart } from './devices/connect.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
@@ -112,6 +113,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     const initial = company && !current.company ? { company } : {};
     if (current.name !== name || initial.company) s.settings.update({ profile: { name, ...initial } });
   }, () => log.warn('Could not read the local profile'));
+  const offOwnPicture = startOwnPicture({ app: options.host.app, files: s.files, settings: s.settings, bus: s.bus, log }); // 21.12.2026: one picture in all the person's companies
   const network = createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer });
 
   // Linked PCs share chats, tasks, agents, settings, files and secrets (devices/sync) – idle while no PC is linked. Its
@@ -216,6 +218,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     shutdown: (reason) => (closing ??= (async () => {
       log.info('runtime stopping', { reason });
       offProfile();
+      offOwnPicture();
       powerOff();
       offCliUpdate();
       s.texts?.stop();
