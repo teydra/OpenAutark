@@ -162,7 +162,7 @@ await wf.ready; line.textContent = 'tock ' + (await wf.rpc('system.info')).versi
   await shot('04-js-page');
 
   // ---- the example in the skill works as written: it lists open tasks and follows them
-  const skill = await readFile(path.join(root, 'resources/skills/app-data-model/SKILL.md'), 'utf8');
+  const skill = await readFile(path.join(root, 'resources/skills/autark/building-on-autark.md'), 'utf8');
   const copy = await rpc.call('tasks.create', { title: 'Write the copy' });
   const after = await rpc.call('tasks.create', { title: 'Build the page', dependsOn: [copy.id] });
   assert.equal(after.status, 'waiting');

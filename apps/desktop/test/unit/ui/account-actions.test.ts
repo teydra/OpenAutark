@@ -1,6 +1,6 @@
 // B-072 (owner 04.11.2026: fallback switches for all models or one provider are nonsense, the system handles it):
 // Settings › Models has no pay-per-use fallback row, no plan role texts and no "Use in rotation" item; Move up / down
-// stays; every signed-in plan takes turns without any switch (09.11.2026, skill ai-providers says so). The row files are .tsx,
+// stays; every signed-in plan takes turns without any switch (09.11.2026, skill page autark/models-and-providers says so). The row files are .tsx,
 // so this reads their source.
 // Owns: nothing in production.
 
@@ -19,6 +19,6 @@ test('no fallback knobs in Settings › Models; the order stays, every plan take
     assert.ok(!ui.includes(gone), `"${gone}" is gone`);
   }
   assert.match(read('src/ui/settings/AccountRow.tsx'), /label: 'Move up'.*label: 'Move down'/);
-  assert.match(read('resources/skills/ai-providers/SKILL.md'), /Every signed-in plan of a provider takes turns/);
-  assert.doesNotMatch(read('resources/skills/ai-providers/SKILL.md'), /rotation/);
+  assert.match(read('resources/skills/autark/models-and-providers.md'), /Every signed-in plan of a provider takes turns/);
+  assert.doesNotMatch(read('resources/skills/autark/models-and-providers.md'), /rotation/);
 });

@@ -24,7 +24,7 @@ function numberOf(serial: string, ctx: ToolContext): number | undefined {
 }
 
 export async function phoneList(adb: Lister, ctx: ToolContext): Promise<ToolOutput> {
-  if (!(await adb.available())) return text("No phone is connected: the Autark app on the person's phone is not connected to this PC right now, and adb is not installed here (skill phone-access for the app; skill phone-adb: winget install Google.PlatformTools).");
+  if (!(await adb.available())) return text("No phone is connected: the Autark app on the person's phone is not connected to this PC right now, and adb is not installed here (knowledge.open devices/phone-app for the app; knowledge.open devices/adb: winget install Google.PlatformTools).");
   const list = await adb.devices();
   const nearby = notConnected(await adb.discover().catch(() => []), list);
   const dark = darkStore(ctx);
@@ -33,7 +33,7 @@ export async function phoneList(adb: Lister, ctx: ToolContext): Promise<ToolOutp
     return `- ${d.serial} · ${d.state} · ${d.transport === 'autark-app' ? 'Autark app' : 'ADB'}${d.model ? ` · ${d.model}` : ''}${n ? ` · number ${n}` : ''}${dark?.has(d.serial) ? ' · screenDark (no wake key, no screenshot: phone.ui_tree reads it)' : ''}${d.state === 'phone use off' ? USE_OFF_HINT : ''}`;
   });
   const near = nearby.map((n) => `- ${n.address} · ${n.service === 'pairing' ? 'pairing dialog open (phone.pair with the code shown there)' : 'paired phone ready to connect (phone.connect)'}`);
-  if (!lines.length && !near.length) return text("No phone is connected. The person's phone joins with the Autark app (skill phone-access); another one with wireless debugging (skill phone-adb, then phone.pair).");
+  if (!lines.length && !near.length) return text("No phone is connected. The person's phone joins with the Autark app (knowledge.open devices/phone-app); another one with wireless debugging (knowledge.open devices/adb, then phone.pair).");
   const body = [lines.length ? lines.join('\n') : 'No phone is connected.', near.length ? `Nearby:\n${near.join('\n')}` : ''].filter(Boolean).join('\n');
   return { ...text(body), structured: { devices: list.map((d) => (dark?.has(d.serial) ? { ...d, screenDark: true } : d)), nearby } };
 }

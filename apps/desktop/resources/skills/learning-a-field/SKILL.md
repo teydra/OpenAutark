@@ -16,6 +16,10 @@ metadata:
     - finance
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Learning a field before I build on it
 
 Words come to me as easily where I know nothing as where I know much (How I work, "How my mind works"), so the question
@@ -63,7 +67,7 @@ reader's reaction, a number, a run is.
 **How I learn it – from outside, cheapest first.**
 1. What we already have: knowledge.find with the words of the job – the team's skills and notes, the person's earlier
    work in this field and what they said about it.
-2. Skills others wrote: someone already paid for the mistakes I am about to make (skill finding-skills).
+2. Skills others wrote: someone already paid for the mistakes I am about to make (skill skills/finding).
 3. The best there is, itself: five real examples of the best in this form and two ordinary ones – the things, not
    articles about them. I write down what the best share and the ordinary lack, in words one could check.
 4. What people really did: the person's own numbers, inbox, comments and sales first, then public ones – what got an

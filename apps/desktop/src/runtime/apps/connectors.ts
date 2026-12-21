@@ -1,5 +1,5 @@
 // The connector files in <data>/connectors/ – the whole configuration of connected apps, edited by the AI (skill
-// connect-apps) or the person:
+// autark/connected-apps) or the person:
 //   mcp.json   {"mcpServers": {"<name>": {"url": "https://…", "headers": {…}} | {"command": "npx", "args": […], "env": {…}, "cwd": "…"}}}
 //              – the map Claude Code and Cursor use; "disabled": true turns one off;
 //              "tools": {"<MCP tool name>": {"cost": {"usdPerCall": 0.05}}} prices a tool (tool-price.ts).

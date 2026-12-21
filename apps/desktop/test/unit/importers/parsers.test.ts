@@ -1,5 +1,5 @@
 // The YAML subset the team patterns still use for their front matter (runtime/importers/yaml-lite.ts). The importers
-// themselves are gone – the AI reads an existing agent system (skill import-agent-system) and hires with agents.create.
+// themselves are gone – the AI reads an existing agent system (skill page team/import) and hires with agents.create.
 // Owns: these assertions only.
 
 import { test } from 'node:test';

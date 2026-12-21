@@ -2,7 +2,7 @@
 // each section under a fixed name, so a resumed native session gets only the changed ones (agents/volatile-delta.ts).
 // A section says real news only – no counters, no previews of my own lines, times absolute in the person's zone. A split's
 // turn (thread `split:<id>`) drops its main self's sections (SPLIT_SKIP). A failing section is skipped (logged), never fatal.
-// Order: my notes, where I am, the models and now, then the turn's own matters.
+// Order: my notes, my skills (knowledge/catalogue.ts), where I am, the models and now, then the turn's own matters.
 // Owns: those renderings and their caps, "## My calendar" and "## Told the person lately". Never: writes anything.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -24,6 +24,7 @@ import type { PromptTemplates } from './templates.ts';
 import { SPLIT_SKIP, activeSplitsLine, splitFacts, splitSection } from './split-section.ts';
 import { originLines, siblingLines } from '../splits/live-lines.ts';
 import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
+import { catalogueSection } from '../knowledge/catalogue.ts';
 import { homeSection } from '../agent-core/prompt.ts';
 import { aroundSection, ownFileTools, whereSection } from './environment.ts';
 import { workNearbySection } from '../work-presence/context-line.ts';
@@ -125,6 +126,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
   const mode = ownMode(services, input);
   const sections: Array<[string, () => Built]> = [
     ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],
+    ['skills', () => catalogueSection(services, agent, mode)], // 2.1.89: each skill by name, description and its pages' names; texts load on knowledge.open
     ['where', () => whereSection(services)], // this device with its state, this company, the others here
     ['around', () => aroundSection(services, { agent, mode, split: !!split })], // devices, people, folders, what needs a look, the security mode
     ['models', () => modelsSection(services, templates)],

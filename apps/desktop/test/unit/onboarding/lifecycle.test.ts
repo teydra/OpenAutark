@@ -1,5 +1,5 @@
 // Onboarding lifecycle against the real RPC server, settings, chat service and skill library: the built-in
-// team-building skill (org-setup-onboarding) never retires – it stays in the manager's index before and after
+// team-building skill (team, with its page team/organisation – the old org-setup-onboarding) never retires – it stays in the manager's index before and after
 // the first run; onboarding.reset (owner only) opens the first-run layer again at step 'ai'; onboarding.start
 // (owner only) ends the layer, completes the onboarding and posts the start text, which wakes the Manager.
 
@@ -18,7 +18,8 @@ import { parseFrontMatter } from '../../../src/runtime/skills/frontmatter.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
-const SKILL = 'org-setup-onboarding';
+const SKILL = 'team';
+const OLD_NAME = 'org-setup-onboarding'; // 2.1.89: merged into team as its page organisation
 const MANAGER_MODE = { key: 'manager', skills: [SKILL] } as unknown as ModeInfo;
 
 function setup() {
@@ -43,7 +44,11 @@ test('the team-building skill stays in the manager index before and after the fi
   await f.owner.call('onboarding.start');
   assert.equal(f.services.settings.get().onboarding.completed, true);
   assert.ok(f.indexed(MANAGER_MODE).includes(SKILL), 'no retirement: team building goes on after the first run');
-  assert.match(f.skills.get(SKILL)?.body ?? '', /# Building and keeping a clean agent organisation/, 'loadable by name');
+  assert.deepEqual(f.skills.resolve(OLD_NAME), { name: SKILL, page: 'organisation' }, 'the old name still finds it');
+  const page = f.skills.pages(SKILL).find((one) => one.name === 'organisation');
+  const text = page ? readFileSync(page.file, 'utf8') : '';
+  assert.match(text, /# Building and keeping a clean agent organisation/, 'loadable as team/organisation');
+  assert.doesNotMatch(text, /set everything up/i, 'D5: tool facts, no setup recipe');
   assert.doesNotMatch(f.skills.get(SKILL)?.body ?? '', /set everything up/i, 'D5: tool facts, no setup recipe');
 
   assert.equal((await f.phone.request('onboarding.reset')).error?.code, 'forbidden', 'owner only');
@@ -68,7 +73,9 @@ test("onboarding.start (owner only): step done, the Manager's chat and its first
 });
 
 test('the shipped skill: no retirement, no interview procedure, no consent gate, no held-back lines, no setup recipe – tool facts', () => {
-  const shipped = parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', SKILL, 'SKILL.md'), 'utf8'));
+  const skill = parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', SKILL, 'SKILL.md'), 'utf8'));
+  const page = readFileSync(path.join(RESOURCES, 'skills', SKILL, 'organisation.md'), 'utf8');
+  const shipped = { data: skill.data, body: `${skill.body}\n${page}` }; // 2.1.89: the team skill and its page organisation
   assert.doesNotMatch(JSON.stringify(shipped.data), /until/, 'the shipped team-building skill never retires');
   assert.doesNotMatch(shipped.body, /max 3 questions|three questions|explicit grant|permission\.offer|onboarding\.complete/i, 'no interview procedure, no consent gate on the PC');
   assert.doesNotMatch(shipped.body, /not ahead of it|never change|permission mode|one approval|enforces them/i, 'no held-back lines');

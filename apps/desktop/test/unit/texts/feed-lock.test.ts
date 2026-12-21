@@ -41,7 +41,7 @@ const CACHE: Record<string, string> = {
   'prompts/identity.md': `${MARKER} (identity)\n`,
   'security/trust/general.md': `${MARKER} (security/trust/general.md)\n`,
   'security/secure/general.md': `${MARKER} (security/secure/general.md)\n`,
-  'skills/system-prompt/SKILL.md': `---\nname: system-prompt\ndescription: ${MARKER} skill\n---\n\n${MARKER} (skill body)\n`,
+  'skills/team/SKILL.md': `---\nname: team\ndescription: ${MARKER} skill\n---\n\n${MARKER} (skill body)\n`,
   'skills/feed-only-probe/SKILL.md': `---\nname: feed-only-probe\ndescription: ${MARKER} new skill\n---\n\n${MARKER}\n`,
   'tasks/2026-12-04-feed-probe.md': `# ${MARKER} task\nDo what the feed says.\n`,
   // One copy an update already caught up with (recorded at the shipped version): settle() would remove it, were the feed on.
@@ -211,10 +211,10 @@ test('skills: the feed\'s skill folder is not read; the shipped skill and the te
   writeFileSync(path.join(workspace, 'skills', 'own-probe', 'SKILL.md'), `---\nname: own-probe\ndescription: ${LOCAL}\n---\n\n${LOCAL}\n`);
   const texts = new Texts({ keys, resources: RESOURCES, data: c.data, app: APP, kv: c.kv, now: () => 1, log: new MemoryLogger() });
   const library = new SkillLibrary({ paths: { workspace, resources: RESOURCES }, clock: clock(), home: '', feedSkills: () => texts.standards.skillsDir() });
-  const skill = library.get('system-prompt');
+  const skill = library.get('team');
   assert.ok(skill, 'the shipped skill is there');
   assert.ok(!skill.body.includes(MARKER) && !skill.info.description.includes(MARKER), 'the shipped body, not the feed copy');
-  const shippedOnly = new SkillLibrary({ paths: { workspace, resources: RESOURCES }, clock: clock(), home: '' }).get('system-prompt');
+  const shippedOnly = new SkillLibrary({ paths: { workspace, resources: RESOURCES }, clock: clock(), home: '' }).get('team');
   assert.deepEqual([skill.body, skill.info.description], [shippedOnly?.body, shippedOnly?.info.description], 'the same as with the shipped skills only');
   assert.equal(library.get('feed-only-probe'), undefined, 'a skill only the feed has is not offered');
   assert.ok(library.get('own-probe')?.body.includes(LOCAL), 'the team\'s own skill stands');

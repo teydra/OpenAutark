@@ -26,7 +26,7 @@ test('the tool text and the skill offer agents only text ids the app takes (HUMA
   for (const id of taken) assert.equal(refusal(id.replace('<topic>', 'money')), '', `${id}: the app takes it`);
   for (const id of taken) assert.ok(new RegExp(`(?<![\\w/])${id.replace(/[/<>]/g, '\\$&')}(?![\\w/])`).test(offered), `${id} is named in the tool text: ${offered}`);
   assert.doesNotMatch(description, /\bhuman\b|HUMAN\.md/, 'the tool text offers no HUMAN.md');
-  const skill = readFileSync(new URL('../../../resources/skills/system-prompt/SKILL.md', import.meta.url), 'utf8');
+  const skill = readFileSync(new URL('../../../resources/skills/team/system-md.md', import.meta.url), 'utf8'); // system-prompt is the page team/system-md since 2.1.89
   const named = [...skill.matchAll(/`agents\.setText` \([^)]*`id: "([^"]+)"/g)].map((match) => match[1]!);
   assert.ok(named.length >= 1, 'the skill names the id it changes');
   for (const id of named) assert.equal(refusal(id), '', `${id} is offered in the skill but refused`);

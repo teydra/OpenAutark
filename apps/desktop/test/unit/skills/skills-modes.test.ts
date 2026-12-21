@@ -142,15 +142,25 @@ test('agentskills metadata.modes is read; real resources parse', () => {
   assert.ok(list.find(info => info.name === 'remotion-video')!.modes.includes('video'));
 });
 
-test('G1: the app\'s own skills are in no mode\'s index – a query still finds them, no mode offers them as its own', () => {
+// G1 (the app's own skills in no mode's index) ended with 2.1.89: app-guide, app-settings, app-look and phone-access are now
+// pages or the SKILL.md of autark and devices, and an agent reaches them from its catalogue (catalogue → autark →
+// autark/settings), so the merged skill stands in every index. A merged skill reaches the modes its old skills reached together
+// on main (an old skill without `modes` = every mode, `[none]` adds nothing), so the merge moved no mode's index by accident:
+// autark (connect-apps had no modes), devices (answer-my-phone), team (system-prompt), tasks (day), chats and skills (always),
+// splitting (its own SKILL.md had none) in every mode; memory only where memory, memory-hygiene and reference-curator were.
+test('2.1.89: each merged Autark skill reaches the modes its old skills reached, the app\'s own ones included', () => {
   const resources = path.resolve('resources');
   const real = new SkillLibrary({ paths: { workspace: path.join(os.tmpdir(), 'wf-none'), resources }, clock: new ManualClock(), home: '' });
   const modes = new ModeLibrary({ resources, clock: new ManualClock() });
-  const app = ['app-settings', 'app-look', 'app-guide', 'phone-access'];
-  for (const name of app) assert.ok(real.get(name), `${name} stays a shipped skill`);
+  const everywhere = ['autark', 'devices', 'team', 'tasks', 'splitting'];
+  const memoryModes = ['general', 'manager', 'secretary', 'research', 'writing', 'finance'];
+  for (const name of [...everywhere, 'memory', 'chats', 'skills']) assert.ok(real.get(name), `${name} is a shipped skill`);
+  assert.deepEqual([...real.get('memory')!.info.modes].sort(), [...memoryModes].sort());
+  for (const name of everywhere) assert.deepEqual(real.get(name)!.info.modes, [], `${name}: no modes line, as one of its old skills had none`);
   for (const mode of modes.list()) {
-    const own = [...real.indexFor(agent('ag_x'), mode).map(info => info.name), ...mode.skills];
-    assert.deepEqual(own.filter(name => app.includes(name)), [], `mode ${mode.key}`);
+    const index = real.indexFor(agent('ag_x'), mode).map(info => info.name);
+    assert.deepEqual(everywhere.filter(name => !index.includes(name)), [], `mode ${mode.key} indexes every merged skill`);
+    assert.equal(index.includes('memory'), memoryModes.includes(mode.key), `mode ${mode.key}: memory`);
   }
 });
 
