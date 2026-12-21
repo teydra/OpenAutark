@@ -1,7 +1,10 @@
-// The open sources of the model table (table.mts): what each one answers, brought to one list of figures per source, and
-// the exact match of their model names. SOURCES names each with its credit and its licence. None needs an account except
-// Artificial Analysis (generate.mts fetches its list with the key; the `aaIndex` table of a built feed serves as well:
-// there a model is only its base name, its version and effort are not stated).
+// The sources of the model table (table.mts): what each one answers, brought to one list of figures per source, and the
+// exact match of their model names. SOURCES names each with its credit and its licence. None needs an account of ours.
+//   Artificial Analysis' Intelligence Index comes through OpenRouter (21.12.2026: its 31 models in our feed's AA table held
+//   exactly AA's values), one figure per model, the best of the configurations AA ran, no effort and no cost: with
+//   OPENROUTER_API_KEY from its Data API (/api/v1/benchmarks, CC BY 4.0, https://openrouter.ai/docs/cookbook/administration/data-api),
+//   without one from its public model list (/api/v1/models, the same values, no licence stated). Only scores averaged with
+//   the other sources leave this folder, never AA's own figures (Stanislaus, 21.12.2026).
 //   Arena's scores are relative to the models in the same release, so scores of two releases are never mixed.
 //   DeepSWE comes as one CSV in Epoch's zip of all its benchmarks, SWE-rebench as the data inside its page, LLMBenchmark's
 //   cost per solved task as a table of its page.
@@ -12,9 +15,19 @@
 import { inflateRawSync } from 'node:zlib';
 import type { Effort } from '../../apps/desktop/src/shared/model/providers.ts';
 import { baseOf, effortOf } from '../../apps/desktop/src/runtime/models/priors.ts';
-import { parseAaPage } from './generate.mts';
 
 const HUGGING = 'https://datasets-server.huggingface.co';
+const OPENROUTER = 'https://openrouter.ai/api/v1';
+/** The most models one answer of OpenRouter's Data API carries (its max_results, 1–100, default 50); it has no pages. */
+export const AA_API_MOST = 100;
+/** AA through OpenRouter: the Data API with a key (the best AA_API_MOST models AA scored on the index), else the public list. */
+export const AA_VIA = {
+  benchmarks: `${OPENROUTER}/benchmarks?source=artificial-analysis&task_type=intelligence&max_results=${AA_API_MOST}`,
+  models: `${OPENROUTER}/models`,
+  keyEnv: 'OPENROUTER_API_KEY',
+} as const;
+/** The licence of AA's figures read from OpenRouter's public list instead of its Data API. */
+export const AA_LIST_LICENCE = "none stated for OpenRouter's public model list (https://openrouter.ai/api/v1/models), read without an account; only scores averaged with the other sources are published";
 export const URLS = {
   arena: `${HUGGING}/rows?dataset=lmarena-ai%2Fleaderboard-dataset&config=agent&split=latest`,
   // style control, as arena.ai shows its text board first (20.12.2026: the board without it put Opus 5.5 ahead of Fable 5.2)
@@ -26,7 +39,7 @@ export const URLS = {
 } as const;
 /** `skill`: what a source rates in the overall score, each skill one vote there; a source without one is part of no score. */
 export const SOURCES = {
-  aa: { name: 'Artificial Analysis', skill: 'general', credit: 'Artificial Analysis (https://artificialanalysis.ai)', licence: 'its free access allows no redistribution' },
+  aa: { name: 'Artificial Analysis', skill: 'general', credit: 'Artificial Analysis (https://artificialanalysis.ai), Intelligence Index, the best configuration per model, via OpenRouter (https://openrouter.ai/rankings); Artificial Analysis endorses none of these scores', licence: 'CC BY 4.0, OpenRouter Data API (https://openrouter.ai/docs/cookbook/administration/data-api)' },
   epoch: { name: 'Epoch', skill: 'general', credit: "Epoch AI, 'Epoch Capabilities Index' (https://epoch.ai/eci)", licence: 'CC BY' },
   arena: { name: 'Arena', skill: 'agentic', credit: 'Arena (lmarena-ai), agent leaderboard, category overall, field score (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset)', licence: 'CC BY 4.0' },
   swerebench: { name: 'SWE-rebench', skill: 'coding', credit: 'SWE-rebench (https://swe-rebench.com)', licence: 'its dataset CC BY 4.0, its page states none' },
@@ -70,12 +83,12 @@ export interface Figure {
 export interface Answer {
   date: string;
   figures: Figure[];
-  /** Base names only (a feed's aaIndex): the version and the effort behind a figure are unknown. */
-  basesOnly?: boolean;
+  /** Where a source comes by more than one route: the licence of this answer's (SOURCES holds the usual one). */
+  licence?: string;
   /** Rows left out because their name or score is none. */
   skipped?: number;
 }
-export type Get = (url: string, maxBytes?: number) => Promise<Buffer>;
+export type Get = (url: string, maxBytes?: number, headers?: Record<string, string>) => Promise<Buffer>;
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -217,26 +230,66 @@ export function readLlmbenchmark(html: string): Answer {
   return whole('LLMBenchmark', figures, rows.length, /\bread <time datetime="([^"]*)"/.exec(html)?.[1]);
 }
 
-/** AA's pages, or a built feed with its `aaIndex` table, → figures. */
-export function readAa(json: unknown, date: string): Answer {
-  const index = record(json).aaIndex;
-  if (index) {
-    const bases = Object.entries(record(index));
-    const figures = bases.flatMap(([name, score]): Figure[] => (onScale(score) && baseOf(name) === name ? [{ name, score }] : []));
-    return { ...whole('Artificial Analysis', figures, bases.length, date), basesOnly: true };
+/**
+ * AA's Intelligence Index as OpenRouter passes it on, recorded as `{ via, date, models: [{ id, name, score }] }` (aaText):
+ * one figure per model, the best of the configurations AA ran, so no effort. A name drops OpenRouter's "Maker: " in front;
+ * the maker is the first part of the id; of two entries with one name the higher counts.
+ */
+export function readAaVia(text: string): Answer {
+  const { via, date, models } = record(JSON.parse(text));
+  if (via !== 'benchmarks' && via !== 'models') throw new Error('Artificial Analysis: no route named');
+  if (!Array.isArray(models)) throw new Error('Artificial Analysis: no list of models');
+  const top = new Map<string, Figure>();
+  for (const item of models.map(record)) {
+    const id = typeof item.id === 'string' ? item.id : '';
+    const name = plainName(typeof item.name === 'string' ? item.name.replace(/^[^:]{1,40}:\s+/, '') : undefined);
+    if (!name || !onScale(item.score) || id.includes(':')) continue; // "…:free", "…:batch": the same model once more
+    const org = plainName(id.split('/')[0]);
+    if (!((top.get(name)?.score ?? -1) >= item.score)) top.set(name, { name, ...(org ? { org } : {}), score: item.score });
   }
-  const rated = (Array.isArray(json) ? json : [json]).flatMap(parseAaPage).filter((row) => row.intelligence !== undefined); // none = AA has not measured it
-  const figures = rated.flatMap((row): Figure[] => {
-    const name = plainName(row.name);
-    return name && onScale(row.intelligence) ? [{ name, effort: statedEffort(name), score: row.intelligence, ...(row.taskCost !== undefined ? { cost: row.taskCost } : {}) }] : [];
+  const day = typeof date === 'string' ? date.slice(0, 10) : undefined;
+  return { ...whole('Artificial Analysis', [...top.values()], models.length, day), ...(via === 'models' ? { licence: AA_LIST_LICENCE } : {}) };
+}
+
+/** AA's index from OpenRouter's Data API (aaText), dated by the answer's `as_of`. */
+async function aaFromApi(get: Get, key: string): Promise<string> {
+  const { data, meta } = record(JSON.parse(String(await get(AA_VIA.benchmarks, MAX_BYTES, { Authorization: `Bearer ${key}` }))));
+  const about = record(meta);
+  if (about.source !== 'artificial-analysis' || !Array.isArray(data)) throw new Error('an answer of another shape');
+  if (data.length >= AA_API_MOST) console.log(`::warning::Artificial Analysis via OpenRouter's Data API: ${data.length} models, the most one answer carries – the models below them have no AA figure in this run`);
+  const models = data.map(record).map((item) => ({ id: item.model_permaslug, name: item.display_name, score: item.intelligence_index }));
+  return JSON.stringify({ via: 'benchmarks', date: about.as_of, citation: about.citation, models });
+}
+
+/**
+ * AA's index through OpenRouter as one text (readAaVia): with a key from its Data API, dated by the answer's `as_of`; else,
+ * and when the Data API fails (a lapsed key, a new shape), from its public model list, dated the day it was read, so a
+ * broken key never freezes the table on the committed one. The key goes into the request header only, never into the text
+ * or an error.
+ */
+async function aaText(get: Get, env: Env = {}): Promise<string> {
+  const key = env[AA_VIA.keyEnv]?.trim();
+  if (key) {
+    try {
+      return await aaFromApi(get, key);
+    } catch (error) {
+      const why = (error instanceof Error ? error.message : 'failed').replaceAll(key, '[key]').slice(0, 200);
+      console.log(`::warning::Artificial Analysis via OpenRouter's Data API: ${why} – read from OpenRouter's public model list instead`);
+    }
+  }
+  const { data } = record(JSON.parse(String(await get(AA_VIA.models, MAX_BYTES))));
+  if (!Array.isArray(data)) throw new Error("Artificial Analysis via OpenRouter: no list in OpenRouter's models");
+  const models = data.map(record).flatMap((item) => {
+    const score = record(record(item.benchmarks).artificial_analysis).intelligence_index;
+    return typeof item.id === 'string' && !item.id.includes(':') && score !== null && score !== undefined ? [{ id: item.id, name: item.name, score }] : [];
   });
-  return whole('Artificial Analysis', figures, rated.length, date);
+  return JSON.stringify({ via: 'models', date: new Date().toISOString().slice(0, 10), models });
 }
 
 const onScale = (score: unknown): score is number => num(score) !== undefined && (score as number) > 0 && (score as number) <= 100;
 
-async function load(url: string): Promise<{ status: number; bytes: Buffer }> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+async function load(url: string, headers?: Record<string, string>): Promise<{ status: number; bytes: Buffer }> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), ...(headers ? { headers } : {}) });
   return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
@@ -244,9 +297,9 @@ async function load(url: string): Promise<{ status: number; bytes: Buffer }> {
  * One GET. A connection that hangs or breaks gets another try, and so does a 503: Hugging Face's filter answers in 0.3 s or
  * not within 90 (19.12.2026), and its dataset server answers 503 now and then (20.12.2026).
  */
-const getFile: Get = async (url, maxBytes = MAX_BYTES) => {
+const getFile: Get = async (url, maxBytes = MAX_BYTES, headers) => {
   const once = async () => {
-    const answer = await load(url);
+    const answer = await load(url, headers);
     if (answer.status === 503) throw new Error('HTTP 503');
     return answer;
   };
@@ -346,10 +399,11 @@ export const FIRSTS = {
   read: readFirsts,
 };
 
-/** The sources that need no account; AA's list comes from generate.mts fetchAa. */
-export type OpenId = Exclude<SourceId, 'aa'>;
-/** Each open source as one text: its file in a recorded folder (table.mts --recorded, --save), how it is fetched, how it is read. */
-export const RECORDS: Record<OpenId, { file: string; text: (get: Get) => Promise<string>; read: (text: string) => Answer }> = {
+/** The environment a fetch may read: OPENROUTER_API_KEY (AA_VIA). */
+export type Env = Record<string, string | undefined>;
+/** Each source as one text: its file in a recorded folder (table.mts --recorded, --save), how it is fetched, how it is read. */
+export const RECORDS: Record<SourceId, { file: string; text: (get: Get, env?: Env) => Promise<string>; read: (text: string) => Answer }> = {
+  aa: { file: 'openrouter-aa.json', text: aaText, read: readAaVia },
   epoch: { file: 'epoch.csv', text: async (get) => String(await get(URLS.epoch)), read: readEpoch },
   arena: { file: 'arena.json', text: async (get) => JSON.stringify(await boardPages(URLS.arena, get)), read: (text) => readArena([JSON.parse(text)].flat()) },
   swerebench: { file: 'swerebench.html', text: async (get) => String(await get(URLS.swerebench, MAX_BYTES_SWEREBENCH)), read: readSwerebench },
@@ -358,8 +412,8 @@ export const RECORDS: Record<OpenId, { file: string; text: (get: Get) => Promise
   votes: { file: 'votes.json', text: async (get) => JSON.stringify(await boardPages(URLS.votes, get)), read: (text) => readVotes([JSON.parse(text)].flat()) },
 };
 /** A source's text, fetched now, as its recorded file holds it. */
-export const fetchText = (id: OpenId, get: Get = getFile) => RECORDS[id].text(get);
-export const FETCH = Object.fromEntries(Object.entries(RECORDS).map(([id, { text, read }]) => [id, async (get: Get = getFile) => read(await text(get))])) as Record<OpenId, (get?: Get) => Promise<Answer>>;
+export const fetchText = (id: SourceId, get: Get = getFile, env: Env = {}) => RECORDS[id].text(get, env);
+export const FETCH = Object.fromEntries(Object.entries(RECORDS).map(([id, { text, read }]) => [id, async (get: Get = getFile, env: Env = {}) => read(await text(get, env))])) as Record<SourceId, (get?: Get, env?: Env) => Promise<Answer>>;
 
 /** What baseOf drops from a name's end: effort and noise words, numbers of four digits and more. */
 const dropped = (word: string) => baseOf(`x ${word}`) === 'x';
@@ -422,31 +476,23 @@ export function matchModels(answers: Answers): { models: Matched[]; report: stri
     model.figures[id] = [...model.figures[id] ?? [], ...figures];
     models.set(key, model);
   };
-  const versions = new Map<string, Set<string>>();
   for (const id of new Set<SourceId>(['epoch', 'arena', ...SOURCE_IDS])) { // the first one that knows a model names it
     const answer = answers[id];
-    if (!answer || answer.basesOnly) continue;
+    if (!answer) continue;
     const seen = new Map<string, Figure[]>();
     for (const figure of answer.figures) {
       const base = nameOf(figure.name);
       const version = versionOf(figure.name);
-      versions.set(base, (versions.get(base) ?? new Set()).add(version));
       const place = `${version ? `${base} ${version}` : base}|${figure.effort ?? ''}`;
       seen.set(place, [...seen.get(place) ?? [], figure]);
     }
     for (const [place, figures] of seen) {
-      if (figures.length > 1 && id !== 'aa') { // AA lists variants of one effort ("with fallback"): its best one counts, as in the feed
+      if (figures.length > 1) {
         report.push(`${SOURCES[id].name}: ${figures.map((figure) => figure.name).join(' and ')} are one name – left out`);
         continue;
       }
       add(place.slice(0, place.indexOf('|')), figures[0].name.replace(/\s*[([][^)\]]*[)\]]/g, (group) => (statedEffort(group) ? '' : group)).trim(), id, figures);
     }
-  }
-  for (const figure of answers.aa?.basesOnly ? answers.aa.figures : []) {
-    const base = nameOf(figure.name);
-    const known = [...versions.get(base) ?? []];
-    if (known.length > 1) report.push(`${SOURCES.aa.name}: ${figure.name} ${figure.score} could be any of ${known.map((version) => (version ? `"${version}"` : 'the plain name')).join(', ')} – left out`);
-    else add(known[0] ? `${base} ${known[0]}` : base, figure.name, 'aa', [figure]);
   }
   const keyFor = (name: string) => {
     const base = nameOf(name), version = versionOf(name);
