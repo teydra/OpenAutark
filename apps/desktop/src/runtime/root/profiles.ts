@@ -22,9 +22,12 @@ export function profileLogins(app: App): string | undefined {
   return storeId === LEGACY ? root : path.join(root, '.profiles', storeId);
 }
 
-function profile(id: string, name: string, photo?: string | null): LocalProfile {
+const FILE_ID = /^[0-9a-f]{64}$/;
+
+function profile(id: string, name: string, photo?: string | null, photoOf?: unknown): LocalProfile {
   const stem = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '.').replace(/^\.|\.$/g, '').slice(0, 24) || 'me';
-  return { id, name, username: stem, ...(photo ? { photo } : {}) };
+  const of = photo && typeof photoOf === 'string' && FILE_ID.test(photoOf) ? photoOf : undefined;
+  return { id, name, username: stem, ...(photo ? { photo } : {}), ...(of ? { photoOf: of } : {}) };
 }
 
 export function localProfile(app: App): LocalProfile | undefined {
@@ -34,7 +37,7 @@ export function localProfile(app: App): LocalProfile | undefined {
   if (!existsSync(file)) return profile(own.id, nameOf(app.dataDir) ?? '');
   const saved = readJson(file);
   if (saved.id !== own.id || typeof saved.name !== 'string') throw new WorkforceError('conflict', 'Unreadable local profile.');
-  return profile(own.id, saved.name, saved.photo); // the username always follows the name
+  return profile(own.id, saved.name, saved.photo, saved.photoOf); // the username always follows the name
 }
 
 export function profileEntries(app: App, entries: CompanyEntry[]): CompanyEntry[] {
@@ -53,21 +56,26 @@ function check(name: string, photo?: string | null): void {
   if (photo && (photo.length > 48000 || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(photo))) throw new WorkforceError('bad_request', 'Choose a smaller photo.');
 }
 
-function save(dir: string, id: string, name: string, photo?: string | null): LocalProfile {
+function save(dir: string, id: string, name: string, photo?: string | null, photoOf?: string): LocalProfile {
   check(name, photo);
-  const result = profile(id, name.trim(), photo);
+  const result = profile(id, name.trim(), photo, photoOf);
   writeAtomic(profileFile(dir, id), JSON.stringify(result));
   return result;
 }
 
 const NO_RECORD = 'The record of this PC\'s profiles cannot be read. Nothing was changed.';
 
-export function saveProfile(app: App, name: string, photo?: string | null): LocalProfile {
+/**
+ * The name, and with `photo` the thumbnail the PC's lists show (null removes it); `photoOf` names the company file it was
+ * made from (ui/shell/LocalProfile.tsx keeps it in step with the picture). Without `photo` the thumbnail stays.
+ */
+export function saveProfile(app: App, name: string, photo?: string | null, photoOf?: string): LocalProfile {
   check(name, photo);
   const own = bound(app);
   if (!app.companies || !own) throw new WorkforceError('unavailable', 'No profile on this PC.');
   if (own.failed) throw new WorkforceError('unavailable', NO_RECORD);
-  return save(app.companies.dir, own.id, name, photo === undefined ? localProfile(app)!.photo : photo);
+  const before = localProfile(app)!;
+  return photo === undefined ? save(app.companies.dir, own.id, name, before.photo, before.photoOf) : save(app.companies.dir, own.id, name, photo, photoOf);
 }
 
 /**
@@ -78,7 +86,7 @@ export function saveProfile(app: App, name: string, photo?: string | null): Loca
 export function renamedElsewhere(app: App, before: string | undefined, after: string): void {
   const own = localProfile(app);
   if (!app.companies || !own || !after.trim() || own.name !== before?.trim() || !existsSync(profileFile(app.companies.dir, own.id))) return;
-  save(app.companies.dir, own.id, after, own.photo);
+  save(app.companies.dir, own.id, after, own.photo, own.photoOf);
 }
 
 /** Exactly the person the picker showed under this id (ui/shell/LocalProfile.tsx: this company first, then the first with it). */
@@ -117,7 +125,7 @@ export function joinProfile(app: App, entries: CompanyEntry[], profileId: string
   try {
     owners(app, (db) => {
       if (!apart) joinUsers(db, own.id, person.id);
-      if (!existsSync(profileFile(dir, person.id))) save(dir, person.id, shown.name, shown.photo); // so its name follows (followProfile)
+      if (!existsSync(profileFile(dir, person.id))) save(dir, person.id, shown.name, shown.photo, shown.photoOf); // so its name follows (followProfile)
       bind(app.dataDir, { ...own, id: person.id });
     });
   } catch { throw new WorkforceError('unavailable', NO_RECORD); }
@@ -136,7 +144,7 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
   const account = picked?.shown ?? save(dir, randomUUID(), input.name ?? '', input.photo);
   const person: Bound = picked?.person ?? { id: account.id, storeId: account.id };
   try { owners(app, () => {}); } catch { /* a new home stays unknown */ } // before the binding: one without a record tells of a lost one
-  if (picked && !existsSync(profileFile(dir, account.id))) save(dir, account.id, account.name, account.photo);
+  if (picked && !existsSync(profileFile(dir, account.id))) save(dir, account.id, account.name, account.photo, account.photoOf);
   const id = nextCompanyId(readdirSync(dir));
   const folder = path.join(dir, id);
   mkdirSync(folder);
@@ -165,7 +173,7 @@ export function dropHandedCode(app: App): void {
 
 /** Keep the existing name field as a compatibility view for company members and prompts.
  * Only explicit profile saves fan out; editing company settings cannot rename a profile. */
-export function followProfile(app: App, apply: (name: string, company?: string) => void, failed: () => void): () => void {
+export function followProfile(app: App, apply: (name: string, company: string | undefined, account: LocalProfile) => void, failed: () => void): () => void {
   if (!app.companies) return () => {};
   const { dir } = app.companies;
   const own = bindingFile(app.dataDir);
@@ -181,7 +189,10 @@ export function followProfile(app: App, apply: (name: string, company?: string) 
         if (file) watchFile(file, options, refresh);
       }
       if (person?.failed) failed();
-      else if (person?.written && existsSync(file!)) apply(localProfile(app)!.name, person.company);
+      else if (person?.written && existsSync(file!)) {
+        const account = localProfile(app)!;
+        apply(account.name, person.company, account);
+      }
     } catch { failed(); }
   };
   refresh();
