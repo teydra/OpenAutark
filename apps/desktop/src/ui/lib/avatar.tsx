@@ -73,7 +73,8 @@ export function Avatar(props: AvatarProps) {
   // Stanislaus 21.12.2026: no coloured initials flash before a picture – its place stays empty while it loads (or, with
   // `pending`, while the caller does not know yet who it is); initials only for a picture that does not come.
   const gaveUp = useWaited(image ? null : fileId, PICTURE_WAIT_MS);
-  const pending = !image && (props.pending || (fileId !== null && !gaveUp));
+  const unknownTooLong = useWaited(props.pending ? 'pending' : null, PICTURE_WAIT_MS); // review 907: settings that do not come leave no empty place forever
+  const pending = !image && ((props.pending === true && !unknownTooLong) || (fileId !== null && !gaveUp));
   const content = image
     ? <img src={image} alt="" />
     : pending ? null

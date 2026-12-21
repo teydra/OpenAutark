@@ -173,7 +173,7 @@ export function dropHandedCode(app: App): void {
 
 /** Keep the existing name field as a compatibility view for company members and prompts.
  * Only explicit profile saves fan out; editing company settings cannot rename a profile. */
-export function followProfile(app: App, apply: (name: string, company: string | undefined, account: LocalProfile) => void, failed: () => void): () => void {
+export function followProfile(app: App, apply: (name: string, company?: string) => void, failed: () => void): () => void {
   if (!app.companies) return () => {};
   const { dir } = app.companies;
   const own = bindingFile(app.dataDir);
@@ -189,10 +189,7 @@ export function followProfile(app: App, apply: (name: string, company: string | 
         if (file) watchFile(file, options, refresh);
       }
       if (person?.failed) failed();
-      else if (person?.written && existsSync(file!)) {
-        const account = localProfile(app)!;
-        apply(account.name, person.company, account);
-      }
+      else if (person?.written && existsSync(file!)) apply(localProfile(app)!.name, person.company);
     } catch { failed(); }
   };
   refresh();

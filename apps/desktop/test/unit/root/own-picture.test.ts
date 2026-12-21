@@ -37,7 +37,9 @@ function pc(label: string, names: string[]) {
   return { company, blob };
 }
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const bytes = (text: string) => new TextEncoder().encode(text);
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/** A made-up picture: a PNG's signature, then `text`. */
+const bytes = (text: string) => new Uint8Array([...PNG, ...new TextEncoder().encode(text)]);
 
 test('the picture comes from another company of the same person, only as the same bytes', async () => {
   const p = pc('same', ['Alex Lane', 'Alex Lane', 'Kim', 'Alex Lane']);
@@ -52,8 +54,50 @@ test('the picture comes from another company of the same person, only as the sam
   assert.equal(await pictureFromSibling(p.company(1), kims), undefined, 'another person\'s company keeps its files');
   const forged = p.blob(4, bytes('other bytes'), 'e'.repeat(64));
   assert.equal(await pictureFromSibling(p.company(1), forged), undefined, 'bytes whose hash is not the id are not the picture');
+  const text = new TextEncoder().encode('not a picture, a note of Alex');
+  assert.equal(await pictureFromSibling(p.company(1), p.blob(2, text)), undefined, 'review 907: a picture only, never another kind of file');
   writeFileSync(path.join(p.company(2).dataDir, REMOVED_FILE), '{}');
   assert.equal(await pictureFromSibling(p.company(1), id), undefined, 'a removed company gives nothing');
+});
+
+test('review 907: a copy that found no bytes is tried again by the timer, a bounded number of times, without a restart', async () => {
+  const p = pc('later', ['Alex Lane', 'Alex Lane', 'Alex Lane']);
+  const picture = bytes('picture of Alex, later');
+  const id = sha(picture);
+  const rows = new Map<string, Uint8Array>();
+  let changed = () => {};
+  const off = startOwnPicture({
+    app: p.company(1),
+    files: { get: (fileId) => rows.has(fileId) ? { id: fileId } as never : undefined, put: async (data) => { const ref = sha(data); rows.set(ref, data); return { id: ref } as never; } },
+    settings: { get: () => ({ profile: { avatarFileId: id } }) as never },
+    bus: { on: (_event, listener) => { changed = listener; return () => { changed = () => {}; }; } },
+    log: { info() {}, warn() {} },
+    retryMs: [60, 60, 60, 60, 60],
+  });
+  const settle = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
+  await settle();
+  assert.equal(rows.size, 0, 'no company has the bytes yet');
+  for (let i = 0; i < 5; i += 1) changed(); // a burst of settings changes does not use the tries up
+  await settle();
+  assert.equal(rows.size, 0);
+  p.blob(2, picture); // the other company's file arrives from another PC
+  await settle(450);
+  assert.deepEqual(rows.get(id), picture, 'taken by the retry, no restart needed');
+  off();
+
+  const q = pc('never', ['Alex Lane', 'Alex Lane']);
+  let reads = 0;
+  const stop = startOwnPicture({
+    app: q.company(1),
+    files: { get: () => undefined, put: async () => { throw new Error('not reached'); } },
+    settings: { get: () => { reads += 1; return { profile: { avatarFileId: 'c'.repeat(64) } } as never; } },
+    bus: { on: () => () => {} },
+    log: { info() {}, warn() {} },
+    retryMs: [10, 10],
+  });
+  await settle(120);
+  assert.equal(reads, 3, 'the first try and two retries, then not before the next start');
+  stop();
 });
 
 test('a company that names the picture without its bytes stores them once; one that has them leaves them', async () => {

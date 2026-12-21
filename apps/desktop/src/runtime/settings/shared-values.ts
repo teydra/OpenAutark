@@ -43,6 +43,14 @@ export const SHARED_PATHS: readonly string[] = SECTIONS.flatMap((section) => sec
 /** Who uses this PC: 'shared' is the stricter value and wins wherever two companies differ. */
 export const PC_USE = 'security.pcUse';
 
+/**
+ * Review 907 (21.12.2026, one picture on every PC): the keys a company that takes them over sends on as its own change,
+ * when the person made it here – so a PC that holds only that company gets the picture too. A value another PC sent
+ * (written `synced`) is taken over quietly, as every other key: each person's change makes at most one line per company
+ * of the PC it was made on, and nothing goes round.
+ */
+export const CARRIED: ReadonlySet<string> = new Set(['profile.avatarFileId']);
+
 const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The value of 'section.key' in force in `settings` (its default when absent, null when it has none). */
@@ -127,14 +135,14 @@ export class SharedValues {
     return this.person(this.app.dataDir, name) ? [...SHARED_PATHS] : SHARED_PATHS.filter((key) => scopeOf(key) === 'device');
   }
 
-  /** The value shared under `key` (undefined: none yet, or one that cannot be read). */
-  read(key: string, name: string | undefined): { value: unknown } | undefined {
+  /** The value shared under `key` (undefined: none yet, or one that cannot be read); `synced`: another PC sent it. */
+  read(key: string, name: string | undefined): { value: unknown; synced: boolean } | undefined {
     const file = this.file(key, name);
     if (!file) return undefined;
     const read = readText(file, { maxBytes: VALUE_MAX_BYTES });
     if (read.kind === 'missing') return undefined;
     const data = read.kind === 'ok' ? parseText(read.text).data : undefined;
-    if (data && Object.hasOwn(data, 'value')) { this.said.delete(file); return { value: data.value }; }
+    if (data && Object.hasOwn(data, 'value')) { this.said.delete(file); return { value: data.value, synced: data.synced === true }; }
     if (!this.said.has(file)) this.deps.log?.warn('shared setting not usable, the last value stays', { file });
     this.said.add(file);
     return undefined;
@@ -154,10 +162,10 @@ export class SharedValues {
     return data && Object.hasOwn(data, key) ? data[key] : undefined;
   }
 
-  /** Writes `value` under `key`; throws when it cannot be written. */
-  write(key: string, name: string | undefined, value: unknown): void {
+  /** Writes `value` under `key` (`synced`: another PC sent it); throws when it cannot be written. */
+  write(key: string, name: string | undefined, value: unknown, synced = false): void {
     const file = this.file(key, name);
-    if (file) writeAtomic(file, textOf(value), this.watcher);
+    if (file) writeAtomic(file, textOf(value, synced), this.watcher);
   }
 
   /** Gives every key that has no value yet its first one (see the header); `mine` stands in for a person just named. */
@@ -172,8 +180,17 @@ export class SharedValues {
       const values = from.map((company) => valueAt(company.data, key, this.deps.pc));
       if (!values.length && mine) values.push(valueAt(mine, key, this.deps.pc));
       const file = this.file(key, name)!;
-      const text = textOf(firstValue(key, values, this.deps.pc));
-      try { if (create(file, text)) this.watcher.wrote(file, text); } catch (error) {
+      const value = firstValue(key, values, this.deps.pc);
+      const text = textOf(value);
+      try {
+        if (!create(file, text)) continue;
+        this.watcher.wrote(file, text);
+        // Review 907: a company whose own value gives way (two pictures of one person) keeps it in before/<company>.json
+        // (keepBefore above), and the log says so once – never the value itself, which can be the notes about the person.
+        const usual = valueAt({}, key, this.deps.pc);
+        const gave = from.filter((_, i) => !isDeepStrictEqual(values[i], value) && !isDeepStrictEqual(values[i], usual));
+        if (gave.length) this.deps.log?.info('a company\'s own setting gave way to the shared one, kept in its earlier settings', { key, companies: gave.map((company) => company.id), kept: BEFORE });
+      } catch (error) {
         this.deps.log?.warn('shared setting not written', { key, error: String(error) });
       }
     }
@@ -208,17 +225,31 @@ export class SharedValues {
     });
   }
 
-  /** Keeps what a company's own file said for the shared keys, once. */
+  /**
+   * Keeps what a company's own file said for the shared keys, once each: a key shared since the record was made (review
+   * 907: profile.avatarFileId, 21.12.2026) is added to it, before any company takes the shared value over.
+   */
   private keepBefore(company: { id: string; data: Plain }): void {
     const kept: Plain = {};
     for (const key of SHARED_PATHS) kept[key] = valueAt(company.data, key, this.deps.pc);
-    try { create(path.join(this.dir, BEFORE, `${company.id}.json`), `${JSON.stringify(kept, null, 2)}\n`); } catch (error) {
+    const file = path.join(this.dir, BEFORE, `${company.id}.json`);
+    try {
+      if (create(file, beforeText(kept))) return;
+      const read = readText(file, { maxBytes: VALUE_MAX_BYTES * 4 });
+      const data = read.kind === 'ok' ? parseText(read.text).data : undefined;
+      const added = data ? SHARED_PATHS.filter((key) => !Object.hasOwn(data, key)) : [];
+      if (!data || !added.length) return; // unreadable: left as it is
+      for (const key of added) data[key] = kept[key];
+      writeAtomic(file, beforeText(data));
+    } catch (error) {
       this.deps.log?.warn('earlier settings not kept', { company: company.id, error: String(error) });
     }
   }
 }
 
-const textOf = (value: unknown): string => `${JSON.stringify({ value: value ?? null })}\n`;
+/** A value file; an older version reads only its value. */
+const textOf = (value: unknown, synced = false): string => `${JSON.stringify({ value: value ?? null, ...(synced ? { synced } : {}) })}\n`;
+const beforeText = (kept: Plain): string => `${JSON.stringify(kept, null, 2)}\n`;
 
 /** The first value of `key` from what the companies say, in their order. */
 function firstValue(key: string, values: readonly unknown[], pc: PcDefaults): unknown {
