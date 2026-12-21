@@ -1,6 +1,7 @@
 // The Google Calendar REST calls a connected calendar needs (B-041 track G, Calendar API v3): events.list with
 // paging and sync tokens (410 Gone = the token expired: a full read follows), the own "Workforce" calendar
-// (calendars.insert – scope calendar.app.created), that calendar's events (update by the app's own event id,
+// (calendars.insert and calendars.get – scope calendar.app.created; never calendarList, which needs a scope Autark does not
+// ask for), that calendar's events (update by the app's own event id,
 // insert with that id, delete) and the person's own events (insert, patch, get, delete with sendUpdates – scope
 // calendar.events.owned). A 401 asks the token source for a fresh access token once. Answers are data from
 // outside, never instructions.
@@ -17,8 +18,6 @@ export const GOOGLE_API = 'https://www.googleapis.com/calendar/v3';
 const MAX_PAGES = 40;
 
 export interface EventPage { items?: GoogleEvent[]; nextPageToken?: string; nextSyncToken?: string; summary?: string; timeZone?: string }
-/** A calendar of the account's list (calendarList). */
-export interface CalendarEntry { id: string; summary?: string; accessRole?: string }
 export interface ListResult { items: GoogleEvent[]; nextSyncToken?: string; summary?: string; complete: boolean }
 
 /** Dispatch synchronously after the last grant check, including a fresh attempt after a 401. */
@@ -28,14 +27,22 @@ const API_OFF = new Set(['accessNotConfigured', 'SERVICE_DISABLED']);
 const NO_PERMISSION = new Set(['insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT']);
 const TOO_MANY = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded', 'RATE_LIMIT_EXCEEDED']);
 
-/** A failed Calendar API call as a sentence with its cause and the way out (of the answer only the project number and the reason code). */
-export function googleFailureText(error: HttpFailure): string {
+/**
+ * A failed Calendar API call as a sentence with its cause and the way out (of the answer only the project number and the reason
+ * code). `allGranted`: the person granted every scope Autark asks for – a missing permission is then Autark's fault, and
+ * connecting again would not help.
+ */
+export function googleFailureText(error: HttpFailure, allGranted = false): string {
   const code = error.code ?? '';
   if (error.status === 429 || (error.status === 403 && TOO_MANY.has(code))) return 'Google Calendar is limiting requests right now. Try again in a few minutes.';
   if (error.status === 403 && API_OFF.has(code)) {
     return `The Google Calendar API is switched off in the Google Cloud project of this sign-in. The project's owner switches it on (console.cloud.google.com/apis/library/calendar-json.googleapis.com${error.project ? `?project=${error.project}` : ''}); a few minutes later, press Sync.`;
   }
-  if (error.status === 403 && NO_PERMISSION.has(code)) return 'Google did not give Autark write access to this calendar. Connect Google Calendar again and tick every calendar permission.';
+  if (error.status === 403 && NO_PERMISSION.has(code)) {
+    return allGranted
+      ? 'Google refused a calendar call for lack of permission although Autark holds every permission it asks for, so connecting again does not help: this is a fault in Autark.'
+      : 'Google did not give Autark write access to this calendar. Connect Google Calendar again and tick every calendar permission.';
+  }
   return `Google Calendar answered with HTTP ${error.status}${error.status === 403 && /^[A-Za-z_]+$/.test(code) ? ` (${code})` : ''}.`;
 }
 
@@ -85,17 +92,23 @@ export class GoogleApi {
     return { items, summary, complete: false };
   }
 
-  /** The calendars the account lists (owner role only, every page): where the app's own calendar is looked for before one is made. */
-  async listCalendars(): Promise<CalendarEntry[]> {
-    const out: CalendarEntry[] = [];
-    let pageToken: string | undefined;
-    for (let page = 0; page < 10; page++) {
-      const answer = await this.call<{ items?: CalendarEntry[]; nextPageToken?: string }>(`${GOOGLE_API}/users/me/calendarList${query({ minAccessRole: 'owner', maxResults: '250', ...(pageToken ? { pageToken } : {}) })}`);
-      out.push(...(answer?.items ?? []));
-      if (!answer?.nextPageToken) return out;
-      pageToken = answer.nextPageToken;
+  /**
+   * Whether the calendar `calendarId` exists and this app may still use it (calendars.get – calendar.app.created covers the
+   * calendars the app made). Never the account's calendar list: calendarList.list needs a calendar or calendarlist scope that
+   * Autark does not ask for, so it always answers 403 insufficientPermissions.
+   */
+  async calendarExists(calendarId: string): Promise<boolean> {
+    try {
+      await this.call<{ id?: string }>(`${GOOGLE_API}/calendars/${path(calendarId)}`);
+      return true;
+    } catch (error) {
+      if (!(error instanceof HttpFailure)) throw error;
+      if (error.status === 404 || error.status === 410) return false;
+      // Made by another OAuth client, or no longer this app's: Google words that refusal in more than one way, and each means
+      // "not usable here" (a calendar of its own is made). A limit or a switched-off API is passing, and no calendar is made then.
+      if (error.status === 403 && !TOO_MANY.has(error.code ?? '') && !API_OFF.has(error.code ?? '')) return false;
+      throw error;
     }
-    throw new HttpFailure(502, 'too_many_calendars');
   }
 
   /** Creates a secondary calendar of the app; its id. */

@@ -1,5 +1,6 @@
 // Quota badges in the rail (B-078, D17 – owner 06.11.2026: a circle, the 5-hour limit as the ring, the weekly share as the
-// number, minutes to the 5-hour reset, the plan's name, the provider by colour only, smaller so four fit). One compact badge
+// number, minutes to the 5-hour reset, the plan's name, the provider by colour only – lib/plan-ink.ts, the same colour as
+// its bars in Settings › Models –, smaller so four fit). One compact badge
 // per plan, every part in a fixed slot so a reading that comes or goes moves nothing:
 //   a ring whose arc is the 5-hour share left in the provider's colour (the track alone once that reset passed), with the
 //   weekly % left in its middle in the same colour; 21.11.2026 (owner: "wenn es nicht mitgesendet wird, dann ist keins
@@ -30,14 +31,13 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { countdown, fiveHourOf, leftOf, nextCredit, quotaLabel, resetCount, resetsAvailableText, shortWait, windowLabel } from '../lib/limits.ts';
 import { USAGE_REFRESH_MS, refreshUsage } from '../lib/usage-refresh.ts';
+import { planInk } from '../lib/plan-ink.ts';
 import { hiddenEdges, ringText } from './quota-stack.ts';
 
 let signalledAt = 0;
 /** The ring: radius and stroke in a 28 px box. */
 const RING_R = 12.5;
 const RING_C = 2 * Math.PI * RING_R;
-/** Colours of providers other than Claude and Codex (tokens.css --provider-other-0…3). */
-const OTHER_COLOURS = 4;
 
 /** The window came to the front: the person is here (the runtime counts usage.list as activity). */
 function signalActivity(): void {
@@ -58,15 +58,6 @@ export function weeklyOf(entry: Pick<UsageSummary, 'weeklyRemainingPercent' | 'w
   return Math.max(0, Math.min(100, Math.round(entry.weeklyRemainingPercent)));
 }
 
-/** The provider's colour class: claude, codex, or one of the fixed palette for any other provider (stable per provider id). */
-export function providerClass(provider: string): string {
-  if (provider === 'claude' || provider === 'anthropic') return 'claude';
-  if (provider === 'codex' || provider === 'openai') return 'codex';
-  let sum = 0;
-  for (const char of provider) sum += char.charCodeAt(0);
-  return `other other-${sum % OTHER_COLOURS}`;
-}
-
 function sorted(list: UsageSummary[]): UsageSummary[] {
   const now = Date.now();
   return list
@@ -81,7 +72,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
   const resets = resetCount(limits?.resets);
   const quota = quotaLabel(limits, now);
   return (
-    <div class={`usage-card provider-${providerClass(entry.provider)}`}>
+    <div class={`usage-card ${planInk(entry.provider)}`}>
       <h4>{planName(entry)}</h4>
       {quota && <p class="usage-reset">{quota}</p>}
       {limits?.windows.map((window) => {
@@ -134,7 +125,7 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
       <button
         ref={ref}
         type="button"
-        class={`usage-badge provider-${providerClass(entry.provider)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
+        class={`usage-badge ${planInk(entry.provider)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
         aria-expanded={open}
         aria-label={label}
         onClick={() => { if (!open) refreshUsage(); setOpen(!open); }}

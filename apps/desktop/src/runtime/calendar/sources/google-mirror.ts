@@ -8,18 +8,24 @@
 // arrived yet: its event stays) – so a write that failed offline is repaired at the next sync, never by a timer. Only the confirmed writer PC of
 // the account writes (calendar/writer.ts canWrite – any other PC reads only), and only with the app-calendar scope.
 // The calendar itself is made once: its create is journaled under the account's identity (never a source row id) before the
-// POST, and a lost answer is reconciled by listing the account's calendars before any new insert. A mirror's id belongs to
+// POST, and the calendar made is remembered under that identity with its OAuth client, so a source removed and added again
+// writes into the same calendar (checked with calendars.get), and the writer record carries its id to the owner's other
+// PCs, so a PC that becomes the writer writes into it too. Google lists an account's calendars only to a calendarList
+// scope Autark does not ask for (calendar.app.created does not cover calendarList.list, 20.12.2026: every sync answered 403),
+// so a create whose answer was lost cannot be found: after CREATE_SETTLE_MS a new one is made. A mirror's id belongs to
 // its row, not to a PC: when another PC becomes the writer, its first sync finds the same events and deletes any copy whose id
 // is not the row's (what a former writer's older version made), so every row has exactly one event.
 // Owns: the mirror of the app's rows in the app calendar "Autark" (its calendar id, its events). Never: an event in the
 // person's own calendars – edits, deletions and replies there are google.ts (put/remove/reply) through writes.ts.
 
+import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { COMPANY_CALENDAR, type CalendarEvent } from '../../../shared/model/calendar.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { Feed } from '../../devices/sync/feed.ts';
 import { CalendarRepo } from '../repo.ts';
 import type { GoogleApi } from './google-api.ts';
+import { HttpFailure } from './http.ts';
 import { WriteRefused, type CalendarWriter } from '../writer.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
 import { isMirror, mirrorBody, mirrored, mirrorId, sameMirror, WORKFORCE_CALENDAR, type GoogleEvent, type GoogleEventBody } from './google-events.ts';
@@ -27,9 +33,11 @@ import type { GoogleCalendar } from './google.ts';
 import type { SyncWindow } from './provider.ts';
 import type { SourceRecord, SourcesRepo } from './repo.ts';
 
-/** How long a create whose answer was lost may still show up late in Google's calendar list before the claim is let go. */
+/** How long a create whose answer was lost blocks a new insert (the claim keeps a second sync or a restart from inserting at once). */
 export const CREATE_SETTLE_MS = 10 * 60_000;
-const UNSURE = 'Google calendar creation may have succeeded. Autark looks for the app calendar in Google Calendar again later and makes none before it is sure.';
+const UNSURE = 'Google may have made the app calendar "Autark", but its answer was lost. Autark makes it again in a few minutes.';
+/** The insert certainly made nothing: Google refused it with a 4xx (not 408, a timeout), or the sign-in has to be renewed first. */
+const madeNothing = (error: unknown) => error instanceof ReconnectNeeded || (error instanceof HttpFailure && error.status >= 400 && error.status < 500 && error.status !== 408);
 
 /** Whose rows go into the Google calendar of `ownerId`: their own and the company's – what they see in the app (CalendarService.list). */
 const ownersFor = (ownerId: string): readonly string[] => [ownerId, COMPANY_CALENDAR];
@@ -37,7 +45,7 @@ const ownersFor = (ownerId: string): readonly string[] => [ownerId, COMPANY_CALE
 export interface MirrorDeps {
   s: Pick<RuntimeServices, 'db' | 'clock'> & Partial<Pick<RuntimeServices, 'log' | 'tasks'>>;
   repo: SourcesRepo;
-  writer: Pick<CalendarWriter, 'canWrite' | 'assertWrite'>;
+  writer: Pick<CalendarWriter, 'canWrite' | 'assertWrite' | 'appCalendars' | 'useCalendar'>;
   google: GoogleCalendar;
   zone(): string;
   /** A write found the sign-in gone. */
@@ -133,7 +141,7 @@ export class GoogleMirror {
     const live = this.d.repo.get(source.id);
     const generation = source.generation;
     if (!generation || !this.d.repo.current(source, live)) throw new WriteRefused('Calendar connection changed.');
-    if (live?.writeCalendarId) return live.writeCalendarId;
+    if (live?.writeCalendarId) { this.d.writer.useCalendar(live, live.writeCalendarId); return live.writeCalendarId; } // also one an older version made
     const pending = this.creates.get(generation);
     if (pending) return pending;
     const create = this.createCalendar(source, api);
@@ -142,38 +150,43 @@ export class GoogleMirror {
   }
 
   /**
-   * Makes the app calendar once per Google account. Order: this PC must be the confirmed writer; the account's calendars are
-   * listed and an existing app calendar is taken (also what a lost answer left behind); only with none, and no claim younger
-   * than CREATE_SETTLE_MS, a claim is journaled under the account's identity and then the insert is sent.
+   * Makes the app calendar once per Google account. Order: this PC must be the confirmed writer; a calendar known for the
+   * account – the one this PC made with this OAuth client (a source removed and added again), then the ones the owner's
+   * other PCs wrote to (the writer record) – is taken when Google still has it and this client may use it; only without
+   * one, and no claim younger than CREATE_SETTLE_MS, a claim is journaled under the account's identity and the insert is sent.
    */
   private async createCalendar(source: SourceRecord, api: GoogleApi): Promise<string> {
     this.d.writer.assertWrite(source);
     const key = this.d.repo.mirrorKey(source);
     if (!key) throw new WriteRefused('Autark does not know yet which Google account this is, so it only reads for now.');
-    const existing = await this.findCalendar(api);
-    if (!this.d.repo.current(source)) throw new WriteRefused('Calendar connection changed.');
-    if (existing) { this.d.repo.finishMirrorCreate(source, key, existing); return existing; }
+    const made = this.d.repo.madeCalendar(source, key);
+    for (const known of [...new Set([...(made ? [made] : []), ...this.d.writer.appCalendars(source)])]) {
+      const exists = await api.calendarExists(known);
+      if (!this.d.repo.current(source)) throw new WriteRefused('Calendar connection changed.');
+      if (exists) return this.take(source, key, known);
+      if (known === made) this.d.repo.forgetMadeCalendar(key); // deleted in Google: a new one is made
+    }
     const now = this.d.s.clock.now();
     const claimed = this.d.repo.mirrorCreateAt(key);
     if (claimed !== undefined) {
-      if (now - claimed < CREATE_SETTLE_MS) throw new Error(UNSURE);
-      this.d.repo.clearMirrorCreate(key); // listed and not found long after the claim: the insert did not happen
+      if (now - claimed < CREATE_SETTLE_MS) throw new WorkforceError('unavailable', UNSURE);
+      this.d.repo.clearMirrorCreate(key); // no answer long after the claim: a new calendar is made (Google lists none to Autark)
     }
-    if (!this.d.repo.beginMirrorCreate(key, now)) throw new Error(UNSURE);
+    if (!this.d.repo.beginMirrorCreate(key, now)) throw new WorkforceError('unavailable', UNSURE);
     try {
-      const id = await api.createCalendar(WORKFORCE_CALENDAR, this.d.zone());
-      this.d.repo.finishMirrorCreate(source, key, id);
-      return id;
+      return this.take(source, key, await api.createCalendar(WORKFORCE_CALENDAR, this.d.zone()));
     } catch (error) {
-      if (error instanceof WriteRefused) { this.d.repo.clearMirrorCreate(key); throw error; } // refused before anything was sent
-      throw new Error(UNSURE, { cause: error });
+      // Nothing was made: refused before it was sent, or Google answered and refused it. The claim goes and the real cause shows.
+      if (error instanceof WriteRefused || madeNothing(error)) { this.d.repo.clearMirrorCreate(key); throw error; }
+      throw new WorkforceError('unavailable', UNSURE, { cause: error }); // no answer, a 5xx or 408: it may exist – its sentence is what the calendar shows
     }
   }
 
-  /** The app calendar of the account as Google lists it (the lowest id when there are several); undefined: none. */
-  private async findCalendar(api: GoogleApi): Promise<string | undefined> {
-    const found = (await api.listCalendars()).filter((entry) => entry.summary === WORKFORCE_CALENDAR && (!entry.accessRole || entry.accessRole === 'owner'));
-    return found.map((entry) => entry.id).sort()[0];
+  /** The source writes into `calendarId` from now on; this PC remembers it and its writer unit tells the owner's other PCs. */
+  private take(source: SourceRecord, key: string, calendarId: string): string {
+    this.d.repo.finishMirrorCreate(source, key, calendarId, this.d.s.clock.now());
+    this.d.writer.useCalendar(source, calendarId);
+    return calendarId;
   }
 
   private async drain(): Promise<void> {

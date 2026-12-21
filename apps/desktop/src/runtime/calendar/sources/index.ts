@@ -314,7 +314,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     } catch (error) {
       if (error instanceof ReconnectNeeded) { this.needsReconnect(record, record.kind === 'google'); return; }
       this.s.db.tx(() => {
-        if (this.repo.current(record)) this.repo.patch(record.id, { status: 'error', error: failureText(error, record.kind, 'read') });
+        if (this.repo.current(record)) this.repo.patch(record.id, { status: 'error', error: failureText(error, record.kind, 'read', this.repo.state(record.id).scopes) });
       });
       this.s.log?.warn('calendar source did not sync', { sourceId: record.id, kind: record.kind, reason, code: error instanceof WorkforceError ? error.code : error instanceof HttpFailure ? error.status : 'error', ...(error instanceof HttpFailure && error.code ? { why: error.code } : {}) });
     }
