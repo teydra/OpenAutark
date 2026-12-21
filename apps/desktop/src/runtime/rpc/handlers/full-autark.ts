@@ -4,6 +4,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { endFullAutark, fullAutark, signFullAutark, strokesOf } from '../../security/full-autark.ts';
+import { refuseOnMemberPc } from '../../security/pc-security.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { input } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -25,6 +26,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     personOnly(ctx);
+    refuseOnMemberPc(ctx.services, 'full-autark'); // 2.1.83: on a member's PC the mode is a CEO's word
     return signFullAutark(ctx.services, strokesOf(input(params).signature), ctx.services.clock.now());
   });
 

@@ -1,7 +1,7 @@
 // F14 (owner 15.11.2026: "wenn, dann sollte der nur hinzugefügt werden, wenn er wirklich sich inviten lässt"): a person who
 // never joined can be removed for good – owner only; first offboarded like a revocation (reports move up, chats left),
 // then their row, audit lines and tokens go – and the removal reaches my other PCs as a removal (sync).
-// Someone who joined keeps their row (their access ends with revoke).
+// Someone who joined is revoked first (their access ends); 2.1.83: then they can go too.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,13 +41,15 @@ test('F14: a person who never joined is removed – reports move up, chats left,
   await assert.rejects(r.owner.call('people.remove', { id: huhu.id }), /not found/i);
 });
 
-test('F14: only the owner removes, only someone who never joined, never the owner; a revoked invite who never joined goes too', async (t) => {
+test('F14: only the owner removes, never the owner; someone who joined once their access ended (2.1.83); a revoked invite who never joined goes too', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
   const anna = await r.join('Anna Berg');
-  await assert.rejects(r.owner.call('people.remove', { id: anna.person.id }), /has joined already: remove their access instead/);
+  await assert.rejects(r.owner.call('people.remove', { id: anna.person.id }), /has joined: remove their access first/);
   await r.owner.call('people.revoke', { id: anna.person.id });
-  await assert.rejects(r.owner.call('people.remove', { id: anna.person.id }), /has joined already/, 'revoked, but she was in: her row stays');
+  await r.owner.call('people.remove', { id: anna.person.id });
+  assert.equal(r.service.get(anna.person.id), undefined, '2.1.83: revoked, she can go for good – an empty or second person does not stay for ever');
+  assert.equal(tokensOf(r, anna.person.id), 0, 'her phone\'s token row went with her');
   await assert.rejects(r.owner.call('people.remove', { id: 'human' }), /owner cannot be removed/);
   const eve = await r.owner.call<Person>('people.save', { name: 'Eve' });
   const phone = new TestClient(r.server, DEVICE_SCOPE_PHONE);

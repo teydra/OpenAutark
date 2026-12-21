@@ -2,9 +2,11 @@
 // island travel first, keyed by their number, so every other unit finds the user and device it names. Read, written and
 // announced only through the numbers door (runtime/numbers/types.ts: user, device, put, 'numbers.changed') – the island
 // keeps the lists and their next free number; the sync keeps only their versions. Whose a device is and a user's role are no
-// part of these two: an entry brings them only when it is new here, after that their own kind decides (assigned.ts).
+// part of these two: an entry brings them only when it is new here, after that their own kind decides (assigned.ts). A
+// PC's security held here changes only by a CEO user's device: against a member's row it stays and goes back (2.1.83).
 // Owns: the two kinds. Never: hands out numbers or decides who may change an entry (access.ts).
 
+import { pcSecurityOf, sameSecurity } from '../../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { assignedKind } from './assigned.ts';
@@ -27,7 +29,8 @@ function userOf(key: string, state: State): UserEntry {
 function deviceOf(key: string, state: State): DeviceEntry {
   const n = number(key);
   const ok = n !== undefined && state.n === n && Number.isSafeInteger(state.user) && (state.kind === 'pc' || state.kind === 'phone' || state.kind === 'web')
-    && typeof state.name === 'string' && typeof state.key === 'string' && typeof state.commOnly === 'boolean' && typeof state.addedAt === 'number';
+    && typeof state.name === 'string' && typeof state.key === 'string' && typeof state.commOnly === 'boolean' && typeof state.addedAt === 'number'
+    && (state.security === undefined || pcSecurityOf(state.security) !== undefined); // 2.1.83: a PC's security (security/pc-security.ts)
   if (!ok) throw new Error('not a device entry');
   return state as unknown as DeviceEntry;
 }
@@ -57,10 +60,16 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
     has: (key) => { const n = number(key); return n !== undefined && Boolean(numbers.device(n)); },
     keys: () => numbers.devices({ withRemoved: true }).map((device) => String(device.n)),
     compared: ({ user: _user, ...rest }) => rest,
-    write: (key, state) => {
+    write: (key, state, ctx) => {
       const entry = deviceOf(key, state);
       const here = entry.key ? numbers.deviceByKey(entry.key) : undefined;
-      numbers.put({ list: 'devices', entry: here ? { ...entry, user: here.user } : entry });
+      // 2.1.83: a security held here changes by a CEO user's device only. A member's PC's row that access.ts took with
+      // another one (its rename made before the CEO's word reached it) keeps it, and 'kept' sends it back as this
+      // device's newer change – that PC takes the CEO's word from it, and the next round finds both the same.
+      const held = here?.security;
+      const kept = held !== undefined && entry.security !== undefined && ctx.from.user.role !== 'ceo' && !sameSecurity(entry.security, held);
+      numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}) } });
+      return kept ? 'kept' : undefined;
     },
     drop: () => {}, // a device is never deleted: removedAt says it left
     emit: () => {},
