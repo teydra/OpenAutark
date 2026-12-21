@@ -12,18 +12,49 @@
 #   AUTARK_DATA     the runtime's data folder; default ~/.autark-runtime-data (also its log and pid file).
 #   AUTARK_START=1  (re)start the runtime in the background after installing.
 #   AUTARK_JOIN     the one-time join code; passed to the runtime through the environment only, never printed or saved.
+#   AUTARK_SHM      the writable folder used where HOME is read-only (2.1.87); default /dev/shm. HOME becomes
+#                   <it>/autark-home for the install, the launcher and the runtime, so the install folder, launcher, data
+#                   and npm cache land there unless set above; a read-only TMPDIR (or /tmp) becomes <it>/autark-tmp.
+# Codex cloud: HOME and /tmp are read-only there and only /dev/shm is writable, which every turn's fresh container
+# empties – so on Codex this is a reinstall per turn, by design: run it at the start of each turn (with a fresh join code
+# when the PC is to be linked again; its data went with the container).
 # Rerunning replaces the installed files and, with AUTARK_START=1, the running runtime.
 set -eu
 umask 077
 
 say() { printf 'autark-runtime: %s\n' "$*"; }
 die() { printf 'autark-runtime: %s\n' "$*" >&2; exit 1; }
+# Whether mkdir -p "$1" could work: a folder can be made in the nearest folder of it that exists (tried, not `test -w`,
+# which says yes to root on a read-only file system).
+writable() {
+  w=$1
+  while [ ! -e "$w" ]; do w=$(dirname "$w"); done
+  [ -d "$w" ] || return 1
+  w=$(mktemp -d "$w/.autark-probe.XXXXXX" 2>/dev/null) || return 1
+  rmdir "$w"
+}
 
 asset=autark-runtime-linux-x64.tar.gz
 [ "$(uname -s)" = Linux ] || die "this runtime is for Linux; this PC runs $(uname -s)."
 case "$(uname -m)" in x86_64 | amd64) ;; *) die "this runtime is for x86_64; this PC is $(uname -m)." ;; esac
 
-if [ "$(id -u)" = 0 ]; then
+shm=${AUTARK_SHM:-/dev/shm}
+volatile=
+if ! { [ -n "${HOME:-}" ] && writable "$HOME"; } && writable "$shm"; then
+  volatile=1
+  export HOME="$shm/autark-home"
+  mkdir -p "$HOME"
+  export npm_config_cache="${npm_config_cache:-$HOME/.npm}"
+  say "HOME is read-only here: installing under $shm, which is emptied with this container (on Codex: every turn)"
+fi
+tmp=${TMPDIR:-/tmp}; tmpmoved=
+if ! writable "$tmp" && writable "$shm"; then
+  tmp=$shm/autark-tmp; tmpmoved=1
+  mkdir -p "$tmp"
+  export TMPDIR="$tmp"
+fi
+
+if [ "$(id -u)" = 0 ] && [ -z "$volatile" ]; then
   prefix=${AUTARK_PREFIX:-/opt/autark-runtime}; bindir=${AUTARK_BIN_DIR:-/usr/local/bin}
 else
   prefix=${AUTARK_PREFIX:-$HOME/.local/share/autark-runtime}; bindir=${AUTARK_BIN_DIR:-$HOME/.local/bin}
@@ -41,7 +72,7 @@ fi
 
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/autark-runtime.XXXXXX")
+work=$(mktemp -d "$tmp/autark-runtime.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
 
 if [ -n "${AUTARK_TARBALL:-}" ]; then
@@ -78,9 +109,19 @@ mv "$prefix.new" "$prefix"
 rm -rf "$prefix.old"
 
 launcher=$bindir/autark-runtime
+relocate=
+if [ -n "$volatile" ]; then # a shell of this container still has the read-only HOME (and TMPDIR)
+  relocate="[ -w \"\${HOME:-/nonexistent}\" ] || { export HOME='$HOME'; mkdir -p \"\$HOME\"; }
+export npm_config_cache=\"\${npm_config_cache:-\$HOME/.npm}\""
+fi
+if [ -n "$tmpmoved" ]; then
+  relocate="$relocate
+[ -w \"\${TMPDIR:-/tmp}\" ] || { export TMPDIR='$tmp'; mkdir -p \"\$TMPDIR\"; }"
+fi
 cat > "$launcher.tmp" <<EOF
 #!/bin/sh
 # Autark headless runtime, written by install-runtime.sh. --data and --peer are defaults; arguments override them.
+$relocate
 node=\${AUTARK_NODE:-$node}
 [ -x "\$node" ] || node=node
 data=1 peer=1
