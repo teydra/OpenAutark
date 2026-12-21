@@ -2,7 +2,8 @@
 // (task_7h78g0xj, Konrad 1.12.2026: the phone forgets locally even when no PC answers): the company whose Forget began and
 // its origin (a Forget that did not end finishes at the next start), the origins whose page storage – localStorage,
 // sessionStorage, Cache Storage, which WebStorage.deleteOrigin leaves – is not proven empty yet (wiped at the next start),
-// and what the person still has to hear (the PC did not confirm; the deletion is not proven).
+// and what the person still has to hear (the PC did not confirm; the deletion is not proven; "All my devices" went from
+// this phone only, because no PC carried it).
 // Never: depends on Android, deletes anything itself, or hands out an origin a paired company still uses.
 package com.teydralab.autark.android;
 
@@ -23,6 +24,10 @@ final class ForgetJournal {
     static final String NOTE_PC = "pc";
     /** The person still has to hear: the company's page storage on this phone is not proven empty. */
     static final String NOTE_WIPE = "wipe";
+    /** The company's name while a Forget is "All my devices" that no PC carried (Stanislaus 21.12.2026), until it is said. */
+    static final String ALONE = "forget.alone";
+    /** The person still has to hear: the company went from this phone only, its PCs keep it (the name is ALONE's). */
+    static final String NOTE_ALONE = "alone";
 
     private final Companies.Store store;
 
@@ -49,12 +54,14 @@ final class ForgetJournal {
         before.put(ORIGIN, store.get(ORIGIN));
         before.put(DEVICE, store.get(DEVICE));
         before.put(COMPANY, store.get(COMPANY));
+        before.put(ALONE, store.get(ALONE));
         List<String> origins = wipes();
         if (origin != null && !origin.isEmpty() && !origins.contains(origin)) origins.add(origin);
         Map<String, String> all = new LinkedHashMap<>(); // one commit, the origin listed and the company marked together
         all.put(WIPE, origins.isEmpty() ? null : Json.write(origins));
         all.put(ORIGIN, firstOrigin);
         all.put(DEVICE, kept == null || kept.isEmpty() ? null : kept);
+        all.put(ALONE, again ? store.get(ALONE) : null); // a name left over from an earlier Forget never labels this one
         all.put(COMPANY, company);
         if (store.putNow(all)) return true;
         store.putNow(before); // the commit changed memory before it failed: memory goes back, so no Forget that was refused is left to finish at a later write
@@ -84,6 +91,18 @@ final class ForgetJournal {
         if (wiped) wiped(origin);
         if (!revoked) note(NOTE_PC);
         if (!wiped) note(NOTE_WIPE);
+        if (store.get(ALONE) != null) note(NOTE_ALONE);
+    }
+
+    /** The Forget that began is "All my devices" that no PC of `name` carried: its end says the company went from this phone
+     *  only (NOTE_ALONE) – also at a later start, when the process ended in between. */
+    void alone(String name) { if (name != null && !name.isEmpty()) store.put(ALONE, name); }
+
+    /** The name NOTE_ALONE is about, once (taken with the note); null when none. */
+    String takeAlone() {
+        String name = store.get(ALONE);
+        if (name != null) store.put(ALONE, null);
+        return name;
     }
 
     /** `ended` only once everything this Forget puts on the disk is there – the pairing's removal (`saved`) and the bubble's
@@ -128,10 +147,21 @@ final class ForgetJournal {
         store.put(WIPE, left.isEmpty() ? null : Json.write(left));
     }
 
+    /** A wipe at a start proved `origin` empty: once no origin is left to wipe, "not proven" is no longer true and is not said. */
+    void proven(String origin) {
+        wiped(origin);
+        if (!wipes().isEmpty()) return;
+        String note = store.get(NOTE);
+        if (note == null) return;
+        List<String> rest = new ArrayList<>();
+        for (String what : note.split(",")) if (!what.isEmpty() && !what.equals(NOTE_WIPE)) rest.add(what);
+        store.put(NOTE, rest.isEmpty() ? null : String.join(",", rest));
+    }
+
     /** A wipe at a start did not succeed either: the person hears it again. */
     void unproven() { note(NOTE_WIPE); }
 
-    /** What the person still has to hear (NOTE_PC, NOTE_WIPE, comma-separated), once; null when nothing. */
+    /** What the person still has to hear (NOTE_PC, NOTE_WIPE, NOTE_ALONE, comma-separated), once; null when nothing. */
     String takeNote() {
         String note = store.get(NOTE);
         if (note != null) store.put(NOTE, null);

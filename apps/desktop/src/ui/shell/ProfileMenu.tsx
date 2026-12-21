@@ -217,7 +217,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         header={phoneActing && <div class="company-head"><span class="profile-name">{companyMenuName(phoneActing.name)}</span>{phoneActing.person && <span class="profile-company">{phoneActing.person}</span>}</div>}
         sections={phoneActing ? [{ items: [{ label: 'Delete…', description: 'From this phone or all your devices', danger: true, onSelect: () => { void deletePhoneCompany(phoneActing); } }] }] : []} />
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
-        header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting, false)}</span></div>}
+        header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting)}</span></div>}
         sections={acting ? [{ items: companyMenu(acting, { only: companies.value.length < 2, canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action) })) }] : []} />
       <OwnProfilePanel open={editing} onClose={() => setEditing(false)} />
       {form && <ProfileForm mode={form} entries={companies.value} close={() => showForm(undefined)} />}

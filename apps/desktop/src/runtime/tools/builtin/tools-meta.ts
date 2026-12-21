@@ -345,7 +345,7 @@ const call = defineTool<{ name: string; args?: Record<string, unknown>; company?
     type: 'object',
     properties: {
       name: { type: 'string', minLength: 1, maxLength: 120 }, args: { type: 'object' },
-      [COMPANY_ARG]: { type: 'string', minLength: 1, maxLength: 120, description: 'Another company on this PC (companies.list).' },
+      [COMPANY_ARG]: { type: 'string', minLength: 1, maxLength: 120, description: 'Another company on this PC, by its name as companies.list gives it.' },
     },
     required: ['name'], additionalProperties: false,
   },

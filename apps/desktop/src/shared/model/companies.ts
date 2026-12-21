@@ -8,12 +8,12 @@
 // another company on this PC (tools.call with company – runtime/tools/placement.ts); both runtimes reach each other over
 // loopback with the owner token of the other's runtime.json (parseRuntimeFile, the same rule in main and runtime).
 // 16.11.2026 (owner: "die Firmen nur wie Konten ... austreten ... löschen ... exportieren ... importieren"): companies
-// are like accounts in one app. Each entry names its folder ("first", "company-2"), so two of the same name are told
-// apart. companies.remove takes one off this PC: it stops, its folder goes to the recycle bin and a removal mark
+// are like accounts in one app. Each entry names its folder ("first", "company-2") for the app's own calls; texts never
+// show it (CEO 21.12.2026): two of the same name are told apart by when each was made (companyNames). companies.remove takes one off this PC: it stops, its folder goes to the recycle bin and a removal mark
 // (REMOVED_FILE) keeps it out of every list and start until then; the first one may go too once another exists – a plain
 // start then opens the next one (main/company-remove.ts). companies.export writes a backup plus its secrets file into a
 // chosen folder, companies.import makes such an export a new company here (runtime/portability/company.ts).
-// Owns: the id and folder rules (the logins folder beside the companies is none), the label rule, the runtime.json
+// Owns: the id and folder rules (the logins and person-memory folders beside the companies are none), the label and name rules, the runtime.json
 // rule, the removal mark's name and the methods' contract. Never: behaviour
 // (runtime/root/companies.ts lists and calls, main/companies.ts opens and stops, main/company-remove.ts removes).
 
@@ -25,11 +25,23 @@ const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 
 /** The folder beside the companies that holds this PC's plan logins, shared by all of them (runtime/root/companies.ts loginsFolder): never a company. */
 export const LOGINS_FOLDER = 'logins';
+/** The folder beside the companies that keeps the person's notes PC-wide (runtime/knowledge/pc-memory.ts): never a company. */
+export const PC_MEMORY_FOLDER = 'person-memory';
+/**
+ * 21.12.2026 (a runtime ran in person-memory, listed as "Unnamed company (person-memory)", and its wake helper kept
+ * starting it): the folders beside the companies that hold no company. No list, start, wake or sweep takes one for one.
+ */
+export const RESERVED_FOLDERS: ReadonlySet<string> = new Set([LOGINS_FOLDER, PC_MEMORY_FOLDER]);
 /** The choice of an account is local to this PC and must never arrive via a restore. */
 export const LOCAL_PROFILE_FILE = '.local-profile.json';
 
+/** Whether `value` names one of RESERVED_FOLDERS (case ignored, as Windows does). */
+export function isReservedFolder(value: unknown): value is string {
+  return typeof value === 'string' && RESERVED_FOLDERS.has(value.toLowerCase());
+}
+
 export function isCompanyId(value: unknown): value is string {
-  return typeof value === 'string' && COMPANY_ID.test(value) && !DEVICE_NAME.test(value) && value !== LOGINS_FOLDER;
+  return typeof value === 'string' && COMPANY_ID.test(value) && !DEVICE_NAME.test(value) && !RESERVED_FOLDERS.has(value);
 }
 
 /** The first company's folder as lists and agents name it (its data folder is the app's own and has no company id). */
@@ -92,6 +104,70 @@ export interface CompanyEntry {
   start?: CompanyStart;
   /** CEO 17.12.2026: its logo (profile.logoFileId) as a small image data URL, for the PC's own menus – tells two companies of the same name apart. */
   logo?: string;
+  /** 21.12.2026: when it was made on this PC (its folder's birth time, ms) – companyNames tells two of the same name apart by it. */
+  created?: number;
+}
+
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+
+/**
+ * CEO 21.12.2026 ("company-3 … soll nirgendswo mal verwendet werden"): how texts for agents and people name the companies
+ * on this PC – each by its own name (its label); two of the same name (case ignored) by the day each was made here,
+ * "Teydra Lab (created 20 Dec)", with the time where both are of one day and the year where it is not this one; where
+ * that cannot tell them apart (no birth time, the same minute), by the order they were made in, "(made second)". Never
+ * by the folder, which is this PC's detail. One name per entry, in the order of `entries`. `timeZone` (tests): default
+ * this PC's.
+ */
+export function companyNames(entries: readonly Pick<CompanyEntry, 'label' | 'created'>[], options: { now?: number; timeZone?: string } = {}): string[] {
+  const zone = (() => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: options.timeZone }).resolvedOptions().timeZone; } catch { return undefined; } })();
+  const format = (ms: number, parts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...parts, timeZone: zone }).format(ms);
+  const thisYear = format(options.now ?? Date.now(), { year: 'numeric' });
+  const day = (ms: number) => format(ms, { day: 'numeric', month: 'short', ...(format(ms, { year: 'numeric' }) === thisYear ? {} : { year: 'numeric' }) });
+  const created = (i: number): number | undefined => { const at = entries[i].created; return typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : undefined; };
+  const names = entries.map((entry) => entry.label.trim() || UNNAMED_COMPANY);
+  const groups = new Map<string, number[]>();
+  names.forEach((name, i) => groups.set(name.toLowerCase(), [...(groups.get(name.toLowerCase()) ?? []), i]));
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const days = group.map((i) => { const at = created(i); return at === undefined ? '' : day(at); });
+    const notes = group.map((i, k) => {
+      const at = created(i);
+      if (at === undefined) return '';
+      return `created ${days[k]}${days.filter((other) => other === days[k]).length > 1 ? `, ${format(at, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : ''}`;
+    });
+    const order = [...group].sort((x, y) => (created(x) ?? Infinity) - (created(y) ?? Infinity) || x - y);
+    group.forEach((i, k) => {
+      const note = notes[k] && notes.filter((other) => other === notes[k]).length === 1 ? notes[k] : `made ${ORDINALS[order.indexOf(i)] ?? `${order.indexOf(i) + 1}th`}`;
+      names[i] = `${names[i]} (${note})`;
+    });
+  }
+  return names;
+}
+
+/** A company's name with a note beside it: "Teydra Lab (created 20 Dec, this one)", "Acme (this one)". */
+export function withNote(name: string, note: string): string {
+  return name.endsWith(')') ? `${name.slice(0, -1)}, ${note})` : `${name} (${note})`;
+}
+
+/** A company name as a person or an agent may write it, for matching: case, brackets, commas, "created" and a leading "another" / "the other" ignored. */
+export function nameKey(value: string): string {
+  return value.toLowerCase().replace(/[(),;:]/g, ' ').replace(/\bcreated\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(another|the other) /, '');
+}
+
+/**
+ * The companies `wanted` names among `entries` (`names`: their companyNames): its name as given there ("Teydra Lab
+ * (created 20 Dec)", "Teydra Lab, created 20 Dec"), else its own name, where "another …" / "the other …" leaves this
+ * one out; a folder ("company-3") still names its company for older callers, though no text offers it.
+ */
+export function companiesNamed<T extends Pick<CompanyEntry, 'label' | 'folder' | 'current' | 'created'>>(entries: readonly T[], wanted: string, names: readonly string[] = companyNames(entries)): T[] {
+  const key = nameKey(wanted);
+  if (!key) return [];
+  const byName = entries.filter((_, i) => nameKey(names[i] ?? '') === key);
+  if (byName.length) return byName;
+  const byFolder = entries.filter((entry) => entry.folder === wanted.trim().toLowerCase());
+  if (byFolder.length) return byFolder;
+  const byLabel = entries.filter((entry) => nameKey(entry.label) === key);
+  return /^(another|the other)\s/i.test(wanted.trim()) ? byLabel.filter((entry) => !entry.current) : byLabel;
 }
 
 /** The small line under a company in the profile menu: "CEO" where it is the person's own, else how that company names them. */

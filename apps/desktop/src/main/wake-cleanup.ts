@@ -6,7 +6,7 @@
 //   identified as this folder's helper: AutarkWakeHelper.exe, or Autark.exe running sleeper.mjs, whose command line names
 //   <data>\wake.json. An unreadable command line leaves it running (the helper ends by itself once its company is gone).
 // - leftovers (desktop.ts, after the start's sweep of removed companies): a company folder that holds no company
-//   (host/company-folder.ts: nothing but logs\, no longer young) and does not run goes to the recycle bin, and so does every
+//   (host/company-folder.ts: nothing but logs\ and no fresh creation mark) and does not run goes to the recycle bin, and so does every
 //   registration whose folder is missing, marked for removal or such a leftover.
 // Processes and registrations: Windows only (registrations: the installed app), never in a test profile; folders everywhere.
 // Owns: those steps and the identification. Never: imports electron (desktop.ts passes the bin), throws, ends a process it
@@ -17,7 +17,7 @@ import { holdsCompanyAt } from '../host/company-folder.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { isCompanyId } from '../shared/model/companies.ts';
+import { isCompanyId, isReservedFolder } from '../shared/model/companies.ts';
 import { SLEEPER_FILE, WAKER_DIR } from '../shared/model/launch.ts';
 import { folders, isRemoved, runtimeOf } from './companies.ts';
 import { WAKE_FILE, wakerFile } from './sleeper.ts';
@@ -131,7 +131,9 @@ function staleFor(data: string, companies: Companies, now: number): boolean {
   const target = key(data);
   if (target === key(companies.first)) return !existsSync(companies.first) || isRemoved(companies.first);
   const id = path.win32.basename(path.win32.resolve(data)).toLowerCase(); // Windows: the same folder in any case
-  if (key(path.win32.dirname(path.win32.resolve(data))) !== key(companies.dir) || !isCompanyId(id)) return false; // another profile's: not ours to judge
+  if (key(path.win32.dirname(path.win32.resolve(data))) !== key(companies.dir)) return false; // another profile's: not ours to judge
+  if (isReservedFolder(id)) return true; // logins, person-memory: no company ever runs there (21.12.2026)
+  if (!isCompanyId(id)) return false;
   const dir = path.join(companies.dir, id);
   return !existsSync(dir) || isRemoved(dir) || (!holdsCompanyAt(dir, now) && !runtimeOf(dir));
 }

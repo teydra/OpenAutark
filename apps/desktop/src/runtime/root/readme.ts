@@ -57,7 +57,7 @@ export function rootReadme(paths: MapPaths): string {
     '',
     '## Managed by the app',
     '',
-    'STATUS.md (what runs and what needs the person, generated – see the table), workforce.db (the database: chats, tasks, runs, accounts), blobs/ (stored files), accounts/ (sign-in folders of the CLIs), logs/ (pc-cleanup.md there: programs Autark closed to free memory), tmp/, backups/, exports/, browser-profiles/, engine-cwd/, bin/ (the agents\' wf command, kept up to date by the app), runtime.json (port and owner token of the running app), boot.json (start-up checks), run-state.json, next-due.json and launcher.json ("Keep agents running": how the app last ended, the next scheduled work, the start task), git-no-hooks/, window-state.json, before-restore-<time>/ (the data a restore replaced) with restore-result.json, keyring-name (left by the move from the old product name). Other files here belong to the window (Electron).',
+    'STATUS.md (what runs and what needs the person, generated – see the table), workforce.db (the database: chats, tasks, runs, accounts), blobs/ (stored files), accounts/ (sign-in folders of the CLIs), logs/ (pc-cleanup.md there: programs Autark closed to free memory), tmp/, backups/, exports/, browser-profiles/, engine-cwd/, bin/ (the agents\' wf command, kept up to date by the app), runtime.json (port and owner token of the running app), boot.json (start-up checks), run-state.json, next-due.json and launcher.json ("Keep agents running": how the app last ended, the next scheduled work, the start task), git-no-hooks/, window-state.json, before-restore-<time>/ (the data a restore replaced) with restore-result.json, keyring-name (left by the move from the old product name), creating.json (left by the profile menu\'s "+": this folder was made for a new company). Other files here belong to the window (Electron).',
     '',
     '## Workspace',
     '',
@@ -71,7 +71,7 @@ export function rootReadme(paths: MapPaths): string {
     '- or plain HTTP: POST http://127.0.0.1:<port>/rpc with the header "Authorization: Bearer <token>" and the body {"id":1,"method":"<method>","params":{…}}.',
     'The method rpc.methods lists every method with its params as a JSON Schema (params {"match":"chat"} narrows it). Live events: the WebSocket ws://127.0.0.1:<port>/ws – first {"protocol":1,"token":"<token>","client":"cli"}, then events.subscribe {"topics":["chats","tasks"]}; or wf events chats tasks. docs/OPEN_API.md in the source (github.com/teydra/OpenAutark) shows it all.',
     'Other companies on this PC each have a data folder of their own (the first is the app\'s folder, the others lie in "Autark Companies/<id>" beside it): wf call companies.list names them; companies.open {"id":"<id>"} opens one (its window opens beside this one; every company keeps working with or without its window), {"create":true} starts a new one; companies.export {"dir":"<folder>"} writes one out (a backup plus secrets.csv), companies.import {"path":"<that export>"} makes it a new company here, and companies.remove {"id":"<id>"} takes one off this PC (its folder goes to the recycle bin; linked PCs keep their copy and drop this PC).',
-    'An agent acts in another of these companies right from its own chat: tools.call {"name":"<tool>","args":{…},"company":"<name or folder from companies.list>"} runs that tool there.',
+    'An agent acts in another of these companies right from its own chat: tools.call {"name":"<tool>","args":{…},"company":"<its name as companies.list gives it>"} runs that tool there.',
     '',
   ].join('\n');
 }

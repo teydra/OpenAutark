@@ -10,11 +10,11 @@ import type { CompanyEntry } from '../../shared/model/companies.ts';
 
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** The line under the name: the folder, "this one" or whether it runs, the role and the linked PCs. */
-export function companyLine(entry: CompanyEntry, showFolder = true): string {
+/** The line under the name: "this one" or whether it runs, the role and the linked PCs – never the folder (CEO 21.12.2026). */
+export function companyLine(entry: CompanyEntry): string {
   const pcs = entry.linkedPcs?.length ?? 0;
   const state = entry.current ? 'this one' : entry.running === false ? 'not running' : '';
-  return [showFolder ? entry.folder : undefined, state, entry.role === 'employee' ? 'employee' : '', pcs ? plural(pcs, 'linked PC') : ''].filter(Boolean).join(' · ');
+  return [state, entry.role === 'employee' ? 'employee' : '', pcs ? plural(pcs, 'linked PC') : ''].filter(Boolean).join(' · ');
 }
 
 /** One row of a company's ⋯ menu; `action` names what the caller does with it. */
@@ -49,7 +49,7 @@ function allSentences(employee: boolean | undefined, phone: boolean): string {
   const goes = 'It goes from all your PCs and phones – one that is off now deletes it when it next connects.';
   const who = employee === undefined ? ' In a company of someone else you leave it; in your own, the people who work in it keep their copy.'
     : employee ? ' You leave the company: it takes you off its people.' : ' The people who work in it keep their copy.';
-  return goes + who + (phone ? ' A PC of yours in it has to be online.' : '');
+  return goes + who + (phone ? ' If no PC of yours confirms it, it goes from this phone only.' : '');
 }
 
 /** What "Delete…" asks on the PC for this company. */
