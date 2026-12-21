@@ -255,7 +255,7 @@ export class DesktopUpdates {
       version: deps.version,
       deb: this.deb,
       autoDownload: deps.autoDownload,
-      beta: deps.beta,
+      beta: () => (this.share ? this.share.betas() : deps.beta()), // one install for all: the PC's channel, not this company's alone
       facts: () => (this.share ? this.share.facts() : this.facts()),
       prepareInstall: (to) => this.drainAll(to),
       cancelInstall: () => { this.resumeAll(); },
@@ -268,6 +268,7 @@ export class DesktopUpdates {
     });
     this.share = deps.share && new UpdateShare({
       ...deps.share,
+      beta: deps.beta,
       service: this.service,
       facts: () => this.facts(),
       drain: (to) => this.prepareInstall(to),
