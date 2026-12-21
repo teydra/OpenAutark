@@ -10,7 +10,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
 import { approvedPhone, acceptScope, linkProfile, takePhone } from '../../remote/profile-phone.ts';
-import { approvedPc, dropFollowMark, followHere, takeFollow, takePc, wakeSiblings } from '../../remote/profile-pc.ts';
+import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc, wakeSiblings } from '../../remote/profile-pc.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { companyWithCode } from '../../root/companies.ts';
 import { input, optText, pairCode, text } from '../params.ts';
@@ -94,6 +94,15 @@ export function register(table: HandlerTable): void {
     if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
     return ctx.extras.remote.linkPc(await approvedPc(ctx.services.host.app, ticket, folder));
   });
+  // asked before a company is offered to the person's other PC: only a yes or no, it admits nothing (that takes linkPc's ticket)
+  table.add('profiles.mayLinkPc', { agent: 'open', secure: true, params: {
+    type: 'object', properties: { folder: { type: 'string', maxLength: 100 }, person: { type: 'string', maxLength: 200 } },
+    required: ['folder', 'person'], additionalProperties: false,
+  } }, async ({ folder, person }, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
+    if (!isSibling(ctx.services.host.app, folder)) throw new WorkforceError('forbidden', 'This company cannot link the PC.');
+    return { ok: await ctx.extras.remote.keyReady() && ctx.extras.remote.mayLinkPc(person) !== undefined };
+  });
   table.add('profiles.takeFollow', { agent: 'open', secure: true, params: {
     type: 'object', properties: { ticket: { type: 'string', maxLength: 64 }, folder: { type: 'string', maxLength: 100 }, device: { type: 'object' } },
     required: ['ticket', 'folder', 'device'], additionalProperties: false,
@@ -131,7 +140,7 @@ export function register(table: HandlerTable): void {
     const pc = row?.deviceKind === 'pc';
     if (pc && folders?.length) { // a PC takes the chosen companies itself once it is in (profile-pc.ts): they run then, so they are offered
       if (!row.account) throw new WorkforceError('forbidden', 'Use your own My ID on this PC.');
-      await wakeSiblings(app, folders, (id) => ctx.services.host.openCompany!({ id, background: true }));
+      if (accept) await wakeSiblings(app, folders, (id) => ctx.services.host.openCompany!({ id, background: true })); // a Decline goes at once
     }
     await ctx.extras.remote.decide(id, accept, { ...naming, ...scope, ...(folders?.length && !pc ? { accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : {}) });
     return { ok: true as const };

@@ -126,6 +126,10 @@ export interface RemoteApi {
   linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, except?: string[]): Promise<Record<string, unknown>>;
   /** A new folder on the person's other PC, vouched for by a sibling company here (remote/profile-pc.ts). */
   linkPc(approval: import('../remote/profile-pc.ts').PcApproval): Promise<import('../remote/profile-pc.ts').PcGrant>;
+  /** Would linkPc admit a new PC folder of this person now? Its user number, else undefined. */
+  mayLinkPc(person: string): number | undefined;
+  /** This company's key (its public part), once this device holds it. */
+  companyKey(): string | undefined;
   /** This new folder's company followed from the person's other PC: `take` gets its grant for this device. */
   followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>): Promise<{ ok: true }>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */

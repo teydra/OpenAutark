@@ -58,6 +58,7 @@ import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { followAccount, servePcAccount, startPcAccount } from '../remote/profile-pc.ts';
+import { forgetRemoved } from '../remote/company-keys.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
 
@@ -209,6 +210,7 @@ export function createDevices(input: DevicesInput): Devices {
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
     joinedCompany: (name, person) => joinedCompany(s, name, person),
+    rejoined: (key) => { if (s.host.app.companies) forgetRemoved(s.host.app, key); }, // a company removed here and joined again follows again
     joinedPc: (personId, device) => {
       try { s.people?.joinedWith(personId, device); }
       catch (error) { s.log.warn('accepted PC: its person is not marked as joined', { error: String(error) }); }
@@ -236,9 +238,13 @@ export function createDevices(input: DevicesInput): Devices {
   const here = () => ({ app: s.host.app, db: s.db, numbers: s.numbers });
   servePcAccount(mesh, here, (id) => devicesRepo.get(id));
   const openCompany = s.host.openCompany?.bind(s.host);
+  const removeCompany = s.host.removeCompany?.bind(s.host);
   const offAccount = openCompany ? startPcAccount({
     bus: s.bus, log: s.log,
-    follow: (peer) => followAccount({ ...here(), ownKey: () => company.keys.pub(), mesh: (...args) => mesh.call(...args), open: openCompany, log: s.log }, peer, devicesRepo.get(peer)),
+    follow: (peer) => followAccount({
+      ...here(), ownKey: () => company.keys.pub(), mesh: (...args) => mesh.call(...args), open: openCompany, log: s.log,
+      ...(removeCompany ? { remove: (input: { id: string }) => removeCompany(input) } : {}),
+    }, peer, devicesRepo.get(peer)),
   }) : () => {};
   // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
   const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope({ db: s.db, numbers: () => s.numbers }, deviceId), bus: s.bus, log: s.log });

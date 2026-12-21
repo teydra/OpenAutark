@@ -147,6 +147,7 @@ declare module '../api/methods.ts' {
     'profiles.linkLater': { params: { ticket: string; folder: string }; result: { grant: object } };
     'profiles.takePc': { params: { ticket: string; folder: string }; result: { pc: object; person: string; except: string[] } };
     'profiles.linkPc': { params: { ticket: string; folder: string }; result: { grant: object; holder: object } };
+    'profiles.mayLinkPc': { params: { folder: string; person: string }; result: { ok: boolean } };
     'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };
     'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };
     /** Owner: accept or decline a request waiting here or on another device (`via`) – the joining side names its person. */
