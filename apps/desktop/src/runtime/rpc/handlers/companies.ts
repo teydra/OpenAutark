@@ -26,7 +26,7 @@ import type { MeshApi } from '../extras.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { LEFT } from '../../devices/away.ts';
 import { crossCompany } from '../../security/rpc-needs.ts';
-import { atThisPc, isTrustAgent } from '../../security/rpc-guard.ts';
+import { atThisPc, trustsCaller } from '../../security/rpc-guard.ts';
 
 /** How long companies.list with facts waits for each other company's own. */
 const FACTS_MS = 3_000;
@@ -95,7 +95,7 @@ export function register(table: HandlerTable): void {
     const { app } = ctx.services.host;
     const entries = withOwnFacts(ctx.services, listCompanies(app));
     // the pictures only for the profile menu, never an agent's answer; an agent that may join profiles sees which ones there are
-    const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : isTrustAgent(ctx) ? profileEntries(app, entries).map(withoutPhoto) : entries;
+    const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : trustsCaller(ctx) ? profileEntries(app, entries).map(withoutPhoto) : entries;
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
   table.add('companies.remove', { agent: crossCompany, secure: true, params: {
