@@ -69,6 +69,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     methods: [
       'devices.list', 'devices.rename', 'devices.revoke', 'devices.wake', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
       'remote.state', 'remote.qr', 'remote.relay', 'remote.connect', 'remote.joinAs', 'remote.confirm', 'remote.cancel', 'remote.decide',
+      'remote.invite', 'remote.invites', 'remote.revokeInvite', // 2.1.87: join codes for cloud PCs
     ],
   },
   profile: {

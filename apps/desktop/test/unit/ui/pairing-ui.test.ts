@@ -61,6 +61,7 @@ test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built
 
 test('"Enter a code" is the first run\'s Connect card (and the "+" of a running company, profile-sheet.test.ts), not the Devices page', () => {
   assert.doesNotMatch(code('settings/DevicesGroup.tsx'), /JoinCode|remote\.connect/);
+  assert.match(code('settings/DevicesGroup.tsx'), /can\('remote\.invite'\) && <InviteRows ceo=/, 'it makes join codes for a cloud PC (2.1.87); entering one stays on the Connect card');
   const card = code('onboarding/ConnectCard.tsx');
   assert.match(card, /\{can\('remote\.connect'\) && <JoinCode outgoing=\{remote\.data\?\.outgoing\} code=\{remote\.data\?\.enter\} \/>\}/, 'the code typed under "+" › Connect comes along');
   assert.match(card, /title="Connect to an existing company"/);
