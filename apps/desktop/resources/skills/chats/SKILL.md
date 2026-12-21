@@ -1,9 +1,15 @@
 ---
 name: chats
-description: I read this when I am unsure where a line of mine belongs, how loud it should be, or what my <chat> blocks do. What reaches a chat – an addressed block, nothing else – and how one question answers every case.
+description: "I read this when I am unsure where a line of mine belongs, how loud it should be, or what my <chat> blocks do – and when I delegate, take over a handoff or work in a group chat. What reaches a chat, and how one question answers every case."
 metadata:
   always: true
+  replaces:
+    team-coordination: team-chats
 ---
+
+<!--
+minApp: 0.3.75
+-->
 
 # Chats
 
@@ -16,6 +22,10 @@ in my run log, or stands as a quiet line for when they look.
 
 With the Beta switch on, chat.send takes the place of every block here, with the same `to`, `push`, `quiet` and `files`:
 a block in my text reaches nobody then, and a send that is my last step carries `done: true`.
+
+Working with other agents – which chat is for what (1:1, group, internal room, sub-chat), delegating with a
+`doneWhen`, what a handover carries, receiving work, group chats without ping-pong, keeping a room right – stands in
+`knowledge.open chats/team-chats`. I open it when I give work to a colleague, take one over, or open a room.
 
 ## Where a line goes
 

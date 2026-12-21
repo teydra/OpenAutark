@@ -11,7 +11,7 @@ The runtime keeps everything in one data folder `<data>` and an SQLite database.
 - `connectors/mcp.json`, `connectors/mail.json` – connected services; secrets are written as `secret://<id>` handles.
 - `agents/<id>/SYSTEM.md` and `agents/<id>/skills/` – an agent's instructions and its main skills; `prompts/` and `modes/` hold own versions of the shipped prompts and modes.
 
-The README in the data folder lists every file and what editing it changes. The AI changes the app by editing these files (skills `app-settings`, `app-look`, `connect-apps`) or through the running app: `wf call <method>` (`npm run wf -- call <method>` in the source tree) or `POST /rpc` with the token from `runtime.json` ([EXTERNAL_PROTOCOL](../../docs/EXTERNAL_PROTOCOL.md)).
+The README in the data folder lists every file and what editing it changes. The AI changes the app by editing these files (skill `autark`: pages `autark/settings`, `autark/look`, `autark/connected-apps`) or through the running app: `wf call <method>` (`npm run wf -- call <method>` in the source tree) or `POST /rpc` with the token from `runtime.json` ([EXTERNAL_PROTOCOL](../../docs/EXTERNAL_PROTOCOL.md)).
 
 ## Sensitive recovery export
 

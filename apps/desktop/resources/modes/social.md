@@ -6,10 +6,8 @@ skills:
   - social-posting
   - youtube-publishing
   - writing-style
-  - proactive-follow-ups
+  - tasks
   - browser-accounts
-  - human-minimal-handoff
-  - task-ownership
   - rich-answers
 tools:
   - "browser.*"

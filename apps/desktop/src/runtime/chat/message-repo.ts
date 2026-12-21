@@ -201,4 +201,49 @@ export class MessageRepo {
          WHERE ${where.join(' AND ')} ORDER BY ${prefixOrder} LIMIT ?`;
     return this.db.all<Row>(sql, params).map(toMessage);
   }
+
+  /** Recall (knowledge/recall.ts): the member's lines that hold the rarest of these words, best first. A word weighs by how few of
+   *  the member's own lines hold it (counted here, never from chats it is not in, as bm25 would), a word most of them hold not at all;
+   *  a long line does not win by length alone. `words` holds at most RECALL_WORDS of them. */
+  weighted(text: string, options: { memberId: string; limit: number; excludeConversations?: readonly string[] }): Array<{ message: Message; score: number; words: number }> {
+    const terms = ftsWordTerms(text, RECALL_WORDS);
+    if (!terms.length || !options.memberId.trim()) return [];
+    const scope = ['EXISTS (SELECT 1 FROM members mb WHERE mb.conversation_id = m.conversation_id AND mb.member_id = ? AND mb.left_at IS NULL)', "m.state = 'final'"];
+    const params: Array<string | number> = [options.memberId];
+    if (options.excludeConversations?.length) { scope.push('m.conversation_id NOT IN (SELECT value FROM json_each(?))'); params.push(JSON.stringify(options.excludeConversations)); }
+    const all = this.db.get<{ n: number; chars: number }>(`SELECT count(*) AS n, avg(length(m.body)) AS chars FROM messages m WHERE ${scope.join(' AND ')}`, params);
+    const total = all?.n ?? 0;
+    if (!total) return [];
+    const pairs = this.db.all<{ rid: number; term: number }>(
+      `SELECT m.rowid AS rid, term.key AS term FROM json_each(?) term CROSS JOIN messages_fts JOIN messages m ON m.rowid = messages_fts.rowid
+        WHERE messages_fts MATCH term.value AND ${scope.join(' AND ')}`, [JSON.stringify(terms), ...params]);
+    const held = new Map<number, number>();
+    for (const { term } of pairs) held.set(term, (held.get(term) ?? 0) + 1);
+    // A word in more than a fifth of the lines says nothing about which one is meant.
+    const weight = new Map([...held].filter(([, n]) => total < 20 || n <= total / 5).map(([term, n]) => [term, Math.log(1 + total / n)]));
+    const rows = new Map<number, { score: number; words: number }>();
+    for (const { rid, term } of pairs) {
+      const w = weight.get(term);
+      if (w === undefined) continue;
+      const row = rows.get(rid) ?? { score: 0, words: 0 };
+      row.score += w;
+      row.words += 1;
+      rows.set(rid, row);
+    }
+    const best = [...rows].sort((a, b) => b[1].score - a[1].score).slice(0, Math.max(options.limit * 4, 40));
+    if (!best.length) return [];
+    const found = new Map(this.db.all<Row & { rid: number }>(`SELECT m.rowid AS rid, m.* FROM messages m WHERE m.rowid IN (SELECT value FROM json_each(?))`, [JSON.stringify(best.map(([rid]) => rid))])
+      .map((row) => [row.rid, row]));
+    const chars = Math.max(all?.chars ?? 0, 200);
+    return best.flatMap(([rid, row]) => {
+      const raw = found.get(rid);
+      if (!raw) return [];
+      const message = toMessage(raw);
+      // Length tempers the sum a little: a long report holds many words by chance.
+      return [{ message, score: row.score / Math.sqrt(Math.max(1, message.body.length / chars)), words: row.words }];
+    }).sort((a, b) => b.score - a.score || b.message.createdAt - a.message.createdAt).slice(0, options.limit);
+  }
 }
+
+/** The most distinct words a recall search weighs (message-repo.ts weighted). */
+export const RECALL_WORDS = 60;

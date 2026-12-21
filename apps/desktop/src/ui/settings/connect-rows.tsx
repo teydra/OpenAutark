@@ -84,7 +84,7 @@ function JoinRunning(props: { out: RemoteOutgoing }) {
         {line.act === 'confirm' && <Button variant="primary" class="small" busy={busy} onClick={yes}>Yes</Button>}
         <Button variant="ghost" class="small" onClick={end}>{line.act === 'close' ? 'Close' : 'Cancel'}</Button>
       </Row>
-      {props.out.kind === 'company' && (props.out.status === 'waiting' || props.out.status === 'confirm') && <JoinAs out={props.out} />}
+      {props.out.kind === 'company' && !props.out.invite && (props.out.status === 'waiting' || props.out.status === 'confirm') && <JoinAs out={props.out} />}
     </div>
   );
 }

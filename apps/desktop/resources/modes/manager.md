@@ -4,14 +4,12 @@ name: Manager
 description: Leads an area or the whole work for the person - turns goals into tasks with done-conditions agreed together, shapes the team by the amount of work, holds every task until it is closed, splits parallel work, hires for parts that stay and reports calmly to the person.
 skills:
   - briefing
-  - task-ownership
-  - team-coordination
-  - org-setup-onboarding
+  - tasks
+  - chats
+  - team
   - head-of-staff
-  - proactive-follow-ups
   - rich-answers
-  - human-minimal-handoff
-  - memory-hygiene
+  - memory
 tools:
   - "*"
 category: manager-planner

@@ -1,6 +1,6 @@
 // 3.1.161: the AI answers the person's phone calls (workspace PHONE-ANSWER-DESIGN.md, Konrad 10.12.2026: no settings
 // screen – an agent tool, call.phone, sets it up). The one checked-in shape of settings.json `calls.phone`, the
-// fields the setup skill reads (answer-my-phone), the generated ones it never asks for, and the carrier codes that send
+// fields the setup skill reads (devices/phone-calls), the generated ones it never asks for, and the carrier codes that send
 // the person's missed calls to the receiving number. A door into this PC: it never travels to another PC
 // (settings-scope.ts: 'here') – the PC where it is set is the one that answers.
 // Owns: that shape, its defaults and the code plan. Never: a secret value (authTokenRef is a secret:// handle), I/O.

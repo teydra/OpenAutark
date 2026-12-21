@@ -15,7 +15,7 @@ const PV: [number, number, number, number] = [90, 1000, 990, 1900]; // 900 × 90
 const ROOT: PhoneNode = { index: 0, depth: 0, parent: -1, cls: 'FrameLayout', pkg: APP, bounds: [0, 0, W, H] };
 const patternView = (dy = 0): PhoneNode[] => [ROOT, { index: 1, depth: 1, parent: 0, cls: PATTERN_CLS, pkg: APP, bounds: [PV[0], PV[1] + dy, PV[2], PV[3] + dy] }];
 /** An app lock drawn as a pattern 1 → 5 → 9 → 6; the phone read the dots from `from`. */
-function patternRecording(from: 'cells' | 'announcements' = 'cells'): RawRecording {
+function patternRecording(from: 'cells' | 'announcements' | 'touch' = 'cells'): RawRecording {
   return {
     screen: { w: W, h: H, rotation: 0, density: 420 }, app: APP, locked: false, changed: true,
     elements: [{ cls: PATTERN_CLS, b: PV }], strokes: [{ t: 0, d: 1800, p: [], dots: [1, 5, 9, 6], host: 0 }],
@@ -61,12 +61,14 @@ test('replay on a screen that never stops moving touches nothing and says so', a
 });
 
 test('record: a lock pattern is stored as its dots; the agent reads only where the dots came from (dotsFrom), never the dots', async () => {
-  for (const from of ['cells', 'announcements'] as const) {
+  const named = { cells: /read from the pattern view's cells/, announcements: /read from the pattern view's announcements/, touch: /read from the person's finger path over the pattern, mapped onto its dots/ };
+  for (const from of ['cells', 'announcements', 'touch'] as const) {
     const f = setup({ record: () => patternRecording(from) });
     f.screen.nodes = patternView();
     const { out, id } = await recorded(f);
     const said = text(out);
     assert.match(said, new RegExp(`\\(dotsFrom: ${from}\\)`));
+    assert.match(said, named[from]);
     assert.match(said, /a lock pattern/);
     assert.equal((out as { structured?: { dotsFrom?: string } }).structured?.dotsFrom, from);
     for (const leak of ['1, 5', '1,5,9', '[1', '4 dots', 'four', '"dots"']) assert.ok(!said.includes(leak), `output leaks ${leak}`);
@@ -108,6 +110,8 @@ test('recordingOf passes a pattern stroke\'s dots, host and grid and the word do
   });
   assert.deepEqual(raw.strokes[0], { t: 0, d: 1800, p: [], dots: [1, 5, 9, 6], host: 0, grid });
   assert.equal(raw.dotsFrom, 'announcements');
+  // Samsung One UI: the dots came from the finger's path over Autark's pad, mapped onto the view's grid.
+  assert.equal(recordingOf({ screen: { width: 1, height: 1 }, pkg: APP, strokes: [], dotsFrom: 'touch' }).dotsFrom, 'touch');
   assert.equal(recordingOf({ screen: { width: 1, height: 1 }, pkg: APP, strokes: [], dotsFrom: 'guess' }).dotsFrom, undefined);
   assert.equal('dots' in recordingOf({ screen: { width: 1, height: 1 }, pkg: APP, strokes: [{ t: 0, d: 60, p: [5, 5, 0, -1] }] }).strokes[0], false);
 });

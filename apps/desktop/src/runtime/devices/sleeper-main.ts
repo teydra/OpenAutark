@@ -22,6 +22,7 @@ import { NEXT_DUE_FILE, RUN_STATE_FILE, SLEEPER_FILE, type RunState, type Sleepe
 import { Sleeper } from './sleeper.ts';
 import { appRunning, companyGone, dueDelay, dueStartAt, launchOnce, otherHelper } from './sleeper-life.ts';
 import { parseWakeFile } from './wake-sign.ts';
+import { proxied } from '../http/env-proxy.ts';
 
 const [file = '', ...rest] = process.argv.slice(2);
 const appArgs = rest[0] === '--' ? rest.slice(1) : rest;
@@ -63,7 +64,7 @@ const startApp = launchOnce(() => running() || gone(), (args: string[]) => { // 
 });
 const sleeper = new Sleeper({
   file: wake!,
-  socket: (url) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false }),
+  socket: (url) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, ...proxied(url, (line) => log(line)) }), // 2.1.87: a proxy from the environment
   startApp: () => startApp(appArgs),
   exit: () => { log('ending'); unmark(); process.exit(0); },
   gone,

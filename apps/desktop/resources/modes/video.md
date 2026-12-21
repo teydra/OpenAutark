@@ -6,10 +6,8 @@ skills:
   - remotion-video
   - ffmpeg-editing
   - youtube-publishing
-  - human-minimal-handoff
-  - task-ownership
+  - tasks
   - rich-answers
-  - proactive-follow-ups
 tools:
   - "tasks.*"
   - "chat.*"
@@ -52,7 +50,7 @@ right; loudness holds and audio stays in sync to the end. Then it goes to the pe
 
 ## The person's part and the workspace
 - What only the person can do – be on camera, speak – comes as one `record` block with the finished script, points and
-  setup (`human-minimal-handoff`); everything else goes on meanwhile.
+  setup (`tasks/asking-the-person`); everything else goes on meanwhile.
 - Plan `timeline` items carry `date` as a range ("0:00–0:03"), which the Video workspace lays over the render. Every
   version of one render keeps the same media block `id` (shown as v1, v2 …); a new render gets a new `id`.
 - `[<file name> @ m:ss.s]` (with `· <8 characters of the file id>` when names repeat) points at a moment: I find the file

@@ -58,8 +58,12 @@ export interface InputElement { cls?: string; id?: string; b: Box; label?: strin
  *  A lock pattern instead: p empty, dots 1–9 in drawing order, host = the pattern view's element, grid = its dot centres as
  *  shares of the host's box (x1, y1, … x9, y9) when the phone could read them (input-pattern.ts). */
 export interface InputStroke { t: number; d: number; p: Array<[number, number, number, number]>; dots?: number[]; host?: number; grid?: number[] }
-/** Where the phone read a pattern's dots: the view's cells, or (when it gives none) the view's spoken announcements. */
-export type DotsFrom = 'cells' | 'announcements';
+/** Where the phone read a pattern's dots: the view's cells, (when it gives none) the view's spoken announcements, or
+ *  (when it exposes no dots at all, e.g. Samsung One UI) the person's finger path over Autark's pad mapped onto the view's grid. */
+export const DOTS_FROM = ['cells', 'announcements', 'touch'] as const;
+export type DotsFrom = typeof DOTS_FROM[number];
+/** The word as a DotsFrom, or undefined for anything else. */
+export const dotsFromOf = (value: unknown): DotsFrom | undefined => (DOTS_FROM as readonly unknown[]).includes(value) ? value as DotsFrom : undefined;
 export interface InputLogEntry { at: number; agent: string; device: string; action: 'record' | 'replay' | 'refused' | 'approved'; result: string }
 
 export interface InputValue {
@@ -179,7 +183,7 @@ export function buildValue(raw: RawRecording, meta: { surface: Surface; device: 
     surface: meta.surface, device: meta.device, ...(meta.model ? { model: meta.model.slice(0, 80) } : {}), app,
     ...(str(raw.title) ? { title: str(raw.title) } : {}), ...(raw.locked ? { locked: true } : {}),
     screen, elements, strokes: kept, fingerprint, changes: raw.changed === true, status: 'ready', log: [], recorded: meta.at,
-    ...(kept.some((stroke) => stroke.dots) && (raw.dotsFrom === 'cells' || raw.dotsFrom === 'announcements') ? { dotsFrom: raw.dotsFrom } : {}),
+    ...(kept.some((stroke) => stroke.dots) && dotsFromOf(raw.dotsFrom) ? { dotsFrom: dotsFromOf(raw.dotsFrom) } : {}),
   };
   return logged(value, { at: meta.at, agent: meta.agent, device: meta.device, action: 'record', result: 'recorded' });
 }

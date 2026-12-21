@@ -2,7 +2,8 @@
 // its download folder are one: the company that owns the link (update-link.ts) runs the real updater; every other one shows
 // the owner's state and hands it its clicks. An install drains every running company first and closes them together; one
 // that cannot stop now, or that the person quits meanwhile, brings the others back. An owner that goes is replaced, and a
-// click it did not finish goes on.
+// click it did not finish goes on. The install is one for all, so its channel is too: betas when any running company asks
+// for them (each says so on connecting and when its switch changes), not whichever company happens to own the updates.
 // Owns: the words between the companies, whose state shows here, the common drain and its way back. Never: checks or
 // downloads by itself (update-service.ts), what a drain does (updates-wiring.ts), a path or address to another company.
 
@@ -31,6 +32,8 @@ export interface ShareHost extends TimerHooks {
   companyId: string | null;
   /** The company's name, for a text that says who holds the update back. */
   company(): string;
+  /** This company's person wants beta versions (preferences.betaVersions). */
+  beta(): boolean;
   service: UpdateService;
   facts(): Promise<HostFacts>;
   drain(to?: string): Promise<void>;
@@ -66,7 +69,8 @@ export class UpdateShare {
   private round: Round | undefined;
   /** This company's own stop, while it runs. */
   private draining: Promise<void> | undefined;
-  private readonly companies = new Map<LinkPeer, { id: string | null; name: string }>();
+  private readonly companies = new Map<LinkPeer, { id: string | null; name: string; beta: boolean }>();
+  private loading = false; // a company that wanted betas closed while the beta downloaded: it is kept (betas, gone, changed)
   private readonly open = new Map<number, { peer: LinkPeer; done(answer: Answer): void }>();
   private ids = 0;
   private left = false;
@@ -109,6 +113,8 @@ export class UpdateShare {
   /** The service here changed: only an owner's does, and all show it. */
   changed(state: UpdateState): void {
     if (!this.owns) return;
+    // The beta of a company that closed meanwhile is kept until it is installed; it ends with the download (update-service.ts download asks after it ended).
+    if (state.status !== 'downloading' && state.status !== 'downloaded' && state.status !== 'installing') this.loading = false;
     this.mirrored = undefined;
     this.host.show(state);
     this.others({ t: 'state', state, wanting: this.wanting });
@@ -148,8 +154,10 @@ export class UpdateShare {
   }
 
   focused(): Promise<unknown> | undefined { if (this.owns) return this.host.service.focused(); this.tell({ t: 'focused' }); }
-  /** Every company of the person hears the switch itself; the one that updates this PC acts on it. */
-  channelChanged(): void { if (this.owns) void this.host.service.channelChanged(); }
+  /** The beta switch changed here: the owner checks on the PC's channel again, a follower tells the owner. */
+  channelChanged(): void { if (this.owns) void this.host.service.channelChanged().catch(() => {}); else this.tell({ t: 'beta', beta: this.host.beta() }); }
+  /** The channel the owner checks this PC's updates on (update-service.ts beta): betas when any running company wants them, or one that closed while its beta loaded (`loading`). */
+  betas(): boolean { return this.host.beta() || this.loading || [...this.companies.values()].some((company) => company.beta); }
   resumed(): void { if (this.owns) this.host.service.resumed(); }
   evaluateRestart(): Promise<void> | undefined { if (this.owns) return this.host.service.evaluateRestart(); this.tell({ t: 'reevaluate' }); }
   siblingVersion(version: string): void { if (this.owns) this.host.service.siblingVersion(version); else this.tell({ t: 'sibling', version }); }
@@ -235,7 +243,7 @@ export class UpdateShare {
 
   private follow(owner: LinkPeer): void {
     this.owner = owner;
-    owner.send({ t: 'hello', id: this.host.companyId, company: this.host.company(), failed: this.host.service.failedHere });
+    owner.send({ t: 'hello', id: this.host.companyId, company: this.host.company(), failed: this.host.service.failedHere, beta: this.host.beta() });
     if (this.wanted) void this.apply().catch(() => {});
   }
 
@@ -253,11 +261,25 @@ export class UpdateShare {
   }
 
   private gone(peer: LinkPeer): void {
+    if (this.owns && this.companies.get(peer)?.beta && this.host.service.state.status === 'downloading') this.loading = true;
     this.companies.delete(peer);
     for (const { peer: asked, done } of [...this.open.values()]) if (asked === peer) done({ gone: true });
     if (this.left) return;
     if (this.round?.by === peer) { if (this.host.installing()) this.quitAll(peer); else this.resumeAll(peer); }
     void this.evaluateRestart()?.catch(() => {});
+  }
+
+  /**
+   * A company's beta wish came or changed: a new channel for the PC is checked at once. A follower that closes changes the next
+   * check only, and the beta it was downloading is kept (`loading`). When the owner closes, the next owner checks on the channel
+   * of the companies still running.
+   */
+  private wish(from: LinkPeer, beta: boolean): void {
+    const company = this.companies.get(from);
+    if (!company || company.beta === beta) return;
+    const before = this.betas();
+    company.beta = beta;
+    if (this.betas() !== before) void this.host.service.channelChanged().catch(() => {});
   }
 
   private mirror(state: UpdateState): void {
@@ -289,13 +311,15 @@ export class UpdateShare {
       .then((answer) => from.send({ ...answer, t: 'reply', id: message.id, wanting: this.wanting }));
     switch (message.t) {
       case 'hello': {
-        this.companies.set(from, { id: text(message.id, 80) ?? null, name: text(message.company, 80) ?? '' });
+        this.companies.set(from, { id: text(message.id, 80) ?? null, name: text(message.company, 80) ?? '', beta: false });
         const failed = text(message.failed, 40);
         if (failed) service.installFailed(failed);
         from.send({ t: 'state', state: this.state, wanting: this.wanting });
         if (this.round) this.askDrain(this.round, from);
+        this.wish(from, message.beta === true);
         return;
       }
+      case 'beta': this.wish(from, message.beta === true); return;
       case 'apply':
         this.reopen = this.companies.get(from);
         if (!this.begun) { this.wanted = true; reply(Promise.resolve()); return; }

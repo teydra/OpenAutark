@@ -140,7 +140,9 @@ most every 15 min), 30 s after a wake and every 6 h in the background (failed ch
 streak; `updates/update-service.ts`, 30.11.2026); a broken download goes on by itself, after a pressed Update in 5 s up
 to 1 min. Beta versions (19.12.2026, X.Y.Z-beta.N, a GitHub
 prerelease): `preferences.betaVersions` is the person's setting (scope `user`), so it holds in all their companies and on
-their linked PCs; off, the updater asks for the official version only and refuses a beta already found, on, for the newest
+their linked PCs. The PC's one install has one channel: betas when any running company wants them, so the checking company
+does not decide it alone (21.12.2026; each company tells the checking one on connecting and when its switch changes,
+`UpdateShare.betas`); off, the updater asks for the official version only and refuses a beta already found, on, for the newest
 of both (a pushed tag whose files are not public yet is passed over: the PC takes the official version, the phone the
 next version below); an official version ranks above its betas, and switching off never goes back to an older version
 (`updates/release.ts`, `channelChanged`). macOS gets official versions only and shows no switch (`shared/model/autark-releases.ts`
@@ -2011,6 +2013,27 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (`grant.ts`, `shared/company/proofs.ts`); the new device links. The meeting server drops a control frame over 16 KB, which an account of about three used companies exceeds: a requester that says `parts` in remote3 collects a long sealed grant in MAC'd pieces (`requests.ts` GRANT_PART, since 0.3.68); an older one gets its main company alone. The answer is measured before the device is stored (`accept.ts` refuseTooLong; at most `GRANT_MAX` = 400,000 sealed characters, what every app opens): one the device cannot take stores no device and no person, and the PC (a notification) and the device show the same reason. A phone is paired by the same flow (QR from `remote.qr`).
   Agents link with `devices.connect {code}` (`devices/connect-tool.ts`: "enter a code"; the person here confirms first);
   `devices.list` also shows `meetingServer` (connected | connecting | off).
+* **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
+  (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
+  (`InviteRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
+  9 digits, then 16 bytes of `SHA-256(company key)` (the bind, so no other key that grinds the same 9 digits is asked)
+  and a 128-bit secret. Only the maker's device answers it and keeps only the id (`ai_…`, a hash of the secret, sent in
+  remote1) and a verifier hash, in kv `remote.invites` – never synced, never the secret. The joining device runs the
+  same exchange without anyone comparing the 4 digits; after both signatures are checked it sends `remoteInvite {sealed}`,
+  the secret sealed under a key from that session's key and transcript (`sealInvite`), so a copied proof opens in no other
+  pairing. A seal that opens and matches takes the request as accepted (`requests.ts` onInvite → `accept.ts`); the grant
+  follows as for an Accept. A code lives 30 minutes, works once (the same device key may take it again; any other gets "was
+  used already"), at most 5 open per device, `revoke` (one id or all) takes it back; a proof that opens but does not match
+  counts `wrongTries` and leaves the code open; the limits of every request (5 per address in 10 minutes, 3 open) hold.
+  Closed codes stay listed 24 h (`devices.list` `invites`). Roles: **worker** (default; a CEO user's device only) – a member
+  person named after the code ("Cloud PC"; a second code of that name adds a device to the same person): CEO agents run
+  their work there, it gets no secrets and no CEO chats (Roles below); **own** – one more device of the maker's person.
+  Security need: like `devices.connect` (gate `setup`; in Secure mode a person's own step – the tool refuses and names the
+  Settings row; the RPC is `person-secure`). The joining side: `autark-runtime --join <code>` or `AUTARK_JOIN` (read once,
+  then removed from the environment, so no agent shell inherits it; `remote/headless-join.ts`): already in the company –
+  nothing to do; otherwise it tries for 3 minutes while the maker's device is not reachable, says why, and never prints
+  the code; a refused code ("expired", "used already", "not valid") ends at once with that reason and the runtime stays
+  up. A runtime started with a code makes no Manager of its own (`start: 'join'`). See *Cloud PC / headless Linux* (§15).
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
   (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes
@@ -2074,7 +2097,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   build target `meet` to `app/meet.mjs`, unpacked from the asar, so the app's own binary as Node can run it; a
   `Dockerfile`) or mounted on another program's HTTP server (`createRelay({ noServer: true })`, the host hands over the
   WebSocket upgrades); behind a proxy `RELAY_IP_HEADER` names the header with the client's address (e.g.
-  `cf-connecting-ip`). A client takes a URL with a path (`wss://host/path`) as it is.
+  `cf-connecting-ip`). A client takes a URL with a path (`wss://host/path`) as it is. Without direct outbound TCP (a cloud
+  VM) the client's sockets to the server (`relay-client.ts`, the sleeper's wake socket) go through an HTTP CONNECT proxy
+  from the environment (`HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`, `NO_PROXY` first; `http/env-proxy.ts`, TLS checked inside
+  the tunnel with Node's own CAs plus `NODE_EXTRA_CA_CERTS`); a proxy's refusal (`403 …`) shows as the meeting server's
+  error in state and log. Direct peer dials and WebRTC do not use it.
 * **Remote tools** (`tools/placement.ts`, `devices/tools.ts`): `computer.*`, `browser.*`, `phone.*` and `shell.exec`
   (a terminal on a linked PC) take an optional `device` argument; without it they run on the agent's home device, else
   on this PC. A call for another PC is forwarded over the mesh as `tools.call` and runs there like a call of that PC's
@@ -3364,7 +3391,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
 | Feedback | `shared/feedback.ts`, `ui/feedback/*`, `runtime/feedback/*`, `runtime/tools/builtin/feedback.ts`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
-| Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
+| Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging; plus the headless runtime tarball for cloud PCs, `scripts/runtime-tarball.mjs`) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
 
 ## 15. Build, run, test
 
@@ -3375,6 +3402,7 @@ All commands run in `code/apps/desktop`.
 | Bundle everything into `app/` | `npm run build` |
 | Start the desktop app | `npx electron .` (demo engine and an isolated profile: `WORKFORCE_FAKE_ENGINE=1 WORKFORCE_TEST_DATA=<dir>`) |
 | Headless runtime | `node app/runtime-cli.mjs --data <dir> [--port n] [--fake] [--log] [--peer lan\|tailscale\|off]` – prints `{port, token}` |
+| Headless runtime for Linux PCs | `node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
 | Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |
@@ -3386,6 +3414,27 @@ All commands run in `code/apps/desktop`.
 
 `--fake` / `WORKFORCE_FAKE_ENGINE=1` is a strict demo mode: one "Demo engine" account on the deterministic fake engine;
 real CLI logins are never detected or used. Typecheck runs in four projects (`tsconfig.shared/runtime/main/ui.json`).
+
+**Cloud PC / headless Linux.** A Linux x64 PC without the desktop app (a Claude Code or Codex cloud VM, a server) runs
+the headless runtime on its own Node, 22.16 or newer (its `node:sqlite` has `isTransaction` and the busy `timeout`):
+the `cli` target is built for `node22`, with `scripts/runtime-node22-shim.mjs` (the `DisposableStack` Node 22 lacks)
+as its banner. `scripts/runtime-tarball.mjs` packs `autark-runtime-linux-x64.tar.gz` (about 2.8 MB; 11 MB unpacked):
+`app/runtime-cli.mjs`, `resources/`, `install-runtime.sh` and in `node_modules` only pdf.js's legacy build and
+`@thednp/dommatrix` (PDF text). Not inside: `app/ui` (such a PC is driven from a linked PC; `GET /` answers 404),
+`playwright-core` and `sherpa-onnx-node` (the browser tool and local voice do not work there). Each Linux release run attaches
+the tarball, its `.sha256` and `install-runtime.sh` to the draft. On the VM:
+`curl -fsSLO https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh && AUTARK_START=1 AUTARK_JOIN=<code> sh install-runtime.sh`
+downloads through `HTTPS_PROXY`, checks the sha256, installs to `/opt/autark-runtime` (root) or
+`~/.local/share/autark-runtime`, writes the launcher `autark-runtime` (`--data ~/.autark-runtime-data --peer off` unless
+given) and starts it in the background (`runtime-cli.log` and `.pid` in the data folder; stdout with the person token
+goes nowhere; `AUTARK_JOIN` only through the environment). Where the network blocks GitHub, copy the tarball and its
+`.sha256` to the VM and set `AUTARK_TARBALL=<path>`; `AUTARK_VERSION` picks a release, `AUTARK_BASE_URL` another
+host. Rerunning replaces the files and the running runtime; a runtime that joined already ignores the code (§8 *Join
+codes*: make it with `devices.invite` or Settings › Devices › Join code on a device of the company, which must stay on
+until the VM joined). Behind a re-signing proxy set `NODE_EXTRA_CA_CERTS` to its CA; the meeting server's host must be
+allowed by the VM's network (peer dials and WebRTC do not go through the proxy). `.github/workflows/runtime-tarball.yml` checks the tarball
+under Node 22 on pull requests that touch it (`.github/release-ci/runtime-tarball-check.sh`).
+
 The meeting server
 (`code/services/remote-relay`) has its own package, tests and `Dockerfile`; `node scripts/build.mjs --only meet` bundles
 it into the app as `app/meet.mjs`. Feedback uses Firestore directly; its runtime, UI and

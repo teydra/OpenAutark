@@ -6,19 +6,25 @@
 // 4-digit code at once, and a person there – or an agent of theirs in Trust AI mode, devices.decide – accepts with it.
 // Anyone else's request (a linked PC's agent, a guest) stops at 'confirm' until the person here says yes in Settings ›
 // Devices (remote.confirm). Its security need: setup, and in Secure mode the person's own step (connectText).
+// A join code (AJ1-…, devices.invite on a device of the company, 2.1.87) works here too, through the same request; its
+// secret part shows in no summary and never in the journal.
 // Owns: devices.connect and DeviceLink (what the device tools read and decide of pairing). Never: accepts for the other side, or returns keys.
 
 import type { RemoteService } from '../remote/service.ts';
+import { isInvite } from '../../shared/company/index.ts';
 import { modeOf } from '../security/policy.ts';
 import { json, localAgentId, type ToolContext, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { Meeting } from './rendezvous/service.ts';
 
-/** Pairing for the device tools (devices/connect.ts passes them). */
+/** Pairing for the device tools (devices/connect.ts passes them): devices.connect, .requests, .decide, .invite and .list. */
 export interface DeviceLink {
-  remote: Pick<RemoteService, 'ids' | 'connect' | 'state' | 'decide'>;
+  remote: Pick<RemoteService, 'ids' | 'connect' | 'state' | 'decide' | 'invite' | 'invites' | 'revokeInvite'>;
   meeting: Pick<Meeting, 'state'>;
 }
+
+/** A code as a summary may say it: a join code without its secret. */
+const shownCode = (code: string) => (isInvite(code) ? `${code.trim().slice(0, 14)}…` : code);
 
 /** devices.connect in Secure mode, in my own words: a device that joins a company holds its key and gets its data, so joining is the person's step. */
 export function connectText(name: string): string {
@@ -45,7 +51,8 @@ export function devicesConnect(link: DeviceLink): ToolDef {
     },
     category: 'device',
     needs: { gate: 'setup', personal: connectText },
-    describe: (args) => ({ summary: `Ask to join the company of code ${args.code}`, resource: args.code, reversible: true, external: true }),
+    hideArgs: ['code'], // a join code (AJ1-…) is a one-time secret: never in the journal
+    describe: (args) => ({ summary: `Ask to join the company of code ${shownCode(args.code)}`, resource: shownCode(args.code), reversible: true, external: true }),
     async run(args, ctx) {
       // the window's request: this company's own agent in Trust AI mode; anyone else's waits for the person's yes
       const own = localAgentId(ctx) !== undefined && modeOf(ctx.services.security) === 'trust';
