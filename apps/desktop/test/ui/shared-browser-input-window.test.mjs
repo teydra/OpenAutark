@@ -3,6 +3,9 @@
 // and shows it to the CEO, shared with a colleague (browser.show share). Without pressing Take over:
 //   * on the PC the first click on the picture presses the page's button and takes the browser over; typed keys land in
 //     the page's field; the agent's next browser call answers that the person has taken over; Hand back wakes it;
+//   * until then the status line says what a click (a tap) does, in one readable line (review of PR 918);
+//   * inline in the agent's confirm to-do (a card in a list) after Hand back, a wheel turn over the picture scrolls the
+//     list and takes nothing, a click there still takes it over (review of PR 918);
 //   * on the owner's paired phone (a device session) and on a colleague's phone (a person session the browser is shared
 //     with), both 390 × 844 with touch, the first tap presses the button and takes it over, Type plus keys land.
 // The phones' sessions come from token rows written into the test profile's database, as a pairing leaves them
@@ -38,7 +41,7 @@ const TYPED = { pc: 'qzkw', owner: 'vxjy', colleague: 'mnop' };
 const PAGE = `<!doctype html><meta name="viewport" content="width=device-width"><title>Shared page</title>
 <body style="margin:0">
 <button id="go" style="position:fixed;left:0;top:0;width:100vw;height:50vh;font-size:40px" onclick="fetch('/clicked')">Press</button>
-<input id="name" aria-label="Name" style="position:fixed;left:0;top:50vh;width:100vw;height:50vh;font-size:40px;box-sizing:border-box" oninput="fetch('/typed?v=' + encodeURIComponent(this.value))">
+<input id="name" aria-label="Name" style="position:fixed;left:0;top:50vh;width:100vw;height:50vh;font-size:40px;box-sizing:border-box" onmousedown="fetch('/field')" oninput="fetch('/typed?v=' + encodeURIComponent(this.value))">
 </body>`;
 
 /** Records the session kind and the methods answered 'forbidden' (methods only, never frames). */
@@ -68,15 +71,16 @@ const SOCKET_TAP = `(() => {
   window.WebSocket = Tapped;
 })();`;
 
-test('2.1.93: a shared agent browser takes the first click, tap and keys – the PC, the owner\'s phone and a colleague\'s', { timeout: 420_000, skip: channel ? false : 'no Chrome or Edge here: the agent has no browser' }, async (t) => {
+test('2.1.93: a shared agent browser takes the first click, tap and keys – the PC, the owner\'s phone and a colleague\'s', { timeout: 540_000, skip: channel ? false : 'no Chrome or Edge here: the agent has no browser' }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-shared-input-'));
   const shots = path.resolve(process.env.SCREENSHOTS ?? path.join(profile, 'shots'));
   await mkdir(shots, { recursive: true });
   const step = (line) => appendFileSync(path.join(shots, 'progress.log'), `${new Date().toISOString().slice(11, 19)} ${line}\n`);
-  const hits = { clicked: 0, typed: [] };
+  const hits = { clicked: 0, field: 0, typed: [] };
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://fixture');
     if (url.pathname === '/clicked') hits.clicked++;
+    if (url.pathname === '/field') hits.field++;
     if (url.pathname === '/typed') hits.typed.push(url.searchParams.get('v') ?? '');
     res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
     res.end(url.pathname === '/' ? PAGE : '');
@@ -172,6 +176,9 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
   }
   await until('the live picture', async () => (await picture.evaluate((img) => img.naturalWidth)) > 0);
   await pane.getByRole('button', { name: 'Take over', exact: true }).waitFor();
+  // before anyone has it the status line says what a click does (review of PR 918), in one readable line
+  await pane.locator('[role="status"]', { hasText: `a click here pauses ${manager.name}` }).waitFor({ timeout: 20_000 });
+  await readable(pane, 'pc, before the takeover');
   await page.screenshot({ path: path.join(shots, '01-pc-shared.png') });
   let box = await picture.boundingBox();
   let before = hits.clicked;
@@ -181,8 +188,9 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
   await pane.getByRole('button', { name: 'Hand back', exact: true }).waitFor({ timeout: 20_000 });
   await pane.locator('[role="status"]', { hasText: 'You are using' }).waitFor({ timeout: 20_000 });
   await readable(pane, 'pc');
+  let field = hits.field;
   await picture.click({ position: { x: box.width / 2, y: box.height * 0.75 } });
-  await sleep(400);
+  await until('the click to reach the page\'s field', () => hits.field > field);
   await page.keyboard.type(TYPED.pc, { delay: 60 });
   await typed('the keys to land in the page\'s field', TYPED.pc);
   await sleep(800); // the next frame shows them
@@ -199,6 +207,44 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
   await pane.getByRole('button', { name: 'Take over', exact: true }).waitFor({ timeout: 20_000 });
   await page.screenshot({ path: path.join(shots, '03-pc-handed-back.png') });
   assert.deepEqual(errors, [], 'no page errors in the window');
+
+  // ---- review of PR 918: the browser inline in the agent's confirm to-do sits in a list that scrolls. Opened there and
+  // handed back, a wheel turn over its picture is the list's (not taken, not held) while a click still takes it over
+  await agentDoes(`[[tool:tasks.add ${JSON.stringify({ title: 'Press the test page\'s button', for: 'person', ask: { type: 'confirm', instructions: 'Press the button, then hand back.', url: address, confirmLabel: 'Done' } })}]]`);
+  const todo = await until('the confirm to-do', async () => (await rpc.call('todos.list')).find((task) => task.widget?.type === 'confirm' && task.createdBy === manager.id));
+  await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, todo.id);
+  const openBrowser = page.getByRole('button', { name: 'Open browser', exact: true }).first();
+  try {
+    await openBrowser.waitFor({ timeout: 10_000 });
+  } catch { // the tool stands in the task's details
+    await page.locator('.chat-header .chat-title-button').first().click();
+    await openBrowser.waitFor({ timeout: 20_000 });
+  }
+  await openBrowser.click();
+  await until('Open browser to take it over', taken);
+  const inline = page.locator('.workspace-screen:not(.global-pane .workspace-screen)').filter({ has: page.locator('.browser-touch') });
+  await inline.getByRole('button', { name: 'Hand back', exact: true }).click();
+  await until('the to-do\'s takeover to end', async () => !(await taken()));
+  const card = inline.locator('.browser-touch[data-list-scroll] img');
+  await until('the card\'s live picture', async () => (await card.evaluate((img) => img.naturalWidth)) > 0);
+  await inline.locator('[role="status"]', { hasText: `a click here pauses ${manager.name}` }).waitFor({ timeout: 20_000 });
+  await page.evaluate(() => { window.__wheels = []; document.addEventListener('wheel', (event) => window.__wheels.push(event.defaultPrevented)); });
+  box = await card.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 240);
+  await until('the wheel turn over the card', () => page.evaluate(() => window.__wheels.length > 0));
+  assert.ok((await page.evaluate(() => window.__wheels)).every((held) => held === false), 'the wheel turn over the card\'s picture stays the list\'s');
+  await sleep(1500); // what the turn would have sent is on its way by now
+  assert.equal(await taken(), false, 'a wheel turn over the card\'s picture does not take the browser');
+  await page.screenshot({ path: path.join(shots, '04-pc-todo-card.png') });
+  before = hits.clicked;
+  box = await card.boundingBox(); // the list may have scrolled
+  await card.click({ position: { x: box.width / 2, y: box.height * 0.25 } });
+  await clicks('a click on the card\'s picture to press the page\'s button', before);
+  await until('the click to take it over', taken);
+  await inline.getByRole('button', { name: 'Hand back', exact: true }).click();
+  await until('the card\'s takeover to end', async () => !(await taken()));
+  assert.deepEqual(errors, [], 'no page errors in the window (to-do card)');
 
   // ---- the phones: sessions as a pairing leaves them (a device token of the owner's phone, a person token of Anna's)
   await rpc.call('pwa.enable', { enabled: true, bind: 'localhost' });
@@ -251,6 +297,8 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
     }
     await until(`${who}: the live picture`, async () => (await live.evaluate((img) => img.naturalWidth)) > 0);
     await sheet.getByRole('button', { name: 'Take over', exact: true }).waitFor();
+    await sheet.locator('[role="status"]', { hasText: `a tap here pauses ${manager.name}` }).waitFor({ timeout: 20_000 });
+    await readable(sheet, `${who}, before the takeover`);
     await phone.screenshot({ path: path.join(shots, `${who}-1-shared.png`) });
     box = await live.boundingBox();
     before = hits.clicked;
@@ -259,8 +307,9 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
     await until(`${who}: the takeover`, taken);
     await sheet.locator('[role="status"]', { hasText: 'tap to click, drag to scroll' }).waitFor({ timeout: 20_000 });
     await readable(sheet, who);
+    field = hits.field;
     await live.tap({ position: { x: box.width / 2, y: box.height * 0.75 } });
-    await sleep(500);
+    await until(`${who}: the tap to reach the page's field`, () => hits.field > field);
     await sheet.getByRole('button', { name: 'Type', exact: true }).tap();
     await phone.keyboard.type(TYPED[who], { delay: 60 });
     await typed(`${who}: Type and keys to land in the page's field`, TYPED[who]);

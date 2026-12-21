@@ -84,6 +84,9 @@
    picture, two pinch it. B-081 T9: zoomed, the picture keeps its laid-out box and is drawn larger around its top-left
    (BrowserSurface.tsx sets translate + scale, view-zoom.ts); the box clips it */
 .browser-touch { position: relative; display: grid; place-items: center; overflow: hidden; touch-action: none; }
+/* in a to-do card in a chat or task list, before the person has the browser: a finger drag scrolls the list, a tap still
+   takes the browser over (BrowserSurface.tsx inList, review of PR 918) */
+.browser-touch[data-list-scroll] { touch-action: pan-x pan-y; }
 .browser-touch > img { transform-origin: 0 0; will-change: transform; }
 /* the touchpad's cursor: the person's thin arrow over the picture in the remote colour, an overlay that takes no room */
 .browser-pad-cursor { position: absolute; top: 0; left: 0; z-index: 3; pointer-events: none; will-change: transform; }

@@ -4,8 +4,10 @@
 // reload, an address field and – on the PC – Show window / Hide window for the real window. The picture is an input
 // surface wherever the person may use the browser (BrowserSurface.tsx): 2.1.93 (owner 21.12.2026) using it is taking
 // it over – the first click, tap, wheel turn or key takes the browser over and reaches the page; Take over does it
-// without an input. Hand back returns it and wakes the agent. Where a switch keeps the person from using it, the
-// status line says so in one line. With `openAt` a closed browser offers Open browser again, taken over at that
+// without an input; until then the status line says that a click (a tap) pauses the agent. Hand back returns it and
+// wakes the agent. Inline in a to-do (`inList`) the card sits in a list that scrolls: there a wheel turn or swipe over the
+// picture scrolls the list until the person has the browser, and Zoom waits for the takeover (review of PR 918). Where
+// a switch keeps the person from using it, the status line says so in one line. With `openAt` a closed browser offers Open browser again, taken over at that
 // address. Phones pull frames (browser.pull); on a touch screen the view offers Type (BrowserKeys.tsx) and Zoom / Fit.
 // Named cursors lie over the picture (PointerLayer.tsx).
 // Owns: the shared feed subscription per view, the toolbar, the takeover controls and the view.
@@ -162,8 +164,10 @@ function SwapLabel(props: { on: boolean; off: string; onLabel: string }) {
   return <span class="workspace-swap"><span aria-hidden={props.on ? 'true' : undefined}>{props.off}</span><span aria-hidden={props.on ? undefined : 'true'}>{props.onLabel}</span></span>;
 }
 
-/** `openAt`: a closed browser offers Open browser (taken over) at it; `trail`: a cell at the toolbar's end (the side pane's menu). */
-export function BrowserLive(props: { agentId: string; openAt?: string; trail?: ComponentChildren }) {
+/** `openAt`: a closed browser offers Open browser (taken over) at it; `trail`: a cell at the toolbar's end (the side pane's
+ *  menu); `inList`: the view sits in a list that scrolls (a to-do card) – scrolling over the picture is the list's until
+ *  the person has the browser, a click or tap still takes it over (review of PR 918). */
+export function BrowserLive(props: { agentId: string; openAt?: string; trail?: ComponentChildren; inList?: boolean }) {
   const { agentId } = props;
   const visible = useDocumentVisible();
   const { state, frame, error } = useBrowserView(agentId, visible);
@@ -181,7 +185,9 @@ export function BrowserLive(props: { agentId: string; openAt?: string; trail?: C
   const open = state?.open === true;
   // 2.1.93: the picture takes input wherever the person may use the browser – the first input takes it over
   const usable = open && can('browser.input');
-  useEffect(() => { if (!usable) setZoom(1); }, [usable]);
+  // Zoom changes what a finger drag does, so in a to-do card it waits until the person has the browser
+  const zoomable = usable && (!props.inList || Boolean(takeover));
+  useEffect(() => { if (!zoomable) setZoom(1); }, [zoomable]);
   const steer = (input: BrowserSteer) => {
     rpc.call('browser.navigate', { agentId, ...input }).catch((failure) => toastError(failure, 'The browser could not do that'));
   };
@@ -205,7 +211,10 @@ export function BrowserLive(props: { agentId: string; openAt?: string; trail?: C
       : `You are using ${browser}${usable && frame ? ' – Esc gives the keyboard back to the app' : ''}. ${takeover.waiting ? `${name} is waiting for you to hand it back.` : `${name} waits until you hand it back.`}`;
 
   const live = visible ? 'Live' : 'Paused';
-  const line = problem ?? (status || (frame ? `${live} · ${time(frame.at)}` : ''));
+  const at = frame ? `${live} · ${time(frame.at)}` : '';
+  // before anyone has it: one click (a tap on a phone) takes the browser and the agent waits – say so (review of PR 918)
+  const hint = usable && !takeover && frame ? ` · a ${touch ? 'tap' : 'click'} here pauses ${name}` : '';
+  const line = problem ?? (status || `${at}${hint}`);
 
   return (
     <div class="workspace-screen">
@@ -234,10 +243,12 @@ export function BrowserLive(props: { agentId: string; openAt?: string; trail?: C
           {open && touch && usable && frame && (
             <>
               <Button variant="ghost" onClick={() => keys.current?.focus({ preventScroll: true })} title="Open the keyboard and type into the page">Type</Button>
-              <Button variant="ghost" aria-pressed={zoom > 1} onClick={() => setZoom(zoom > 1 ? 1 : 2)}
-                title={zoom > 1 ? 'Fit the page into the view' : 'Show the page at twice the size – drag to move around, pinch to zoom'}>
-                <SwapLabel on={zoom > 1} off="Zoom" onLabel="Fit" />
-              </Button>
+              {zoomable && (
+                <Button variant="ghost" aria-pressed={zoom > 1} onClick={() => setZoom(zoom > 1 ? 1 : 2)}
+                  title={zoom > 1 ? 'Fit the page into the view' : 'Show the page at twice the size – drag to move around, pinch to zoom'}>
+                  <SwapLabel on={zoom > 1} off="Zoom" onLabel="Fit" />
+                </Button>
+              )}
             </>
           )}
           {/* in its place on every agent tab; disabled where the window is not on this screen (a phone) */}
@@ -250,12 +261,12 @@ export function BrowserLive(props: { agentId: string; openAt?: string; trail?: C
           )}
         </span>
         <p class="workspace-screen-meta tabular" role="status" title={line || undefined}>
-          {frame && !problem && !status ? <time dateTime={new Date(frame.at).toISOString()} title={fullDate(frame.at)}>{line}</time> : line}
+          {frame && !problem && !status ? <><time dateTime={new Date(frame.at).toISOString()} title={fullDate(frame.at)}>{at}</time>{hint}</> : line}
         </p>
       </div>
       <div class="workspace-screen-view" ref={viewRef}>
         {frame
-          ? <BrowserSurface frame={frame} alt={`Browser of ${name}${active?.title ? `: ${active.title}` : ''}`} takeover={usable} taken={Boolean(takeover)} zoom={touch ? zoom : 1} onZoom={setZoom} keys={touch ? keys : undefined}
+          ? <BrowserSurface frame={frame} alt={`Browser of ${name}${active?.title ? `: ${active.title}` : ''}`} takeover={usable} taken={Boolean(takeover)} inList={props.inList} zoom={touch ? zoom : 1} onZoom={setZoom} keys={touch ? keys : undefined}
               send={(tab, input) => rpc.call('browser.input', { agentId, tab, input })} onError={(failure) => setInputError(errorText(failure))} />
           : <Placeholder state={state} name={name} reopen={reopen} />}
         {frame && <PointerLayer agentId={agentId} frame={frame} view={viewRef} />}

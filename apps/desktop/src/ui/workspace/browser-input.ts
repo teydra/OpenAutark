@@ -69,6 +69,8 @@ export function keyInput(event: KeyLike, type: 'down' | 'up'): BrowserInput | un
 
 /** A modifier or lock key alone. */
 const MODIFIER_KEY = /^(Shift|Control|Alt|AltGraph|Meta|OS|Super|Hyper|Fn|FnLock|CapsLock|NumLock|ScrollLock|Symbol|SymbolLock)$/;
+/** A key that scrolls the list the picture sits in (Space is ' '). */
+const SCROLL_KEY = /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|PageUp|PageDown|Home|End| )$/;
 
 /**
  * 2.1.93: does `input` start using an agent's browser nobody has taken over yet? A press, a wheel turn, typed or pasted
@@ -76,14 +78,19 @@ const MODIFIER_KEY = /^(Shift|Control|Alt|AltGraph|Meta|OS|Super|Hyper|Fn|FnLock
  * do – the runtime then turns the takeover on (runtime/browser/view.ts input) and the input itself reaches the page. A
  * plain hover, a key-up, Tab (it moves the app's focus on), a modifier alone or an app shortcut does not, so passing the
  * pointer or the keyboard over the picture never takes the browser from the agent.
+ * `inList` (review of PR 918): the picture sits in something that scrolls – a to-do card in a chat or task list. There
+ * scrolling over it is the list's: a wheel turn, a finger drag (it arrives as a wheel turn) and a scroll key claim
+ * nothing; a press, a tap and typed text still take the browser over.
  */
-export function claims(input: BrowserInput): boolean {
+export function claims(input: BrowserInput, where: { inList?: boolean } = {}): boolean {
   switch (input.kind) {
     case 'mouse': return input.type === 'down';
-    case 'wheel': case 'text': return true;
+    case 'wheel': return !where.inList;
+    case 'text': return true;
     case 'key': {
       const mods = (input.modifiers ?? 0) & 7; // Alt 1, Ctrl 2, Meta 4 (Shift 8 types a capital)
       const altGr = mods === 3 && [...input.key].length === 1;
+      if (where.inList && SCROLL_KEY.test(input.key)) return false;
       return input.type === 'down' && input.key !== 'Tab' && !MODIFIER_KEY.test(input.key) && (mods === 0 || altGr);
     }
   }

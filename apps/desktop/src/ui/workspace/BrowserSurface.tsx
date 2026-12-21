@@ -3,8 +3,10 @@
 // Without that right it is a plain picture. 2.1.93 (owner 21.12.2026, "kann der dort nichts rumklicken"): using it is
 // taking it over – while nobody has it (`taken` false) the first press, wheel turn, typed text or plain key
 // (browser-input.ts claims) goes to the page and so takes the browser over (runtime/browser/view.ts input); a hover,
-// Tab or an app shortcut before it sends nothing, so watching never steers. Focus follows a click on the picture;
-// Esc returns the keyboard to the app.
+// Tab or an app shortcut before it sends nothing, so watching never steers. In a to-do card (`inList`, review of PR 918)
+// scrolling over the picture stays the list's until the person has the browser – wheel and scroll keys are not taken,
+// a finger pans the list (touch-action, workspace-chrome.css) – while a click or tap still takes it over. Focus follows a
+// click on the picture; Esc returns the keyboard to the app, and so does the takeover's end.
 // X02 touch: a tap clicks, one finger scrolls the page (browser-touch.ts; touch-action none – every
 // gesture is ours); the handled touchend cancels the browser's synthetic mouse events. The hidden key
 // field for the on-screen keyboard (BrowserKeys.tsx, `keys`) sits here too. Mouse and keyboard paths are as before.
@@ -69,6 +71,9 @@ export interface BrowserSurfaceProps {
   appKeys?: boolean;
   /** B-081: inputs on their way at once (browser-input.ts window; default 1 – an agent's browser waits for each answer). */
   inFlight?: number;
+  /** Review of PR 918: the picture sits in a list that scrolls (a to-do card). Until the person has the browser a wheel
+   *  turn, a finger drag or a scroll key over it scrolls the list (browser-input.ts claims); a click or tap takes it over. */
+  inList?: boolean;
 }
 
 export function BrowserSurface(props: BrowserSurfaceProps) {
@@ -103,7 +108,7 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
     const tab = now.frame.tab;
     if (!tab || !now.takeover) return false;
     if (now.taken === false && !claimed.current) {
-      if (!claims(input)) return false;
+      if (!claims(input, { inList: now.inList })) return false;
       claimed.current = true;
     }
     sender.push(tab, input);
@@ -117,6 +122,8 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
       return area && area.width > 0 && size.width > 0 ? size.width / area.width : 1;
     };
     const pinchAt = (x: number, y: number, ratio: number, dx: number, dy: number) => {
+      const now = latest.current;
+      if (now.inList && !(now.takeover && now.taken !== false)) return; // the list's gestures until the person has the browser
       const r = room();
       const rect = surface.current?.getBoundingClientRect();
       if (r && rect) show(pinch(pan(zoomed.current, dx, dy, r).view, { x: x - rect.left, y: y - rect.top }, ratio, r));
@@ -145,10 +152,16 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
   }, [sender]);
   const gestures = props.mode === 'pad' ? pad : touch;
 
-  // the takeover starts: the keyboard comes here unless it is in here already (the phone's Type field that started it)
+  // the takeover starts: the keyboard comes here unless it is in here already (the phone's Type field that started it).
+  // It ends (here, on another device, or the browser closed): the keyboard leaves the picture, so the next plain key
+  // does not take the browser again (review of PR 918)
   useEffect(() => {
     if (using) { if (props.autoFocus !== false && !surface.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true }); }
-    else { sender.clear(); pressed.current = false; claimed.current = false; touch.cancel(); pad.cancel(); }
+    else {
+      sender.clear(); pressed.current = false; claimed.current = false; touch.cancel(); pad.cancel();
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && surface.current?.contains(focused)) focused.blur();
+    }
   }, [using, sender]);
   useEffect(() => () => sender.clear(), [sender]);
   useEffect(() => { // the Zoom button: that zoom around the view's centre; a pinch that ended there stays where it is
@@ -185,6 +198,7 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
 
   return (
     <div ref={surface} tabIndex={0} role="application" class="browser-touch" data-app-keys={props.appKeys ? '' : undefined}
+      data-list-scroll={props.inList && !using ? '' : undefined}
       aria-label={using ? `${props.alt}. You are using this browser: clicks and keys go to the page. Esc returns the keyboard to the app.`
         : `${props.alt}. Click, scroll or type here to use this browser yourself. Esc returns the keyboard to the app.`}
       style={{ alignSelf: 'stretch', justifySelf: 'stretch', minWidth: 0, minHeight: 0, outline: using ? `2px solid ${props.ring ?? 'var(--focus)'}` : undefined, outlineOffset: '-2px', borderRadius: 'var(--r-lg)' }}
@@ -216,8 +230,8 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
       onWheel={(event) => {
         const at = point(event);
         if (!at) return;
-        event.preventDefault();
-        toPage({ kind: 'wheel', ...at, deltaX: wheelPixels(event.deltaX, event.deltaMode), deltaY: wheelPixels(event.deltaY, event.deltaMode), modifiers: modifiersOf(event) });
+        // a wheel turn the page does not get stays the app's: in a to-do card (inList) it scrolls the list
+        if (toPage({ kind: 'wheel', ...at, deltaX: wheelPixels(event.deltaX, event.deltaMode), deltaY: wheelPixels(event.deltaY, event.deltaMode), modifiers: modifiersOf(event) })) event.preventDefault();
       }}
       onContextMenu={(event) => event.preventDefault()}
       onDragStart={(event) => event.preventDefault()}
