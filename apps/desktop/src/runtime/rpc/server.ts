@@ -3,7 +3,7 @@
 // server parses frames, runs every request independently (no head-of-line blocking) through
 // the handler table, replies `{id, result}` / `{id, error}` and pushes bus events to the
 // connections subscribed to the event's topic and allowed to see it, each with the payload its
-// scope may see (scopes.ts).
+// scope may see (scopes.ts; a join request's code only the person's: join-codes.ts).
 // Every handler runs as its caller (rpc/caller.ts: the scope) so code further down can narrow what that caller's answer may do (DEV5B).
 // Owns: dispatch, per-connection state (topics, abort signal, in-flight cap), event fan-out
 // (incl. `run.item` → `runs:<agentId>`, and `agent.activity` as chat/live.ts allActivity: each running run's step and
@@ -39,6 +39,7 @@ import { allActivity } from '../chat/live.ts';
 import { withCaller } from './caller.ts';
 import { callLogOf } from '../calls/wiring.ts';
 import { liveForDevice, ringForDevice } from './ring-device.ts';
+import { joinEventFor } from './join-codes.ts';
 import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
 import { parseFrame } from './connection.ts';
@@ -348,7 +349,8 @@ export class RpcServer {
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
-    this.send(client, shared.frame ??= { event, data });
+    const seen = joinEventFor(client.scope, event, data); // a waiting row's code is the person's alone (rpc/join-codes.ts)
+    this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 
   /** F-52: an event for a person's device – only what they may see, from their perspective. */
