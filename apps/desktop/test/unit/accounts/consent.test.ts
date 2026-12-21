@@ -1,7 +1,7 @@
 // 17.11.2026 (Konrad task_bgykyzcx): a plan login this PC found is OFFERED, never an account – so never used and never
 // synced to the company's other PCs – until the person says "Use" (accounts.useFound); "Not here" (accounts.declineFound)
-// keeps it out; accounts that exist stay as they are. The calls are the person's own click (window or phone), never an
-// agent's `wf` or a script. A plan's extra usage (Account.extraUsage, migration 104) is the person's switch: off by default,
+// keeps it out; accounts that exist stay as they are. The calls are the person's own click (window or phone) – in Secure
+// mode never an agent's `wf` or a script; in Trust AI mode those do them too (14.12.2026, 20.12.2026). A plan's extra usage (Account.extraUsage, migration 104) is the person's switch: off by default,
 // refused where the provider has none, and a plan that may go on past its limit is no longer held by a used-up window.
 // 17.11.2026 (#109): "Use" asks where the login goes – only on this PC or on all PCs of the company; the person changes it later in the row.
 // 24.11.2026 (Konrad #830, 0.3.20): they are the person's own PCs – the default of a newly used login is all PCs of the company; only "Only on this PC" keeps it here.
@@ -16,6 +16,7 @@ import { settingsPatch, syncedSettings } from '../../../src/runtime/devices/sync
 import assert from 'node:assert/strict';
 import { HandlerTable, allowedScope, secureScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register as registerProviders } from '../../../src/runtime/rpc/handlers/providers.ts';
+import { inTrustMode } from '../../../src/runtime/security/rpc-guard.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -288,6 +289,22 @@ test('extra usage: off by default, set and cleared through the service, stored i
 test('Trust AI mode: an agent of this company does the account steps itself; Secure mode keeps them the person\'s (order 14.12.2026)', async () => {
   const trust = handlers('trust');
   assert.deepEqual(await trust.call('accounts.update', { id: 'acc_x', extraUsage: true }, AGENT_WF), { id: 'acc_x' });
-  await forbidden(trust.call('accounts.update', { id: 'acc_x', extraUsage: true }, OWNER)); // a script is no agent
   await forbidden(handlers('secure').call('accounts.update', { id: 'acc_x', extraUsage: true }, AGENT_WF));
+});
+
+test('Trust AI mode: a session that names no agent – another company\'s agent\'s `wf --data` here – just does them; Secure mode refuses it in its own words (CEO 20.12.2026)', async () => {
+  const trust = handlers('trust');
+  for (const scope of [OWNER, MAIN]) {
+    assert.deepEqual(await trust.call('accounts.useFound', { key: 'claude:acc_9hkjanxa' }, scope), { id: 'acc_x' });
+    assert.deepEqual(await trust.call('accounts.declineFound', { key: 'codex:default' }, scope), { ok: true });
+    assert.deepEqual(await trust.call('accounts.add', { provider: 'codex', detected: true }, scope), { id: 'acc_x' });
+    assert.deepEqual(await trust.call('accounts.update', { id: 'acc_x', extraUsage: true, thisPcOnly: false }, scope), { id: 'acc_x' });
+  }
+  assert.equal(trust.log.filter((line) => line.startsWith('use ')).length, 2, 'both reached the service');
+  const secure = handlers('secure');
+  await assert.rejects(secure.call('accounts.useFound', { key: 'claude:acc_9hkjanxa' }, OWNER), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden' && /in Secure mode/.test(error.message));
+  await forbidden(secure.call('accounts.useFound', { key: 'claude:acc_9hkjanxa' }, { kind: 'owner', agentId: 'agt_felix000001', guest: true })); // a guest gets nothing in Secure mode
+  await forbidden(handlers().call('accounts.useFound', { key: 'codex:default' }, OWNER)); // no settings to read a mode from: nothing is opened
+  assert.equal(inTrustMode({ services: { settings: { get: () => { throw new Error('settings.json unreadable'); } } } as unknown as RuntimeServices }), false, 'settings that cannot be read open nothing');
+  assert.deepEqual(secure.log, []);
 });

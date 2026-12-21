@@ -6,7 +6,9 @@
 // unit still holds) and – when the PC dropped its Google connection – a tombstone. The account is a hash of the owner and
 // Google's stable account id, never an address.
 // `rev` counts the unit's own changes: a unit with a lower rev than the one here never replaces it, whatever its sync
-// version or clock, so a stale copy cannot bring back what a removal ended. Tokens and calendar data never go in a unit.
+// version or clock, so a stale copy cannot bring back what a removal ended. Tokens and calendar contents never go in a unit;
+// only the Google id of the app calendar the PC writes to, so a PC that becomes the writer writes into the same one (Google
+// lists an account's calendars only to a scope Autark does not ask for).
 // Owns: the unit's shape, its kv storage (kv 'calendar-writer', the sync kind reads and writes through here), the merge rule
 // and the confirmation rule (summarize). Never: decides who may write now (writer.ts), sends or stamps a unit.
 
@@ -32,6 +34,8 @@ export interface WriterUnit {
   cleared?: string[];
   /** This PC dropped its Google connection. */
   removed?: { at: number };
+  /** The Google id of the app calendar "Autark" this PC wrote to for the account. */
+  calendar?: string;
 }
 
 /** What the units of one account say, seen from a PC that knows the `required` PCs (public keys). */
@@ -71,7 +75,8 @@ export function unitOf(key: string, state: Record<string, unknown>): WriterUnit 
     && (proposal === undefined || (text(proposal.writer) && text(proposal.nonce) && finite(proposal.at) && (proposal.released === undefined || (Array.isArray(proposal.released) && proposal.released.length <= MAX_LIST && proposal.released.every(text)))))
     && (state.ack === undefined || text(state.ack))
     && (cleared === undefined || (Array.isArray(cleared) && cleared.length <= MAX_LIST && cleared.every(text)))
-    && (removed === undefined || finite(removed.at));
+    && (removed === undefined || finite(removed.at))
+    && (state.calendar === undefined || text(state.calendar));
   if (!ok) throw new Error('not a calendar writer unit');
   return {
     owner: named.owner, identity: named.identity, device: named.device, rev: state.rev as number,
@@ -79,6 +84,7 @@ export function unitOf(key: string, state: Record<string, unknown>): WriterUnit 
     ...(state.ack !== undefined ? { ack: state.ack as string } : {}),
     ...(cleared ? { cleared: [...(cleared as string[])] } : {}),
     ...(removed ? { removed: { at: removed.at } } : {}),
+    ...(state.calendar !== undefined ? { calendar: state.calendar as string } : {}),
   };
 }
 
@@ -200,6 +206,19 @@ export class WriterRecord {
   /** This PC dropped its Google connection: its proposal and ack go, a tombstone stays. */
   withdraw(owner: string, identity: string, device: string, afterCommit: Array<() => void>): WriterUnit {
     return this.mine(owner, identity, device, ({ proposal: _proposal, ack: _ack, ...unit }) => ({ ...unit, removed: { at: this.s.clock.now() } }), afterCommit);
+  }
+
+  /** The app calendars the account's units name, this PC's first. */
+  calendars(owner: string, identity: string, device: string): string[] {
+    const units = this.units(owner, identity).sort((a, b) => Number(b.device === device) - Number(a.device === device));
+    return [...new Set(units.flatMap((unit) => (unit.calendar ? [unit.calendar] : [])))];
+  }
+
+  /** This PC writes into the app calendar `calendar` (its unit says so when it said otherwise). */
+  useCalendar(owner: string, identity: string, device: string, calendar: string): boolean {
+    if (this.get(unitKey(owner, identity, device))?.calendar === calendar) return false;
+    this.mine(owner, identity, device, (unit) => ({ ...unit, calendar }));
+    return true;
   }
 
   /** This PC connected the account again: its tombstone ends (it acks the proposal it sees next). */

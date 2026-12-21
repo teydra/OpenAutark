@@ -1,5 +1,5 @@
 /* Settings › Models and the first run's AI card (settings/ModelSetup.tsx) and Devices: the account row's
-   one hint line and two limit bars (one neutral colour for every provider), the one fixed action slot (the same width
+   one hint line and two limit bars (in the plan's colour, shell.css .ink-*), the one fixed action slot (the same width
    in every row, so all bars end at one x), the found logins, the nine tiles, "My plans" with the sign-in link cell and the status line, the
    one inline connection form, the phone's sign-in sheet, a connection's model list, the use rows and the
    rename field of a device row, its action slot (Update / Wake), "Update all" and the strip of the other devices.
@@ -17,7 +17,9 @@
 .account-limit { display: grid; grid-template-columns: minmax(0, auto) 64px; align-items: center; gap: 10px; justify-content: start; }
 .account-limit-line { overflow: hidden; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
 .account-limit .usage-bar { display: block; }
-.account-limit .usage-bar > span { background: var(--muted); } /* one neutral colour for every provider (the rail carries the provider colours) */
+/* 20.12.2026 (owner: each login's usage in its own colour, every kind of plan): the bars and a used-up daily line take the
+   plan's colour from its .ink-* class (lib/plan-ink.ts, shell.css) – the same as its badge in the rail; before, one grey for all */
+.account-quota { color: var(--plan, var(--secondary)); }
 .account-tier { color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-weight: 400; }
 .account-paid { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
 /* the rarely used parts of a plan (its models, paid extra usage, Share with team) behind one native disclosure */

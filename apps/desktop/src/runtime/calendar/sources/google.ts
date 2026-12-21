@@ -38,6 +38,8 @@ export const SCOPE_EVENTS_OWNED = 'https://www.googleapis.com/auth/calendar.even
 export const SCOPE_OPENID = 'openid';
 /** Asked for at connect. */
 export const GOOGLE_CALENDAR_SCOPES: readonly string[] = [SCOPE_APP_CALENDAR, SCOPE_READ, SCOPE_EVENTS_OWNED, SCOPE_OPENID];
+/** The person granted every scope asked for at connect (`granted`: a source's state.scopes; undefined: not known). */
+export const grantsEveryScope = (granted: readonly string[] | undefined): boolean => !!granted && GOOGLE_CALENDAR_SCOPES.every((scope) => granted.includes(scope));
 /** The way a Google calendar comes in without a Google client of the person's own (chat sweep 16.11.2026). */
 export const GOOGLE_ICS_WAY = "Google sign-in has no app here (this build has none built in and none of the person's own is set), so a Google calendar connects through its secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), added as a calendar by link (ICS).";
 /** Days past the read window a full read keeps (so a daily sync does not need a full read every day). */

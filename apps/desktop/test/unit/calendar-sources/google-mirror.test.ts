@@ -111,16 +111,16 @@ test('creation is shared in flight and ambiguous outcomes survive a new mirror i
   const row = repo.get(source.id)!;
   let calls = 0;
   let reject!: (error: Error) => void;
-  const api = { listCalendars: async () => [], createCalendar: () => { calls++; return new Promise<string>((_, fail) => { reject = fail; }); } } as never;
+  const api = { calendarExists: async () => false /* the known calendar was deleted in Google */, createCalendar: () => { calls++; return new Promise<string>((_, fail) => { reject = fail; }); } } as never;
   const mirror = new GoogleMirror(deps);
   const first = (mirror as any).calendarOf(row, api) as Promise<string>;
   const second = (mirror as any).calendarOf(row, api) as Promise<string>;
-  for (let i = 0; i < 10; i++) await tick(); // the account's calendars are listed first, then the one insert goes out
+  for (let i = 0; i < 10; i++) await tick();
   assert.equal(calls, 1);
   reject(new Error('connection lost'));
-  await Promise.all([assert.rejects(first, /may have succeeded/), assert.rejects(second, /may have succeeded/)]);
+  await Promise.all([assert.rejects(first, /answer was lost/), assert.rejects(second, /answer was lost/)]);
   const restarted = new GoogleMirror(deps);
-  await assert.rejects((restarted as any).calendarOf(row, api), /may have succeeded/);
+  await assert.rejects((restarted as any).calendarOf(row, api), /answer was lost/);
   assert.equal(calls, 1);
 });
 
@@ -136,12 +136,13 @@ test('confirmed create stores the id and clears its crash journal (kept per Goog
   assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), true);
   assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), false, 'a claim blocks a second insert');
   const original = repo.get(source.id)!;
-  repo.finishMirrorCreate(original, key, 'confirmed-id');
+  repo.finishMirrorCreate(original, key, 'confirmed-id', w.s.clock.now());
+  assert.equal(repo.madeCalendar(original, key), 'confirmed-id', 'the calendar is remembered for the account');
   assert.equal(repo.get(source.id)?.writeCalendarId, 'confirmed-id');
   assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), true);
   google.calendars.set('confirmed-id', new Map());
   assert.equal((await connect()).source.status, 'ok');
-  assert.throws(() => repo.finishMirrorCreate(original, key, 'late-id'), /connection changed/);
+  assert.throws(() => repo.finishMirrorCreate(original, key, 'late-id', w.s.clock.now()), /connection changed/);
   assert.equal(repo.get(source.id)?.writeCalendarId, 'confirmed-id');
   assert.equal(repo.mirrorCreateAt(key), w.s.clock.now());
 });
