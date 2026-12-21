@@ -39,13 +39,16 @@ export function LockButton(props: { state: LockState; rest?: string; onStep: () 
 /** Focus left `box` (not just moved inside it). */
 export const leftBox = (event: FocusEvent, box: HTMLElement | null): boolean => !box?.contains(event.relatedTarget as Node | null);
 
-/** The mode row: Trust AI | Secure, read-only until Edit and "Yes, change it"; the reserved two lines say what the mode means. */
-export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote: string }) {
+/**
+ * The mode row: Trust AI | Secure, read-only until Edit and "Yes, change it"; the reserved two lines say what the mode means.
+ * `onChoose`: another PC's mode (a member's PC on a CEO's device, 2.1.83) – else this PC's, with its line to the Manager.
+ */
+export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote: string; onChoose?: (to: SecurityMode) => Promise<unknown> }) {
   const lock = useDoubleConfirm(true);
   const [busy, run] = useBusy();
   const box = useRef<HTMLDivElement>(null);
   const choose = (to: SecurityMode) => {
-    if (lock.state === 'open' && !busy) void run(() => setSecurityMode(to), 'Could not change the mode').finally(lock.lock);
+    if (lock.state === 'open' && !busy) void run(() => (props.onChoose ? props.onChoose(to) : setSecurityMode(to)), 'Could not change the mode').finally(lock.lock);
   };
   const hint = !props.editable ? props.lockNote : lock.state === 'confirm' ? confirmText(props.mode, 'mode') : MODE_TEXT[props.mode];
   return (
