@@ -137,7 +137,12 @@ test('Windows: unwake removes the broker registration before it ends the helper,
   await unwake(s.dir, s.deps); // a second sweep: nothing left to remove, nothing thrown
 });
 
-/** A PC: the first company, a real company-3, a marked company-5, a leftover company-6 (only logs, made a moment ago), a leftover company-7 (only logs, an hour old), an old empty company-8, a new company-9 from "+" (its creation mark alone), the logins. */
+/**
+ * A PC: the first company, a real company-3, a marked company-5, a leftover company-6 (only logs, made a moment ago), a
+ * leftover company-7 (only logs, an hour old), an old empty company-8, a new company-9 from "+" (its creation mark
+ * alone), the logins, and person-memory holding only logs\ (as a wake helper started there left it, 21.12.2026) –
+ * reserved folders that are never a company, so never a leftover either.
+ */
 function leftoverPc() {
   const root = path.join(tmp, `pc-${++n}`);
   const first = path.join(root, 'Autark');
@@ -153,8 +158,10 @@ function leftoverPc() {
   writeFileSync(at('company-7', 'logs', 'sleeper.log'), 'wake helper started\n');
   mkdirSync(at('company-8'));
   mkdirSync(at('logins', 'claude'), { recursive: true });
+  mkdirSync(at('person-memory', 'logs'), { recursive: true });
+  writeFileSync(at('person-memory', 'logs', 'sleeper.log'), 'wake helper started\n');
   const old = new Date(Date.now() - 60 * 60_000);
-  for (const entry of [at('company-7', 'logs', 'sleeper.log'), at('company-7', 'logs'), at('company-7'), at('company-8'), at('company-3', 'workforce.db'), at('company-3', 'logs'), at('company-3'), at('logins')]) utimesSync(entry, old, old);
+  for (const entry of [at('company-7', 'logs', 'sleeper.log'), at('company-7', 'logs'), at('company-7'), at('company-8'), at('company-3', 'workforce.db'), at('company-3', 'logs'), at('company-3'), at('logins'), at('person-memory', 'logs', 'sleeper.log'), at('person-memory', 'logs'), at('person-memory')]) utimesSync(entry, old, old);
   mkdirSync(at('company-6', 'logs'), { recursive: true }); // 11:03: a helper's log line just now – still no company
   writeFileSync(at('company-6', 'logs', 'sleeper.log'), 'waiting for a wake at the meeting server\n');
   mkdirSync(at('company-9'));
@@ -174,7 +181,8 @@ test('at the start, a company folder holding only logs\\ or nothing, however new
   const p = leftoverPc();
   assert.deepEqual((await sweepLeftovers(p.deps)).sort(), ['company-6', 'company-7', 'company-8']);
   assert.deepEqual([...p.trashed].sort(), ['company-6', 'company-7', 'company-8'], 'through the bin, never deleted');
-  assert.deepEqual(readdirSync(p.dir).sort(), ['company-3', 'company-5', 'company-9', 'logins'], 'company-9 is in creation; company-5 is the removal sweep\'s');
+  assert.deepEqual(readdirSync(p.dir).sort(), ['company-3', 'company-5', 'company-9', 'logins', 'person-memory'], 'company-9 is in creation; company-5 is the removal sweep\'s; logins and person-memory are no companies');
+  assert.ok(existsSync(path.join(p.dir, 'person-memory', 'logs', 'sleeper.log')), 'person-memory untouched');
   assert.ok(existsSync(path.join(p.first, 'workforce.db')), 'the first company is never judged by it');
   assert.deepEqual(await sweepLeftovers(p.deps), [], 'once is enough');
 
@@ -185,15 +193,16 @@ test('at the start, a company folder holding only logs\\ or nothing, however new
   assert.deepEqual(await sweepLeftovers({ ...q.deps, companies: null }), [], 'a test profile: no companies');
 });
 
-test('Windows: the start removes the registrations of folders without a company – a gone one, a leftover, a marked first – and keeps the rest', { skip: process.platform !== 'win32' && 'real Windows registration paths' }, async () => {
+test('Windows: the start removes the registrations of folders without a company – a gone one, a leftover, a marked first, logins and person-memory – and keeps the rest', { skip: process.platform !== 'win32' && 'real Windows registration paths' }, async () => {
   const p = leftoverPc();
   const local = path.join(p.root, 'Local');
   const wakers = path.join(local, ...WAKER_DIR);
   mkdirSync(wakers, { recursive: true });
   const register = (data: string) => { const file = wakerFile(local, data); writeFileSync(file, JSON.stringify({ v: 1, exe: 'Autark.exe', script: 's', data, args: [] })); return file; };
   const at = (id: string) => path.join(p.dir, id);
-  const gone = { c2: register(at('company-2')), c6: register(at('company-6')), c7: register(at('company-7')), c8: register(at('company-8')), c5: register(at('company-5').toUpperCase()) };
-  const kept = { first: register(p.first), c3: register(at('company-3')), c9: register(at('company-9')), other: register(path.join(p.root, 'Other Companies', 'company-2')), logins: register(at('logins')) };
+  // 21.12.2026: a registration for person-memory woke a whole runtime there ("Unnamed company (person-memory)"); reserved folders run none.
+  const gone = { c2: register(at('company-2')), c6: register(at('company-6')), c7: register(at('company-7')), c8: register(at('company-8')), c5: register(at('company-5').toUpperCase()), logins: register(at('logins')), memory: register(at('person-memory')) };
+  const kept = { first: register(p.first), c3: register(at('company-3')), c9: register(at('company-9')), other: register(path.join(p.root, 'Other Companies', 'company-2')), otherMemory: register(path.join(p.root, 'Other Companies', 'person-memory')) };
   writeFileSync(path.join(wakers, 'broken.json'), 'not json');
   writeFileSync(path.join(wakers, 'note.txt'), 'x');
   p.deps.platform = 'win32';
@@ -203,6 +212,7 @@ test('Windows: the start removes the registrations of folders without a company 
   for (const [name, file] of Object.entries(gone)) assert.ok(!existsSync(file), `${name} removed`);
   for (const [name, file] of Object.entries(kept)) assert.ok(existsSync(file), `${name} kept`);
   assert.ok(existsSync(path.join(wakers, 'broken.json')) && existsSync(path.join(wakers, 'note.txt')), 'what it cannot read stays');
+  assert.ok(existsSync(path.join(p.dir, 'person-memory', 'logs', 'sleeper.log')), 'only the registration goes; person-memory itself stays as it is');
 
   writeFileSync(path.join(p.first, REMOVED_FILE), '{"at":1}');
   await sweepLeftovers(p.deps);

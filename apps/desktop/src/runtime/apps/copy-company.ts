@@ -10,7 +10,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { CompanyEntry } from '../../shared/model/companies.ts';
+import { companiesNamed, companyNames, type CompanyEntry } from '../../shared/model/companies.ts';
 
 const ALLOWED = ['url', 'serverUrl', 'command', 'args', 'cwd', 'env', 'headers', 'resultProjection'] as const;
 const HANDLE = /secret:\/\/([A-Za-z0-9_-]+)/g;
@@ -28,22 +28,23 @@ export interface CopyPlan {
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * The other company `wanted` names (its name or folder, case-insensitive); without it the one named like this company.
- * A string is the problem (none, this one, several of that name).
+ * The other company `wanted` names (its name as companies.list gives it, case-insensitive – companiesNamed; an old
+ * folder id still works); without it the one named like this company. A string is the problem (none, this one, several
+ * of that name), naming the companies by name only (CEO 21.12.2026: never by folder).
  */
 export function sourceCompany(entries: readonly CompanyEntry[], wanted?: string): CompanyEntry | string {
   const others = entries.filter((entry) => !entry.current);
   if (!others.length) return 'There is no other company on this PC.';
   const here = entries.find((entry) => entry.current);
-  const key = (wanted ?? here?.label ?? '').trim().toLowerCase();
-  if (!key) return 'Name the company to copy from (its name or folder).';
-  if (wanted && here && (here.folder.toLowerCase() === key || (here.label.toLowerCase() === key && !others.some((entry) => entry.label.toLowerCase() === key)))) return 'That is this company; name the other one.';
-  const byFolder = others.find((entry) => entry.folder.toLowerCase() === key);
-  if (byFolder) return byFolder;
-  const named = others.filter((entry) => entry.label.toLowerCase() === key);
-  const list = others.map((entry) => `${entry.label} (${entry.folder})`).join(', ');
+  const asked = (wanted ?? here?.label ?? '').trim();
+  if (!asked) return 'Name the company to copy from (its name as companies.list gives it).';
+  const names = companyNames(entries);
+  const list = others.map((entry) => names[entries.indexOf(entry)]).join(', ');
+  const found = companiesNamed(entries, asked, names);
+  const named = found.filter((entry) => !entry.current);
+  if (wanted && here && found.includes(here) && !named.length) return 'That is this company; name the other one.';
   if (named.length === 1) return named[0];
-  if (named.length > 1) return `Several companies are named "${wanted ?? here?.label}"; name one by its folder: ${list}.`;
+  if (named.length > 1) return `Several companies are named "${asked}"; name one as companies.list does: ${named.map((entry) => names[entries.indexOf(entry)]).join(' or ')}.`;
   return wanted ? `No other company "${wanted}" on this PC. Companies: ${list}.` : `No other company is named like this one; name one: ${list}.`;
 }
 

@@ -10,6 +10,7 @@
 
 import { searchCatalog } from '../../../shared/model/apps-catalog.ts';
 import type { ConnectedApp } from '../../../shared/model/apps.ts';
+import { companyNames } from '../../../shared/model/companies.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { defineTool, internal } from './util.ts';
@@ -88,7 +89,7 @@ const copyFrom = defineTool<CopyArgs>({
   inputSchema: {
     type: 'object',
     properties: {
-      company: { type: 'string', minLength: 1, maxLength: 120, description: "The other company's name or folder (companies.list); default the one named like this company." },
+      company: { type: 'string', minLength: 1, maxLength: 120, description: "The other company's name as companies.list gives it; default the one named like this company." },
       names: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 120 }, maxItems: 200, description: 'Only these servers; default all.' },
     },
     additionalProperties: false,
@@ -100,8 +101,10 @@ const copyFrom = defineTool<CopyArgs>({
     const service = ctx.services.apps;
     if (!service) return failure('Connected apps are not available here.');
     const app = ctx.services.host.app;
-    const source = sourceCompany(listCompanies(app), args.company);
+    const entries = listCompanies(app);
+    const source = sourceCompany(entries, args.company);
     if (typeof source === 'string') return failure(source);
+    const from = companyNames(entries)[entries.indexOf(source)]; // CEO 21.12.2026: by name, never the folder
     const dir = companyFolder(app, source.id);
     if (!dir) return failure('The company folders cannot be read here.');
     let secretIds: string[] = [];
@@ -118,8 +121,8 @@ const copyFrom = defineTool<CopyArgs>({
     }
     const missing = plan.missingSecrets.filter((item) => item.servers.some((name) => added.includes(name)));
     return json({
-      from: `${source.label} (${source.folder})`, added, ...(plan.skipped.length ? { alreadyHere: plan.skipped } : {}), ...(refused.length ? { notCopied: refused } : {}),
-      ...(missing.length ? { missingSecrets: missing, next: `Export these secrets in "${source.label}" with secrets.export (ids ${missing.map((item) => item.id).join(', ')}) and bring them here with secrets.import; then reconnect the servers with apps.reconnect.` } : {}),
+      from, added, ...(plan.skipped.length ? { alreadyHere: plan.skipped } : {}), ...(refused.length ? { notCopied: refused } : {}),
+      ...(missing.length ? { missingSecrets: missing, next: `Export these secrets in "${from}" with secrets.export (ids ${missing.map((item) => item.id).join(', ')}) and bring them here with secrets.import; then reconnect the servers with apps.reconnect.` } : {}),
       ...(!added.length && !plan.skipped.length && !refused.length ? { note: 'That company has no MCP servers.' } : {}),
     });
   },

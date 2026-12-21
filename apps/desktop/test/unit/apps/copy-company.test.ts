@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { copyPlan, sourceCompany } from '../../../src/runtime/apps/copy-company.ts';
-import type { CompanyEntry } from '../../../src/shared/model/companies.ts';
+import { companyNames, type CompanyEntry } from '../../../src/shared/model/companies.ts';
 
 const company = (label: string, folder: string, current = false): CompanyEntry => ({ id: folder === 'first' ? null : folder, label, folder, current } as CompanyEntry);
 
@@ -17,6 +17,18 @@ test('copy-company: the source is the company named like this one, or the one as
   assert.match(sourceCompany(list, 'Nope') as string, /No other company "Nope"/);
   assert.match(sourceCompany([company('A', 'first', true)]) as string, /no other company/);
   assert.match(sourceCompany([company('A', 'first', true), company('B', 'company-2'), company('B', 'company-3')], 'B') as string, /Several companies/);
+});
+
+// CEO 21.12.2026: two of the same name are told apart by when each was made, never by folder.
+test('copy-company: several of one name are named as companies.list does, without folders', () => {
+  const made = (label: string, folder: string, created: number, current = false): CompanyEntry => ({ ...company(label, folder, current), created });
+  const list = [made('A', 'first', Date.UTC(2026, 11, 1), true), made('B', 'company-2', Date.UTC(2026, 11, 18, 9)), made('B', 'company-3', Date.UTC(2026, 11, 20, 9))];
+  const several = sourceCompany(list, 'B') as string;
+  assert.match(several, /^Several companies are named "B"; name one as companies\.list does: B \(created \d+ Dec\) or B \(created \d+ Dec\)\.$/);
+  assert.doesNotMatch(several, /company-\d|first/);
+  const late = companyNames(list)[2];
+  assert.equal((sourceCompany(list, late) as CompanyEntry).folder, 'company-3', late);
+  assert.doesNotMatch(sourceCompany(list, 'Nope') as string, /company-\d/);
 });
 
 test('copy-company: copies allowed fields, skips names already here, names missing secret handles', () => {

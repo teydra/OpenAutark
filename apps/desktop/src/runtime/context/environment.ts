@@ -14,7 +14,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { EngineId } from '../../shared/model/providers.ts';
 import type { DeviceEntry, UserEntry } from '../numbers/types.ts';
-import { companyLabel } from '../../shared/model/companies.ts';
+import { companyLabel, companyNames } from '../../shared/model/companies.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { pcUseOf } from '../../shared/model/security-settings.ts';
 import { agentFolder } from '../agent-core/layout.ts';
@@ -79,12 +79,13 @@ export function whereSection(services: RuntimeServices, system: SystemFacts = sy
   const self = safe(() => services.numbers?.self(), undefined);
   const name = (self && safe(() => services.numbers?.device(self.device)?.name, undefined)) || system.hostname;
   const state = [osName(system), reading && deviceState(reading)].filter(Boolean).join('; ');
+  // CEO 21.12.2026: by name, never by folder (company-3); two of the same name by the day each was made (companyNames).
   const companies = safe(() => listCompanies(services.host.app), []);
-  const label = cleanLabel(companies.find((company) => company.current)?.label ?? safe(() => companyLabel(services.settings.get().profile), companyLabel(undefined)));
-  const others = companies.filter((company) => !company.current).map((company) => {
-    const theirs = cleanLabel(company.label);
-    return `${theirs === label ? `another ${theirs}` : theirs} (${company.id === null ? 'first' : company.folder})`;
-  });
+  const names = companyNames(companies.map((company) => ({ ...company, label: cleanLabel(company.label) })));
+  const at = companies.findIndex((company) => company.current);
+  const own = at >= 0 ? cleanLabel(companies[at].label) : cleanLabel(safe(() => companyLabel(services.settings.get().profile), companyLabel(undefined)));
+  const label = at >= 0 ? names[at] : own;
+  const others = companies.flatMap((company, i) => (company.current ? [] : [`${cleanLabel(company.label).toLowerCase() === own.toLowerCase() ? 'another ' : ''}${names[i]}`]));
   return [
     '# Where I am',
     [

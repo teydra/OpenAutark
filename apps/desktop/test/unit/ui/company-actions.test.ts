@@ -41,8 +41,8 @@ test('the only company on this PC: Delete stays in its place, off, and says why'
 });
 
 test('the line under the name', () => {
-  assert.equal(companyLine(entry({ current: true, linkedPcs: [{ name: 'A', online: true }, { name: 'B', online: false }] })), 'company-2 · this one · 2 linked PCs');
-  assert.equal(companyLine(entry({ running: false, role: 'employee' })), 'company-2 · not running · employee');
+  assert.equal(companyLine(entry({ current: true, linkedPcs: [{ name: 'A', online: true }, { name: 'B', online: false }] })), 'this one · 2 linked PCs');
+  assert.equal(companyLine(entry({ running: false, role: 'employee' })), 'not running · employee');
 });
 
 test('the profile menu: a ⋯ on every company row; Export…, Import and one question before Delete; no companies group in Settings', () => {
