@@ -15,6 +15,7 @@ import { Digest } from './digest.ts';
 import { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
 import { CallLive, type CallSource } from './hub.ts';
+import { briefed } from './roster.ts';
 import { readShown, watchShown } from './shown.ts';
 import { followParticipants } from './speakers.ts';
 import { CallStops } from './stop.ts';
@@ -65,6 +66,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
     brief: (entry, key, as) => voiceBrief(hub, entry, key, digest, as),
     roles: (entry) => {
       const callId = entry.state.callId;
+      briefed(entry); // a brief the roster still owes them is paid by this one (roster.ts)
       for (const [key, session] of entry.voices) { // every voice of the call: its whole text again, built as at its start
         try {
           session.redirect(briefText(voiceBrief(hub, entry, key, digest))); // logged by the send itself ('call voice send')

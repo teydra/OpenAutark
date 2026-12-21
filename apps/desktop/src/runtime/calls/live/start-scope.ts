@@ -6,7 +6,10 @@
 // A meeting (a room) opens with every member agent listening; the gate or the floor brings one in.
 // A ring the person answers starts with the ringing agent and the ones that joined its ring (or came `with` it) in.
 // calls.start (rpc/handlers/calls.ts) asks `startPlace` before it opens the row and `startRoles` after.
-// Owns: that mapping and who is seated when a call's live state opens. Never: the call row (call-log.ts) or the roles' state (the hub).
+// An agent that joins the chat while the call runs takes the seat a member had at the start (lateSeat); when the lead leaves,
+// the next one leads (leadAfter).
+// Owns: that mapping and who is seated when a call's live state opens or its chat's agents change. Never: the call row
+// (call-log.ts) or the roles' state (the hub).
 
 import { quiet } from '../call-row.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -65,6 +68,29 @@ export function openingSeats(services: Pick<RuntimeServices, 'chats' | 'org'>, c
   if (kept) return { lead, ins: kept };
   const first = room ? (caller && ids.includes(caller) ? caller : undefined) : lead;
   return { lead, ins: [...(first ? [first] : []), ...(record?.agents ?? []).filter((id) => ids.includes(id))] };
+}
+
+/**
+ * The seat of an agent that joins the call's chat while the call runs – the one a member agent had at the start: a pick
+ * lets nobody else in; in a room it listens, and leads when the call has none yet (a room's voice adds its lead just
+ * after the call opened); elsewhere it listens, or comes in and leads a call of people only.
+ */
+export function lateSeat(services: Pick<RuntimeServices, 'chats'>, state: Pick<CallLiveState, 'conversationId' | 'scope' | 'lead'>): { role: CallRole; lead: boolean } {
+  if (state.scope === 'pick') return { role: 'out', lead: false };
+  if (isRoomChat(services, state.conversationId)) return { role: 'listening', lead: !state.lead };
+  return state.lead ? { role: 'listening', lead: false } : { role: 'in', lead: true };
+}
+
+/**
+ * Who leads once the lead left the call's chat (`ids`: its agents now): the first agent still in, else the chat's voice lead
+ * of those listening – outside a room it comes in, as at the start –, else nobody ('').
+ */
+export function leadAfter(services: Pick<RuntimeServices, 'chats'>, state: Pick<CallLiveState, 'conversationId' | 'agents'>, ids: readonly string[]): { lead: string; comesIn: boolean } {
+  const next = state.agents.find((agent) => agent.role === 'in')?.agentId;
+  if (next) return { lead: next, comesIn: false };
+  const listening = ids.filter((id) => state.agents.some((agent) => agent.agentId === id && agent.role === 'listening'));
+  const lead = voiceLead(services, state.conversationId, listening) ?? '';
+  return { lead, comesIn: lead !== '' && !isRoomChat(services, state.conversationId) };
 }
 
 /** After an answered ring: the ringing agent leads, it and the agents of its ring are in. */
