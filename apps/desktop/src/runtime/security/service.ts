@@ -48,6 +48,7 @@ import type { FileScope, GateRequest, GateResult, SecurityService } from './gate
 import { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText, heldEarlierText, waitedText, waitingText } from './gate-words.ts';
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { actingAs } from '../settings/security-log.ts';
+import { refuseOnMemberPc } from './pc-security.ts';
 
 export { WAIT_MS } from './approvals.ts';
 export { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText } from './gate-words.ts';
@@ -146,6 +147,7 @@ export class Security implements SecurityService {
     const s = this.services();
     if (answer === 'setting' || answer === 'place') {
       const patch = { security: securityChange(opened(securityOf(s.settings.get()), request.capability, answer === 'place' ? request.place : undefined)) } as Parameters<typeof s.settings.update>[0];
+      refuseOnMemberPc(s, patch); // 2.1.83: a member's PC answers once or no, its switches are a CEO's word
       actingAs({ kind: 'person', name: this.personName() }, patch, () => s.settings.update(patch)); // the change log names the person
     }
     const settled = store.settle(id, answer);

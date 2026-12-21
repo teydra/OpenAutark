@@ -18,7 +18,7 @@ import { can } from '../lib/session.ts';
 import { Button } from '../lib/ui.tsx';
 import { Row, useBusy } from './controls.tsx';
 import { listTime } from '../lib/format.ts';
-import { acceptDeviceLine, existingPersonHint, incomingWords, OWN_PHONE_HINT, replaceable, replaceText } from './connect-text.ts';
+import { acceptDeviceLine, existingPersonHint, incomingWords, OWN_PHONE_HINT, replaceable, replaceText, waitsForNameLine } from './connect-text.ts';
 
 export function IncomingRow(props: { request: RemoteIncoming }) {
   const { request } = props;
@@ -44,7 +44,7 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   const { request } = props;
   const company = request.kind === 'company';
   const [busy, run] = useBusy();
-  // A Company ID join: the name the joining device picked; one that names nobody is a new person called like the device.
+  // A Company ID join: the name the joining device picked; one that names nobody waits for it (2.1.83), unless its key is someone's here.
   const named = (request.proposedName ?? '').trim();
   const as = named || request.name.trim();
   // The device holding the request says who that is (request.user); one before 0.3.67 (no request.as) does not – it takes whoever has the name, a nameless device's own name too
@@ -54,6 +54,12 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   // main 9b75c069: a phone that pairs again offers to end the older rows of the same phone (same name, same person, not in use)
   const [replace, setReplace] = useState(true);
   const shown = request.deviceKind !== 'phone' ? [] : !company ? request.replaces ?? [] : known ? replaceable(request.replaces, known.id === 'human' ? '' : known.id) : [];
+  if (company && !named && !request.user && request.as !== undefined) return (
+    <div class="remote-accept" aria-label={`Accept ${request.name}`}>
+      <div class="muted">{waitsForNameLine(request.name)}</div>
+      <div class="remote-accept-actions"><Button type="button" variant="secondary" class="small" autoFocus onClick={props.onClose}>Back</Button></div>
+    </div>
+  );
   const accept = async (who: { folders?: string[] }) => {
     if (busy) return;
     const ends = replace && shown.length > 0;
@@ -73,7 +79,7 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
       )}
       <div class="remote-accept-actions">
         <Button type="button" variant="secondary" class="small" onClick={props.onClose}>Back</Button>
-        {!company && request.accountPhone && !request.via && platform === 'desktop'
+        {!company && request.account && !request.via && platform === 'desktop'
           ? <ProfileAccept busy={busy} accept={accept} />
           : <Button type="button" variant="primary" class="small" busy={busy} autoFocus onClick={() => void accept({})}>Accept</Button>}
       </div>

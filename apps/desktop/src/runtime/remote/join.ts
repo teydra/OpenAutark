@@ -9,7 +9,8 @@
 // other device (remoteCancel). A Company ID join names whom this device joins as (CEO 17.12.2026): the profile's name
 // first, then one of the company's people (remote1's `people`) or a new name (`joinAs`) – sent as remoteName, MAC'd; the
 // accepting side only accepts or declines.
-// An agent's request (devices.connect) stops at 'confirm' until the person here says yes (`confirm`) or cancels.
+// A request marked `agent` (devices.connect from anyone but this company's own agent in Trust AI mode) stops at 'confirm'
+// until the person here says yes (`confirm`) or cancels.
 // Several devices found are asked in order until one answers (a stale entry does not end the search).
 // CEO 21.12.2026: a company already in another company folder on this PC (already-here.ts) is refused once the devices
 // found prove its key – before anything is sent to them.
@@ -51,13 +52,13 @@ export interface JoinDeps {
   holdListener(): Promise<(() => void) | undefined>;
   /** POST JSON to `<address>/peer/pair` (or `relay:<fp>`); plain Error on network failure or timeout. */
   post(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
-  /** Applies the opened grant from the device that accepted (grant.ts) and dials the company; throws to fail. */
-  joined(grant: unknown, holder: JoinerInfo, name?: string): Promise<void>;
+  /** Applies the opened grant from the device that accepted (grant.ts) and dials the company; throws to fail. `kind`: what the code was. */
+  joined(grant: unknown, holder: JoinerInfo, name?: string, kind?: JoinKind): Promise<void>;
   changed(): void;
   log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
 }
 
-/** `name`: the name I propose for my person (a Company ID join); `agent`: an agent asked – the person says yes first. */
+/** `name`: the name I propose for my person (a Company ID join); `agent`: an agent asked that is not trusted to – the person says yes first. */
 export interface ConnectInput { code: string; name?: string; agent?: boolean }
 
 interface Outgoing {
@@ -254,7 +255,8 @@ export class RemoteJoiner {
   private async ask(candidate: Proven, code: string, name: string | undefined): Promise<Outgoing> {
     const mine = this.deps.self();
     const eph = await sas.newEphemeral();
-    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code });
+    // account: this PC takes the account's other companies itself once it is in (profile-pc.ts) – the other side offers them only to its own person
+    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code, account: true });
     const reply = first.reply;
     const info = parseJoiner(reply.device);
     const ephA = sas.bytesOf(reply.eph);
@@ -338,7 +340,7 @@ export class RemoteJoiner {
     while (out.naming) await out.naming;
     if (this.current !== out) return; // withdrawn while the answer was checked, or its name stayed unconfirmed
     try {
-      await this.deps.joined(grant, { ...out.info, name: labelOf(info.name) }, out.view.myName || undefined);
+      await this.deps.joined(grant, { ...out.info, name: labelOf(info.name) }, out.view.myName || undefined, out.view.kind);
     } catch (error) {
       this.deps.log.warn('company answer not applied', { error: errorText(error), stack: (error as Error)?.stack?.slice(0, 600) });
       return this.end(out, 'failed', `This device could not take the company's answer: ${errorText(error)}`);

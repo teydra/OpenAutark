@@ -5,8 +5,9 @@
 // one, until that link goes, or until a request's time is up (the holder's remaining time, so the two clocks may differ).
 // Accept or Decline on such a row is 'remote.decide' on the holder, which runs its own decide with the deciding device's
 // key – the authority rule (requests.ts) applies there; the first answer wins, a later one hears that the request is no
-// longer open, and the holder's next list removes the row everywhere. readDecide is the one check of decide params (also
-// the RPC's, rpc/handlers/remote.ts).
+// longer open, and the holder's next list removes the row everywhere. An agent's Accept (devices.decide) says `byAgent`,
+// and the holder takes it only in Trust AI mode (2.1.82); a decide without it is a person's, as from every older device.
+// readDecide is the one check of decide params (also the RPC's, rpc/handlers/remote.ts, whose schema has no `byAgent`).
 // Owns: the shown rows, the two peer methods and readDecide. Never: decides a request itself, passes on rows it got (only
 // this device's own), or sends a row to a device that may not show it.
 
@@ -34,18 +35,19 @@ const REQUEST_ID = /^rr_[0-9a-f]{16}$/;
 export interface Decision extends Naming { id: string; accept: boolean }
 
 /**
- * remote.decide's params, checked: accept or decline – the joining side names its person. The naming an older device
- * still sends (name, user, personId, newPerson) is ignored.
+ * remote.decide's params, checked: accept or decline – the joining side names its person; `byAgent`: an agent's Accept
+ * (2.1.82). The naming an older device still sends (name, user, personId, newPerson) is ignored.
  */
 export function readDecide(params: unknown): Decision {
   const o = input(params);
-  onlyKeys(o, ['id', 'accept', 'replace', 'as', 'name', 'user', 'personId', 'newPerson']);
+  onlyKeys(o, ['id', 'accept', 'replace', 'as', 'byAgent', 'name', 'user', 'personId', 'newPerson']);
   const id = text(o, 'id', { max: 40 });
   if (!REQUEST_ID.test(id)) bad('id', 'a request id');
   const accept = optBool(o, 'accept') ?? bad('accept', 'true or false');
   const replace = optBool(o, 'replace') === true; // a phone's "Replace the old …" (main 9b75c069); never on by default
   const as = optText(o, 'as', { max: AS_CHARS, allowEmpty: true });
-  return { id, accept, ...(replace ? { replace } : {}), ...(as !== undefined ? { as } : {}) };
+  const byAgent = optBool(o, 'byAgent') === true;
+  return { id, accept, ...(replace ? { replace } : {}), ...(as !== undefined ? { as } : {}), ...(byAgent ? { byAgent } : {}) };
 }
 
 export interface ShownMesh {

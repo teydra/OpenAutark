@@ -110,7 +110,8 @@ test('19.12.2026: a phone offers no setting of the PC as its own, and the PC non
 test('Security tells this PC from this company on it: who uses the PC and the agents switch above, the mode and its switch below', () => {
   const page = read('settings/SecurityPage.tsx');
   const pc = page.slice(page.indexOf('title={pcTitle(pc)}'), page.indexOf('title={`${company} on ${thePc}`}'));
-  const company = page.slice(page.indexOf('title={`${company} on ${thePc}`}'), page.indexOf('<TrustGroups {...shown} />'));
+  const from = page.indexOf('title={`${company} on ${thePc}`}');
+  const company = page.slice(from, page.indexOf('<TrustGroups {...shown} />', from)); // 2.1.83: a member PC's section stands above
   assert.match(pc, /<AgentsHere \/>[\s\S]*name="pcUse"/);
   assert.doesNotMatch(pc, /<ModeRow|name="feedback"/);
   assert.match(company, /<ModeRow [\s\S]*name="feedback"/);

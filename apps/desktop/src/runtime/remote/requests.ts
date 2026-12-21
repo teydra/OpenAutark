@@ -5,7 +5,10 @@
 // carries this device's certificate, so the new device checks that the code is really this company's. After remote2 the
 // request shows here and on every device that may accept (remote/shown.ts) with the 4-digit code the new device shows too.
 // A phone names its account in remote2 itself, so nobody can accept before the name is here; `new` never becomes someone
-// who is in the company already. A PC names its person after it (remoteName).
+// who is in the company already. A PC names its person after it (remoteName); until a Company ID join names someone (or
+// its key is listed here already), Accept is refused – the device's own name never becomes a person (2.1.83). A My ID join
+// whose device says it can take the account (a phone's accountPhone, a PC's account in remote1) may be accepted for the
+// account (profile-phone.ts, profile-pc.ts).
 // The new device is stored only when it collects the acceptance with its session key (remote3): one that gave up never
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
 // row, the lists), sealed under the session key. The meeting server passes frames of 16 KB at most, and an account with
@@ -42,6 +45,7 @@ export interface Naming {
   replace?: boolean;
   /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
   as?: string;
+  byAgent?: boolean; // an agent's Accept (devices.decide, here or from a linked PC): taken only in Trust AI mode here (2.1.82); absent: a person's
 }
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
@@ -63,7 +67,8 @@ interface Request {
   acceptedAt?: number;
   /** The pieces of it collected so far: only a new one keeps the answer longer. */
   collected?: Set<number>;
-  accountPhone?: boolean;
+  /** A My ID join that may cover this person's account here: a phone's `accountPhone`, a PC's `account` (profile-phone.ts, profile-pc.ts). */
+  account?: boolean;
   proposedName?: string;
   /** The joining phone made a new account: it never joins as someone who is here. */
   newAccount?: boolean;
@@ -91,8 +96,8 @@ export interface TargetDeps {
   people(): Array<{ n: number; name: string }>;
   /** The user whose device the key `pub` already is here (a join whose answer got lost), else undefined. */
   listedUser(pub: string): number | undefined;
-  /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). A refusal text, else undefined. */
-  mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
+  /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). `agent`: an agent's Accept (Naming.byAgent), which this device takes only in Trust AI mode (2.1.82). A refusal text, else undefined. */
+  mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean, agent?: boolean): string | undefined;
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
   link(accepted: Accepted): Promise<unknown>;
   /** An accepted device could not be added: tell the person here once, with the reason the device gets. */
@@ -105,6 +110,8 @@ export interface TargetDeps {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const isOpen = (request: Request) => request.stage === 'committed' || request.stage === 'shown';
+/** A Company ID join that names nobody (2.1.83: each such Accept made one more nameless person called like the PC). */
+export const unnamedText = (device: string): string => `${device} has not said who joins yet. On ${device}, pick a person under Join as or type a new name, then accept here.`;
 export { roleText };
 
 export class TargetRequests {
@@ -146,27 +153,29 @@ export class TargetRequests {
   /**
    * A person's answer (remote.decide, here or from another device – `decider` its key): accept or decline, nothing more. A
    * My ID join is that user's device and only their devices confirm it; a Company ID join is the person the joining side
-   * named – an existing one by that name, else a new person with it. A device that names
-   * nobody is a new person, called like it, unless its key is listed here: then it is that person's again. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
+   * named – an existing one by that name, else a new person with it. A device that names nobody is that person's again
+   * when its key is listed here; else its Accept is refused until it names someone (2.1.83: every unnamed Accept made one
+   * more nameless person called like the PC). The device's own name never picks a person – two people's phones of one model share it ("iPhone").
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
     this.sweep();
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
-    const name = request.proposedName ?? request.label;
     const user = this.userOf(request);
-    const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
+    const refusal = this.deps.mayAccept(decider, user ?? 'new', personal, accept && naming.byAgent === true); // a decline is never an agent's Accept
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
+    if (!personal && user === undefined && !request.proposedName) throw new WorkforceError('conflict', unnamedText(request.label));
     const clash = personal ? undefined : this.clash(request.info.pub, request.proposedName, request.newAccount);
     if (clash) throw new WorkforceError('conflict', clash);
     if (naming.as !== undefined && naming.as !== this.shownAs(request)) {
       this.deps.changed(); // the row as it is now
       throw new WorkforceError('conflict', 'Who joins has changed. Check the name and accept again.');
     }
-    if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(naming.except && request.accountPhone && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
+    // a PC takes the account's companies itself once it is in (profile-pc.ts): only a phone's grant carries them
+    if (naming.accountLink && (!personal || !request.account || request.info.kind !== 'phone' || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.account ? { alone: true } : {}), ...(naming.except && request.account && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName ?? request.label } }), ...(naming.replace ? { replace: true } : {}) };
     request.acceptedAt = this.deps.now();
     this.hold(request);
     this.end(request, 'accepted');
@@ -232,7 +241,7 @@ export class TargetRequests {
     if (open.some((request) => request.info.id === info.id || request.info.pub === info.pub)) return fail('conflict', 'A request from this device already waits for an answer.');
     if (open.length >= MAX_OPEN) return fail('rate_limited', 'Other devices are already asking here. Try again in a few minutes.');
     const request: Request = {
-      ...(info.kind === 'phone' && body.accountPhone === true && meaning.kind === 'personal' ? { accountPhone: true } : {}),
+      ...((info.kind === 'phone' ? body.accountPhone : body.account) === true && meaning.kind === 'personal' ? { account: true } : {}),
       id: `rr_${randomBytes(8).toString('hex')}`, session: randomBytes(16).toString('base64url'), meaning, info,
       label: plainLabel(info.name) || (info.kind === 'pc' ? 'PC' : 'Phone'), mine: self,
       address: /^(127\.|::1$|$)/.test(address) ? '' : address, eph: eph.privateKey, ephA: eph.pub, ephB, na, commit,
@@ -432,7 +441,7 @@ export class TargetRequests {
     return {
       id: request.id, kind: request.meaning.kind, deviceKind: request.info.kind, deviceId: request.info.id, name: request.label,
       fingerprint: fingerprintOf(fromB64url(request.info.pub)), code: request.code ?? '', ...(request.address ? { address: request.address } : {}),
-      ...(request.accountPhone ? { accountPhone: true } : {}),
+      ...(request.account ? { account: true } : {}),
       expiresAt: request.expiresAt, ...(request.proposedName ? { proposedName: request.proposedName } : {}), as: this.shownAs(request),
       ...(user !== undefined ? { user: { n: user, name: plainLabel(this.deps.person(user), 80) || `Person ${user}` } } : {}),
     };

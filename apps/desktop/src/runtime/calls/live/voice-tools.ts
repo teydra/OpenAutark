@@ -42,7 +42,9 @@ export async function voiceTool(parts: VoiceToolParts, entry: LiveEntry, name: V
       if (mode === 'stop') { hub.stopHit(entry, 'voice'); return 'Stopped. My whole answer is "Stopped." ("Gestoppt." in German) and I listen until they have explained.'; }
       const note = str(args.note);
       if (!note) return 'Nothing passed on: the note is empty.';
-      await bridge.voiceRead(callId, hub.speaker(entry), note, mode);
+      const agentId = hub.speaker(entry);
+      if (!agentId) return 'Nothing passed on: no agent is in this call yet.';
+      await bridge.voiceRead(callId, agentId, note, mode);
       return mode === 'now' ? 'Passed on now – the agent takes it at its next step.' : "Passed on – it reaches the agent's next step.";
     }
     case 'resume': {

@@ -50,29 +50,39 @@ export const PROVIDER_NAMES: Record<ProviderId, string> = {
 
 export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
-/** The open sources of the model table beside Artificial Analysis (scripts/model-priors/sources.mts ids). */
+/**
+ * The sources of the model table whose own scores the feed carries (scripts/model-priors/sources.mts ids). Artificial
+ * Analysis is not one of them: its index only goes into the averages (21.12.2026, Stanislaus: the feed publishes no AA column).
+ */
 export const SCORE_SOURCES = ['epoch', 'arena', 'swerebench', 'deepswe', 'llmbenchmark'] as const;
 export type ScoreSource = (typeof SCORE_SOURCES)[number];
+/** The tests whose dollars per agent task, solved or not, the model table carries; each is its own scheme (task set, provider, method). */
+export const COST_TESTS = ['arena', 'swerebench', 'deepswe'] as const;
+export type CostTest = (typeof COST_TESTS)[number];
 
 /**
- * 20.12.2026: one model's row of the model table (scripts/model-priors/table.mts): Artificial Analysis, Epoch ECI, Arena's
- * agent sessions, SWE-rebench and DeepSWE put on AA's 0–100 scale; costs are benchmark figures, not a forecast.
+ * 20.12.2026: one model's row of the model table (scripts/model-priors/table.mts): Artificial Analysis' index (via
+ * OpenRouter), Epoch ECI, Arena's agent sessions, SWE-rebench and DeepSWE put on one 0–100 scale and averaged; costs are
+ * benchmark figures, not a forecast.
  */
 export interface ModelScores {
   /** All its tests together, each skill (general, agent work, coding) one vote. */
   overall: number;
-  /** The general tests with exact answers alone (AA, Epoch); below 0 under the end of AA's scale. */
+  /** The general tests with exact answers together (Artificial Analysis, Epoch); below 0 under the end of the scale. */
   intelligence?: number;
   /** The effort the scores belong to, where a source states it. */
   effort?: Effort;
   /** The same scores at the model's other measured efforts, highest effort first. */
   efforts?: Array<{ effort: Effort; overall: number; intelligence?: number }>;
-  /** What one step up in effort is worth against the usual one, per test ("low → max: +12 points for 2.0× the cost in AA …"). */
+  /** What one step up in effort is worth against the usual one, per test ("medium → max: +5 points for 5.2× the cost in Arena …"). */
   note?: string;
-  /** Each open source's own score on AA's scale (AA's own is aaIndex). */
+  /** Each open source's own score on the table's scale. */
   by: Partial<Record<ScoreSource, number>>;
-  /** USD per agent task in Arena's dollars, solved or not; derived: worked out from DeepSWE alone. */
-  costs: Array<{ effort?: Effort; dollars: number; derived?: true }>;
+  /**
+   * USD per agent task, solved or not, in the named test's own dollars: compare only inside one test (21.12.2026, Stanislaus:
+   * one column, one scheme). A feed from before it carries Arena's alone as `costs`; priors.ts reads that as Arena's.
+   */
+  taskCosts: Array<{ test: CostTest; effort?: Effort; dollars: number }>;
   /** USD per solved task, in the named test's own dollars: compare only inside one test. */
   solved: Array<{ test: ScoreSource; effort?: Effort; dollars: number }>;
   /** Arena (people's votes): the rating people's blind votes between two answers give it (Arena text leaderboard with style control). */
@@ -249,19 +259,12 @@ export interface ModelInfo {
   defaultEffort?: Effort;
   caps: ModelCaps;
   tier: 'local' | 'small' | 'strong' | 'frontier';
-  /** Addition (R3-R): relative marginal price 0..1 (curated priors, else AA list prices, else tier
+  /** Addition (R3-R): relative marginal price 0..1 (curated priors, else the daily OpenRouter list price, else tier
    * default; 0 for local runtimes). Subscription discounts are applied by the router per account. */
   relCost?: number;
   /** B-078 (D16): overall capability 0..100 (curated priors); undefined when the priors do not rate the model. */
   smarts?: number;
-  /** 08.12.2026: Artificial Analysis' intelligence index (the daily model rating feed), beside our smarts; undefined when AA lists no such model. */
-  aaIndex?: number;
-  /** Artificial Analysis intelligence at explicitly measured reasoning levels only. */
-  aaByEffort?: Partial<Record<Effort, number>>;
-  /** USD per Artificial Analysis Intelligence Index task, not the cost of a user's task. */
-  aaCostByEffort?: Partial<Record<Effort, number>>;
-  aaTaskCost?: number; // only for an AA row without a named effort
-  /** 20.12.2026: the model table of all open sources beside AA (the daily feed, scripts/model-priors/table.mts); undefined when it has no row for the model. */
+  /** 20.12.2026: the model table's row (the daily feed, scripts/model-priors/table.mts); undefined when it has no row for the model. */
   scores?: ModelScores;
   /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
   note?: string;

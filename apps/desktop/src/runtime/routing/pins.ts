@@ -84,11 +84,11 @@ export function modelMatches(models: readonly ModelInfo[], named: string, order:
 /**
  * 3.4.63: a bare word that names no model – "grok", "gemini", "claude", "xai" – names the best model of that family or
  * provider: chat models only, available first, a family's newest before its older versions, then our smarts and the
- * Artificial Analysis index, then `order`. Nothing for a word with digits or signs (that is a model name that is missing).
+ * model table's overall score, then `order`. Nothing for a word with digits or signs (that is a model name that is missing).
  */
 function familyMatches(models: readonly ModelInfo[], wanted: string, order: ModelOrder): ModelInfo[] {
   if (!/^[a-z]{2,}$/.test(wanted)) return [];
-  const score = (model: ModelInfo) => model.smarts ?? model.aaIndex ?? -1;
+  const score = (model: ModelInfo) => model.smarts ?? model.scores?.overall ?? -1;
   const chat = models.filter((model) => !model.functions?.length);
   const words = (model: ModelInfo) => familyOf(model.model).family.split('-');
   const first = chat.filter((model) => plain(model.provider) === wanted || words(model)[0] === wanted);
