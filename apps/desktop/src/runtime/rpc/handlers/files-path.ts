@@ -11,7 +11,8 @@
 // and that PC gates it (devices/sync/paths.ts); this PC's own gate (security/rpc-guard.ts) judged the path already.
 // 20.11.2026 (review of FCMWO5R5): a network path (`\\host\share\…`) – read, written, listed or stored, here or on a
 // linked PC – reaches its host only once the person has confirmed that host on this PC (files/net-hosts.ts); the
-// refusal names the host, and files.allowHost is the person's answer.
+// refusal names the host, and files.allowHost is the person's answer – in Trust AI mode also this company's own
+// agents' (CEO 21.12.2026), never a guest's or a linked PC's.
 // Owns: these methods (and files.allowHost), their operations and the stamp. Never: confines paths, keeps history or
 // knows what a file means.
 
@@ -24,7 +25,7 @@ import type { PathEntry, PathList, PathRead, PathWritten } from '../../../shared
 import { WorkforceError } from '../../../shared/errors.ts';
 import { selfId } from '../../devices/sync/home.ts';
 import { remotePathsOf, type PathCaller, type PathOp } from '../../devices/sync/paths.ts';
-import { isPersonScope } from '../../security/rpc-guard.ts';
+import { isPersonScope, trustsCaller } from '../../security/rpc-guard.ts';
 import { isFolder, nearPaths } from '../../files/near-paths.ts';
 import { checkNetHost, confirmHost } from '../../files/net-hosts.ts';
 import { writeAtomic } from '../../root/text-doc.ts';
@@ -185,14 +186,18 @@ export function register(table: HandlerTable): void {
     },
   } }, (params, ctx) => onDevice(ctx, params, 'write', PATH_OPS.write));
   table.add('files.listPath', { agent: filePath('read'), secure: true, params: { type: 'object', properties: { path: { type: ['string', 'null'] }, device: { type: ['string', 'null'] } } } }, (params, ctx) => onDevice(ctx, params, 'list', PATH_OPS.list));
-  // The person's answer to a network host's question: this PC may go there from now on. An agent's call is refused.
+  // The answer to a network host's question: this PC may go there from now on. The person's – and, CEO 21.12.2026
+  // ("generell soll die KI mit Trust AI-Modus doch jede solche Sache tun können"), in Trust AI mode also this company's
+  // own agents' (trustsCaller), whose commands reach `\\host` there anyway. Secure mode, a guest and a linked PC: refused.
   table.add('files.allowHost', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'The person confirms a network host (`\\\\host\\…`): this PC may open paths there from now on.',
+    description: 'Confirms a network host (`\\\\host\\…`): this PC may open paths there from now on. The person, or in Trust AI mode this company\'s own agents.',
     properties: { host: { type: ['string', 'null'], maxLength: 255 } },
     additionalProperties: false,
   } }, (params, ctx) => {
-    if (!('person' in callerOf(ctx))) throw new WorkforceError('forbidden', 'Only the person confirms a network host.');
+    if (!('person' in callerOf(ctx)) && !trustsCaller(ctx)) {
+      throw new WorkforceError('forbidden', 'Only the person confirms a network host (in Trust AI mode also this company\'s own agents).');
+    }
     const o = input(params);
     return { host: confirmHost(ctx.services.db, text(o, 'host', { max: 255 }), Date.now()) };
   });

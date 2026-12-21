@@ -29,9 +29,9 @@ export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
 
 /**
  * How a newer change is written: `first` – part of the first catch-up's history; `from` – the device it came from; `at` –
- * the arriving change's time; `local` – the version here it replaces (none: it is new here).
+ * the arriving change's time; `by` – the device that made it; `local` – the version here it replaces (none: it is new here).
  */
-export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; local?: { at: number } }
+export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; by?: string; local?: { at: number } }
 
 export interface Kind {
   name: string;

@@ -48,10 +48,13 @@ function rig(mode: 'trust' | 'secure' = 'trust') {
     return undefined;
   };
   let calls = 0;
+  // Each call is its own turn: a second Secure refusal in the same turn and chat is only a short reference to the first
+  // (service.ts reasonFor), and the old and today's call are compared as the first of their turn.
   const call = async (name: string, args: Args, card?: 'once' | 'decline') => {
     gate.length = 0;
     ran.length = 0;
-    const [out, asking] = await Promise.all([registry.call(name, args, ctxFor(h), `call_${++calls}`), card ? answer(card) : undefined]);
+    const n = ++calls;
+    const [out, asking] = await Promise.all([registry.call(name, args, ctxFor(h, { runId: `run_${n}` }), `call_${n}`), card ? answer(card) : undefined]);
     const text = out.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
     return { out, text, asking, gate: [...gate], ran: [...ran] };
   };

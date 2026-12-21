@@ -321,13 +321,14 @@
    ]
   },
   "skills/connect-apps/SKILL.md": {
-   "v": 14,
-   "sha256": "0db330112a3a717b36e2dd76e83db6ea83eb333955a47457a32ee8ce0c0823b0",
-   "minApp": "0.3.67",
+   "v": 17,
+   "sha256": "e2971e5629a4223ce0ceaa465b56deb601ae7200b677e0ee8f4fa4364b617bdd",
+   "minApp": "0.3.75",
    "uses": [
     "apps.catalog",
     "apps.reconnect",
     "secrets.save",
+    "settings.change",
     "shell.exec",
     "tools.call",
     "web.fetch"
