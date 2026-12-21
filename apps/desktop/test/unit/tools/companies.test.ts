@@ -43,7 +43,8 @@ mkdirSync(first, { recursive: true });
 writeFileSync(path.join(first, 'settings.json'), '{ "profile": { "company": "Teydra lab" } }');
 mkdirSync(second, { recursive: true });
 writeFileSync(path.join(second, 'settings.json'), '{ "profile": { "company": "Side Shop" } }');
-mkdirSync(path.join(dir, 'company-3'), { recursive: true }); // never started: no runtime.json
+mkdirSync(path.join(dir, 'company-3'), { recursive: true }); // never started: no runtime.json, no name yet
+writeFileSync(path.join(dir, 'company-3', 'settings.json'), '{}'); // a company's own file – an empty folder is a leftover (host/company-folder.ts)
 
 /** A jot tool that records where it ran, what it saw and who called. */
 function jot(where: string, seen: Array<{ where: string; args: Record<string, unknown>; agent: string; fromPc?: string }>) {

@@ -12,15 +12,17 @@
 // the ID typed decides), so its first run opens at connecting by an ID (AppInfo.start).
 // 16.11.2026: a company with the removal mark (shared/model/companies.ts REMOVED_FILE, company-remove.ts) is neither
 // opened, woken nor started; a plain start whose first company was removed opens the next one (startingCompany).
-// 21.12.2026: neither is a leftover folder that holds a log alone (host/company-folder.ts); "+" makes a new folder young.
+// 21.12.2026: neither is a leftover folder that holds a log alone (host/company-folder.ts); "+" writes its creation mark
+// into the new folder, and only that mark makes a folder without a company one in creation – never a removed company's id
+// made again by whatever wrote there.
 // Owns: the folder rule, the flags, making a company folder, starting a company, the stop and the wake of the others.
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
 
 import { startupOwnership } from '../host/company-ownership.ts';
-import { holdsCompanyAt } from '../host/company-folder.ts';
+import { CREATING_FILE, holdsCompanyAt } from '../host/company-folder.ts';
 import { spawnDesktopApp } from '../host/child-process.ts';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
@@ -143,7 +145,8 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
     const folder = path.join(deps.dir, id);
     using startup = startupOwnership(folder);
     mkdirSync(folder, { recursive: true });
-    try { const now = new Date(); utimesSync(folder, now, now); } catch { /* its own time: a folder made just now is young anyway */ } // young: a company in creation (host/company-folder.ts)
+    // the creation mark: without it the new app's start would take the folder for a leftover (host/company-folder.ts)
+    try { writeFileSync(path.join(folder, CREATING_FILE), `${JSON.stringify({ at: Date.now() })}\n`); } catch { throw new WorkforceError('unavailable', 'The new company\'s folder could not be prepared.'); }
   } else if (id !== null && !isCompany(path.join(deps.dir, id))) {
     throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
   }

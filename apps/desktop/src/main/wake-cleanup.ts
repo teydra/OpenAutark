@@ -6,7 +6,7 @@
 //   identified as this folder's helper: AutarkWakeHelper.exe, or Autark.exe running sleeper.mjs, whose command line names
 //   <data>\wake.json. An unreadable command line leaves it running (the helper ends by itself once its company is gone).
 // - leftovers (desktop.ts, after the start's sweep of removed companies): a company folder that holds no company
-//   (host/company-folder.ts: nothing but logs\, no longer young) and does not run goes to the recycle bin, and so does every
+//   (host/company-folder.ts: nothing but logs\ and no fresh creation mark) and does not run goes to the recycle bin, and so does every
 //   registration whose folder is missing, marked for removal or such a leftover.
 // Processes and registrations: Windows only (registrations: the installed app), never in a test profile; folders everywhere.
 // Owns: those steps and the identification. Never: imports electron (desktop.ts passes the bin), throws, ends a process it

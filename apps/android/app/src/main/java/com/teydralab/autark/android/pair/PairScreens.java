@@ -66,7 +66,7 @@ public final class PairScreens {
     /** Optional: paints the system bar strips (CSS colours top, bottom) for each level, e.g. SystemBars::apply. */
     public static void bars(BiConsumer<String, String> paint) { bars = paint; }
 
-    /** Optional (owner 25.11.2026): the anonymous usage count's switch on level 1 (its tick is pending until the PC's setting hears it, ui/pwa/usage-sync.ts) – its state and what a tap on it does; null shows no row. */
+    /** Optional (owner 25.11.2026): the anonymous usage count's switch on level 1 (the phone's own; once paired it is also in Settings › General, NativePort.sendUsage) – its state and what a tap on it does; null shows no row. */
     public static void usage(BooleanSupplier on, Consumer<Boolean> set) { usageOn = on; usageSet = set; }
 
     /** Optional (CEO 18.12.2026: feedback also before there is a company): what "Feedback" at level 1's top right opens; null shows none. */

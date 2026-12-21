@@ -19,8 +19,11 @@
 // STIMME 21.11.2026: page → app {t:'hear', id, data, mime, language?} – a dictation piece (base64) the app (its
 // 'status' says hear:true – nativeCan('hear'); the iPhone app does not) posts to the person's ChatGPT plan itself; app → page {t:'heard', id, text}
 // or {t:'heard', id, error} (lib/dictation-direct.ts).
-// USAGE 10.12.2026: app → page {t:'usage', on, pending} (replayed) is the phone's copy of the count's switch. Since 20.12.2026 there is
-// no switch: page → app {t:'usage', on: true, carried: true} whenever the app holds off or a pending value (pwa/usage-sync.ts).
+// USAGE 21.12.2026: the Android app's "Count my use anonymously" is the phone's own and covers only its own signal (a PC
+// always counts since 0.3.71): app → page {t:'usage', on, own: true, title, text} (replayed), page → app {t:'usage'} (ask)
+// and {t:'usage', on, set: true} (the person's tap in Settings › General, lib/phone-usage.ts). The page never sends a value
+// of its own: 0.3.71 and 0.3.72 answered an 'off' with {t:'usage', on: true, carried: true}, which the app now ignores
+// without answering; an app before 0.3.73 sends no `own` and shows no row here.
 // identity-sync P8: page → app {t:'link', f: frame} (the page's RPC frames over the app's channel) and {t:'frame', key, html,
 // policy} (an ```app frame for the local entrance); app → page {t:'link', f}, {t:'link.state', up, pc?} (replayed) and
 // {t:'frame', key, ok} (pwa/phone-link.ts).
@@ -44,8 +47,8 @@
 // screen.stopped, each with the share's id; 'status' says screenShare:true (chat/call/phone-screen.ts).
 // AI DATA 18.12.2026: page → app ai.consent (the iPhone app shows its AI data question again); its 'status' says aiConsent:true.
 // LEAVE 21.12.2026: page → app leave {id, all} – the person asked in the profile sheet's ⋯ (shell/ProfileMenu.tsx): all false
-// is the app's Forget for that company, all true first asks a PC of it to carry the leave (phone.leave) and changes nothing
-// when none does; the app says how it ended. 'status' says leave:true (no ⋯ on an older app).
+// is the app's Forget for that company, all true first asks a PC of it to carry the leave (phone.leave) and, when none
+// does, is that same Forget, from this phone only; the app says how it ended. 'status' says leave:true (no ⋯ on an older app).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface

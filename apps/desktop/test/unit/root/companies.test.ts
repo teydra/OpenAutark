@@ -4,7 +4,8 @@
 // profile, headless) the list is empty. Another company's workspace is its own <data>/workspace. The RPC methods are
 // owner scope; companies.open checks the id and hands over to the host (unavailable without one).
 // 18.12.2026 remote.find ("+" › Connect to an existing company): the code of this company, or of one running beside it, is told.
-// 21.12.2026: a folder holding only logs\ and no longer young is no company (host/company-folder.ts), unless it is the one asking.
+// 21.12.2026: a folder holding only logs\ is no company, however new (host/company-folder.ts: only the creation mark of "+"
+// makes one in creation), unless it is the one asking.
 // Owns: these assertions only. Never: starts a company or reads the real data folders.
 
 import { after, test } from 'node:test';
@@ -14,6 +15,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { CREATING_FILE } from '../../../src/host/company-folder.ts';
 import { companyWorkspace, listCompanies, loginsFolder, withOtherFacts, withPictures } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { companyLabel, isCompanyId, REMOVED_FILE, RUNTIME_FILE, type CompanyEntry } from '../../../src/shared/model/companies.ts';
@@ -30,7 +32,8 @@ const settingsIn = (folder: string, text: string) => { mkdirSync(folder, { recur
 settingsIn(first, '// Autark settings\n{\n  "profile": {\n    // Your company\'s name\n    "company": "Teydra Lab",\n    "name": "Ann",\n  },\n}\n');
 settingsIn(path.join(dir, 'company-10'), '{ "profile": { "company": "", "name": "Ann B." } }');
 settingsIn(path.join(dir, 'company-2'), '{ "profile": { "company": "  Side Shop  " } }');
-mkdirSync(path.join(dir, 'company-3'), { recursive: true }); // new: no settings yet
+mkdirSync(path.join(dir, 'company-3'), { recursive: true }); // new from "+": its creation mark, no settings yet
+writeFileSync(path.join(dir, 'company-3', CREATING_FILE), '{"at":1}\n');
 settingsIn(path.join(dir, 'broken'), 'not json');
 mkdirSync(path.join(dir, 'Not An Id'), { recursive: true });
 mkdirSync(path.join(dir, 'logins', 'claude'), { recursive: true }); // 16.11.2026: this PC's plan logins beside the companies, no company
@@ -108,7 +111,7 @@ test('16.11.2026 a company being removed is no longer listed – the first one t
   assert.deepEqual(facts.map((entry) => [entry.folder, entry.running]), [['first', false], ['company-2', undefined]], 'not running: no role or linked PCs; this one stays as it is');
 });
 
-test('21.12.2026 a folder a wake helper left (only logs\\, no longer young) is no company and not listed; a new empty one and the open one are', () => {
+test('21.12.2026 a folder a wake helper left (only logs\\, however new) is no company and not listed; a new one from "+" and the open one are', () => {
   const pcFirst = path.join(tmp, 'pc4', 'Autark');
   const pcDir = path.join(tmp, 'pc4', 'Autark Companies');
   settingsIn(pcFirst, '{ "profile": { "company": "Teydra Lab" } }');
@@ -118,7 +121,10 @@ test('21.12.2026 a folder a wake helper left (only logs\\, no longer young) is n
     writeFileSync(path.join(pcDir, id, 'logs', 'sleeper.log'), 'wake helper started\n');
     for (const entry of [path.join(pcDir, id, 'logs', 'sleeper.log'), path.join(pcDir, id, 'logs'), path.join(pcDir, id)]) utimesSync(entry, old, old);
   }
-  mkdirSync(path.join(pcDir, 'company-9'), { recursive: true }); // just made by "+": no files yet
+  mkdirSync(path.join(pcDir, 'company-9'), { recursive: true }); // just made by "+": its creation mark, no files yet
+  writeFileSync(path.join(pcDir, 'company-9', CREATING_FILE), '{"at":1}\n');
+  mkdirSync(path.join(pcDir, 'company-6', 'logs'), { recursive: true }); // a helper's log line a moment ago: still no company
+  writeFileSync(path.join(pcDir, 'company-6', 'logs', 'sleeper.log'), 'waiting for a wake at the meeting server\n');
   const app = { dataDir: pcFirst, companies: { first: pcFirst, dir: pcDir } };
   assert.deepEqual(listCompanies(app).map((entry) => entry.folder), ['first', 'company-9']);
   assert.deepEqual(listCompanies({ ...app, dataDir: path.join(pcDir, 'company-7') }).map((entry) => entry.folder), ['first', 'company-7', 'company-9'], 'the company asking is always in its own list');

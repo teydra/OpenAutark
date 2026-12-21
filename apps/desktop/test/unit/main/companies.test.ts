@@ -6,12 +6,13 @@
 // start command (the AppImage on Linux), the wake after an update from run-state.json, and the emergency stop of the
 // other companies against a local test server standing in for their runtimes. 16.11.2026: a company with the removal
 // mark is neither opened, woken nor started, and a plain start with the first one removed opens the next one left.
-// 21.12.2026: nor is a folder that holds no company (only logs\, not young), while a new one from "+" is.
+// 21.12.2026: nor is a folder that holds no company (only logs\, or nothing), however new, while a new one from "+" (its
+// creation mark) is.
 // Owns: these assertions only. Never: starts a process or touches the real data folders.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -20,6 +21,7 @@ import {
   COMPANY_FLAG, appCommand, callCompany, companiesDir, companyArgs, companyDir, companyFlag, openCompany, remainingCompanies, startFlag, startingCompany, stopOtherCompanies, wakeCompanies, wakeWhenUp,
   type CompanyOpenDeps,
 } from '../../../src/main/companies.ts';
+import { CREATING_FILE } from '../../../src/host/company-folder.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
 import { launchWindowsCompanies } from '../../../src/main/launcher-companies.ts';
 import { sharedValueFile } from '../../../src/shared/model/settings-files.ts';
@@ -29,6 +31,8 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { nextCompanyId, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-companies-'));
+/** A company folder that holds a company (its database), as every company that ever ran does. */
+const makeCompany = (folder: string) => { mkdirSync(folder, { recursive: true }); writeFileSync(path.join(folder, 'workforce.db'), 'db'); };
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 test('the first company is the app folder; the others lie beside it in "<first> Companies/<id>"', () => {
@@ -55,7 +59,7 @@ test('--company=<id>: the last valid one counts; a bad id is no company (the fir
 test('2#5: a start from a terminal opens the folder a Start-menu start opens – from any working folder, every time', () => {
   const first = path.join(tmp, 'term', 'Autark');
   const companies = { first, dir: companiesDir(first) };
-  mkdirSync(path.join(companies.dir, 'company-2'), { recursive: true });
+  makeCompany(path.join(companies.dir, 'company-2'));
   mkdirSync(first, { recursive: true });
   // index.ts: the plain start keeps Electron's userData (the first company); the single-instance lock lives in that folder.
   const folder = (argv: string[]) => { const id = startingCompany(companyFlag(argv), companies); return id === undefined ? undefined : id ? companyDir(first, id) : first; };
@@ -117,8 +121,8 @@ test('B-078 company.open start: the company menu\'s "+" starts a new company wit
 
 test('company.open: the first company starts without a flag, another by id; the asking company only shows itself', () => {
   const b = bench('company-2', 'switch');
-  mkdirSync(path.join(b.dir, 'company-2'), { recursive: true });
-  mkdirSync(path.join(b.dir, 'company-5'), { recursive: true });
+  makeCompany(path.join(b.dir, 'company-2'));
+  makeCompany(path.join(b.dir, 'company-5'));
   assert.deepEqual(openCompany({}, b.deps), { ok: true, id: null });
   assert.deepEqual(openCompany({ id: null }, b.deps), { ok: true, id: null });
   assert.deepEqual(openCompany({ id: 'company-5' }, b.deps), { ok: true, id: 'company-5' });
@@ -229,7 +233,7 @@ test('16.11.2026 a removed company is never opened, woken or started; a plain st
   const dir = companiesDir(first);
   const companies = { first, dir };
   const mark = (folder: string) => { mkdirSync(folder, { recursive: true }); writeFileSync(path.join(folder, REMOVED_FILE), '{"at":1}\n'); };
-  for (const id of ['company-2', 'company-3', 'company-10']) mkdirSync(path.join(dir, id), { recursive: true });
+  for (const id of ['company-2', 'company-3', 'company-10']) makeCompany(path.join(dir, id));
   mkdirSync(first, { recursive: true });
   mkdirSync(path.join(dir, 'logins', 'claude'), { recursive: true }); // this PC's plan logins: never a company
   assert.deepEqual(remainingCompanies(companies), [null, 'company-2', 'company-3', 'company-10']);
@@ -267,8 +271,9 @@ test('21.12.2026 a folder that holds no company (only logs\\ a wake helper wrote
   b.deps.dir = dir;
   assert.throws(() => openCompany({ id: 'company-7' }, b.deps), (error: WorkforceError) => error.code === 'not_found');
   assert.deepEqual(b.calls, []);
-  assert.deepEqual(openCompany({ create: true }, b.deps), { ok: true, id: 'company-3' }, 'the "+" makes an empty folder');
-  assert.equal(startingCompany('company-3', companies), 'company-3', 'empty, but young: a company in creation starts');
+  assert.deepEqual(openCompany({ create: true }, b.deps), { ok: true, id: 'company-3' }, 'the "+" makes a new folder');
+  assert.deepEqual(readdirSync(path.join(dir, 'company-3')), [CREATING_FILE], 'with its creation mark alone');
+  assert.equal(startingCompany('company-3', companies), 'company-3', 'no files yet, but the mark: a company in creation starts');
   assert.deepEqual(remainingCompanies(companies), [null, 'company-2', 'company-3']);
 });
 
@@ -307,6 +312,30 @@ test('21.12.2026 logins and person-memory are no companies: a start for them end
   launchWindowsCompanies({ companies, current: null, dataDir: first, bootAt: 1000, start: (args) => logon.push(args) });
   assert.ok(logon.every((args) => !args.some((arg) => /logins|person-memory/.test(arg))), JSON.stringify(logon));
   assert.equal(readFileSync(path.join(dir, 'person-memory', 'references', 'note.md'), 'utf8'), 'the person\'s own words', 'its files stay as they are');
+});
+
+test('21.12.2026 (11:03) a removed company\'s folder that a helper made again a moment ago is still no company: no start of any kind builds one in it', () => {
+  const first = path.join(tmp, 'remade', 'Autark');
+  const dir = companiesDir(first);
+  const companies = { first, dir };
+  mkdirSync(first, { recursive: true });
+  writeFileSync(path.join(first, 'workforce.db'), 'db');
+  mkdirSync(path.join(dir, 'company-3'), { recursive: true });
+  writeFileSync(path.join(dir, 'company-3', 'workforce.db'), 'db');
+  mkdirSync(path.join(dir, 'company-7', 'logs'), { recursive: true }); // just now: the folder and its log are young
+  writeFileSync(path.join(dir, 'company-7', 'logs', 'sleeper.log'), 'waiting for a wake at the meeting server\n');
+  mkdirSync(path.join(dir, 'company-8')); // empty, just now, but not made by "+"
+  assert.equal(startingCompany('company-7', companies), undefined, 'a wake, work that came due or its own task: ends at once');
+  assert.equal(startingCompany('company-8', companies), undefined);
+  assert.deepEqual(remainingCompanies(companies), [null, 'company-3'], 'a plain start never opens it either');
+  const shared = sharedValueFile(dir, 'preferences.openAtLogin'); // 06:50: every company counts as opted in at sign-in
+  mkdirSync(path.dirname(shared), { recursive: true });
+  writeFileSync(shared, JSON.stringify({ value: true }));
+  const started: string[][] = [];
+  launchWindowsCompanies({ companies, current: null, dataDir: first, bootAt: Date.now(), start: (args) => { started.push(args); } });
+  assert.deepEqual(started.map((args) => args.at(-1)), [`${COMPANY_FLAG}company-3`], 'the sign-in start of the others leaves it out');
+  rmSync(path.join(dir, 'company-7'), { recursive: true });
+  assert.equal(startingCompany('company-7', companies), undefined, 'a folder that is gone is never made a company either');
 });
 
 test('the emergency stop reaches every other running company through its runtime.json; never this one, a gone or a broken one', async () => {

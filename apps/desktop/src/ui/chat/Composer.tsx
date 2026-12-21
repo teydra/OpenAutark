@@ -6,7 +6,8 @@
 // Action row: [+] [spacer] [Mic] [Send] (B-083: no Ultra cell – the agent splits itself when it pays, owner 08.11.). Wish
 // 18.12.2026, like WhatsApp: with nothing to send the mic stands in Send's place; words, a file or a running take bring Send back
 // and the mic slides aside – a take then shows Stop (the words come into the field) beside Send (it goes out; with another
-// person in the chat as a voice message).
+// person in the chat as a voice message). A tap on Send right after a tap started the take is a double tap's second
+// (lib/field/MicCell.tsx justStarted): ignored.
 // 04.12.2026 (A2): one composer, no variant – a task's room gets this whole composer with its frame and "+" menu; "+ › Task" there
 // makes a part of the task (composer/slash.ts). Only the first caret differs: a task's room never takes it from its view.
 // How a message goes out: /important, or the Plus menu's and the Send button's right-click menu's "Send as important"
@@ -55,7 +56,7 @@ import { isMedia, uploadMedia } from './composer/record-take.ts';
 import { clearDraftSpeech } from './composer/draft-speech.ts';
 import { dictateIntoDraft, dictating, dropRetry, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
-import { MicCell, targetOf, useDictationField } from '../lib/field/MicCell.tsx';
+import { justStarted, MicCell, targetOf, useDictationField } from '../lib/field/MicCell.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { Wave, WAVE_FIELD, waveState } from '../lib/field/Wave.tsx';
@@ -264,7 +265,7 @@ export function Composer(props: { chat: ConversationSummary }) {
   const micOnly = !sendable && !uploading.length && !record.held && !iosStoreTextOnly(); // nothing to send: the mic stands in Send's place
   const primary = <button type="button" class={`send-button${micOnly ? ' away' : ''}`} aria-label="Send" {...sendMenu}
     disabled={!sendable || sending || uploading.length > 0 || record.held}
-    onClick={() => void send()}><Icon name="arrow-up" size={19} /></button>;
+    onClick={() => { if (!justStarted(chat.id)) void send(); }}><Icon name="arrow-up" size={19} /></button>; // a double tap on the mic: Send slid under its second tap
 
   return (
     <div class="composer-area">

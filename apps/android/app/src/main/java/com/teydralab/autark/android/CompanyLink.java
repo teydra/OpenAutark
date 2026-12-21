@@ -132,7 +132,7 @@ final class CompanyLink {
 
     /** Stanislaus 21.12.2026: "Delete › All my devices" asks the device the link is on to take this phone's person out of the
      *  company everywhere (phone.leave over the link) on a thread of its own; `done` hears true once a PC kept the leave,
-     *  false when it refused, was not reached or not within `ms` – then nothing changes on this phone. */
+     *  false when it refused, was not reached or not within `ms` – then the phone leaves alone (MainActivity.leaveAlone). */
     void leaveOnPc(long ms, java.util.function.Consumer<Boolean> done) {
         Thread asker = new Thread(() -> {
             boolean kept = false;
