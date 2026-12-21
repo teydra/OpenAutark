@@ -8,7 +8,7 @@
 // 17.11.2026: each compaction is also a 'compacted' event (the context before it, how long it took). B-049 F9:
 // this turn's raw Responses items give its code-mode exec/wait calls as native tool events, and a call made inside a
 // script ("exec-" id) is marked nested on its tool_start (code-mode.ts). B-058: recordings as `localAudio` for a model
-// that hears audio (G7, reads.ts); a nested call's images steered into the running turn (G10, nestedImageSteer).
+// that hears audio (G7, reads.ts; 2.1.84: at a copy named with its format's extension, audio-path.ts); a nested call's images steered into the running turn (G10, nestedImageSteer).
 // R63: a script that finds Codex's code-mode host full ends the turn as 'unavailable' (it runs again) and recycles the process.
 // A turn stopped before turn/start makes no model call (e.g. the emergency stop during a cold start).
 // A helper turn (engine.ts) whose model sends nothing for HELPER_SILENT_MS after turn/start answered is cut: a timeout, the call's own failure.
@@ -34,6 +34,7 @@ import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
 import { CodeCalls, hostFullText, hostMissingText, nestedImageSteer } from '../code-mode.ts'; // B-049 F9; B-058 G10 nested images; R63
 import { codexHearsAudioNow } from './reads.ts'; // B-058 G7: recordings as localAudio for a model that hears them
+import { CodexAudio } from './audio-path.ts'; // 2.1.84: … at a path whose extension names their format
 import { codexDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import { billingError, billingText } from '../billing.ts'; // 06.12.2026
 import { orStopped } from './helper-thread.ts'; // B-080: turn/start waits on the turn's signal
@@ -179,7 +180,7 @@ export function reasoningText(summary: unknown): { text?: string } {
 export async function runCodexTurn(args: {
   server: CodexServer; rpc: RpcClient; threadId: string; input: EngineTurnInput; effort?: string; names: ToolNames;
   control: TurnControl; now: () => number; context?: string; standing?: string; developer?: Record<string, unknown>; access?: TurnAccess; summary?: 'auto' | 'none'; helper?: boolean;
-  secure?: CodexSecure; // Sicher-Runde 19.11.2026: Secure mode's sandbox and gate (approvals.ts)
+  secure?: CodexSecure; tempDir?: string; // Sicher-Runde 19.11.2026: Secure mode's sandbox and gate (approvals.ts); 2.1.84: where the turn's named recordings go (audio-path.ts)
 }): Promise<EngineTurnResult> {
   const { server, rpc, threadId, input, names, control } = args;
   const emit = (event: EngineEvent) => { try { input.onEvent(args.secure ? args.secure.gate.waited.stamp(event) : event); } catch { /* UI listener errors never break a turn */ } }; // 11.12.2026: a step the person held up says so first (native-gate.ts WaitedSteps)
@@ -362,23 +363,21 @@ export async function runCodexTurn(args: {
   const endTurn = server.beginTurn();
   const onAbort = () => {
     if (turnId) void rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {});
-    // If Codex never confirms, do not hang the executor.
-    setTimeout(() => finish('interrupted', undefined), 10_000).unref?.();
+    setTimeout(() => finish('interrupted', undefined), 10_000).unref?.(); // if Codex never confirms, do not hang the executor
   };
   input.signal.addEventListener('abort', onAbort, { once: true });
+  const audio = new CodexAudio(args.tempDir); // 2.1.84: the copies go when the turn ends
   try {
     const hears = input.input.some((item) => item.type === 'audio') && await codexHearsAudioNow(rpc, input.model);
-    const params: Record<string, unknown> = { threadId, input: [...inputHead(args.standing, args.context), ...codexInput(input.input, hears)], model: input.model, ...turnPermissions(args.access, args.secure?.sandbox) };
+    const params: Record<string, unknown> = { threadId, input: [...inputHead(args.standing, args.context), ...codexInput(await audio.named(input.input, hears), hears)], model: input.model, ...turnPermissions(args.access, args.secure?.sandbox) };
     if (args.effort) params.effort = args.effort;
     if (args.summary) params.summary = args.summary; // D5: TurnStartParams.summary (ReasoningSummary)
     if (input.outputSchema) params.outputSchema = input.outputSchema;
     const session = input.session ? { ...input.session, ref: threadId } : { ref: threadId, generation: 1 };
-    // Stopped while the server or the thread opened (e.g. "Stop all work" during a cold start): no model call after the Stop.
-    if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session };
-    // Wait for Codex without a timer; the turn signal still interrupts a late start.
+    if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session }; // stopped while the server or the thread opened (e.g. "Stop all work" during a cold start): no model call after the Stop
     input.beforeDispatch?.();
     input.onRequest?.('engine', { baseInstructions: input.system.stable, ...(input.earlier?.length ? { earlier: input.earlier } : {}), ...(args.developer ? { developer: args.developer } : {}), method: 'turn/start', params });
-    const starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0);
+    const starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0); // waits for Codex without a timer; the turn signal still interrupts a late start
     try {
       turnId = str((await orStopped(starting, input.signal))?.turn?.id);
     } catch (error) {
@@ -429,6 +428,7 @@ export async function runCodexTurn(args: {
     input.signal.removeEventListener('abort', onAbort);
     unregister();
     endTurn();
+    void audio.release();
   }
 }
 

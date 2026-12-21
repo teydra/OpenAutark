@@ -1,9 +1,10 @@
 // Linking devices from an agent (devices/connect-tool.ts, list-tool.ts; identity-sync P5): devices.connect exists where
 // pairing is wired and asks through the same remote.connect as Settings › Devices "Enter a code" – a 9-digit Company ID or
-// My ID, flagged as an agent's request so it stops at 'confirm' until the person says yes; its description says so in my own
-// words, its refusal reaches the agent as is; devices.list adds the company's ID, my own ID and the meeting server in one
-// word ('error' still retries, so it is 'connecting' with the reason) – and names both, and devices.connect, in its
-// description only there.
+// My ID; a caller that is not this company's own agent in Trust AI mode (here: no verified turn) flags it as an agent's
+// request, so it stops at 'confirm' until the person says yes (requests-tool.test.ts has the trusted side); its description
+// says what happens in my own words, its refusal reaches the agent as is; devices.list adds the company's ID, my own ID and
+// the meeting server in one word ('error' still retries, so it is 'connecting' with the reason) – and names both, and
+// devices.connect, in its description only there.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,6 +35,8 @@ function rig(relay: RelayState = { status: 'connected', peersOnline: 0, relayed:
       invite: async () => { throw new Error('not here'); },
       invites: () => [],
       revokeInvite: () => 0,
+      state: () => { throw new Error('not read here'); },
+      decide: () => { throw new Error('not decided here'); },
     },
     meeting: { state: () => relay },
   };
@@ -54,16 +57,21 @@ test('devices.connect only where pairing is wired; one code; it says what happen
   assert.equal(tool.remote, undefined, 'it runs on this device');
   const schema = tool.inputSchema as { required: string[]; properties: Record<string, unknown> };
   assert.deepEqual(schema.required, ['code']);
-  assert.deepEqual(Object.keys(schema.properties), ['code']);
+  assert.deepEqual(Object.keys(schema.properties), ['code', 'name']);
   assert.ok(tool.description.length < 650);
   assert.match(tool.description, /^Asks to add this device to a company, by its 9-digit Company ID or a person's My ID\./);
-  assert.match(tool.description, /The person here says yes in Settings › Devices first/);
+  assert.match(tool.description, /Both devices then show the same 4-digit code, and a person there – or their agent in Trust AI mode, with devices\.decide – accepts with it\.$/);
   assert.doesNotMatch(tool.description, /\byou may\b|\ballowed\b|\bonly if\b|\bask before\b/i);
   const out = await tool.run({ code: '482 913 071' }, ctx);
-  assert.deepEqual(asked, [{ code: '482 913 071', agent: true }], 'the same remote.connect as the page, flagged as an agent\'s');
+  assert.deepEqual(asked, [{ code: '482 913 071', agent: true }], 'the same remote.connect as the page, flagged as an agent\'s: no verified turn here');
   const result = out.structured as Record<string, string>;
-  assert.deepEqual([result.status, result.kind, result.company, result.device], ['waiting', 'company', 'Dojo', 'Tower']);
-  assert.match(result.next, /^This device would join Dojo as a device of a person of that company\. The person here says yes in Settings › Devices \(or cancels\); then Tower and this device show the same code and a person there accepts\.$/);
+  assert.deepEqual([result.status, result.kind, result.company, result.device, result.code], ['waiting', 'company', 'Dojo', 'Tower', '4821']);
+  assert.match(result.next, /^This device asks to join Dojo as a device of a person of that company\. Whoever accepts there needs the code 4821: a person of Dojo in Settings › Devices, or their agent in Trust AI mode with devices\.decide\./);
+  const held = rig();
+  held.answer({ id: 'ro_1', typed: '482913071', kind: 'company', company: 'Dojo', deviceId: 'dev_tower0000001', name: 'Tower', fingerprint: 'f'.repeat(64), code: '', status: 'confirm', expiresAt: 1 });
+  const confirm = (await held.tools.get('devices.connect')!.run({ code: '482913071' }, held.ctx)).structured as Record<string, string>;
+  assert.match(confirm.next, /^This device would join Dojo as a device of a person of that company\. The person here says yes in Settings › Devices \(or cancels\); then Tower and this device show the same code, and a person there – or their agent in Trust AI mode, with devices\.decide – accepts with it\.$/);
+  assert.equal('code' in confirm, false, 'no code before the yes');
   assert.deepEqual(tool.describe?.({ code: '482 913 071' }, ctx), { summary: 'Ask to join the company of code 482 913 071', resource: '482 913 071', reversible: true, external: true });
 });
 
@@ -73,7 +81,7 @@ test('review H1: a My ID request says whose device this becomes, and the tool ne
   const result = (await tools.get('devices.connect')!.run({ code: '123456782' }, ctx)).structured as Record<string, string>;
   assert.deepEqual([result.status, result.kind, result.person], ['confirm', 'personal', 'Momo']);
   assert.match(result.next, /^This device would join that company as one of Momo's devices\. The person here says yes in Settings › Devices/);
-  // DeviceLink.remote has no decide or confirm: the tool has no way to say yes.
+  // DeviceLink.remote is Pick<RemoteService, 'ids' | 'connect' | 'state' | 'decide' | 'invite' | 'invites' | 'revokeInvite'> – no confirm: the tool has no way to say yes for this side.
 });
 
 test('2.1.87: a join code given to devices.connect shows in no summary', () => {

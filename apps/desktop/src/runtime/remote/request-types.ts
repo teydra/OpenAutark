@@ -24,6 +24,7 @@ export interface Naming {
   replace?: boolean;
   /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
   as?: string;
+  byAgent?: boolean; // an agent's Accept (devices.decide, here or from a linked PC): taken only in Trust AI mode here (2.1.82); absent: a person's
 }
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
@@ -77,8 +78,8 @@ export interface TargetDeps {
   people(): Array<{ n: number; name: string }>;
   /** The user whose device the key `pub` already is here (a join whose answer got lost), else undefined. */
   listedUser(pub: string): number | undefined;
-  /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). A refusal text, else undefined. */
-  mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean): string | undefined;
+  /** May the device with key `decider` (undefined: this one) accept for `forUser`? `own`: only that user's devices (My ID). `agent`: an agent's Accept (Naming.byAgent), which this device takes only in Trust AI mode (2.1.82). A refusal text, else undefined. */
+  mayAccept(decider: string | undefined, forUser: number | 'new', own?: boolean, agent?: boolean): string | undefined;
   /** Stores the accepted device, makes the numbers and returns the grant to hand over (remote/accept.ts). Throws to refuse. */
   link(accepted: Accepted): Promise<unknown>;
   /** An accepted device could not be added: tell the person here once, with the reason the device gets. */

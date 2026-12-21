@@ -1576,7 +1576,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).
   The global model rating (14.11., `models/priors-feed.ts`): with the daily keyless price list a started catalog also GETs
   `https://openautark.com/model-priors.json`, built by `scripts/model-priors/generate.mts` from our judgement in
-  `resources/model-priors.json` plus Artificial Analysis list prices (attributed in `$source`; our smarts stay ours). The
+  `resources/model-priors.json` plus the model table's row per model (`scores`: the averages of all its sources –
+  Artificial Analysis' index, via OpenRouter, only inside them, no AA column of its own since 21.12. – and cost per
+  task and per solved task, each in one test's own dollars; attributed in `$source`; our smarts stay ours). The
   answer counts when `Priors.parse` finds a dated `version` and at least one model; the last good copy is kept raw in kv
   `model-priors`/`feed`, and a copy not older than the priors in use is adopted in place into the one priors object
   (`Priors.shipped`, held by the catalog, routing and turn pricing; `Priors.adopt`), then the catalog rebuilds. The shipped
@@ -3176,8 +3178,8 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   came back in B-066 as the subconscious's `voice.words`, §5.4.)
 * **Extra decision and routing layers**: local and hosted decision vendors, the Artificial Analysis and OpenRouter
   feeds, LLM routing classification, plan drain, escalation, model hints. (The engines' native rebuild layer went with
-  the ledger and is back with it, §5.5; Artificial Analysis list prices come back only inside our own daily priors file,
-  14.11., §6 Model catalog.)
+  the ledger and is back with it, §5.5; Artificial Analysis' index comes back only inside the averages of our own daily
+  priors file's model table, read via OpenRouter, with cost per task per test – no AA column, 21.12., §6 Model catalog.)
 * **Rights and duplicate stores**: the references rights matrix (grants, policies, drafts, briefs, training export,
   withdrawal), the sources corpus and areas, importer parsers (now a skill), notes history and merge, privacy
   forget/inventory/export, agent import and variants, task worktrees and git hooks, chat import.

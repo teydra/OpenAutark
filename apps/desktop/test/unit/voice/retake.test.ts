@@ -154,6 +154,26 @@ test('words changed meanwhile stay; a failed hearing delivers the fast text', as
   assert.deepEqual(failed.woken(), ['ag_tom'], 'delivered with the fast transcript');
 });
 
+test('2.1.84: a hearing again that answers about the file keeps the fast text – as a message body and as a file\'s stored text', async () => {
+  const refusal = 'Die Audiodatei konnte nicht angehängt werden. Bitte lade sie als WAV, MP3, M4A, WebM oder OGG hoch.';
+  const h = setup({ answer: refusal });
+  const message = h.voice();
+  await h.settle();
+  assert.equal(h.row(message.id).body, FAST, 'the fast transcript stays, the refusal never becomes the words');
+  assert.equal((h.row(message.id).meta?.dictation as { retake?: boolean }).retake, undefined);
+  assert.deepEqual(h.woken(), ['ag_tom'], 'delivered with the fast transcript');
+  const file = setup({ answer: refusal });
+  memo(file);
+  const job = file.retake.file(MEMO, file.chat.id);
+  await file.settle();
+  assert.equal(await job, false);
+  assert.equal(storedHearing(file.db, MEMO), 'Ruf den Vermieter an', 'the stored text stays');
+  const doubt = setup({ answer: 'Ich kann den Anhang nicht öffnen. Bitte schick ihn mir nochmal.' });
+  const other = doubt.voice();
+  await doubt.settle();
+  assert.equal(doubt.row(other.id).body, FAST, 'a sentence a person may say, but not what the fast way heard: the fast text stays');
+});
+
 const MEMO = 'm'.repeat(64);
 const MEMO_FILE = [{ fileId: MEMO, name: 'memo.wav', mime: 'audio/wav', size: 64_000 }];
 const HEARS = { engine: 'compatible' as const, model: 'qwen2.5-omni-7b', caps: {} };

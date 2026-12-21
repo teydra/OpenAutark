@@ -40,6 +40,8 @@ export interface RemoteDeps {
   twins?(name: string): NonNullable<RemoteIncoming['replaces']>;
   /** settings.devices.findable, the peer listener may open, the company exists. */
   findable(): boolean;
+  /** This PC is in Trust AI mode: an agent's Accept (devices.decide, here or from a linked PC) is taken here (2.1.82). Absent: never. */
+  trustAi?(): boolean;
   /** POST JSON to `<address>/peer/pair` (or the meeting server's `relay:<fp>` route) with a timeout. */
   post(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
   responder?: { answer(answer: HelloAnswer | undefined): void };

@@ -32,7 +32,7 @@ export interface JoinDeps {
 
 /**
  * `code`: a Company ID, My ID, the QR's link or a join code (AJ1-…); `name`: the name I propose for my person (a Company
- * ID join – a join code names it itself); `agent`: an agent asked – the person says yes first.
+ * ID join – a join code names it itself); `agent`: an agent asked that is not trusted to – the person says yes first.
  */
 export interface ConnectInput { code: string; name?: string; agent?: boolean }
 

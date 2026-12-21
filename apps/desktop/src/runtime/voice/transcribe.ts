@@ -64,7 +64,7 @@ import type { Listener } from '../decision/listener.ts';
 import { planMissing, planReady, planTranscribe, type PlanTranscription } from './plan-transcribe.ts';
 import { missOf, NoWay, tryWays, type Miss, type WaysResult, type Way } from '../flow/ways.ts';
 import {
-  hearingLogin, hearingWays, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
+  chainReason, doubtedHearing, hearingLogin, hearingWays, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
 } from './hear-file.ts';
 
 export { audioExtension, languageCode, MAX_AUDIO_BYTES } from './transcribe-endpoint.ts';
@@ -326,11 +326,12 @@ export class Transcriber implements VoiceApi, SpeechToText {
     } catch (error) {
       if (!(error instanceof NoWay)) throw error;
       skipped(error.misses);
+      const doubted = doubtedHearing(error.misses); // 2.1.84: no other way heard it again – a person may have said these words
+      if (doubted !== undefined) return { text: doubted, by: 'listener' };
       const failed = missOf(error.misses, 'local'); // the local model's reason (memory, blocked engine) is the one the person can act on
       if (failed) throw failed;
-      // the plan's miss is told by the log and `planMissed`, not as the reason nothing is set up
-      const last = [...error.misses].reverse().find((miss) => miss.error !== undefined && miss.way !== 'plan');
-      if (last) throw last.error;
+      const last = chainReason(error.misses); // the plan's miss is told by the log and `planMissed`, not as the reason nothing is set up
+      if (last !== undefined) throw last;
       if (status.off) throw new WorkforceError('unavailable', 'Speech to text is turned off (routing.stt in settings.json).');
       if (order[0] === 'local') throw new WorkforceError('unavailable', LOCAL_MISSING);
       if (status.locked) throw paidOffError(`speech to text here (routing.stt in settings.json) runs only on an account billed per use`, { purpose: 'transcription' });

@@ -9,7 +9,8 @@
 // other device (remoteCancel). A Company ID join names whom this device joins as (CEO 17.12.2026): the profile's name
 // first, then one of the company's people (remote1's `people`) or a new name (`joinAs`) – sent as remoteName, MAC'd; the
 // accepting side only accepts or declines.
-// An agent's request (devices.connect) stops at 'confirm' until the person here says yes (`confirm`) or cancels.
+// A request marked `agent` (devices.connect from anyone but this company's own agent in Trust AI mode) stops at 'confirm'
+// until the person here says yes (`confirm`) or cancels.
 // Several devices found are asked in order until one answers (a stale entry does not end the search).
 // CEO 21.12.2026: a company already in another company folder on this PC (already-here.ts) is refused once the devices
 // found prove its key – before anything is sent to them.

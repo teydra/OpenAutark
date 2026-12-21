@@ -21,7 +21,10 @@ import { markedForAgent, spansFromInline, type SpanMark, type Stamp } from '../.
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { FileRepo } from '../store/files.ts';
+import { KvRepo } from '../store/kv.ts';
+import type { Miss } from '../flow/ways.ts';
 import { NO_TEXT, partialNote, type Heard } from './transcribe-endpoint.ts';
+import { doubtedWords, isNotTranscript, notTranscript } from './not-transcript.ts';
 
 /** What the text is for: 'dictation' goes into the person's text field (unsure places shown), 'file' is read by an agent. */
 export type HearPurpose = 'dictation' | 'file';
@@ -107,14 +110,45 @@ export const HEAR_TRIES = 5;
 /** The wait before try again number `tries` (1 = the first): the pace of work waiting for an account or model. */
 export const hearAgainIn = (tries: number): number => againIn(tries, PACE.work);
 
-/** Whether a failed hearing is worth a later try (not: a recording that cannot be read or is not there). */
+/**
+ * Whether a failed hearing is worth a later try (not: a recording that cannot be read or is not there; 2.1.84: nor one that
+ * every way answered about instead of hearing it – its message shows the transcript is missing at once, "Transcribe again" beside it).
+ */
 export function mayPass(error: unknown): boolean {
-  return error instanceof WorkforceError && ['conflict', 'unavailable', 'timeout', 'rate_limited'].includes(error.code);
+  return error instanceof WorkforceError && ['conflict', 'unavailable', 'timeout', 'rate_limited'].includes(error.code) && !isNotTranscript(error);
 }
 
-/** The text stored with the file (inline marks and all), or undefined. */
+/** 2.1.84: the words of a hearing that failed only as a doubted answer about the recording (doubtedWords), when a chain's every way failed. */
+export const doubtedHearing = (misses: readonly Miss[]): string | undefined =>
+  misses.map((miss) => doubtedWords(miss.error)).find((words) => words !== undefined);
+
+/**
+ * The reason a chain whose every way failed gives: the last way's (the plan's is told by the log) – but an answer about the
+ * recording yields to another way's failure that may pass (a limit, busy), so that the hearing is tried again later.
+ */
+export function chainReason(misses: readonly Miss[]): unknown {
+  const failed = [...misses].reverse().filter((miss) => miss.error !== undefined && miss.way !== 'plan');
+  const last = failed[0]?.error;
+  return isNotTranscript(last) ? failed.find((miss) => mayPass(miss.error))?.error ?? last : last;
+}
+
+/** Where a stored text that only a model gives (not-transcript.ts) is marked as heard that way, once, on purpose (storeHearing). */
+const KEPT = 'heard-kept';
+
+/**
+ * The text stored with the file (inline marks and all), or undefined. 2.1.84: a text that only a model gives, stored as the
+ * recording's words before the fix, is taken away once (the column cleared), so the recording is heard again and its words
+ * stored – never checked again on every read: what storeHearing stores is decided when it is written and marked (KEPT).
+ */
 export function storedHearing(db: RuntimeServices['db'], fileId: string): string | undefined {
-  try { return new FileRepo(db).cachedText(fileId) || undefined; } catch { return undefined; }
+  let stored: string | undefined;
+  try { stored = new FileRepo(db).cachedText(fileId) || undefined; } catch { return undefined; }
+  if (!stored || !notTranscript(spansFromInline(stored).text)) return stored;
+  try {
+    if (new KvRepo(db).has(KEPT, fileId)) return stored; // the person said it: a speech-to-text way, or two hearings, heard the same
+    new FileRepo(db).clearText(fileId);
+    return undefined;
+  } catch { return stored; }
 }
 
 /** The stored text as an agent reads it: plain. */
@@ -131,10 +165,18 @@ export function storedMarked(db: RuntimeServices['db'], fileId: string): string 
   return text.trim() ? markedForAgent(text, marks) : undefined;
 }
 
-/** Stores a heard text with the file – only when it holds readable words (a text of unreadable places is no text). */
+/**
+ * Stores a heard text with the file – only when it holds readable words (a text of unreadable places is no text). One that
+ * reads like a model's answer about the recording got here because a way that does not answer about files heard it, or
+ * two hearings said the same: it is marked as kept, so storedHearing gives it as it is.
+ */
 export function storeHearing(s: Pick<RuntimeServices, 'db' | 'log'>, fileId: string, text: string): void {
-  if (!spansFromInline(text).text.trim()) return;
-  try { new FileRepo(s.db).setText(fileId, text); } catch (error) { s.log?.debug('transcript not stored', { fileId, error: String(error) }); }
+  const plain = spansFromInline(text).text;
+  if (!plain.trim()) return;
+  try {
+    new FileRepo(s.db).setText(fileId, text);
+    if (notTranscript(plain)) new KvRepo(s.db).set(KEPT, fileId, true, Date.now());
+  } catch (error) { s.log?.debug('transcript not stored', { fileId, error: String(error) }); }
 }
 
 /** What is stored for a heard text: the note about a partial hearing first, then the words. */

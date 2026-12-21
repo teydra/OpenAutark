@@ -28,6 +28,7 @@ import { findCode, refuseHeld } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
 import { ShownRequests, type Decision } from './shown.ts';
 import { TargetRequests, type Accepted, type Meaning, type Naming, type Timers } from './requests.ts';
+import { secureHolderText } from './request-limits.ts';
 import { Invites, type InviteRole, type InviteView } from './invites.ts';
 import type { RemoteDeps } from './service-deps.ts';
 
@@ -77,7 +78,7 @@ export class RemoteService {
       people: () => (numbers()?.users() ?? []).filter((user) => user.kind === 'human' && user.status !== 'removed'),
       listedUser,
       invites: this.invitesHere,
-      mayAccept: (decider, forUser, own) => { const n = numbers(); return n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; },
+      mayAccept: (decider, forUser, own, agent) => { const n = numbers(); return agent && deps.trustAi?.() !== true ? secureHolderText(this.self().name || 'This PC') : n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; }, // agent: an agent's Accept, only in Trust AI mode (2.1.82)
       link: async (accepted) => {
         const grant = await this.link(accepted);
         if (accepted.info.kind === 'phone') keepScope(deps.db, accepted.info.pub, accepted.except, now());
@@ -308,13 +309,16 @@ export class RemoteService {
     return { ok: true };
   }
 
-  /** A person's answer here: a request this device holds is decided at once (throws); one held elsewhere is decided there. */
+  /**
+   * A person's answer here, or an agent's (`naming.byAgent`, devices.decide): a request this device holds is decided at once
+   * (throws); one held elsewhere is decided there – an agent's Accept says so, and that device takes it only in Trust AI mode.
+   */
   decide(id: string, accept: boolean, naming: Naming = {}): void | Promise<void> {
     if (naming.accountLink) {
       const row = this.target.incoming().find((request) => request.id === id);
       if (!row?.account || !row.user || row.user.n !== this.deps.numbers()?.self()?.user) throw new WorkforceError('forbidden', 'Use your own My ID on this PC.');
     }
-    if (!this.target.holds(id) && this.shown?.holderOf(id)) return this.shown.decide({ id, accept, ...(naming.replace ? { replace: true } : {}), ...(naming.as !== undefined ? { as: naming.as } : {}) });
+    if (!this.target.holds(id) && this.shown?.holderOf(id)) return this.shown.decide({ id, accept, ...(naming.replace ? { replace: true } : {}), ...(naming.as !== undefined ? { as: naming.as } : {}), ...(accept && naming.byAgent ? { byAgent: true } : {}) });
     this.target.decide(id, accept, naming);
   }
 

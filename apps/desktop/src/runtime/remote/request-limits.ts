@@ -1,6 +1,7 @@
 // The limits of a pairing request (remote/requests.ts, remote/join.ts): how long it lives, how many may be open, and how
 // long an answer the other side takes. Split out of requests.ts (0.3.68, its hard line limit).
-// Owns: these numbers and lines, and the count of requests per address. Never: keeps a request or decides one.
+// Owns: these numbers and lines (also the refusal of an agent's Accept in Secure mode), and the count of requests per
+// address. Never: keeps a request or decides one.
 import { GRANT_MAX } from '../../shared/company/index.ts';
 
 export const REQUEST_TTL_MS = 5 * 60_000;
@@ -39,6 +40,9 @@ export const GRANT_PART = 11_000;
 /** The pairing protocol (remote1 `v`): 2 since P5 – a device from before hears to update. */
 export const PAIR_PROTOCOL = 2;
 export const IDENTITY_FAILED = 'The other device could not prove its identity – or one of the two runs an older Autark: update both.';
+/** An agent's Accept (Naming.byAgent) on the holder in Secure mode (2.1.82): joining is the person's step, also from a linked PC. */
+export const secureHolderText = (holder: string): string =>
+  `${holder} holds this request and is in Secure mode, so accepting the device is the person's own step: they compare its code and accept in Settings › Devices. ${holder} takes no agent's accept while it is in Secure mode; a decline goes through.`;
 
 /** How a remote3 came: `parts` – it collects a long grant in pieces; `relayed` – through the meeting server. */
 export interface Way { parts: boolean; relayed: boolean }

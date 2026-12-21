@@ -18,6 +18,7 @@ import { exportSecrets, exportTarget } from '../../../src/runtime/secrets/export
 import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
 import { gateToolCall, needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { connectText } from '../../../src/runtime/devices/connect-tool.ts';
+import { decideText } from '../../../src/runtime/devices/requests-tool.ts';
 import { declaredNeed, methodNeed, realTool } from './declared.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -116,6 +117,19 @@ test('REVIEW-2 2: devices.connect is closed in Secure mode with my text; in Trus
   assert.equal(secure.gated.length, 0, 'no request: no answer opens it');
   const trust = fakeSecurity('trust');
   assert.deepEqual(await gateToolCall(trust.security as never, tool, { code: '123456789' }, { summary: 'x', external: true }, ctx(trust.security)), {});
+  assert.deepEqual(trust.gated.map((one) => one.capability), ['setup']);
+});
+
+test('2.1.82: devices.decide is closed in Secure mode with my text; in Trust AI mode it passes the gate with setup', async () => {
+  const tool = realTool('devices.decide');
+  const args = { id: 'rq_1', accept: true, code: '4821' };
+  const ctx = (security: unknown) => ({ agent: { id: 'ag_tom', name: 'Tom' }, runId: 'run_1', services: { security, settings: { get: () => ({ profile: { name: 'Mia' } }) }, paths: { data: path.resolve('fx3-data') }, secrets: { list: () => [] } } }) as unknown as ToolContext;
+  const secure = fakeSecurity('secure');
+  const { refused } = await gateToolCall(secure.security as never, tool, args, { summary: 'Accept the device asking to join (rq_1)', external: true }, ctx(secure.security));
+  assert.equal(refused, decideText('Mia'));
+  assert.equal(secure.gated.length, 0, 'no request: no answer opens it');
+  const trust = fakeSecurity('trust');
+  assert.deepEqual(await gateToolCall(trust.security as never, tool, args, { summary: 'x', external: true }, ctx(trust.security)), {});
   assert.deepEqual(trust.gated.map((one) => one.capability), ['setup']);
 });
 
