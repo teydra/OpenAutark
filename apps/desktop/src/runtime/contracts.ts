@@ -284,7 +284,7 @@ export interface PromptParts {
   stable: string; // identity, org, rules, tool + ui guidance, mode, skills index
   volatile: string; // pinned memory, open tasks/promises, time
   /** B-049 F6: `volatile` by section name ('now' …; joined it is `volatile`) – agents/volatile-delta.ts. */
-  sections?: Array<{ name: string; text: string; failed?: true; once?: true; given?: () => void }>;
+  sections?: Array<{ name: string; text: string; failed?: true; once?: true; given?: () => () => void }>;
   /** `stable` by section name ('identity' …; joined by a blank line it is `stable`). Where a section holds both, `own` is what is
    *  the agent's or its company's (a change begins a new session, agents/session-key.ts) and `standard` Autark's text (a
    *  running session hears its changed lines, agents/stable-delta.ts). */

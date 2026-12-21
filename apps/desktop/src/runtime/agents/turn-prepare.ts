@@ -312,6 +312,6 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     ...(earlier ? { earlier } : {}), input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor),
     ...(shown || given || told ? { volatileSent: { sections: shown?.sections ?? {}, ...(given ? { orders: given } : {}), ...(told ? { told } : {}) } } : {}),
     ...(results ? { splitParts: results.splitIds } : {}), // B-057: these parts are gathered when this turn ends done
-    ...(gives.length ? { onGiven: () => { for (const give of gives) give(); } } : {}),
+    ...(gives.length ? { onGiven: () => { const undo = gives.map((give) => give()).reverse(); return () => { for (const back of undo) back(); }; } } : {}),
   };
 }

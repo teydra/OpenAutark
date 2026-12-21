@@ -61,7 +61,7 @@ test('volatileDelta: a section whose builder threw keeps its last record – not
 });
 
 test('volatileDelta: news told once ("## Read by") is shown while new and, gone, gets no "No longer current" line', () => {
-  const read: VolatileSection = { name: 'read', text: '## Read by\n- 1.1.2 #3 read 1.5', once: true, given: () => {} };
+  const read: VolatileSection = { name: 'read', text: '## Read by\n- 1.1.2 #3 read 1.5', once: true, given: () => () => {} };
   const first = volatileDelta([NOW_1, PERMS], undefined);
   const told = volatileDelta([NOW_1, PERMS, read], first.sections);
   assert.equal(told.text, read.text, 'a resumed session gets the new receipt');

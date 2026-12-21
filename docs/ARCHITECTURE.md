@@ -1011,7 +1011,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   read cursor moved on (`members.read_device` with the run of lines read there, migration 150; set in `chat/service.ts`
   markRead and a person's send – this PC for a read in its window, a phone's or browser's own device for one it reports – and
   carried in the sync unit 'reads' by the device's key). Each receipt is told once (kv `read-receipts`, per agent): in the
-  live part at the next wake (marked at the turn's first answer; gone, it gets no "No longer current"), or while a turn runs
+  live part at the next wake (marked as the attempt starts, back when the model never answered – any word, thought, step or usage, or a done end; gone, it gets no "No longer current"), or while a turn runs
   as an app note with its next tool result (`agents/read-receipt-notes.ts`, back when the turn never got it) – never a wake.
 * **A session keeps the prompt it started with** (measured 15.–17.11.2026: 172 renewals for a changed prompt key in 2.5 days,
   142 on a warm cache, about 0.3M tokens written again each). Both engines hold their start anyway: Claude Code replays a

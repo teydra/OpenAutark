@@ -6,10 +6,10 @@
 // alone when that device is not known for the line, never a guess; a person without a user number by name (rare). A person
 // has read a line once their cursor in that chat (members.read_seq) reached it.
 // Each receipt is told once (kv RECEIPTS_NS, per agent: "<chat>/<member>" → the furthest of my lines told, and when): as the
-// live part's "## Read by" at my next wake, marked from that turn's first answer on (`given`, agents/turn-attempt.ts – a
+// live part's "## Read by" at my next wake, marked as that turn's attempt starts and taken back when its model never answered (`given`, agents/turn-attempt.ts – a
 // resumed session holding the section unchanged gets no "no longer current" line, `once`), or while my turn runs as a note
 // with its next tool result (agents/read-receipt-notes.ts), taken back when that turn never got it.
-// Owns: those texts, their caps and the told mark. Never: an agent's reading, a line of someone else, a chat without a person, or a wake.
+// Owns: those texts, their caps and the told mark. Never: an agent's reading, a line of someone else, a chat without a person or that I left, or a wake.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { memberName } from '../chat/titles.ts';
@@ -46,14 +46,19 @@ function toldOf(services: Pick<Services, 'db' | 'clock'>, agentId: string): Told
   return out;
 }
 
+/** Each member's and device's number looked up once per call (the legend rebuilds its lists on each lookup). */
+type Seen = Map<string, number | undefined>;
+function once(seen: Seen, key: string, find: () => number | undefined): number | undefined {
+  if (!seen.has(key)) { let n: number | undefined; try { n = find(); } catch { n = undefined; } seen.set(key, n); }
+  return seen.get(key);
+}
+
 /** "1.5" (user 1 on device 5), "1" (the device not known for this line), a name only without a user number. */
-function readerOf(services: Services, row: Row): string {
-  let user: number | undefined;
-  let device: number | undefined;
-  try { user = services.numbers?.userOf(row.member_id)?.n; } catch { user = undefined; }
+function readerOf(services: Services, row: Row, users: Seen, devices: Seen): string {
+  const user = once(users, row.member_id, () => services.numbers?.userOf(row.member_id)?.n);
   if (user === undefined) return memberName(services, row.member_id) ?? 'a person';
   const on = row.read_device && row.read_device_from !== null && row.read_device_to !== null && row.seq > row.read_device_from && row.seq <= row.read_device_to;
-  try { device = on ? services.numbers?.deviceByRef(String(row.read_device))?.n : undefined; } catch { device = undefined; }
+  const device = on ? once(devices, String(row.read_device), () => services.numbers?.deviceByRef(String(row.read_device))?.n) : undefined;
   return device === undefined ? String(user) : `${user}.${device}`;
 }
 
@@ -63,22 +68,25 @@ export function pendingReceipts(services: Services, agentId: string, chat?: stri
   const since = services.clock.now() - RECEIPT_WINDOW_MS;
   const rows = services.db.all<Row>(
     `SELECT m.conversation_id, m.seq, mb.member_id, mb.read_device, mb.read_device_from, mb.read_device_to FROM conversations c
+       JOIN members me ON me.conversation_id = c.id AND me.member_id = ? AND me.left_at IS NULL
        JOIN messages m ON m.conversation_id = c.id
        JOIN members mb ON mb.conversation_id = c.id AND mb.kind = 'human' AND mb.left_at IS NULL AND mb.read_seq >= m.seq
      WHERE c.last_message_at >= ? AND m.created_at >= ? AND m.author_kind = 'agent' AND m.author_id = ?
        AND m.kind = 'text' AND m.state = 'final'${chat ? ' AND c.id = ?' : ''}
      ORDER BY m.created_at DESC, m.seq DESC, mb.member_id`,
-    chat ? [since, since, agentId, chat] : [since, since, agentId],
+    chat ? [agentId, since, since, agentId, chat] : [agentId, since, since, agentId],
   );
   const told = toldOf(services, agentId);
   const readers = new Map<string, string[]>();
   const marks: Record<string, number> = {};
+  const users: Seen = new Map();
+  const devices: Seen = new Map();
   for (const row of rows) {
     const key = `${row.conversation_id}/${row.member_id}`;
     if (row.seq <= (told[key]?.[0] ?? 0)) continue;
     marks[key] = Math.max(marks[key] ?? 0, row.seq); // past the cap too: what is not shown is not told later
     const line = messageRef({ conversationId: row.conversation_id, seq: row.seq });
-    if (readers.has(line) || readers.size < RECEIPT_LINES) readers.set(line, [...(readers.get(line) ?? []), readerOf(services, row)]);
+    if (readers.has(line) || readers.size < RECEIPT_LINES) readers.set(line, [...(readers.get(line) ?? []), readerOf(services, row, users, devices)]);
   }
   if (!readers.size) return undefined;
   const lines = [...readers].reverse().map(([line, who]) => `- ${line} read ${who.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).join(', ')}`);
@@ -112,12 +120,12 @@ export function tellReceipts(services: Pick<Services, 'db' | 'clock'>, agentId: 
 }
 
 /** "## Read by" of the live part for `agentId` and what showing it tells; '' off Beta or with nothing new. */
-export function readReceiptsSection(services: Services, agentId: string): '' | { text: string; once: true; given: () => void } {
+export function readReceiptsSection(services: Services, agentId: string): '' | { text: string; once: true; given: () => () => void } {
   const receipts = pendingReceipts(services, agentId);
   if (!receipts) return '';
   return {
     text: [RECEIPTS_HEADER, `My lines of the last day that a person has read (${FORM}):`, ...receipts.lines].join('\n'),
-    once: true, given: () => { tellReceipts(services, agentId, receipts.marks); },
+    once: true, given: () => tellReceipts(services, agentId, receipts.marks),
   };
 }
 

@@ -107,10 +107,10 @@ function ownMode(services: RuntimeServices, input: VolatileInput): ModeInfo | un
  * One rendered section of the volatile prompt under its fixed name ('where', 'now', 'task' …); `failed`: its builder threw
  * (text ''). `once` with `given`: news told once (context/read-receipts.ts) – `given` marks it told once the turn holds it.
  */
-export interface VolatileSection { name: string; text: string; failed?: true; once?: true; given?: () => void }
+export interface VolatileSection { name: string; text: string; failed?: true; once?: true; given?: () => () => void }
 
 /** A builder's text, or its text with what showing it tells (a section told once). */
-type Built = string | { text: string; once: true; given: () => void };
+type Built = string | { text: string; once: true; given: () => () => void };
 
 /**
  * The volatile prompt's non-empty sections in order, each under its fixed name (B-049 F6: a resumed native session gets

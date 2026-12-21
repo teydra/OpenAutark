@@ -1,6 +1,8 @@
 // Read receipts while a turn runs (agents/read-receipt-notes.ts, Beta 21.12.2026): a person's read reaches the agent's
 // running turn as an app note with its next tool result, once – not again at its next wake; taken back when the turn never
 // got it; an idle agent hears it at its next wake and nothing is woken; a split part and a queued run get none; off Beta nothing.
+// Review of PR 884: what the live block tells is marked as its attempt starts, so a chat change before the model's first answer
+// notes it no second time, and an attempt never answered brings all of it back; a chat the agent left tells it nothing.
 // Owns: these assertions only. Never: real engines or timers.
 
 import { test } from 'node:test';
@@ -9,6 +11,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { addAppNote, closeAppNotes, openAppNotes, takeAppNotes, withAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { startReceiptNotes } from '../../../src/runtime/agents/read-receipt-notes.ts';
 import { readReceiptsSection } from '../../../src/runtime/context/read-receipts.ts';
+import { ConversationRepo } from '../../../src/runtime/chat/conversation-repo.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -68,6 +71,37 @@ test('a note the turn never got is taken back: the next wake tells it', () => {
   closeAppNotes('run_rrn_b'); // the attempt ended before a tool result took it
   const section = readReceiptsSection(o.services, 'ag_lukas');
   assert.match(section ? section.text : '', new RegExp(`- ${o.lukas.id} #${mine.seq} read 1$`));
+  o.off();
+});
+
+test('the live block is told as its attempt starts: a chat change before the first answer notes nothing again; never answered, all comes back', () => {
+  const o = office();
+  const mine = o.say(o.lukas.id, 'ag_lukas', 'Done.');
+  o.chats.markRead(o.lukas.id, HUMAN_ID, mine.seq, 'dev_phone'); // read before the turn: its live block tells it
+  const section = readReceiptsSection(o.services, 'ag_lukas');
+  assert.match(section ? section.text : '', new RegExp(`- ${o.lukas.id} #${mine.seq} read 1.7$`));
+  o.run('ag_lukas', 'run_rrn_c');
+  const ungive = section ? section.given() : () => {}; // turn-attempt.ts: right as the attempt opens its notes
+  try {
+    const later = o.say(o.lukas.id, 'ag_lukas', 'Still working.'); // the chat changes while the model has not answered yet
+    assert.deepEqual(takeAppNotes('run_rrn_c'), [], 'what the block tells is not noted a second time');
+    assert.deepEqual(o.noted, []);
+    o.chats.markRead(o.lukas.id, HUMAN_ID, later.seq, 'dev_phone'); // a newer read: noted (not taken – the attempt ends first)
+    assert.deepEqual(o.noted, ['run_rrn_c']);
+  } finally { closeAppNotes('run_rrn_c'); } // the note was never taken: back
+  ungive(); // the model never answered: the block's receipt is back as well
+  const again = readReceiptsSection(o.services, 'ag_lukas');
+  assert.match(again ? again.text : '', new RegExp(`- ${o.lukas.id} #${mine.seq} read 1.7\\n- ${o.lukas.id} #${mine.seq + 1} read 1.7$`), 'both at the next wake');
+  o.off();
+});
+
+test('an agent that left the chat hears no more of its old lines there', () => {
+  const o = office();
+  const mine = o.say(o.lukas.id, 'ag_lukas', 'Done.');
+  o.chats.markRead(o.lukas.id, HUMAN_ID, mine.seq);
+  assert.notEqual(readReceiptsSection(o.services, 'ag_lukas'), '');
+  new ConversationRepo(o.services.db).leave(o.lukas.id, 'ag_lukas', o.clock.now());
+  assert.equal(readReceiptsSection(o.services, 'ag_lukas'), '');
   o.off();
 });
 
