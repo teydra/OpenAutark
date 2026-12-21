@@ -146,7 +146,7 @@ test('Delete… asks only this device or all my devices, on the PC and in the ph
 
     await ask();
     assert.equal(await dialog.getByRole('radio', { name: /Only this phone/ }).isChecked(), true, 'only this phone is picked first');
-    assert.match((await dialog.textContent()) ?? '', /A PC of yours in it has to be online/);
+    assert.match((await dialog.textContent()) ?? '', /With none of your PCs in it online, it goes from this phone only/);
     await pick(dialog, 'All my devices');
     await shoot(page, 'phone-delete-question');
     await dialog.getByRole('button', { name: 'Cancel' }).click();

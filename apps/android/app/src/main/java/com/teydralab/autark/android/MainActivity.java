@@ -30,7 +30,8 @@
 // running pairing live on out of sight, closing the feedback form shows them again, and a pairing that finished meanwhile
 // opens its company then.
 // Leaving a company (Stanislaus 21.12.2026): the company list's Delete… (NativePort 'leave') is that company's Forget for "Only
-// this phone"; "All my devices" asks a PC of it first (phone.leave) and changes nothing without its yes. A pinned PC's
+// this phone"; "All my devices" asks a PC of it first (phone.leave), and without its yes (no PC reached, or none kept it in
+// time) it is that same Forget, said as "from this phone only" – deleting here never depends on a PC. A pinned PC's
 // {t:'left'} (this phone's person left on another device) forgets the company here too, without asking a PC.
 // Never: needs a VPN or a reachable PC address, reads the UI's storage, or runs agents.
 package com.teydralab.autark.android;
@@ -489,11 +490,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      * without one (forgetNative). The journal holds the Forget from the confirm on: a process that ends before its end
      * finishes it at the next start.
      */
-    private void forgetConfirmed() { forgetConfirmed(true); }
+    private void forgetConfirmed() { forgetConfirmed(true, null); }
 
     /** `askPc` false (Stanislaus 21.12.2026): the person left the company on all their devices and a PC kept that leave – the
-     *  company's PCs refuse this phone already, so no phone.forget, and nothing is left to remove there (no "remove it there too"). */
-    private void forgetConfirmed(boolean askPc) {
+     *  company's PCs refuse this phone already, so no phone.forget, and nothing is left to remove there (no "remove it there too").
+     *  `alone` (the company's name): "All my devices" that no PC carried – the journal keeps that, and the end says so. */
+    private void forgetConfirmed(boolean askPc, String alone) {
         String company = companies.currentId();
         if (company == null || forgetting != null || companies.portOf(company) < 0) return;
         String gone = Entrance.originOf(companies.portOf(company)); // from the record: known with the entrance closed too
@@ -508,6 +510,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             new AlertDialog.Builder(this).setMessage(busy ? FORGET_BUSY : FORGET_NOT_STARTED).setPositiveButton("OK", null).show();
             return;
         }
+        owed.alone(alone);
         android.content.Context app = getApplicationContext();
         if (!askPc) { pcAnswered(app, company, gone, true); return; }
         CompanyLink leaving = link != null && company.equals(link.company) ? link : null;
@@ -623,9 +626,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** What a Forget could not confirm, said once on this screen (it waits in the journal while none can show it). */
     private void forgetNote() {
         if (isFinishing() || isDestroyed()) return;
-        String note = journal(this).takeNote();
+        ForgetJournal owed = journal(this);
+        String note = owed.takeNote();
         if (note == null) return;
-        String text = (note.contains(ForgetJournal.NOTE_PC) ? FORGET_NOT_ON_PC : "The company's pairing is removed from this phone.")
+        String alone = (',' + note + ',').contains(',' + ForgetJournal.NOTE_ALONE + ',') ? owed.takeAlone() : null; // a running Forget's name stays
+        String text = (alone != null ? leftAlone(alone)
+                : note.contains(ForgetJournal.NOTE_PC) ? FORGET_NOT_ON_PC : "The company's pairing is removed from this phone.")
                 + (note.contains(ForgetJournal.NOTE_WIPE) ? "\n\n" + FORGET_NOT_PROVEN : "");
         new AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show();
     }
@@ -746,8 +752,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** Stanislaus 21.12.2026: the company list's Delete…, confirmed on the page (NativePort 'leave' – the page's question was
      *  the yes, so no second one here). The company comes to the front (a Forget is the current company's), then – once its link
      *  reaches a PC, or after LEAVE_LINK_MS – only this phone: its Forget; all my devices: a PC of it takes the person out on all
-     *  their devices first (phone.leave), and only its yes, or a PC's {t:'left'} meanwhile, starts the same Forget. Without
-     *  either nothing changes and the person is told. A false deletion is far worse than a missed one. */
+     *  their devices first (phone.leave), and its yes, or a PC's {t:'left'} meanwhile, starts the same Forget without phone.forget.
+     *  Without either the phone leaves alone (leaveAlone): deleting it here never depends on a PC, only taking it off the PCs does. */
     @Override public void leave(String id, boolean all) {
         if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;
         if (!id.equals(companies.currentId())) switchTo(id);
@@ -756,6 +762,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         deletingAll = all;
         deletingAsked = false;
         MAIN.postDelayed(DELETE_NOW, LEAVE_LINK_MS);
+        boolean linked = link != null && id.equals(link.company) && link.pcName() != null;
+        if (!linked) Toast.makeText(this, "Looking for a PC of yours in " + companies.nameOf(id) + " (up to 20 seconds)…", Toast.LENGTH_LONG).show();
         deleteWhenLinked();
     }
 
@@ -788,27 +796,45 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         }
         if (!deletingAll) { deleting = null; forgetConfirmed(); return; }
         CompanyLink asked = link != null && id.equals(link.company) && link.pcName() != null ? link : null;
-        if (asked == null) { deleting = null; told(leaveNotKept(name)); return; }
+        if (asked == null) { deleting = null; leaveAlone(id, name); return; }
         deletingAsked = true;
         Toast.makeText(this, "Taking you out of " + name + " on all your devices…", Toast.LENGTH_SHORT).show();
         asked.leaveOnPc(LEAVE_PC_MS, (kept) -> MAIN.post(() -> leaveAnswered(id, name, kept)));
     }
 
-    /** Main thread, after the PC's answer to phone.leave (or none in time): its yes starts the Forget here; no yes changes nothing
-     *  here – unless a PC's {t:'left'} started it meanwhile. With no screen open the company's PCs say {t:'left'} at the next link. */
+    /** Main thread, after the PC's answer to phone.leave (or none in time): its yes starts the Forget here; without it the
+     *  phone leaves alone (leaveAlone) – unless a PC's {t:'left'} started the Forget meanwhile. With no screen open the
+     *  company's PCs say {t:'left'} at the next link. */
     private static void leaveAnswered(String id, String name, boolean kept) {
         deleting = null;
         deletingAsked = false;
         MainActivity shown = alive();
         if (shown == null) return;
         if (kept) shown.forgetLeft(id, "You left " + name + " on all your devices.");
-        else if (!id.equals(forgetting)) shown.told(leaveNotKept(name));
+        else if (!id.equals(forgetting)) shown.leaveAlone(id, name);
     }
 
-    /** "All my devices" without a PC's yes: nothing changed, and how to get it done. */
+    /** Stanislaus 21.12.2026 ("wenn es keine Geräte gibt, die es gerade bestätigen können, meldet sich das Ding einfach so ab
+     *  und löscht die Daten"): "All my devices" that no PC of the company carried – none reached (its PCs are off, or gone for
+     *  good), or none kept the leave in time – still deletes it here. Leaving on this phone never waits on a PC: this is the
+     *  Forget of "Only this phone" (phone.forget too, while a PC is linked), and its end says the PCs keep the company. */
+    private void leaveAlone(String id, String name) {
+        if (forgetting != null || !id.equals(companies.currentId()) || companies.portOf(id) < 0) {
+            if (!id.equals(forgetting)) told(leaveNotKept(name)); // another company came in front meanwhile: nothing changed
+            return;
+        }
+        Toast.makeText(this, "No PC of yours in " + name + " confirmed, so it goes from this phone only…", Toast.LENGTH_LONG).show();
+        forgetConfirmed(true, name);
+    }
+
+    /** "All my devices" that could not even start here (another company came in front meanwhile): nothing changed. */
     static String leaveNotKept(String name) {
-        return "Nothing changed: no PC of yours in " + name + " confirmed in time that it takes you out, so " + name
-                + " stays on your devices. Try again while one of your PCs in it is online, or delete it from a PC.";
+        return "Nothing changed: " + name + " is still on this phone. Open it and try again.";
+    }
+
+    /** The end of leaveAlone: the company went from this phone only; a PC of it still has it. */
+    static String leftAlone(String name) {
+        return name + " is deleted from this phone. No PC of yours in it confirmed in time, so a PC that still has it keeps it: delete it there too.";
     }
 
     /** A pinned PC of `company` said {t:'left'} (relay/PhoneConnection.onLeft): this phone's person left it on all their devices. */
@@ -824,7 +850,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void forgetLeft(String company, String said) {
         if (forgetting != null || !company.equals(companies.currentId()) || companies.portOf(company) < 0) return;
         Toast.makeText(this, said, Toast.LENGTH_LONG).show();
-        forgetConfirmed(false);
+        forgetConfirmed(false, null);
     }
 
     private void told(String text) {

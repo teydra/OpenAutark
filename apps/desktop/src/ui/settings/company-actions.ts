@@ -49,7 +49,7 @@ function allSentences(employee: boolean | undefined, phone: boolean): string {
   const goes = 'It goes from all your PCs and phones – one that is off now deletes it when it next connects.';
   const who = employee === undefined ? ' In a company of someone else you leave it; in your own, the people who work in it keep their copy.'
     : employee ? ' You leave the company: it takes you off its people.' : ' The people who work in it keep their copy.';
-  return goes + who + (phone ? ' A PC of yours in it has to be online.' : '');
+  return goes + who + (phone ? ' With none of your PCs in it online, it goes from this phone only.' : '');
 }
 
 /** What "Delete…" asks on the PC for this company. */
