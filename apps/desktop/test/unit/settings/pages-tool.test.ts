@@ -215,7 +215,8 @@ test('an agent of a linked PC or another company is never taken for this company
   await h.call('settings.change', { call: { method: 'security.requests' } });
   assert.deepEqual(scopes.map((scope) => (scope.kind === 'owner' ? scope.guest : 'other')), [true, true, undefined]);
   // review of PR 838, finding 1: Trust AI opens the person's Secure-mode steps to this company's own agents only
-  const decide = { method: 'remote.decide', params: { id: 'req_none', accept: true } };
+  // (remote.decide itself now runs with devices.decide, pages-tool.ts OTHER_TOOL; remote.confirm is the same kind of step)
+  const decide = { method: 'remote.confirm', params: {} };
   for (const call of [decide, { method: 'system.restore', params: { path: path.resolve('no-such-backup-838.zip') } }]) {
     const far = { ...guest, args: { call }, callId: `c_${call.method}` }; // a call id of its own: a repeated one gets the earlier answer
     await assert.rejects(runRemoteTool(h.services, far as never, 'dev_note', new AbortController().signal), /own step/, `${call.method} from a linked PC`);
@@ -223,6 +224,11 @@ test('an agent of a linked PC or another company is never taken for this company
   }
   const own = await h.call('settings.change', { call: decide }).then(textOf, (error: Error) => error.message);
   assert.doesNotMatch(own, /own step/, 'this company\'s own agent passes the guard in Trust AI (the request itself is unknown)');
+  // 2.1.82 review: a join is answered with the tools that check the code, never through settings.change
+  for (const [method, tool] of [['remote.decide', 'devices.decide'], ['remote.connect', 'devices.connect'], ['remote.state', 'devices.requests']]) {
+    const named = await h.call('settings.change', { call: { method, params: method === 'remote.decide' ? { id: 'req_none', accept: true } : {} } }).then(textOf, (error: Error) => error.message);
+    assert.ok(named.includes(`${method} runs with the tool ${tool}, not here`), named);
+  }
 });
 
 test('a raw secret is refused, names the tool for it and is in no journal', async (t) => {
