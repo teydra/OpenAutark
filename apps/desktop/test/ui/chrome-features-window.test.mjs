@@ -71,8 +71,17 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   const shot = async (name) => {
     step(`shot ${name}`);
     await page.waitForTimeout(300);
-    const data = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
-    await writeFile(path.join(out, `${name}.png`), Buffer.from(data, 'base64'));
+    const file = path.join(out, `${name}.png`);
+    try {
+      const data = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+      await writeFile(file, Buffer.from(data, 'base64'));
+    } catch (error) {
+      // Even with --disable-gpu, the compositor on GitHub-hosted Xvfb sometimes refuses capturePage (runs of #889, #901).
+      // The picture is evidence, not what this test checks: there the page's own CDP picture is the second way, as in side-driver/read.ts.
+      if (!hostedLinux || !/UnknownVizError/.test(String(error?.message ?? error))) throw error;
+      step(`shot ${name}: capturePage refused (UnknownVizError), page screenshot instead`);
+      await page.screenshot({ path: file, timeout: 10_000 }).catch((second) => step(`shot ${name}: no picture (${second.message.split('\n')[0]})`));
+    }
   };
   const until = async (what, check, ms = 20_000) => {
     const end = Date.now() + ms;
