@@ -1,6 +1,7 @@
 // Settings as units of the version-vector sync (devices/sync/kinds/settings.ts, settings.ts), on the rig's devices: a PC
 // that joins as CEO adopts the existing company's name, owner and picture even when its own devices section changes at
-// the link (the live bug of 04.11.2026: the new company's empty profile overwrote the main PC's); a change in one unit
+// the link (the live bug of 04.11.2026: the new company's empty profile overwrote the main PC's), and its own profile
+// change before the first sync never clears the picture there (21.12.2026: the join's company name did); a change in one unit
 // never resets another; at the first sync an empty text never clears the joiner's name (it goes back instead), while a
 // text cleared later travels and stays cleared; a section only the joiner has reaches the other PC. B-080: a key of a
 // known section this PC does not know (a newer PC's) is left out of the patch and kept with the section; 22.11.2026: one
@@ -39,6 +40,25 @@ test('a PC that joins as CEO adopts the company name, the owner and the picture 
   assert.deepEqual(profileOf(b), { name: 'Alex', company: 'Berger', avatarFileId: AVATAR }, 'the joiner takes the company\'s profile');
   assert.deepEqual(profileOf(a), { name: 'Alex', company: 'Berger', avatarFileId: AVATAR }, 'the existing PC keeps it');
   assert.equal((b.store.current.devices as unknown as { peerPort: number }).peerPort, 3, 'its own devices section stays');
+});
+
+test('21.12.2026: a PC that joins never clears the picture the company had – its profile change before the first sync merges there; a later clear still travels', async () => {
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex', company: 'Berger' } });
+  edit(a, { profile: { avatarFileId: AVATAR } }); // the person's picture, set long ago
+  const b = withStore(net, 'dev_b', { profile: { name: '', company: '' } });
+  edit(b, { profile: { company: 'Berger' } }); // devices/connect.ts joinedCompany, before the first sync
+  edit(b, { profile: { name: 'Alex' } }); // and finishFirstRun
+  const line = (pc: SettingsPc) => pc.sync.core.feed.get('settings', 'profile')!.l;
+  assert.ok(line(b) > line(a), 'the joiner\'s change outranks the company\'s (live: its feed began later, feed.ts notes rows at their own time)');
+  link(a, b);
+  await settled();
+  const alex = { name: 'Alex', company: 'Berger', avatarFileId: AVATAR };
+  assert.deepEqual(profileOf(a), alex, 'the existing PC keeps its picture');
+  assert.deepEqual(profileOf(b), alex, 'and the joiner gets it');
+  edit(b, { profile: { avatarFileId: null } }, 10); // the person takes it out later, on the new PC
+  await settled();
+  for (const pc of [a, b]) assert.deepEqual(profileOf(pc), { name: 'Alex', company: 'Berger' }, `${pc.id}: the later clear travels`);
 });
 
 test('a change in one unit never resets another: the later routing and the later name both win', async () => {

@@ -3,7 +3,10 @@
 // kept for a newer version) – between the CEO users' PCs. The store's 'settings.updated' names every unit; only one whose
 // shared part changed takes a stamp. The merge rule is in the write: a unit that wins becomes a settings.update patch; at
 // the first sync (both versions from before the sync: the older device's wins, apply.ts arrivingOrder) the joiner merges –
-// what only it had and the texts set there stay – and its merged unit travels back as its own change ('kept'). A unit this
+// what only it had and the texts set there stay – and its merged unit travels back as its own change ('kept'). 21.12.2026
+// (CEO: a PC that joins never clears what the company already had): so does the PC that was there first with a change the
+// joiner made itself before that sync – the company name it writes at the join outranks the older lines here, and its
+// profile lacked the picture –; a later change of the joiner, a clear too, is a change like any. A unit this
 // PC does not know is kept as it came (kv 'sync.settings', bounded) and travels on as it is; a key it learns later (an
 // update) moves into settings.json when the kind starts (adopt). Two CEOs of one company are two people: each takes only
 // the company's keys from the other, and a unit that holds none leaves the line here as it is (skips); a person's new
@@ -34,6 +37,14 @@ export function settingsKind(s: RuntimeServices): Kind {
     const me = s.numbers?.self()?.user;
     const sender = ctx.from.user?.n;
     return me !== undefined && sender !== undefined && me !== sender;
+  };
+  /** A line the sender made itself, in this PC's first catch-up from it, and the sender came into the company after this PC. */
+  const joinersOwn = (ctx: Ctx): boolean => {
+    const me = s.numbers?.self();
+    const mine = me ? s.numbers?.device(me.device) : undefined;
+    const theirs = ctx.from.device;
+    return ctx.first && ctx.by === ctx.from.id && mine !== undefined
+      && (theirs.addedAt > mine.addedAt || (theirs.addedAt === mine.addedAt && theirs.n > mine.n));
   };
 
   /** What was kept and this PC knows now (a later version) moves into settings.json; the rest stays kept. */
@@ -101,7 +112,7 @@ export function settingsKind(s: RuntimeServices): Kind {
         const lacked = pick(value, keptKeys(name, value)); // a section's keys this PC does not apply: kept with it
         keep(name, Object.keys(lacked).length ? { keys: lacked } : undefined);
       }
-      const first = ctx.at === 0; // both from before the sync: the joiner merges
+      const first = ctx.at === 0 || joinersOwn(ctx); // both from before the sync: the joiner merges; the joiner's own from before it: the PC there first does
       const patch = settingsPatch(s.settings.get(), { [name]: value }, first);
       if (Object.keys(patch).length) s.settings.update(patch);
       if (patch.profile?.name && s.numbers?.self()?.user !== undefined && s.numbers.self()?.user === ctx.from.user?.n) {
