@@ -3,7 +3,8 @@
 // holds anything besides `logs` – a run state, a database, settings, a profile binding (runtime/root/profiles.ts) or a
 // staged import (portability/company.ts) – or while "+" (main/companies.ts openCompany) is making one: it writes the
 // creation mark (CREATING_FILE) into the new folder before the new app starts, and the app's first files follow within
-// seconds, so a folder with that mark counts for CREATING_MS after the mark was written. Anything else is a leftover: not
+// seconds, so a folder with that mark counts for CREATING_MS after the mark was written (the file's mtime; its `at` is
+// only for a reader). Anything else is a leftover: not
 // listed, never started, moved to the recycle bin at the next app start (main/wake-cleanup.ts). The first company's
 // folder (the app's own) is never judged by this.
 // 21.12.2026 (11:03, 0.3.72): company-2 and company-7 came back again – a 0.3.71 launcher start took their logs-only

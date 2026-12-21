@@ -9,7 +9,7 @@
 // 16.11.2026: each entry names its folder ("first", "company-2"); a company with the removal mark (main/company-remove.ts)
 // is no longer listed; withOtherFacts asks each other running company for its own role and linked PCs (Settings ›
 // the profile menu, the agents' companies.list). 21.12.2026: nor is a leftover folder a wake helper's log line made again
-// after its removal (host/company-folder.ts: one that holds nothing but logs/ and is no longer young).
+// after its removal (host/company-folder.ts: one that holds nothing but logs/ and no fresh creation mark).
 // Owns: the list, a company's folder, the logins folder's place, another company's workspace folder and that loopback
 // call. Never: writes into a company's folder, starts a company (main does: main/companies.ts), logs, returns or keeps a token.
 
