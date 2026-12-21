@@ -113,9 +113,18 @@ async function cardPicture(id?: string, fit = false): Promise<string | undefined
 
 /** Keep only small local pictures on the phone, never a file reference across companies. */
 export async function keepCompanyCard(profile: Pick<Profile, 'name' | 'company' | 'avatarFileId' | 'logoFileId'> | undefined): Promise<boolean> {
-  const [avatar, logo] = await Promise.all([cardPicture(profile?.avatarFileId), cardPicture(profile?.logoFileId, true)]);
-  return sendNative({ t: 'card', name: companyLabel(profile), person: profile?.name, avatar, logo });
+  return (await sendCompanyCard(profile)).sent;
 }
+
+/** The card, and whether every picture it names came along (a file still on its way from another PC: false). */
+async function sendCompanyCard(profile: Pick<Profile, 'name' | 'company' | 'avatarFileId' | 'logoFileId'> | undefined): Promise<{ sent: boolean; whole: boolean }> {
+  const [avatar, logo] = await Promise.all([cardPicture(profile?.avatarFileId), cardPicture(profile?.logoFileId, true)]);
+  const sent = sendNative({ t: 'card', name: companyLabel(profile), person: profile?.name, avatar, logo });
+  return { sent, whole: (!profile?.avatarFileId || !!avatar) && (!profile?.logoFileId || !!logo) };
+}
+
+/** A card without a picture it names is sent again once after this long (Stanislaus 21.12.2026: "nur S" on the phone). */
+const CARD_RETRY_MS = 20_000;
 
 /** The colour an element shows: its own background, else the nearest painted ancestor's. */
 function painted(element: Element | null): string {
@@ -153,12 +162,17 @@ export function startPhoneShell(): void {
   startShare();
   startKeyboardPaste(); // FCMWSZNH: a picture from the keyboard's clipboard row
   let card = '';
+  let retried = '';
   const sendCard = (force: boolean) => {
     const profile = settings.peek()?.profile;
     const key = profile ? `${profile.name}|${profile.company}|${profile.avatarFileId ?? ''}|${profile.logoFileId ?? ''}` : '';
     if (!profile || !hasNativePort() || (!force && key === card)) return;
     card = key;
-    void keepCompanyCard(profile);
+    void sendCompanyCard(profile).then(({ whole }) => {
+      if (whole || retried === key) return; // a picture that did not load: once more, later, while it is still this card
+      retried = key;
+      setTimeout(() => { if (card === key) sendCard(true); }, CARD_RETRY_MS);
+    });
   };
   onNative('port', () => { sendColors(true); sendCard(true); });
   onNative('resume', () => sendColors(true));
