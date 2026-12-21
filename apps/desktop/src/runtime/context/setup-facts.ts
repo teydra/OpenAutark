@@ -1,7 +1,7 @@
 // The app's live state, for the read tool app.status (tools/builtin/app-status.ts): first run, spaces, agents per space
 // with their managers, accounts, usable strong models, paid use, linked PCs, paired phones/browsers. No turn
 // carries the list. The decision models stand by name (usesLine). Every prompt carries one model table (modelsTable:
-// price, AA index, plan/key/local) as its own volatile section ('models'), so a catalog change renews no session.
+// price, the model table's scores and costs, plan/key/local) as its own volatile section ('models'), so a catalog change renews no session.
 // context/environment.ts reuses cleanLabel and linkedPcs. An account shows what holds it (accounts/plan-hold.ts): "at its
 // limit until <time>" or "cooling until <time>".
 // Owns: collecting those facts (each source in its own try/catch, a failing one left out) and the renderings with their
@@ -106,8 +106,8 @@ const RECENT_MODEL_RUNS = 512;
 
 /**
  * The model table of every agent's prompt (the volatile section 'models', context/prompt-volatile.ts): the work models that
- * can run now with the model table's overall, intelligence, people's votes and effort note (else AA's index), list price,
- * cost per task, how a turn on each is paid, our note and the sources' credits (routing/model-facts.ts factsTable); ''
+ * can run now with the model table's overall, intelligence, people's votes and effort note, list price,
+ * cost per task and per solved task per test, how a turn on each is paid, our note and the sources' credits (routing/model-facts.ts factsTable); ''
  * when the catalog cannot be read or nothing is connected. Recent use decides which of them stand in it (RECENT_MODEL_RUNS).
  */
 export function modelsTable(services: RuntimeServices): string {
