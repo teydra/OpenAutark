@@ -1,5 +1,6 @@
 // The one voice choice (shared/model/voice-choice.ts, CEO 17.12.2026): no Auto. Unset, the first ChatGPT plan login sets it to
-// ChatGPT; once set – by that default or by hand – adding more engines never changes it. An old "auto" is read as unset.
+// ChatGPT; once set – by that default or by hand – adding more engines never changes it. An old "auto" is read as unset;
+// an old voice.retake "on" as "auto" (voice/retake.ts).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -27,6 +28,14 @@ test('an old "auto" from a file or a phone is read as not picked; a real pick sa
   assert.equal(settings.get().voice.engine, undefined, 'no default pick');
   assert.equal(settings.update({ voice: { engine: 'auto' as VoiceEngineId } }).voice.engine, undefined);
   assert.equal(settings.update({ voice: { engine: 'gpt-live' } }).voice.engine, 'gpt-live');
+});
+
+test('an old voice.retake "on" (gone 21.12.2026) loads as "auto" and keeps the rest of the voice section', () => {
+  const settings = new SettingsStore({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), env: { locale: 'en-US', timezone: 'UTC' } });
+  settings.update({ voice: { vocabulary: ['Teydra'] } });
+  const voice = settings.update({ voice: { retake: 'on' as 'auto' } }).voice;
+  assert.equal(voice.retake, 'auto');
+  assert.deepEqual(voice.vocabulary, ['Teydra'], 'the vocabulary stays');
 });
 
 function fake(engine: VoiceEngineId | undefined, providers: string[]) {

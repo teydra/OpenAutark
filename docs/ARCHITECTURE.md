@@ -2559,8 +2559,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   transcript as context; background voices are left out, speakers tagged `⟦@Name⟧`, unsure places `⟦?reading|pct|alts|note⟧`
   (the note: what was heard / the tone). A voice message's body is replaced (plain body, tags as `meta.marks`) and its
   delivery waits up to 60 s (`chat/delivery.ts`); for an attachment the tagged text replaces the stored transcript
-  (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; not on a $20
-  plan, `SMALL_PLANS`), `on`, `off`; never a pay-per-use key. In a mixed message each take keeps its own
+  (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; any free or
+  plan account, a $20 plan too), `off`; never a pay-per-use key. In a mixed message each take keeps its own
   `⟦Diktat⟧…⟦/Diktat⟧` pair, so the typed text stands between the cuts. The same holds for to-do and answer recordings,
   the float bar's takes, call recordings (their webm keeps the fast transcript with speakers) and guests' dictation;
   the feedback report and live call audio stay outside.
