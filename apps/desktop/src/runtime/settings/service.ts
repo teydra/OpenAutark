@@ -39,7 +39,7 @@ import { defaultSettings, type SystemEnvironment } from './defaults.ts';
 import { SETTINGS_SCHEMA_FILE, parseText, type PcDefaults } from './schema.ts';
 import { schemaText, settingsText } from './schema-text.ts';
 import { noticeText, pcOf, sameSettings, sectionProblem, settingsFrom, settled, type FileProblem } from './read.ts';
-import { PC_USE, SharedValues, putValue, valueAt, type SharedDeps } from './shared-values.ts';
+import { CARRIED, PC_USE, SharedValues, putValue, valueAt, type SharedDeps } from './shared-values.ts';
 import { checkPatchShape, deepMerge, validateSettings } from './validate.ts';
 
 /** Where the security section last applied is kept (keepSecurity). */
@@ -48,6 +48,9 @@ const SECURITY_KEY = 'applied';
 
 /** settings.json is never larger (1000 learned words fit many times). */
 export const SETTINGS_FILE_MAX_BYTES = 1024 * 1024;
+
+/** The keys gathered since the last call, and an empty set for the next ones. */
+const drained = (keys: Set<string>): string[] => { const list = [...keys]; keys.clear(); return list; };
 
 export interface SettingsDeps {
   bus: Bus;
@@ -101,6 +104,8 @@ export class SettingsStore implements SettingsService {
   private readonly shared?: SharedValues;
   /** Keys whose value came from another company of this PC since drainAdopted was last asked. */
   private readonly adopted = new Set<string>();
+  /** Keys taken over likewise that the person changed in the other company here (CARRIED): this company sends them on too. */
+  private readonly carried = new Set<string>();
   /** What the notice says about who uses this PC, when another company says it differently. */
   private sharedNote: string | undefined;
 
@@ -141,11 +146,10 @@ export class SettingsStore implements SettingsService {
   }
 
   /** The keys taken over from another company of this PC since the last call: no change made here (the sync notes them without a new time). */
-  drainAdopted(): string[] {
-    const keys = [...this.adopted];
-    this.adopted.clear();
-    return keys;
-  }
+  drainAdopted(): string[] { return drained(this.adopted); }
+
+  /** The keys taken over from the person's own change in another company here since the last call: sent on from this one too (CARRIED). */
+  drainCarried(): string[] { return drained(this.carried); }
 
   /** The values the companies of this PC share (undefined: no companies folder) – for its switch that is no setting (devices/agents-off.ts). */
   get onThisPc(): SharedValues | undefined {
@@ -157,7 +161,7 @@ export class SettingsStore implements SettingsService {
     return this.shared?.before(key);
   }
 
-  update(patch: SettingsPatch): Settings {
+  update(patch: SettingsPatch, how: { synced?: boolean } = {}): Settings {
     checkPatchShape(patch);
     let taken = false;
     if (this.doc) {
@@ -169,7 +173,7 @@ export class SettingsStore implements SettingsService {
       validateSettings(next);
       settled(next, this.pc);
       const rejected = Object.fromEntries(Object.entries(this.rejected).filter(([section]) => !(section in patch))); // the change replaces what was not applied
-      const undo = this.share(next, patch);
+      const undo = this.share(next, patch, how.synced === true);
       try { if (this.doc) this.write(next, true, rejected); } catch (error) { undo(); throw error; }
       if (patch.security && 'pcUse' in patch.security) this.sharedNote = undefined; // the person answered here
       this.rejected = rejected; // only once the file says so: a failed save keeps what is held
@@ -222,14 +226,14 @@ export class SettingsStore implements SettingsService {
 
   /**
    * Writes the shared keys `patch` names for the other companies, also one this company says already: chosen again, it
-   * corrects what another company said. Returns the way back for a save that fails after it.
+   * corrects what another company said; `synced`: another PC sent it. Returns the way back for a save that fails after it.
    */
-  private share(next: Settings, patch: SettingsPatch): () => void {
+  private share(next: Settings, patch: SettingsPatch, synced: boolean): () => void {
     const shared = this.shared;
     if (!shared) return () => {};
     const name = next.profile.name;
-    const done: [string, unknown][] = [];
-    const undo = () => { for (const [key, value] of done) try { shared.write(key, name, value); } catch { /* the save that failed is said */ } };
+    const done: [string, { value: unknown; synced: boolean }][] = [];
+    const undo = () => { for (const [key, held] of done) try { shared.write(key, name, held.value, held.synced); } catch { /* the save that failed is said */ } };
     try {
       for (const key of shared.paths(name)) {
         const [section = '', part = ''] = key.split('.');
@@ -237,8 +241,8 @@ export class SettingsStore implements SettingsService {
         const value = valueAt(next, key, this.pc);
         const held = shared.read(key, name);
         if (held && isDeepStrictEqual(value, held.value)) continue; // the PC says so already
-        shared.write(key, name, value);
-        if (held) done.push([key, held.value]);
+        shared.write(key, name, value, synced);
+        if (held) done.push([key, held]);
       }
     } catch (error) {
       undo();
@@ -267,6 +271,7 @@ export class SettingsStore implements SettingsService {
     for (const [section, keys] of sections) {
       const next = structuredClone(settings);
       const taken: string[] = [];
+      const own = new Set<string>(); // the person changed it in the other company here, not another PC
       for (const key of keys) {
         const mine = valueAt(settings, key, this.pc);
         if (before && key !== PC_USE && !isDeepStrictEqual(mine, valueAt(before, key, this.pc))) {
@@ -288,10 +293,11 @@ export class SettingsStore implements SettingsService {
         if (problem) { this.deps.log?.warn('shared setting not usable, the last value stays', { key, detail: problem }); continue; }
         putValue(next, key, held.value, this.pc);
         taken.push(key);
+        if (!held.synced) own.add(key);
       }
       if (!taken.length || sectionProblem(section, (next as unknown as Plain)[section] ?? {}, settings, this.defaults)) continue;
       (settings as unknown as Plain)[section] = (next as unknown as Plain)[section];
-      if (!before) for (const key of taken) this.adopted.add(key);
+      if (!before) for (const key of taken) (CARRIED.has(key) && own.has(key) ? this.carried : this.adopted).add(key);
       changed = true;
     }
     return changed;

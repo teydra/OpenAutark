@@ -66,9 +66,12 @@ export interface Paths {
 
 export interface SettingsService {
   get(): Settings;
-  update(patch: SettingsPatch): Settings;
+  /** `synced`: what another PC of this company sent (devices/sync) – the companies here that take it over send nothing for it. */
+  update(patch: SettingsPatch, how?: { synced?: boolean }): Settings;
   /** The keys whose value came from another company of this PC since this was last asked (settings/shared-values.ts). */
   drainAdopted?(): string[];
+  /** The keys taken over likewise that this company sends on as its own change, not in drainAdopted: the picture the person chose here (CARRIED). */
+  drainCarried?(): string[];
   /** What this company's own file said for 'section.key' before its values were first shared (null: not set, undefined: not known). */
   valueBefore?(key: string): unknown;
 }
