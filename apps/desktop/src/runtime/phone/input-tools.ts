@@ -96,7 +96,8 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
       const model = await nameOf(raw.serial);
       const saved = await saveRecording(ctx, args, raw, { surface: 'android', device: raw.serial, ...(model ? { model } : {}), deviceName: model ?? raw.serial });
       // dotsFrom is a word about how the phone read a pattern – never its dots, their count or order.
-      const dots = saved.dotsFrom ? `\nThe lock pattern's dots were read from ${saved.dotsFrom === 'cells' ? "the pattern view's cells" : "the pattern view's announcements (it gave no cell list)"} (dotsFrom: ${saved.dotsFrom}).` : '';
+      const from = { cells: "the pattern view's cells", announcements: "the pattern view's announcements (it gave no cell list)", touch: "the person's finger path over the pattern, mapped onto its dots (the view exposes no dots)" } as const;
+      const dots = saved.dotsFrom ? `\nThe lock pattern's dots were read from ${from[saved.dotsFrom]} (dotsFrom: ${saved.dotsFrom}).` : '';
       return { ...text(`Stored the person's input as ${saved.secret}. I never see it; phone.enter_input with this handle enters it once after checking the screen.${dots}\nDescription:\n${saved.description}`), structured: { secret: saved.secret, ...(saved.dotsFrom ? { dotsFrom: saved.dotsFrom } : {}) } };
     },
   });

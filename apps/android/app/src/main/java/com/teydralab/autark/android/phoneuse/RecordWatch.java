@@ -4,7 +4,8 @@
 // live, and the recording is read from the accessibility events the app sends about it, switched on from Start to the end
 // only (events): a tap is the clicked element, replayed at its centre; a lock pattern is its dots, read from the pattern
 // view's cells as each one is added (PatternDots) and kept as dots 1-9 with the view's element, never as a finger's trace (his
-// pattern's replay went sideways). A scroll, a long press, typing no tap explains (a keyboard, a paste) and a tap in another
+// pattern's replay went sideways). On the lock screen the pattern is drawn on a pad over that view instead (PatternPad, task
+// 2.1.74: the S23's view gave no readable dots), which replays it onto the view; the view's own events then only echo it. A scroll, a long press, typing no tap explains (a keyboard, a paste) and a tap in another
 // app spoil the take, because a replay only taps and draws in one app – the bar says why (RecordOverlay.notice). What comes
 // in a pause is dropped, a pattern drawn across a pause spoils the take (RecordSession.covered). On the lock screen what is
 // saved is the last try he made, or nothing (review of PR 894): a try made in a pause clears the take and spoils it (lose), a
@@ -96,6 +97,25 @@ final class RecordWatch {
     private boolean sealed;
     /** The end (uptime ns) of the take's pattern try on the lock screen, or -1. */
     private long triedEnd = -1;
+    /**
+     * The pad a pattern is drawn on over the lock screen's pattern view (PatternPad), or null. While it is up (padOn), its try
+     * replays (padReplay) and for PAD_QUIET_MS after, the view's own events are the replay's: read neither as a second
+     * stroke nor as a try without dots.
+     */
+    private volatile PatternPad pad;
+    private boolean padOn, padReplay;
+    private long padQuiet = -1;
+    private int padRound;
+    private List<List<Object>> liftedOn;
+    /** Pad tries that went to the keyguard in this recording, the last one's end (ns), and whether the pad is off for good (F4). */
+    private int padTries;
+    private long padLast = -1;
+    private boolean padOff;
+    private volatile Consumer<String> tell = line -> {};
+    /** How often the pad follows the view's bounds (ms), how long it waits when no pattern view shows, and the replay's echo (ms). */
+    private static final long PAD_MS = 150, PAD_IDLE_MS = 500, PAD_QUIET_MS = 1_000;
+    /** At most this many nodes of the lock screen are looked through for its pattern view. */
+    private static final int PAD_NODES = 1_500;
 
     RecordWatch(AccessibilityService service, RecordSession session, Supplier<List<Map<String, Object>>> rows, BooleanSupplier locked, Consumer<String> notice) {
         this.service = service;
@@ -113,9 +133,30 @@ final class RecordWatch {
             screen = start;
             // Through Pause too: an unlock right after a try and a tap on Pause must still be timed from when it came.
             if (start.locked) startPoll();
+            if (start.locked) padLook(padRound);
         });
         return on;
     }
+
+    /** The pad a lock pattern is drawn on (PatternPad); set before begin. */
+    void pad(PatternPad shown) { pad = shown; }
+
+    /** The pad's try is over its finger lift: it replays next, on the lock screen as it shows now (main thread). */
+    void padLifted() {
+        run(() -> {
+            padReplay = true;
+            liftedOn = RecordRule.clickables(rows.get()); // the screen the try ends on, as readHost keeps it
+        });
+    }
+
+    /** The pad's try was replayed (main thread): as a pattern stroke of the take, as settle keeps one read from the cells. */
+    void padDrawn(List<Integer> drawn, float[] grid, String from, long first, long end, boolean whole) {
+        List<Integer> order = new ArrayList<>(drawn);
+        run(() -> padTry(order, grid, from, first, end, whole));
+    }
+
+    /** Where the watch says a short line in the text window (RecordOverlay.tell); set before begin. */
+    void tell(Consumer<String> line) { tell = line; }
 
     /** "Try again": the take goes, the events go off until the next Start. Then `after` (on the watch's thread). */
     void redo(Runnable after) {
@@ -132,7 +173,7 @@ final class RecordWatch {
 
     List<Map<String, Object>> elements() { return call(() -> new ArrayList<>(elements), new ArrayList<>()); }
 
-    /** How the kept pattern's dots were read ("cells", "announcements"), or null when no pattern was kept. */
+    /** How the kept pattern's dots were read ("cells", "announcements", "touch": on the pad), or null when no pattern was kept. */
     String dotsFrom() { return call(() -> dotsFrom, null); }
 
     /**
@@ -247,7 +288,7 @@ final class RecordWatch {
                 if (ours) changed(event, time, arrival);
                 break;
             case AccessibilityEvent.TYPE_ANNOUNCEMENT:
-                if (ours && (host != null || at.locked)) {
+                if (ours && (host != null || at.locked) && !padHeard(time)) {
                     int digit = PatternDots.digit(String.valueOf(event.getText()));
                     dots.said(time, arrival, digit, 31L * event.getWindowId() + String.valueOf(event.getClassName()).hashCode());
                     later(PatternDots.SAID_GAP_MS + 20, () -> settle(false, false));
@@ -291,9 +332,13 @@ final class RecordWatch {
         clicks.add(time);
     }
 
+    /** Whether a pattern view's event at `time` is the pad's replay (or drawn under the pad): not read from the view. */
+    private boolean padHeard(long time) { return padOn || padReplay || time <= padQuiet; }
+
     /** A content change: the pattern view's (one per dot, and one each as drawing starts and ends) leads to a read of it. */
     private void changed(AccessibilityEvent event, long time, long arrival) {
         if ((event.getContentChangeTypes() & AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE) == 0) return;
+        if (padHeard(time)) return; // the pad reads the try from the finger; the view only echoes its replay
         CharSequence cls = event.getClassName();
         String name = cls == null ? "" : cls.toString();
         if (host == null) {
@@ -435,19 +480,158 @@ final class RecordWatch {
         }
     }
 
+    // ------------------------------------------------------------------ the pad (PatternPad), on the lock screen only
+
+    /**
+     * One look for the pad, every PAD_MS while the take that began on the lock screen runs: up over the pattern view's bounds
+     * while the take records, the phone is still locked and nothing is drawn on the view itself; down otherwise (Pause, the
+     * unlock); gone at the end. A view drawn on directly before the pad came up is read as before (settle), so it still
+     * spoils a take without readable dots.
+     */
+    private void padLook(int round) {
+        if (round != padRound) return;
+        long next = PAD_IDLE_MS;
+        try {
+            Screen at = screen;
+            PatternPad shown = pad;
+            if (shown == null || at == null || !at.locked || sealed || session.ended() || unlockedAt >= 0) { padDown(); return; }
+            if (padOff || RecordRule.padSpent(padTries, padLast, System.nanoTime())) { // F4: no more tries on his lock screen
+                padDown();
+                if (!padOff) tell.accept(RecordRule.PAD_OFF);
+                padOff = true;
+                return;
+            }
+            Cells view = session.phase() == RecordSession.Phase.RECORDING && !dots.drawing() && locked.getAsBoolean() ? padView() : null;
+            if (view == null) {
+                padDown();
+            } else {
+                padOn = true;
+                shown.place(view.host, PatternDots.read(0, 0, view.host, view.boxes, view.clickable).grid);
+            }
+            next = view == null && host == null ? PAD_IDLE_MS : PAD_MS;
+        } catch (RuntimeException failed) { // review of PR 910, F2: a look that failed takes the pad down and the loop goes on
+            Log.w("autark", "record pad not placed: " + failed.getClass().getSimpleName());
+            padDown();
+        }
+        later(next, () -> padLook(round));
+    }
+
+    private void padDown() {
+        if (padOn) padQuiet = Math.max(padQuiet, System.nanoTime() + PAD_QUIET_MS * PatternDots.MS);
+        padOn = false;
+        PatternPad shown = pad;
+        if (shown != null) shown.hide();
+    }
+
+    /** The lock screen's pattern view now (its bounds and cells), the one read so far while it shows, else found anew. */
+    private Cells padView() {
+        if (host != null && host.refresh() && host.isVisibleToUser()) {
+            Cells known = cells(host);
+            if (padShaped(known.host)) return known;
+        }
+        AccessibilityNodeInfo found = null;
+        long area = Long.MAX_VALUE;
+        Rect r = new Rect();
+        List<AccessibilityNodeInfo> stack = new ArrayList<>();
+        for (android.view.accessibility.AccessibilityWindowInfo window : service.getWindows()) {
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root == null || service.getPackageName().contentEquals(root.getPackageName() == null ? "" : root.getPackageName())) continue;
+            stack.clear();
+            stack.add(root);
+            for (int seen = 0; !stack.isEmpty() && seen < PAD_NODES; seen++) {
+                AccessibilityNodeInfo node = stack.remove(stack.size() - 1);
+                if (!node.isVisibleToUser()) continue;
+                CharSequence kind = node.getClassName();
+                if (pattern(node, kind == null ? "" : kind.toString())) {
+                    node.getBoundsInScreen(r);
+                    long size = (long) r.width() * r.height();
+                    if (padShaped(new int[] { r.left, r.top, r.right, r.bottom }) && size < area) { found = node; area = size; }
+                    continue;
+                }
+                for (int i = node.getChildCount() - 1; i >= 0; i--) {
+                    AccessibilityNodeInfo child = node.getChild(i);
+                    if (child != null) stack.add(child);
+                }
+            }
+        }
+        if (found == null) return null;
+        if (!found.equals(host)) {
+            CharSequence kind = found.getClassName();
+            String cls = kind == null ? "" : kind.toString();
+            host = found;
+            hostClass = cls;
+            hostId = found.getViewIdResourceName() == null ? "" : found.getViewIdResourceName();
+            List<Map<String, Object>> own = ScreenTree.flatten(new UseService.Wrapped(found));
+            hostElement = own.isEmpty() ? null : RecordRule.host(own.get(0));
+        }
+        return cells(found);
+    }
+
+    /** A box a pattern is drawn in: big enough for a finger's nine dots and about square. */
+    private static boolean padShaped(int[] box) {
+        int w = box[2] - box[0], h = box[3] - box[1];
+        return w >= 150 && h >= 150 && w <= 1.6 * h && h <= 1.6 * w;
+    }
+
+    /**
+     * The pad's try, replayed on the view: a try of fewer than MIN_DOTS dots the keyguard refuses without counting it, so it
+     * keeps and spoils nothing. Else it is the take's pattern stroke as one read from the view's cells is (settle): the last
+     * try on the lock screen, the screen it ended on, its dots, the view's element and the grid – timed to the replay's end,
+     * which unlocked the phone or not (unlockRefusal). The log names the sources only, never a dot, a count or an order.
+     */
+    private void padTry(List<Integer> drawn, float[] grid, String from, long first, long end, boolean whole) {
+        padReplay = false;
+        padQuiet = Math.max(padQuiet, end + PAD_QUIET_MS * PatternDots.MS);
+        if (screen == null || sealed) return;
+        RecordRule.PadTry kept = RecordRule.padTry(whole, drawn.size(), screen.locked);
+        if (kept == RecordRule.PadTry.NOTHING) return;
+        padTries++; // each one went to the keyguard and may have cost a failed unlock attempt (F4)
+        padLast = end;
+        if (kept == RecordRule.PadTry.DROP) { // review of PR 910, F1: cancelled or never sent – the keyguard never checked it
+            Log.i("autark", "record dots: from=touch replay cut");
+            lose(true, RecordRule.REPLAY_CUT);
+            return;
+        }
+        Log.i("autark", "record dots: from=touch grid=" + from);
+        if (screen.locked && RecordRule.afterUnlock(first, unlockedAt)) return;
+        RecordSession.Cover cover = session.covered(first, end);
+        if (cover == RecordSession.Cover.NONE) {
+            if (screen.locked && session.between(first)) lose(true);
+            return;
+        }
+        if (cover == RecordSession.Cover.PART) { spoil(RecordRule.ACROSS_PAUSE); return; }
+        if (session.startsOver(screen.locked, true, false)) {
+            over();
+            if (liftedOn != null) screen.clickables = liftedOn;
+        }
+        if (hostElement == null) { spoil(RecordRule.NO_DOTS); return; }
+        if (session.size() >= RecordRule.MAX_STROKES) { spoil(RecordRule.TOO_MANY); return; }
+        int element = element(hostElement);
+        if (firstInput < 0) firstInput = first;
+        List<Double> shares = new ArrayList<>();
+        for (float share : grid) shares.add(Math.round(share * 10_000d) / 10_000d);
+        session.add(Json.map("t", (first - firstInput) / PatternDots.MS, "d", Math.max(1, (end - first) / PatternDots.MS),
+                "p", new ArrayList<>(), "dots", drawn, "host", element, "grid", shares));
+        dotsFrom = "touch";
+        if (screen.locked) triedEnd = end; // the keyguard poll times the unlock against the replay's end (unlockRefusal)
+    }
+
     /**
      * A try on the lock screen made in a pause (review of PR 894, S6): what the take held goes, and the take cannot be
      * replayed until the next try starts it over – after Save it ends as a conflict. `ended`: that try was whole (a drawing,
      * the keypad's confirm key), so the next stroke starts a new one.
      */
-    private void lose(boolean ended) {
+    private void lose(boolean ended) { lose(ended, RecordRule.IN_PAUSE); }
+
+    /** The same for another reason `why` (a RecordRule text): the pad's replay that did not reach the view whole (PR 910, F1). */
+    private void lose(boolean ended, String why) {
         if (sealed) return;
         if (session.live()) {
             over();
-            session.lost(RecordRule.IN_PAUSE, ended);
-            notice.accept(RecordRule.IN_PAUSE);
+            session.lost(why, ended);
+            notice.accept(why);
         } else if (session.phase() == RecordSession.Phase.DONE && late == null) {
-            late = RecordRule.IN_PAUSE;
+            late = why;
         }
     }
 
@@ -475,6 +659,11 @@ final class RecordWatch {
         hostClass = "";
         hostId = "";
         endedOn = null;
+        padRound++; // the pad's look of the take before stops
+        padDown();
+        padReplay = false;
+        padQuiet = -1;
+        liftedOn = null;
     }
 
     /** The take cannot be replayed, for `why`: the bar says so while the recording runs; after Save it ends as a conflict. */

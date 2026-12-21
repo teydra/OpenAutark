@@ -11,7 +11,10 @@
 // update) moves into settings.json when the kind starts (adopt). Two CEOs of one company are two people: each takes only
 // the company's keys from the other, and a unit that holds none leaves the line here as it is (skips); a person's new
 // name from their own PC renames their account here too. A value this company took over from another company of this PC
-// (settings/shared-values.ts) is that company's change: here only the line's hash follows, so no change goes round.
+// (settings/shared-values.ts) is that company's change: here only the line's hash follows, so no change goes round. Review
+// 907 (21.12.2026): but the picture the person chose in the other company here travels as this company's change too, so a
+// PC that holds only this company shows it; what this kind writes is marked as sent by another PC (update synced), and a
+// company here that takes that over stays quiet – each change of the person makes at most one line per company of its PC.
 // Owns: the settings units. Never: writes settings.json itself (the store does), or takes a unit that stays on its PC.
 
 import type { RuntimeServices } from '../../../contracts.ts';
@@ -72,7 +75,7 @@ export function settingsKind(s: RuntimeServices): Kind {
     }
     if (!done.size) return;
     try {
-      if (Object.keys(patch).length) s.settings.update(patch as SettingsPatch);
+      if (Object.keys(patch).length) s.settings.update(patch as SettingsPatch, { synced: true });
       for (const [name, entry] of done) keep(name, entry);
     } catch (error) {
       s.log.warn('kept settings not taken', { units: [...done.keys()], error: errorText(error) }); // they stay kept and travel as they are
@@ -92,8 +95,14 @@ export function settingsKind(s: RuntimeServices): Kind {
     }
   };
 
-  /** The units that hold a value taken over from another company of this PC since this was last asked. */
-  const takenOver = () => new Set((s.settings.drainAdopted?.() ?? []).map(unitWith));
+  /**
+   * The units that hold a value taken over from another company of this PC since this was last asked: `quiet`, no change
+   * of this company's; `carried`, the picture the person chose there – sent on from here too (settings/shared-values.ts CARRIED).
+   */
+  const takenOver = () => {
+    const carried = new Set((s.settings.drainCarried?.() ?? []).map(unitWith));
+    return { carried, quiet: new Set((s.settings.drainAdopted?.() ?? []).map(unitWith).filter((name) => !carried.has(name))) };
+  };
 
   return {
     name: 'settings',
@@ -120,7 +129,7 @@ export function settingsKind(s: RuntimeServices): Kind {
       }
       const first = ctx.at === 0 || joinersOwn(ctx); // both from before the sync: the joiner merges; the joiner's own from before it: the PC there first does
       const patch = settingsPatch(s.settings.get(), { [name]: value }, first);
-      if (Object.keys(patch).length) s.settings.update(patch);
+      if (Object.keys(patch).length) s.settings.update(patch, { synced: true });
       if (patch.profile?.name && s.numbers?.self()?.user !== undefined && s.numbers.self()?.user === ctx.from.user?.n) {
         try { renamedElsewhere(s.host.app, before, patch.profile.name); } catch (error) { s.log.warn('account not renamed', { error: errorText(error) }); }
       }
@@ -131,10 +140,12 @@ export function settingsKind(s: RuntimeServices): Kind {
     listen: (changed: Changed) => {
       adopt();
       seed();
-      for (const name of takenOver()) changed('settings', name, false, true); // while this company was closed
+      const closed = takenOver(); // while this company was closed
+      for (const name of closed.quiet) changed('settings', name, false, true);
+      for (const name of closed.carried) changed('settings', name, false);
       return s.bus.on('settings.updated', () => {
-        const taken = takenOver();
-        for (const name of Object.keys(shared())) changed('settings', name, false, taken.has(name));
+        const { quiet } = takenOver();
+        for (const name of Object.keys(shared())) changed('settings', name, false, quiet.has(name));
       });
     },
   };
