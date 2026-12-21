@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { companyMenuName, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
 import { rpc } from '../lib/rpc.ts';
+import { fileUrlReady } from '../lib/files.ts';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -24,25 +25,55 @@ export function Badge({ name, photo, square, size }: { name: string; photo?: str
   </span>;
 }
 
-/** The person's own picture: the one of Settings › Profile, else their account's photo, else initials. */
-export function OwnFace({ size }: { size: number }) {
-  const account = companyList.items.value.find((entry) => entry.current)?.profile;
-  return account?.photo && !settings.value?.profile.avatarFileId ? <Badge name={account.name} photo={account.photo} size={size} /> : <HumanAvatar size={size} />;
+/** The small square JPEG a profile keeps of a picture (runtime/root/profiles.ts: at most 48,000 characters). */
+export async function squareThumb(source: Blob): Promise<string> {
+  const image = await createImageBitmap(source);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 120;
+  const side = Math.min(image.width, image.height);
+  canvas.getContext('2d')!.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 120, 120);
+  image.close();
+  return canvas.toDataURL('image/jpeg', 0.85);
 }
 
-/** Only a small square thumbnail stays in the profile, never a path or the original's metadata. */
-export function Photo({ name, photo, change }: { name: string; photo?: string; change: (value?: string) => void }) {
+const thumbed = new Set<string>(); // pictures a thumbnail was asked for in this window (once each)
+
+/**
+ * Stanislaus 21.12.2026: the PC's lists (profile menu, company picker, the other companies' rows) show the profile's
+ * thumbnail; it follows the picture of Settings › Profile – one for all the person's companies here – once it changed.
+ */
+function useThumbOf(account: LocalProfile | undefined, fileId: string | undefined): void {
+  useEffect(() => {
+    if (!account?.name || !fileId || account.photoOf === fileId || thumbed.has(fileId)) return;
+    thumbed.add(fileId);
+    void (async () => {
+      try {
+        const blob = await (await fetch(await fileUrlReady(fileId))).blob();
+        await rpc.call('profiles.save', { name: account.name, photo: await squareThumb(blob), photoOf: fileId });
+        companyList.reload();
+      } catch { /* a phone, a picture that does not load: the lists keep the last thumbnail */ }
+    })();
+  }, [account?.id, account?.name, account?.photoOf, fileId]);
+}
+
+/** The person's own picture: their profile's thumbnail while it is the picture of Settings › Profile (at once, also right
+ * after a switch), else that picture, else initials. */
+export function OwnFace({ size }: { size: number }) {
+  const account = companyList.items.value.find((entry) => entry.current)?.profile;
+  const fileId = settings.value?.profile.avatarFileId;
+  useThumbOf(account, fileId);
+  const same = settings.value ? !fileId || account?.photoOf === fileId : !!account?.photoOf; // settings not here yet: a thumbnail of a picture
+  return account?.photo && same ? <Badge name={account.name} photo={account.photo} size={size} /> : <HumanAvatar size={size} />;
+}
+
+/** Only a small square thumbnail stays in the profile, never a path or the original's metadata; `file` is the picked
+ * original, for a form that stores it as the picture too (onboarding/AboutCard.tsx). */
+export function Photo({ name, photo, change }: { name: string; photo?: string; change: (value?: string, file?: File) => void }) {
   async function pick() {
     try {
       const [file] = await pickFiles({ accept: 'image/*' });
       if (!file) return;
-      const image = await createImageBitmap(file);
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 120;
-      const side = Math.min(image.width, image.height);
-      canvas.getContext('2d')!.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 120, 120);
-      image.close();
-      change(canvas.toDataURL('image/jpeg', 0.85));
+      change(await squareThumb(file), file);
     } catch (error) { toastError(error, 'Could not open photo'); }
   }
   return <div class="set-inline"><Badge name={name} photo={photo} />

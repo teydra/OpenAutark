@@ -23,7 +23,7 @@ import { useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 import { companyDetail, companyMenuName } from '../../shared/model/companies.ts';
-import { HumanAvatar, IconButton, Menu } from '../lib/ui.tsx';
+import { IconButton, Menu } from '../lib/ui.tsx';
 import { CompanyLogo } from '../lib/avatar.tsx';
 import type { MenuItem, MenuSection } from '../lib/ui.tsx';
 import { isMobile, settings } from '../lib/store.ts';
@@ -162,6 +162,9 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const canAdd = companies.value.length > 0;
   const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
   const current = phoneCompanies.value.find((company) => company.current);
+  // Stanislaus 21.12.2026: in the app the picture the phone keeps of this company's person is there at once, also right
+  // after a switch – no stand-in while this page loads the picture itself.
+  const face = (size: number) => phone && current?.avatar ? <Badge name={current.person || name} photo={current.avatar} size={size} /> : <OwnFace size={size} />;
   // 03.12.2026: the head names the company as the list does (this one's entry – "Unnamed company" while it has no name), not the raw saved text
   const desktopCompany = companies.value.find((company) => company.current);
   const headCompany = desktopCompany ? companyMenuName(desktopCompany.label, desktopCompany.folder) : companyMenuName(profile?.company);
@@ -171,7 +174,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const head = phone ? (
     <div class="profile-head-row">
       <button type="button" class="profile-own" onClick={openOwnProfile}>
-        <HumanAvatar size={40} />
+        {face(40)}
         <div class="profile-head-text">
           <span class="profile-name">{name}</span>
           <span class="profile-status">{statusLine(companyMenuName(current?.name ?? profile?.company), phoneStatus.value)}</span>
@@ -195,7 +198,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   return (
     <>
       <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (!open) loadCompanies(); setOpen(!open); }}>
-        <OwnFace size={props.size ?? 36} />
+        {face(props.size ?? 36)}
       </button>
       <Menu
         anchor={ref.current}
