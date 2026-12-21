@@ -22,6 +22,7 @@ import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { FileRepo } from '../store/files.ts';
 import { NO_TEXT, partialNote, type Heard } from './transcribe-endpoint.ts';
+import { isNotTranscript, notTranscript } from './not-transcript.ts';
 
 /** What the text is for: 'dictation' goes into the person's text field (unsure places shown), 'file' is read by an agent. */
 export type HearPurpose = 'dictation' | 'file';
@@ -107,14 +108,22 @@ export const HEAR_TRIES = 5;
 /** The wait before try again number `tries` (1 = the first): the pace of work waiting for an account or model. */
 export const hearAgainIn = (tries: number): number => againIn(tries, PACE.work);
 
-/** Whether a failed hearing is worth a later try (not: a recording that cannot be read or is not there). */
+/**
+ * Whether a failed hearing is worth a later try (not: a recording that cannot be read or is not there; 2.1.84: nor one that
+ * every way answered about instead of hearing it – its message shows the transcript is missing at once, "Transcribe again" beside it).
+ */
 export function mayPass(error: unknown): boolean {
-  return error instanceof WorkforceError && ['conflict', 'unavailable', 'timeout', 'rate_limited'].includes(error.code);
+  return error instanceof WorkforceError && ['conflict', 'unavailable', 'timeout', 'rate_limited'].includes(error.code) && !isNotTranscript(error);
 }
 
-/** The text stored with the file (inline marks and all), or undefined. */
+/**
+ * The text stored with the file (inline marks and all), or undefined – also for a model's answer about the recording that
+ * was stored as its words before 2.1.84 (not-transcript.ts): the recording is heard again instead of answering with it.
+ */
 export function storedHearing(db: RuntimeServices['db'], fileId: string): string | undefined {
-  try { return new FileRepo(db).cachedText(fileId) || undefined; } catch { return undefined; }
+  let stored: string | undefined;
+  try { stored = new FileRepo(db).cachedText(fileId) || undefined; } catch { return undefined; }
+  return stored && notTranscript(spansFromInline(stored).text) ? undefined : stored;
 }
 
 /** The stored text as an agent reads it: plain. */

@@ -10,15 +10,18 @@
 // A dictation (owner 07.11.2026) also gets the rule for unsure places (ALTERNATIVES_RULES: "Kasse [oder: Tasse]", 29.11.2026
 // in place of the inline marks) and, as data, the chat's last agent message, the learned words and (B-082) the take's
 // earlier text – so names and topics are recognized and unsure places shown.
+// 2.1.84: an answer about the recording instead of its words is no transcript (not-transcript.ts): asked once more on another
+// account (listenWords), then the way fails and the chain goes on.
 // Owns: the prompt, the gate (listenSkip) and the answer's clean-up. Never: translates, summarises or
 // reads the key of an account.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { createListener, listenOptions, type Listener } from '../decision/listener.ts';
+import { createListener, listenOptions, type ListenInput, type Listener } from '../decision/listener.ts';
 import { AUDIO_INPUT_BYTES, audioFormat } from '../engines/http/base.ts';
 import { HEARD_STAMPS, MARK_CLOSE, STAMP_OPEN } from '../../shared/voice/marks.ts';
+import { isNotTranscript, notTranscript, notTranscriptError } from './not-transcript.ts';
 import { NO_TEXT } from './transcribe-endpoint.ts';
 
 export const LISTEN_TIMEOUT_MS = 120_000;
@@ -88,12 +91,32 @@ export function transcriptionAsk(language: string | undefined, dictation?: Liste
   };
 }
 
-/** A hearing model's answer as the transcript: '' for no speech, an error for an unusable one. */
-export function spokenText(answer: string): string {
+/**
+ * A hearing model's answer as the transcript: '' for no speech, an error for an unusable one – 2.1.84: also for an answer
+ * about the recording instead of its words (not-transcript.ts), unless `fast` (what a speech-to-text way heard) says the same.
+ */
+export function spokenText(answer: string, fast?: string): string {
   const text = answer.trim().replace(/^["“„']+|["”']+$/g, '').trim();
   if (!text || text.toLowerCase() === NO_SPEECH) return '';
   if (text.length > MAX_TEXT || text.includes('\0')) throw new WorkforceError('unavailable', NO_TEXT);
+  if (notTranscript(text) && !(fast && notTranscript(fast))) throw notTranscriptError();
   return text;
+}
+
+/**
+ * 2.1.84: one listening turn's transcript (spokenText); an answer about the recording is asked once more on another account
+ * (the route without the first one), and when that one cannot run or answers the same, the first failure stands.
+ */
+export async function listenWords(listen: Listener, input: ListenInput, fast?: string): Promise<string> {
+  const first = await listen(input);
+  try {
+    return spokenText(first.text, fast);
+  } catch (error) {
+    if (!isNotTranscript(error) || !first.accountId) throw error;
+    const again = await listen({ ...input, avoid: [...(input.avoid ?? []), first.accountId] }).catch(() => undefined);
+    if (!again) throw error;
+    return spokenText(again.text, fast);
+  }
 }
 
 type Listens = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<RuntimeServices, 'clock'>>;
@@ -132,9 +155,8 @@ export function listenSkip(s: Listens, ref: Pick<FileRef, 'mime' | 'name' | 'siz
 /** The listening model's transcript of a stored take ('' when it heard no speech); throws its user-safe error. `listener`: tests. */
 export async function listenTranscript(s: RuntimeServices, ref: Pick<FileRef, 'id' | 'mime' | 'name'>, language?: string, listener?: Listener, dictation?: ListenDictation, paid = true): Promise<string> {
   const listen = listener ?? createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS });
-  const heard = await listen({
+  return listenWords(listen, {
     // B-080: local() pulls the bytes of a take whose row came from another of the person's PCs
     audio: { path: await s.files.local(ref.id), name: ref.name, mime: ref.mime }, allowPaid: paid && listening(s, true).billed, use: 'stt', ...transcriptionAsk(language, dictation),
   });
-  return spokenText(heard.text);
 }
