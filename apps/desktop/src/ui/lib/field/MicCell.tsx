@@ -64,7 +64,8 @@ export function holdSends(heldMs: number, slidPx: number, cancelled = false): bo
 export const MENU_GRACE_MS = 500;
 
 /** A tap this soon after the one that started the take is the same gesture's second tap: it neither stops nor sends.
- *  Android's double tap allows 300 ms between the taps; counted from the first press, 500 covers it with its touch time. */
+ *  Counted from the first tap's release (a click without a press: from the click); Android's double tap allows 300 ms
+ *  between the taps, 500 covers it with the second touch's own time. */
 export const DOUBLE_TAP_MS = 500;
 let startedTake: { key: string; at: number } | null = null;
 
@@ -92,8 +93,10 @@ function startHold(event: PointerEvent, key: string, start: () => unknown, end: 
     window.removeEventListener('pointercancel', release);
     setTimeout(() => window.removeEventListener('contextmenu', noMenu, true), MENU_GRACE_MS);
     handledPress = { key, until: Date.now() + 500 };
+    const heldMs = Date.now() - down.at;
+    if (heldMs < HOLD_MS) startedTake = { key, at: Date.now() }; // a tap: a double tap's second one counts from here
     const slid = Math.hypot(up.clientX - down.x, up.clientY - down.y);
-    if (!holdSends(Date.now() - down.at, slid, up.type === 'pointercancel')) return;
+    if (!holdSends(heldMs, slid, up.type === 'pointercancel')) return;
     void started.then(() => { if (dictating.peek() === key) end(); });
   };
   window.addEventListener('pointerup', release);
