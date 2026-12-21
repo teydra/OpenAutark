@@ -1,21 +1,21 @@
 [
   {
-    "tag": "v0.3.69",
-    "version": "0.3.69",
-    "date": "2026-12-18",
-    "title": "Version 0.3.69",
-    "summary": "<p>Autark 0.3.69 – phones that really connect, one update and one memory budget for all companies on a PC, and meetings with guests in the browser.</p><p>New</p><ul><li>Meetings: a guest opens the link in the browser and gets the app's own meeting screen with camera, screen, sound and chat. Each meeting has its own settings, also for whether guests ask first, join directly or cannot join.</li><li>Updates: one service looks for and loads updates for all companies on a PC. A download that broke off goes on where it stopped, on Android too, and one click on Update does everything.</li><li>Memory: all companies on a PC share one budget, in Settings &gt; General. Your own messages never wait for it.</li><li>Calls: the live voice now uses GPT-Live 1.2.</li><li>Context view: one running text in the order the model receives it, with every part whole.</li><li>Settings: each value belongs to this PC, to you or to the company; what belongs to the PC or to you holds in all companies there.</li><li>\"+\" &gt; Connect to an existing company joins with the other side's code.</li><li>A CEO can give a device to another person of the company, and take that back.</li></ul><p>Fixed</p><ul><li>Android: a phone accepted on the PC really connects, also when its account is used in several companies.</li><li>Android: volume up and down pressed together open feedback on the screens for adding a company too.</li><li>The bubble on the PC recovers by itself when it hangs; on the phone, a failed screenshot says why.</li><li>A Claude, Codex or other sign-in stays with the person it belongs to.</li></ul><p>Good to know</p><ul><li>Update the PC as well as the phone. If a phone still shows its code after it was accepted, link it once more after both are updated.</li><li>A company may ask you to sign in to a model again once after the update.</li></ul>",
+    "tag": "v0.3.73",
+    "version": "0.3.73",
+    "date": "2026-12-21",
+    "title": "Version 0.3.73",
+    "summary": "<p>Autark 0.3.73 – removed companies stay gone, the phone's usage switch stays as you set it, and leaving a company on the phone never waits on a PC.</p><p>Fixed</p><ul><li>Removed companies stay gone: a removed company's folder is never rebuilt as a new, empty company, whatever starts Autark (login, a wake, work coming due). Only a company you create with \"+\" counts as one being created.</li><li>Phone: \"Count my use anonymously\" stays off once you switch it off on the phone – no PC switches it back on. The switch covers only this phone and is now also in Settings › General inside the Android app. If a PC with 0.3.71 or 0.3.72 switched yours back on, switch it off there once more.</li><li>Phone: Delete… › All my devices no longer ends in \"Nothing changed\" when none of your PCs answers – for example for a company that is already gone from every PC. The phone deletes the company here and tells you that a PC that still has it keeps it.</li><li>Agents name your companies by their real name, not by an internal folder id; two companies with the same name are told apart by the day they were made. The PC's login and memory folders are never treated as companies any more.</li><li>Phone chat: holding the mic records while you hold it and sends when you let go; the \"Send as important\" sheet no longer opens during the hold, and a quick double tap no longer stops the recording at once.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.69-mac-universal-notarized.dmg · 305 MB",
+        "label": "Autark-0.3.73-mac-universal-notarized.dmg · 305 MB",
         "href": "/get/mac"
       },
       {
-        "label": "autark-mac-universal-notarized.zip · 273 MB",
+        "label": "autark-mac-universal-notarized.zip · 274 MB",
         "href": "/get/mac-zip"
       },
       {
@@ -37,6 +37,129 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.73",
+      "link": "https://openautark.com/changelog/#v0.3.73",
+      "published": "2026-12-21T13:41:10Z",
+      "description": "Autark 0.3.73: removed companies stay gone, the phone's usage switch stays as you set it, and leaving a company on the phone never waits on a PC. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-21",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.72",
+    "version": "0.3.72",
+    "date": "2026-12-21",
+    "title": "Version 0.3.72",
+    "summary": "<p>Autark 0.3.72 – voice messages, meeting recordings from the phone, leaving a company on all your devices, and a faster start after an update.</p><p>New</p><ul><li>Voice messages: hold the mic to record and let go to send, with a player that shows the waveform and lets you seek; now also in chats with agents only. A model that can hear gets the recording itself. For a model that cannot, the recording is heard once more in the background by a hearing model on a plan or free account – with who spoke and unsure words marked – on every plan, $20 plans too, never on a pay-per-use key.</li><li>Phone: you can record meetings from the Android phone too; the PC makes and keeps the recording. Every recording, from any device, is tagged as media and copied into the workspace folder media/recordings, where every agent of the company can read it, also after the chat message is deleted – the recording sheet says so. A copy missed because of a crash is made at the next start.</li><li>Calls: with the gpt-realtime voice, the call transcript names who spoke each line. An unknown voice is \"Speaker 1\" until the voice learns the name; then every line of the call is renamed. With GPT-Live, the default voice, the voice knows who is in the call but gives no names yet.</li><li>Companies: leaving or removing a company asks \"only this device\" or \"all my devices\". \"All my devices\" takes you out of the company, and every other device of yours removes it too, also one that connects only later. On the phone, the company list has the same ⋯ menu.</li><li>Usage: each plan's usage shows in its own colour, in Settings too.</li><li>Context view: nothing is left out any more – tools, calls, results and thinking, folded, with \"Expand all\".</li><li>Beta: agents write to you only through their chat tool and can end their turn with their last line. They also learn which of their lines you have read, and on which device, also while they are still working.</li></ul><p>Fixed</p><ul><li>Start: after an update Autark starts faster; the other companies start once this one is up.</li><li>Removed companies stay gone: they no longer come back as \"Unnamed company\". Their wake helper ends with them, and leftover folders and registrations are cleaned up.</li><li>Google Calendar: no more error 403 on every sync, and no reconnect is needed.</li><li>Trust AI: a step an agent runs for you in another company of this PC is no longer refused with a Secure-mode message.</li><li>Agents: a time an agent sets on its own task wakes it as its own note; agents name a chat line by its chat and number (\"1.1.2 #232\"); when the team's standing text changes, an agent hears it as a message of the system, never as if you had said it; Claude Code no longer gets the built-in order \"You must Read the file before editing\".</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.72-mac-universal-notarized.dmg · 304 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 274 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 7 MB"
+      },
+      {
+        "label": "autark-android.apk · 7 MB"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.72",
+      "link": "https://openautark.com/changelog/#v0.3.72",
+      "published": "2026-12-21T09:57:14Z",
+      "description": "Autark 0.3.72: voice messages, meeting recordings from the phone, leaving a company on all your devices, and a faster start after an update. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-21",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.71",
+    "version": "0.3.71",
+    "date": "2026-12-20",
+    "title": "Version 0.3.71",
+    "summary": "<p>Autark 0.3.71 – a bubble on Android you can work in, search by words and tags, and a score on every model.</p><p>New</p><ul><li>Android bubble: you work inside the bubble without leaving the app you are in. It shows a list of what is up now, stays over Autark too, and a drag onto the red x hides it. Call listens first, and the paperclip shows your gallery as thumbnails.</li><li>Search: search goes by words and tags instead of meaning. A cheap model of a provider you connected tags old chats with the words a later task would look for, synonyms too, and every hit opens its original lines. No search model is downloaded any more.</li><li>Models: the model list and the agents' model table show scores from all sources.</li><li>Commands: an agent can run several commands as one list, side by side or one after the other.</li><li>People: a person's page opens for everyone, with name and IDs, also for people outside the company.</li></ul><p>Fixed</p><ul><li>Commands: an agent no longer waits silently for a long time on one command. After a wait that fits the command's kind, it hears the command is still running, sees the output so far, and decides whether to keep waiting or stop it.</li></ul><p>Good to know</p><ul><li>Usage count: the switch \"Count my use anonymously\" is gone; every install counts anonymously, as the README's table of what Autark sends lists.</li><li>Gmail: signing in shows Google's warning \"Google hasn't verified this app\". This is expected for now – continue with Advanced › Go to Autark.</li><li>Old search folders: folders under models/speech/ whose name holds \"embedding\" are left from an older search and can be deleted; nothing reads them.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.71-mac-universal-notarized.dmg · 303 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 274 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 7 MB"
+      },
+      {
+        "label": "autark-android.apk · 7 MB"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.71",
+      "link": "https://openautark.com/changelog/#v0.3.71",
+      "published": "2026-12-20T17:52:25Z",
+      "description": "Autark 0.3.71: a bubble on Android you can work in, search by words and tags, and a score on every model. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-20",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.69",
+    "version": "0.3.69",
+    "date": "2026-12-18",
+    "title": "Version 0.3.69",
+    "summary": "<p>Autark 0.3.69 – phones that really connect, one update and one memory budget for all companies on a PC, and meetings with guests in the browser.</p><p>New</p><ul><li>Meetings: a guest opens the link in the browser and gets the app's own meeting screen with camera, screen, sound and chat. Each meeting has its own settings, also for whether guests ask first, join directly or cannot join.</li><li>Updates: one service looks for and loads updates for all companies on a PC. A download that broke off goes on where it stopped, on Android too, and one click on Update does everything.</li><li>Memory: all companies on a PC share one budget, in Settings &gt; General. Your own messages never wait for it.</li><li>Calls: the live voice now uses GPT-Live 1.2.</li><li>Context view: one running text in the order the model receives it, with every part whole.</li><li>Settings: each value belongs to this PC, to you or to the company; what belongs to the PC or to you holds in all companies there.</li><li>\"+\" &gt; Connect to an existing company joins with the other side's code.</li><li>A CEO can give a device to another person of the company, and take that back.</li></ul><p>Fixed</p><ul><li>Android: a phone accepted on the PC really connects, also when its account is used in several companies.</li><li>Android: volume up and down pressed together open feedback on the screens for adding a company too.</li><li>The bubble on the PC recovers by itself when it hangs; on the phone, a failed screenshot says why.</li><li>A Claude, Codex or other sign-in stays with the person it belongs to.</li></ul><p>Good to know</p><ul><li>Update the PC as well as the phone. If a phone still shows its code after it was accepted, link it once more after both are updated.</li><li>A company may ask you to sign in to a model again once after the update.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.69-mac-universal-notarized.dmg · 305 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 7 MB"
+      },
+      {
+        "label": "autark-android.apk · 7 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
