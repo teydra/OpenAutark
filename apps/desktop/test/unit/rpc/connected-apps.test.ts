@@ -9,6 +9,8 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { ConnectorMutation } from '../../../src/runtime/apps/connectors.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { TestClient, rpcFixture } from './s1-helpers.ts';
+import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
+import type { HandlerContext } from '../../../src/runtime/rpc/table.ts';
 
 const target = { id: 'app-a', name: 'A', transport: 'http' as const };
 const params: Record<string, unknown> = {
@@ -91,9 +93,10 @@ test('a secure phone does what the owner\'s window does: the sign-in page, secre
   assert.equal(mutations.length, 6);
 });
 
-test('3.1.138: only the person\'s own apps.add counts as typed by them – never an agent\'s wf or a launch token', async (t) => {
+test('3.1.138: in Secure mode only the person\'s own apps.add counts as typed by them – never an agent\'s wf or a launch token', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
+  f.services.settings.update({ security: securityDefaults('secure') } as never);
   const adds: Array<{ byPerson?: boolean }> = [];
   Object.assign(f.services, { apps: { list: () => [], validateAdd: () => undefined, mutate: (_mutation: ConnectorMutation, how: { byPerson?: boolean } = {}) => { adds.push({ ...how }); } } });
   const lan = { entries: [{ name: 'Home Assistant', entry: { url: 'http://192.168.1.5:8123/api/mcp' } }] };
@@ -105,4 +108,25 @@ test('3.1.138: only the person\'s own apps.add counts as typed by them – never
     await new TestClient(f.server, scope).call('apps.add', lan).catch(() => undefined); // refused or added – never as the person
     assert.ok(adds.every((how) => how.byPerson !== true), `${JSON.stringify(scope)} is not the person`);
   }
+});
+
+test('3.1.138 in Trust AI mode (CEO 21.12.2026): this company\'s own agent\'s apps.add counts like the person\'s; a guest\'s, an archived agent\'s and Secure mode\'s do not', async () => {
+  const adds: Array<{ byPerson?: boolean }> = [];
+  const add = createHandlerTable().get('apps.add')!;
+  const live = { name: 'Ava' };
+  const world = (mode: 'trust' | 'secure', agent: unknown = live) => ({
+    apps: { mutate: (_mutation: ConnectorMutation, how: { byPerson?: boolean } = {}) => { adds.push({ ...how }); } },
+    // the gate lets the call through, so what is measured is the handler's own byPerson rule
+    security: { current: () => ({ mode }), gate: async () => ({ ok: true }), check: () => 'open' }, settings: { get: () => ({ security: securityDefaults(mode) }) }, org: { get: () => agent },
+  });
+  const lan = { entries: [{ name: 'Home Assistant', entry: { url: 'http://192.168.1.5:8123/api/mcp' } }] };
+  const call = (scope: ClientScope, services: unknown) => add.handler(lan as never, { scope, services, extras: {}, topics: new Set(), signal: new AbortController().signal, secure: true } as unknown as HandlerContext);
+  const agent: ClientScope = { kind: 'owner', agentId: 'ag_ava' };
+  for (const scope of [agent, { kind: 'owner' }] as ClientScope[]) await call(scope, world('trust'));
+  assert.deepEqual(adds, [{ byPerson: true }, { byPerson: true }], 'the own agent\'s wf and a session that names none');
+  adds.length = 0;
+  for (const [scope, services] of [
+    [agent, world('secure')], [{ kind: 'owner' }, world('secure')], [{ kind: 'owner', agentId: 'ag_ava', guest: true }, world('trust')], [agent, world('trust', { ...live, archivedAt: 1 })],
+  ] as Array<[ClientScope, unknown]>) await call(scope, services);
+  assert.deepEqual(adds, [{ byPerson: false }, { byPerson: false }, { byPerson: false }, { byPerson: false }]);
 });

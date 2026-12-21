@@ -21,7 +21,7 @@ import { switchToSecure } from './lib/secure-mode.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const SWITCH = 'Switch to Trust AI';
-const QUESTION = 'Trust AI opens everything to the team. Change the mode?';
+const QUESTION = 'Trust AI opens everything to the team, money, publishing and outside messages included. Change the mode?';
 
 test('a step held by Secure mode alone: its card switches to Trust AI in two taps and the ask ends by itself', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-switch-'));

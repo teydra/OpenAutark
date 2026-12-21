@@ -103,10 +103,11 @@ test('after the person clicks No the answer carries the same Secure reason line 
   assert.ok(second.includes(secureAgainText('commands')), second);
 });
 
-test('a switch the person set to ask in both modes, and Trust AI mode, keep their text: no Secure reason', async () => {
-  const both = setup('secure', { message: 'ask' });
-  const text = await textOf(both.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.doesNotMatch(text, /Secure mode/, 'Trust AI would ask for it too');
+// 2.1.82 (CEO 21.12.2026): the switch to Trust AI takes Trust's Yes on the three Trust switches (enterMode), so Secure's Ask is Secure's reason.
+test('a switch the person set to ask in Trust AI mode keeps its text: no Secure reason; the same Ask in Secure mode names Secure mode', async () => {
+  const secure = setup('secure', { message: 'ask' });
+  const text = await textOf(secure.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
+  assert.match(text, /Secure mode/, 'Trust AI would send it');
   const trust = setup('trust', { message: 'ask' });
   assert.doesNotMatch(await textOf(trust.sec, step({ capability: 'message', summary: 'Send a mail to Anna' })), /Secure mode/);
 });
