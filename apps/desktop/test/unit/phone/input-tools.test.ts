@@ -7,103 +7,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Db } from '../../../src/runtime/db/database.ts';
-import { migrate } from '../../../src/runtime/db/migrate.ts';
-import { ManualClock } from '../fakes.ts';
-import { SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { phoneInputTools, screenNodes } from '../../../src/runtime/phone/input-tools.ts';
-import { phoneTools } from '../../../src/runtime/phone/tools.ts';
+import { screenNodes } from '../../../src/runtime/phone/input-tools.ts';
 import { recordingOf } from '../../../src/runtime/phone/app-driver.ts';
-import { parseInput, type RawRecording } from '../../../src/runtime/secrets/input-sequence.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import type { PhoneNode } from '../../../src/runtime/phone/uiautomator.ts';
-import type { PhoneStroke, PhoneExpect } from '../../../src/runtime/phone/driver.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
+import type { ToolOutput } from '../../../src/runtime/tools/types.ts';
+import { W, H, APP, SERIAL, keypad, centre, recording, setup, text, DESCRIPTION, recorded, stored, type Screen } from './input-fixture.ts';
 
-const host = {
-  encrypt: async (plain: string) => Uint8Array.from(Buffer.from(plain, 'utf8'), (byte) => byte ^ 0x5a),
-  decrypt: async (cipher: Uint8Array) => Buffer.from(Uint8Array.from(cipher, (byte) => byte ^ 0x5a)).toString('utf8'),
-};
-const W = 1080, H = 2400, APP = 'com.example.keypad', SERIAL = 'dev_s9';
-const KEY = 200; // key size in px
-
-/** A 0–9 keypad: 1–9 in 3×3, 0 under 8; `labels` in reading order, `dy` moves the whole pad. */
-function keypad(labels = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], dy = 0): PhoneNode[] {
-  const nodes: PhoneNode[] = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', pkg: APP, bounds: [0, 0, W, H] }];
-  labels.forEach((label, i) => {
-    const col = i < 9 ? i % 3 : 1, row = i < 9 ? Math.floor(i / 3) : 3;
-    const l = 140 + col * 300, t = 1000 + row * 300 + dy;
-    // The key is a clickable frame; its digit is a TextView inside it (the label comes from the child).
-    const key = nodes.length;
-    nodes.push({ index: key, depth: 1, parent: 0, cls: 'FrameLayout', id: `${APP}:id/key`, pkg: APP, bounds: [l, t, l + KEY, t + KEY], clickable: true });
-    nodes.push({ index: key + 1, depth: 2, parent: key, cls: 'TextView', text: label, pkg: APP, bounds: [l + 60, t + 60, l + 140, t + 140] });
-  });
-  return nodes;
-}
-const centre = (label: string) => {
-  const i = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].indexOf(label);
-  const col = i < 9 ? i % 3 : 1, row = i < 9 ? Math.floor(i / 3) : 3;
-  return { x: 140 + col * 300 + KEY / 2, y: 1000 + row * 300 + KEY / 2, b: [140 + col * 300, 1000 + row * 300, 140 + col * 300 + KEY, 1000 + row * 300 + KEY] as [number, number, number, number] };
-};
-
-/** The person taps 1 3 5 7 on the keypad; the screen moves on afterwards. */
-function recording(): RawRecording {
-  const pin = ['1', '3', '5', '7'];
-  return {
-    screen: { w: W, h: H, rotation: 0, density: 420 }, app: APP, locked: false,
-    elements: pin.map((label) => ({ cls: 'FrameLayout', id: `${APP}:id/key`, b: centre(label).b, label })),
-    strokes: pin.map((label, i) => ({ t: i * 400, d: 60, p: [[centre(label).x, centre(label).y, 0, i], [centre(label).x + 2, centre(label).y + 1, 60, i]] })),
-    clickables: keypad().filter((node) => node.clickable).map((node) => node.bounds!),
-    changed: true,
-  };
-}
-
-interface Screen { app: string; locked: boolean; w: number; h: number; nodes: PhoneNode[]; interactive: boolean }
-
-function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean; onWake?: (screen: Screen) => void; onSwipe?: (screen: Screen) => void } = {}) {
-  const db = new Db(':memory:');
-  migrate(db);
-  const vault = new SecretVault({ db, host, clock: new ManualClock() });
-  const screen: Screen = { app: APP, locked: false, w: W, h: H, nodes: keypad(), interactive: true };
-  const gestures: Array<{ strokes: PhoneStroke[]; expect: PhoneExpect }> = [];
-  const asked: string[] = [];
-  const typed: string[] = [];
-  const calls: string[] = []; // the order of what the phone was told: key, swipe, gesture
-  const aborted = new AbortController();
-  const phone = {
-    devices: async () => [{ serial: SERIAL, state: 'device', transport: 'autark-app', model: 'Galaxy S9' }],
-    state: async () => ({ serial: SERIAL, interactive: screen.interactive, locked: screen.locked, biometric: false, front: { pkg: screen.app } }),
-    uiTree: async () => ({ serial: SERIAL, text: '(tree text)', count: screen.nodes.length, truncated: false, nodes: screen.nodes, screen: { width: screen.w, height: screen.h } }),
-    say: async (_serial: unknown, line: string) => { asked.push(line); return { serial: SERIAL, answer: options.answer ?? 'yes' }; },
-    type: async (_serial: unknown, value: string) => { typed.push(value); },
-    key: async (_serial: unknown, name: string) => { calls.push(`key:${name}`); options.onWake?.(screen); return name; },
-    swipe: async () => { calls.push('swipe'); options.onSwipe?.(screen); },
-    ...(options.adbOnly ? {} : {
-      record: async () => ({ serial: SERIAL, ...(options.record ?? recording)() }),
-      gesture: async (_serial: unknown, strokes: PhoneStroke[], expect: PhoneExpect) => {
-        gestures.push({ strokes, expect });
-        calls.push('gesture');
-        if ((options.works ?? (() => true))(strokes)) { screen.app = 'com.example.home'; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; }
-      },
-    }),
-  };
-  const services = { db, secrets: vault, devices: { self: () => ({ id: 'dev_pc', name: 'Desk' }), list: () => [] } } as unknown as RuntimeServices;
-  const ctx = { agent: { id: 'ag_konrad', name: 'Konrad' }, runId: 'run_1', mode: 'computer', services, signal: aborted.signal, status() {} } as unknown as ToolContext;
-  const tools = new Map([...phoneInputTools(phone as never), ...phoneTools(phone as never)].map((tool) => [tool.name, tool]));
-  const run = (name: string, args: Record<string, unknown>) => tools.get(name)!.run(args as never, ctx);
-  return { vault, screen, gestures, asked, typed, run, tools, ctx, calls, aborted };
-}
-const text = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
-const DESCRIPTION = 'Test page keypad 0–9 on the S9, keys in the lower half.';
-
-async function recorded(f: ReturnType<typeof setup>) {
-  const out = await f.run('phone.record_input', { name: 'Test keypad PIN', description: DESCRIPTION });
-  assert.equal(out.isError ?? false, false, text(out));
-  const secret = /secret:\/\/[\w-]+/.exec(text(out))![0];
-  return { out, secret, id: secret.slice('secret://'.length) };
-}
-const stored = async (f: ReturnType<typeof setup>, id: string) => parseInput(await f.vault.use(id, 'ag_test', SERIAL, true));
 
 test('record: the agent gets the handle and a description with the layout, never a point, a label or the value', async () => {
   const f = setup();
@@ -143,24 +52,25 @@ test('record: ✕, the timeout and an ADB-only phone store nothing', async () =>
   assert.match(text(out), /Autark app/);
 });
 
-// Review 06.12.2026, #198 finding 1: a touch the app got and the recording missed – the phone keeps nothing and says so.
-test('record: a touch the recording missed (the phone answers conflict) stores nothing and tells the agent plainly', async () => {
-  const lost = 'The app got a touch the recording missed (made while the red frame was faded). Nothing was recorded. Record it again: one touch at a time, each after the red frame is bright again.';
+// Review 06.12.2026, #198 finding 1: a recording the phone cannot replay – it keeps nothing and says so (the text since
+// 21.12.2026: a pattern screen whose dots could not be read).
+test('record: a recording the phone cannot replay (it answers conflict) stores nothing and tells the agent plainly', async () => {
+  const lost = 'The pattern screen gave no readable dots (dotsFrom: none). Nothing was recorded. Ask the person to record it again and draw slowly, dot by dot.';
   const f = setup({ record: () => { throw new WorkforceError('conflict', lost); } });
   const out = await f.run('phone.record_input', { name: 'PIN', description: DESCRIPTION });
   assert.equal(out.isError, true);
-  assert.match(text(out), /recording missed.*Record it again/);
+  assert.match(text(out), /no readable dots.*record it again/);
   assert.equal(f.vault.list().length, 0);
 });
 
-// Re-review 06.12.2026: the click count only works when Android delivers every click at once. With the service's
-// notificationTimeout (1000 ms in accessibility_service.xml) it keeps only the newest click of a quick PIN and delivers it
-// after the count ended – so a touch that slipped through the faded layer would never show.
-test('record: while the phone counts the apps\' clicks, its notificationTimeout is 0 and restored afterwards', () => {
+// Re-review 06.12.2026, kept for the recording from the app's events (21.12.2026, task 2.1.74): it only works when
+// Android delivers every event at once. With the service's notificationTimeout (1000 ms in accessibility_service.xml) it
+// keeps only the newest click of a quick PIN and the newest change of a drawn pattern – the dots would be lost.
+test('record: while the phone watches the app\'s events, its notificationTimeout is 0 and restored afterwards', () => {
   const android = new URL('../../../../android/', import.meta.url);
-  const service = readFileSync(new URL('app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java', android), 'utf8');
-  const watch = service.slice(service.indexOf('private int watchClicks('), service.indexOf('private boolean passStroke('));
-  assert.ok(watch.length > 0, 'watchClicks is found');
+  const source = readFileSync(new URL('app/src/main/java/com/teydralab/autark/android/phoneuse/RecordWatch.java', android), 'utf8');
+  const watch = source.slice(source.indexOf('private synchronized void events('), source.indexOf('private void run('));
+  assert.ok(watch.length > 0, 'RecordWatch.events is found');
   assert.match(watch, /info\.notificationTimeout = RecordRule\.clickCountTimeout\(true,/, 'every click arrives on its own while counting');
   assert.match(watch, /info\.notificationTimeout = RecordRule\.clickCountTimeout\(false,/, 'the configured timeout comes back after');
   const config = readFileSync(new URL('app/src/main/res/xml/accessibility_service.xml', android), 'utf8');
@@ -219,6 +129,7 @@ test('record: every end says what it was – ✕, a stopped task, the link, a mi
     [() => { throw new WorkforceError('timeout', 'No Start within 90 s. Nothing was recorded.'); }, /No Start within 90 s/],
     [() => { throw new WorkforceError('timeout', 'No Stop within 90 s. Nothing was recorded.'); }, /No Stop within 90 s/],
     [() => { throw new WorkforceError('timeout', 'No Stop within 180 s in all. Nothing was recorded.'); }, /No Stop within 180 s in all/],
+    [() => { throw new WorkforceError('timeout', 'No Save within 90 s. Nothing was recorded.'); }, /No Save within 90 s/],
     [() => { throw new WorkforceError('conflict', 'A recording is already open on this phone. The person finishes or cancels it first; I did not touch it, and nothing new was recorded.'); }, /already open on this phone/],
     [() => { throw new WorkforceError('unavailable', 'Android did not show the recording bar. Nothing was recorded.'); }, /did not show the recording bar/],
   ];
@@ -342,6 +253,24 @@ test('a phone stopping part-way marks the recording check needed; a phone refusi
   }
 });
 
+// Review of PR 894, M1: while a recording runs the phone refuses every touching step with RecordRule.whileRecording. Its
+// text must say that nothing was touched, or a replay that came in then would mark the recording "check needed".
+test('a phone refusing a replay because a recording runs leaves the recording ready', async () => {
+  const android = new URL('../../../../android/', import.meta.url);
+  const rule = readFileSync(new URL('app/src/main/java/com/teydralab/autark/android/phoneuse/RecordRule.java', android), 'utf8');
+  const body = rule.slice(rule.indexOf('static String whileRecording('), rule.indexOf('}', rule.indexOf('static String whileRecording(')));
+  const parts = [...body.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]);
+  assert.equal(parts.length, 2, 'the text around `what`');
+  const said = `${parts[0]}touching the phone${parts[1]}`;
+  assert.match(said, /Nothing was touched\.$/);
+  const f = setup({ works: () => { throw new WorkforceError('conflict', said); } });
+  const { secret, id } = await recorded(f);
+  const out = await f.run('phone.enter_input', { secret });
+  assert.equal(out.isError, true);
+  assert.match(text(out), /^Not entered: The person is entering a private code/);
+  assert.equal((await stored(f, id)).status, 'ready');
+});
+
 test('an input recording is never typed or sent as text, and a text secret is no input recording', async () => {
   const f = setup();
   const { secret } = await recorded(f);
@@ -450,6 +379,25 @@ test('replay: a lock-screen recording whose keypad never comes is refused after 
   assert.match(text(out), /^Not entered: the lock screen did not show the keypad within 5 s\. Nothing was touched\.$/);
   assert.deepEqual(f.calls, ['key:wakeup', 'swipe']);
   assert.equal(f.gestures.length, 0);
+});
+
+// Second review of PR 894, F1: after a lock-screen entry the tree may be unreadable, or the keypad moved (a lockout
+// countdown); neither is an unlock. Before, both counted as "the screen changed" and the value stayed ready.
+test('replay: a lock-screen entry after which the phone is still locked is marked check needed, whatever the tree shows', async () => {
+  for (const [name, after] of [['unreadable', () => [] as ReturnType<typeof keypad>], ['moved', () => keypad(undefined, 400)]] as const) {
+    const entered = { done: false };
+    const f = setup({ record: () => ({ ...recording(), app: 'keyguard', locked: true }), works: () => { entered.done = true; return false; }, answer: 'no', onTree: (screen) => { if (entered.done) screen.nodes = after(); } });
+    const { secret, id } = await recorded(f);
+    f.screen.locked = true;
+    f.screen.app = '';
+    const out = await f.run('phone.enter_input', { secret });
+    assert.equal(out.isError, true, name);
+    assert.match(text(out), /not seen unlocked afterwards .* I do not try again/s, name);
+    assert.equal((await stored(f, id)).status, 'check', name);
+    const again = await f.run('phone.enter_input', { secret });
+    assert.match(text(again), /did not OK another try/, name);
+    assert.equal(f.gestures.length, 1, `${name}: no second try without the person's OK`);
+  }
 });
 
 test('replay: an app recording on a dark phone still fails as before – no wake, no swipe, nothing touched', async () => {

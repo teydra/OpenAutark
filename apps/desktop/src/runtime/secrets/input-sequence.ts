@@ -13,10 +13,16 @@
 // maps each point onto its element where that element moved a little, and refuses – with a plain reason, touching
 // nothing – when the layout moved too far, a pressed element is gone, or the elements carry other labels (a shuffled
 // keypad). judgeAfter says whether the screen changed the way it did at record time.
+// owner 21.12.2026 (task 2.1.74): a recorded lock pattern replayed its first move sideways; the pattern is stored as dots
+// and replayed through the live dot centres once the screen is still. A pattern stroke has no points but its dots, the
+// pattern view's element (host) and its dot grid (input-pattern.ts); the host is matched like any pressed element.
+// Review of PR 894: a lock-screen finger trace of an older app (S2) and a pattern that left the phone locked (S1) are
+// neither stored nor entered (wrongOnLock in input-pattern.ts): each replay would enter a wrong pattern, each costs a try.
 // Owns: the value format, the replay plan, the after-check, the description and hint. Never: talks to a device or the
 // vault, or puts a point, a label or a stroke count into a text an agent reads.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { dotCentres, patternMs, patternOf, retimed, wrongOnLock } from './input-pattern.ts';
 
 export const INPUT_KIND = 'input-sequence' as const;
 export const INPUT_PREFIX = 'autark-input/1';
@@ -48,8 +54,12 @@ export type Box = [number, number, number, number];
 export type Surface = 'android' | 'windows';
 
 export interface InputElement { cls?: string; id?: string; b: Box; label?: string }
-/** One finger down to up: `t` ms after the first stroke began, `d` ms long; points [x, y, ms since its start, element index or -1]. */
-export interface InputStroke { t: number; d: number; p: Array<[number, number, number, number]> }
+/** One finger down to up: `t` ms after the first stroke began, `d` ms long; points [x, y, ms since its start, element index or -1].
+ *  A lock pattern instead: p empty, dots 1–9 in drawing order, host = the pattern view's element, grid = its dot centres as
+ *  shares of the host's box (x1, y1, … x9, y9) when the phone could read them (input-pattern.ts). */
+export interface InputStroke { t: number; d: number; p: Array<[number, number, number, number]>; dots?: number[]; host?: number; grid?: number[] }
+/** Where the phone read a pattern's dots: the view's cells, or (when it gives none) the view's spoken announcements. */
+export type DotsFrom = 'cells' | 'announcements';
 export interface InputLogEntry { at: number; agent: string; device: string; action: 'record' | 'replay' | 'refused' | 'approved'; result: string }
 
 export interface InputValue {
@@ -73,6 +83,8 @@ export interface InputValue {
   status: 'ready' | 'check';
   log: InputLogEntry[];
   recorded: number;
+  /** Only with a pattern stroke: how the phone read its dots (a word an agent may read). */
+  dotsFrom?: DotsFrom;
 }
 
 /** What a device reported for one recording, in pixels of its surface (phone op 'record', the PC helper's record_input). */
@@ -82,9 +94,10 @@ export interface RawRecording {
   title?: string;
   locked?: boolean;
   elements: Array<{ cls?: string; id?: string; b: Box; label?: string }>;
-  strokes: Array<{ t: number; d: number; p: Array<[number, number, number, number]> }>;
+  strokes: Array<{ t: number; d: number; p: Array<[number, number, number, number]>; dots?: number[]; host?: number; grid?: number[] }>;
   clickables: Box[];
   changed: boolean;
+  dotsFrom?: DotsFrom;
 }
 
 /** The screen as it is now, in pixels: size, app, lock, and its readable elements (labels compared, never shown). */
@@ -105,7 +118,7 @@ export interface PlannedStroke { t: number; d: number; points: Array<{ x: number
 export type ReplayPlan =
   /** labelsChecked: every touch began and ended on a labelled element, so a shuffled keypad would have been refused. */
   | { ok: true; strokes: PlannedStroke[]; moved: boolean; layoutChecked: boolean; labelsChecked: boolean }
-  | { ok: false; code: 'size' | 'app' | 'locked' | 'unreadable' | 'layout' | 'missing' | 'shuffled' | 'outside' | 'long' | 'title'; reason: string };
+  | { ok: false; code: 'size' | 'app' | 'locked' | 'unreadable' | 'layout' | 'missing' | 'shuffled' | 'outside' | 'long' | 'title' | 'trace' | 'failed'; reason: string };
 
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -140,6 +153,9 @@ export function buildValue(raw: RawRecording, meta: { surface: Surface; device: 
   });
   const kept: InputStroke[] = [];
   for (const stroke of strokes) {
+    const t = Math.max(0, Math.round(finite(stroke?.t) ? stroke.t : 0));
+    const pattern = patternOf(stroke, elements.length);
+    if (pattern) { kept.push({ t, d: Math.max(1, Math.round(finite(stroke.d) ? stroke.d : 1)), p: [], ...pattern }); continue; }
     const points = Array.isArray(stroke?.p) ? stroke.p.slice(0, MAX_POINTS) : [];
     const p: InputStroke['p'] = [];
     for (const point of points) {
@@ -149,10 +165,12 @@ export function buildValue(raw: RawRecording, meta: { surface: Surface; device: 
       p.push([round4(Math.min(1, Math.max(0, x / w))), round4(Math.min(1, Math.max(0, y / h))), Math.max(0, Math.round(dt)), e]);
     }
     if (!p.length) continue;
-    kept.push({ t: Math.max(0, Math.round(finite(stroke.t) ? stroke.t : 0)), d: Math.max(1, Math.round(finite(stroke.d) ? stroke.d : p[p.length - 1][2])), p });
+    kept.push({ t, d: Math.max(1, Math.round(finite(stroke.d) ? stroke.d : p[p.length - 1][2])), p });
   }
   if (!kept.length) throw new WorkforceError('conflict', 'The recording holds no touch or click, so nothing was stored.');
-  if (replayLength(kept) > REPLAY_MAX_MS) throw new WorkforceError('bad_request', `Entering this recording would take longer than ${REPLAY_MAX_MS / 1000} s even with the pauses shortened (a very long press or swipe), so it could never be replayed; nothing was stored. Ask the person to record it again, a little quicker.`);
+  const wrong = wrongOnLock({ locked: raw.locked, changes: raw.changed }, meta.surface, { w, h }, kept);
+  if (wrong) throw new WorkforceError('conflict', `Nothing was stored: ${wrong.reason}`);
+  if (replayLength(replayTiming(kept, (host) => px(elements[host].b, w, h))) > REPLAY_MAX_MS) throw new WorkforceError('bad_request', `Entering this recording would take longer than ${REPLAY_MAX_MS / 1000} s even with the pauses shortened (a very long press or swipe), so it could never be replayed; nothing was stored. Ask the person to record it again, a little quicker.`);
   const fingerprint = (Array.isArray(raw.clickables) ? raw.clickables.slice(0, MAX_CLICKABLES) : []).map(box).filter((b): b is Box => Boolean(b)).map((b) => norm(b, w, h));
   const screen: InputValue['screen'] = { w, h };
   if (finite(raw.screen.rotation)) screen.rotation = Math.round(raw.screen.rotation);
@@ -161,6 +179,7 @@ export function buildValue(raw: RawRecording, meta: { surface: Surface; device: 
     surface: meta.surface, device: meta.device, ...(meta.model ? { model: meta.model.slice(0, 80) } : {}), app,
     ...(str(raw.title) ? { title: str(raw.title) } : {}), ...(raw.locked ? { locked: true } : {}),
     screen, elements, strokes: kept, fingerprint, changes: raw.changed === true, status: 'ready', log: [], recorded: meta.at,
+    ...(kept.some((stroke) => stroke.dots) && (raw.dotsFrom === 'cells' || raw.dotsFrom === 'announcements') ? { dotsFrom: raw.dotsFrom } : {}),
   };
   return logged(value, { at: meta.at, agent: meta.agent, device: meta.device, action: 'record', result: 'recorded' });
 }
@@ -222,10 +241,19 @@ export function replayLength(strokes: ReadonlyArray<Pick<InputStroke, 't' | 'd'>
   return strokes.reduce((end, stroke, i) => Math.max(end, starts[i] + Math.max(1, stroke.d)), 0);
 }
 
-/** Whether every touch began and ended on an element with a readable label – only then would a replay notice a keypad that shuffled its keys. */
+/** The strokes as a replay times them: a pattern takes patternMs through its dots on the box `boxOf(host)` gives, the rest as recorded. */
+export function replayTiming(strokes: readonly InputStroke[], boxOf: (host: number) => Box | undefined): Array<{ t: number; d: number }> {
+  return retimed(strokes, strokes.map((stroke) => {
+    const b = stroke.dots ? boxOf(stroke.host ?? -1) : undefined;
+    return stroke.dots && b ? patternMs(dotCentres({ dots: stroke.dots, ...(stroke.grid ? { grid: stroke.grid } : {}) }, b)) : stroke.d;
+  }));
+}
+
+/** Whether every touch began and ended on an element with a readable label – only then would a replay notice a keypad that shuffled its keys.
+ *  A lock pattern counts as readable: a 3×3 grid of dots cannot shuffle. */
 export function labelsReadable(value: Pick<InputValue, 'strokes' | 'elements'>): boolean {
   if (!value.strokes.length) return false;
-  return value.strokes.every((stroke) => [stroke.p[0], stroke.p[stroke.p.length - 1]]
+  return value.strokes.every((stroke) => stroke.dots !== undefined || [stroke.p[0], stroke.p[stroke.p.length - 1]]
     .every((point) => Boolean(point) && point[3] >= 0 && value.elements[point[3]]?.label !== undefined));
 }
 
@@ -274,6 +302,8 @@ const shape = (w: number, h: number) => (w > h ? 'landscape' : 'portrait');
 export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
   const { w, h } = value.screen;
   const device = value.surface === 'android' ? 'phone' : 'window';
+  const wrong = wrongOnLock(value, value.surface, value.screen, value.strokes);
+  if (wrong) return { ok: false, code: wrong.code, reason: wrong.reason[0].toUpperCase() + wrong.reason.slice(1) };
   if (Math.abs(now.w - w) > 2 || Math.abs(now.h - h) > 2 || (finite(value.screen.rotation) && finite(now.rotation) && value.screen.rotation !== now.rotation)) {
     const turned = shape(now.w, now.h) !== shape(w, h);
     return { ok: false, code: 'size', reason: `The ${device} is ${Math.round(now.w)}×${Math.round(now.h)} ${shape(now.w, now.h)} now; it was recorded at ${w}×${h} ${shape(w, h)}. ${turned ? (value.surface === 'android' ? 'Turn the phone back' : 'Bring the window back to its size') : (value.surface === 'android' ? 'The display size changed' : 'Resize the window to the recorded size')}, or ask the person to record it again.` };
@@ -283,10 +313,15 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
     if (!value.locked && now.locked === true) return { ok: false, code: 'locked', reason: 'The phone is locked, and this was recorded in an app.' };
   }
   if (now.app && now.app !== value.app) return { ok: false, code: 'app', reason: `Another app is in front (${now.app.slice(0, 80)}); it was recorded in ${value.app}. Bring up the screen the description names.` };
-  if (replayLength(value.strokes) > REPLAY_MAX_MS) return { ok: false, code: 'long', reason: `Entering this recording would take longer than ${REPLAY_MAX_MS / 1000} s. Ask the person to record it again, a little quicker.` };
+  const tooLong: ReplayPlan = { ok: false, code: 'long', reason: `Entering this recording would take longer than ${REPLAY_MAX_MS / 1000} s. Ask the person to record it again, a little quicker.` };
+  const recordedBox = (host: number) => (value.elements[host] ? px(value.elements[host].b, w, h) : undefined);
+  if (replayLength(replayTiming(value.strokes, recordedBox)) > REPLAY_MAX_MS) return tooLong;
   const tol = toleranceOf(w, h);
   const usedElements = new Set<number>();
-  for (const stroke of value.strokes) for (const point of stroke.p) if (point[3] >= 0) usedElements.add(point[3]);
+  for (const stroke of value.strokes) {
+    for (const point of stroke.p) if (point[3] >= 0) usedElements.add(point[3]);
+    if (stroke.dots && Number.isInteger(stroke.host)) usedElements.add(stroke.host!);
+  }
   const needsTree = value.fingerprint.length > 0 || usedElements.size > 0;
   if (needsTree && (!now.readable || now.nodes.length === 0)) {
     return { ok: false, code: 'unreadable', reason: `The ${device} gives no readable layout now (it did at record time), so I cannot check that the buttons are where they were.` };
@@ -320,16 +355,26 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
     return { ok: false, code: 'title', reason: 'The window\'s title is not the one at record time (another page or account?), and no pressed button could be checked in its layout. Bring up the recorded window, then call again.' };
   }
   let moved = dx !== 0 || dy !== 0;
-  const starts = replayStarts(value.strokes);
+  const differs = (a: Box, b: Box) => a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2] || a[3] !== b[3];
+  // A lock pattern goes through the dot centres of the pattern view as it is now (input-pattern.ts), never a recorded trace.
+  for (const stroke of value.strokes) {
+    if (!stroke.dots) continue;
+    const live = mapped.get(stroke.host ?? -1), rec = recordedBox(stroke.host ?? -1);
+    if (!live || !rec) return { ok: false, code: 'missing', reason: 'The pattern view this recording drew on is not where it was (or is gone). This is not the recorded screen, or its layout changed.' };
+    if (live.some((n, k) => Math.abs(n - rec[k]) > 1)) moved = true; // the stored box is rounded to shares: under a pixel is no move
+  }
+  const timing = replayTiming(value.strokes, (host) => mapped.get(host));
+  if (replayLength(timing) > REPLAY_MAX_MS) return tooLong;
+  const starts = replayStarts(timing);
   const strokes: PlannedStroke[] = value.strokes.map((stroke, i) => ({
-    t: starts[i], d: stroke.d,
-    points: stroke.p.map(([nx, ny, , e]) => {
+    t: starts[i], d: timing[i].d,
+    points: stroke.dots ? dotCentres({ dots: stroke.dots, ...(stroke.grid ? { grid: stroke.grid } : {}) }, mapped.get(stroke.host!)!) : stroke.p.map(([nx, ny, , e]) => {
       const x = nx * w, y = ny * h;
       const element = e >= 0 ? value.elements[e] : undefined;
       const target = e >= 0 ? mapped.get(e) : undefined;
       if (!element || !target) return { x: x + dx, y: y + dy };
       const rec = px(element.b, w, h);
-      if (target[0] !== rec[0] || target[1] !== rec[1] || target[2] !== rec[2] || target[3] !== rec[3]) moved = true;
+      if (differs(target, rec)) moved = true;
       const sx = (target[2] - target[0]) / (rec[2] - rec[0]), sy = (target[3] - target[1]) / (rec[3] - rec[1]);
       return { x: target[0] + (x - rec[0]) * sx, y: target[1] + (y - rec[1]) * sy };
     }),
@@ -344,8 +389,10 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
   return { ok: true, strokes, moved, layoutChecked: needsTree, labelsChecked: labelsReadable(value) };
 }
 
-/** After one replay: did the screen change the way it did at record time? 'changed' when the app, the lock or the layout is another. */
+/** After one replay: did the screen change the way it did at record time? 'changed' when the app, the lock or the layout is another.
+ *  A lock-screen recording only when the phone is seen unlocked (PR 894 review 2, F1): a lockout countdown is no unlock. */
 export function judgeAfter(value: InputValue, before: ScreenNow, after: ScreenNow): 'changed' | 'same' {
+  if (value.surface === 'android' && value.locked) return after.locked === false ? 'changed' : 'same';
   if ((after.app ?? '') !== (before.app ?? '') || Boolean(after.locked) !== Boolean(before.locked)) return 'changed';
   if (Math.abs(after.w - before.w) > 2 || Math.abs(after.h - before.h) > 2) return 'changed';
   if (!after.readable) return before.readable ? 'changed' : 'same';
@@ -383,8 +430,11 @@ export function describeInput(agentText: string, value: InputValue, deviceName: 
     : `computer.enter_input on ${deviceName}, a window of ${value.app}, ${value.screen.w}×${value.screen.h} window`;
   const after = value.changes ? 'At record time the screen changed afterwards (unlocked or moved on); a replay after which the same screen still shows counts as failed.' : 'At record time the screen stayed the same afterwards (a drawing or a step before a confirm button).';
   const labels = labelsReadable(value) ? '' : ` ${NO_LABELS} If this app shuffles its keys, do not replay it.`;
+  const pattern = value.strokes.some((stroke) => stroke.dots)
+    ? ' It holds a lock pattern, stored as its dots: a replay waits until the screen is still and draws through the dot centres of the pattern view as it is then.'
+    : '';
   return [
     agentText.trim(),
-    `Autark: an input recording for ${where}. ${layoutWords(value)} ${after} Replay checks this layout first and touches nothing if it moved, a pressed element is gone, or the labels changed; one try per call.${labels}`,
+    `Autark: an input recording for ${where}. ${layoutWords(value)} ${after}${pattern} Replay checks this layout first and touches nothing if it moved, a pressed element is gone, or the labels changed; one try per call.${labels}`,
   ].filter(Boolean).join('\n\n').slice(0, 4000);
 }

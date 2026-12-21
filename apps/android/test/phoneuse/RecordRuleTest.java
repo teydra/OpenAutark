@@ -1,6 +1,6 @@
 // Owns: host checks of RecordRule – the element under a touch (the smallest clickable box), its label from a child text,
-// the kept points of a finger's way, the fingerprint and the change check; and that StepDeadline gives a recording and a
-// replay their own limits. Never: a device test.
+// the pattern view's element without its cells' words, typing no tap explains (task 2.1.74), the fingerprint and the
+// change check; and that StepDeadline gives a recording and a replay their own limits. Never: a device test.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
@@ -53,23 +53,30 @@ public final class RecordRuleTest {
         arrow.put("desc", "Enter");
         check(RecordRule.confirmKey(Arrays.asList(arrow), 0), "an unnamed key described as Enter");
 
-        int[] screen = { 1080, 2316 };
-        check(!RecordRule.drawn(Arrays.asList(new float[] { 300, 1500, 0 }, new float[] { 330, 1520, 90 }), screen), "a tap that wobbles is a tap");
-        check(RecordRule.drawn(Arrays.asList(new float[] { 270, 1300, 0 }, new float[] { 540, 1300, 200 }), screen), "from one pattern dot to the next is a drawing");
-        check(RecordRule.drawn(Arrays.asList(new float[] { 270, 1300, 0 }, new float[] { 800, 1300, 200 }, new float[] { 275, 1300, 400 }), screen), "a drawing that ends where it began is one too");
+        // Task 2.1.74: the pattern view's element keeps only its own label – its cells' words change while drawing.
+        List<Map<String, Object>> pattern = new ArrayList<>();
+        Map<String, Object> view = row(-1, "android.view.View", null, false, 0, 1500, 1080, 2400);
+        view.put("id", "com.android.settings:id/lockPattern");
+        view.put("desc", "Pattern area");
+        pattern.add(view);
+        pattern.add(row(0, "android.view.View", "Dot 1", true, 0, 1500, 360, 1800));
+        Map<String, Object> host = RecordRule.host(pattern.get(0));
+        check("Pattern area".equals(host.get("label")) && "com.android.settings:id/lockPattern".equals(host.get("id")) && host.get("b") != null, "the host keeps its class, id, bounds and own label");
+        Map<String, Object> bare = RecordRule.host(row(-1, "android.view.View", null, false, 0, 1500, 1080, 2400));
+        check(!bare.containsKey("label"), "a host without its own words takes none");
+        pattern.get(0).remove("desc");
+        check("Dot 1".equals(RecordRule.label(pattern, 0)) && !RecordRule.host(pattern.get(0)).containsKey("label"), "label() reaches into a cell, host() does not");
 
-        RecordRule.Track track = new RecordRule.Track(1_000);
-        track.add(100, 100, 1_000);
-        track.add(101, 101, 1_010); // under MIN_MOVE: only kept as the last position
-        track.add(110, 100, 1_020);
-        track.add(111, 100, 1_030);
-        List<float[]> kept = track.end();
-        check(kept.size() == 3, "small moves dropped, the last position kept: " + kept.size());
-        check(kept.get(0)[2] == 0 && kept.get(2)[2] == 30, "ms since the finger came down");
-
-        RecordRule.Track tap = new RecordRule.Track(5);
-        tap.add(50, 50, 5);
-        check(tap.end().size() == 1, "a tap is one point");
+        // Typing no tap explains spoils a take (a keyboard is another app, a paste no tap at all).
+        long s = 1_000_000_000L;
+        check(!RecordRule.typedWithoutClick(Arrays.asList(10 * s), Arrays.asList(10 * s + s / 5), 20 * s), "a keypad's key: the tap and the text change together");
+        check(!RecordRule.typedWithoutClick(Arrays.asList(10 * s), Arrays.asList(10 * s - s / 2), 20 * s), "the change may come before its tap's event");
+        check(RecordRule.typedWithoutClick(new ArrayList<Long>(), Arrays.asList(10 * s), 20 * s), "text with no tap at all");
+        check(RecordRule.typedWithoutClick(Arrays.asList(10 * s), Arrays.asList(10 * s, 10 * s + s / 10), 20 * s), "two changes, one tap");
+        check(RecordRule.typedWithoutClick(Arrays.asList(5 * s), Arrays.asList(10 * s), 20 * s), "a tap too long before");
+        check(!RecordRule.typedWithoutClick(new ArrayList<Long>(), Arrays.asList(10 * s), 10 * s + s / 2), "a change younger than the window is not judged yet: its tap may still come");
+        check(!RecordRule.typedWithoutClick(Arrays.asList(1 * s, 2 * s, 3 * s), Arrays.asList(1 * s, 2 * s, 3 * s), 20 * s), "a PIN: one change per key");
+        check(!RecordRule.typedWithoutClick(Arrays.asList(1 * s, 2 * s), Arrays.asList(s + s / 2, 2 * s + s / 2), 20 * s), "each change finds its own tap");
 
         List<List<Object>> before = RecordRule.clickables(rows);
         check(!RecordRule.changed("a", true, before, "a", true, RecordRule.clickables(rows)), "same app, lock and boxes");
@@ -80,20 +87,42 @@ public final class RecordRuleTest {
         // Review 06.12.2026: a recording the app got more of than the recorder is never stored.
         check(RecordRule.whileRecording(false, "screenshots") == null, "no recording: screen reads go on");
         check(String.valueOf(RecordRule.whileRecording(true, "screenshots")).contains("screenshots must wait"), "a recording runs: a screen read is refused");
-        check(RecordRule.incomplete(4, 0, 0, 0, 4) == null, "four taps passed on, four clicks: whole");
-        check(RecordRule.incomplete(1, 0, 0, 0, 0) == null, "a pattern swipe passes on without a click: whole");
-        check(RecordRule.incomplete(3, 0, 0, 0, 4) != null, "a click more than strokes passed on: a touch slipped through the faded layer");
-        check(RecordRule.incomplete(3, 1, 0, 0, 3) != null, "a finger Android cancelled on the layer");
-        check(RecordRule.incomplete(3, 0, 1, 0, 3) != null, "a passed-on stroke Android cancelled");
-        check(RecordRule.incomplete(64, 0, 0, 1, 64) != null, "more strokes than a recording holds");
-        // Re-review 06.12.2026: Android folds events of one type within notificationTimeout into the newest – counting clicks needs 0.
-        check(RecordRule.clickCountTimeout(true, 1000) == 0, "while clicks are counted, every click arrives on its own");
+        // Review of PR 894, M1: the PC keeps a stored secret ready only for a refusal that says nothing was touched.
+        check(String.valueOf(RecordRule.whileRecording(true, "touches")).endsWith(" Nothing was touched."), "a refusal while recording says nothing was touched");
+        // Review of PR 894, S1, S6: a pattern from the lock screen is kept only as the try that unlocked the phone.
+        check(RecordRule.STILL_LOCKED.equals(RecordRule.unlockRefusal(true, true, false, true)), "still locked after the pattern: refused");
+        check(RecordRule.STILL_LOCKED.equals(RecordRule.unlockRefusal(true, true, true, true)), "locked again afterwards: refused");
+        check(RecordRule.UNLOCKED_OTHERWISE.equals(RecordRule.unlockRefusal(true, true, false, false)), "unlocked, but not right after the pattern: refused");
+        check(RecordRule.unlockRefusal(true, true, true, false) == null, "the pattern unlocked the phone: kept");
+        check(RecordRule.unlockRefusal(true, false, false, true) == null, "no pattern (a SIM PIN keeps the phone locked): not this rule's");
+        check(RecordRule.unlockRefusal(false, true, false, true) == null, "a pattern in Settings: not this rule's");
+        for (String why : new String[] { RecordRule.STILL_LOCKED, RecordRule.UNLOCKED_OTHERWISE, RecordRule.IN_PAUSE }) check(!why.matches(".*\\d.*"), "a refusal names no number");
+        // Review 2 of PR 894, F2: in time means when the keyguard opened, not when the recording looked (a slow look kept nothing).
+        long end = 5_000_000_000L, ms = 1_000_000L;
+        check(RecordRule.unlockedBy(end, end + 1_900 * ms), "opened 1.9 s after the try: in time");
+        check(RecordRule.unlockedBy(end, end + RecordRule.UNLOCK_MS * ms), "opened right at the limit: in time");
+        check(RecordRule.unlockedBy(end, end), "opened at the try's end: in time");
+        check(!RecordRule.unlockedBy(end, end + 2_100 * ms), "opened 2.1 s after the try: not in time");
+        check(!RecordRule.unlockedBy(end, end - 50 * ms), "opened before the try ended: something else opened it");
+        check(!RecordRule.unlockedBy(end, -1), "never seen open: not in time");
+        check(!RecordRule.unlockedBy(-1, end), "no try on the lock screen: not in time");
+        check(RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, end + 1_900 * ms), false) == null, "opened 1.9 s after the try, looked at later: kept");
+        check(RecordRule.UNLOCKED_OTHERWISE.equals(RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, end + 2_100 * ms), false)), "opened 2.1 s after the try: refused");
+        check(RecordRule.STILL_LOCKED.equals(RecordRule.unlockRefusal(true, true, RecordRule.unlockedBy(end, -1), true)), "never opened, still locked: refused");
+        // F4: a try that began after the lock screen opened is no part of the unlock.
+        check(RecordRule.afterUnlock(end + 1, end), "began after the unlock: not kept");
+        check(!RecordRule.afterUnlock(end, end), "began at the unlock reading: still the lock screen's");
+        check(!RecordRule.afterUnlock(end - 1, end), "began before the unlock: kept");
+        check(!RecordRule.afterUnlock(end, -1), "not unlocked yet: kept");
+        // 21.12.2026: the person's touches reach the phone live, so no touch of the AI may mix into them.
+        for (String op : new String[] { "tap", "bubble_tap", "swipe", "type", "key", "gesture", "open", "notification_action" }) check(RecordRule.TOUCHING.contains(op), op + " touches the phone");
+        check(!RecordRule.TOUCHING.contains("tree") && !RecordRule.TOUCHING.contains("record"), "a read or the recording itself is no touch");
+        // Re-review 06.12.2026: Android folds events of one type within notificationTimeout into the newest – counting clicks
+        // and a pattern's dots needs 0.
+        check(RecordRule.clickCountTimeout(true, 1000) == 0, "while recording, every event arrives on its own");
         check(RecordRule.clickCountTimeout(false, 1000) == 1000, "afterwards the configured timeout again");
-        check(RecordRule.realFinger(true, false), "a touchscreen finger is recorded");
-        check(!RecordRule.realFinger(true, true), "adb's input tap (a virtual device) is not");
-        check(!RecordRule.realFinger(false, false), "a touch without a known device is not");
 
-        check(StepDeadline.limitMs("record", false, 90_000, 0) > 2 * 90_000 && StepDeadline.limitMs("record", false, 90_000, 0) < 200_000, "a recording waits for the person (90 s to tap Start, a fresh 90 s for Stop), under the PC's 200 s (RECORD_WAIT_MS)");
+        check(StepDeadline.limitMs("record", false, 90_000, 0) > 2 * 90_000 && StepDeadline.limitMs("record", false, 90_000, 0) < 200_000, "a recording waits for the person (90 s to tap Start, a fresh 90 s for Save), under the PC's 200 s (RECORD_WAIT_MS)");
         check(StepDeadline.limitMs("gesture", false, 60_000, 15_000) == 20_000, "a replay its length and 5 s");
         check(StepDeadline.limitMs("gesture", false, 60_000, 500) == StepDeadline.STEP_MS, "a short replay the ordinary limit");
         System.out.println("RecordRuleTest: " + assertions + " assertions passed");
