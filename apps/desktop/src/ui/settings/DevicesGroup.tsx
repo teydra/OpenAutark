@@ -3,7 +3,8 @@
 // "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
 // others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
-// "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Belongs to (BelongsTo.tsx), Wake, Remove.
+// "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Belongs to (BelongsTo.tsx), Wake, Remove;
+// a PC's row names its security mode, the same on every device, and a member's PC's has Security… on a CEO's device (2.1.83).
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
 // Owns: these groups and rows. Never: shows keys or a link's secret as text.
@@ -18,6 +19,7 @@ import { listTime } from '../lib/format.ts';
 import { isPersonSession, people } from '../lib/people.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import type { MenuSection } from '../lib/popover.tsx';
+import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
@@ -30,6 +32,8 @@ import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORG
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 import { hereTitle } from './place.ts';
+import { modeTitle } from './security-model.ts';
+import { shownPc } from './SecurityPage.tsx';
 
 /** The device list: the window's one list (lib/devices.ts – live from the device, again whenever the connection opens, kept
  *  current by its events); on a phone or browser the kept one until then. */
@@ -71,11 +75,14 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
   };
   const wake = () => void inline.run(() => wakePc(device), `Waking ${device.name}`);
   const removable = !device.self && props.ceo && can('devices.revoke'); // only a CEO's device removes devices
+  // 2.1.83: a CEO's device sets a member's PC's mode and switches on Settings › Security (shownPc picks it there)
+  const securable = props.ceo && device.kind === 'pc' && device.member === true && !device.self && device.status !== 'revoked' && can('devices.setSecurity');
   const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked' && device.kind !== 'browser'; // a browser is whose sign-in it holds
   const sections = (): MenuSection[] => [{ items: [
     ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
     ...(can('devices.commOnly') && device.status !== 'revoked' ? [{ label: commOnly ? COMM_ONLY_OFF : COMM_ONLY, onSelect: () => void flipCommOnly() }] : []),
     ...(givable ? [{ label: BELONGS_TO, onSelect: () => setGiving(true) }] : []),
+    ...(securable ? [{ label: 'Security…', onSelect: () => { shownPc.value = device.id; navigate({ view: 'settings', section: 'security' }); } }] : []),
     ...(props.wakes && can('devices.wake') && canWake(device) ? [{ label: 'Wake', onSelect: wake }] : []),
     ...(removable ? [{ label: 'Remove', danger: true, onSelect: () => void remove() }] : []),
   ] }];
@@ -86,7 +93,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = device.name; event.currentTarget.blur(); } }} />
     : <><span class={`dot ${dot}`} aria-hidden="true" /> {device.n !== undefined && <span class="device-n" title={`Device ${device.n}`}>{device.n}</span>} {device.name}</>;
   const personName = (id: string) => people.value.find((person) => person.id === id)?.name;
-  const hint = [deviceHint(device, personName, listTime), commOnly ? COMM_ONLY : '', device.kind === 'pc' ? device.caps.version ?? '' : '', linkHint(device)];
+  const hint = [deviceHint(device, personName, listTime), commOnly ? COMM_ONLY : '', device.kind === 'pc' ? device.caps.version ?? '' : '', device.kind === 'pc' && device.security ? modeTitle(device.security.mode) : '', linkHint(device)]; // the mode: the same on every device (2.1.83)
   return (<>
     <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve menu={sections} inline={inline}>
       {sections()[0]!.items.length > 0 && (

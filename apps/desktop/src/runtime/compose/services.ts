@@ -28,6 +28,8 @@ import { watchPages } from '../root/pages.ts';
 import { fixedKeyCipher, SecretVault } from '../secrets/service.ts';
 import { createSecurity } from '../security/service.ts';
 import { securityTopics } from '../security/topics.ts';
+import { sharePcSecurity } from '../security/pc-security.ts';
+import { endFullAutark } from '../security/full-autark.ts';
 import { isPayment, vaultRefusal } from '../security/policy.ts';
 import { Blobs } from '../files/store.ts';
 import { needBlob, onArrival } from '../devices/sync/blobs.ts';
@@ -360,10 +362,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // A ping answers this PC's load: free memory and the turns at work (devices/load.ts; the dispatcher exists by then), and its security mode (Umzug 21.11.2026).
   // identity-sync P4: each device row names its user as the legend does (Settings › Devices)
   const userName = (n: number): string | undefined => { try { return s.numbers?.user(n)?.name; } catch { return undefined; } };
-  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName });
+  const userRole = (n: number): 'ceo' | 'member' | undefined => { try { return s.numbers?.user(n)?.role; } catch { return undefined; } };
+  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName, userRole });
   s.devices = mesh;
   // "Agents may work on this device" is one switch for all companies of this PC – settled before an agent is made or runs.
   shareAgentsOff({ db, clock, numbers: s.numbers, bus, shared: settings.onThisPc, told: (ref) => mesh.emit(ref), log });
+  // 2.1.83: a PC's security on its devices row – a member's PC takes a CEO's word, every device shows each PC's mode (security/pc-security.ts)
+  sharePcSecurity({ db, numbers: s.numbers, bus, settings, told: (ref) => mesh.emit(ref), modeChanged: () => endFullAutark(s, clock.now()), log });
 
   // 08.12.2026: the gate counts Windows' commit and Linux/macOS pressure too, frees Autark's own memory before a turn waits
   // (agents/memory-relief.ts) and tells a long wait – in the turn's live line and, through the log's warn, in STATUS.md.

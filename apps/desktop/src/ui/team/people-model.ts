@@ -7,11 +7,13 @@
 // F13/F14 (owner 15.11.2026): who is in the org chart and who still sits under "Invited" (splitInvited: a person counts
 // once they joined). F13: the role choice – a member or a second CEO – and its line (ROLE_OPTIONS, roleHint).
 // CEO 16.12.2026 (task 2.1.28): nobody fills in person fields any more – a person comes by one click on Accept, named
-// by the joining device, so newPersonOf and team/person-fields.tsx are gone.
+// by the joining device, so newPersonOf and team/person-fields.tsx are gone. 2.1.83: what "Remove access" says goes
+// (accessGoesText: their devices by name).
 // Owns: these derivations. Never: calls the runtime or renders.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import type { Device } from '../../shared/model/devices.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { externalIds } from '../../shared/model/external-contacts.ts';
 import { isHumanActor, OWNER_ALIAS } from '../../shared/model/people.ts';
@@ -35,6 +37,21 @@ export function managerOptions(selfId: string | undefined, people: readonly Pers
     out.push({ value: agent.id, label: `${agent.name}${agent.role ? ` · ${agent.role}` : ''} (agent)` });
   }
   return out;
+}
+
+/**
+ * 2.1.83 (review of PR 903): the body of "Remove access" – which devices go, by name, so nobody learns afterwards that a
+ * PC left the company: a PC in the devices list that joined for them (its person, or a member's PC under their name, as
+ * Settings › Devices pairs them) and their phones and browsers. A list not loaded yet names none: then it says that their
+ * PCs leave the company.
+ */
+export function accessGoesText(person: Pick<Person, 'id' | 'name' | 'devices'>, devices: ReadonlyArray<Pick<Device, 'name' | 'personId' | 'userName' | 'member' | 'self' | 'status'>>): string {
+  const pcs = devices.filter((device) => !device.self && device.status !== 'revoked' && (device.personId === person.id || (device.member === true && device.userName === person.name)));
+  const names = [...new Set([...pcs, ...(person.devices ?? [])].map((device) => device.name.trim()).filter(Boolean))];
+  const rest = 'They leave their chats and their open work goes back to the team. Their messages stay.';
+  return names.length
+    ? `Their devices go: ${names.join(', ')} – signed out at once and out of the company's devices list. ${rest}`
+    : `Their devices are signed out at once and their PCs leave the company's devices list. ${rest}`;
 }
 
 /** F13: the role choice – a member of the organisation, or a second CEO beside the owner. */

@@ -101,21 +101,35 @@ test('a My ID join: one of that person\'s devices – no person to name, the dev
   assert.equal(b.repo.get(a.identity.deviceId)?.joinedAs, undefined);
 });
 
-test('a Company ID join that names nobody is always a new person – a device name never picks one (two people\'s phones are both called "iPhone")', async () => {
-  const { world, a } = await companyOf();
+test('2.1.83: a Company ID join that names nobody cannot be accepted until it does – no nameless person called like the PC, and the same PC joining again takes its person', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
   await settle();
   const companyId = a.company.ids().companyId!;
+  const humans = () => a.numbers.users().filter((user) => user.kind === 'human' && user.status !== 'removed');
+  const before = humans().length;
   const users: number[] = [];
-  for (const [at, name] of ['iPhone', 'iPhone', "Alpha's owner"].entries()) {
-    const dev = await world.add(name, `http://10.0.0.${at + 2}:47812`, { setUp: false });
+  // ORENDA: DESKTOP-JPMISCG joined four times, each a new key, and each Accept made one more person called "DESKTOP-JPMISCG"
+  for (const [at, device] of ['DESKTOP-JPMISCG', 'DESKTOP-JPMISCG', "Alpha's owner"].entries()) {
+    const dev = await world.add(device, `http://10.0.0.${at + 2}:47812`, { setUp: false });
     await world.ask(dev, companyId);
     const row = a.remote.state().incoming[0]!;
     assert.equal(row.proposedName, undefined);
+    assert.throws(() => a.remote.decide(row.id, true), /has not said who joins yet/, `${device}: Accept waits for a name`);
+    assert.equal(a.remote.state().incoming[0]?.id, row.id, 'the request stays open for the name');
+    assert.equal(humans().length, before + (at ? 1 : 0), 'nobody was made');
+    await dev.remote.joinAs(at === 2 ? 'Cid' : 'Lukas'); // the device's own name never picks a person – also one that is a person's name
+    await settle();
     a.remote.decide(row.id, true);
     await settle(20);
+    assert.equal(dev.remote.state().outgoing?.status, 'accepted');
     users.push(dev.numbers.self()!.user);
+    dev.findable = false;
   }
-  assert.equal(new Set([a.numbers.self()!.user, ...users]).size, 4, `four people, never one for two: ${users}`);
+  assert.equal(users[1], users[0], 'the PC joining again is Lukas\'s device again, not one more person');
+  assert.notEqual(users[2], a.numbers.self()!.user, 'a device called like the owner is not the owner\'s');
+  assert.deepEqual(humans().map((user) => user.name).filter((name) => /DESKTOP/.test(name)), [], 'no person called like the PC');
+  assert.equal(humans().length, before + 2, 'Lukas and Cid');
 });
 
 test('a third device accepted by the second is taken by the first through the row the second signed', async () => {
@@ -203,13 +217,14 @@ test('a Company ID join under a name two people share: given with the code it en
   const a = await world.add('Alpha', 'http://10.0.0.1:47812');
   await settle();
   const companyId = a.company.ids().companyId!;
-  for (const [n, name] of [[2, 'Bea'], [3, undefined]] as const) { // the second names nobody: a new person called like its device
+  for (const [n, name] of [[2, 'Bea'], [3, 'Bee']] as const) {
     const one = await world.add('Bea', `http://10.0.0.${n}:47812`, { setUp: false });
     await world.ask(one, companyId, name);
     a.remote.decide(a.remote.state().incoming[0].id, true);
     await settle(20);
     one.findable = false;
   }
+  a.db.run(`UPDATE people SET name = 'Bea' WHERE name = 'Bee'`); // renamed later: two people share the name
   assert.equal(a.numbers.users().filter((user) => user.name === 'Bea').length, 2, 'two people called Bea');
   const c = await world.add('Charlie-PC', 'http://10.0.0.4:47812', { setUp: false });
   await world.ask(c, companyId, 'Bea').catch(() => undefined);
