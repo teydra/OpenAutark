@@ -43,8 +43,9 @@ export interface DeleteQuestion {
   choices: Array<{ value: 'here' | 'all'; label: string; hint: string }>;
 }
 
-/** The sentence under "All my devices": who goes, who keeps it; `phone` on the phone's list. */
-function allHint(employee: boolean | undefined, phone: boolean): string {
+/** The sentences under "All my devices": who goes, who keeps it; `phone` on the phone's list. Always two or more, each
+ *  with its period (the hint rule for several sentences). */
+function allSentences(employee: boolean | undefined, phone: boolean): string {
   const goes = 'It goes from all your PCs and phones – one that is off now deletes it when it next connects.';
   const who = employee === undefined ? ' In a company of someone else you leave it; in your own, the people who work in it keep their copy.'
     : employee ? ' You leave the company: it takes you off its people.' : ' The people who work in it keep their copy.';
@@ -58,7 +59,7 @@ export function deleteQuestion(entry: CompanyEntry): DeleteQuestion {
     + (entry.current ? ' This window closes and another company opens.' : '');
   const here = 'Your other devices keep it. To keep a copy, use Export… first.'
     + (entry.running === false ? ' It does not run, so linked devices are not told – open it first to leave them cleanly.' : '');
-  const all = allHint(entry.role === undefined ? undefined : entry.role === 'employee', false)
+  const all = allSentences(entry.role === undefined ? undefined : entry.role === 'employee', false)
     + (entry.running === false ? ' It does not run: open it first.'
       : entry.linkedPcs?.length === 0 ? ' No other PC has it, so a phone that is offline now keeps a pairing that no longer works.' : '');
   return { title: `Delete ${entry.label}?`, body, choices: [{ value: 'here', label: 'Only this device', hint: here }, { value: 'all', label: 'All my devices', hint: all }] };
@@ -70,8 +71,8 @@ export function phoneDeleteQuestion(name: string): DeleteQuestion {
     title: `Delete ${name}?`,
     body: 'Its pairing, unsent messages and drafts on this phone go.',
     choices: [
-      { value: 'here', label: 'Only this phone', hint: 'Your PCs keep it, and this phone is taken off its devices.' },
-      { value: 'all', label: 'All my devices', hint: allHint(undefined, true) },
+      { value: 'here', label: 'Only this phone', hint: 'Your PCs keep it, and this phone is taken off its devices' },
+      { value: 'all', label: 'All my devices', hint: allSentences(undefined, true) },
     ],
   };
 }
