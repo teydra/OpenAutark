@@ -19,9 +19,9 @@ export const WHOLE_LINE = 1200;
 /** Lines of a range shown at most (key lines first, then the matching ones). */
 export const RANGE_LINES = 4;
 /** Reciprocal rank fusion: a place's vote is 1 / (K + rank); a small K trusts each list's top more. */
-export const FUSE_K = 8;
-/** Words of the focus searched at most, the rarest first. */
-export const FOCUS_WORDS = 40;
+export const FUSE_K = 5;
+/** Words of the focus searched at most, the rarest first (tuned on the tune half of the recall bench: 60 beat 20, 40 and 80). */
+export const FOCUS_WORDS = 60;
 
 /** A vote of one search for one piece: its rank in that search's list (0 = best). */
 export interface Vote { piece: string; rank: number }
