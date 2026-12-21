@@ -363,6 +363,48 @@ test('pattern: AOSP LockPatternView registers exactly the recorded dots along th
   }
 });
 
+// Samsung One UI (the CEO's S23, 21.12.2026): the pattern view exposes no dots, so the person draws on Autark's pad over it
+// and the phone maps the finger path onto the view's grid (dotsFrom 'touch'). Its dots sit at 0.22 / 0.5 / 0.78 of the
+// view's box (96 px padding on a 1200 px view, 336 px cells), not at the formula's 1/6 / 1/2 / 5/6.
+const SAMSUNG_PAD: Pad = { l: 96, r: 96, t: 96, b: 96 };
+
+test('pattern from touch (2.1.74, S23): top-left → centre → … on a Samsung-padded view, replayed on a shifted screen, registers exactly those dots – the first move goes 1 → 5, never sideways', () => {
+  const grid = gridOf(HOST, SAMSUNG_PAD);
+  assert.deepEqual(grid.slice(0, 2), [0.22, 0.22]);
+  assert.deepEqual(grid.slice(8, 10), [0.5, 0.5]);
+  assert.deepEqual(grid.slice(16, 18), [0.78, 0.78]);
+  const dots = [1, 5, 9, 6, 3];
+  const value = buildValue({ ...patternRaw(dots, { grid }), dotsFrom: 'touch' }, meta);
+  assert.equal(value.dotsFrom, 'touch');
+  assert.deepEqual(value.strokes[0].dots, dots);
+  assert.deepEqual(value.strokes[0].grid, grid);
+  const back = parseInput(serializeInput(value));
+  assert.deepEqual(back, value);
+  for (const [dx, dy] of [[0, 0], [-30, 210], [40, -300]]) {
+    const plan = planReplay(back, lockScreen(dx, dy));
+    assert.ok(plan.ok, plan.ok ? '' : plan.reason);
+    const live = shift(HOST, dx, dy);
+    const stroke = plan.strokes[0];
+    dots.forEach((dot, i) => {
+      const want = aospCentre(dot, live, SAMSUNG_PAD);
+      assert.ok(Math.abs(stroke.points[i].x - want.x) <= 1 && Math.abs(stroke.points[i].y - want.y) <= 1, `dot ${i + 1} at shift ${dx},${dy}`);
+    });
+    // The old bug went sideways from 1 to 2 (or down to 4): the first move is a diagonal down to the centre.
+    assert.ok(stroke.points[1].x - stroke.points[0].x > 300 && stroke.points[1].y - stroke.points[0].y > 300);
+    for (const factor of [0.6, 0.85]) {
+      for (const enlarge of [false, true]) {
+        const got = aospRegisters(stroke, live, factor, enlarge, SAMSUNG_PAD);
+        assert.deepEqual(got, dots, `shift ${dx},${dy} factor ${factor} enlarge ${enlarge}`);
+        assert.deepEqual(got.slice(0, 2), [1, 5]);
+      }
+    }
+  }
+  // An unknown word is not kept; the pattern still is.
+  const guessed = buildValue({ ...patternRaw(dots, { grid }), dotsFrom: 'guess' as never }, meta);
+  assert.equal(guessed.dotsFrom, undefined);
+  assert.deepEqual(guessed.strokes[0].dots, dots);
+});
+
 test('pattern: every segment takes at least 150 ms at one speed of at most 1 px/ms, within the replay limit', () => {
   for (const box of [HOST, [570, 2000, 870, 2300] as Box]) {
     for (const dots of PATTERNS) {

@@ -114,7 +114,8 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
   call is refused while one is open, so I never start another until the first ended – and the end says why (✕, the
   task stopped, no Start within 90 s, no Save within 90 s, or 180 s in all after "Try again"). The phone shows the person "Time is up. Nothing was saved." first.
   A lock pattern is stored as its dots (which of the 3×3 dots, in order), not as the finger's trace; the result says only
-  how the phone read them (`dotsFrom`: the view's cells, or its announcements). If the phone cannot read the dots it
+  how the phone read them (`dotsFrom`: the view's cells, its announcements, or `touch` – the person's finger path over
+  the pattern, mapped onto its dots, where the view shows none, as on Samsung). If the phone cannot read the dots it
   stores nothing and says so. A lock-screen recording an older app made as a finger trace is refused with nothing
   touched: the person records it again.
 - The description is how a later replay finds the right screen: the app or screen and the layout in words ("S9 lock
