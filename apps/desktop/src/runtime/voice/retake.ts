@@ -7,7 +7,8 @@
 // plain body, the tags as meta.marks, never seen in the field, the shown message or a copy – and is stored with the file.
 // The message's delivery waits for it up to a minute (chat/delivery.ts DictationWait, DICTATION_WAIT_MS). A model that hears gets the
 // recording itself (context/voice-input.ts): nothing is heard twice for it. settings.voice.retake: 'auto' (default) hears
-// again on a free account or a larger plan, not on a $20 plan that runs out fast (SMALL_PLANS); 'on' on any plan; 'off' never.
+// again on any free or plan account, a $20 plan too (owner 21.12.2026: "auch im 20-Dollar-Plan"); 'off' never. A stored
+// 'on' (the old "also on $20 plans") is 'auto' now.
 // The same rule holds for every other recording (owner 20.12.2026): an attached sound file, a task's or an answer's recording,
 // the float bar's, a call's – each first heard plainly (voice/transcribe.ts) – is heard again the same way (file()) when the
 // model that reads it cannot hear; its tagged text replaces the stored transcript (context/attachments.ts waits for it, as
@@ -16,9 +17,7 @@
 // pay-per-use key, hears a recording twice, overwrites words someone changed meanwhile, or logs a transcript.
 
 import { existsSync } from 'node:fs';
-import type { Account } from '../../shared/model/providers.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import { accountCharge } from '../../shared/model/charge.ts';
 import { chosenFor } from '../../shared/model/models-uses.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { cleanMarks, MARK_CLOSE, SPEAKER_OPEN, spansFromInline } from '../../shared/voice/marks.ts';
@@ -32,45 +31,37 @@ import { storedForAgent, storeHearing } from './hear-file.ts';
 import { CONTEXT_CHARS, LISTEN_TIMEOUT_MS, listenSkip, NO_SPEECH, spokenText } from './listen-transcribe.ts';
 
 
-/** Plans at about $20 a month, per provider (Account.plan): their limits run out fast, so 'auto' hears nothing again on them. */
-export const SMALL_PLANS: Readonly<Record<string, readonly string[]>> = { codex: ['go', 'plus'], claude: ['pro'], anthropic: ['pro'] };
 /** A message older than this is not heard again (rows a linked PC brings later, old edits). */
 export const RETAKE_FRESH_MS = 10 * 60_000;
 /** The chat lines the listener reads as context. */
 const CONTEXT_LINES = 6;
 
-export type RetakeChoice = 'auto' | 'on' | 'off';
-
-export const smallPlan = (account: Pick<Account, 'provider' | 'plan'>): boolean =>
-  !!account.plan && (SMALL_PLANS[account.provider] ?? []).includes(account.plan.toLowerCase());
+export type RetakeChoice = 'auto' | 'off';
 
 type Retakes = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<RuntimeServices, 'clock'>>;
 
 function choice(s: Pick<RuntimeServices, 'settings'>): RetakeChoice {
-  try { const value = s.settings.get().voice?.retake; return value === 'on' || value === 'off' ? value : 'auto'; } catch { return 'auto'; }
+  try { return s.settings.get().voice?.retake === 'off' ? 'off' : 'auto'; } catch { return 'auto'; }
 }
 
 /**
  * The accounts kept out of a hearing-again turn, or undefined when no free or plan account may hear one now: the
- * pay-per-use keys always, the small plans too under 'auto', everything under 'off'.
+ * pay-per-use keys always, everything under 'off'.
  */
 export function retakeAvoid(s: Retakes): string[] | undefined {
-  const picked = choice(s);
-  if (picked === 'off') return undefined;
+  if (choice(s) === 'off') return undefined;
   let options: ReturnType<typeof listenOptions>;
   try { options = listenOptions(s, 'stt'); } catch { return undefined; }
   const paid = new Set(options.paid.map((account) => account.id));
   const kept = new Set([...paid, ...(options.scoped ?? [])]);
-  const small: string[] = [];
   let open = false;
   for (const model of options.models) {
     for (const account of s.accounts.candidates(model.engine, model.model)) {
       if (kept.has(account.id) || account.provider !== model.provider || (model.accounts.length && !model.accounts.includes(account.id))) continue;
-      if (picked === 'auto' && accountCharge(account) === 'plan' && smallPlan(account)) small.push(account.id);
-      else open = true;
+      open = true;
     }
   }
-  return open ? [...paid, ...small] : undefined;
+  return open ? [...paid] : undefined;
 }
 
 /** The model an agent most likely runs on: its own, else the company's work model (undefined: the router picks). */

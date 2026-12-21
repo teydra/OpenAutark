@@ -76,9 +76,10 @@ export interface VoiceSettings {
   localStt?: string;
   /**
    * A voice message for an agent whose model cannot hear (owner 20.12.2026, runtime/voice/retake.ts): 'auto' (default) –
-   * heard once more, tagged, by a model that hears on a free account or a plan above $20; 'on' – on any plan; 'off' – never.
+   * heard once more, tagged, by a model that hears on any free or plan account, a $20 plan too (owner 21.12.2026); 'off' –
+   * never. A pay-per-use key is never billed for it. An older stored 'on' reads as 'auto'.
    */
-  retake?: 'auto' | 'on' | 'off';
+  retake?: 'auto' | 'off';
 }
 
 /**
