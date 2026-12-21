@@ -298,7 +298,7 @@ final class RecordOverlay {
             status = id != 0 ? context.getResources().getDimensionPixelSize(id) : px(24);
         }
         int left = Build.VERSION.SDK_INT >= 29 ? RecordPlace.NO_CUTOUT : RecordPlace.UNKNOWN, right = 0;
-        if (cutout != null) {
+        if (Build.VERSION.SDK_INT >= 28 && cutout != null) { // the check only tells lint: a cutout is read on 29+ alone
             int from = Integer.MAX_VALUE, to = -1;
             for (Rect hole : cutout.getBoundingRects()) {
                 if (hole.isEmpty() || hole.top >= Math.max(status, 1)) continue; // a cutout at the side or bottom leaves the band free
