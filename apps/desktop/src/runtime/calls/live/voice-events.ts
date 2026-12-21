@@ -91,9 +91,10 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       if (!live() || refused || !text.trim()) return;
       if (heard.unasked) return; // spoken filler ("one moment…"): said aloud, kept nowhere – the one place that decides what is stored
       const agentId = heard.by ?? speaking(); // an engine that stores its own row names its author, the label is that agent
-      const name = hub.nameOf(entry, agentId);
-      store(hub, entry, (id, model) => ({ body: text.trim(), authorId: agentId, authorKind: 'agent', silent: true, meta: { via: 'voice', model, call: { id, participant: `agent:${agentId}`, name, spoken: true, voice: 'realtime' } } }));
-      hub.addLine(entry, { at: hub.nowMs(), who: 'voice', name, agentId, text: text.trim(), words: heard.words || wordCount(text), heard: heardOf(text, heard.heardChars) });
+      const name = agentId ? hub.nameOf(entry, agentId) : 'Voice';
+      // without an agent in the call the words are the call's line only: a chat row needs an agent as its author
+      if (agentId) store(hub, entry, (id, model) => ({ body: text.trim(), authorId: agentId, authorKind: 'agent', silent: true, meta: { via: 'voice', model, call: { id, participant: `agent:${agentId}`, name, spoken: true, voice: 'realtime' } } }));
+      hub.addLine(entry, { at: hub.nowMs(), who: 'voice', name, ...(agentId ? { agentId } : {}), text: text.trim(), words: heard.words || wordCount(text), heard: heardOf(text, heard.heardChars) });
       hub.parts?.answered(entry);
     },
     // barge-in: the engine cuts its own audio; the person's words follow as transcripts – and they hold the floor (rule 0)
@@ -103,6 +104,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       refused = !hub.mouths.admit(entry, key);
       if (refused) return;
       const agentId = (startedAs = speaker());
+      if (!agentId) return; // no agent in the call yet: nobody to mark as speaking
       hub.setSpeaking(entry, agentId, true);
       // floor on: the shared voice answers for the one the floor brought in, so its answer uses up that `next`, as on main
       const next = entry.state.floor?.next?.agentId;
@@ -111,19 +113,25 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     // audio chunks come many times a second: the floor needs one sign of life per half second (its guard waits 2.5 s)
     answerDelta: () => {
       const floor = entry.state.floor;
-      if (floor && live() && !refused && !(floor.aliveAt !== undefined && hub.nowMs() - floor.aliveAt < 500)) answer(speaking(), 'delta');
+      const agentId = speaking();
+      if (floor && agentId && live() && !refused && !(floor.aliveAt !== undefined && hub.nowMs() - floor.aliveAt < 500)) answer(agentId, 'delta');
     },
     answerDone: () => {
       if (!live()) return;
       if (refused) { refused = false; return; }
       const agentId = speaking();
       startedAs = undefined;
-      hub.setSpeaking(entry, agentId, false);
-      answer(agentId, 'done');
+      if (agentId) { hub.setSpeaking(entry, agentId, false); answer(agentId, 'done'); }
       hub.parts?.answered(entry);
-      hub.answerDone(entry, agentId); // the listener pass (gate-wiring.ts): does a listening agent want to add something?
+      if (agentId) hub.answerDone(entry, agentId); // the listener pass (gate-wiring.ts): does a listening agent want to add something?
     },
-    delegated: (request, mode) => { if (live() && request.trim()) hub.parts?.delegated(entry, speaker(), request.trim(), mode); },
+    delegated: (request, mode) => {
+      if (!live() || !request.trim()) return;
+      const agentId = speaker();
+      // a call without an agent has nobody to hand work to – never a wake for no one ('')
+      if (!agentId) { hub.services().log.warn('call hand-over without an agent', { callId: entry.state.callId }); return; }
+      hub.parts?.delegated(entry, agentId, request.trim(), mode);
+    },
     toolCall: async (name, args) => (live() && hub.parts ? hub.parts.toolCall(entry, name, args) : 'The call has ended.'),
     usage: (usage) => {
       if (!live() || !entry.state.voice) return;
@@ -138,7 +146,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const agentId = speaking();
       entry.voices.delete(key); // this voice only: the call's other sessions go on – first, so no held word goes into it
       if (entry.ear === key) entry.ear = undefined;
-      if (entry.state.floor && !refused) answer(agentId, 'end'); // a holder whose session went is no holder
+      if (entry.state.floor && !refused && agentId) answer(agentId, 'end'); // a holder whose session went is no holder
       if (key !== SHARED_VOICE) { hub.mouthChanged(entry); hub.mouths.closed(entry, key); } // its agent speaks in the shared voice again
       hub.touch(entry, true);
     },

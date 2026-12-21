@@ -69,6 +69,7 @@ test('the face says why an agent came in, without naming a model: a name said as
   assert.equal(whyLine({ by: 'agent:agent-noel', why: 'I built that page' }), 'brought in – I built that page');
   assert.equal(whyLine({ by: 'person', why: 'you asked' }), 'added – you asked');
   assert.equal(whyLine({ by: 'start', why: 'picks up first' }), undefined);
+  assert.equal(whyLine({ by: 'chat', why: 'joined the chat during the call' }), 'joined the chat during the call'); // the chat's change, not the start
   assert.equal(whyLine({ by: 'gate' }), undefined);
 });
 
