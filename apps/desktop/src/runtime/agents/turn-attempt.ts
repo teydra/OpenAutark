@@ -41,6 +41,8 @@ import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-
 import type { ChatOutbox } from './chat-out.ts';
 import { chatRunOf, endsAsked } from './chat-tool.ts';
 
+const ANSWERS: ReadonlySet<EngineEvent['type']> = new Set(['text', 'reasoning', 'tool_start', 'usage']); // the model answered (HTTP engines send no usage)
+
 /**
  * B-054: the first line of the note of the outside event that started the run (TurnRequest.originNote – only an
  * 'event' wake's, dispatch-groups.ts), cut to WAKE_NOTE_MAX (app text, data only). Never another wake's note of the
@@ -134,11 +136,13 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
   let session = turn.session?.ref; // the engine's session this attempt runs in, for the recorded context (context/model-request.ts)
   let marked = !turn.volatileSent?.orders; // whether the session's mark names the person's lines this turn gives (volatile-delta.ts)
+  let answered = false; // the model answered this attempt (a word, a thought, a step, its usage or a done end): its live block reached it
   const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id };
 
   const onEvent = (event: EngineEvent) => {
     if (ended.signal.aborted) return;
     watch.activity();
+    if (ANSWERS.has(event.type)) answered = true;
     try {
       switch (event.type) {
         case 'text':
@@ -320,6 +324,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   let result: EngineTurnResult;
   const offCuts = guard.cuts();
   openAppNotes(request.runId);
+  const ungive = turn.onGiven?.(); // the live block's news told from now on, so a note meanwhile names only newer ones (read-receipts.ts)
   try {
     if (accountSwitchedOff(services, turn.account.id)) watch.cutSwitchedOff();
     status(WORKING); // D5: the reasoning headline or the running step replaces it as soon as there is one
@@ -389,6 +394,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     watch.signal.removeEventListener('abort', releaseLease);
     lease?.release();
   }
+  if (!answered && result.stop !== 'done') ungive?.(); // after the notes' own undo: the block's news comes again
   // B-085: the person's Stop wins over an engine that did not hear it and still says 'done'.
   if (request.signal.aborted && request.control.stopKind === 'human' && result.stop === 'done') result = { ...result, stop: 'interrupted' };
   result = providerOutage(result, turn.account); // B-059 #184: an engine timeout or a cloud HTTP 500/502/504 is an outage of the account

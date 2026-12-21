@@ -1,6 +1,6 @@
 // Repository for conversations, members and drafts (SQL only).
-// Owns: row ↔ model mapping and statements for `conversations`, `members`, `drafts`, and the members' form between
-// linked PCs (read cursors by message id).
+// Owns: row ↔ model mapping and statements for `conversations`, `members`, `drafts`, the members' form between
+// linked PCs (read cursors by message id), and the device a person's cursor last moved on (migration 150).
 // Never: emits events, wakes agents or decides policy (that is chat/service.ts).
 
 import { int, json, toJson, type Db } from '../db/database.ts';
@@ -129,12 +129,51 @@ export class ConversationRepo {
     ).changes > 0;
   }
 
-  /** Cursor only moves forward. Returns true when it moved. */
-  advanceRead(conversationId: string, memberId: string, seq: number): boolean {
+  /**
+   * Cursor only moves forward. Returns true when it moved. `device` (a devices row id): the person read on it – lines
+   * (read_device_from, read_device_to] were read there (migration 150). A move on the same device right after extends that
+   * run; a move without one leaves it as it is, so the lines it moved over stay without a device.
+   */
+  advanceRead(conversationId: string, memberId: string, seq: number, device?: string): boolean {
+    const on = device || null;
     return this.db.run(
-      'UPDATE members SET read_seq = ? WHERE conversation_id = ? AND member_id = ? AND read_seq < ?',
-      [seq, conversationId, memberId, seq],
+      `UPDATE members SET read_device_from = CASE WHEN ? IS NULL THEN read_device_from WHEN read_device IS ? AND read_device_to = read_seq THEN read_device_from ELSE read_seq END,
+         read_device_to = CASE WHEN ? IS NULL THEN read_device_to ELSE ? END, read_device = COALESCE(?, read_device), read_seq = ?
+       WHERE conversation_id = ? AND member_id = ? AND read_seq < ?`,
+      [on, on, on, seq, on, seq, conversationId, memberId, seq],
     ).changes > 0;
+  }
+
+  /**
+   * Migration 150: the run of lines a member last read on one device, as it travels to my other PCs in the 'reads' unit
+   * (devices/sync/kinds/rows.ts): [device row id, the id of the last line before the run or '', the id of its last line] – none when
+   * no device is known.
+   */
+  readOn(conversationId: string, memberId: string): [string, string, string] | [] {
+    const last = (column: string) => `(SELECT x.id FROM messages x WHERE x.conversation_id = m.conversation_id AND x.seq <= m.${column} ORDER BY x.seq DESC LIMIT 1)`;
+    const row = this.db.get<{ device: string; from_id: string | null; to_id: string | null }>(
+      `SELECT m.read_device AS device, ${last('read_device_from')} AS from_id, ${last('read_device_to')} AS to_id FROM members m
+       WHERE m.conversation_id = ? AND m.member_id = ? AND m.read_device IS NOT NULL`, [conversationId, memberId]);
+    return row?.to_id ? [String(row.device), row.from_id ?? '', row.to_id] : [];
+  }
+
+  /** Migration 150: a run another PC tells ([device row id here, from line id or '', to line id]) – kept when it reaches further than the one here and both lines are here. */
+  private takeOn(conversationId: string, memberId: string, on: readonly unknown[] | undefined): void {
+    const [device, fromId, toId] = on ?? [];
+    if (typeof device !== 'string' || !device || typeof fromId !== 'string' || typeof toId !== 'string') return;
+    const to = this.seqOf(conversationId, toId);
+    const from = fromId ? this.seqOf(conversationId, fromId) : 0;
+    if (to === undefined || from === undefined || from >= to) return;
+    this.db.run(
+      `UPDATE members SET read_device_from = CASE WHEN read_device IS ? AND read_device_to >= ? THEN MIN(read_device_from, ?) ELSE ? END, read_device_to = ?, read_device = ?
+       WHERE conversation_id = ? AND member_id = ? AND read_seq >= ? AND (read_device_to IS NULL OR read_device_to < ?)`,
+      [device, from, from, from, to, device, conversationId, memberId, to, to],
+    );
+  }
+
+  private seqOf(conversationId: string, messageId: string): number | undefined {
+    const seq = this.db.get<{ seq: number }>('SELECT seq FROM messages WHERE id = ? AND conversation_id = ?', [messageId, conversationId])?.seq;
+    return seq === undefined ? undefined : Number(seq);
   }
 
   /**
@@ -149,11 +188,16 @@ export class ConversationRepo {
     ).map(({ read_id, ...member }) => (read_id ? { ...member, read_id } : member));
   }
 
-  /** B-078: a read cursor from another PC – onto that message's seq here, never back; 'missing' when the message is not here. */
-  takeRead(conversationId: string, memberId: string, messageId: string): 'moved' | 'kept' | 'missing' {
-    const seq = this.db.get<{ seq: number }>('SELECT seq FROM messages WHERE id = ? AND conversation_id = ?', [messageId, conversationId])?.seq;
+  /**
+   * B-078: a read cursor from another PC – onto that message's seq here, never back; 'missing' when the message is not here.
+   * `on`: where the person read, as that PC says it (`readOn`, the device already this PC's row id).
+   */
+  takeRead(conversationId: string, memberId: string, messageId: string, on?: readonly unknown[]): 'moved' | 'kept' | 'missing' {
+    const seq = this.seqOf(conversationId, messageId);
     if (seq === undefined) return 'missing';
-    return this.advanceRead(conversationId, memberId, Number(seq)) ? 'moved' : 'kept';
+    const moved = this.advanceRead(conversationId, memberId, seq);
+    this.takeOn(conversationId, memberId, on);
+    return moved ? 'moved' : 'kept';
   }
 
   /** Moves the cursor onto `seq` only when the member had seen everything before it. */

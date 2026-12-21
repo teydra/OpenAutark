@@ -28,7 +28,7 @@ import { threadNews, threadOf } from '../../tasks/thread.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { id, ids, input, isIdLike, num, onlyKeys, optBool, optId, optIds, optMemberIds, optNum, optOneOf, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { actorOf, type Actor } from '../actor.ts';
+import { actorOf, readerDevice, type Actor } from '../actor.ts';
 import { personChats, personMembers, personNewChat } from '../../people/rpc-chats.ts';
 import { register as registerBlocks } from './blocks.ts';
 import { registerMessages } from './messages.ts';
@@ -215,7 +215,8 @@ export function register(table: HandlerTable): void {
     // phone-local 02.12.2026: a phone that reads its local store names the newest line it read by id (its seqs are its own) – this PC's seq of it; a line not here (yet) moves nothing
     const line = optId(o, 'messageId');
     const read = line === undefined ? num(o, 'seq', { min: 0 }) : ctx.services.chats.message(line)?.conversationId === chat.id ? ctx.services.chats.message(line)!.seq : undefined;
-    if (read !== undefined && (!who.person || member)) ctx.services.chats.markRead(chat.id, who.id, read); // F13: a CEO reading a company chat they are not in keeps no cursor there
+    // Migration 150: with the device it was read on – this PC's window, the phone's or browser's own (context/read-receipts.ts "read 1.5").
+    if (read !== undefined && (!who.person || member)) ctx.services.chats.markRead(chat.id, who.id, read, readerDevice(ctx)); // F13: a CEO reading a company chat they are not in keeps no cursor there
     rememberConversation(ctx, chat.id);
     return { ok: true };
   });
