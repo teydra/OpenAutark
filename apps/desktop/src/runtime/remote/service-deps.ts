@@ -1,0 +1,66 @@
+// What the remote service needs from the runtime (service.ts, split off 21.12.2026 to stay under the size limit): the
+// company, its numbers and devices, the peer listener and the meeting server, and the hooks a join or an Accept calls.
+// Owns: this type. Never: logic.
+
+import type { NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
+import type { Device } from '../../shared/model/devices.ts';
+import type { Bus } from '../bus.ts';
+import type { Clock, Logger } from '../contracts.ts';
+import type { Db } from '../db/database.ts';
+import type { Candidate, HelloAnswer } from '../devices/discovery.ts';
+import type { DeviceIdentity } from '../devices/identity.ts';
+import type { PeerInfo } from '../devices/pair-proof.ts';
+import type { Numbers } from '../numbers/types.ts';
+import type { Company } from '../company/index.ts';
+import type { Found } from './find.ts';
+import type { ShownMesh } from './shown.ts';
+import type { Timers } from './requests.ts';
+
+export interface RemoteDeps {
+  db: Db;
+  identity: Pick<DeviceIdentity, 'deviceId' | 'fingerprint' | 'sign'>;
+  clock: Clock;
+  bus: Bus;
+  log: Logger;
+  company: Company;
+  numbers(): Numbers | undefined;
+  /** The linked devices: this device's info, storing a proven PC and dialing it; with peer methods the requests show on other devices too. */
+  mesh: { selfInfo(): PeerInfo; add(info: PeerInfo, options: { side: 'joiner' | 'inviter'; personId?: string; joinedAs?: 'employee' | 'colleague'; user?: number }): Device; list(): Device[]; linked(deviceId: string, side: 'joiner' | 'inviter'): void }
+    & Partial<Pick<ShownMesh, 'register' | 'call'>>;
+  /** This company's name (its profile), told to a device that asks to join ("Joining Dojo"). */
+  companyName(): string;
+  /** A company's name and the name proposed for my person arrived with a grant: kept, and a first run finishes (devices/connect.ts). */
+  joinedCompany?(company: string, person?: string): void;
+  /** Makes the person Accept named (people.save) and returns their id. */
+  createPerson?(input: NewPerson): string;
+  joinedPc?(personId: string, device: { id: string; name: string }): void;
+  /** Stores an accepted phone (pwa/service.ts pairPhone; P8: no token). */
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string };
+  /** Older rows of a phone with this name that its pairing could replace (pwa/service.ts twinsOf; main 9b75c069). */
+  twins?(name: string): NonNullable<RemoteIncoming['replaces']>;
+  /** settings.devices.findable, the peer listener may open, the company exists. */
+  findable(): boolean;
+  /** POST JSON to `<address>/peer/pair` (or the meeting server's `relay:<fp>` route) with a timeout. */
+  post(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
+  responder?: { answer(answer: HelloAnswer | undefined): void };
+  /** The peer listener is open (a hello answer names its addresses; closed: no UDP socket either). Absent: always. */
+  lanOpen?(): boolean;
+  /** The person looks at this device's codes: the linking window opens (http/peer-server.ts holdFor). */
+  linkingWindow?(): void;
+  /** The code this device's first run was made for (root/profiles.ts handedCode); `drop`: its request went out. */
+  handed?: { code(): string | undefined; drop(): void };
+  /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
+  alreadyHere?(company: string): string | undefined;
+  /** lso: addresses the hello probe goes to besides this network's broadcasts (a code typed with "@ <IPv4>"). */
+  lan?(also?: string[]): Promise<Candidate[]>;
+  meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
+  holdListener?(): Promise<(() => void) | undefined>;
+  peerPort?(): number | undefined;
+  /** A request is shown here: one notification for the person. */
+  notify?(view: RemoteIncoming): void;
+  /** A device is now in (here, or this device joined), or an accepted one could not be added: one important notification. */
+  linked?(note: { title: string; body: string }): void;
+  /** This device joined the company of `key` by a code the person entered: removed from this PC before, it may follow again (company-keys.ts forgetRemoved). */
+  rejoined?(key: string): void;
+  timers?: Timers;
+}

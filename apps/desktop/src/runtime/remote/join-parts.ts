@@ -3,7 +3,7 @@
 // typed, which devices a join code's bind names, and the plain-text helpers for what the other device says.
 // Owns: these types and functions. Never: network, timers or state.
 
-import type { RemoteOutgoing } from '../../shared/model/remote.ts';
+import type { JoinKind, RemoteOutgoing } from '../../shared/model/remote.ts';
 import { bindsTo, certOk, companyIdOf, personalIdOf, type InviteCode } from '../../shared/company/index.ts';
 import { workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { Proven } from './find.ts';
@@ -24,8 +24,8 @@ export interface JoinDeps {
   holdListener(): Promise<(() => void) | undefined>;
   /** POST JSON to `<address>/peer/pair` (or `relay:<fp>`); plain Error on network failure or timeout. */
   post(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
-  /** Applies the opened grant from the device that accepted (grant.ts) and dials the company; throws to fail. */
-  joined(grant: unknown, holder: JoinerInfo, name?: string): Promise<void>;
+  /** Applies the opened grant from the device that accepted (grant.ts) and dials the company; throws to fail. `kind`: what the code was. */
+  joined(grant: unknown, holder: JoinerInfo, name?: string, kind?: JoinKind): Promise<void>;
   changed(): void;
   log: { info(message: string, data?: Record<string, unknown>): void; warn(message: string, data?: Record<string, unknown>): void };
 }
