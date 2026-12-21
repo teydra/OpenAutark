@@ -40,7 +40,8 @@ case "$(uname -m)" in x86_64 | amd64) ;; *) die "this runtime is for x86_64; thi
 
 shm=${AUTARK_SHM:-/dev/shm}
 volatile=
-if ! { [ -n "${HOME:-}" ] && writable "$HOME"; } && writable "$shm"; then
+# Only a HOME that is set and read-only moves: an unset one (cloud-init, env -i) keeps the paths it had, which never are RAM.
+if [ -n "${HOME:-}" ] && ! writable "$HOME" && writable "$shm"; then
   volatile=1
   export HOME="$shm/autark-home"
   mkdir -p "$HOME"
@@ -110,13 +111,18 @@ rm -rf "$prefix.old"
 
 launcher=$bindir/autark-runtime
 relocate=
-if [ -n "$volatile" ]; then # a shell of this container still has the read-only HOME (and TMPDIR)
-  relocate="[ -w \"\${HOME:-/nonexistent}\" ] || { export HOME='$HOME'; mkdir -p \"\$HOME\"; }
+if [ -n "$volatile" ] || [ -n "$tmpmoved" ]; then # a shell of this container still has the read-only HOME (and TMPDIR)
+  # The same probe as writable() above: `test -w` says yes to root on a read-only file system.
+  relocate='w() { d=$1; while [ ! -e "$d" ]; do d=$(dirname "$d"); done; [ -d "$d" ] && d=$(mktemp -d "$d/.autark-probe.XXXXXX" 2>/dev/null) && rmdir "$d"; }'
+fi
+if [ -n "$volatile" ]; then
+  relocate="$relocate
+{ [ -n \"\${HOME:-}\" ] && w \"\$HOME\"; } || { export HOME='$HOME'; mkdir -p \"\$HOME\"; }
 export npm_config_cache=\"\${npm_config_cache:-\$HOME/.npm}\""
 fi
 if [ -n "$tmpmoved" ]; then
   relocate="$relocate
-[ -w \"\${TMPDIR:-/tmp}\" ] || { export TMPDIR='$tmp'; mkdir -p \"\$TMPDIR\"; }"
+w \"\${TMPDIR:-/tmp}\" || { export TMPDIR='$tmp'; mkdir -p \"\$TMPDIR\"; }"
 fi
 cat > "$launcher.tmp" <<EOF
 #!/bin/sh

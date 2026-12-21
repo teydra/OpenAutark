@@ -79,4 +79,24 @@ else
   tr '\0' '\n' < "/proc/$p2/environ" | grep -qx "npm_config_cache=$home2/.npm" || fail 'the npm cache is not under AUTARK_SHM'
   [ "$(rpc "$(json "$d2/runtime.json" port)" "$(json "$d2/runtime.json" token)")" = 200 ] || fail 'the runtime under AUTARK_SHM does not answer'
   echo "ok: installed and started under $shm with HOME and TMPDIR read-only"
+
+  echo '== the launcher started later from a shell that still has the read-only HOME and TMPDIR'
+  kill "$p2" 2>/dev/null || true
+  for _ in $(seq 40); do kill -0 "$p2" 2>/dev/null || break; sleep 0.5; done
+  HOME=$ro/home TMPDIR=$ro/tmp "$home2/.local/bin/autark-runtime" --fake > "$work/o3" 2> "$work/e3" & p3=$!; pids+=("$p3")
+  wait_for "$work/o3" || { cat "$work/e3"; fail 'the launcher did not start the runtime from a read-only-HOME shell'; }
+  tr '\0' '\n' < "/proc/$p3/environ" | grep -qx "HOME=$home2" || fail 'the launcher kept the read-only HOME'
+  tr '\0' '\n' < "/proc/$p3/environ" | grep -qx "TMPDIR=$shm/autark-tmp" || fail 'the launcher kept the read-only TMPDIR'
+  [ -z "$(find "$ro" -mindepth 2 -print -quit)" ] || fail 'the launcher wrote into the read-only HOME or TMPDIR'
+  kill "$p3" 2>/dev/null || true
+  echo 'ok: the launcher moves HOME and TMPDIR itself'
 fi
+
+echo '== install-runtime.sh with HOME unset (cloud-init, env -i): never into RAM'
+shm3=$work/shm3; mkdir -p "$shm3"
+if env -u HOME AUTARK_SHM="$shm3" AUTARK_TARBALL="$work/$asset" PATH="$PATH" sh plain/autark-runtime/install-runtime.sh > "$work/i3" 2>&1; then
+  [ "$(id -u)" = 0 ] || { cat "$work/i3"; fail 'an install without HOME and without root went somewhere'; }
+fi
+[ -z "$(ls -A "$shm3")" ] || { cat "$work/i3"; fail 'an unset HOME installed into AUTARK_SHM'; }
+! grep -q 'HOME is read-only' "$work/i3" || fail 'an unset HOME was called read-only'
+echo 'ok: an unset HOME is not moved to AUTARK_SHM'

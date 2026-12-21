@@ -77,6 +77,38 @@ test('a rerun replaces autark/ whole and keeps the rest of the folder; no code a
   assert.equal(readFileSync(path.join(out, 'autark', 'relay'), 'utf8'), 'off\n');
 });
 
+test('settings.json that is there keeps its other hooks and settings, our hook stands once; a foreign non-JSON file is refused', async (t) => {
+  const { root, source } = fakeSource();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const out = path.join(root, 'out');
+  mkdirSync(path.join(out, '.claude'), { recursive: true });
+  const other = { hooks: [{ type: 'command', command: 'echo theirs' }] };
+  writeFileSync(path.join(out, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(ls:*)'] }, hooks: { SessionStart: [other], Stop: [other] } }));
+  await makeCloudBundle(input(source, out));
+  await makeCloudBundle(input(source, out));
+  const settings = JSON.parse(readFileSync(path.join(out, '.claude', 'settings.json'), 'utf8'));
+  assert.deepEqual(settings.permissions, { allow: ['Bash(ls:*)'] });
+  assert.deepEqual(settings.hooks.Stop, [other]);
+  assert.deepEqual(settings.hooks.SessionStart, [other, ...hookSettings().hooks.SessionStart], 'theirs first, ours once after two runs');
+
+  writeFileSync(path.join(out, '.claude', 'settings.json'), '{ not json');
+  writeFileSync(path.join(out, 'autark', 'keep.txt'), 'the bundle before');
+  await assert.rejects(makeCloudBundle(input(source, out)), /not a JSON object/);
+  assert.equal(readFileSync(path.join(out, '.claude', 'settings.json'), 'utf8'), '{ not json', 'never overwritten');
+  assert.equal(existsSync(path.join(out, 'autark', 'keep.txt')), true, 'a refused run leaves autark/ as it was');
+});
+
+test('a module missing in node_modules stops the bundle before the one that is there is touched', async (t) => {
+  const { root, source } = fakeSource();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const out = path.join(root, 'out');
+  await makeCloudBundle(input(source, out));
+  const empty = path.join(root, 'modules');
+  mkdirSync(empty);
+  await assert.rejects(makeCloudBundle({ ...input(source, out), modules: empty }), /pdfjs-dist.*is missing/);
+  assert.equal(existsSync(path.join(out, 'autark', 'runtime', 'app', 'runtime-cli.mjs')), true, 'the previous bundle stays whole');
+});
+
 test('a wrong relay, a wrong code or an unbuilt app stops the bundle, and the code is never in the message', async (t) => {
   const { root, source } = fakeSource();
   t.after(() => rmSync(root, { recursive: true, force: true }));

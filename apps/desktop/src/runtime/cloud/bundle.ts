@@ -27,7 +27,7 @@ export const HOOK_TIMEOUT = 120;
 const PDFJS_FILES = ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs'];
 
 export interface CloudBundleInput {
-  /** The folder to write; made if missing. Only autark/ and .claude/settings.json in it are replaced (a .git stays). */
+  /** The folder to write; made if missing. Only autark/ in it is replaced and our hook added to .claude/settings.json (a .git stays). */
   out: string;
   /** The built app's root: app/runtime-cli.mjs and app/build.json – the desktop app's root or an unpacked runtime tarball. */
   source: string;
@@ -51,6 +51,26 @@ export interface CloudBundle {
 /** The SessionStart entry of .claude/settings.json. */
 export function hookSettings(): { hooks: { SessionStart: Array<{ hooks: Array<Record<string, unknown>> }> } } {
   return { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: HOOK_COMMAND, async: true, timeout: HOOK_TIMEOUT }] }] } };
+}
+
+/**
+ * The folder's .claude/settings.json with our hook: a file that is there keeps everything else (other hooks, permissions),
+ * and our entry stands once however often the bundle is made. One that is not a JSON object is refused, never overwritten.
+ */
+function withHook(text: string | undefined, file: string): Record<string, unknown> {
+  let settings: Record<string, unknown> = {};
+  if (text !== undefined) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch { parsed = undefined; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`${file} is not a JSON object: the bundle adds its hook to the Claude Code settings there – fix or remove that file.`);
+    }
+    settings = parsed as Record<string, unknown>;
+  }
+  const hooks = settings.hooks && typeof settings.hooks === 'object' && !Array.isArray(settings.hooks) ? { ...settings.hooks as Record<string, unknown> } : {};
+  const others = Array.isArray(hooks.SessionStart) ? hooks.SessionStart.filter((entry) => !JSON.stringify(entry).includes('autark/session-start.sh')) : [];
+  hooks.SessionStart = [...others, ...hookSettings().hooks.SessionStart];
+  return { ...settings, hooks };
 }
 
 /** A code the runtime's join reads as it is (remote/headless-join.ts): one line, the full AJ1 form with a valid Company ID. */
@@ -84,10 +104,14 @@ export async function makeCloudBundle(input: CloudBundleInput): Promise<CloudBun
   const resources = path.resolve(input.resources ?? path.join(source, 'resources'));
   const modules = path.resolve(input.modules ?? path.join(source, 'node_modules'));
   const hook = path.join(resources, 'cloud', 'session-start.sh');
-  for (const needed of [path.join(source, 'app', 'runtime-cli.mjs'), path.join(source, 'app', 'build.json'), hook]) {
+  // Everything copied is checked before autark/ goes, so a rerun with a module missing keeps the bundle that was there.
+  for (const needed of [path.join(source, 'app', 'runtime-cli.mjs'), path.join(source, 'app', 'build.json'), hook,
+    ...PDFJS_FILES.map((file) => path.join(modules, 'pdfjs-dist', file)), path.join(modules, '@thednp', 'dommatrix')]) {
     await stat(needed).catch(() => { throw new Error(`${needed} is missing: the bundle needs a built runtime (node scripts/build.mjs).`); });
   }
   const version = (JSON.parse(await readFile(path.join(source, 'app', 'build.json'), 'utf8')) as { version?: string }).version ?? 'dev';
+  const settingsFile = path.join(out, '.claude', 'settings.json');
+  const settings = withHook(await readFile(settingsFile, 'utf8').catch(() => undefined), settingsFile);
 
   const autark = path.join(out, 'autark');
   const runtime = path.join(autark, 'runtime');
@@ -112,7 +136,7 @@ export async function makeCloudBundle(input: CloudBundleInput): Promise<CloudBun
   await put(path.join(autark, '.gitattributes'), '* -text\n'); // a Windows checkout of the bundle never turns the script into CRLF
   if (relay) await put(path.join(autark, 'relay'), `${relay}\n`);
   if (join) await put(path.join(autark, 'join'), `${join}\n`, 0o600);
-  await put(path.join(out, '.claude', 'settings.json'), `${JSON.stringify(hookSettings(), null, 2)}\n`);
+  await put(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
 
   let bytes = 0;
   for (const file of written) bytes += (await stat(file)).size;
