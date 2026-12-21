@@ -72,6 +72,9 @@ export function sectionFrom(local: SecuritySettings, row: PcSecurity): SecurityS
 
 /** Why a member's device does not set a PC's section. */
 export const CEO_SETS_TEXT = 'A PC\'s security mode and its switches are set by a CEO of the company, on their device.';
+/** Why a member's PC whose row holds no security yet is not set (2.1.83 review). */
+export const notSaidText = (pc: string): string =>
+  `${pc} has not said its security mode yet: it does once it runs the current Autark and is online. Then you can set it here.`;
 
 /**
  * devices.setSecurity (2.1.83): a CEO sets a member's PC's mode and switches on its row of the devices list, from where
@@ -85,6 +88,9 @@ export function setMemberPcSecurity(s: { db: Db; numbers?: Pick<Numbers, 'self' 
   if (!device) throw new WorkforceError('not_found', 'This device is not in the devices list.');
   if (device.kind !== 'pc') throw new WorkforceError('bad_request', 'Only a PC has a security mode.');
   if (numbers.user(device.user)?.role !== 'member') throw new WorkforceError('conflict', `${device.name} is a CEO's PC: its mode and switches are changed on it, in Settings › Security.`);
+  // Until that PC said its section once, a change here would start from its mode's defaults instead of what it runs, and a
+  // PC before migration 151 never takes it: refused, as the page shows it (ui/settings/security-model.ts NOT_SAID).
+  if (device.security === undefined) throw new WorkforceError('conflict', notSaidText(device.name));
   const section = travelling(sectionOf(value));
   numbers.setSecurity(device.n, section);
   return section;

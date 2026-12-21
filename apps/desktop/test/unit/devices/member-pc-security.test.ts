@@ -10,7 +10,7 @@ import { World, settle, type Dev } from '../company/rig.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { taken, type Self } from '../../../src/runtime/devices/sync/access.ts';
 import {
-  CEO_SETS_TEXT, memberPcName, refuseOnMemberPc, securityChanged, setMemberPcSecurity, sharePcSecurity,
+  CEO_SETS_TEXT, memberPcName, notSaidText, refuseOnMemberPc, securityChanged, setMemberPcSecurity, sharePcSecurity,
 } from '../../../src/runtime/security/pc-security.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import type { RuntimeServices, SettingsService } from '../../../src/runtime/contracts.ts';
@@ -121,10 +121,17 @@ test('2.1.83: on a member\'s PC its own change of the mode or a switch is refuse
   assert.doesNotThrow(() => refuseOnMemberPc(ceoOn, 'full-autark'));
 });
 
-test('2.1.83: devices.setSecurity – only a CEO\'s device, only for a member\'s PC, every key checked', async () => {
-  const { ceo, member, ref } = await company();
+test('2.1.83: devices.setSecurity – only a CEO\'s device, only for a member\'s PC that said its section, every key checked', async () => {
+  const { ceo, member, pc, ref } = await company();
   const ceoRef = ceo.numbers.device(ceo.numbers.self()!.device)!.ref!;
   assert.throws(() => setMemberPcSecurity({ db: member.db, numbers: member.numbers }, ref, { mode: 'trust' }), new RegExp(CEO_SETS_TEXT.replace(/[.']/g, '.')), 'a member\'s device sets no PC\'s security');
+  // Review of PR 903: while that PC's row holds no security (an app before 151, or not online since it joined) – refused.
+  assert.equal(ceo.numbers.device(pc)!.security, undefined, 'the row holds none yet');
+  assert.throws(() => setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, ref, { mode: 'trust' }), (error: Error & { code?: string }) =>
+    error.code === 'conflict' && error.message === notSaidText(ceo.numbers.device(pc)!.name), 'not before that PC said its section');
+  assert.equal(ceo.numbers.device(pc)!.security, undefined, 'and nothing is written');
+  member.numbers.setSecurity(pc, { mode: 'secure' }); // its first word
+  assert.ok(carry(member, ceo, pc));
   assert.throws(() => setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, ceoRef, { mode: 'secure' }), /is a CEO's PC: its mode and switches are changed on it/);
   assert.throws(() => setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, 'nope', { mode: 'secure' }), /not in the devices list/);
   assert.throws(() => setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, ref, { mode: 'open' }), /mode/, 'an unknown mode');

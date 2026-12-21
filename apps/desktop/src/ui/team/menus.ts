@@ -1,7 +1,7 @@
 // The right-click menus of the team (lib/context-menu.tsx): one builder per object, used by the team list's rows and the
 // agent page. Agent: Message · Context (beside its 1:1) · Browser · Open in side panel · Pause / Resume · Archive (archived: Restore). Person:
 // Message · Remove access – for someone who never joined, or (2.1.83) whose access ended, "Remove" instead (people.remove:
-// they leave for good).
+// they leave for good). Its question names the devices that go (people-model.ts accessGoesText).
 // Everything else about them is edited on their page.
 // Owns: which items an agent or a person offers, and removing a person. Never: draws a menu.
 
@@ -10,6 +10,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import { hasJoined, type Person } from '../../shared/model/people.ts';
 import type { MenuSection } from '../lib/popover.tsx';
 import { confirm } from '../lib/dialog.tsx';
+import { devices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go, navigate, personRemoved, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
@@ -18,6 +19,7 @@ import { dropPerson, upsertPerson } from '../lib/people.ts';
 import { toastError } from '../lib/toasts.ts';
 import { directReachable, openContext, openDirect } from '../chat/direct.ts';
 import { openAgentBrowser } from '../workspace/pages.ts';
+import { accessGoesText } from './people-model.ts';
 
 /** The agent whose own browser the agent page shows instead of its profile (set by "Browser"). */
 export const agentBrowser = signal<string | null>(null);
@@ -73,7 +75,7 @@ export async function removePerson(person: Person): Promise<void> {
   const joined = hasJoined(person) && person.status !== 'revoked';
   const ended = hasJoined(person) && !joined;
   if (!(await confirm(joined
-    ? { title: `Remove ${person.name}'s access?`, body: 'Their devices are signed out at once and leave the devices list, they leave their chats and their open work goes back to the team. Their messages stay.', confirmLabel: 'Remove access', danger: true }
+    ? { title: `Remove ${person.name}'s access?`, body: accessGoesText(person, devices.value), confirmLabel: 'Remove access', danger: true }
     : ended
       ? { title: `Remove ${person.name} for good?`, body: 'Their access ended already: they leave the team, and a device of theirs still in the devices list goes too. What they wrote stays, shown as from a former colleague.', confirmLabel: 'Remove', danger: true }
       : { title: `Remove ${person.name}?`, body: 'No device of theirs ever joined: they leave the team. Anyone who reported to them moves up.', confirmLabel: 'Remove', danger: true }))) return;

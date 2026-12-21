@@ -8,7 +8,8 @@
 // device is checked here like a line from their phone – their own lines, chats they started with company agents, their
 // tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender renames itself (removals,
 // and what kinds/assigned.ts carries – whose a device is, roles, rights, managers – only from a CEO user; a member's device
-// is told whose a device is and the roles).
+// is told whose a device is and the roles; a member's PC's security is a CEO's word after its first, kept against its
+// own later rows on a CEO's device).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
@@ -113,10 +114,13 @@ export function shapeOut(s: RuntimeServices, wire: Wire, self: Self, to: Peer): 
 /** What arrives from `from`, as this device takes it: the unit in this device's terms, or undefined (not taken). */
 export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; person?: string }
 
+/** The device that made the version this device holds of the unit under its key (apply.ts asks the sync's list), if any. */
+export type HeldBy = () => string | undefined;
+
 /** Checks and shapes one arriving unit (see the header); `moves`: a person's task status changes to run here. */
-export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): Taken | undefined {
+export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy = () => undefined): Taken | undefined {
   const moves: StatusMove[] = [];
-  if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, from) ? { wire, moves, scoped: false } : undefined;
+  if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy) ? { wire, moves, scoped: false } : undefined;
   if (wire.k === ASSIGNED) return ceo(from.user) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
   if (wire.k === 'area') {
     const row = areaIn(s, wire, self, from);
@@ -148,7 +152,7 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): T
  * §3.2 Authority for a user or device entry from a member's device: a new entry (Accept – a new user only as a member,
  * roles come from a CEO user), or the sender renaming itself.
  */
-function entryTaken(s: RuntimeServices, wire: Wire, from: Peer): boolean {
+function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy): boolean {
   if (ceo(from.user)) return true;
   const numbers = s.numbers;
   const n = Number(wire.id);
@@ -158,9 +162,21 @@ function entryTaken(s: RuntimeServices, wire: Wire, from: Peer): boolean {
   const { name: _name, user: _user, security, ...rest } = wire.s; // whose it is travels on its own (kinds/assigned.ts) and stays as it is here
   const { name: _before, user: _owner, security: held, ...kept } = JSON.parse(JSON.stringify(before)) as State;
   // 2.1.83: a member's PC says its own security once, while its row holds none (security/pc-security.ts); after that it is
-  // a CEO's word. Without it (a PC before 151) the row keeps what it holds (numbers/lists.ts put).
-  const securityKept = security === undefined || held === undefined || sameSecurity(security, held);
+  // a CEO's word. Without it (a PC before 151) the row keeps what it holds (numbers/lists.ts put). Its own change of the
+  // row (a rename) can still carry an older security – made before the CEO's word reached it, yet later by logical time.
+  // A CEO user's device whose version here a CEO's device made takes it all the same: the devices kind keeps the CEO's
+  // security and sends the row back as this device's newer change (kinds/numbers.ts), so that PC ends on the CEO's word.
+  // Its version made by the member's PC itself (its first word) stays against it: a member never changes its own.
+  const securityKept = security === undefined || held === undefined || sameSecurity(security, held) || (ceo(self.user) && madeByCeo(s, heldBy()));
   return securityKept && JSON.stringify(Object.entries(rest).sort()) === JSON.stringify(Object.entries(kept).sort());
+}
+
+/** Whether the device `id` (as a sync line names who made it) is a CEO user's. */
+function madeByCeo(s: RuntimeServices, id: string | undefined): boolean {
+  if (!id || !s.numbers) return false;
+  const publicKey = new DevicesRepo(s.db).get(id)?.publicKey;
+  const device = s.numbers.deviceByRef(id) ?? (publicKey ? s.numbers.deviceByKey(publicKey) : undefined);
+  return device !== undefined && s.numbers.user(device.user)?.role === 'ceo';
 }
 
 /** After a batch reached `to`: the task statuses a member's device has now (employee.ts heldStatus compares with them). */

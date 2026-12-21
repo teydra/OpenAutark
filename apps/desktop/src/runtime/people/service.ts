@@ -241,11 +241,13 @@ export class PeopleService {
     return this.emit(id);
   }
 
-  /** Removes one device of a person (its token ends; the connection closes). 2.1.83: `elsewhere` – a device without a token
-   *  of theirs here, a PC that joined for them: whether the caller took it out of the company's devices list. */
+  /** Removes one device of a person (its token ends; the connection closes). 2.1.83: `elsewhere` – a PC that joined for
+   *  them: whether the caller took it out of the company's devices list. Both always run: one device can be both. */
   removeDevice(id: string, deviceId: string, by: string = HUMAN_ID, elsewhere?: () => boolean): Person {
     this.require(id);
-    if (!this.tokens.revokeDevice(id, deviceId) && !elsewhere?.()) throw new WorkforceError('not_found', 'Device not found.', { details: { deviceId } });
+    const revoked = this.tokens.revokeDevice(id, deviceId) > 0;
+    const left = elsewhere?.() ?? false;
+    if (!revoked && !left) throw new WorkforceError('not_found', 'Device not found.', { details: { deviceId } });
     this.record(id, by, 'device_removed', { deviceId });
     return this.emit(id);
   }

@@ -1,7 +1,8 @@
 // 2.1.83 (ORENDA, 21.12.2026): a person whose PC joined by Company ID and whose access ended stayed for ever – people.remove
 // refused anyone who had joined, and their PC stayed in the company's devices list (device 9 of a revoked person), which
 // people.removeDevice did not know (it knew person tokens only). Now: revoking takes their PCs out of the devices list too,
-// a revoked person goes for good with people.remove (a stale PC row first), and people.removeDevice removes a PC of theirs.
+// a revoked person goes for good with people.remove (a stale PC row first), and people.removeDevice removes a PC of theirs
+// (and a token of the same device: both, never one in place of the other).
 // Real company island and numbers (rig.ts), the real people handlers on the accepting CEO's PC.
 
 import { test } from 'node:test';
@@ -103,4 +104,18 @@ test('2.1.83: people.removeDevice removes a PC that joined for the person, not o
   assert.deepEqual(listed(a, dora.user), [], 'her PC left the devices list');
   assert.ok(removedKeys(a).includes(dora.key));
   assert.equal(people.get(dora.id)?.status, 'active', 'her access stays – one device went');
+});
+
+test('2.1.83 review: people.removeDevice of a device with a token of the person and a PC row – both end', async () => {
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const { people, call } = ceoDesk(a);
+  const fia = await joins(world, a, people, 'Fia', 2);
+  a.db.run(`INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, 'person', ?, ?, ?, ?)`,
+    ['tok_fia', fia.row, 'hash_fia', JSON.stringify({ personId: fia.id }), 'Fia', a.clock.now()]);
+  await call('people.removeDevice', { id: fia.id, deviceId: fia.row });
+  assert.notEqual(a.db.get<{ revoked_at: number | null }>('SELECT revoked_at FROM tokens WHERE id = ?', ['tok_fia'])?.revoked_at ?? null, null, 'its token ended');
+  assert.deepEqual(listed(a, fia.user), [], 'and its PC left the devices list as well');
+  assert.ok(removedKeys(a).includes(fia.key));
 });
