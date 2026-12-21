@@ -89,8 +89,9 @@ test('Beta, the chat as a tool call: what chat.send answers and the "Read by" se
     const lines = h.chats.messages(chat.id);
     assert.match(lines.at(-1)!.id, STORE_ID, 'the store keeps its own ids, so the checks below can catch one');
     h.chats.markRead(chat.id, HUMAN_ID, lines.at(-1)!.seq);
-    const read = readReceiptsSection(services, kon.id);
-    assert.ok(read.includes(`- ${messageRef(lines.at(-1)!)} read by`), read);
+    const section = readReceiptsSection(services, kon.id);
+    const read = section ? section.text : '';
+    assert.ok(read.includes(`- ${messageRef(lines.at(-1)!)} read `), read);
     for (const [what, text] of [['a send', step], ['a send with done', last], ['Read by', read]] as const) {
       assert.doesNotMatch(text, STORE_ID, what);
     }

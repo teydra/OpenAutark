@@ -1,7 +1,8 @@
 // The rows of the shared tables as kinds of the sync: one kind per table of tables.ts
 // (its key, the columns that stay here, how an incoming row is written and announced), in the table order there so what
 // a row points at arrives before it, and 'reads' – the owner's read marks of each chat (B-078: the last read message's id
-// per member, merged by the furthest, never an edit of the chat) – its own line, so a read never wins over a rename.
+// per member, merged by the furthest, never an edit of the chat; migration 150: with the device it was read on, by its key) – its
+// own line, so a read never wins over a rename. A PC from before reads the first two of each mark and leaves the rest.
 // Owns: the table → kind mapping, the services' events per table, which stored files a row names (they go first).
 // Never: versions, access or sending (pull.ts), or the table rules themselves (tables.ts).
 
@@ -9,6 +10,7 @@ import type { RuntimeServices } from '../../../contracts.ts';
 import type { EventName } from '../../../../shared/api/events.ts';
 import { compared, readRow, TABLE, TABLES, upsert, type Table, type Wire as Row } from '../tables.ts';
 import { selfId } from '../home.ts';
+import { ConversationRepo } from '../../../chat/conversation-repo.ts';
 import type { Kind, State } from './kind.ts';
 
 /** The services' events per table: [event, removed, the field with the id or ids (default id)]. */
@@ -44,7 +46,22 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
   };
 }
 
-/** 'reads': the owner's read marks of a chat (tables.ts conversations `merged`): [[member, last read message id], …]. */
+/**
+ * Migration 150: where the person read, after a pair – [the device's key, the line before the run or '', its last line]: a devices
+ * row's id is this PC's, the key is the device's on every PC. Back here as this PC's row id; a device not known here is none.
+ */
+function readOnOut(s: RuntimeServices, chat: string, member: string): string[] {
+  const [device, from, to] = new ConversationRepo(s.db).readOn(chat, member);
+  const key = device ? s.numbers?.deviceByRef(device)?.key : undefined;
+  return key && to ? [key, from ?? '', to] : [];
+}
+function readOnIn(s: RuntimeServices, pair: readonly unknown[]): { read_on?: string[] } {
+  const [key, from, to] = pair.slice(2);
+  const device = typeof key === 'string' && key ? s.numbers?.deviceByKey(key)?.ref : undefined;
+  return device && typeof from === 'string' && typeof to === 'string' ? { read_on: [device, from, to] } : {};
+}
+
+/** 'reads': the owner's read marks of a chat (tables.ts conversations `merged`): [[member, last read message id, …where (readOnOut)], …]. */
 function readsKind(s: RuntimeServices): Kind {
   const chats = TABLE.get('conversations')!;
   const merged = chats.merged!;
@@ -52,7 +69,7 @@ function readsKind(s: RuntimeServices): Kind {
     name: 'reads',
     read: (id) => {
       const row = readRow(s, chats, id, selfId(s.db));
-      const part = row ? (merged.part(row) as unknown[]) : [];
+      const part = row ? (merged.part(row) as string[][]).map((pair) => [...pair, ...readOnOut(s, id, pair[0])]) : [];
       return part.length ? { reads: part } : undefined;
     },
     has: (id) => Boolean(s.db.get('SELECT 1 FROM conversations WHERE id = ?', [id])),
@@ -60,7 +77,7 @@ function readsKind(s: RuntimeServices): Kind {
     write: (id, state, ctx) => {
       if (!s.db.get('SELECT 1 FROM conversations WHERE id = ?', [id])) throw new Error('its chat is not here');
       const reads = Array.isArray(state.reads) ? (state.reads as unknown[]) : [];
-      const members = reads.flatMap((pair) => (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string' ? [{ member_id: pair[0], read_id: pair[1] }] : []));
+      const members = reads.flatMap((pair) => (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string' ? [{ member_id: pair[0], read_id: pair[1], ...readOnIn(s, pair) }] : []));
       merged.take({ id, members }, { s: ctx.s, first: ctx.first }); // the furthest wins; one naming a message not here yet waits for it
     },
     drop: () => {},

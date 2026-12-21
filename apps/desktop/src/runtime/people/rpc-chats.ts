@@ -21,7 +21,7 @@ import { isPersonId, type Person } from '../../shared/model/people.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { direct } from '../rpc/handlers/chat-files.ts';
 import { attachmentsOf, levelOf } from '../rpc/handlers/messages.ts';
-import { actorOf, type Actor } from '../rpc/actor.ts';
+import { actorOf, readerDevice, type Actor } from '../rpc/actor.ts';
 import { bad, id, ids, input, onlyKeys, optBool, optId, optIds, optMemberIds, optText, text, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { activePerson } from './repo.ts';
@@ -121,7 +121,7 @@ export function registerPersonChats(table: HandlerTable): void {
       conversationId: chat.id, body, attachments,
       mentions: (optMemberIds(o, 'mentions', 50) ?? []).map(who.real),
       ...levelOf(o), replyTo: quoted && quoted.conversationId === chat.id && quoted.createdAt >= from ? replyTo : undefined,
-      clientId: optText(o, 'clientId', { max: 100 }), authorId: person.id, authorKind: 'human',
+      clientId: optText(o, 'clientId', { max: 100 }), authorId: person.id, authorKind: 'human', readOn: readerDevice(ctx), // migration 150: where they read
       speech: o.speech as SendMessageInput['speech'], // validated and capped by the chat service
       marks: o.marks as SendMessageInput['marks'], // B-082: hidden marks, checked against the body there (cleanMarks)
       ...(optBool(o, 'ultra') ? { meta: { ultra: true as const } } : {}), // B-057: Ultra suggested for this message (a hint)

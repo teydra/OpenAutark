@@ -1005,6 +1005,14 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `context/setup-facts.ts` `usesLine`, §6) rides in no turn: the tool `app.status` (`tools/builtin/app-status.ts`,
   "## App status (live)"; named `setup.status` until G1, the name matched "einrichten") returns it on demand. A resumed native session gets only the delta
   (`agents/volatile-delta.ts`), and chat lines the agent has not seen (`context/delta.ts`, `render.ts`).
+* **Read receipts** (Beta, the chat as a tool; `context/read-receipts.ts`, CEO 20./21.12.2026): "## Read by" tells an agent
+  which of its lines of the last day a person read, ids only – `- 1.1.2 #232 read 1.5, 3`: user 1 on device 5, user 3 on a
+  device not known for that line (never a guess), a person without a user number by name. The device is the one the person's
+  read cursor moved on (`members.read_device` with the run of lines read there, migration 150; set in `chat/service.ts`
+  markRead and a person's send – this PC for a read in its window, a phone's or browser's own device for one it reports – and
+  carried in the sync unit 'reads' by the device's key). Each receipt is told once (kv `read-receipts`, per agent): in the
+  live part at the next wake (marked as the attempt starts, back when the model never answered – any word, thought, step or usage, or a done end; gone, it gets no "No longer current"), or while a turn runs
+  as an app note with its next tool result (`agents/read-receipt-notes.ts`, back when the turn never got it) – never a wake.
 * **A session keeps the prompt it started with** (measured 15.–17.11.2026: 172 renewals for a changed prompt key in 2.5 days,
   142 on a warm cache, about 0.3M tokens written again each). Both engines hold their start anyway: Claude Code replays a
   session's first system prompt on resume, a Codex thread keeps its base instructions and dynamic tools. So only what the agent
@@ -2212,7 +2220,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `browser:<agent>`, `logins:<plan>`, `send:<id>` (`roots.ts`: holders and conflict rule each) – is pulled by sha256 in 1 MiB
   pieces from the first holder that has it (`engine.ts`, `tryWays`), scanned by one scanner with one link guard and the
   200,000-file cap (`scan.ts`), and put in place by one writer (`writer.ts`: a temp file renamed, where Windows refuses the
-  rename – EPERM, EBUSY, EACCES – copied over the target; mode 0600 for a secret); a failed pull leaves the link-up incomplete. Not carried: the `models` table (each PC's own catalog), read cursors, calendar
+  rename – EPERM, EBUSY, EACCES – copied over the target; mode 0600 for a secret); a failed pull leaves the link-up incomplete. Not carried: the `models` table (each PC's own catalog), a person's read cursors (the owner's travel as the unit 'reads', `kinds/rows.ts`: the last read message per chat and the device it was read on, migration 150), calendar
   and media rows, browser extensions. **Home device**: a NULL `device_id` means this PC; an agent's turns run only on its home PC
   (dispatcher gate, §4.1), its due wakes are handed there (through the CEO PCs when the home is not known directly),
   and an agent's schedule fires on one PC (`placeSchedules`: where it runs – or where it would go on, below); the
