@@ -147,7 +147,8 @@ test('OwnFace: the profile\'s thumbnail at once while it is of the picture in fo
   }
   await until('the new thumbnail is saved', () => lab.calls.length > 0 && lab.reloads > 0);
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.deepEqual(lab.calls, [['profiles.save', { name: 'Ada', photo: THUMB, photoOf: 'f2' }]], 'once per picture in this window');
+  const calls: unknown = JSON.parse(JSON.stringify(lab.calls)); // the call's array and params come from the bundle's realm (node:vm): compared as plain values
+  assert.deepEqual(calls, [['profiles.save', { name: 'Ada', photo: THUMB, photoOf: 'f2' }]], 'once per picture in this window');
   assert.equal(lab.reloads, 1, 'and the lists are read again');
   companies({ id: 'p1', name: 'Ada', username: 'ada', photo: THUMB, photoOf: 'f2' });
   assert.equal(face.picture(), THUMB);
