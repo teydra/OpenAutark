@@ -181,7 +181,7 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
     return deps.openExternal(safe);
   });
   handle(IPC.openSystemSettings, pane => { // 2.1.90: only a pane's name crosses, never an address
-    const url = systemSettingsUrl(pane);
+    const url = process.platform === 'darwin' ? systemSettingsUrl(pane) : undefined; // System Settings exists only on a Mac
     if (!url) throw new args.IpcArgError('pane');
     return deps.openExternal(url);
   });

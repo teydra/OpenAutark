@@ -35,12 +35,14 @@ test('2.1.90: an open TCC database means Full Disk Access; one open is enough', 
   assert.deepEqual(opened, [USER_DB]);
 });
 
-test('2.1.90: "Operation not permitted" (EPERM) or EACCES means it is missing', () => {
-  for (const code of ['EPERM', 'EACCES']) {
-    const { deps, opened } = mac({ [USER_DB]: code, [SYSTEM_DB]: code });
-    assert.equal(diskAccess(deps), 'missing', code);
-    assert.deepEqual(opened, [USER_DB], `${code}: the first refusal decides`);
-  }
+test('2.1.90: "Operation not permitted" (EPERM), TCC\'s refusal, means it is missing; EACCES (a Unix mode) tells nothing', () => {
+  const { deps, opened } = mac({ [USER_DB]: 'EPERM', [SYSTEM_DB]: 'EPERM' });
+  assert.equal(diskAccess(deps), 'missing');
+  assert.deepEqual(opened, [USER_DB], 'the first refusal decides');
+  const unix = mac({ [USER_DB]: 'EACCES', [SYSTEM_DB]: 'EACCES' });
+  assert.equal(diskAccess(unix.deps), undefined, 'no row rather than a wrong one');
+  assert.deepEqual(unix.opened, [USER_DB, SYSTEM_DB]);
+  assert.equal(diskAccess(mac({ [USER_DB]: 'EACCES', [SYSTEM_DB]: 'EPERM' }).deps), 'missing');
 });
 
 test('2.1.90: a missing user database falls back to the PC\'s; when neither can tell, nothing is claimed', () => {
@@ -78,7 +80,8 @@ test('2.1.90: Settings › General says why and where while it is off, with the 
   assert.match(own.hint, /macOS keeps asking/);
   assert.match(own.hint, /security mode still decides/);
   assert.match(own.hint, /System Settings › Privacy & Security › Full Disk Access/);
-  assert.match(own.hint, /Quit & Reopen\.$/, 'macOS counts the switch only from the next start');
+  assert.match(own.hint, /If Autark is not in the list, add it with \+; if macOS asks how much to allow, choose full access, not single folders/, 'macOS 27.3+');
+  assert.match(own.hint, /Quit & Reopen \(Autark restarts\)\.$/, 'macOS counts the switch only from the next start');
   const phone = diskAccessView({ diskAccess: 'missing' }, false)!;
   assert.equal(phone.open, false, 'a phone or browser cannot open the Mac\'s System Settings');
   assert.match(phone.hint, /on the Mac, in System Settings/);
@@ -89,12 +92,13 @@ test('2.1.90: once it is on the row says so without a button; elsewhere, or whil
   for (const info of [{}, null, undefined]) assert.equal(diskAccessView(info, true), undefined);
 });
 
-test('2.1.90: the first run offers the same one step, says it can wait until after Start, and thanks once it is on', () => {
+test('2.1.90: the first run says why and that it is done after Start (no button: Quit & Reopen would empty the card), and thanks once it is on', () => {
   const off = diskAccessNote({ diskAccess: 'missing' }, true)!;
-  assert.equal(off.open, true);
+  assert.equal(off.open, false, 'Quit & Reopen restarts Autark, and the About card keeps what was typed only until Start');
   assert.equal(off.granted, false);
-  assert.match(off.text, /^Allow file access once\. /);
-  assert.match(off.text, /Quit & Reopen\. You can also do it after Start, in Settings › General\.$/);
+  assert.match(off.text, /^Without it, macOS keeps asking/);
+  assert.match(off.text, / After Start, turn on Full Disk Access once in Settings › General\.$/);
+  assert.doesNotMatch(off.text, /Quit & Reopen/);
   assert.deepEqual(diskAccessNote({ diskAccess: 'granted' }, true), { text: 'Full Disk Access is on – macOS will not ask again when agents open files.', open: false, granted: true });
   assert.equal(diskAccessNote({}, true), undefined);
   assert.equal(diskAccessNote({ diskAccess: 'missing' }, false)!.open, false);

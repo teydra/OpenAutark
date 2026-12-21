@@ -1,6 +1,6 @@
 // Settings › General › Behavior on a Mac (2.1.90): whether Autark has Full Disk Access, and while it has not, the button that
-// opens System Settings at that list (disk-access-view.ts says why). The answer is read again whenever the window comes back
-// to the front, so turning it on in System Settings shows here at once.
+// opens System Settings there (disk-access-view.ts says why). The answer is read again whenever the window comes back to the
+// front; macOS counts the grant only from Autark's next start (Quit & Reopen), so the row turns to "on" after that.
 // Owns: that row and the re-read on focus (useDiskAccessCheck, also the first run's). Never: changes the grant.
 
 import { useEffect } from 'preact/hooks';
@@ -21,7 +21,7 @@ export function useDiskAccessCheck(on: boolean): void {
   }, [on]);
 }
 
-/** Opens System Settings › Privacy & Security › Full Disk Access (the Mac's own window only). */
+/** Opens System Settings at Full Disk Access (macOS 27.3+: at Privacy & Security), the Mac's own window only. */
 export const openDiskAccess = () => act(async () => bridge?.openSystemSettings?.('disk-access'), 'Could not open System Settings');
 
 export function DiskAccessRow() {

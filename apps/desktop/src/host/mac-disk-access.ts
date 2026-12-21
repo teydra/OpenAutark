@@ -5,8 +5,8 @@
 // Disk Access, which macOS checks first, answers all of them for good, and it stays through updates because it belongs to the
 // Developer ID signature. Autark's own security mode still decides what an agent may open.
 // Whether Autark has it is read without asking anyone: the TCC databases open only with Full Disk Access, and macOS never asks
-// for that one. Settings › General (settings/DiskAccessRow.tsx) and the first run's last card show the answer, with the button
-// that opens System Settings at that list (main/ipc.ts openSystemSettings).
+// for that one. Settings › General (settings/DiskAccessRow.tsx) and the first run's last card show the answer; the row has the
+// button that opens System Settings there (main/ipc.ts openSystemSettings).
 // Owns: that probe and System Settings' address. Never: opens a protected user folder (that would ask), or changes the grant.
 
 import { closeSync, openSync } from 'node:fs';
@@ -44,7 +44,7 @@ export function diskAccess(deps: DiskAccessDeps): DiskAccess | undefined {
       return 'granted';
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
-      if (code === 'EPERM' || code === 'EACCES') return 'missing'; // TCC's refusal: "Operation not permitted"
+      if (code === 'EPERM') return 'missing'; // TCC's refusal: "Operation not permitted" (EACCES is a Unix mode, it tells nothing)
     }
   }
   return undefined;
