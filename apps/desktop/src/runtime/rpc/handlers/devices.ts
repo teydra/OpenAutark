@@ -24,6 +24,7 @@ import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
 import { fromMain } from './security.ts';
 import { atThisPc, isPersonScope } from '../../security/rpc-guard.ts';
+import { setMemberPcSecurity } from '../../security/pc-security.ts';
 
 const BINDS: readonly Settings['pwa']['bind'][] = ['localhost', 'lan', 'tailscale'];
 
@@ -123,6 +124,18 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     ctx.extras.company.setCommOnly(id(o), optBool(o, 'on') ?? bad('on', 'true or false'));
     return { ok: true };
+  });
+  table.add('devices.setSecurity', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'A CEO sets the security mode and switches of a member\'s PC (2.1.83): the whole section, without pcUse, on that PC\'s row of the devices list – the PC takes it from there and its member sees it read-only. A CEO\'s PC changes its own mode on that PC.',
+    properties: { id: { type: 'string', maxLength: 128 }, security: { type: 'object' } },
+    required: ['id', 'security'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'A PC\'s security mode is set by the person themselves.');
+    const security = setMemberPcSecurity(ctx.services, id(o), o.security);
+    return { ok: true as const, security };
   });
   table.add('devices.give', { agent: 'person-secure', secure: true, params: {
     type: 'object',

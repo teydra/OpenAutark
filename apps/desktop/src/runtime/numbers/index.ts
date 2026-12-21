@@ -19,7 +19,7 @@ import { deviceEntries, deviceEntry, memberHere, userEntries } from './entries.t
 import { numberMissing, type Given } from './ensure.ts';
 import { legendText } from './legend.ts';
 import { join, moveFolders, put, take } from './lists.ts';
-import { OWNER_REF, addUser, bumpCounter, counterOf, deviceRow, numberDevice, raiseCounter, selfNumbers, userByNumber, userByRef, writeCommOnly, type DeviceRow } from './store.ts';
+import { OWNER_REF, addUser, bumpCounter, counterOf, deviceRow, numberDevice, raiseCounter, selfNumbers, userByNumber, userByRef, writeCommOnly, writeSecurity, type DeviceRow } from './store.ts';
 import type { DeviceEntry, Numbers, Renumbered } from './types.ts';
 
 export type { DeviceEntry, Numbers, Renumbered, UserEntry } from './types.ts';
@@ -162,6 +162,7 @@ export function createNumbers(deps: NumbersDeps): Numbers {
       return result;
     },
     setCommOnly(n, on) { if (writeCommOnly(db, n, on)) announce('devices', n); },
+    setSecurity(n, security) { if (writeSecurity(db, n, security)) announce('devices', n); },
     put(input) {
       const ids = put(db, input, announce);
       if (ids.length) moveFolders(roots, ids, deps.log);

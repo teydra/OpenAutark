@@ -5,7 +5,8 @@
 // carries this device's certificate, so the new device checks that the code is really this company's. After remote2 the
 // request shows here and on every device that may accept (remote/shown.ts) with the 4-digit code the new device shows too.
 // A phone names its account in remote2 itself, so nobody can accept before the name is here; `new` never becomes someone
-// who is in the company already. A PC names its person after it (remoteName).
+// who is in the company already. A PC names its person after it (remoteName); until a Company ID join names someone (or
+// its key is listed here already), Accept is refused – the device's own name never becomes a person (2.1.83).
 // The new device is stored only when it collects the acceptance with its session key (remote3): one that gave up never
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
 // row, the lists), sealed under the session key. The meeting server passes frames of 16 KB at most, and an account with
@@ -119,6 +120,8 @@ export interface TargetDeps {
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const isOpen = (request: Request) => request.stage === 'committed' || request.stage === 'proving' || request.stage === 'shown';
 const INVITE_INVALID = 'This join code is not valid.';
+/** A Company ID join that names nobody (2.1.83: each such Accept made one more nameless person called like the PC). */
+export const unnamedText = (device: string): string => `${device} has not said who joins yet. On ${device}, pick a person under Join as or type a new name, then accept here.`;
 export { roleText };
 
 export class TargetRequests {
@@ -161,19 +164,20 @@ export class TargetRequests {
   /**
    * A person's answer (remote.decide, here or from another device – `decider` its key): accept or decline, nothing more. A
    * My ID join is that user's device and only their devices confirm it; a Company ID join is the person the joining side
-   * named – an existing one by that name, else a new person with it. A device that names
-   * nobody is a new person, called like it, unless its key is listed here: then it is that person's again. The device's own name never picks a person – two people's phones of one model share it ("iPhone").
+   * named – an existing one by that name, else a new person with it. A device that names nobody is that person's again
+   * when its key is listed here; else its Accept is refused until it names someone (2.1.83: every unnamed Accept made one
+   * more nameless person called like the PC). The device's own name never picks a person – two people's phones of one model share it ("iPhone").
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
     this.sweep();
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';
-    const name = request.proposedName ?? request.label;
     const user = this.userOf(request);
     const refusal = this.deps.mayAccept(decider, user ?? 'new', personal);
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
+    if (!personal && user === undefined && !request.proposedName) throw new WorkforceError('conflict', unnamedText(request.label));
     const clash = personal ? undefined : this.clash(request.info.pub, request.proposedName, request.newAccount);
     if (clash) throw new WorkforceError('conflict', clash);
     if (naming.as !== undefined && naming.as !== this.shownAs(request)) {
@@ -181,7 +185,7 @@ export class TargetRequests {
       throw new WorkforceError('conflict', 'Who joins has changed. Check the name and accept again.');
     }
     if (naming.accountLink && (!personal || !request.accountPhone || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(naming.except && request.accountPhone && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name } }), ...(naming.replace ? { replace: true } : {}) };
+    request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(naming.alone && request.accountPhone ? { alone: true } : {}), ...(naming.except && request.accountPhone && !decider ? { except: naming.except } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName ?? request.label } }), ...(naming.replace ? { replace: true } : {}) };
     request.acceptedAt = this.deps.now();
     this.hold(request);
     this.end(request, 'accepted');
