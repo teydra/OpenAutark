@@ -1,5 +1,5 @@
-// Where a CLI's sign-in page sends the browser once the person confirmed (RFC 8252): Codex and Claude Code listen on
-// this PC's loopback, and the page redirects to http://localhost:<port>/<path>?code=…&state=…. A phone's browser reaches the
+// Where a CLI's sign-in page sends the browser once the person confirmed (RFC 8252): Codex, Claude Code, Copilot CLI
+// and Antigravity listen on this PC's loopback, and the page redirects to http://localhost:<port>/<path>?code=…&state=…. A phone's browser reaches the
 // phone's own loopback there, so the phone app listens on the same port, takes that address's query and the PC replays it
 // to the CLI (task 2.1.110, Stanislaus 22.12.2026: "ich will aber keinen Code eingeben").
 // Owns: reading that place off a sign-in page's address and which queries belong to it. Never: opens, stores or logs one.

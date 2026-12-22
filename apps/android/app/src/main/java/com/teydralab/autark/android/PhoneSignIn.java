@@ -3,7 +3,8 @@
 // person's own browser, where they are signed in – and, once they confirmed, the app in front again and 'signin.back' {id,
 // query, pc?} to the page, sent again to every new page until it says 'signin.done' {id} (a reload or a killed renderer in
 // between loses nothing). `pc`: the PC the page rode when it asked – the CLI waits there. 'signin' with open: false only
-// listens again (the page came back). What did not work is said once: 'signin.back' {id, error: 'listen'|'open'}.
+// listens again (the page came back). What did not work is said once: 'signin.back' {id, error: 'listen'|'open'}. Without a `port`
+// (Kimi Code, Grok Build: the PC hears of the confirmation itself) it only opens the page, and 'signin.done' ends the tab.
 // Never: the answer in a log or a file, an answer for another company's page, or one kept longer than KEEP_MS. Main thread.
 package com.teydralab.autark.android;
 
@@ -69,7 +70,7 @@ final class PhoneSignIn {
         } else {
             end();
             PhoneSignIn next = new PhoneSignIn(activity.getApplicationContext(), origin, id, state, port, pc);
-            try { next.listener = new SignInReturn(port, in.optString("path", ""), state, back(activity), (query) -> MAIN.post(() -> next.heard(query))); }
+            if (port != 0) try { next.listener = new SignInReturn(port, in.optString("path", ""), state, back(activity), (query) -> MAIN.post(() -> next.heard(query))); }
             catch (IOException | IllegalArgumentException taken) { failed(id, "listen"); return; }
             running = next;
         }
@@ -80,13 +81,18 @@ final class PhoneSignIn {
     }
 
     /** The page took the answer, or gave the sign-in up. */
-    static void done(String id) { if (running != null && running.id.equals(id)) end(); }
+    static void done(String id) {
+        if (running == null || !running.id.equals(id)) return;
+        PhoneSignIn over = running;
+        end();
+        if (over.listener == null && !AppNotices.onScreen()) over.toFront(); // signed in while the page's tab is still over the app
+    }
 
     private static void end() {
         MAIN.removeCallbacks(LATE);
         PhoneSignIn over = running;
         running = null;
-        if (over != null) over.listener.close();
+        if (over != null && over.listener != null) over.listener.close();
     }
 
     private void heard(String query) {

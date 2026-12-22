@@ -56,7 +56,7 @@ test('no signed line in two minutes: failed, and it says so; nothing is asked an
   const calls = w.calls.length;
   await w.settled();
   assert.equal(w.calls.length, calls);
-  assert.equal(machineText(w.machines.views([])[0], clockText), 'Not reachable: No answer after 2 minutes.');
+  assert.equal(machineText(w.machines.views([])[0], clockText), 'Not reachable: No answer after 2 minutes. Check again looks once more; Try again starts a new one.');
 });
 
 test('a second start does not open a second window; a failed machine starts anew under its name with a new key', async () => {
@@ -113,6 +113,7 @@ test('signed out, used up, gone and offline are four states with four sentences'
   const cases: Array<[Error, string, RegExp]> = [
     [new CloudError('signed_out', 'x'), 'signed_out', /^Claude Code is signed out on this PC$/],
     [new CloudError('limit', 'x', { freeAt: at }), 'limit', new RegExp(`goes on at ${clockText(at)}$`)],
+    [new CloudError('limit', 'x', { freeAt: T0 - 60_000 }), 'limit', new RegExp(`next try at ${clockText(T0 + 30 * 60_000)}$`)], // a time that is over is none
     [new CloudError('gone', 'x'), 'failed', /no longer exists\. Try again starts a new one/],
     [offline(), 'failed', /Check the internet connection/],
     [new CloudError('other', 'Something\nnobody has seen'), 'failed', /Claude Code said: Something nobody has seen$/],
@@ -126,6 +127,12 @@ test('signed out, used up, gone and offline are four states with four sentences'
     assert.match(machineText(w.machines.views([])[0], clockText), text);
     assert.equal(w.calls.length, 1, 'no retry of its own');
   }
+});
+
+test('a used-up plan shows until its time is over; while a job waits for it, until that job went through', () => {
+  const named = { state: 'limit', since: T0, freeAt: T0 + 90 * 60_000 } as const; const unnamed = { state: 'limit', since: T0 } as const;
+  assert.deepEqual([shown(named, 0, T0 + 89 * 60_000), shown(named, 0, T0 + 90 * 60_000), shown(named, 1, T0 + 90 * 60_000)], ['limit', 'asleep', 'limit']);
+  assert.deepEqual([shown(unnamed, 0, T0 + 29 * 60_000), shown(unnamed, 0, T0 + 30 * 60_000)], ['limit', 'asleep']);
 });
 
 test('a machine that waited for the sign-in is looked at once when the plan is signed in again', async () => {

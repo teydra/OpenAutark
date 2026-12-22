@@ -119,7 +119,7 @@ export class CloudMachines {
     if (!(error instanceof CloudError)) this.deps.log.warn('cloud machine', { error: String(error) });
     const fault = error instanceof CloudError ? error : new CloudError('other', error instanceof Error ? error.message : String(error), { why: 'setup' });
     if (fault.fault === 'signed_out') { this.signedIn.set(machine.account, false); this.turn(machine, { state: 'signed_out' }); }
-    else if (fault.fault === 'limit') this.turn(machine, { state: 'limit', ...(fault.freeAt ? { freeAt: fault.freeAt } : {}) });
+    else if (fault.fault === 'limit') this.turn(machine, { state: 'limit', ...(fault.freeAt && fault.freeAt > this.deps.clock.now() ? { freeAt: fault.freeAt } : {}) }); // a time that is over tells nothing
     else this.turn(machine, { state: 'failed', why: fault.why ?? fault.fault, ...(fault.message ? { detail: fault.message } : {}) });
   }
 

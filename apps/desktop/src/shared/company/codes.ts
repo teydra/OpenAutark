@@ -8,25 +8,21 @@
 // Android app (relay/Crypto.java) share these bytes – test/unit/company/codes.test.ts holds the vectors.
 // Owns: the derivation, the check digit, reading a typed or scanned code. Never: network, storage or trust decisions.
 
-import { luhnDigit, validRemoteId } from '../model/remote.ts';
+import { validRemoteId } from '../model/remote.ts';
 import { PHONE_PAIR_LINK } from '../api/methods-phone.ts';
-import { fromB64url, hex, readU32, utf8 } from '../bytes.ts';
+import { fromB64url, hex } from '../bytes.ts';
 import { sha256 } from '../link/crypto.ts';
+import { codeOf, numberOfKey } from '../link/number.ts';
 
 export const CODE_LENGTH = 9;
 
-/** The 9 digits of `text`: 8 from its SHA-256, then the Luhn check digit. */
-export async function codeOf(text: string): Promise<string> {
-  const digest = await sha256(utf8(text));
-  const payload = String(readU32(digest, 0) * 4 + (digest[4] & 3)).padStart(10, '0').slice(-8);
-  return payload + luhnDigit(payload);
-}
+export { codeOf };
 
 /** The fingerprint (sha256 hex) of a raw public key given in base64url. */
 export const fingerprintOfKey = async (pub: string): Promise<string> => hex(await sha256(fromB64url(pub)));
 
 /** The Company ID of a company key (raw Ed25519 public key, base64url): the Remote ID of its fingerprint. */
-export const companyIdOf = async (companyPub: string): Promise<string> => codeOf(`wf-remote-id-v1|${await fingerprintOfKey(companyPub)}`);
+export const companyIdOf = async (companyPub: string): Promise<string> => numberOfKey(fromB64url(companyPub));
 
 /** The Personal ID of user `n` in the company with this key. */
 export const personalIdOf = (companyPub: string, n: number): Promise<string> => codeOf(`wf-personal-id-v1|${companyPub}|${n}`);

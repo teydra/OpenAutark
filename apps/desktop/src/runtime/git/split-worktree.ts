@@ -26,7 +26,7 @@ import { SplitRepo } from '../store/splits.ts';
 import { isInside } from '../system/paths.ts';
 import { gitOf, type GitRunner } from './exec.ts';
 import { dropRemnant, emptyStat, folderExists, realDir, sameDir, saveRecord, splitRecordOf, splitRecords, turnCwd, type WorktreeRecord } from './records.ts';
-import { addFolder, checkCaps, defaultBranch, freeBranch, mainTree, reattach, readyGit, type RepoAt, type WorktreeCaps } from './worktree.ts';
+import { DISK_CAPS, addFolder, checkCaps, defaultBranch, freeBranch, mainTree, reattach, readyGit, type RepoAt, type WorktreeCaps } from './worktree.ts';
 import { agentIdentity, closeWorktree, commitWork, dropBranch, isAncestor, listedWorktree, midMerge, personIdentity, refreshLocked, statText } from './worktree-ops.ts';
 
 const SUBMODULES = '--ignore-submodules=dirty';
@@ -120,9 +120,9 @@ function dropLeftover(s: RuntimeServices, rec: WorktreeRecord): Promise<void> {
 
 /**
  * Opens the split's worktree from the group's folder (again: its open one, or its kept branch re-attached); its folder
- * and branch. `caps` defaults to WORKTREE_LIMITS (tests inject smaller ones). Refusals name the part.
+ * and branch. `caps` defaults to DISK_CAPS (tests inject smaller ones). Refusals name the part.
  */
-export async function openSplitWorktree(s: RuntimeServices, group: SplitGroup, split: Split, caps: WorktreeCaps = WORKTREE_LIMITS): Promise<{ cwd: string; branch: string }> {
+export async function openSplitWorktree(s: RuntimeServices, group: SplitGroup, split: Split, caps: WorktreeCaps = DISK_CAPS): Promise<{ cwd: string; branch: string }> {
   try {
     await closeEnded(s);
     const from = group.cwd ?? turnCwd(s, group.taskId ? s.tasks.get(group.taskId) : undefined, group.agentId);
@@ -146,7 +146,7 @@ export async function openSplitWorktree(s: RuntimeServices, group: SplitGroup, s
     });
     return { cwd: samePlace(record.path, at.top, from), branch: record.branch };
   } catch (error) {
-    if (error instanceof WorkforceError) throw new WorkforceError(error.code, `Part #${split.idx} got no worktree: ${error.message}`, { details: { splitId: split.id } });
+    if (error instanceof WorkforceError) throw new WorkforceError(error.code, `Part #${split.idx} got no worktree: ${error.message}`, { details: { ...error.details, splitId: split.id } });
     throw error;
   }
 }

@@ -112,15 +112,15 @@ test('a started catalog lists every account again on its own', async () => {
   }
 });
 
-test('by default a quick restart keeps the saved selection without an eager read, then refreshes when due', async (t) => {
+test('a restart keeps the saved selection and starts no CLI for lists it has; they are read again when due', async (t) => {
   const h = await standardSetup();
   const codex = h.engine('codex');
   const saved = 'codex:gpt-6-luna';
   const lastFull = h.catalog.status().refreshedAt;
+  h.clock.advance(60_000);
   const restarted = new Catalog({ services: () => h.services, priors: PRIORS, priceFeed: false });
   restarted.start();
   t.after(() => restarted.stop());
-  h.clock.advance(60_000);
   await restarted.refresh({ startup: true });
   await restarted.flush();
   assert.deepEqual(codex.calls, ['acc_codex']);
@@ -130,13 +130,65 @@ test('by default a quick restart keeps the saved selection without an eager read
   const selection = () => modelEntry(saved, restarted.list());
   assert.equal(selection()?.id, saved);
 
-  h.clock.advance(9 * 60_000);
+  h.clock.advance(14 * 60 * 60_000); // a night later: still no process while the app opens
   await restarted.refresh({ startup: true });
+  assert.deepEqual(codex.calls, ['acc_codex']);
+  assert.equal(selection()?.id, saved);
+  await restarted.refresh(); // what the timer of start() calls
   assert.deepEqual(codex.calls, ['acc_codex', 'acc_codex']);
   assert.deepEqual(h.engine('claude').calls, ['acc_claude', 'acc_claude']);
   assert.equal(restarted.status().refreshedAt, h.clock.now());
   assert.equal(selection()?.id, saved);
   assert.deepEqual(h.secretUses, []);
+});
+
+test('a start asks at once only the account that has no stored list, and everyone on the very first start', async () => {
+  const h = await standardSetup();
+  h.clock.advance(14 * 60 * 60_000);
+  h.accounts.upsert(account('acc_second', 'claude'), false);
+  h.accounts.upsert(account('acc_out', 'claude', { state: 'needs_login' }), false);
+  await h.catalog.refresh({ startup: true });
+  assert.deepEqual(h.engine('claude').calls, ['acc_claude', 'acc_second']);
+  assert.deepEqual(h.engine('codex').calls, ['acc_codex']);
+
+  const first = setup();
+  first.accounts.upsert(account('acc_claude', 'claude'), false);
+  first.engine('claude').lists.set('claude', [{ model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: [] }]);
+  await first.catalog.refresh({ startup: true });
+  assert.deepEqual(first.engine('claude').calls, ['acc_claude']);
+});
+
+test('after a start the lists are read again when their 2 h are over, at the earliest 10 minutes in', async (t) => {
+  const h = await standardSetup();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const opened = (): Catalog => {
+    const catalog = new Catalog({ services: () => h.services, priors: PRIORS, priceFeed: false });
+    catalog.start();
+    return catalog;
+  };
+  const calls = h.engine('claude').calls;
+  const pass = async (catalog: Catalog, minutes: number): Promise<void> => {
+    h.clock.advance(minutes * 60_000);
+    t.mock.timers.tick(minutes * 60_000);
+    await catalog.flush();
+  };
+  h.clock.advance(30 * 60_000);
+  const soon = opened();
+  await pass(soon, 89);
+  assert.equal(calls.length, 1, 'one hour 59 old');
+  await pass(soon, 1);
+  assert.equal(calls.length, 2, 'due');
+  await pass(soon, 120);
+  assert.equal(calls.length, 3, 'and every 2 h from then on');
+  soon.stop();
+
+  h.clock.advance(14 * 60 * 60_000);
+  const morning = opened();
+  await pass(morning, 9);
+  assert.equal(calls.length, 3, 'the PC settles first');
+  await pass(morning, 1);
+  assert.equal(calls.length, 4);
+  morning.stop();
 });
 
 test('opted-in quick restart discovers a newly visible Codex model on the same plan inside the full refresh throttle', async (t) => {

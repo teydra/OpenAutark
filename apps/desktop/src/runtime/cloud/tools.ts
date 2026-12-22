@@ -1,14 +1,15 @@
 // The agents' two tools for a cloud machine: cloud.run gives it one whole job, cloud.job shows or ends one. No tool of the
 // PC reaches the machine, and these take no environment and no `device`: what goes there is the script and the files the
 // call names, nothing else. Before anything is kept they are checked: a secret:// handle, a stored secret or a key by its
-// shape is refused, and so is a file out of an Autark data folder, a login folder or a browser profile (the kept folders of
-// files/delete-zones.ts). What was checked is copied, and the copy is what goes (cloud/files.ts).
+// shape is refused, in a program, a database or a tar as in a text (not inside a compressed archive), and so is a file out
+// of an Autark data folder, a login folder or a browser profile (the kept folders of files/delete-zones.ts). What was
+// checked is copied, and the copy is what goes (cloud/files.ts).
 // Owns: the tools' texts, these checks, and a job's row as an agent gives it. Never: sends anything, or runs what came back.
 
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { newId } from '../../shared/ids.ts';
-import { OPEN_JOB, type CloudFile, type CloudJob } from '../../shared/model/cloud-machine.ts';
+import { OPEN_JOB, shown, type CloudFile, type CloudJob } from '../../shared/model/cloud-machine.ts';
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
 import { CLOUD_TEXT, jobReport, jobText, machineText } from '../../shared/text/cloud-text.ts';
 import { clockText, profileZone, stampText } from '../context/time.ts';
@@ -33,12 +34,17 @@ const OUTPUT_BYTES = 30_000;
 const PIECE = MB;
 const SEAM = 5_000;
 
+/** A program that reads PEM keys holds their first and last line too, with NULs and no key between them. */
+const KEY_BODY = /[A-Za-z0-9+/]{40}/;
+/** Letters with a NUL beside each: UTF-16 of either order, a whole file or a value in a database or a program. */
+const WIDE = /(?:[\t\n\r -~]\0){4,}[\t\n\r -~]?/g;
+
 /** What of `body` may not go to the machine: undefined when nothing was found. */
 async function secretIn(body: string, redact: (text: string) => string): Promise<string | undefined> {
   if (body.includes('secret://')) return 'a secret:// handle, which only works on this PC';
   for (let at = 0; at < body.length || at === 0; at += PIECE) {
     const piece = body.slice(Math.max(0, at - SEAM), at + PIECE);
-    const key = findKeys(piece, { apps: false })[0];
+    const key = findKeys(piece, { apps: false }).find(({ value }) => !value.includes('\0') || KEY_BODY.test(value));
     if (key) return `what looks like a key (${key.name})`;
     if (redact(piece) !== piece) return 'a value from the secrets catalog';
     if (at + PIECE < body.length) await new Promise((resolve) => { setImmediate(resolve); });
@@ -46,10 +52,11 @@ async function secretIn(body: string, redact: (text: string) => string): Promise
   return undefined;
 }
 
-/** A file's text, or undefined for one that is none (a picture, an archive). */
-function textOf(bytes: Buffer): string | undefined {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.toString('utf16le');
-  return bytes.subarray(0, 8_000).includes(0) ? undefined : bytes.toString('utf8');
+/** Every way a file's bytes can be text, whatever the file is: a tar or a database holds keys as readable as a text does. */
+function* textsOf(bytes: Buffer): Generator<string> {
+  yield bytes.toString('utf8');
+  if (bytes.includes(0)) yield (bytes.toString('latin1').match(WIDE) ?? []).map((wide) => wide.replaceAll('\0', '')).join('\0');
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) yield bytes.toString('utf16le'); // with the letters WIDE leaves out
 }
 
 class Refused extends Error {}
@@ -74,9 +81,10 @@ async function readFiles(ctx: ToolContext, given: readonly string[]): Promise<Ar
     room -= facts.size;
     if (room < 0) refuse(`The files are larger than ${FILE_BYTES / MB} MB together. The machine fetches larger ones itself from the internet.`);
     const bytes = await readFile(real);
-    const body = textOf(bytes);
-    const secret = body === undefined ? undefined : await secretIn(body, (value) => ctx.services.secrets.redact(value));
-    if (secret) noSecrets(name, secret);
+    for (const body of textsOf(bytes)) {
+      const secret = await secretIn(body, (value) => ctx.services.secrets.redact(value));
+      if (secret) noSecrets(name, secret);
+    }
     out.push({ name, path: full, bytes });
   }
   return out;
@@ -90,7 +98,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
     properties: {
       script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT, description: 'The whole bash script. It runs in a new empty folder that holds the files. What matters it prints last: the last 4,000 bytes come back by themselves.' },
       name: { type: 'string', maxLength: 60, description: 'A few words the person sees, e.g. "Build the website".' },
-      files: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES, description: `Paths of files on this PC that go along, at most ${FILE_BYTES / MB} MB together. Only what the job needs: they leave this PC.` },
+      files: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES, description: `Paths of files on this PC that go along, at most ${FILE_BYTES / MB} MB together. Only what the job needs: they leave this PC. No check sees into a compressed archive, so .env and key files stay out of one.` },
       results: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES, description: 'Names of files the script leaves in its folder that I want back, e.g. "report.pdf"; at most 5 MB together. They land in cloud/<job>/ of the workspace.' },
       minutes: { type: 'integer', minimum: 1, maximum: MAX_MINUTES, description: `How long it may take; then it is stopped and counts as failed. Default ${DEFAULT_MINUTES}.` },
     },
@@ -109,7 +117,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
     let machine = cloud?.machines.list()[0];
     if (!cloud || !machine) return failure(CLOUD_TEXT.none);
     if (machine.state === 'failed' && machine.session) machine = await cloud.machines.check(machine.id); // it may be back
-    if (['failed', 'signed_out', 'limit'].includes(machine.state)) {
+    if (['failed', 'signed_out', 'limit'].includes(shown(machine, 0, ctx.services.clock.now()))) {
       const zone = profileZone(ctx.services);
       return failure(`${machineText({ ...machine, jobs: [] }, (at) => stampText(at, zone, ctx.services.clock.now()))}. Nothing was sent; the person sees it in Settings › Devices.`);
     }
@@ -143,7 +151,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
 
 const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?: boolean }>({
   name: 'cloud.job',
-  description: 'Shows a job I gave a cloud machine: its state, how it ended, the files that came back and the end of its output. from and bytes read another part of the output, which wakes the machine and takes about ten seconds. stop ends it. Without id: the machine and the latest jobs. I am woken when a job ends, so I do not keep asking.',
+  description: 'Shows a job I gave a cloud machine: its state, how it ended, the files that came back and the end of its output. from and bytes read another part of the output, which wakes the machine and takes about ten seconds. stop ends it. Without id: the machine and my latest jobs. I am woken when a job ends, so I do not keep asking.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -166,7 +174,7 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
     if (!args.id) {
       if (args.stop) return failure('id names the job to stop.');
       const machines = cloud.machines.views(cloud.jobs.open());
-      const latest = cloud.jobs.list().slice(-8).reverse();
+      const latest = cloud.jobs.list().filter((job) => job.agentId === ctx.agent.id).slice(-8).reverse();
       return text([
         ...(machines.length ? machines.map((machine) => `${machine.name}: ${machineText(machine, (at) => clockText(at, zone))}`) : [CLOUD_TEXT.none]),
         ...latest.map((job) => `${job.id} "${job.name}" (${stampText(job.at, zone, now)}): ${jobText(job)}`),
@@ -174,8 +182,9 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
     }
     const job = cloud.jobs.get(args.id);
     if (!job) return failure(`There is no cloud job ${clip(args.id, 40)} here; the last 20 are kept.`);
+    // its output and files may hold what only that agent was given
+    if (job.agentId !== ctx.agent.id) return failure(`${job.id} is the job of ${ctx.services.org.get(job.agentId)?.name ?? 'another agent'}; they read it and end it.`);
     if (args.stop) {
-      if (job.agentId !== ctx.agent.id) return failure(`${job.id} is the job of ${ctx.services.org.get(job.agentId)?.name ?? 'another agent'}; they end it.`);
       if (!OPEN_JOB.has(job.state)) return text(`It had ended already. ${jobReport(job)}`);
       const stopped = cloud.jobs.stop(job.id);
       return text(stopped?.state === 'stopped' ? `${job.id} is stopped; it had not started.` : `${job.id} is told to stop. Nobody is woken for it.`);

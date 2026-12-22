@@ -111,7 +111,7 @@ async function report(job, seconds) {
     s = read(path.join(d, 'state.json'));
     if (!s) return mark('lost', { job, why: 'unknown' }); // a new machine: the disk of the old one is gone
     if (s.state === 'end') break;
-    if (s.boot !== boot() || !alive(s.by)) { s = read(path.join(d, 'state.json')); if (s.state === 'end') break; return mark('lost', { job, why: 'asleep' }); }
+    if (s.boot !== boot() || !alive(s.by)) { s = read(path.join(d, 'state.json')); if (s?.state === 'end') break; return mark('lost', { job, why: 'asleep' }); }
     if (Date.now() >= until) return mark('running', { job, ms: Date.now() - s.t0, out: Math.max(0, size(path.join(d, 'out.log'))) });
     await sleep(200);
   }

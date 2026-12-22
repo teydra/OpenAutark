@@ -33,6 +33,11 @@ test('this device\'s person first as "You" (its devices are one tile), then the 
   assert.equal(scene.stage, undefined);
 });
 
+test('whom this device has no connection to is marked, never the person here', () => {
+  const links = new Map([['leg:Cleo', 'failed' as const], ['human', 'connecting' as const]]);
+  assert.deepEqual(meetingScene(input({ links })).tiles.map((tile) => tile.link), [undefined, 'failed', undefined, undefined]);
+});
+
 test('on the holder the live state adds speaking, listening and what an agent does', () => {
   const [, , ava, ben] = meetingScene(input()).tiles;
   assert.equal(ava.speaking, true);
