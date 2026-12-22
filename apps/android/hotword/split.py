@@ -4,15 +4,17 @@ Never: a source whose licence forbids use in an open source app, or one source i
 Written before the first training (22 December 2026). train: the net learns from it. choose: the limit and the choice between
 nets. final: opened once, at the end, for the table in README.md. old: the voices of the measurement before this one, to compare.
 A test voice comes from another speech engine than the training voices, or is at least a person the training never heard.
+
+split.py piper <part> <de|en>   one line a voice: name, folder on the server, first speaker, after the last
+split.py talk <part>            one line an archive: name, address
 """
+import sys
+
 HF = "https://huggingface.co"
 PIPER = HF + "/rhasspy/piper-voices/resolve/main/"
-SLR = "https://openslr.elda.org/resources/"
-CV = HF + "/datasets/fsicoli/common_voice_17_0/resolve/main/"
 YODAS = HF + "/datasets/espnet/yodas/resolve/main/data/"
 VOX = HF + "/datasets/facebook/voxpopuli/resolve/main/"
 FLEURS = HF + "/datasets/google/fleurs/resolve/main/data/"
-WORDS = HF + "/datasets/MLCommons/ml_spoken_words/resolve/main/data/"
 
 # Piper voices: path, language, and the speaker numbers of each part
 PIPERS = dict(
@@ -26,26 +28,21 @@ PIPERS = dict(
     kerstin=("de/de_DE/kerstin/medium/de_DE-kerstin-medium", "de", dict(old=(0, 1))),
 )
 
-# Engines that speak with the voice of a real person from a few seconds of them. The people are Common Voice's, whose own
-# train, dev and test parts share nobody.
-CLONES = dict(
-    moss=dict(engine="MOSS-TTS-Nano", licence="Apache-2.0", people="train", part="train"),
-    chatterbox=dict(engine="Chatterbox Multilingual", licence="MIT", people="test", part="final"),
-)
+# Real people, heard for a few seconds in Common Voice (CC0), whose own train, dev and test parts share nobody. Training clips
+# are turned into the voices of its train people by OpenVoice V2 (MIT); its test people speak the final test through another
+# engine, Chatterbox Multilingual (MIT). MOSS-TTS-Nano (Apache-2.0) was tried for the training and says "Autark" wrong.
+PEOPLE = dict(openvoice=("train", "train"), chatterbox=("test", "final"))
 
-# Engines with voices of their own.
-OTHERS = dict(
-    supertonic=dict(engine="Supertonic 3", licence="OpenRAIL-M, for the test only", part="choose"),
-    kokoro=dict(engine="Kokoro 82M", licence="Apache-2.0", part="final"),
-)
+# Engines with voices of their own: Supertonic 3 (OpenRAIL-M) and Kokoro 82M (Apache-2.0, English). Neither trains.
+OTHERS = dict(supertonic="choose", kokoro="final")
 
-# Talk that is not the words: archives of each part. YODAS is what people put on YouTube under CC BY: the television of the test.
+# Talk that is not the words. YODAS is what people put on YouTube under CC BY: the television of the test.
 TALK = dict(
-    train=[f"{YODAS}{lang}000/audio/{n:08d}.tar.gz" for lang in ("de", "en") for n in range(6)]
-    + [f"{FLEURS}{lang}/audio/train.tar.gz" for lang in ("de_de", "en_us")]
-    + [f"{VOX}{lang}/train-{n:05d}-of-{of:05d}.parquet" for lang, of in (("de", 16), ("en", 29)) for n in range(2)],
-    choose=[f"{YODAS}{lang}000/audio/00000100.tar.gz" for lang in ("de", "en")]
-    + [f"{FLEURS}{lang}/audio/dev.tar.gz" for lang in ("de_de", "en_us")],
+    train=[f"{FLEURS}{lang}/audio/train.tar.gz" for lang in ("de_de", "en_us")]
+    + [f"{YODAS}{lang}000/audio/{n:08d}.tar.gz" for n in range(6) for lang in ("de", "en")]
+    + [f"{VOX}{lang}/train-{n:05d}-of-{of:05d}.parquet" for n in range(2) for lang, of in (("de", 16), ("en", 30))],
+    choose=[f"{FLEURS}{lang}/audio/dev.tar.gz" for lang in ("de_de", "en_us")]
+    + [f"{YODAS}{lang}000/audio/00000100.tar.gz" for lang in ("de", "en")],
     final=[f"{YODAS}{lang}000/audio/{n:08d}.tar.gz" for lang in ("de", "en") for n in (200, 201)]
     + [f"{VOX}{lang}/test-00000-of-00001.parquet" for lang in ("de", "en")],
 )
@@ -59,12 +56,20 @@ def musan(name):
 
 def room(name):
     """The part a measured or computed room of SLR28 belongs to: whole databases, so no room is in two."""
-    if "simulated_rirs" in name:
-        return "train"
-    if "RWCP" in name:
+    if "simulated_rirs" in name or "RWCP" in name:
         return "train"
     if "RVB2014" in name:
         return "choose"
-    if "air" in name.lower():
-        return "final"
-    return None
+    return "final" if "air" in name.lower() else None
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "piper":
+        for name, (path, lang, parts) in PIPERS.items():
+            if lang == sys.argv[3] and sys.argv[2] in parts:
+                print(f"{lang}-{name}", PIPER + path, *parts[sys.argv[2]])
+    else:
+        for url in TALK[sys.argv[2]]:
+            source = "fleurs" if "fleurs" in url else "yodas" if "yodas" in url else "vox"
+            lang = url.split("/main/")[1].removeprefix("data/")[:2]
+            print(f"{sys.argv[2]}-{source}-{lang}-{url.rsplit('/', 1)[1].split('.')[0].split('-of-')[0].replace('-', '')}", url)
