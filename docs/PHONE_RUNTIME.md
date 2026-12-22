@@ -193,6 +193,47 @@ into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9
 | An older target version (28), where direct starts are still allowed | The app would lose what newer versions give it and could not be on Play; a step back for everyone. |
 | nodejs-mobile (Node as a library) | Its newest release is Node 18, which ended in April 2025; the runtime needs 22.16. And still no shell or git. |
 
+## Apps that already do this
+
+Looked at on 22 Dec 2026, from their own pages and code; nothing of theirs was installed or run here. Two of them stand on the same
+ground as Autark (proot and Alpine inside the app, no Termux, no root), which is a good sign for the way chosen.
+
+| App | What it is | What it showed on a real phone |
+| --- | --- | --- |
+| [Horus][horus] (MIT) | Claude Code, Codex and OpenCode in terminals; pinned versions with a way back; idle sessions are put to sleep | On a Galaxy S23 Ultra with Android 16, Claude Code, Codex, OpenCode and Gemini CLI installed, started offline and started again; 14 device tests passed ([its report][horus-arm64], Oct 2026). Signing in and real agent turns were **not** tested there. |
+| [Buddy][buddy] (Apache-2.0) | Claude Code, Codex, OpenCode, Copilot, Hermes and others, several at once, each on a hidden screen of its own | By its own account tested most on a OnePlus 12 with Android 16; it calls itself early |
+| [Agent Workspace][agentws] (Apache-2.0) | An agent of its own with cloud models, a model on a PC in the network or one on the phone; Linux is an extra | Nothing found |
+
+**Ollama** is another kind of thing: it runs the *model*, not the agent. Its releases have files for macOS, Linux and Windows, none for
+Android ([v0.40.25][ollama]); Termux builds its own. Claude Code, Codex and agents with an API key do not need it. Autark on a PC already
+knows Ollama as a local server, so an agent on the phone could use the one on a PC in the same network (not tried).
+
+What follows for the stages below:
+
+- **Codex' sandbox (stage 3).** Both apps run Codex with its own sandbox off (`--sandbox danger-full-access`) because it does not work
+  under proot; Horus' probe failed on the S23 Ultra as ours did in the emulator. Horus keeps Codex' approval questions on. Buddy does it
+  only in its developer mode; otherwise Codex gets a read-only sandbox and no shell at all.
+- **Signing in (stage 3).** In Buddy the browser opens, the person approves, and the app comes back by itself; for Claude it takes the
+  one-time code from the confirmation page. That is the bar: no code to copy by hand.
+- **Processes ended by Android (stage 4).** Buddy's guide names the sign, "exit 137" or "signal 9", and the remedy: Developer options →
+  "Disable child process restrictions". Autark should recognise the sign and say so in plain words, and put idle sessions to sleep before
+  it comes to that. Horus also found that ending proot does not reliably end its children, so each has to be ended by itself.
+- **Several agents on screens of their own, without a PC.** The piece missing under "The phone's screen" above exists in Buddy: its Linux
+  pairs with the phone's own Wireless debugging, on the phone itself, and starts a helper that gives each agent a hidden screen, also
+  while the phone is locked. It needs Developer options and Wi-Fi once for the set-up, a tap to connect again after a restart, and on
+  some phones (a Pixel 6a) the hidden screen sleeps when the phone's own does. Autark's runtime already speaks Wireless debugging from a
+  PC (`runtime/phone/connect.ts`), so the phone's Linux needs adb and this pairing. Not tried yet; it belongs to stage 4.
+- **Battery (stage 4).** Horus asks for the exemption from battery saving; Buddy has the person set its battery use to "Unrestricted"
+  during the set-up.
+- **Old kernels.** Buddy names a few custom systems (kernel 4.14.357 "openela") on which proot hangs. The switch needs a time limit and a
+  sentence for that case.
+- **Google Play (stage 7).** Buddy says Play turned it down because it carries out tasks through accessibility. Autark's phone use rests on
+  accessibility too, so the Play version may fail on that and not only on the Linux.
+- **A model on the phone itself, later.** [LiteRT-LM][litert] from Google runs small models inside Android and iPhone apps, tool calls
+  included. Google gives 47–52 tokens a second for Gemma 4 E2B (2.6 GB) on a Galaxy S26 Ultra and 25–56 on an iPhone 17 Pro; Buddy
+  reached about 24 on a OnePlus 12 and calls such models "not reliable for long tasks". So it is an extra for short questions without a
+  network, and the one of these ways that also works on an iPhone – without a shell or git there.
+
 ## iPhone, plainly
 
 - An app may not "download, install, or execute code which introduces or changes features or functionality of the app"
@@ -275,3 +316,9 @@ so the proof shows the engine, not a model's cleverness. The logs of each run ar
 [ish]: https://ish.app/blog/ish-jit-and-eu
 [ish2020]: https://mjtsai.com/blog/2020/11/09/ish-and-a-shell-vs-the-app-store/
 [ccandroid]: https://github.com/ferrumclaudepilgrim/claude-code-android
+[horus]: https://github.com/scarif-labs/horus
+[horus-arm64]: https://github.com/scarif-labs/horus/blob/main/docs/testing/android-arm64-validation.md
+[buddy]: https://github.com/ghorbelhamdi/buddy-android
+[agentws]: https://github.com/WhitePepperLambSoup/agent-workspace-android
+[ollama]: https://github.com/ollama/ollama/releases/tag/v0.40.25
+[litert]: https://github.com/google-ai-edge/LiteRT-LM
