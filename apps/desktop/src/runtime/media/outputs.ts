@@ -381,7 +381,7 @@ export async function importFiles(s: OutputServices, agentId: string, entries: r
     const id = storedId(s.paths, entry) ?? entry.toLowerCase(); // B-080: the "stored at" path names that file
     if (FILE_ID.test(id)) {
       const file = s.files.get(id);
-      if (file && repo.visibleTo(id, agentId)) attachments.set(id, toAttachment(file));
+      if (file && repo.visibleTo(id, agentId)) attachments.set(id, toAttachment({ ...file, durationMs: file.durationMs ?? repo.get(id)?.durationMs })); // a sound's length stands in its library row
       else errors.push(`File ${id.slice(0, 12)}… is not available to me.`);
       continue;
     }
