@@ -63,7 +63,7 @@ class Stage {
       people: { get: (ref: string) => ({ id: ref, owner: false, status: 'active' }), revoke: (ref: string) => { pc.revoked.push(ref); } },
       host: { app, removeCompany: async () => { pc.removed++; dev.off = true; meeting.stop(); return { ok: true }; } },
     };
-    pc.leaving = createLeaving({ s: s as never, company: dev.company, mesh: dev.mesh, lists: async (id) => { pc.asked.push(id); }, tellPhones: async () => [], relay: () => this.relay.url });
+    pc.leaving = createLeaving({ s: s as never, company: dev.company, mesh: dev.mesh, lists: async (id) => { pc.asked.push(id); return true; }, tellPhones: async () => [], relay: () => this.relay.url });
     const meeting = new Meeting({
       db: dev.db, bus: dev.bus, log: silentLog, clock: dev.clock, identity: dev.identity, mesh: dev.mesh,
       remote: { handle: (body, from) => dev.remote.handle(body, from), wellKnown: () => dev.remote.wellKnown(), kinds: REMOTE_KINDS },
