@@ -5,7 +5,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
-import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, OUTSIDE_LEG, callDevices, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -193,7 +193,7 @@ export const personHere = (s: RuntimeServices): { person?: string } => { const n
 /** How the call row names a device of this PC (CallRecord.joined). */
 export function joinOf(s: RuntimeServices, device: CallDevice): CallJoin {
   const pc = thisPc(s);
-  return { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(device.key === OUTSIDE_LEG ? { person: device.name } : personHere(s)), ...(device.personId ? { personId: device.personId } : {}), ...(device.signs ? { signs: true } : {}) };
+  return { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(isNobodysKey(device.key) ? { person: device.name } : personHere(s)), ...(device.personId ? { personId: device.personId } : {}), ...(device.signs ? { signs: true } : {}) };
 }
 
 /** The person who owns this PC as an id that holds on every PC of the company: their user number, else this PC alone. Never a name or device label. */

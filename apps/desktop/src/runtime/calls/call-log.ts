@@ -18,7 +18,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
-import { OUTSIDE_LEG, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
+import { callHolder, callMember, callRecord, callState, isNobodysKey, isNobodysLeg, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
 import { askedKind, attachOrRefuse, heldBy, quietHolder, quietLegs, type Attached, type AttachKind, type Taken } from './call-attach.ts';
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
@@ -292,7 +292,7 @@ export class CallLog {
 
   /** The holder leaves while other devices are in: one of this PC holds the call next, else one on a reachable PC. */
   private handOn(call: OpenCall): boolean {
-    const at = call.joined.findIndex((member) => member.device.key !== OUTSIDE_LEG);
+    const at = call.joined.findIndex((member) => !isNobodysKey(member.device.key));
     const next = at < 0 ? undefined : call.joined.splice(at, 1)[0];
     if (next) {
       call.holder.off();
@@ -301,7 +301,7 @@ export class CallLog {
       return true;
     }
     const pc = thisPc(this.s);
-    const reachable = (device: CallJoin) => !isOutsideLeg(device) && Boolean(device.pc && device.pc !== pc && quiet(() => this.s.devices.online(device.pc!), false));
+    const reachable = (device: CallJoin) => !isNobodysLeg(device) && Boolean(device.pc && device.pc !== pc && quiet(() => this.s.devices.online(device.pc!), false));
     const joined = (this.record(call.conversationId, call.id)?.joined ?? []).filter(reachable);
     const away = joined.find((device) => !otherPerson(this.s, device.pc!));
     if (!away) { // other people are still in – the call stays with this PC, its row says the holder is out

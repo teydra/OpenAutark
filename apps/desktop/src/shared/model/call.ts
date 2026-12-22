@@ -208,6 +208,15 @@ export const AUDIO_PORT_LEG = 'audio-port';
 /** The device key of the call's seat in a Meet, Teams or Zoom meeting (runtime/calls/outside/bridge.ts): it has sound, but is nobody's device – it never holds the call nor keeps it running. */
 export const OUTSIDE_LEG = 'outside';
 export const isOutsideLeg = (leg: Pick<CallJoin, 'participant'>): boolean => leg.participant === `device:${OUTSIDE_LEG}`;
+/** The device key of an agent's own picture in a call, followed by the agent's id (runtime/calls/pictures.ts): what it shows there, sent like anyone's video. */
+export const PICTURE_LEG = 'picture-';
+/** The agent whose picture a leg is, else undefined. */
+export const pictureAgent = (leg: Pick<CallJoin, 'participant'>): string | undefined =>
+  (leg.participant.startsWith(`device:${PICTURE_LEG}`) && leg.participant.slice(`device:${PICTURE_LEG}`.length)) || undefined;
+/** A leg that is nobody's device: the seat in an outside meeting, an agent's picture. It never holds the call nor keeps it running. */
+export const isNobodysLeg = (leg: Pick<CallJoin, 'participant'>): boolean => isOutsideLeg(leg) || pictureAgent(leg) !== undefined;
+/** The same by a device's key. */
+export const isNobodysKey = (key: string): boolean => isNobodysLeg({ participant: `device:${key}` });
 
 /** The catalog entry holding the Audio Port's token, which speaks as the person (security/policy.ts vaultRefusal keeps agents off it). */
 export const AUDIO_PORT_SECRET = 'autark-audio-port';
@@ -225,11 +234,14 @@ export function callMember(record: Pick<CallRecord, 'pc' | 'participant' | 'join
   return (!record.holderOut && callHolder(record) === who) || (record.joined ?? []).some((device) => callHolder(device) === who);
 }
 
-/** Team-Call: the devices in the call now, the holder first (not after it left: holderOut). */
+/** Team-Call: the devices in the call now, the holder first (not after it left: holderOut). An agent's picture is no device: pictureLegs. */
 export function callDevices(record: Pick<CallRecord, 'participant' | 'name' | 'joined'> & Partial<Pick<CallRecord, 'pc' | 'person' | 'personId' | 'holderOut' | 'signs'>>): CallJoin[] {
   const holder: CallJoin = { participant: record.participant, name: record.name, ...(record.pc ? { pc: record.pc } : {}), ...(record.person ? { person: record.person } : {}), ...(record.personId ? { personId: record.personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}) };
-  return [...(record.holderOut ? [] : [holder]), ...(record.joined ?? [])];
+  return [...(record.holderOut ? [] : [holder]), ...(record.joined ?? []).filter((leg) => pictureAgent(leg) === undefined)];
 }
+
+/** The agents' pictures in the call now, each one leg. */
+export const pictureLegs = (record: Pick<CallRecord, 'joined'>): CallJoin[] => (record.joined ?? []).filter((leg) => pictureAgent(leg) !== undefined);
 
 /**
  * Who is in the call by name, the holder first: one person's devices by device name ("Pixel", "Pixel and laptop",
@@ -289,8 +301,8 @@ export interface LiveCall {
   say?: string;
 }
 
-/** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). */
-export type CallSignal = { op: 'hello' } | { op: 'bye' } | { op: 'offer' | 'answer'; sdp: string };
+/** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). `stop`: a person ends the agent's picture it goes to. */
+export type CallSignal = { op: 'hello' | 'bye' | 'stop' } | { op: 'offer' | 'answer'; sdp: string };
 /** Team-Call: a PC window this window hears and is heard by in a call (callHolder form) and its person's name. */
 export interface CallPeer {
   id: string; name: string;
@@ -298,6 +310,8 @@ export interface CallPeer {
   own?: true;
   /** Meetings 10.12.2026: this peer is its person's one sound leg now (calls.peers, from the row – shared/model/call-audio.ts); false: it sends no audio, play none of it. */
   audio?: boolean;
+  /** This peer is the picture of the agent with this id: it only sends – what the agent shows, with a video's own sound. */
+  agent?: string;
 }
 /** CallPersonState.id prefix of another person's legs in a call (their PC's profile name; display only). */
 export const LEG_PERSON = 'leg:';
@@ -307,7 +321,7 @@ export const MAX_CALL_SDP = 12 * 1024;
 /** Team-Call: the signal a value is, else undefined (checked on both PCs). */
 export function callSignal(value: unknown): CallSignal | undefined {
   const o = value as { op?: unknown; sdp?: unknown } | null;
-  if (o?.op === 'hello' || o?.op === 'bye') return { op: o.op };
+  if (o?.op === 'hello' || o?.op === 'bye' || o?.op === 'stop') return { op: o.op };
   if ((o?.op === 'offer' || o?.op === 'answer') && typeof o.sdp === 'string' && o.sdp.length > 0 && o.sdp.length <= MAX_CALL_SDP) return { op: o.op, sdp: o.sdp };
   return undefined;
 }

@@ -7,7 +7,7 @@
 import type { DesktopCapturerSource, SourcesOptions } from 'electron';
 import { WorkforceError } from '../shared/errors.ts';
 import type { ScreenRect } from '../shared/api/host-bridge.ts';
-import type { MeetingCrop, MeetingPicture } from '../shared/model/outside-meeting.ts';
+import type { PictureCrop, ScreenChoice } from '../shared/model/call-picture.ts';
 import type { Placed } from './capture.ts';
 
 export interface CaptureSourceDeps {
@@ -23,7 +23,7 @@ const rect = ({ x, y, width, height }: ScreenRect) => `${width}×${height} at ${
 const titles = (windows: readonly DesktopCapturerSource[]) => windows.slice(0, 15).map((one) => one.name.slice(0, 60)).join(' | ');
 
 /** The screen an area lies on and the part of its picture to show. An area over an edge is cut there. */
-export function cropOf(area: ScreenRect, screens: readonly ScreenRect[]): { screen: number; crop: MeetingCrop } {
+export function cropOf(area: ScreenRect, screens: readonly ScreenRect[]): { screen: number; crop: PictureCrop } {
   const cut = screens.map((screen) => {
     const x = Math.max(area.x, screen.x);
     const y = Math.max(area.y, screen.y);
@@ -38,7 +38,7 @@ export function cropOf(area: ScreenRect, screens: readonly ScreenRect[]): { scre
 }
 
 /** The screen, window or area an agent named, as this PC can capture it. Words that fit several windows choose none: more than meant would be shown. */
-export async function pickSource(deps: CaptureSourceDeps, picture: MeetingPicture): Promise<{ source: DesktopCapturerSource; crop: MeetingCrop | null; shown: string }> {
+export async function pickSource(deps: CaptureSourceDeps, picture: ScreenChoice): Promise<{ source: DesktopCapturerSource; crop: PictureCrop | null; shown: string }> {
   const thumbnailSize = { width: 0, height: 0 };
   if (picture.window !== undefined) {
     const open = (await deps.getSources({ types: ['window'], thumbnailSize })).filter((one) => one.name.trim());
@@ -46,7 +46,7 @@ export async function pickSource(deps: CaptureSourceDeps, picture: MeetingPictur
     const named = open.filter((one) => one.name.toLowerCase() === wanted);
     const fits = named.length ? named : open.filter((one) => one.name.toLowerCase().includes(wanted));
     const [source] = fits;
-    if (wanted && fits.length > 1) throw refuse(`Several open windows have "${picture.window}" in their title: ${titles(fits)}. Name one by more of its title.`);
+    if (wanted && fits.length > 1) throw refuse(`Several open windows have "${picture.window}" in their title: ${titles(fits)}. Name one by more of its title, or give an area of the screen.`);
     if (!wanted || !source) throw refuse(`No open window has "${picture.window}" in its title (a minimized one cannot be shown). Open: ${titles(open) || 'none'}.`);
     return { source, crop: null, shown: `the window "${source.name.slice(0, 80)}"` };
   }

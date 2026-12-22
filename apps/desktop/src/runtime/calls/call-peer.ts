@@ -7,8 +7,9 @@
 // calls.peers names whom a device talks to. In a call (not a room): this PC's window and the PC windows of the other people
 // – never another window of this person. In a meeting room: every joined device leg of the room
 // – PC windows and phones, also another device of the same person (video goes to all of them; audio is one device per
-// person, the handoff in call-log.ts – the page never plays audio between one person's own legs). calls.signal goes only
-// to the exact leg `to`. Each PC is the authority for its own legs (CallLog.live), the row copy for the others'. The
+// person, the handoff in call-log.ts – the page never plays audio between one person's own legs). An agent's picture
+// (pictures.ts) is a leg of the PC the agent works on and is sent, in every kind of call, to every device of the people in it, phones
+// too; two pictures never talk to each other. calls.signal goes only to the exact leg `to`. Each PC is the authority for its own legs (CallLog.live), the row copy for the others'. The
 // receiving PC checks that the sending PC is the device's PC, the call runs here in that chat, and an employee is a member
 // of that chat. Audio never passes here: it goes straight between the devices (ui/chat/call/people-audio.ts).
 // calls.peers also says whose audio is live (`audio`, read from the row – shared/model/call-audio.ts): a device sends and
@@ -16,7 +17,7 @@
 // Owns: that method, the peers and who counts as another person. Never: audio or arbitrary employee row edits.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, isNobodysLeg, pictureAgent, pictureLegs, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { links } from '../devices/sync/home.ts';
@@ -31,7 +32,7 @@ export const PEER_METHOD = 'calls.peer';
 /** How long a note or signal may take to reach the other PC. */
 const SEND_MS = 5_000;
 const LINKS = ['ceo', 'employee', 'employer'] as const;
-/** At most this many device legs one linked PC adds to one call (a PC window, a phone, a second window …) – each leg is a peer connection for everyone in the room. */
+/** At most this many device legs one linked PC adds to one call (a PC window, a phone, a second window …), and as many pictures of agents – each leg is a peer connection for everyone in the room. */
 export const LEGS_PER_PC = 4;
 
 /** The PC `pc` is another person's: an employee's PC here, or the employer's PC on an employee's seat (not one of my own PCs). */
@@ -68,7 +69,17 @@ function liveHere(log: LiveLegs, conversationId: string, callId: string, who: st
   return log.live(conversationId, callId, who.slice(who.indexOf('/device:') + '/device:'.length));
 }
 
-/** Whom the device `deviceKey` of this PC hears in its call: in a call the other people's PC windows (only this PC's window talks to them), in a room every other joined leg. */
+/**
+ * Whether the leg `deviceKey` of this PC and `device` talk to each other: an agent's picture with every device that can show it, in any
+ * kind of call; else in a room every two legs, in a call this PC's window and the PC windows of the other people.
+ */
+function linked(s: RuntimeServices, room: boolean, deviceKey: string, device: CallJoin): boolean {
+  const pictures = [{ participant: `device:${deviceKey}` }, device].filter((leg) => pictureAgent(leg)).length;
+  if (room || pictures) return pictures < 2 && roomLeg(device);
+  return deviceKey === 'pc' && device.participant === 'device:pc' && !!device.pc && otherPerson(s, device.pc);
+}
+
+/** Whom the device `deviceKey` of this PC hears and sees in its call (linked). */
 export function callPeers(s: RuntimeServices, conversationId: string, callId: string, deviceKey: string, log: LiveLegs): { me: string; audio: boolean; epoch: number; peers: CallPeer[] } {
   const pc = thisPc(s);
   const me = callHolder({ ...(pc ? { pc } : {}), participant: `device:${deviceKey}` });
@@ -77,14 +88,12 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
   const sound = audioLegs(record);
   const heard = { me, audio: sound.has(me), epoch: audioEpoch(record) };
   const room = isRoom(s, conversationId);
-  if (!room && deviceKey !== 'pc') return { ...heard, peers: [] };
   const owner = ownerHere(s);
   const peers = new Map<string, CallPeer>();
-  for (const device of callDevices(record)) {
-    if (room) {
-      if (!roomLeg(device) || callHolder(device) === me || (device.pc === pc && !liveHere(log, conversationId, callId, callHolder(device)))) continue;
-    } else if (device.participant !== 'device:pc' || !device.pc || device.pc === pc || !otherPerson(s, device.pc)) continue;
-    peers.set(callHolder(device), { id: callHolder(device), name: device.person || device.name, ...(ownLeg(device, owner) ? { own: true as const } : {}), audio: sound.has(callHolder(device)) });
+  for (const device of [...callDevices(record), ...pictureLegs(record)]) {
+    const id = callHolder(device), agent = pictureAgent(device);
+    if (id === me || !linked(s, room, deviceKey, device) || (device.pc === pc && !liveHere(log, conversationId, callId, id))) continue;
+    peers.set(id, { id, name: device.person || device.name, ...(ownLeg(device, owner) ? { own: true as const } : {}), audio: sound.has(id), ...(agent ? { agent } : {}) });
   }
   return { ...heard, peers: [...peers.values()] };
 }
@@ -93,7 +102,7 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
 export async function sendSignal(s: RuntimeServices, conversationId: string, callId: string, deviceKey: string, to: string, data: CallSignal, log: LiveLegs): Promise<boolean> {
   const { me, peers } = callPeers(s, conversationId, callId, deviceKey, log);
   if (!peers.some((peer) => peer.id === to)) return false;
-  if (isRoom(s, conversationId) && to.slice(0, to.indexOf('/')) === thisPc(s)) { // callPeers checked `to` is a live leg here
+  if (to.slice(0, to.indexOf('/')) === thisPc(s)) { // callPeers checked `to` is a live leg here
     s.bus.emit('calls.signal', { conversationId, callId, from: me, to, data });
     return true;
   }
@@ -151,18 +160,20 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   if (o.op === 'note') {
     const noted = notedDevice({ kind: 'status', meta: { status: { type: 'note', text: '', details: { callId: o.callId, device: o.device, left: o.left, hungUp: o.hungUp, handoff: o.handoff, recording: o.recording } } } } as unknown as Message);
     if (!noted || noted.device.pc !== from || record.pc !== pc) throw new WorkforceError('forbidden', 'Only the device\'s own PC tells its join, to the PC holding the call.');
-    const fromPc = callDevices(record).filter((device) => device.pc === from && device.participant.startsWith('device:'));
+    const fromPc = (pictureAgent(noted.device) ? pictureLegs(record) : callDevices(record)).filter((device) => device.pc === from && device.participant.startsWith('device:'));
     if (!noted.left && !fromPc.some((device) => callHolder(device) === callHolder(noted.device)) && fromPc.length >= LEGS_PER_PC) throw new WorkforceError('forbidden', `One PC adds at most ${LEGS_PER_PC} devices to a call.`);
-    const device = { ...noted.device, personId: personOfPc(peer?.record ?? { id: from }) }; // the person comes from that PC's record (the id its own calls use), never from the note: a PC tells only its own people's legs
+    const device: CallJoin = { ...noted.device, personId: personOfPc(peer?.record ?? { id: from }) }; // the person comes from that PC's record (the id its own calls use), never from the note: a PC tells only its own people's legs
+    if (isNobodysLeg(device)) delete device.personId;
     if (noted.recording && !callMember(record, callHolder(device))) throw new WorkforceError('forbidden', 'Only a device in the call records it.');
     s.chats.send(noted.recording ? recordingNote(o.conversationId, o.callId, device, noted.recording) : deviceNote(o.conversationId, o.callId, device, noted.left, noted.hungUp, noted.handoff));
     return { ok: true };
   }
   const data = o.op === 'signal' ? callSignal(o.data) : undefined;
   if (!data || typeof o.from !== 'string' || typeof o.to !== 'string' || !o.from.startsWith(`${from}/`)) throw new WorkforceError('bad_request', 'Not a call signal for this PC.');
-  if (isRoom(s, o.conversationId)) {
-    const devices = callDevices(record).filter(roomLeg);
-    if (!pc || !o.to.startsWith(`${pc}/`) || o.from === o.to || !devices.some((device) => callHolder(device) === o.from) || !devices.some((device) => callHolder(device) === o.to) || !liveHere(log, o.conversationId, o.callId, o.to)) throw new WorkforceError('forbidden', 'Both devices must be in the running room call.');
+  const pictures = [o.from, o.to].filter((id) => pictureAgent({ participant: id.slice(id.indexOf('/') + 1) })).length;
+  if (pictures || isRoom(s, o.conversationId)) {
+    const devices = [...callDevices(record), ...pictureLegs(record)].filter(roomLeg);
+    if (!pc || pictures > 1 || !o.to.startsWith(`${pc}/`) || o.from === o.to || !devices.some((device) => callHolder(device) === o.from) || !devices.some((device) => callHolder(device) === o.to) || !liveHere(log, o.conversationId, o.callId, o.to)) throw new WorkforceError('forbidden', 'Both devices must be in the running call.');
   } else if (o.to !== callHolder({ ...(pc ? { pc } : {}), participant: 'device:pc' })) {
     throw new WorkforceError('bad_request', 'Not a call signal for this PC.');
   }
