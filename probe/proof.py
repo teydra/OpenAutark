@@ -185,7 +185,7 @@ def scenario(name):
 sdk = int(sh('getprop ro.build.version.sdk'))
 note('phone', sh('getprop ro.build.fingerprint').strip()); note('sdk', sdk); note('id', sh('id').strip()); note('size', sh('wm size; wm density').strip())
 adb('push', JAR, REMOTE); sh(f'chmod 444 {REMOTE}')
-for a in ('person', 'agent', 'single', 'secure', 'fixed'): note(a, adb('install', '-r', '-g', f'probe/out/{a}.apk').strip()[-60:])
+for a in ('person', 'agent', 'single', 'secure', 'fixed', 'door'): note(a, adb('install', '-r', '-g', f'probe/out/{a}.apk').strip()[-60:])
 sh('settings put secure show_ime_with_hard_keyboard 1; settings put system screen_off_timeout 1800000; svc power stayon false; cmd battery unplug; for k in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $k 0; done')
 sh('echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome')
 
@@ -382,7 +382,7 @@ def s7():
         for n, way in enumerate(('200 {y} 1060 {y} 150', '200 {y} 1070 {y} 500', '900 {y} 10 {y} 500', '900 {y} 10 {y} 150')):
             x = main_xml(); m = re.search(r'text="Autark works on a second screen"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
             if not m: break
-            y = (int(m.group(2)) + int(m.group(4))) // 2; sh('input swipe ' + way.format(y=y)); time.sleep(5); shot(f'7b-swiped-{n}'); note('swipe', way, h.p.poll(), h.events)
+            y = (int(m.group(2)) + int(m.group(4))) // 2; sh('input swipe ' + way.format(y=y)); time.sleep(5); shot(f'7b-swiped-{n}'); note('swipe', f'{way} {h.p.poll()} {h.events}')
             if h.p.poll() is not None: break
         check('swiping it away ends the second screen', h.p.poll() is not None and {'event': 'dismissed'} in h.events, f'{h.p.poll()} {h.events}')
     sh('cmd statusbar collapse'); h.stop()
