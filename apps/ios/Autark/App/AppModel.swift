@@ -11,6 +11,7 @@
 // ways in (QuickCenter), the Live Activity tokens and "Forget this phone" (phone.forget, then the phone forgets the company). One shared
 // model (AppModel.shared) so an intent that launched the app in the background finds the same connection. The AI data question
 // (AiConsent, ConsentScreen) stands over any level: once at the first start, again from Settings › Devices and at a send without consent.
+// Leaving a company, here or on all the person's devices, is AppLeave.swift.
 // Never: keeps a secret anywhere but the keychain store, or talks to a device outside PhoneConnection.
 import SwiftUI
 import UIKit
@@ -76,7 +77,11 @@ final class AppModel: ObservableObject {
 
     let bridge = PageBridge()
     private let store: StringStore
-    private let companies: Companies
+    let companies: Companies
+    /// The companies the person is leaving, and what tells their PCs (AppLeave); `leavingId`: a leave waits for its PC's answer.
+    let leaving: Leaving
+    let teller: LeaveTeller
+    var leavingId: String?
     private let connector: WebSocketConnector
     private var connection: PhoneConnection?
     private var running: Pairing?
@@ -112,6 +117,8 @@ final class AppModel: ObservableObject {
         self.connector = connector
         self.ui = ui
         self.companies = Companies(store: store)
+        self.leaving = Leaving(store: store)
+        self.teller = LeaveTeller(leaving: leaving, connector: connector)
         let secret = store.get("gate").flatMap { $0.isEmpty ? nil : $0 } ?? Crypto.b64url(Crypto.random(24))
         store.put("gate", secret)
         self.gate = secret
@@ -190,6 +197,7 @@ final class AppModel: ObservableObject {
             e2e?.start()
         }
         #endif
+        finishLeaving()
         // once per phone, for new and already connected ones alike; a fixed level for a screenshot stays uncovered
         if aiConsent.answer == nil, argument("-AutarkScreen") == nil { askAiConsent() }
         if let code = argument("-AutarkConnect"), companies.currentPaired == nil {
@@ -221,6 +229,7 @@ final class AppModel: ObservableObject {
         link.onLinked { [weak self] in onMain { self?.bridge.send(["t": "resume"]) } }
         // a phone paired before identity-sync P5 re-enrolled: its certificate, row, company and pins are kept with the company
         link.onEnrolled { [weak self] next in onMain { if let id = companyId { self?.companies.setCompany(company: id, next) } } }
+        hearLeft(link, paired, company: companyId)
         retryGeneration += 1
         do {
             // the interface is the app's own: the entrance answers it from `ui`; the page's data travels as frames over the link
@@ -483,6 +492,7 @@ final class AppModel: ObservableObject {
             return
         }
         companies.add(paired)
+        joinedAgain(paired)
         typed = ""
         open(paired)
         if let chat = pendingChat { pendingChat = nil; bridge.open(url: "/#/chat/" + chat) } // CI run: the route waits for the page
@@ -498,6 +508,7 @@ final class AppModel: ObservableObject {
     // MARK: the page
 
     private func fromPage(_ type: String, _ message: [String: Any]) {
+        if leavingId != nil, ["switch", "add", "forget"].contains(type) { return } // a leave is under way: its company stays in front until it is gone
         switch type {
         case "colors":
             let top = CssColor.parse(Json.str(message, "top"), fallback: 0xFFF3F3F3)
@@ -507,6 +518,7 @@ final class AppModel: ObservableObject {
             bridge.webView.underPageBackgroundColor = UIColor(argb: top)
         case "haptic": UIImpactFeedbackGenerator(style: .light).impactOccurred()
         case "card": companies.setCard(name: Json.str(message, "name"), avatar: Json.str(message, "avatar"), person: Json.str(message, "person"), logo: Json.str(message, "logo")); pushCompanies()
+        case "leave": if let id = Json.str(message, "id") { leave(id, all: message["all"] as? Bool == true) }
         case "switch": if let id = Json.str(message, "id") { switchCompany(id) }
         case "add": cancelable = true; typed = ""; self.message = ""; screen = .start
         case "forget": askForget = true
@@ -547,8 +559,8 @@ final class AppModel: ObservableObject {
         connected = isConnected
         // wake: the page may send {t:'wake'} (device-wake.ts); online/total: how many of the company's PCs have a channel (the page words it);
         // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts); aiConsent: the page
-        // may send {t:'ai.consent'} (settings/DevicesGroup.tsx)
-        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true]
+        // may send {t:'ai.consent'} (settings/DevicesGroup.tsx); leave: it may send {t:'leave'} (shell/ProfileMenu.tsx)
+        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "leave": true]
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
         if let link = connection {
             if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }
@@ -558,7 +570,7 @@ final class AppModel: ObservableObject {
         pushCompanies()
     }
 
-    private func pushCompanies() {
+    func pushCompanies() {
         guard let parsed = try? Json.parse(companies.listJson(pcName: connected ? connection?.pcName : nil)), let list = parsed as? [Any] else { return }
         bridge.send(["t": "companies", "list": list])
     }
@@ -576,12 +588,13 @@ final class AppModel: ObservableObject {
         let use = useLink
         spawn("autark-forget") { [weak self] in
             let revoked = use?.forgetHere(timeoutMs: AppModel.forgetOnPcMs) ?? false
-            onMain { self?.forgetLocally(id, revoked: revoked) }
+            onMain { self?.forgetLocally(id, note: revoked ? nil : AppModel.forgetNotOnPc) }
         }
     }
 
-    private func forgetLocally(_ id: String?, revoked: Bool) {
+    func forgetLocally(_ id: String?, note: String?) {
         guard id == companies.currentId else { return } // the person switched meanwhile: that company stays
+        let key = companies.currentPaired.map { Leaving.key($0) }
 #if APP_STORE
         let forgottenCompany = storeDraftCompanyID
 #endif
@@ -590,10 +603,10 @@ final class AppModel: ObservableObject {
         if let forgottenCompany { StoreDraftApproval.clearApprovals(company: forgottenCompany) }
 #endif
         bridge.unload()
-        bridge.forgetWebData {}
+        bridge.forgetWebData { [weak self] in onMain { self?.goneHere(key.map { [$0] } ?? []) } }
         companies.remove(id)
         connected = false
-        if !revoked { quickNote = AppModel.forgetNotOnPc }
+        if let note = note { quickNote = note }
         if let paired = companies.currentPaired { open(paired) } else { cancelable = false; typed = ""; screen = .start; push?.forget() } // no company left: no push token to keep
     }
 
@@ -603,9 +616,11 @@ final class AppModel: ObservableObject {
 #if APP_STORE
         storeDraftReview.visibility(phase, model: self)
 #endif
+        teller.front(phase == .active)
         connection?.front(phase == .active) // in front the link's tries stay at most 2 s apart (Android's onResume/onPause)
         if phase == .active {
             connection?.check() // iOS ended the sockets in the background: the link proves itself and comes back at once
+            teller.tryNow()
             running?.resumed() // a pairing whose code is shown: a dead meeting-server socket ends now, its wait registers again
             push?.deliverPending()
             // a newer interface that a look found ready loads now – not while the page's voice is live (Android's onResume)
@@ -622,7 +637,7 @@ final class AppModel: ObservableObject {
             onMain {
                 guard let self = self else { return }
                 // every change to a usable network checks the link at once (the first report is only the starting state)
-                if self.lastPathSatisfied != nil && satisfied { self.connection?.check() }
+                if self.lastPathSatisfied != nil && satisfied { self.connection?.check(); self.teller.tryNow() }
                 self.lastPathSatisfied = satisfied
             }
         }

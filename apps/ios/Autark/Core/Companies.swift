@@ -45,7 +45,12 @@ public final class Companies {
     public var currentId: String? { current }
 
     /// The current company's pairing, or nil when the phone is paired with none.
-    public var currentPaired: Paired? { paired(byId(current)) }
+    public var currentPaired: Paired? { pairing(current) }
+
+    /// One company's pairing, also one that is not in front.
+    public func pairing(_ id: String?) -> Paired? { Companies.paired(byId(id)) }
+
+    public var ids: [String] { list.compactMap { Json.str($0, "id") } }
 
     /// The current company's local port (its own origin).
     public var port: Int { byId(current).map { Json.num($0, "port", Companies.firstPort) } ?? Companies.firstPort }
@@ -64,7 +69,7 @@ public final class Companies {
             for pc in pcs(row) where paired.pcs.contains(where: { $0.fingerprint == pc.fingerprint }) { same = index }
         }
         if same == nil, let company = paired.company {
-            same = list.firstIndex { self.paired($0)?.company?.companyPub == company.companyPub }
+            same = list.firstIndex { Companies.paired($0)?.company?.companyPub == company.companyPub }
         }
         if let index = same {
             let old = list[index]
@@ -95,7 +100,7 @@ public final class Companies {
 
     /// The PC list grew or changed (phoneUse.attach); `id` is the company whose connection reported it.
     public func setPcs(company id: String, _ pcs: [Pc]) {
-        guard let index = list.firstIndex(where: { Json.str($0, "id") == id }), !pcs.isEmpty, let row = paired(list[index]) else { return }
+        guard let index = list.firstIndex(where: { Json.str($0, "id") == id }), !pcs.isEmpty, let row = Companies.paired(list[index]) else { return }
         list[index]["pcs"] = try? Json.parse(row.withPcs(pcs).pcsJson)
         save()
     }
@@ -170,9 +175,10 @@ public final class Companies {
 
     private func pcs(_ row: JSONObject) -> [Pc] { Paired.pcsOf(row["pcs"]) }
 
-    private func paired(_ row: JSONObject?) -> Paired? {
+    /// The pairing a kept record holds (Leaving keeps its own in the same fields).
+    static func paired(_ row: JSONObject?) -> Paired? {
         guard let row = row, let seed = Json.str(row, "seed"), !seed.isEmpty else { return nil }
-        let pinned = pcs(row)
+        let pinned = Paired.pcsOf(row["pcs"])
         if pinned.isEmpty { return nil }
         return Paired(relay: Json.str(row, "relay") ?? ConnectionAddress.defaultRelay, seed: seed, deviceId: Json.str(row, "deviceId") ?? "",
                       pcs: pinned, company: Membership.read(row["company"], privateKey: Json.str(row, "companyKey")))

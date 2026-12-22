@@ -34,7 +34,10 @@ struct AutarkApp: App {
                     if let note = model.quickNote {
                         Text(note).font(.footnote.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 8)
                             .background(.regularMaterial, in: Capsule()).padding(.top, 8)
-                            .task { try? await Task.sleep(nanoseconds: 3_000_000_000); model.quickNote = nil }
+                            .task(id: note) { // a longer line stays longer, and one about a running leave until that has ended
+                                repeat { try? await Task.sleep(nanoseconds: UInt64(max(3, note.count / 15)) * 1_000_000_000) } while model.leavingId != nil && !Task.isCancelled
+                                if !Task.isCancelled { model.quickNote = nil }
+                            }
                     }
                 }
         }

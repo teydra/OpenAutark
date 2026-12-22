@@ -18,6 +18,9 @@ public final class PeerChannel: PipeListener {
 
     private static let maxFrame = 8 * 1024 * 1024
 
+    /// The device (or its way) ended the handshake instead of answering it – what one that has removed this phone does.
+    static let turnedAway = AutarkError("The device closed the handshake.")
+
     private let tunnel: LinkPipe
     private let handshake = BlockingQueue<Handshake>()
     private let lock = NSRecursiveLock() // send() holds it while the tunnel writes; a failed write may end this channel on the same thread
@@ -47,9 +50,10 @@ public final class PeerChannel: PipeListener {
         if tunnel.isClosed { throw AutarkError("The tunnel closed.") }
         let pub = Crypto.ed25519Public(seed: seed)
         tunnel.sendText(Json.write(PeerHandshake.hello(deviceId: deviceId, pub: pub, eph: eph.pub, nonce: nonce, row: row)))
-        guard let reply = channel.handshake.poll(timeout: 15), case .text(let welcomeText) = reply else {
+        let reply = channel.handshake.poll(timeout: 15)
+        guard case .text(let welcomeText)? = reply else {
             tunnel.close()
-            throw AutarkError("The device did not answer the handshake.")
+            throw reply == nil ? AutarkError("The device did not answer the handshake.") : turnedAway
         }
         guard let welcome = try? Json.object(welcomeText) else { tunnel.close(); throw AutarkError("Bad handshake answer.") }
         let result: PeerHandshake.Result
