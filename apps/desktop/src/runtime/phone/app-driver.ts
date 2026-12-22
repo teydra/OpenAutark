@@ -55,7 +55,6 @@ const NO_LINES: Pick<BubbleInputDeps, 'tell' | 'post'> = { tell: async () => 'he
 /** How many running jobs the driver remembers per phone use (a run that never reports its end drops out first). */
 const JOBS_KEPT = 64;
 
-
 export interface AppPhonesDeps {
   bus: Pick<Bus, 'on' | 'emit'>;
   /** Durable device inventory, including paired phones before they reconnect. */
