@@ -60,6 +60,14 @@ test('a status field the app cannot read or sends wrongly is left out, not faked
   assert.deepEqual(await status, { serial: S23, online: true, state: 'device', via: 'autark-app', phoneUse: 'on', model: 'SM-S918B' });
 });
 
+test('let_through goes with the agent’s name, so its name stays on the bubble; a status goes without', async () => {
+  const { app, requests } = rig(ONE);
+  void app.maintainStep(S23, 'let_through', { ms: 900 }, { by: 'Builder', signal: signal() } as never).catch(() => undefined);
+  void app.maintainStep(S23, 'status', {}, { by: 'Builder', signal: signal() } as never).catch(() => undefined);
+  await tick();
+  assert.deepEqual(requests.map(({ op, by }) => [op, by]), [['let_through', 'Builder'], ['status', undefined]]);
+});
+
 test('phone.logcat on an app phone asks for Autark’s own log, bounds it again, and says plainly that it is that log only', async () => {
   const { merged, requests, answer } = rig(ONE);
   const since = '2026-12-09T12:00:00Z';

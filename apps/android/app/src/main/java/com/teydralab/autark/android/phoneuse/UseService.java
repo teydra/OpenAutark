@@ -1783,6 +1783,7 @@ public final class UseService extends AccessibilityService {
      * let them through for `ms`, then close by themselves; 0 closes them now. As a step it is refused after Pause and ✕ like any other.
      */
     private void letThrough(long ms) throws UseError {
+        if (ms > 0) notLate();
         UseBubble shown = bubble;
         TodoButton button = todo;
         DarkCover cover = coverNow();
@@ -1792,8 +1793,10 @@ public final class UseService extends AccessibilityService {
         letThroughEnds.postDelayed(() -> passThrough(shown, button, cover, false), most);
         passThrough(shown, button, cover, true);
         BubbleTyping.aiGesture(most);
-        notLate();
-        if (!state.acting()) throw interrupted();
+        if (state.acting()) return;
+        letThroughEnds.removeCallbacksAndMessages(null); // Pause or ✕ came in between: their buttons take touches again at once
+        passThrough(shown, button, cover, false);
+        throw interrupted();
     }
 
     /** The window in front as ScreenTree rows (empty when none is readable). */

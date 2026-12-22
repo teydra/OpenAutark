@@ -311,7 +311,11 @@ public final class PromptInput {
             throw stopped;
         }
         try { touch(down, MotionEvent.ACTION_UP, points[points.length - 2], points[points.length - 1], uid, true); }
-        catch (Stopped closed) { if (!last) throw closed; } // the last key was enough: the prompt went before the finger did
+        catch (Stopped closed) {
+            if (last && legs == 0) return; // the last key was enough: the prompt went before the finger did
+            try { touch(down, MotionEvent.ACTION_CANCEL, points[0], points[1], uid, true); } catch (Stopped gone) { /* its window is gone */ }
+            throw closed; // a pattern counts only with the finger lifted
+        }
     }
 
     private static double leg(float[] points, int leg) {
