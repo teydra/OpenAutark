@@ -164,7 +164,7 @@ public final class DotCallTest {
         check(!taken.contains("startActivity") && !taken.contains("moveTask"), "nothing comes up for it");
         int seen = taken.indexOf("dispatchWindowVisibilityChanged(View.VISIBLE)");
         check(seen >= 0 && seen < taken.indexOf("evaluateJavascript("), "a page asleep since minutes counts as seen before it is asked, else it never answers");
-        check(taken.contains("here.sleepBehind();") && method(main, "public void voiceLive(boolean on, String kind, boolean connected)").contains("if (call && connected) sleepBehind();")
+        check(taken.contains("here.keys.postDelayed(here.asleep, DotCall.START_MS)") && main.contains("asleep = this::sleepBehind") && method(main, "public void voiceLive(boolean on, String kind, boolean connected)").contains("if (call && connected) sleepBehind();")
                 && method(main, "private void sleepBehind()").contains("stoppedAt >= 0"), "and is out of sight again once the call stands or none came, never under the person's eyes");
         check(main.contains("DotCall.PHONE.left()"), "leaving the app forgets the step back");
         check(main.contains("if (web != null) { if (!voiceLive) web.onPause();"), "a live voice keeps the page running behind other apps");
