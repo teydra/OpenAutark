@@ -1,7 +1,7 @@
 name: Hey Autark end word (throwaway)
 on:
   push:
-    branches: ['ci/hey-autark-word-2']
+    branches: ['ci/hey-autark-word-3']
 permissions:
   contents: read
 concurrency:
@@ -37,3 +37,26 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'long-${{ matrix.lang }}-${{ steps.name.outputs.engine }}', path: '/home/runner/word/texts', retention-days: 14 }
+
+  say: # the finalists, forty times each
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        lang: [de, en]
+        part: [3, 4]
+    env:
+      W: /home/runner/word
+      L: ${{ matrix.lang }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - run: bash .github/word/run.sh tools
+      - run: bash .github/word/run.sh say ${{ matrix.part }}
+      - run: bash .github/word/run.sh hear
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'say-${{ matrix.lang }}-${{ matrix.part }}', path: '/home/runner/word/texts', retention-days: 14 }
