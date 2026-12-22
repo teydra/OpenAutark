@@ -85,6 +85,45 @@ test('claude secure (25.11.2026): an agent turn in Secure mode runs with TMP, TE
   }
 });
 
+test('claude on a phone (2.1.101): a Trust turn starts without bypassPermissions, which the CLI refuses as root; its tools are allowed and what it asks gets a yes', async () => {
+  const fake = fakeSecurity({ mode: 'trust' });
+  const h = claudeSetup({ exit: false, turn: () => [ask('r1', 'Bash', { command: 'git status' }), ask('r2', 'Write', { file_path: '/elsewhere/a.md', content: 'x' })] }, { security: fake.lookup, onPhone: true });
+  const running = h.engine.run(input().input);
+  await until(() => responses(h.cli.of('turn')[0]?.child.lines ?? []).length >= 2);
+  const call = h.cli.of('turn')[0]!;
+  assert.equal(call.args.includes('bypassPermissions'), false);
+  assert.equal(flag(call.args, '--permission-mode'), 'default');
+  assert.equal(flag(call.args, '--permission-prompts'), 'host');
+  const settings = JSON.parse(flag(call.args, '--settings')!);
+  assert.equal(settings.disableAllHooks, true, 'still no hooks');
+  assert.deepEqual(settings.permissions, { allow: ['mcp__workforce', 'Read', 'Edit', 'Bash', 'WebSearch', 'WebFetch'] });
+  assert.deepEqual(responses(call.child.lines).map((line) => line.response.response), [
+    { behavior: 'allow', updatedInput: { command: 'git status' } },
+    { behavior: 'allow', updatedInput: { file_path: '/elsewhere/a.md', content: 'x' } },
+  ]);
+  assert.equal(fake.gates.length, 0, 'Trust mode asks nobody');
+  assert.ok(Object.values(call.options.env ?? {}).every((value) => value !== TEMP), 'the temp folder stays the device\'s');
+  call.child.send({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
+  call.child.exit(0);
+  assert.equal((await running).stop, 'done');
+});
+
+test('claude on a phone (2.1.101): Secure mode still asks the gate, and a helper turn still asks nobody', async () => {
+  const fake = fakeSecurity({ gate: () => ({ ok: false, text: WAITING }) });
+  const h = claudeSetup({ exit: false, turn: () => [ask('r1', 'Bash', { command: 'npm install' })] }, { security: fake.lookup, onPhone: true });
+  const running = h.engine.run(input().input);
+  await until(() => responses(h.cli.of('turn')[0]?.child.lines ?? []).length >= 1);
+  const call = h.cli.of('turn')[0]!;
+  assert.deepEqual(responses(call.child.lines)[0].response.response, { behavior: 'deny', message: WAITING });
+  assert.equal(fake.gates.length, 1);
+  call.child.send({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
+  call.child.exit(0);
+  await running;
+  const helper = claudeSetup({}, { onPhone: true });
+  await helper.engine.run(input({ mcp: undefined, tools: [] }).input);
+  assert.equal(flag(helper.cli.of('turn')[0]!.args, '--permission-prompts'), 'none');
+});
+
 test('claude secure: a helper turn keeps --permission-prompts none in Secure mode', async () => {
   const fake = fakeSecurity();
   const h = claudeSetup({}, { security: fake.lookup });

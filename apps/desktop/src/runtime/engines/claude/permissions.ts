@@ -13,6 +13,10 @@
 // folder), Edit/Write/NotebookEdit → write (the file), Bash/PowerShell → commands (what a command touches is not
 // checkable), WebSearch → web (a search), WebFetch → web with its URL's site (web 'chosen' asks once per new site; the
 // chosen sites are `WebFetch(domain:…)` rules), anything else → commands with the files it names.
+// 22.12.2026 (2.1.101): on a phone every process of the app's Linux looks like root (proot), and Claude Code refuses
+// `bypassPermissions` there. A Trust-mode turn on a phone therefore starts in the same mode as a Secure one, with its tools allowed
+// by name and whatever the CLI still asks answered with yes (openTurn). That lets an agent do what Trust mode lets it do on a PC;
+// "root" here is only the app's own user, so it reaches the app's Linux and nothing else of the phone.
 // Owns: the Secure-mode start arguments and settings, the can_use_tool request → GateRequest (its files and line) and the host's answers
 // (control_response; a control_cancel_request stops the wait). Never: answers without the gate, widens a Trust-mode turn,
 // or touches helper turns (they keep `--permission-prompts none`).
@@ -121,6 +125,15 @@ export function secureTurn(security: SecurityService, turn: NativeTurn, platform
       if (result.ok && result.note) onWaited?.(result.note); // an app note: the model reads it with its next Autark tool result (agents/app-notes.ts)
       return result.ok ? allow : { behavior: 'deny', message: result.text };
     },
+  };
+}
+
+/** A Trust-mode agent turn where the CLI refuses `bypassPermissions` (a phone): every tool allowed, no folder rule, no gate. */
+export function openTurn(): ClaudeSecure {
+  return {
+    args: ['--permission-mode', 'default', '--permission-prompts', 'host'],
+    settings: JSON.stringify({ disableAllHooks: true, permissions: { allow: [`mcp__${HUB_SERVER}`, 'Read', 'Edit', 'Bash', 'WebSearch', 'WebFetch'] } }),
+    answer: async (request) => ({ behavior: 'allow', updatedInput: isRecord(request.input) ? request.input : {} }),
   };
 }
 

@@ -75,7 +75,7 @@ import { asAgent } from '../wf-shim.ts';
 import { withOwnTemp } from '../temp-env.ts';
 import { ClaudeKept, KEPT_GONE } from './kept.ts';
 import { ClaudeTurns, type Attempt } from './turns.ts';
-import { secureTurn } from './permissions.ts';
+import { openTurn, secureTurn } from './permissions.ts';
 import { gateNote, secureService, type SecurityLookup } from '../codex/native-gate.ts';
 import { addAppNote } from '../../agents/app-notes.ts';
 
@@ -105,6 +105,8 @@ export interface ClaudeEngineDeps {
   security?: SecurityLookup;
   /** 0.3.19: the persistent managed-shell marks (managed-path.ts); none: process memory only. */
   managed?: ManagedPathStore;
+  /** 2.1.101: this runtime runs in a phone, where Claude Code refuses `bypassPermissions` (permissions.ts openTurn). */
+  onPhone?: boolean;
 }
 
 /** A result the CLI marked as an error. B-059 #184: the API overloaded or unreachable is an outage of the account (provider-outage.ts). */
@@ -197,7 +199,7 @@ export class ClaudeEngine implements Engine {
     const bodies = input.onRequest ? new RequestBodies(this.files, `${base}.bodies`, agentTurn, input.onRequest) : undefined;
     // Sicher-Runde 19.11.2026: an agent turn in Secure mode asks the gate (permissions.ts); Trust mode keeps bypassPermissions.
     const security = input.mcp ? secureService(this.deps.security) : undefined;
-    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { addAppNote(input.runId, gateNote(note)); }) : undefined; // 11.12.2026: a step that waited too, told as an app note (CEO 19.12.2026)
+    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { addAppNote(input.runId, gateNote(note)); }) : input.mcp && this.deps.onPhone ? openTurn() : undefined; // 11.12.2026: a step that waited too, told as an app note (CEO 19.12.2026)
     let ran: Attempt;
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
@@ -220,7 +222,7 @@ export class ClaudeEngine implements Engine {
       const content = [...rest.map(({ text }) => ({ type: 'text', text })), ...await this.content(input)];
       if (bodies) await this.files.mkdir(bodies.dir).catch(() => {});
       const plain = asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV, ...(agentTurn ? AGENT_ENV : {}), ...(bodies ? bodiesEnv(bodies.dir) : {}) }, agentTurn ? input.agentId : undefined); // B-085: its wf writes as the agent; AGENT_ENV: a one-hour cache for an agent's session
-      const env = secure ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
+      const env = security ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
       const fresh = !resume && agentTurn ? { ref: sessionId, generation } : undefined; // B-080: announced at the CLI's system/init
       if (fresh || resume) this.trust.opened(input.account, fresh?.ref ?? resume!); // pending until the turn's end seals it
       const before = input.earlier?.slice(0, input.earlier.length - rest.length); // the rest stands in the first message: the record has it there only
