@@ -41,7 +41,8 @@ final class FakeMeeting implements AutoCloseable {
         volatile boolean turnsAway;
         /** The phones' calls (`id` and `method`) and their other frames. */
         final LinkedBlockingQueue<Map<String, Object>> calls = new LinkedBlockingQueue<>(), frames = new LinkedBlockingQueue<>();
-        final AtomicInteger channels = new AtomicInteger();
+        /** Channels that stood, and handshakes it ended. */
+        final AtomicInteger channels = new AtomicInteger(), turned = new AtomicInteger();
 
         Pc(byte[] seed) { this.seed = seed; key = Crypto.ed25519Public(seed); pub = Crypto.b64url(key); fp = Crypto.fingerprint(key); }
 
@@ -188,7 +189,7 @@ final class FakeMeeting implements AutoCloseable {
         }
 
         private void hello(Map<String, Object> hello) {
-            if (pc.turnsAway) { tunnel.close(); return; }
+            if (pc.turnsAway) { pc.turned.incrementAndGet(); tunnel.close(); return; }
             phone = Crypto.fromB64url(Json.str(hello, "pub"));
             byte[] eph = Crypto.fromB64url(Json.str(hello, "eph"));
             byte[][] mine = Crypto.x25519Pair();

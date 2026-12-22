@@ -86,12 +86,10 @@ public final class LeaveTellerTest {
             no.turnsAway = true;
             old.answers = call -> Json.map("error", Json.map("code", "bad_request", "message", "unknown field: at"));
             meeting.online(no);
-            long until = System.currentTimeMillis() + 2_500;
-            Told told = tell(paired(meeting, Crypto.newSeed(), null, no), () -> System.currentTimeMillis() < until);
+            Told told = tell(paired(meeting, Crypto.newSeed(), null, no), () -> no.turned.get() < 2); // the second try says the first is through
             check(told.end.poll(20, TimeUnit.SECONDS) == LeaveTeller.End.TURNED_AWAY && no.calls.isEmpty(), "an online PC that ends the handshake turns the phone away");
             meeting.online(old);
-            long later = System.currentTimeMillis() + 6_000;
-            Told beside = tell(paired(meeting, Crypto.newSeed(), null, no, old), () -> System.currentTimeMillis() < later);
+            Told beside = tell(paired(meeting, Crypto.newSeed(), null, no, old), () -> true);
             check(beside.end.poll(20, TimeUnit.SECONDS) == LeaveTeller.End.LATER && old.calls.size() == 1, "a PC of the company still lets it in: the wish stays");
         }
     }
