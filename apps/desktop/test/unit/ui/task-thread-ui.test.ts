@@ -118,9 +118,9 @@ test('a phone that may not read chats is never left without a way on: every scre
   assert.match(views, /if \(current\.view === 'tasks'\) return !!current\.task && chatRouteAllowed\(\);/, 'a task link without chats is the Tasks page, not a pushed screen');
   assert.match(views, /case 'meeting': return \{ \.\.\.meetingBody\(current, true\), pushed, title: pushed \? '' : tabTitle\(\{ view: 'tasks' \}\) \};/, 'a meeting link without chats: the Tasks page with its title');
   const shell = read('shell/MobileShell.tsx');
-  assert.match(shell, /const deep = view\.pushed \|\| !!view\.back;/, 'only a screen with Back');
+  assert.match(shell, /const deep = view\.pushed \|\| !!view\.back \|\| terms;/, 'only a screen with Back, or the terms with their own Accept');
   assert.match(shell, /\{!deep && \(\s*<nav class="tab-bar"/, 'goes without the tab bar');
-  assert.match(shell, /\{!view\.pushed && <TopRow /, 'and only a pushed screen brings its own top row');
+  assert.match(shell, /\{!view\.pushed && !terms && <TopRow /, 'and only a pushed screen brings its own top row');
 });
 
 test('#/tasks/<id> is the room as a chat; the chat itself has no right-click menu', () => {
