@@ -99,7 +99,7 @@
 .call-engine-details dd { margin: 0; }
 .call-engine-details dd[data-unofficial] { color: var(--warn); }
 .call-unofficial-note { margin: 10px 0 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
-.in-call .in-call-notice { margin: -4px 0 0; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); white-space: normal; } /* on two lines when it must: never cut off */
+.in-call .in-call-notice { flex: none; margin: -4px 0 0; overflow: visible; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); white-space: normal; } /* on two lines when it must: never cut off, never squeezed */
 .in-call .in-call-miss { color: var(--call-fg, inherit); } /* 3.1.100: why the live voice did not start – plain, above the AI-voice line */
 
 .in-call-body { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow: auto; }
@@ -178,6 +178,8 @@
 .in-call-picture.large > .picture-size > video { max-height: none; aspect-ratio: auto; }
 .in-call-picture > figcaption { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 10px; font-size: calc(13px * var(--ui-text, 1)); }
 .in-call-picture > figcaption > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-call-picture > figcaption small { display: block; font-size: calc(12px * var(--ui-text, 1)); }
+@media (max-height: 560px) { .in-call:has(> .in-call-picture) .in-call-line:not(:last-child) { display: none; } } /* a low window: the newest line beside the picture */
 .stop-picture { flex: none; }
 
 .in-call-volume { display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: calc(12px * var(--ui-text, 1)); } /* 8-1.18 */

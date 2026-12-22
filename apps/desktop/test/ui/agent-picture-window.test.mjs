@@ -215,8 +215,10 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
     for (const [who, window] of eyes) t.diagnostic(`${prefix}: ${who} hears the video's tone at ${await until(`${prefix}: ${who} hears the video`, () => toneIn(window), (level) => level > -60)} dB`);
     assert.equal(await senders(), 1, 'one source at a time, one window');
   };
-  /** Beside a picture the call can still be hung up without scrolling. */
+  /** Beside a picture the call still says whole that its voice is a machine's, and can be hung up without scrolling. */
   const inReach = async (window, where) => {
+    const notice = await window.locator('.in-call > .call-ai-voice').evaluate((line) => { const box = line.getBoundingClientRect(); return { height: box.height, line: parseFloat(getComputedStyle(line).lineHeight), hit: line.contains(document.elementFromPoint(box.x + 8, box.y + box.height / 2)) }; });
+    assert.ok(notice.hit && notice.height >= notice.line - 1, `${where}: the AI-voice line shows whole (${JSON.stringify(notice)})`);
     const at = await window.locator('.in-call .call-control.hang-up').evaluate((button) => { const box = button.getBoundingClientRect(); return { box: box.toJSON(), hit: button.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 4)) }; });
     assert.ok(at.hit, `${where}: End is in reach (${JSON.stringify(at.box)})`);
   };
@@ -342,6 +344,7 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
       await phone.getByRole('button', { name: 'Show it large' }).tap();
       const large = await phone.locator('.in-call-picture').boundingBox();
       assert.deepEqual([large.x, large.y, large.width, large.height], [0, 0, 390, 844], 'a tap fills the phone with it');
+      assert.match(await phone.locator('.in-call-picture figcaption').innerText(), /AI voice \(machine-generated\)/, 'large it lies over the AI-voice line and says it itself');
       await phone.setViewportSize({ width: 844, height: 390 });
       await phone.waitForTimeout(600);
       await phone.screenshot({ path: path.join(shots, 'own-phone-large.png') });
