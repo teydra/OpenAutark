@@ -46,6 +46,7 @@ jobs:
         if: always()
         working-directory: src/apps/desktop
         run: |
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$PWD/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron" > node_modules/electron/dist/electron && chmod +x node_modules/electron/dist/electron
           node --import ./test/ui/lib/env.mjs --test --test-reporter=spec test/ui/caption-edges-window.test.mjs && echo "PROBE area check with the fix: pass" || echo "PROBE area check with the fix: FAIL"
           perl -0pi -e 's/\.shell::after \{/.shell-none::after {/' src/ui/styles/shell.css && git diff --stat && node scripts/build.mjs
           node --import ./test/ui/lib/env.mjs --test --test-reporter=spec test/ui/caption-edges-window.test.mjs && echo "PROBE area check without the hole: PASSES (bad)" || echo "PROBE area check without the hole: fails (good)"

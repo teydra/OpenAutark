@@ -55,18 +55,25 @@ const dotLook = () => bubble.evaluate(() => ({ hover: document.getElementById('d
 const mid = (d) => ({ x: Math.round(d.b.x + d.b.width / 2), y: Math.round(d.b.y + d.b.height / 2) });
 const onScreen = () => JSON.parse(mouse('list')).filter((w) => w.pid === pid).map((w) => `${w.layer}:${w.bounds.X},${w.bounds.Y},${w.bounds.Width}x${w.bounds.Height}`);
 await sleep(1500);
+const front = async () => { await app.evaluate(({ app: a }) => a.focus({ steal: true })); await mainWin.evaluate((w) => w.focus()); await sleep(700); return mainWin.evaluate((w) => w.isFocused()); };
 say('start', { pid, dot: await dot(), main: await mainAt(), icon: await icon(), state: await iconState(), front: mouse('front'), onScreen: onScreen() });
 shot('01-start');
 
+await step('icon drag, window inactive', async () => {
+  const p = await icon(), before = await mainAt(), focused = await mainWin.evaluate((w) => w.isFocused());
+  mouse('drag', p.x, p.y, p.x + 620, p.y + 400); await sleep(700); const after = await mainAt();
+  say('icon drag, window inactive', { focused, dotAfter: mid(await dot()), wanted: { x: p.x + 620, y: p.y + 400 }, windowMoved: after.x !== before.x || after.y !== before.y, focusedAfter: await mainWin.evaluate((w) => w.isFocused()) });
+  await mainWin.evaluate((w, b) => w.setBounds(b), HOME); await sleep(300);
+});
 await step('icon hover', async () => {
-  const p = await icon(); mouse('move', p.x, p.y); await sleep(500);
+  say('window in front', await front()); const p = await icon(); mouse('move', p.x, p.y); await sleep(500);
   say('icon hover', await iconState()); shot('02-icon-hover');
 });
 await step('icon drag', async () => {
   const p = await icon(), before = await mainAt(), d0 = await dot();
-  mouse('drag', p.x, p.y, p.x + 260, p.y + 300); await sleep(700);
+  mouse('drag', p.x, p.y, p.x + 560, p.y + 330); await sleep(700);
   const after = await mainAt();
-  say('icon drag', { pointer: { x: p.x + 260, y: p.y + 300 }, dotBefore: mid(d0), dotAfter: mid(await dot()), windowMoved: after.x !== before.x || after.y !== before.y });
+  say('icon drag', { pointer: { x: p.x + 560, y: p.y + 330 }, dotBefore: mid(d0), dotAfter: mid(await dot()), windowMoved: after.x !== before.x || after.y !== before.y });
   shot('03-icon-drag');
   await mainWin.evaluate((w, b) => w.setBounds(b), HOME); await sleep(300);
 });
@@ -77,8 +84,8 @@ await step('icon click while out', async () => {
 await step('put away on the icon', async () => {
   const d = mid(await dot()), p = await icon(); mouse('drag', d.x, d.y, p.x, p.y); await sleep(900);
   say('put away on the icon', { dot: await dot(), state: await iconState() }); shot('03b-put-away');
-  mouse('drag', p.x, p.y, p.x + 500, p.y + 200); await sleep(900);
-  say('pulled out of the icon', { pointer: { x: p.x + 500, y: p.y + 200 }, dot: await dot(), at: mid(await dot()), state: await iconState(), main: await mainAt() }); shot('03c-pulled');
+  mouse('drag', p.x, p.y, p.x + 600, p.y + 360); await sleep(900);
+  say('pulled out of the icon', { pointer: { x: p.x + 600, y: p.y + 360 }, dot: await dot(), at: mid(await dot()), state: await iconState(), main: await mainAt() }); shot('03c-pulled');
 });
 await step('dock', async () => say('dock icon', await app.evaluate(({ app: a }) => ({ visible: a.dock.isVisible(), active: a.isActive?.() }))));
 await step('dot x, app in front', async () => {
@@ -105,8 +112,8 @@ await step('dot hover, other app in front', async () => {
   say('dot hover, other app in front', { front, ...(await dotLook()) });
 });
 await step('dot drag, other app in front', async () => {
-  const front = await elsewhere(), p = mid(await dot()); mouse('drag', p.x, p.y, p.x - 150, p.y - 90); await sleep(800);
-  say('dot drag, other app in front', { front, from: p, to: mid(await dot()), wanted: { x: p.x - 150, y: p.y - 90 }, frontAfter: mouse('front') });
+  const front = await elsewhere(), p = mid(await dot()); mouse('drag', p.x, p.y, p.x + 60, p.y + 90); await sleep(800);
+  say('dot drag, other app in front', { front, from: p, to: mid(await dot()), wanted: { x: p.x + 60, y: p.y + 90 }, frontAfter: mouse('front') });
 });
 await step('dot tap, other app in front', async () => {
   const front = await elsewhere(), p = mid(await dot()); mouse('click', p.x, p.y); await sleep(1500);
@@ -133,7 +140,7 @@ await step('full screen', async () => {
   await sleep(9000);
   const seen = onScreen();
   say('other app full screen', { front: mouse('front'), full: full.pid, dot: await dot(), onScreen: seen }); shot('05-fullscreen');
-  const p = mid(await dot()); mouse('drag', p.x, p.y, p.x - 100, p.y + 60); await sleep(700);
+  const p = mid(await dot()); mouse('drag', p.x, p.y, p.x - 60, p.y + 60); await sleep(700);
   say('dot drag over full screen', { from: p, to: mid(await dot()), onScreen: onScreen() });
   shot('06-fullscreen-dragged');
   const q = mid(await dot()); mouse('click', q.x, q.y); await sleep(1500); mouse('type', 4, 34); await sleep(500);
