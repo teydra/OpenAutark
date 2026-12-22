@@ -92,6 +92,7 @@ final class LinuxHome {
         try (InputStream in = context.getAssets().open(RUNTIME_ASSET)) { TarGz.read(in, new Unpack(new File(root, "opt").toPath())); }
         copyTools();
         note.say("runtime unpacked: " + since(began));
+        note.say("bash started directly: " + direct(new File(root, "bin/bash")));
         Files.write(mark.toPath(), stamp.getBytes(StandardCharsets.UTF_8));
     }
 
@@ -105,6 +106,12 @@ final class LinuxHome {
         process.getOutputStream().close();
         try { return process.waitFor(); }
         catch (InterruptedException stop) { process.destroy(); throw stop; }
+    }
+
+    /** What this phone says to a program from the app's own folder without proot: Android refuses it (SELinux, target 29 and newer). */
+    private static String direct(File program) throws InterruptedException {
+        try { return "allowed, exit " + new ProcessBuilder(program.getPath(), "-c", "true").redirectErrorStream(true).start().waitFor(); }
+        catch (IOException refused) { return "refused: " + refused.getMessage(); }
     }
 
     /** Names are looked up the way the phone does it: Linux programs read /etc/resolv.conf, which Android does not have. */

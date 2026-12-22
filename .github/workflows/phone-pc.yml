@@ -104,8 +104,9 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
           (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
           "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME" # the tools disagree about the default place
           echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
-          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$HOME/.android/avd/phone.avd/config.ini"
+          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
@@ -145,7 +146,7 @@ jobs:
         run: |
           case "$(uname -m)" in aarch64) abi=arm64-v8a ;; *) abi=x86_64 ;; esac
           classes="$(dirname "$(find "$RUNNER_TEMP/phonepc" -path '*autark/android/phonepc/PhonePcTest.class')")/../../../../.."
-          java="$(ls -d "${JAVA_HOME_17_X64:-}" "${JAVA_HOME_17_ARM64:-}" "${JAVA_HOME_17_arm64:-}" 2>/dev/null | head -1)/bin/java"
+          java="$(env | sed -n 's/^JAVA_HOME_17[^=]*=//p' | head -1)/bin/java" # named after the runner's processor
           test_class=com.teydralab.autark.android.phonepc.PhonePcTest
           lib="$(dirname "$(find "$RUNNER_TEMP/phonepc" -path "*$abi/libproot.so")")"; chmod +x "$lib"/lib*.so
           home="$RUNNER_TEMP/home"; mkdir -p "$home/root" "$home/tmp"

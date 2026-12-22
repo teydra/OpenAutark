@@ -43,8 +43,9 @@ adb exec-out "cat $logs/packages.log" >"$out/packages.log" 2>/dev/null; tail -4 
 say "on disk: $(adb shell "du -sm /data/data/$app/no_backup/phonepc/root" | tr -d '\r' | cut -f1) MB for the phone's Linux"
 [ $failed = 0 ] || { adb logcat -d >"$out/logcat.txt"; exit 1; }
 
-# Another program in the app's folder, started directly, is what Android forbids: shows that the way through proot is needed and used.
-level="$(adb shell "ls -dZ /data/data/$app" | grep -o 's0[^ ]*')"/data/$app/no_backup/phonepc/root/bin/busybox true 2>&1; echo exit \$?" | tr -d '\r' | tr '\n' ' ')"
+# Another program in the app's folder, started directly, is what Android forbids: the app tries it once itself (LinuxHome), which
+# shows that the way through proot is needed and used.
+grep -q "started directly: refused.*error=13" "$out/prepare.log" || { say "a program from the app's folder started without proot, which Android should forbid"; failed=1; }
 
 run speed 300 'cd /tmp && rm -rf speed && mkdir speed && cd speed && t() { s=$(date +%s%N); "$@" >/dev/null 2>&1; echo "$(( ($(date +%s%N) - s) / 1000000 )) ms  $*"; }; t node -e 0; t node -e "let x=0; for (let i=0;i<3e8;i++) x+=i"; t sh -c "i=0; while [ \$i -lt 200 ]; do /bin/true; i=\$((i+1)); done"; t git init -q .; t sh -c "i=0; while [ \$i -lt 1000 ]; do echo \$i > f\$i; i=\$((i+1)); done"; t git add .; t git -c user.name=a -c user.email=a@example.invalid commit -qm all; t git status; t rg -c 7 .'
 watch=turn; run turn 600 'cd /opt/phonepc && rm -rf /root/work-1 && node turn.mjs /opt/autark-runtime /root/work-1' || failed=1
