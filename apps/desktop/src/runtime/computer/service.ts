@@ -362,8 +362,7 @@ export class ComputerService {
 
   private requireWindows(feature: string): void {
     if (this.canControl()) return;
-    if (this.deps.host.noScreen) throw new WorkforceError('unavailable', `${feature} is not possible here: this PC is Autark's Linux on a phone and has no screen. Shell, files and git work.`);
-    throw new WorkforceError('unavailable', `${feature} is only available on Windows, Linux and macOS for now (this PC runs ${platformName(this.platform)}). Screenshots work.`);
+    throw new WorkforceError('unavailable', this.deps.host.noScreen ? `${feature} is not possible here: this PC is Autark's Linux on a phone and has no screen. Shell, files and git work.` : `${feature} is only available on Windows, Linux and macOS for now (this PC runs ${platformName(this.platform)}). Screenshots work.`);
   }
 
   private point(x: unknown, y: unknown, coords: Coords | undefined, agentId: string | undefined, names: [string, string] = ['x', 'y']): Point {
