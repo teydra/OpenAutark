@@ -135,12 +135,13 @@ public final class Hotword {
 
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words). */
     static WakeWord listener(Context context, boolean locked) {
-        WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
+        WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
         return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS));
     }
 
-    private static byte[] net(Context context) {
-        try (InputStream in = context.getResources().openRawResource(R.raw.hey_autark); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+    /** One of the app's own small nets, as WordEar and VoiceEar read it. */
+    static byte[] net(Context context, int file) {
+        try (InputStream in = context.getResources().openRawResource(file); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] part = new byte[16_384];
             for (int count; (count = in.read(part)) > 0; ) out.write(part, 0, count);
             return out.toByteArray();
