@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { companyMenuName, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
 import { rpc } from '../lib/rpc.ts';
-import { fileUrlReady } from '../lib/files.ts';
+import { fileBlob, fileUrlReady } from '../lib/files.ts';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -48,7 +48,9 @@ function useThumbOf(account: LocalProfile | undefined, fileId: string | undefine
     thumbed.add(fileId);
     void (async () => {
       try {
-        const blob = await (await fetch(await fileUrlReady(fileId))).blob();
+        await fileUrlReady(fileId);
+        const blob = fileBlob(fileId); // 22.12.2026: not a fetch of its blob: URL – the desktop page's CSP refuses that, so 0.3.75 never saved a thumbnail here
+        if (!blob) return;
         await rpc.call('profiles.save', { name: account.name, photo: await squareThumb(blob), photoOf: fileId });
         companyList.reload();
       } catch { /* a phone, a picture that does not load: the lists keep the last thumbnail */ }
