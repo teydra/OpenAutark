@@ -1,0 +1,90 @@
+name: Call voice silent (throwaway)
+on:
+  push:
+    branches: ['ci/call-voice-silent-*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24 }
+      - run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          npm i --silent --prefix /tmp/b esbuild@0.28.2 preact @preact/signals
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          bash probe/rival/build.sh "$GITHUB_WORKSPACE/rival.apk"
+          make() {
+            cd "$1"; NODE_PATH=/tmp/b/node_modules /tmp/b/node_modules/.bin/esbuild probe/silent.ts --bundle --format=iife --target=chrome110 --outfile=apps/android/app/src/main/assets/silent.js
+            cd apps/android; for i in 1 2 3; do bash gradlew --no-daemon -q :app:assembleSiteDebug && break; sleep 30; done
+            cp $(find app/build/outputs/apk/site/debug -name '*.apk' | head -1) "$GITHUB_WORKSPACE/$2.apk"; ls -l "$GITHUB_WORKSPACE/$2.apk"
+          }
+          (set -e; make "$GITHUB_WORKSPACE" fix)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: apk, path: '*.apk', retention-days: 7 }
+  call:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: '37.0', hold: 600 }
+          - { api: '36', hold: 300 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: apk }
+      - name: KVM and sound
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils >/dev/null
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=out; pactl load-module module-null-sink sink_name=mic
+          pactl set-default-sink out; pactl set-default-source mic.monitor; mkdir -p out
+      - name: Emulator
+        run: |
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          if [ "${{ matrix.api }}" = newest ]; then
+            sdkmanager --list 2>/dev/null | grep -oE 'system-images;android-(3[6-9]|4[0-9])[^ ]*;google_apis[a-z0-9_]*;x86_64' | sort -uV | tee out/images.txt
+            image=$(grep -E ';google_apis(_ps16k)?;' out/images.txt | sort -t'-' -k3 -V | tail -1)
+          fi
+          echo "image $image" | tee out/image.txt
+          yes | sdkmanager --install "$image" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n probe -k "$image" -d pixel_6 --force
+          printf 'hw.keyboard=yes\nhw.audioInput=yes\nhw.audioOutput=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/probe.avd/config.ini
+          QEMU_AUDIO_DRV=pa nohup emulator -avd probe -no-window -gpu swiftshader_indirect -no-snapshot -allow-host-audio -no-boot-anim -memory 4096 -cores 4 > out/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+          sleep 20; adb shell getprop ro.build.fingerprint | tee -a out/image.txt
+      - name: Call
+        timeout-minutes: 75
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH" pkg=com.teydralab.autark.android.preview
+          bash probe/effects.sh out
+          adb logcat -G 16M; adb install -g rival.apk
+          adb shell svc power stayon false; adb shell settings put system screen_off_timeout 1800000
+          for one in fix; do
+            nohup adb logcat -v epoch > out/$one-logcat.txt 2>/dev/null & cat=$!
+            python3 probe/arrive.py out $one.apk $one ${{ matrix.hold }} || true
+            kill $cat; adb shell am force-stop $pkg; adb shell am force-stop rig.rival; sleep 3
+          done
+      - if: always()
+        run: |
+          cat out/effects-after.txt; grep -E 'RESULT|HOLD|said by' out/drive.txt || true
+          grep -hE ' (AndroidRuntime *:|AudioSvc *: AudioHardening)' out/*-logcat.txt | tail -40 || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'call-${{ matrix.api }}', path: out, retention-days: 7 }
