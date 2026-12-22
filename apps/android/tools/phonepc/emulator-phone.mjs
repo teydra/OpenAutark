@@ -1,103 +1,26 @@
-// The phone of join.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs and switch.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.
 // The meeting server and the model lie on the same loopback address in the emulator as outside it (adb reverse); the meeting server
 // goes through a pipe of its own, so that the network can be cut in the middle of a connection.
-// Owns: installing, pairing, tapping, the pictures, reading the phone's Linux as root. Never: what must hold (join.mjs says that).
+// Owns: installing, pairing, tapping, the pictures, reading the phone's Linux as root. Never: what must hold (they say that).
 
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
+import { adb, APP, Cable, look, Page, quoted, run, shell } from './emulator-page.mjs';
 import { clip, rpcTo, sleep } from './stand-in.mjs';
 
-const APP = 'com.teydralab.autark.android.phonepc';
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
 const RECEIVER = `${APP}/com.teydralab.autark.android.TestPhoneReceiver`;
 const PRIVATE = `/data/data/${APP}/no_backup/phonepc`;
 const PAGE_FROM = 111; // the page is built for chrome140; its style sheets need nesting and layers, the scripts class blocks
-const TITLE = 'This phone as a PC';
-
-const run = (args, ms = 120_000) => new Promise((resolve, reject) => {
-  execFile('adb', args, { timeout: ms, maxBuffer: 64 << 20, encoding: 'buffer' }, (error, stdout, stderr) => {
-    // never the whole line: a code can stand in it
-    if (error) reject(new Error(`adb ${args.slice(0, 2).join(' ').slice(0, 60)}: ${clip(String(stderr) || String(stdout) || (error.killed ? `no end within ${ms / 1000} s` : `exit ${error.code}`), 400)}`)); else resolve(stdout);
-  });
-});
-const adb = async (...args) => String(await run(args)).trim();
-const shell = (line, ms) => run(['shell', line], ms).then((out) => String(out).replaceAll('\r', '').trim());
-/** The same for a look where finding nothing is an answer (grep and pidof end with 1 then). */
-const look = (line, ms) => shell(`${line}; true`, ms);
-const quoted = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
-
-/** The meeting server's way to the phone; `cut` drops every connection and takes no new one. */
-class Cable {
-  constructor(to) {
-    this.sockets = new Set(); this.off = false;
-    this.server = net.createServer((near) => {
-      if (this.off) { near.destroy(); return; }
-      const far = net.connect(to, '127.0.0.1');
-      for (const [one, other] of [[near, far], [far, near]]) {
-        this.sockets.add(one); one.on('error', () => other.destroy()); one.on('close', () => { this.sockets.delete(one); other.destroy(); }); one.pipe(other);
-      }
-    });
-  }
-  async listen() { await new Promise((resolve) => this.server.listen(0, '127.0.0.1', resolve)); return this.server.address().port; }
-  cut(off) { this.off = off; if (off) for (const socket of this.sockets) socket.destroy(); }
-  close() { this.cut(true); this.server.close(); }
-}
-
-/** Autark's page in the app's WebView. */
-class Page {
-  static async open(until) {
-    const pid = await until(() => shell(`pidof ${APP}`), (text) => /^\d+$/.test(text), 'the app’s process', 30_000);
-    const port = await adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`);
-    const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === 'page' && /^http/.test(entry.url)), (found) => Boolean(found?.webSocketDebuggerUrl), 'the page in the WebView', 60_000);
-    const page = new Page();
-    page.waiting = new Map(); page.next = 1; page.errors = [];
-    page.socket = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => { page.socket.onopen = resolve; page.socket.onerror = () => reject(new Error('the page’s DevTools did not open')); });
-    page.socket.onmessage = ({ data }) => {
-      const message = JSON.parse(data), waits = page.waiting.get(message.id);
-      if (message.method === 'Runtime.exceptionThrown') page.errors.push(clip(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text, 300));
-      if (waits) { page.waiting.delete(message.id); if (message.error) waits.reject(new Error(message.error.message)); else waits.resolve(message.result); }
-    };
-    page.socket.onclose = () => { for (const waits of page.waiting.values()) waits.reject(new Error('the page is gone')); page.waiting.clear(); };
-    await page.ask('Runtime.enable');
-    return page;
-  }
-  ask(method, params = {}) {
-    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error('the page is gone'));
-    const id = this.next++;
-    return new Promise((resolve, reject) => { this.waiting.set(id, { resolve, reject }); this.socket.send(JSON.stringify({ id, method, params })); });
-  }
-  async eval(expression) {
-    const { result, exceptionDetails } = await this.ask('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-    if (exceptionDetails) throw new Error(clip(exceptionDetails.exception?.description ?? exceptionDetails.text, 300));
-    return result.value;
-  }
-  text() { return this.eval('document.body.innerText'); }
-  go(hash) { return this.eval(`void (location.hash = ${JSON.stringify(hash)})`); }
-  /** Where that button, switch or menu item is on the screen and whether a finger would hit it. */
-  find(role, name) {
-    return this.eval(`(() => {
-      const named = (el) => (el.getAttribute('aria-label') || el.textContent).trim() === ${JSON.stringify(name)};
-      const el = [...document.querySelectorAll(${JSON.stringify(role === 'button' ? 'button:not([role])' : `[role="${role}"]`)})].find((one) => named(one) && one.getClientRects().length && !one.disabled);
-      if (!el) return null;
-      const seen = el.getBoundingClientRect();
-      if (seen.top < 80 || seen.bottom > innerHeight - 80) el.scrollIntoView({ block: 'center' });
-      const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
-      return { x, y, hit: el.contains(document.elementFromPoint(x, y)), checked: el.getAttribute('aria-checked') };
-    })()`);
-  }
-  async tap(x, y) {
-    await this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await sleep(60);
-    await this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  }
-  close() { this.socket.close(); }
-}
+const MAIN = 'Agents may work on this phone'; // the phone's own switch, and what stands beneath it:
+const SCREEN = 'Use its screen and apps';
+const TITLE = 'Run agents on this phone';
+const NOTICE = 'Agents on this phone'; // the title of Android's notice while they run
+const SERVICE = `${APP}/com.teydralab.autark.android.phoneuse.UseService`;
 
 export class EmulatorPhone {
   constructor({ apk, out, log, fact, until, relayPort }) {
@@ -117,8 +40,9 @@ export class EmulatorPhone {
     if (answer.startsWith('failed')) throw new Error(`${what}: ${answer}`);
     return answer;
   }
-  /** What the app tells its page about the switch. */
+  /** What the app tells its page about the phone's own PC, and about the switch above it (null: an app without that switch). */
   async state() { return JSON.parse(await this.tell('state')); }
+  async agents() { return JSON.parse(await this.tell('agents')); }
 
   async open() {
     await shell(`am start -W -n ${ACTIVITY}`);
@@ -127,12 +51,12 @@ export class EmulatorPhone {
     this.page?.close();
     this.page = await Page.open(this.until);
   }
-  async openSettings() {
+  async openSettings(shows = MAIN) {
     await this.open();
     if (!this.withPage) return;
     await this.until(() => this.page.text(), (text) => typeof text === 'string' && text.trim().length > 20, 'Autark’s page to show something', 90_000);
     await this.page.go('#/settings/devices');
-    await this.until(() => this.page.text(), (text) => text?.includes?.(TITLE), `the row "${TITLE}"`, 60_000);
+    await this.until(() => this.page.text(), (text) => text?.includes?.(shows), `the row "${shows}"`, 60_000);
   }
   async picture(name) {
     const file = path.join(this.out, `${String(++this.pictures).padStart(2, '0')}-${name}.png`);
@@ -145,6 +69,12 @@ export class EmulatorPhone {
     const at = await this.page.find(role, name);
     await this.page.tap(at.x, at.y);
   }
+  /** The same page in the phone's light and dark look; Android starts the app's window anew for each. */
+  async bothLooks(name, shows) {
+    for (const look of ['dark', 'light']) { await shell(`cmd uimode night ${look === 'dark' ? 'yes' : 'no'}`); await sleep(2500); await this.openSettings(shows); await sleep(2500); await this.picture(`${name}-${look}`); }
+  }
+  /** Every switch on the page with how it stands. */
+  switches() { return this.page.eval(`[...document.querySelectorAll('[role="switch"]')].map((el) => el.getAttribute('aria-label') + ': ' + (el.getAttribute('aria-checked') === 'true' ? 'on' : 'off')).join(', ')`); }
   /** The row's own lines, without the rest of the page. */
   row() { return this.page.eval(`(() => { const el = document.querySelector('[role="switch"][aria-label="${TITLE}"]') ?? [...document.querySelectorAll('button')].find((one) => one.getAttribute('aria-label') === 'More for ${TITLE}'); let box = el; while (box && !box.innerText.includes('${TITLE}')) box = box.parentElement; return box?.innerText.replace(/\\s+/g, ' ').trim() ?? null; })()`); }
   async failed(title) {
@@ -158,12 +88,22 @@ export class EmulatorPhone {
 
   // ---- join.mjs's steps -------------------------------------------------------------------------------------------------
 
-  async prepare(pc, modelPort) {
-    this.modelPort = modelPort; this.cablePort = await this.cable.listen();
-    await adb('install', '-r', this.apk);
-    await adb('logcat', '-G', '8M');
-    await this.asRoot();
+  /** That app on the phone: over the one before it, as an update comes, or as the first. */
+  async install(apk, modelPort) {
+    if (this.cablePort === undefined) {
+      this.modelPort = modelPort; this.cablePort = await this.cable.listen();
+      await adb('logcat', '-G', '8M');
+      await this.asRoot();
+    }
+    this.page?.close(); this.page = undefined;
+    await adb('install', '-r', apk);
     await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`).catch(() => undefined);
+  }
+  async uninstall() { this.page?.close(); this.page = undefined; await shell('settings delete secure enabled_accessibility_services'); await adb('uninstall', APP); }
+  /** Its app ends as when Android needs the memory; Android brings the app's phone use back by itself. */
+  async killed() { this.page?.close(); this.page = undefined; await shell(`kill -9 $(pidof ${APP})`); await sleep(3000); }
+  /** Paired with the company, accepted on its PC, and closed. */
+  async pair(pc) {
     const webview = /Current WebView package.*\(([^,]+), (\d+)\.([\d.]+)/.exec(await shell('dumpsys webviewupdate'));
     this.withPage = Number(webview?.[2]) >= PAGE_FROM;
     this.fact(`Android ${await shell('getprop ro.build.version.release')} (API ${await shell('getprop ro.build.version.sdk')}), WebView ${webview?.[2] ?? 'unknown'}: ${this.withPage ? 'the switch is tapped on Autark’s page' : 'too old for Autark’s page, the switch is flipped behind it'}`);
@@ -178,14 +118,20 @@ export class EmulatorPhone {
     }
     await paired;
     await shell(`am force-stop ${APP}`);
+  }
+
+  async prepare(pc, modelPort) {
+    await this.install(this.apk, modelPort);
+    await this.pair(pc);
     await this.openSettings();
     await sleep(5000); // time for anything that would start by itself
     const untouched = (await look(`ls ${PRIVATE} 2>/dev/null; dumpsys activity services ${APP} | grep -c 'ServiceRecord.*PhonePcService'; ps -A -o ARGS | grep -c '[p]root'`)).split('\n').join(', ');
     this.fact(`paired, the switch not touched: the app's folder for it, its service and its processes: ${untouched === '0, 0' ? 'none of them exists' : untouched}`);
     if (untouched !== '0, 0') throw new Error('something of the phone’s PC is there before anybody turned it on');
     this.name = (await this.state()).name;
-    await this.picture('switch-off');
     if (this.withPage) {
+      await this.letAgents(true, true);
+      await this.picture('switch-off');
       this.fact(`the row says: ${await this.row()}`);
       await this.tap('button', `More for ${TITLE}`); await this.tap('menuitem', 'Licences');
       const shown = await this.until(() => shell('dumpsys activity activities | grep -E "ResumedActivity" | head -1'), (text) => text.includes('LicencesActivity'), 'the licences on the screen', 20_000).catch((error) => { throw new Error(`Licences: ${error.message}`); });
@@ -193,7 +139,20 @@ export class EmulatorPhone {
       await shell('input keyevent BACK');
       this.fact('Licences opens before anything is downloaded');
     }
-    await this.tell('relay', { relay });
+    await this.tell('relay', { relay: `ws://127.0.0.1:${this.relayPort}` });
+  }
+  /** The phone's own switch, tapped. The first time, with nothing beneath it to use, it leads to the notice about phone use at once (`asks`). */
+  async letAgents(on, asks = false) {
+    await this.tap('switch', MAIN);
+    await this.until(() => this.agents(), (state) => state?.on === on, `"${MAIN}" to say ${on ? 'on' : 'off'}`, 15_000);
+    if (asks) {
+      await this.until(() => shell('dumpsys activity activities | grep -E "ResumedActivity" | head -1'), (text) => text.includes('UseDisclosure'), 'the notice about phone use on the screen', 20_000);
+      await sleep(1500); await this.picture('asks-first'); await shell('input keyevent BACK'); await sleep(1500);
+    }
+  }
+  async letScreen(on) {
+    await this.tap('switch', SCREEN);
+    await this.until(() => this.agents(), (state) => state?.screen === (on ? 'on' : 'off'), `"${SCREEN}" to say ${on ? 'on' : 'off'}`, 15_000);
   }
   async asRoot() {
     for (let tries = 1; ; tries++) { // a device just started may drop the connection once ('unable to connect for root: closed')
@@ -211,10 +170,10 @@ export class EmulatorPhone {
     const before = await this.received(), began = Date.now();
     if (this.withPage) {
       await this.tap('switch', TITLE);
-      await this.until(() => this.page.text(), (text) => text?.includes?.('Use this phone as a PC?'), 'the question', 15_000);
+      await this.until(() => this.page.text(), (text) => text?.includes?.('Run agents on this phone?'), 'the question', 15_000);
       await this.picture('question');
       const asked = await this.page.text();
-      this.fact(`it asks first: ${clip(asked.slice(asked.indexOf('Use this phone as a PC?')).split('\n').filter(Boolean).slice(0, 2).join(' – '), 400)}`);
+      this.fact(`it asks first: ${clip(asked.slice(asked.indexOf('Run agents on this phone?')).split('\n').filter(Boolean).slice(0, 2).join(' – '), 400)}`);
       await this.tap('button', 'Turn on');
     } else await this.tell('on', { code: (await pc.call('remote.invite', { role: 'own', name: this.name })).code });
     const seen = [];
@@ -292,10 +251,23 @@ export class EmulatorPhone {
     await this.picture('pc-off-devices');
     this.fact(`with the PC off for a few seconds the app's page shows under Devices: ${clip((await this.page.text().catch((error) => error.message)).replace(/\s+/g, ' '), 600)}`);
   }
+  /** The switch above it, off and on again, with no other PC of the company there: off ends what runs here, on brings it back. */
+  async mainOffAndOn() {
+    if (!this.withPage) return;
+    await this.openSettings();
+    await this.letAgents(false); await this.quiet(); await sleep(1500);
+    await this.picture('agents-off-pc-off');
+    this.fact(`the PC off, "${MAIN}" off: the phone's own agents end, no process of theirs is left; the switches on the page: ${await this.switches()}`);
+    await this.openSettings(); await sleep(5000); await this.quiet();
+    await this.letAgents(true); await this.isOn();
+    this.fact('on again: the phone’s own agents come back without a question or a code');
+  }
+  /** Android's own switch for the app's phone use. */
+  async serviceOn() { return (await shell('settings get secure enabled_accessibility_services')).includes(SERVICE); }
   /** The app's phone use, as a person has it who agreed to its notice and switched it on under Accessibility – and off again. */
   async screenUse(on) {
     if (on) await this.tell('agree');
-    await shell(on ? `settings put secure enabled_accessibility_services ${APP}/com.teydralab.autark.android.phoneuse.UseService; settings put secure accessibility_enabled 1`
+    await shell(on ? `settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`
       : 'settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0');
     if (!on) await this.openSettings();
   }
@@ -341,7 +313,7 @@ export class EmulatorPhone {
         const find = async () => {
           const seen = await shell('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml');
           const [stop] = middles(seen, 'text="Stop"'); if (stop) return stop;
-          const [title] = middles(seen, `text="${TITLE}"`); const away = (at) => Math.abs(at.y - title.y);
+          const [title] = middles(seen, `text="${NOTICE}"`); const away = (at) => Math.abs(at.y - title.y);
           const [arrow] = title ? middles(seen, 'resource-id="android:id/expand_button"').sort((a, b) => away(a) - away(b)) : [];
           // right after a deep sleep Android let the word to open the shade fall (22.12.2026, Android 16): said again
           if (arrow) { await press(arrow); await sleep(1500); } else if (!title) await shade();
