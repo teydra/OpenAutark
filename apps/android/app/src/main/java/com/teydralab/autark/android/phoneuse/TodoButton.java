@@ -543,7 +543,7 @@ final class TodoButton {
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
             main.removeCallbacks(wakeCheck); stopWake();
-            stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
+            stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); endStopWord(); dropHold(); remove();
         });
     }
 
@@ -3267,7 +3267,7 @@ final class TodoButton {
 
     /** Something of the bubble or the page uses the microphone, or is about to. */
     private boolean micBusy() {
-        return dictation != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
+        return dictation != null || stopWord != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
                 || DotCall.PHONE.active() || KeepAlive.holdsMicrophone();
     }
 
@@ -3339,12 +3339,23 @@ final class TodoButton {
         if (ends != null) ends.leave();
     }
 
+    /** The turn that started the running call: it listens on beside it for "Stopp", a few seconds, and is not the bubble's take. */
+    private WakeHost stopWord;
+    private boolean callOff; // "Stopp" came before that call began (callByVoice tells its chat first)
+
+    private void endStopWord() {
+        WakeHost ends = stopWord;
+        stopWord = null;
+        if (ends != null) ends.end();
+    }
+
     /** What a turn with "Hey Autark" leads to (task 2.1.99, Stanislaus 22.12.2026: "Hey Autark, call Thomas … Join Meeting so und so …
      *  Send to Autark"). `dark`: it began on the locked phone, so it may not be the owner until it ends (BubbleLock). */
     private final class WakeHost implements WakeTalk.Host {
         private final UseLink link;
         private final Dictation take;
         private final boolean dark;
+        private WakeTalk hears;
 
         WakeHost(UseLink link, Dictation take, boolean dark) { this.link = link; this.take = take; this.dark = dark; }
 
@@ -3352,10 +3363,24 @@ final class TodoButton {
 
         @Override public void call(String chat, String name, String before) {
             if (dictation != take) return;
-            take.cancel(); // its words were the command, and the call needs the microphone
+            hears = talk;
+            talk = null; // wakeEnded and the call itself end the bubble's take: this one listens on for "Stopp"
+            stopWord = this;
             wakeEnded();
             if (before != null) putWords(before);
             callByVoice(link, chat, name, dark);
+        }
+
+        @Override public void hangUp() {
+            if (stopWord != this) return;
+            callOff = true;
+            if (DotCall.PHONE.dot() != DotCall.Dot.LIVE) takeBackLine();
+            if (DotCall.PHONE.active()) TodoButton.this.hangUp();
+        }
+
+        void end() {
+            hears.leave();
+            take.cancel();
         }
 
         @Override public void send(String text, java.util.function.Consumer<Boolean> sent) {
@@ -3368,6 +3393,7 @@ final class TodoButton {
         }
 
         @Override public void over(boolean keep) {
+            if (stopWord == this) { endStopWord(); return; }
             if (dictation != take) return;
             if (keep) { finishDictation(); return; }
             take.cancel();
@@ -4123,6 +4149,7 @@ final class TodoButton {
         String route = PhoneRoutes.call(chat);
         spokenCall = dark;
         callNote = null;
+        callOff = false;
         if (route == null) { callUnheard("This chat cannot be called.", "Diesen Chat kann ich nicht anrufen."); return; }
         if (!dark) { startCall(link, chat, name, route, true); return; }
         if (!MainActivity.callsBehind()) { startCall(link, chat, name, route, false); return; }
@@ -4140,7 +4167,8 @@ final class TodoButton {
                 if (closed) return;
                 callNote = id instanceof String ? (String) id : null;
                 callNoteAt = link;
-                if (may) startCall(link, chat, name, route, true);
+                if (callOff) takeBackLine(); // "Stopp" came first
+                else if (may) startCall(link, chat, name, route, true);
                 else callUnheard("The call could not start.", "Der Anruf hat nicht geklappt.");
             });
         });
@@ -4163,6 +4191,7 @@ final class TodoButton {
     }
 
     private void callUnheard(String english, String german) {
+        endStopWord(); // it no longer says whom it calls
         say(english);
         if (spokenCall) WakeTalk.tell(service, language(), english, german);
     }
@@ -4412,6 +4441,11 @@ final class TodoButton {
     /** The dot's tap during the call: the person's, never the AI's. */
     private void endCall() {
         if (aiTap()) return;
+        endStopWord();
+        hangUp();
+    }
+
+    private void hangUp() {
         if (DotCall.PHONE.end()) KeepAlive.end(service);
         MainActivity.callLeft(); // hung up before the voice stood: the page woken for it sleeps again
         callEnded(); // end() clears the call, so due() never reports this one

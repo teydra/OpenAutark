@@ -26,11 +26,14 @@ final class WakeTalk implements SpokenTurn.Phone {
     interface Host {
         /** The line the phone is saying, for the eye. */
         void shows(String line);
-        /** `before`: what was dictated ahead of the call and stays as a draft, or null. */
+        /** `before`: what was dictated ahead of the call and stays as a draft, or null. The turn and its take go on beside the
+         *  call, for "Stopp", until over(). */
         void call(String chat, String name, String before);
+        /** "Stopp": that call ends. */
+        void hangUp();
         /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
         void send(String text, Consumer<Boolean> sent);
-        /** Over without any of them. `keep`: what was said waits as a draft; else nothing of it stays. */
+        /** The turn is over. `keep`: what was said waits as a draft; else nothing of it stays. */
         void over(boolean keep);
     }
 
@@ -142,6 +145,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     }
 
     @Override public void say(String line) {
+        if (over) return;
         take.deaf(true);
         speaking = true;
         host.shows(line);
@@ -167,10 +171,9 @@ final class WakeTalk implements SpokenTurn.Phone {
         }, ECHO_MS);
     }
 
-    @Override public void call(String chat, String name, String before) {
-        leave();
-        host.call(chat, name, before);
-    }
+    @Override public void call(String chat, String name, String before) { host.call(chat, name, before); }
+
+    @Override public void hangUp() { host.hangUp(); }
 
     @Override public void send(String text) {
         host.send(text, (kept) -> { if (!over) turn.sent(kept); });
@@ -179,7 +182,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     @Override public boolean keeps() { return SpokenTurn.keeps(locked, take.sure()); }
 
     @Override public void over(String kept) {
-        if (over) return; // it was a call
+        if (over) return;
         leave();
         host.over(kept != null);
     }
