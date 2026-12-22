@@ -255,7 +255,7 @@ test('the origin calls a working part back: it reads that it ends now, and wakes
   assert.equal(w.wakes.list('ag_ava').length, 1, 'even when it ends with plain last words');
   r.state.result = 'held'; // an engine that takes nothing mid-turn
   assert.match(String((await r.tell({ to: 2, end: 'wake' })).data?.told[0].error), /comes back when it is done/);
-  assert.ok(!w.splits.get(p2)?.notify, 'nothing changed for it');
+  assert.ok(!w.splits.get(p2)?.split.notify, 'nothing changed for it');
 });
 
 test('end: refusals in one line each', async () => {
