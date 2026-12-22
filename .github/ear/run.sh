@@ -10,7 +10,7 @@ export BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$REPO/apps/android/app/src/main/ja
 export PAUSE=2500
 ear() { java -Xmx1g -cp "$W/classes" com.teydralab.autark.android.phoneuse.Ear "$@"; }
 get() { curl -sSfL --retry 5 --retry-delay 10 "$@"; }
-if [ "$SIZE" = small ]; then FILES=40; MUSAN=60; VOX=0.1; SAY=6; else FILES=0; MUSAN=0; VOX=3; SAY=150; fi
+if [ "$SIZE" = small ]; then FILES=40; MUSAN=60; VOX=0.1; SAY=150; else FILES=0; MUSAN=0; VOX=3; SAY=150; fi
 
 judge() { # name language: what the app's own words check says about each text
   $PY "$HERE/hear.py" "$W/judged/$1-$2.text" "$2" "$W/judged/$1.list"
@@ -21,7 +21,7 @@ case "$1" in
 tools)
   mkdir -p "$W"/{sets,hits,judged,clips,voices,down}
   python3 -m venv "$W/venv"
-  "$W/venv/bin/pip" -q install numpy scipy onnxruntime piper-tts faster-whisper pyarrow soundfile
+  "$W/venv/bin/pip" -q install numpy scipy onnxruntime 'piper-tts[alignment]' faster-whisper pyarrow soundfile
   "$W/venv/bin/pip" list 2>/dev/null | grep -iE 'numpy|scipy|onnx|piper|whisper|ctranslate|pyarrow'
   javac -encoding UTF-8 -d "$W/classes" -sourcepath "$REPO/apps/android/app/src/main/java" "$HERE/Ear.java"
   java -version 2>&1 | head -1; nproc; grep -m1 'model name' /proc/cpuinfo; df -h "$W" | tail -1
