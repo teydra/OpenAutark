@@ -12,8 +12,8 @@
 // is the name – a first name is the default, never a rule, so "Firmenberater" or "Mara · Firmenberaterin" stand as given. Every hire starts from
 // one short SYSTEM.md, "# Me" (resources/prompts/system.md, org/hire.ts): its name, its role, a line on whether it leads, and its job –
 // the creator's `instructions` (B-078, D15). From then on the file is its own and it grows it (skill page team/system-md). The result
-// returns the SYSTEM.md path and its text with one line: how I start them and help them write the file. A hire from the `head` template stands beside me – it reports to
-// the person unless manager names someone.
+// returns the SYSTEM.md path and its text with one line: how I start them and help them write the file. A hire from the `head` or `double` template stands beside me – it
+// reports to the person unless manager names someone.
 // `device` gives a hire its home PC by number (devices.list; default this PC) – like agents.update's device.
 // 17.11.2026 (measured 15.–17.11.: no hire could name a model, every new agent landed on the strongest one and its giver's
 // "strong" on the first task then raised its effort to max): `model` and `effort` settle a hire where its context starts –
@@ -30,6 +30,7 @@ import type { Effort } from '../../../shared/model/providers.ts';
 import { pinFor } from './agent-pin.ts';
 import { areaKind } from '../../org/spaces.ts';
 import { SYSTEM_FILE } from '../../../shared/model/agent-core.ts';
+import { DOUBLE_TEMPLATE } from '../../../shared/model/agent-kind.ts';
 import type { Agent } from '../../../shared/model/org.ts';
 import type { ModeInfo } from '../../../shared/model/knowledge.ts';
 import '../../contracts/agent-core.ts';
@@ -51,8 +52,8 @@ type HireResult = { ok: true; agentId: string; name: string; role: string; space
 
 /** The SYSTEM.md text a hire result shows at most (a team call returns up to six). */
 const SYSTEM_TEXT_MAX = 6000;
-/** B-078: templates whose hires stand beside me and report to the person (a department head). */
-const BESIDE: ReadonlySet<string> = new Set(['head']);
+/** B-078: templates whose hires stand beside me and report to the person (a department head, a double of the person). */
+const BESIDE: ReadonlySet<string> = new Set(['head', DOUBLE_TEMPLATE]);
 
 /** B-078: the line a hire result carries – the SYSTEM.md is the new agent's own, and how I start them. */
 export function startLine(name: string): string {
@@ -222,7 +223,7 @@ const listTemplates = defineTool<{ query?: string; id?: string }>({
 const createAgent = defineTool<CreateArgs>({
   name: 'agents.create',
   oldFields: { managerId: 'manager', spaceId: 'space' },
-  description: 'Hires one agent or a whole team, from a template or a role. A hire is for work that stays, a job that comes back week after week; a piece that ends is a part of me (agents.split). Each hire reports to me unless manager says otherwise; a head from template "head" stands beside me and reports to the person. A new colleague\'s context starts here, so this is where I name the model and effort its work asks for. Without a model its kind settles one: one that leads runs on the frontier tier, one that executes on the strong tier, as the person\'s Model choice shifts them.',
+  description: 'Hires one agent or a whole team, from a template or a role. A hire is for work that stays, a job that comes back week after week; a piece that ends is a part of me (agents.split). Each hire reports to me unless manager says otherwise; a head (template "head") or a double of the person (template "double") stands beside me and reports to the person. A new colleague\'s context starts here, so this is where I name the model and effort its work asks for. Without a model its kind settles one: one that leads runs on the frontier tier, one that executes on the strong tier, as the person\'s Model choice shifts them.',
   inputSchema: {
     type: 'object',
     properties: {

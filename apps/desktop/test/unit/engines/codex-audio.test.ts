@@ -22,6 +22,11 @@ test('model/list: inputModalities with audio → audioIn true and remembered; wi
   assert.equal(codexHearsAudio('gpt-7-ear'), false);
 });
 
+test('model/list: an input kind this version does not know keeps the model and the whole list; only the known ones are read', async () => {
+  const listed = await listCodexModels(page([model('gpt-7-eye', ['text', 'image', 'video']), model('gpt-7-doc', ['document']), model('gpt-6-luna', ['text'])]), new Map());
+  assert.deepEqual(listed.map((entry) => [entry.model, entry.audioIn, entry.vision]), [['gpt-7-eye', false, true], ['gpt-7-doc', false, false], ['gpt-6-luna', false, false]]);
+});
+
 test('codexInput: a recording goes as localAudio (its text after it) only when the model hears audio', () => {
   const input: TurnInputItem[] = [{ type: 'text', text: 'What plays?' }, { type: 'audio', path: 'C:/blobs/song', name: 'song.mp3', mime: 'audio/mpeg', text: 'Transcript excerpt.' }];
   assert.deepEqual(codexInput(input, true), [

@@ -119,7 +119,7 @@ export interface Methods {
   'messages.delete': { params: { id: string }; result: { ok: true } };
   'messages.stop': { params: { conversationId: string; agentId?: string }; result: { ok: true } };
   'messages.retry': { params: { messageId: string }; result: { ok: true } };
-  'blocks.answer': { params: { messageId: string; blockIndex: number; answer: unknown; clientId?: string }; result: { ok: true; taskId?: string } };
+  'blocks.answer': { params: { messageId: string; blockIndex: number; answer: unknown; clientId?: string }; result: { ok: true; taskId?: string; task?: TaskView } };
   'blocks.state': { params: { messageId: string; blockIndex: number; state?: unknown }; result: { state: unknown } };
   /** Added by package B: raw HTML of an ```app fence, served by main at wf-sandbox://app/<messageId>/<blockIndex>. */
   'blocks.appHtml': { params: { messageId: string; blockIndex: number }; result: { html: string } };

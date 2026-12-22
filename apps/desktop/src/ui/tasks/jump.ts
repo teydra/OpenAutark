@@ -12,6 +12,7 @@
 import type { SystemChat } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { isAskTask } from '../blocks/ask.ts';
+import { startIdOf, startOf } from '../chat/task-start.ts';
 import { back, canGoBack, navigate, route } from '../lib/router.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { conversationMap, messagesFor, roomOf, shownConversationId } from '../lib/store.ts';
@@ -68,14 +69,16 @@ function showTask(id: string): void {
   navigate({ ...current, task: id }, { replace: !!current.task });
 }
 
-/** The line a task opens at in its room: an ask's own line, else a part's "Part: …" line once loaded; none for the rest. */
+/** The line a task opens at in its room: an ask's own line, else where a person's part is drawn (chat/task-start.ts), else a part's "Part: …" line once loaded; none for the rest. */
 function lineOf(task: TaskView): { conversationId: string; messageId: string } | undefined {
   const room = roomOf(task);
   const part = room !== task.id;
   if (!part && (conversationMap.peek().get(room)?.unread ?? 0) > 0) return undefined;
   if ((part || isAskTask(task)) && task.messageId && lineRoomOf(task) === room) return { conversationId: room, messageId: task.messageId };
   if (!part) return undefined;
-  const line = messagesFor(room).peek().find((message) => message.meta?.status?.details?.taskId === task.id && message.meta.status.text.startsWith('Part: '));
+  const lines = messagesFor(room).peek();
+  if (startOf(task, room, lines)) return { conversationId: room, messageId: startIdOf(task.id) };
+  const line = lines.find((message) => message.meta?.status?.details?.taskId === task.id && message.meta.status.text.startsWith('Part: '));
   return line ? { conversationId: room, messageId: line.id } : undefined;
 }
 

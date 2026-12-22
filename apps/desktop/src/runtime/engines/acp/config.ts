@@ -22,7 +22,6 @@ export interface SessionConfig {
 
 /** The model id that means "whatever the agent uses by default" (no set request). */
 export const DEFAULT_MODEL = 'default';
-const MAX_CHOICES = 200;
 
 function choices(raw: unknown): Choice[] {
   const out: Choice[] = [];
@@ -32,7 +31,7 @@ function choices(raw: unknown): Choice[] {
     const value = str(item.value) ?? str(item.modelId);
     if (value && value.length <= 200) out.push({ value, name: (str(item.name) ?? value).slice(0, 200) });
   }
-  return out.slice(0, MAX_CHOICES);
+  return out;
 }
 
 function effortsOf(values: Choice[]): SessionConfig['efforts'] {

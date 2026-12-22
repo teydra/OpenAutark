@@ -111,7 +111,7 @@ export function register(table: HandlerTable): void {
     messageOrThrow(ctx.services, messageId);
     const view = await answerWithSecrets(ctx.services, { messageId, blockIndex }, o.answer, { secure: secureScope(ctx.scope) },
       (answer) => ctx.services.tasks.answer({ messageId, blockIndex, answer, by: HUMAN_ID, clientId }));
-    return view ? { ok: true, taskId: view.id } : { ok: true };
+    return view ? { ok: true, taskId: view.id, task: view } : { ok: true };
   });
 
   table.add('blocks.state', { agent: 'open', params: {

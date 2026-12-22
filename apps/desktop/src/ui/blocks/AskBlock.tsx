@@ -57,8 +57,9 @@ export function AskBlock(props: AskBlockProps) {
   const submit = async (answer: unknown) => {
     setBusy(true);
     try {
-      await submitAnswer(target, answer);
-      const summary = receiptFor(block, answer);
+      const stands = await submitAnswer(target, answer);
+      if (stands !== undefined) pushToast({ title: `This was already over: ${stands}` });
+      const summary = stands ?? receiptFor(block, answer);
       clearDrafts(key); // the shell key and every widget sub-key (values, files, note …)
       // A repeating timer comes back at its next ring: no lasting receipt in its place.
       if (!(block.type === 'timer' && block.repeat)) noteAnswered(target, summary);

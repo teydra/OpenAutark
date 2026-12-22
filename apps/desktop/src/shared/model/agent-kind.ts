@@ -2,13 +2,15 @@
 // over work, who signs in, who leads a chat, the personal assistant, the setup facts).
 //   manager   leads people: hired from the manager or head template, or someone active reports to it;
 //   assistant a personal assistant: hired from the secretary or ceo-assistant template;
-//   worker    everyone else.
+//   worker    everyone else, a double among them (an agent that writes like one person): it answers what it was given, so
+//             the person's mail, unnamed to-dos and calendar stay with their assistant or manager.
 // Identity is what the agent was hired as – its template; the mode is only the way it works right now (an agent switches
 // it, a head borrows a screen mode), so a mode never decides a kind. An agent without a template (hired before templates,
 // or the seed when its template is missing) is what its mode says: manager mode leads, secretary mode assists. A template
 // that leads or assists decides first (an assistant with reports stays an assistant); an active report makes any other
 // agent a manager, and the last one leaving makes it a worker again. Archived agents lead nobody.
-// Owns: that rule and the template keys it names. Never: reads the org or any store – callers pass the agents they have.
+// Whose notes hold one person's private life (keepsPrivateNotes) is asked here too, by the same identity.
+// Owns: those rules and the template keys they name. Never: reads the org or any store – callers pass the agents they have.
 
 import type { Agent } from './org.ts';
 
@@ -18,6 +20,8 @@ export type AgentKind = 'manager' | 'assistant' | 'worker';
 export const LEAD_TEMPLATES: ReadonlySet<string> = new Set(['manager', 'head']);
 /** Templates of the person's personal assistants. */
 export const ASSISTANT_TEMPLATES: ReadonlySet<string> = new Set(['secretary', 'ceo-assistant']);
+/** The template of an agent that writes and decides like one person (skill page team/personal-double). */
+export const DOUBLE_TEMPLATE = 'double';
 
 type Who = Pick<Agent, 'id' | 'template' | 'mode'>;
 type Staff = Pick<Agent, 'managerId' | 'archivedAt'>;
@@ -36,3 +40,5 @@ export function kindOf(agent: Who, agents: readonly Staff[]): AgentKind {
 export const isManager = (agent: Who, agents: readonly Staff[]): boolean => kindOf(agent, agents) === 'manager';
 /** An assistant is one by identity alone, so no agent list is needed. */
 export const isAssistant = (agent: Pick<Agent, 'template' | 'mode'>): boolean => ASSISTANT_TEMPLATES.has(identityOf(agent));
+/** Its own notes hold one person's private life (mails, chats, errands), so no colleague beside it is offered them. */
+export const keepsPrivateNotes = (agent: Pick<Agent, 'template' | 'mode'>): boolean => isAssistant(agent) || agent.template === DOUBLE_TEMPLATE;

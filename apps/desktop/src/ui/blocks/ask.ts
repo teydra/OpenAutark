@@ -30,21 +30,23 @@ export function targetKey(target: AskTarget): string {
   return target.messageId !== undefined && target.blockIndex !== undefined ? blockKey(target.messageId, target.blockIndex) : `task_${target.taskId}`;
 }
 
-/** Sends the human's answer. Idempotent per click via clientId (double-tap guard). */
-export async function submitAnswer(target: AskTarget, answer: unknown): Promise<void> {
+/**
+ * Sends the human's answer. Idempotent per click via clientId (double-tap guard). 22.12.2026: a to-do its agent already
+ * ended takes no late answer – then this answers what stands on it instead (undefined: the answer counts).
+ */
+export async function submitAnswer(target: AskTarget, answer: unknown): Promise<string | undefined> {
   const clientId = newId('up');
-  if (target.kind === 'task') {
-    await rpc.call('tasks.finish', { id: target.taskId, answer, clientId });
-    return;
-  }
-  await rpc.call('blocks.answer', { messageId: target.messageId, blockIndex: target.blockIndex, answer, clientId });
+  const task = target.kind === 'task' ? await rpc.call('tasks.finish', { id: target.taskId, answer, clientId })
+    : (await rpc.call('blocks.answer', { messageId: target.messageId, blockIndex: target.blockIndex, answer, clientId })).task;
+  if (!task || !isFinished(task.status) || task.result?.answer !== undefined) return undefined;
+  return task.result?.summary || (task.status === 'dropped' ? 'Dropped' : 'Done');
 }
 
 /**
  * A to-do answered by a button on its phone notice – the iPhone app's {t:'notice.answer', id: <to-do>, answer: <label>}
  * (the Android app answers over its own link, NoticeAnswer.java): the same line as a click here. Anything else: nothing.
  */
-export function answerFromNotice(msg: Record<string, unknown>): Promise<void> | undefined {
+export function answerFromNotice(msg: Record<string, unknown>): Promise<unknown> | undefined {
   if (typeof msg.id !== 'string' || typeof msg.answer !== 'string') return undefined;
   return submitAnswer({ kind: 'task', taskId: msg.id }, { choice: msg.answer }).catch(() => undefined);
 }
