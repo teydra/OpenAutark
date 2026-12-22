@@ -15,12 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         api: ['34', '36', 'newest']
-        mode: ['app', 'both']
+        mode: ['app', 'adb', 'both']
     env:
       MODE: ${{ matrix.mode }}
       ROOT: ${{ matrix.mode == 'app' && '1' || '0' }}
-      ONLY: '^0 |^1 table: (off|lit|a message)|^3 the second'
-      CELLS: '^(screenshot|key wake|notifications)$'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -81,7 +79,7 @@ jobs:
           if [ "$ROOT" = 1 ]; then adb root; sleep 3; adb wait-for-device; fi
           RELAY=$(node -p "new URL(JSON.parse(require('fs').readFileSync('$RUNNER_TEMP/pc-out/pc.json')).relay).port")
           if [ "$MODE" != adb ]; then
-            adb reverse tcp:18080 tcp:$RELAY; adb reverse tcp:$RELAY tcp:$RELAY
+            for i in 1 2 3 4 5; do adb wait-for-device; adb reverse tcp:18080 tcp:$RELAY; adb reverse tcp:$RELAY tcp:$RELAY; sleep 4; [ "$(adb reverse --list | grep -c tcp:$RELAY)" -ge 2 ] && break; done; adb reverse --list
             adb install -r -g apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
           fi
           node probe/proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof

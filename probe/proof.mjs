@@ -159,10 +159,13 @@ if (WITH_APP) await step('0 the phone is linked and phone use is on', async () =
   adb('push', '/tmp/agreed.xml', '/data/local/tmp/agreed.xml'); sh('chmod 644 /data/local/tmp/agreed.xml');
   sh(`run-as ${APP} mkdir -p shared_prefs`); say('agreement:', sh(`run-as ${APP} cp /data/local/tmp/agreed.xml shared_prefs/phone-use-disclosure.xml; run-as ${APP} ls shared_prefs`));
   sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS; dumpsys deviceidle whitelist +${APP}`);
-  sh(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'https://openautark.com/pair/#${pc.code}' ${APP}`);
-  await sleep(4000);
+  const pair = async () => { sh(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'https://openautark.com/pair/#${pc.code}' ${APP}`); await sleep(4000); };
+  await pair();
   const linked = async () => (await owner.call('devices.list')).some((device) => device.kind === 'phone');
-  for (let i = 0; i < 20 && !(await linked()); i += 1) if (!(await tapText(/^(Connect|Join|Continue|Next|Allow|OK)$/, 1500))) await sleep(1500);
+  for (let i = 0; i < 40 && !(await linked()); i += 1) {
+    if (i === 14 || i === 27) { eye(`not-linked-${i}`); say('not linked yet:', nodes().map((node) => / text="([^"]+)"/.exec(node)?.[1]).filter(Boolean).join(' / ').slice(0, 300), adb('reverse', '--list')); sh(`am force-stop ${APP}`); await pair(); }
+    if (!(await tapText(/^(Connect|Join|Continue|Next|Allow|OK)$/, 1500))) await sleep(1500);
+  }
   check(await linked(), 'the phone is linked'); await sleep(8000); eye('app');
   await serviceOn();
   sh('input keyevent 3'); await sleep(2000);
@@ -227,12 +230,6 @@ await step('1 table: a message arrives', async () => {
     const label = /Mark as read/i.exec(said)?.[0];
     if (key && label) { const run = await start('sms-act', [tool('phone.notification_action', { key, action: label })]); await run.ended(); say(`CELL | ${MODE} | ${state} | notification_action | ${await run.said(0)} | ${now().text}`); }
     else say('no action on the message notification: key', !!key, 'label', !!label);
-  }
-  // one of another app, posted private with a title and a text: what of it reaches the agent in each state
-  for (const state of ['off', 'lit', 'open']) {
-    await be(state); say('posted:', sh(`cmd notification post -t 'Title ${state}' probe-${state} 'Body ${state}'`).slice(0, 120)); await sleep(3000);
-    const list = await start('posted', [tool('phone.notifications')]); await list.ended();
-    const lines = (await list.said(0, 9000)).match(/\{"key":.*?\}(?= \{"key"|$)/g) ?? []; say(`CELL | ${MODE} | ${state} | a private notification | ${lines.filter((line) => /shell/i.test(line)).at(-1) ?? '(none of the shell)'} | ${now().text}`);
   }
 });
 await step('1 table: kept dark (screen_dark)', async () => {
