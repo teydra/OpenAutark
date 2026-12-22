@@ -39,7 +39,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: '36', hold: 1000 }
+          - { api: '37.0', hold: 900 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -79,13 +79,13 @@ jobs:
           adb shell svc power stayon false; adb shell settings put system screen_off_timeout 1800000
           for one in base fix; do
             nohup adb logcat -v epoch > out/$one-logcat.txt 2>/dev/null & cat=$!
-            python3 probe/drive.py out $one.apk $one $([ $one = fix ] && echo ${{ matrix.hold }} || echo 0) || true
+            python3 probe/drive.py out $one.apk $one ${{ matrix.hold }} || true
             kill $cat; adb shell am force-stop $pkg; adb shell am force-stop rig.rival; sleep 3
           done
       - if: always()
         run: |
           cat out/effects-after.txt; grep -E 'RESULT|HOLD|said by' out/drive.txt || true
-          grep -hE ' (AndroidRuntime|AudioHardening) *:' out/*-logcat.txt | tail -40 || true
+          grep -hE ' (AndroidRuntime *:|AudioSvc *: AudioHardening)' out/*-logcat.txt | tail -40 || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'call-${{ matrix.api }}', path: out, retention-days: 7 }

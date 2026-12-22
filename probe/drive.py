@@ -213,7 +213,7 @@ if HOLD:
     js('rig.restart()')
     began = time.time()
     time.sleep(15)
-    events = [(120, 'display off a minute', display(60)), (300, 'a voice note in another app, back', visit('note', 20)), (480, 'a note at the ear, back', visit('ear', 15)), (660, 'display off two minutes', display(120))]
+    events = [(100, 'display off a minute', display(60)), (300, 'another app plays for almost three minutes, back', visit('note', 160)), (560, 'a note at the ear, back', visit('ear', 15)), (680, 'display off two minutes', display(120))]
     while time.time() - began < HOLD:
         if events and time.time() - began > events[0][0]:
             _, name, act = events.pop(0)
