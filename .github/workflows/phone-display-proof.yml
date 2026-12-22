@@ -62,14 +62,14 @@ jobs:
             sleep 20; adb unroot || true; sleep 3; adb wait-for-device; adb shell id
           fi
           adb shell dumpsys display | grep -i separate_timeouts | tee flag.txt || true
-          if [ "$SEPARATE" = on ] && ! grep -q 'separate_timeouts: true' flag.txt; then echo 'This image does not take the flag: nothing here would prove the shared screen group.'; exit 1; fi
-          if [ "$SEPARATE" = off ] && grep -q 'separate_timeouts: true' flag.txt; then echo 'The flag is on by itself on this image.'; echo SEPARATE=on >> "$GITHUB_ENV"; fi
+          if [ "$SEPARATE" = on ] && ! grep -qE 'separate_timeouts: +true' flag.txt; then echo 'This image does not take the flag: nothing here would prove the shared screen group.'; exit 1; fi
+          if grep -qE 'separate_timeouts: +true' flag.txt; then echo SHARED_GROUP=on >> "$GITHUB_ENV"; else echo SHARED_GROUP=off >> "$GITHUB_ENV"; fi
       - name: Probe apps
         run: bash probe/build.sh
       - name: Proof
         timeout-minutes: 45
         env:
-          SEPARATE: ${{ matrix.separate }}
+          SEPARATE: ${{ env.SHARED_GROUP }}
           ROUND: ${{ matrix.round }}
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -82,3 +82,7 @@ jobs:
           name: proof-${{ matrix.name }}
           path: out-proof
           retention-days: 7
+      - name: Every check passed
+        run: |
+          grep -c '\[PASS\]' out-proof/results.txt
+          if grep -E '\[(FAIL|CRASH)\]' out-proof/results.txt; then exit 1; fi
