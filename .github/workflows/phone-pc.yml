@@ -163,8 +163,13 @@ jobs:
           got="$RUNNER_TEMP/phonepc"; chmod +x "$got/proot/$abi"/lib*.so # an artifact keeps no permissions
           java="$(env | sed -n 's/^JAVA_HOME_17[^=]*=//p' | head -1)/bin/java" # named after the runner's processor
           mkdir -p "$RUNNER_TEMP/assets/tools"; cp "$got/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/assets/autark-runtime.tgz"; cp apps/android/tools/phonepc/{turn,clis,speed}.mjs "$RUNNER_TEMP/assets/tools/"
-          printf '#!/bin/bash\nexec "%s" -cp "%s" com.teydralab.autark.android.phonepc.LinuxHomeTest "$1" "%s" "%s" "%s" "${@:2}"\n' "$java" "$got/classes" "$RUNNER_TEMP/home" "$got/proot/$abi" "$RUNNER_TEMP/assets" >"$RUNNER_TEMP/linux-home"
+          printf '#!/bin/bash\nexec "%s" -cp "%s" com.teydralab.autark.android.phonepc.LinuxHomeTest "$1" "${FOLDER:-%s}" "%s" "%s" "${@:2}"\n' "$java" "$got/classes" "$RUNNER_TEMP/home" "$got/proot/$abi" "$RUNNER_TEMP/assets" >"$RUNNER_TEMP/linux-home"
           bash "$RUNNER_TEMP/linux-home" live || { tail -n 40 "$RUNNER_TEMP"/home/logs/*.log; exit 1; }
+      - name: The same LinuxHome on a disk that fills up in every step
+        run: |
+          small="$RUNNER_TEMP/small"; mkdir "$small" && sudo mount -t tmpfs -o "size=600m,uid=$(id -u),mode=755" small "$small"
+          FOLDER="$small" bash "$RUNNER_TEMP/linux-home" full || { tail -n 40 "$small"/logs/*.log; exit 1; }
+          sudo umount "$small"
       - name: The same turn in that Linux, through the phone's proot
         run: |
           inside() { bash "$RUNNER_TEMP/linux-home" run "$1"; } # ends with the exit code of the line itself

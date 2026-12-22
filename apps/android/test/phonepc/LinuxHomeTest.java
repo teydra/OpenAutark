@@ -2,6 +2,7 @@ package com.teydralab.autark.android.phonepc;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -18,7 +19,8 @@ import java.util.stream.Stream;
  * The app's own LinuxHome on a plain Linux, with the APK's real proot and assets: installs, breaks off, heals, removes. Run by
  * .github/workflows/phone-pc.yml on both processors; everything happens in <folder>, and Alpine's servers are asked for real.
  * "live <folder> <libraries> <assets>" runs all of it, "run <folder> <libraries> <assets> <line>" one shell line in what it left there,
- * "killed <folder> <libraries> <assets> <step>" is the installation that dies in that step.
+ * "killed <folder> <libraries> <assets> <step>" is the installation that dies in that step, "full <folder> <libraries> <assets>" fills
+ * the disk <folder> lies on, which therefore is a small one of its own (600 MB).
  * Never: as root, for whom no folder is unreadable.
  */
 public final class LinuxHomeTest {
@@ -60,8 +62,9 @@ public final class LinuxHomeTest {
             });
             throw new AssertionError("the installation never came to " + at);
         }
+        if (args[0].equals("full")) { full(linux, folder); System.out.println("LinuxHomeTest full: " + checks + " checks passed"); return; }
         machine.online = false;
-        equal("OFFLINE", refused(linux));
+        equal("OFFLINE", refused(linux, (step, done, total) -> { }).reason.name());
         check(!linux.root.exists(), "nothing half is left");
         machine.online = true;
 
@@ -108,6 +111,38 @@ public final class LinuxHomeTest {
         System.out.println("LinuxHomeTest: " + checks + " checks passed");
     }
 
+    /** A phone without room: said before anything is fetched where it can be known, and by the same name when it fills up on the way. */
+    private static void full(LinuxHome linux, File folder) throws Exception {
+        long mb = 1024 * 1024;
+        File filler = new File(folder, "filler");
+        check(folder.getTotalSpace() < 1024 * mb, "a small disk of its own, or this would fill the machine");
+        leave(filler, 200 * mb);
+        LinuxFailure before = refused(linux, (step, done, total) -> { throw new AssertionError("began with " + step); });
+        equal("SPACE", before.reason.name());
+        check(before.free <= 200 * mb && before.needed > before.free && !linux.root.exists(), "what is there and what it takes: " + before.getMessage());
+        // 60 MB: room for the small packages and not for Node, whose half file apk takes away again, so the phone does not look full.
+        for (String way : new String[] { "UNPACK 0", "PACKAGES 0", "PACKAGES 60", "RUNTIME 0" }) {
+            LinuxHome.Step at = LinuxHome.Step.valueOf(way.split(" ")[0]);
+            long left = Long.parseLong(way.split(" ")[1]) * mb;
+            filler.delete();
+            boolean[] filled = new boolean[1];
+            LinuxFailure failure = refused(linux, (step, done, total) -> { if (step == at && done > 0 && !filled[0]) { filled[0] = true; leave(filler, left); } });
+            System.out.println("  full in " + way + ": " + failure.getMessage().split("\n")[0]);
+            equal("SPACE", failure.reason.name());
+            check(failure.needed > failure.free && failure.free == folder.getUsableSpace(), "both numbers as the next start finds them");
+            check(filled[0] && !new File(folder, "incoming").exists() && linux.root.exists() == (at == LinuxHome.Step.RUNTIME), "half a Linux does not stay, a whole one does");
+        }
+        filler.delete();
+        equal("RUNTIME", steps(linux));
+        check(said(linux, "node --version").startsWith("v"), "node runs");
+    }
+
+    private static void leave(File filler, long left) {
+        byte[] some = new byte[64 * 1024];
+        try (FileOutputStream out = new FileOutputStream(filler, true)) { while (filler.getUsableSpace() > left) out.write(some); }
+        catch (IOException full) { if (left > 0) throw new AssertionError(full); }
+    }
+
     /** proot ends with every program it started, and nothing happens to one that has ended. */
     private static void stops(LinuxHome linux) throws Exception {
         Process process = linux.start(Arrays.asList("/bin/sh", "-c", "sleep 987 & (sleep 987 & sleep 987) & echo up >&2; echo up; cat; wait"), new File(linux.logs, "errors.log"));
@@ -147,8 +182,8 @@ public final class LinuxHomeTest {
         return String.join(" ", names);
     }
 
-    private static String refused(LinuxHome linux) throws InterruptedException {
-        try { linux.prepare((step, done, total) -> { }); } catch (LinuxFailure failure) { return failure.reason.name(); }
+    private static LinuxFailure refused(LinuxHome linux, LinuxHome.Progress progress) throws InterruptedException {
+        try { linux.prepare(progress); } catch (LinuxFailure failure) { return failure; }
         throw new AssertionError("prepared");
     }
 

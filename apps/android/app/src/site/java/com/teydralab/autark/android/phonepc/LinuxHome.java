@@ -64,6 +64,7 @@ final class LinuxHome {
     private final File links;
     private final File temp;
     private final File base;
+    private final File incoming;
     private final File ready;
     private final File runtime;
     private final File nativeLibraries;
@@ -78,6 +79,7 @@ final class LinuxHome {
         links = new File(base, "links");
         temp = new File(base, "tmp");
         logs = new File(base, "logs");
+        incoming = new File(base, "incoming");
         ready = new File(base, "ready");
         runtime = new File(base, "runtime");
         folders();
@@ -108,9 +110,12 @@ final class LinuxHome {
         } catch (IOException | RuntimeException e) {
             LinuxFailure failure = why(e);
             note("failed: " + failure.getMessage());
-            // Half a Linux is of no use to the next start and would only fill the phone.
-            if (fresh) try { discard(root); } catch (IOException left) { note("could not take the rest away: " + left); }
-            throw failure;
+            // Half of it is of no use to the next start and would only fill the phone.
+            try { discard(fresh ? root : incoming); } catch (IOException left) { note("could not take the rest away: " + left); }
+            if (failure.reason != LinuxFailure.Reason.SPACE) throw failure;
+            // Both numbers as the next start will find them, so counted only now.
+            long needed = fresh ? ROOM_LINUX : ROOM_RUNTIME, free = base.getUsableSpace();
+            throw new LinuxFailure(LinuxFailure.Reason.SPACE, needed / MB + " MB needed, " + free / MB + " free", failure, needed, free);
         }
     }
 
@@ -118,7 +123,7 @@ final class LinuxHome {
     synchronized void removeLinux() throws IOException {
         Files.deleteIfExists(ready.toPath());
         Files.deleteIfExists(runtime.toPath());
-        for (File one : new File[] { root, new File(base, "incoming"), temp, logs }) discard(one);
+        for (File one : new File[] { root, incoming, temp, logs }) discard(one);
         folders();
     }
 
@@ -265,6 +270,8 @@ final class LinuxHome {
             if (exit == 0) return;
             last = "apk ended with " + exit + ": " + tail(log);
             note("no packages from " + server + ": " + last);
+            // apk takes away what it could not finish, Node's 60 MB for one, so afterwards the phone does not look full (tried 22.12.2026).
+            if (text(log).contains("No space left on device")) throw new LinuxFailure(LinuxFailure.Reason.SPACE, last, null);
             if (full() || !phone.online()) break;
         }
         throw new LinuxFailure(phone.online() && answers(image) ? LinuxFailure.Reason.PACKAGES : LinuxFailure.Reason.OFFLINE, last, null);
@@ -293,9 +300,8 @@ final class LinuxHome {
     private void runtime(Progress progress) throws IOException {
         long began = System.nanoTime();
         Files.deleteIfExists(runtime.toPath());
-        room(ROOM_RUNTIME);
-        File incoming = new File(base, "incoming");
         discard(incoming);
+        room(ROOM_RUNTIME);
         progress.at(Step.RUNTIME, 0, 0);
         try (InputStream in = new Counted(phone.asset(RUNTIME + ".tgz"), read -> progress.at(Step.RUNTIME, read, 0))) { TarGz.read(in, new LinuxFiles.Unpack(incoming.toPath())); }
         Path tools = new File(incoming, TOOLS).toPath();
@@ -335,16 +341,15 @@ final class LinuxHome {
     }
 
     private void room(long needed) throws LinuxFailure {
-        long free = base.getUsableSpace();
-        if (free < needed) throw new LinuxFailure(LinuxFailure.Reason.SPACE, free / MB + " MB free, " + needed / MB + " needed", null, needed, free);
+        if (base.getUsableSpace() < needed) throw new LinuxFailure(LinuxFailure.Reason.SPACE, "less than " + needed / MB + " MB free", null);
     }
     private boolean full() { return base.getUsableSpace() < ROOM_LEFT; }
 
-    /** A full phone shows as many different errors, so the room left decides, not the message. */
+    /** A full phone shows as many different errors, so the room left decides; packages() knows the one case it misses. */
     private LinuxFailure why(Exception e) {
         LinuxFailure known = e instanceof LinuxFailure ? (LinuxFailure) e : null;
         if (known != null && known.reason == LinuxFailure.Reason.SPACE) return known;
-        if (full()) return new LinuxFailure(LinuxFailure.Reason.SPACE, "the phone is full", e, ROOM_LINUX, base.getUsableSpace());
+        if (full()) return new LinuxFailure(LinuxFailure.Reason.SPACE, "the phone is full: " + e, e);
         if (known != null) return known;
         return new LinuxFailure(phone.online() ? LinuxFailure.Reason.OTHER : LinuxFailure.Reason.OFFLINE, e.toString(), e);
     }
@@ -374,9 +379,10 @@ final class LinuxHome {
     }
 
     static String tail(File log) throws IOException {
-        String text = log.isFile() ? new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8).trim() : "";
+        String text = text(log).trim();
         return text.substring(Math.max(0, text.length() - 600));
     }
+    private static String text(File log) throws IOException { return log.isFile() ? new String(Files.readAllBytes(log.toPath()), StandardCharsets.UTF_8) : ""; }
 
     private static String since(long began) { return (System.nanoTime() - began) / 100_000_000 / 10.0 + " s"; }
 

@@ -4,11 +4,11 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { addLicences } from '../../../scripts/bundle-licences.mjs';
+import { addLicences, type LicenceMetafile } from '../../../scripts/bundle-licences.mjs';
 
 const outfile = 'app/x.mjs';
 
-async function bundle(run: (root: string, pack: (name: string, files: Record<string, string>) => Promise<string>, metafile: (inputs: Record<string, number>) => object) => Promise<void>) {
+async function bundle(run: (root: string, pack: (name: string, files: Record<string, string>) => Promise<string>, metafile: (inputs: Record<string, number>) => LicenceMetafile) => Promise<void>) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'licences-'));
   try {
     await mkdir(path.join(root, 'app'));
