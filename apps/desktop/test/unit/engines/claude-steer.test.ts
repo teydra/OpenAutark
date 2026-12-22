@@ -2,7 +2,8 @@
 // is never left unanswered – when the CLI answers it as its own (a second result) the turn waits for
 // that answer; when the CLI took it into the running turn (one result) the turn ends with the CLI;
 // either way the input ends at the first result; after the turn no line is accepted. The usage of
-// several results adds up (tokens; the cost is the session's running total, the latest counts).
+// several results adds up (tokens; the cost is the session's running total, the latest counts). A Stop
+// takes the lines the CLI has not read back first, or it would answer them after the interrupt.
 // Owns: these assertions only. Never: a real Claude Code binary.
 
 import { test } from 'node:test';

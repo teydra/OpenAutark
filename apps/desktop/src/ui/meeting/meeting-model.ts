@@ -51,7 +51,7 @@ export interface MeetingInput<S = unknown> {
   /** The key a person's pictures and speaking carry on this PC (people-call.ts tileKey). */
   keyOf(member: CallMember): string;
   /** Only on the PC that holds the call: what its agents do now. */
-  state: Pick<CallLiveState, 'agents' | 'stop' | 'floor'> | undefined;
+  state: Pick<CallLiveState, 'agents' | 'floor'> | undefined;
   /** This device talks in the meeting: its own tile is there even before the roster says so. */
   joined: boolean;
   /** This device's own name: its tile before the roster names it, and how the roster's entry is told. */
@@ -90,12 +90,12 @@ export function trackShares(before: readonly string[], now: readonly string[]): 
 function agentTile<S>(member: CallMember, agent: CallAgentState | undefined, input: MeetingInput<S>): MeetingTile<S> {
   const { state } = input;
   const id = member.id ?? member.name;
-  const busy = !!(agent && (agent.doing || agent.working || agent.held));
+  const busy = !!(agent && (agent.doing || agent.working));
   return {
     key: `agent:${id}`, kind: 'agent', id, name: member.name, self: false,
     speaking: !!agent?.speaking || input.speakingPeople.has(id), muted: false, listening: agent?.role === 'listening',
     ...(agent && !agent.speaking && state?.floor?.next?.agentId === id ? { next: true as const } : {}),
-    ...(agent && busy ? { doing: digestLine(agent, state?.stop?.doing[id]) } : {}),
+    ...(agent && busy ? { doing: digestLine(agent) } : {}),
   };
 }
 

@@ -1,6 +1,6 @@
 // Calls rebuilt (DESIGN 07.12.2026 §5): every voice a call can run on – a WebRTC live voice, a socket realtime model, the hub's one session (runtime/calls/voice/voice-calls.ts). For each, on the real hub and dispatcher: a
-// spoken stop ends the agent's running turn and cuts the voice, an injected line reaches the voice, and the voice is told of
-// the agent's tool call. A leg's audio source stays what it is.
+// spoken stop – the voice answers "Stopped." – ends the agent's running turn, an injected line reaches the voice, and the
+// voice is told of the agent's tool call. A leg's audio source stays what it is.
 // Owns: these assertions only. Never: a provider, a socket or a model.
 
 import assert from 'node:assert/strict';
@@ -9,7 +9,6 @@ import type { AudioSource, LiveVoiceConfig, LiveVoiceEvents } from '../../../src
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RunItem } from '../../../src/shared/model/runs.ts';
 import { DIGEST_EVERY_MS } from '../../../src/runtime/calls/live/digest.ts';
-import { STOP_PAUSE_MS } from '../../../src/runtime/calls/live/stop-detector.ts';
 import type { VoiceEngine, VoiceEngineEvents, VoiceEngineSession } from '../../../src/runtime/calls/realtime/engine.ts';
 import { engineCandidates, socketCandidate, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { createSocketVoice } from '../../../src/runtime/calls/voice/socket-voice.ts';
@@ -56,14 +55,7 @@ async function avaWorks(s: ReturnType<typeof setup>) {
   return { run, tool };
 }
 
-const stopped = async (s: ReturnType<typeof setup>, run: { done: boolean }) => {
-  s.timers.advance(STOP_PAUSE_MS);
-  await s.flush();
-  assert.ok(s.entry.state.stop, 'the stop is in the call\'s state');
-  assert.equal(run.done, true, 'the agent\'s turn ended');
-};
-
-test('a WebRTC live voice: told of the tool call, takes an injected line, a spoken stop ends the turn and cuts it', async () => {
+test('a WebRTC live voice: told of the tool call, takes an injected line, a stop it takes for one ends the turn', async () => {
   const session = fakeSession();
   let events: LiveVoiceEvents | undefined;
   const live: EngineCandidate = { offer: { id: 'codex-live', label: 'ChatGPT Live', paid: 'plan', available: true }, model: 'live' } as EngineCandidate;
@@ -75,10 +67,11 @@ test('a WebRTC live voice: told of the tool call, takes an injected line, a spok
   assert.ok(session.said.some((line) => line.startsWith('inform[status:ag_ava]') && line.includes('npm test')), 'told of the tool call');
   s.chats.send({ conversationId: s.call, authorId: 'ag_ava', authorKind: 'agent', body: 'Urgent: the disk is full.' });
   assert.ok(session.said.some((line) => line.startsWith('tell: ') && line.includes('Urgent: the disk is full.')), 'the agent\'s line reaches the voice');
-  const before = session.said.length;
-  events!.heardPartial('Stop', 'person-mic');
-  await stopped(s, run);
-  assert.ok(session.said.slice(before).includes('interrupt'), 'the voice is cut');
+  events!.heard('Stop, not like that', 'person-mic');
+  assert.equal(run.done, false, 'the word alone stops nothing');
+  events!.answerStarted();
+  events!.answerDelta!('Stopped.');
+  assert.equal(run.done, true, 'the agent\'s turn ended with the voice\'s first word');
   s.voices.stop();
 });
 
@@ -96,7 +89,7 @@ test('a WebRTC shared voice in a call Ben rang (chat lead Ava) opens as Ben, the
 /** A provider session that does nothing. */
 const SILENT: VoiceEngineSession = { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, inform: () => undefined, redirect: () => undefined, setQuiet: () => undefined, close: () => undefined };
 
-test('a socket realtime voice: told of the tool call, takes an injected line, a spoken stop ends the turn and cuts provider and device', async () => {
+test('a socket realtime voice: told of the tool call, takes an injected line, a stop it takes for one ends the turn', async () => {
   const did: string[] = [];
   let provider: VoiceEngineEvents | undefined;
   const engine: VoiceEngine = {
@@ -122,11 +115,12 @@ test('a socket realtime voice: told of the tool call, takes an injected line, a 
   assert.ok(did.some((line) => line.startsWith('inform: Status of Ava') && line.includes('npm test')), 'told of the tool call');
   s.chats.send({ conversationId: s.call, authorId: 'ag_ava', authorKind: 'agent', body: 'Urgent: the disk is full.' });
   assert.ok(did.some((line) => line.startsWith('user: ') && line.includes('"Urgent: the disk is full."')), 'the agent\'s line reaches the voice, as quoted data');
-  const cutBefore = cut;
-  provider!.heardPartial?.('Stop');
-  await stopped(s, run);
-  assert.ok(did.includes('interrupt'), 'the provider\'s answer is cut');
-  assert.ok(cut > cutBefore, 'and what the device has not played');
+  provider!.heard('Stop, not like that');
+  assert.equal(run.done, false, 'the word alone stops nothing');
+  provider!.answerStarted();
+  provider!.said('Stopped.');
+  assert.equal(run.done, true, 'the agent\'s turn ended');
+  assert.ok(!did.includes('interrupt') && cut === 0, 'the voice\'s own word is heard to the end');
   handle.close();
   assert.ok(did.includes('close'));
   s.voices.stop();
@@ -142,20 +136,6 @@ test('a socket voice stamps what it hears with its leg\'s source: a caller is ne
   provider!.heardPartial?.('Stop');
   provider!.heard?.('Stop everything.');
   assert.deepEqual(sources, ['caller:front desk', 'caller:front desk']);
-});
-
-test('the stop words work in German and in English alike', async () => {
-  for (const said of ['Stopp. Nein, hör auf', 'stop it']) {
-    let events: LiveVoiceEvents | undefined;
-    const live: EngineCandidate = { offer: { id: 'codex-live', label: 'ChatGPT Live', paid: 'plan', available: true }, model: 'live' } as EngineCandidate;
-    const s = setup({ engine: () => ({ id: 'codex-live', open: async (_config, sink) => { events = sink; return { session: fakeSession(), answer: 'v=0' }; } }) }, () => [live]);
-    Object.assign(s.services, { settings: { ...s.services.settings, get: () => ({ profile: { name: 'Ben' }, voice: {}, routing: { allowPaidFallback: true } }) } });
-    await s.voices.connect(CALL, 'pc', 'v=0');
-    const { run } = await avaWorks(s);
-    events!.heard(said, 'person-mic');
-    await stopped(s, run);
-    s.voices.stop();
-  }
 });
 
 test('a long post reaches each voice capped inside exactly one wrapper: "… more in the chat" stands within it', async () => {
@@ -209,7 +189,7 @@ test('a group call\'s socket voice: the speaking mark and the agents\' lines nam
   const lines = s.entry.lines.filter((line) => line.who === 'voice' || line.who === 'agent');
   assert.deepEqual(lines.map((line) => [line.who, line.agentId, line.name]), [['voice', 'ag_ben', 'Ben'], ['voice', 'ag_ben', 'Ben'], ['agent', 'ag_ava', 'Ava']]);
   assert.deepEqual(rows.map((row) => row.authorId), ['ag_ben', 'ag_ben'], 'the same id the chat rows carry');
-  const block = renderEndBlock(s.entry.lines, { selfName: 'Ava', role: 'in', person: 'Gerd', time: () => '', nameOf: (id) => s.hub.nameOf(s.entry, id) })!;
+  const block = renderEndBlock(s.entry.lines, { selfName: 'Ava', role: 'in', person: 'Gerd', time: () => '' })!;
   assert.match(block, /Ben's voice \(\d+ words[^)]*\): "Ben here: the release notes are done\."/);
   assert.match(block, /Ben's voice \(\d+ words[^)]*\): "Ben again: the build is green\."/);
   assert.doesNotMatch(block, /My voice/, 'Ava never reads Ben\'s words as her own');

@@ -32,7 +32,7 @@ interface CallEnd {
   fallback: string[];
   /** The names of the agents every line reached while the call ran. */
   have: string[];
-  /** An agent whose stop the end already decided (live/stop.ts): not woken here. Asked after the verdict came. */
+  /** An agent the person stopped in the call and said nothing to since (live/bridge.ts): not woken here. Asked after the verdict came. */
   skip(agentId: string): boolean;
 }
 

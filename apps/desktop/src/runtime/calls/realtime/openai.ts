@@ -261,7 +261,7 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
     let args: Record<string, unknown> = {};
     try { const parsed: unknown = JSON.parse(String(event.arguments ?? '{}')); if (parsed && typeof parsed === 'object') args = parsed as Record<string, unknown>; } catch { args = {}; }
     if (name === 'rename_speaker' && typeof args.placeholder === 'string' && typeof args.name === 'string') this.relabel(args.placeholder, cleanSpeakerName(args.name)); // the next asks hear the name
-    // The tool answers when its work is done (a stop waits for nothing, a status for the digest); the model reads the text.
+    // The tool answers when its work is done (a status waits for the digest); the model reads the text.
     void Promise.resolve().then(() => this.events.toolCall(name, args)).then((output) => String(output), () => 'The tool failed.').then((output) => {
       this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: output.slice(0, 4000) } });
       this.respond();

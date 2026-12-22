@@ -88,7 +88,6 @@ export function CallPillRow() {
 
 function CallPill(props: { state: CallLiveState }) {
   const now = useNow();
-  const stopped = !!props.state.stop;
   const muted = callMuted.value;
   const chat = conversationMap.value.get(props.state.conversationId);
   const shown = callShare.value?.conversationId === props.state.conversationId ? callShare.value.kind : undefined;
@@ -98,12 +97,11 @@ function CallPill(props: { state: CallLiveState }) {
     else inCallOpen.value = props.state.callId;
   };
   return (
-    <div class="call-pill-controls"><button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the ${meeting ? 'meeting' : 'call'}${stopped ? ' (work stopped)' : ''}${shown ? ` (sharing your ${shown})` : ''}`} onClick={open}>
+    <div class="call-pill-controls"><button type="button" class="call-pill" aria-label={`Back to the ${meeting ? 'meeting' : 'call'}${shown ? ` (sharing your ${shown})` : ''}`} onClick={open}>
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
       {shown && <span class="call-pill-share" title={`Sharing your ${shown}`}><Icon name={shown === 'screen' ? 'monitor' : 'camera'} size={12} /></span>}
       {chat?.settings.room && !!chat.unread && <span>{chat.unread} unread</span>}
-      {stopped && <><Icon name="stop" size={12} /><span>Stopped</span></>}
     </button>
     <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>
     <button type="button" class="icon-button" aria-label={meeting ? 'Leave meeting' : 'End call'} onClick={() => hangUp(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>

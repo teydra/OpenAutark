@@ -4,7 +4,7 @@
 // PC holding the call has (calls/call-live-store.ts), adds what the agents do, who knocks, captions and the clock. Top to
 // bottom: the app's header row (the room's name and clock, how many are here, + Add), the dark stage – a thin row with the
 // AI voice notice and the voice switch; the tiles (meeting-model.ts chooses the layout: everyone in a grid, or a shared
-// screen large with the others in a strip); who knocks and who speaks next; the captions or the red Stop banner – and the
+// screen large with the others in a strip); who knocks and who speaks next; the captions – and the
 // controls: Mute · Camera · Share · Chat · Leave, each with its word under it (the Android app adds its sound button). Not joined: the same tiles,
 // read-only, a line that says whom this device hears, one Join and the meeting's own outside link. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
 // Owns: this screen's markup and its join/leave tones (meeting-sound.ts). Never: starts or ends audio or video itself
@@ -22,7 +22,6 @@ import { captionView, knockingAgents, titleLine } from '../calls/in-call-model.t
 import { useNow } from '../calls/InCall.tsx';
 import { KnockChip } from '../calls/KnockChip.tsx';
 import { askPhoneRoutes } from '../calls/phone-route.ts';
-import { StopBanner } from '../calls/StopBanner.tsx';
 import { micMeter, SPEAKER_FLOOR } from '../chat/call/levels.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { callMuted } from '../chat/call/mute.ts';
@@ -148,7 +147,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
     </>
   );
   const knocking = joined && state ? knockingAgents(state) : [];
-  const caption = joined && state && !state.stop ? captionView(state.caption, 2) : [];
+  const caption = joined && state ? captionView(state.caption, 2) : [];
   const loadingVoice = joined && cannotSpeak.value && voiceSessions.value.some((one) => one.conversationId === conversationId);
 
   return (
@@ -195,7 +194,6 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
               {joined && state && <FloorQueue state={state} />}
             </div>
           )}
-          {joined && state?.stop && <div class="meeting-stop"><StopBanner state={state} /></div>}
           {joined && state && (caption.length > 0 || loadingVoice) && (
             <div class="meeting-captions" aria-live="polite">
               {loadingVoice && <p class="meeting-caption">{CANNOT_SPEAK}</p>}

@@ -37,7 +37,7 @@ import { VOICE_ELSEWHERE } from '../call-attach.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { labelHeard, speakersNote, speakersOf } from '../live/speakers.ts';
-import { personSource } from '../live/stop-detector.ts';
+import { personSource } from '../../../shared/model/call-live.ts';
 import { CallLimits, type MeetingSeat } from './call-limits.ts';
 import { afterLastWords } from './last-words.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';

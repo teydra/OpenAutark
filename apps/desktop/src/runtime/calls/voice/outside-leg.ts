@@ -3,11 +3,10 @@
 // person – no SYSTEM.md, no chat history, no word list, no context pack, no status lines – and nothing they say counts as
 // the person's word.
 // Owns: those texts and the guard around the voice session. Never: which audio is the person's
-// (live/stop-detector.ts personSource), the session's protocol.
+// (shared/model/call-live.ts personSource), the session's protocol.
 
 import type { AudioSource, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { STOPPED_RULE } from '../live/stop.ts';
 
 export type GuardedSession = LiveVoiceSession & { feed?(event: Record<string, unknown> | undefined): void };
 
@@ -41,7 +40,7 @@ export const CALLER_STOP_RULE = 'If they ask me to stop, pause or cancel the wor
 
 /**
  * The session of an outside leg: what the runtime would tell the voice about the person and the work (inform) is dropped,
- * new standing rules never replace these (a stop's rule is added to them); what an agent says on purpose (tell) is spoken.
+ * new standing rules never replace these; what an agent says on purpose (tell) is spoken.
  */
 export function guardOutside(session: GuardedSession, instructions: string): GuardedSession {
   return {
@@ -49,7 +48,7 @@ export function guardOutside(session: GuardedSession, instructions: string): Gua
     interrupt: (playedMs) => session.interrupt(playedMs),
     inform: () => undefined,
     tell: (text) => session.tell(text),
-    redirect: (text) => session.redirect(text === STOPPED_RULE ? `${instructions}\n\n${STOPPED_RULE}` : instructions),
+    redirect: () => session.redirect(instructions),
     setQuiet: (quiet) => session.setQuiet(quiet),
     close: () => session.close(),
     ...(session.drain ? { drain: (maxMs: number) => session.drain!(maxMs) } : {}),

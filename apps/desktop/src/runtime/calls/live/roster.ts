@@ -80,12 +80,12 @@ export function briefed(entry: LiveEntry): void {
 /**
  * The voices get their brief again once this tick is through, and only when nobody re-briefed them meanwhile: an agent
  * brought in from outside the chat joins it in mayJoin (calls-chat.ts) and its caller sets it in right after – one full
- * brief, not two. Never over a stop's rule (its resume briefs them, stop.ts) nor in a call that is ending.
+ * brief, not two. Never in a call that is ending.
  */
 function briefSoon(hub: CallLive, entry: LiveEntry): void {
   const before = briefs.get(entry) ?? 0;
   queueMicrotask(() => {
-    if ((briefs.get(entry) ?? 0) !== before || entry.state.stop || entry.closing || hub.entry(entry.state.callId) !== entry) return;
+    if ((briefs.get(entry) ?? 0) !== before || entry.closing || hub.entry(entry.state.callId) !== entry) return;
     hub.parts?.roles(entry);
   });
 }

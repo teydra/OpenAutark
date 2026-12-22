@@ -181,7 +181,7 @@ export class LiveSideband implements LiveVoiceSession {
         if (this.last.on) { this.last.end(); return; } // hung up: the person's turn is over and no one hears the answer
         if (!this.answering) this.startAnswer();
         this.saidText += text;
-        events.answerDelta?.();
+        events.answerDelta?.(this.saidText);
         return;
       }
       case 'turn.created': {
@@ -199,7 +199,7 @@ export class LiveSideband implements LiveVoiceSession {
           this.turnFlushed = false;
           // its words went out already (the answer began first); else only the rest, never the whole turn again: a repeat
           // would be a second line of the person (hand check 07.12.2026: "Warte, wie" + "heißt die" + "Warte, wie heißt die
-          // Datei" made the stop detector's twice rule stop the work).
+          // Datei").
           if (this.heardText || !this.userFlushed) {
             if (!partly) this.heardText = transcript || this.heardText;
             this.flushHeard();
@@ -255,7 +255,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.options.events.heard(text, 'person-mic');
   }
 
-  /** A new answer: after a cut it is the voice's next words (e.g. "Stopped."), so the leg plays again. */
+  /** A new answer: after a cut it is the voice's next words, so the leg plays again. */
   private startAnswer(): void {
     if (this.cutAnswerOver) this.uncut();
     this.answering = true;
@@ -301,8 +301,8 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   /**
-   * A stop (hub → stop.ts): the voice's audio is cut at the leg in this tick. The answer being spoken is dropped; the
-   * cut ends when the person talks, when the voice's next answer begins (its "Stopped."), or after CUT_MAX_MS.
+   * The Stop button (stop.ts): the voice's audio is cut at the leg in this tick. The answer being spoken is dropped; the
+   * cut ends when the person talks, when the voice's next answer begins, or after CUT_MAX_MS.
    */
   interrupt(): void {
     if (this.closed) return;

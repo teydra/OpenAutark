@@ -2,7 +2,7 @@
 // turn there, or still streaming an answer) stop – dispatcher.interrupt, abortTurn 'human', so the run's MCP lease is
 // released and in-flight hub calls end – and the chat's splits stop too (B-057 S13). messages.stop and a call's stop
 // (calls/live/stop.ts) both use it, so a spoken "Stop" is exactly the button.
-// Owns: who counts as running in a chat, and the order of the stop. Never: holds, wakes or call state.
+// Owns: who counts as running in a chat, and the order of the stop. Never: wakes or call state.
 
 import type { RuntimeServices } from '../contracts.ts';
 

@@ -14,7 +14,6 @@ import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { noPortVoice } from '../../../src/runtime/calls/audio-port/server.ts';
-import { STOPPED_RULE } from '../../../src/runtime/calls/live/stop.ts';
 import { VOICE_RULES } from '../../../src/runtime/calls/live/voice-context.ts';
 import { engineCandidates } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { CODEX_LIVE_MODEL, LiveSideband, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
@@ -235,8 +234,6 @@ test('#605 review: the Audio Port line says each live voice\'s own reason, true 
 
 test('F5/F6: a stop is answered with one word in the call\'s language; a caller\'s stop is never claimed', () => {
   assert.ok(VOICE_RULES.some((rule) => rule.includes('"Stopped."') && rule.includes('"Gestoppt."')));
-  assert.match(STOPPED_RULE, /"Stopped\."/);
-  assert.match(STOPPED_RULE, /"Gestoppt\."/);
   const s = { settings: { get: () => ({ profile: { name: 'Ben' } }) }, org: { get: () => ({ name: 'Ava', role: 'Builder' }) } } as unknown as Pick<RuntimeServices, 'settings' | 'org'>;
   const text = outsideInstructions(s, 'ag_ava');
   assert.ok(text.includes(CALLER_STOP_RULE));

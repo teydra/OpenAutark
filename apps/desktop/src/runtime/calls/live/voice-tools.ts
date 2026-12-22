@@ -1,9 +1,9 @@
 // The voice's own tools – only engines with function tools offer them (gpt-realtime, Gemini; GPT-Live
-// delegates instead): pass_on({mode: next | now | stop, note}) hands work to the agent it speaks for (stop = the Stop
-// button), resume({note}) lets stopped work go on, agent_status({agent?}) reads the Digest and the last tool events,
-// bring_in({agent, why}) puts an agent of the chat in, rename_speaker({placeholder, name}) gives a "Speaker N" of the
+// delegates instead): pass_on({mode: next | now, note}) hands work to the agent it speaks for, agent_status({agent?}) reads
+// the Digest and the last tool events, bring_in({agent, why}) puts an agent of the chat in, rename_speaker({placeholder, name}) gives a "Speaker N" of the
 // transcript its name on every line (live/speakers.ts). Each answer is the short text the voice reads as the result.
-// Owns: argument checks and these answers. Never: the effects themselves (bridge.ts, stop.ts, hub.ts).
+// A stop is no tool: the voice's word is it, the same for every engine (spoken-stop.ts).
+// Owns: argument checks and these answers. Never: the effects themselves (bridge.ts, hub.ts).
 
 import type { VoiceToolName } from '../../../shared/model/call-live.ts';
 import { cleanSpeakerName, isPlaceholder } from '../../../shared/voice/speaker.ts';
@@ -12,11 +12,10 @@ import { mayJoin } from './calls-chat.ts';
 import type { Digest } from './digest.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
 import { renameSpeaker, speakersNote, speakersOf } from './speakers.ts';
-import type { CallStops } from './stop.ts';
 
 const NOTE_MAX = 600;
 
-export interface VoiceToolParts { hub: CallLive; bridge: Bridge; stops: CallStops; digest: Digest }
+export interface VoiceToolParts { hub: CallLive; bridge: Bridge; digest: Digest }
 
 function str(value: unknown, max = NOTE_MAX): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -34,22 +33,17 @@ export function findAgent(hub: CallLive, entry: LiveEntry, wanted: string): stri
 }
 
 export async function voiceTool(parts: VoiceToolParts, entry: LiveEntry, name: VoiceToolName, args: Record<string, unknown>): Promise<string> {
-  const { hub, bridge, stops, digest } = parts;
+  const { hub, bridge, digest } = parts;
   const callId = entry.state.callId;
   switch (name) {
     case 'pass_on': {
-      const mode = args.mode === 'now' || args.mode === 'stop' ? args.mode : 'next';
-      if (mode === 'stop') { hub.stopHit(entry, 'voice'); return 'Stopped. My whole answer is "Stopped." ("Gestoppt." in German) and I listen until they have explained.'; }
+      const mode = args.mode === 'now' ? 'now' : 'next';
       const note = str(args.note);
       if (!note) return 'Nothing passed on: the note is empty.';
       const agentId = hub.speaker(entry);
       if (!agentId) return 'Nothing passed on: no agent is in this call yet.';
       await bridge.voiceRead(callId, agentId, note, mode);
       return mode === 'now' ? 'Passed on now – the agent takes it at its next step.' : "Passed on – it reaches the agent's next step.";
-    }
-    case 'resume': {
-      const resumed = stops.resume(entry, 'voice', str(args.note) || undefined);
-      return resumed.length ? `The work goes on: ${resumed.map((id) => hub.nameOf(entry, id)).join(', ')}.` : 'Nothing was stopped.';
     }
     case 'agent_status': {
       const wanted = str(args.agent, 120);

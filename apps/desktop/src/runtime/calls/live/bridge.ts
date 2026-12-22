@@ -2,17 +2,18 @@
 // hub's line log; each delivery renders the lines after it (delta-render.ts) and moves it, so an agent never reads a
 // line twice or misses one. Per `in` agent: its turn runs → dispatcher.relay at the end of each person utterance
 // (final + 700 ms quiet, coalesced) and of each voice answer (false: the cursor stays, the lines come with the next
-// section or wake); it is idle → woken only on a hand-over (pass_on, a delegation), when the Gate
-// says the person addressed it, or on a resume – never per utterance. Listening agents: nothing live; their section at
+// section or wake); it is idle → woken only on a hand-over (pass_on, a delegation) or when the Gate
+// says the person addressed it – never per utterance. Listening agents: nothing live; their section at
 // the next turn, the lines after their cursor at the end. "Now" = relay 'now' + cutting a tool that only waits. A turn
 // that ends before it reported a step never read its section: its cursor goes back. Only a hand-over makes the call's chat
-// the agent's next one; a plain delta stays a note in the turn it runs. At the end of a live voice's call it asks the
-// closing verdict (call-end.ts).
+// the agent's next one; a plain delta stays a note in the turn it runs. A stopped agent (stop.ts) gets nothing until the
+// person speaks again; those words go to it by themselves, with its stopped task, and nobody has to say "continue". At the
+// end of a live voice's call it asks the closing verdict (call-end.ts).
 // Owns: the cursors, when a delta goes, the section's and the end block's lines. Never: the text (delta-render.ts),
-// stops and holds (stop.ts), roles (hub.ts).
+// what a stop ends (stop.ts), roles (hub.ts).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import type { CallDelta } from '../../../shared/model/call-live.ts';
+import { personSource, type CallDelta } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
@@ -59,10 +60,16 @@ export interface BridgeDeps {
 
 type Read = { agentId: string; text: string; mode: 'next' | 'now' };
 
+/** A stopped agent: the last line that belongs to the stop, and the task that ran in the call's chat. */
+interface Halt { heard: number; taskId?: string }
+
 export class Bridge {
   private readonly deps: BridgeDeps;
   /** `${callId} ${agentId}` → the seq of the first line it has not read. */
   private readonly cursors = new Map<string, number>();
+  /** The cursor before the last delivery: a stop can end a turn, or take back a wake, before it was read. */
+  private readonly before = new Map<string, number>();
+  private readonly halts = new Map<string, Halt>();
   private readonly sections = new Map<string, Section>();
   private readonly offs: Array<() => void> = [];
   private readonly quietTimers = new Map<string, unknown>();
@@ -109,6 +116,20 @@ export class Bridge {
     this.quietTimers.set(callId, this.deps.timers.set(() => { this.quietTimers.delete(callId); void this.deliver(entry, 'next'); }, UTTERANCE_QUIET_MS));
   }
 
+  /**
+   * The agent's work was stopped: nothing goes to it until the person speaks after line `heard`. A hand-over it had not
+   * started is taken back, and what went to it last comes again – the stop may have ended the turn before it was read.
+   * `over`: its turn has ended. Their words wait for that, because the end of a stopped turn pauses its task and takes back
+   * every wake on it (tasks/ownership.ts), so a wake that came sooner would be lost with them.
+   */
+  stopped(entry: LiveEntry, agentId: string, heard: number, over: Promise<unknown>, taskId?: string): void {
+    const key = `${entry.state.callId} ${agentId}`;
+    quiet(() => this.s.wakes.cancelKey?.(agentId, handOverKey(entry.state.callId)), false);
+    this.rewind(key, this.before.get(key) ?? this.cursor(entry.state.callId, agentId));
+    this.halts.set(key, { heard, ...(taskId ? { taskId } : {}) });
+    void this.serial(entry.state.callId, agentId, async () => { await over; });
+  }
+
   /** A voice answer ended: what it said (and the person's lines before it) go to the running `in` turns now. */
   answered(entry: LiveEntry): void {
     this.deps.timers.clear(this.quietTimers.get(entry.state.callId));
@@ -123,11 +144,6 @@ export class Bridge {
   async voiceRead(callId: string, agentId: string, text: string, mode: 'next' | 'now'): Promise<boolean> {
     const entry = this.deps.hub.entry(callId);
     if (!entry) return false;
-    if (entry.state.stop) {
-      // While stopped nothing passes on; a hand-over after the person explained is the resume (§5.5).
-      if (entry.afterStop > 0 && !outsideLast(entry)) this.deps.hub.parts?.resume(entry, 'voice', text);
-      return true;
-    }
     if (!entry.state.agents.some((agent) => agent.agentId === agentId && agent.role === 'in')) this.deps.hub.setRole(callId, agentId, 'in', 'gate', 'the voice handed work to it');
     await this.deliver(entry, mode, { agentId, text, mode });
     return true;
@@ -149,7 +165,7 @@ export class Bridge {
     return {
       callId: entry.state.callId, agentId, from: lines[0]?.at ?? this.s.clock.now(), to: lines.at(-1)?.at ?? this.s.clock.now(),
       lines, collapsed: Math.max(0, first - from), ...(read && read.agentId === agentId ? { voiceRead: { text: read.text, mode: read.mode } } : {}),
-      roster: this.roster(entry, agentId), wordsSpokenTotal: entry.state.voice?.wordsSpoken ?? this.spoken(entry), ...(entry.state.stop ? { stop: entry.state.stop } : {}), mode,
+      roster: this.roster(entry, agentId), wordsSpokenTotal: entry.state.voice?.wordsSpoken ?? this.spoken(entry), mode,
     };
   }
 
@@ -181,10 +197,10 @@ export class Bridge {
   }
 
   /**
-   * The call ended: every agent of its chat gets the lines after its cursor (the hand-over). `decided`: the agents whose
-   * stop already settled what they do (stop.ts) – no verdict wakes them.
+   * The call ended: every agent of its chat gets the lines after its cursor (the hand-over). One that was stopped and heard
+   * nothing of the person since stays stopped: no verdict wakes it.
    */
-  end(entry: LiveEntry, handOver: boolean, decided: readonly string[] = []): void {
+  end(entry: LiveEntry, handOver: boolean): void {
     const callId = entry.state.callId;
     this.deps.timers.clear(this.quietTimers.get(callId));
     this.quietTimers.delete(callId);
@@ -193,17 +209,21 @@ export class Bridge {
       const lines = entry.lines.filter((line) => line.seq >= this.cursor(callId, agent.agentId));
       blocks.set(agent.agentId, renderEndBlock(lines, this.view(entry, agent.agentId)) ?? null);
     }
-    for (const key of [...this.cursors.keys()]) if (key.startsWith(`${callId} `)) { this.cursors.delete(key); this.sections.delete(key); }
+    const halted = entry.state.agents.map((agent) => agent.agentId).filter((agentId) => {
+      const halt = this.halts.get(`${callId} ${agentId}`);
+      return halt !== undefined && !spokeAfter(entry, halt.heard);
+    });
+    for (const map of [this.cursors, this.sections, this.before, this.halts]) for (const key of [...map.keys()]) if (key.startsWith(`${callId} `)) map.delete(key);
     if (!handOver) return;
     for (const [agentId, block] of blocks) {
       if (block) { try { saveRepairNotes(this.s, agentId, MAIN_THREAD, [block]); } catch (error) { this.s.log.warn('call block not kept', { agentId, error: String(error) }); } }
     }
     const voice = entry.state.voice;
-    if (voice) void this.verdict(entry, blocks, decided).catch((error: unknown) => this.s.log.warn('call end verdict failed', { callId, error: String(error) }));
+    if (voice) void this.verdict(entry, blocks, halted).catch((error: unknown) => this.s.log.warn('call end verdict failed', { callId, error: String(error) }));
   }
 
   /** A live voice has no session of ours to ask: the lines go to a small model, with who has them all already. */
-  private async verdict(entry: LiveEntry, blocks: ReadonlyMap<string, string | null>, decided: readonly string[]): Promise<void> {
+  private async verdict(entry: LiveEntry, blocks: ReadonlyMap<string, string | null>, halted: readonly string[]): Promise<void> {
     const { callId, conversationId, agents } = entry.state;
     const lines = renderEndBlock(entry.lines, this.view(entry, ''));
     if (!lines || !agents.length || !entry.lines.some((line) => line.who === 'person' || line.who === 'caller' || line.who === 'app')) return;
@@ -212,7 +232,7 @@ export class Bridge {
       agents: agents.map((agent) => ({ id: agent.agentId, name: agent.name })),
       have: agents.filter((agent) => agent.role === 'in' && !blocks.get(agent.agentId)).map((agent) => agent.name),
       fallback: agents.filter((agent) => agent.role === 'in' && blocks.get(agent.agentId)).map((agent) => agent.agentId),
-      skip: (agentId) => decided.includes(agentId),
+      skip: (agentId) => halted.includes(agentId),
     });
   }
 
@@ -220,10 +240,10 @@ export class Bridge {
 
   /**
    * One delivery round for the `in` agents: running turns get the delta by relay; idle ones only with a hand-over to them
-   * (`read`) or when `wake` names them. Agents on hold after a stop get nothing (their resume carries it, stop.ts).
+   * (`read`), when `wake` names them, or with the person's first words after a stop.
    */
   async deliver(entry: LiveEntry, mode: 'next' | 'now', read?: Read, wake?: ReadonlySet<string>): Promise<void> {
-    const targets = entry.state.agents.filter((agent) => agent.role === 'in' && !agent.held && !entry.state.stop?.agents.includes(agent.agentId));
+    const targets = entry.state.agents.filter((agent) => agent.role === 'in');
     await Promise.all(targets.map((agent) => this.serial(entry.state.callId, agent.agentId, () => this.deliverOne(entry, agent.agentId, read?.agentId === agent.agentId ? read.mode : mode, read, wake?.has(agent.agentId) === true))));
   }
 
@@ -239,7 +259,13 @@ export class Bridge {
   private async deliverOne(entry: LiveEntry, agentId: string, mode: 'next' | 'now', read: Read | undefined, wake: boolean): Promise<void> {
     if (this.deps.hub.entry(entry.state.callId) !== entry) return;
     const s = this.s;
+    const key = `${entry.state.callId} ${agentId}`;
+    const halt = this.halts.get(key);
+    if (halt && !spokeAfter(entry, halt.heard)) return; // stopped: also a hand-over or a name waits for the person's next words
+    this.halts.delete(key);
     const handOver = read?.agentId === agentId;
+    // Their next words after a stop are for the agent they stopped. Without a session they reach it as chat lines anyway.
+    if (halt && entry.session) wake = true;
     const delta = this.delta(entry, agentId, mode, read);
     if (!delta.lines.length && !delta.voiceRead) return;
     const view = { ...this.view(entry, agentId), chatTitle: this.title(entry) };
@@ -260,7 +286,9 @@ export class Bridge {
     // chat/delivery-route.ts): the wake carries that task, so it goes on instead of a chat turn beside it.
     // A caller's or another app's words answer nothing the agent waits for from the person.
     const waiting = outsideLast(entry) ? undefined : this.waitingTask(callChat, agentId);
-    s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, ...(waiting ? { taskId: waiting } : {}), note: renderSteer(delta, view, true), coalesceKey: handOverKey(entry.state.callId) });
+    const taskId = waiting ?? halt?.taskId;
+    // 'manual' as with messages.retry: the person has the stopped task go on, so its pause ends.
+    s.wakes.wake({ agentId, reason: halt?.taskId ? 'manual' : 'message', conversationId: callChat, ...(taskId ? { taskId } : {}), note: renderSteer(delta, view, true), coalesceKey: handOverKey(entry.state.callId) });
     if (run && mode === 'now') await s.dispatcher.urgent(agentId, callChat).catch((error: unknown) => s.log.warn('call bridge: urgent failed', { error: String(error) }));
   }
 
@@ -274,6 +302,8 @@ export class Bridge {
   private take(entry: LiveEntry, agentId: string, delta: CallDelta): void {
     const key = `${entry.state.callId} ${agentId}`;
     const last = (delta.lines.at(-1) as LoggedLine | undefined)?.seq;
+    // A wake still waiting carries the earlier lines too: its first cursor counts.
+    if (!quiet(() => this.s.wakes.hasKey?.(agentId, handOverKey(entry.state.callId)), false)) this.before.set(key, this.cursors.get(key) ?? 0);
     if (last !== undefined) this.cursors.set(key, Math.max(this.cursors.get(key) ?? 0, last + 1));
     const section = this.sections.get(key);
     if (section) section.relayed = true; // a prompt built again keeps what was relayed; a turn that never starts rewinds past it
@@ -286,7 +316,7 @@ export class Bridge {
     return {
       selfName: this.deps.hub.nameOf(entry, agentId), role: 'in', person: this.deps.hub.person(),
       time: (ms) => clockSeconds(ms, zone),
-      nameOf: (id) => this.deps.hub.nameOf(entry, id), ...(outsideLast(entry) ? { outside: true as const } : {}),
+      ...(outsideLast(entry) ? { outside: true as const } : {}),
     };
   }
 
@@ -304,12 +334,11 @@ export class Bridge {
   private spoken(entry: LiveEntry): number {
     return entry.lines.reduce((sum, line) => sum + (line.who === 'voice' ? line.words ?? 0 : 0), 0);
   }
+}
 
-  /** The agent's delta as a wake's note (stop.ts: the resume) – its lines leave the cursor behind; '' without lines. */
-  wakeText(entry: LiveEntry, agentId: string): string {
-    const delta = this.delta(entry, agentId, 'next', undefined, true);
-    return delta.lines.length ? renderSteer(delta, { ...this.view(entry, agentId), chatTitle: this.title(entry) }, true) : '';
-  }
+/** The person's own words after this line. */
+function spokeAfter(entry: LiveEntry, seq: number): boolean {
+  return entry.lines.some((line) => line.seq > seq && line.who === 'person' && personSource(line.source));
 }
 
 /** What was heard last came from outside the person: a caller, or another app's audio. */

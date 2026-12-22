@@ -144,8 +144,8 @@
   --wf-c1: #3c5d86; --wf-c2: #b5593d; --wf-c3: #315d49; --wf-c4: #7b4967; --wf-c5: #5f6335; --wf-c6: #5b448c;
   --wf-c7: #2f6f7a; --wf-c8: #8a5a12; /* c7, c8: the Tasks page's quests only (charts and mini-apps cycle c1–c6) */
   /* Calls follow the theme (07.12.2026: a call screen is light in the light theme – it was a fixed dark palette in both): ink on a
-     filled call button, an API voice's and a knock's amber, work on hold, the cut-off words of a voice line, the Stop control and
-     the banner's Continue, Accept; the dark values are in the two dark blocks below */
+     filled call button, an API voice's and a knock's amber, a muted microphone, the cut-off words of a voice line, the share strip's
+     Stop, Accept; the dark values are in the two dark blocks below */
   --call-bg: var(--elevated); --call-fg: var(--text); --call-muted: var(--secondary); --call-agent: var(--success); --call-person: var(--remote); --call-quiet: #0000001f;
   --call-control: var(--hover); --call-control-hover: var(--selected); --call-danger: #cf3f37; --call-danger-hover: #b9342d;
   --call-edge: var(--line); --call-shadow: 0 10px 34px #00000026;
@@ -212,7 +212,7 @@
 }
 
 /* A meeting's stage (3.1.184, meeting.css) is dark in both themes, like Meet and Discord – video and faces read best on
-   dark. It takes the dark theme's values (the block above names it), so the knock chip, the floor's queue, the Stop banner
+   dark. It takes the dark theme's values (the block above names it), so the knock chip, the floor's queue
    and the voice switch drawn there stay readable in the light theme too; here only what is the stage's own. */
 .meeting-stage {
   --meeting-stage: #101215; --meeting-tile: #1f2329; --meeting-pill: #000000a8; --meeting-speaking: #5fc48c; --meeting-pill-fg: #fff;

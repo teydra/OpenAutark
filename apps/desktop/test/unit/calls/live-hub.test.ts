@@ -53,7 +53,7 @@ test('calls.state: at once on open, a role or a stop change; lines coalesce to o
   assert.equal(entry.state.caption.length, 6, 'the caption keeps its last six lines');
 });
 
-test('RPC: calls.state shows a call\'s live state, calls.resume goes on; an unknown call is not_found', async (t) => {
+test('RPC: calls.state shows a call\'s live state; a stop ends the turn where it runs, with one line in the call; an unknown call is not_found', async (t) => {
   const f = rpcFixture({ table: (() => { const table = new HandlerTable(); chats(table); callsLive(table); return table; })() });
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
@@ -69,14 +69,9 @@ test('RPC: calls.state shows a call\'s live state, calls.resume goes on; an unkn
 
   assert.deepEqual(await live.stops.stop(live.hub.entry('call_r')!, 'button', { id: 'human' }), ['ag_ava']); // a stop is said by voice; the same path
   assert.deepEqual(f.dispatcher.interrupts, [{ agentId: 'ag_ava', conversationId: 'task_1' }], "stopped in the chat its turn runs in (the task's)");
-  assert.equal((await owner.call<CallLiveState>('calls.state', { callId: 'call_r' })).stop?.by, 'button');
-  f.dispatcher.active = [];
-  assert.deepEqual(await owner.call('calls.resume', { callId: 'call_r', note: 'Use the server' }), { resumed: ['ag_ava'] });
-  const wake = f.wakeRows().find((row) => row.agent_id === 'ag_ava' && row.reason === 'manual');
-  assert.ok(wake, 'woken on its task');
-  assert.equal((await owner.call<CallLiveState>('calls.state', { callId: 'call_r' })).stop, undefined);
+  assert.match(live.hub.entry('call_r')!.lines.at(-1)!.text, /stopped Ava's work at/);
+  assert.deepEqual((await owner.call<CallLiveState>('calls.state', { callId: 'call_r' })).agents.map((one) => [one.agentId, one.role]), [['ag_ava', 'in']], 'she stays in the call');
   assert.equal((await owner.request('calls.state', { callId: 'call_nope' })).error?.code, 'not_found');
-  assert.equal((await owner.request('calls.resume', {})).error?.code, 'bad_request');
 });
 
 function ctxOf(s: ReturnType<typeof liveSetup>, agentId: string): ToolContext {
