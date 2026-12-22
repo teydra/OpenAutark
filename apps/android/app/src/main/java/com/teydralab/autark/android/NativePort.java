@@ -96,6 +96,7 @@ import com.teydralab.autark.android.phoneuse.PlanHearing;
 import com.teydralab.autark.android.phoneuse.ScreenShare;
 import com.teydralab.autark.android.phoneuse.ShareWait;
 import com.teydralab.autark.android.phoneuse.UseLink;
+import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -354,12 +355,13 @@ final class NativePort {
             MixedMic source = new MixedMic(activity, projection, (reason) -> main.post(() -> {
                 if (round == mixRound) send(message("mix.alone", "id", id, "problem", PhoneAudioText.line(reason)));
             }));
+            UseService.takes(source); // "Hey Autark" lets go first (Fable's review: both recorded, and a wrong reaction opened the panel over the app)
             boolean opened = source.start((block, count) -> sendPcm(id, round, block, count), () -> main.post(() -> {
                 if (round != mixRound) return;
                 mixStop(null);
                 send(message("mix.lost", "id", id));
             }));
-            if (!opened) { source.stop(); mixId = null; micFailed(id); return; }
+            if (!opened) { source.stop(); UseService.took(source); mixId = null; micFailed(id); return; }
             mix = source;
             try {
                 JSONObject started = new JSONObject().put("t", "mix.started").put("id", id).put("phone", source.phoneOn());
@@ -378,7 +380,9 @@ final class NativePort {
         mixId = null;
         MixedMic running = mix;
         mix = null;
-        if (running != null) running.stop();
+        if (running == null) return;
+        running.stop();
+        UseService.took(running);
     }
 
     /** One mixed block to the page (the microphone's thread): PCM16 little-endian, base64. */

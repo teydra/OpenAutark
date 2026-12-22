@@ -131,6 +131,22 @@ public final class UseService extends AccessibilityService {
         if (button != null) button.microphone();
     }
 
+    /** The page's take through the app's own microphone (NativePort's mixed sound), whichever port runs it: MicWatch cannot see
+     *  it, because it is one of the app's own recordings (Mic.own). */
+    private static Object pageTake;
+
+    /** Such a take begins (main thread, before its microphone opens). */
+    public static void takes(Object take) {
+        pageTake = take;
+        microphone();
+    }
+
+    /** It is over; a newer one stays. */
+    public static void took(Object take) { if (pageTake == take) pageTake = null; }
+
+    /** Whether the page records that way now: "Hey Autark" waits until it is over. */
+    static boolean pageTakes() { return pageTake != null; }
+
     /** MainActivity came to the front or left it: the resting to-do button is hidden in the open app and returns after it (DotDodge). */
     public static void appFront(boolean front) {
         appFront = front;
