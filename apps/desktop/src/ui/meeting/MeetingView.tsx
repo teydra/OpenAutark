@@ -26,7 +26,7 @@ import { StopBanner } from '../calls/StopBanner.tsx';
 import { micMeter, SPEAKER_FLOOR } from '../chat/call/levels.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { callMuted } from '../chat/call/mute.ts';
-import { peopleHeard, peopleMuted, peopleSpeaking, peopleVideo, tileKey } from '../chat/call/people-call.ts';
+import { peopleHeard, peopleMuted, peopleSpeaking, peopleUnlinked, peopleVideo, tileKey } from '../chat/call/people-call.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { liveMiss } from '../chat/call/realtime-call.ts';
 import { ChatView } from '../chat/ChatView.tsx';
@@ -88,6 +88,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
     members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, shareOrder: order.current,
     speakingPeople: demo ? (joined ? DEMO_SPEAKING : NOBODY) : new Set(heard.map((one) => one.personId).filter((id) => peopleSpeaking.value.has(id))), selfSpeaking, selfMuted: muted,
     mutedPeople: joined ? peopleMuted.value : NOBODY, guests: joined ? guests.inside : [], heard,
+    links: joined ? peopleUnlinked.value : undefined,
   });
   // only once the roster is here: the people already in are no news
   useJoinLeaveTones(joined && members.length ? scene.tiles.filter((tile) => tile.kind === 'person').map((tile) => tile.id) : undefined);

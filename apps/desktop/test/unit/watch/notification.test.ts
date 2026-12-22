@@ -75,6 +75,27 @@ test('noticeMatches: every given word must be in the app (name or package), the 
   assert.equal(noticeMatches(watch({ app: 'telegram', from: 'Max' }), n), false, 'all given words');
 });
 
+test('noticeMatches: on a locked phone the sender may stand only in the line the app speaks; unlocked, from is the title alone', () => {
+  const of = (extra: Record<string, unknown>) => noticesOf(S9, { notices: [{ key: 'n1', at: 1, app: 'com.google.android.apps.messaging', label: 'Messages', title: '', text: 'Anna: Dinner at 8?', actions: [], ...extra }] }).notices[0];
+  const watch = (notification: Record<string, string>) => ({ on: { notification } }) as never;
+  assert.equal(noticeMatches(watch({ from: 'anna' }), of({ locked: true })), true);
+  assert.equal(noticeMatches(watch({ from: 'max' }), of({ locked: true })), false);
+  assert.equal(noticeMatches(watch({ from: 'anna' }), of({})), false, 'not locked: a name in the text is no sender');
+  assert.equal(noticeMatches(watch({ from: 'anna' }), of({ locked: true, title: 'Max' })), false, 'a title that came counts alone');
+  assert.equal(noticeMatches(watch({ from: 'anna' }), of({ locked: true, text: '' })), false, 'no words: nothing is guessed');
+  assert.equal(noticeMatches(watch({ app: 'messages' }), of({ locked: true, text: '' })), true, 'a watch for the app alone still fires');
+});
+
+test('a wake for one that came on a locked phone says that its words were kept back', async (t) => {
+  const { call, wakes, receive, reader } = setup(t);
+  await call({ text: 'x', when: { notification: { app: 'whatsapp' } } });
+  const pull = reader();
+  await pull.check();
+  receive('n10', 10, { title: '', text: '', actions: [], locked: true });
+  await pull.check();
+  assert.match(wakes()[0]?.note ?? 'no wake', /\(the phone was locked: Android kept its words back\) \[key n10;/);
+});
+
 test('noticeMatches: a phrase is never made up from the short and the big text, or from the app name and the package', () => {
   const [n] = noticesOf(S9, { notices: [{ key: 'n1', at: 1, app: 'chat.example', label: 'Chat', title: 'Anna', text: 'Something new', big: 'Order ready', actions: [] }] }).notices;
   const watch = (notification: Record<string, string>) => ({ on: { notification } }) as never;

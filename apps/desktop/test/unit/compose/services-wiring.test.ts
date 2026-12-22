@@ -53,7 +53,7 @@ test('the browser live view and the devices are wired in network.ts', () => {
   const devices = NETWORK.indexOf('createDevices({');
   assert.ok(browser > 0 && view > browser && devices > view, 'the live view right after the browser, the devices after both');
   assert.match(NETWORK, /\bremote: devices\.remote\b/);
-  assert.match(NETWORK, /relay: \{ state: \(\) => devices\.meeting\.state\(\) \}/);
+  assert.match(NETWORK, /relay: \{ state: \(\) => devices\.meeting\.state\(\), media: \(\) => devices\.meeting\.mediaRelay\(\) \}/);
 });
 
 test('the decision hub: no connected model – no answer; a connected model – available', async () => {

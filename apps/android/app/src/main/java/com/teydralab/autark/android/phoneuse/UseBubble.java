@@ -273,7 +273,7 @@ final class UseBubble {
     void prepareShot(ShotHide hide) {
         BubbleCapture.Shot shot = hide.shot;
         capture.begin(shot, stack.typing() || editor != null);
-        hide.confirm(view, main);
+        hide.confirm(view, main, "bubble");
     }
 
     void finishShot(BubbleCapture.Shot shot) { capture.end(shot); }

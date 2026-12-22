@@ -34,7 +34,7 @@ import { KvRepo } from '../store/kv.ts';
 import { acpProvider } from '../engines/acp/providers.ts';
 import type { AccountRepo } from './repo.ts';
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
-import type { AwayAsk } from './sign-in.ts';
+import type { AwayAsk, SignInStart } from './sign-in-flows.ts';
 import { identity, loginEmail, loginIn, sameOwner, takeLogin } from './login-file.ts';
 import { writeWholeSync } from '../devices/files/writer.ts';
 
@@ -220,6 +220,10 @@ export function loginFiles(provider: ProviderId, platform: NodeJS.Platform = pro
   return provider === 'gemini-cli' ? ['oauth_creds.json', 'google_accounts.json'] : [];
 }
 
+/** An account as accounts.add hands it back: with the page its sign-in printed and how the person finishes it there. */
+export const withPage = (account: Account, { started: _started, url, ...how }: SignInStart): Account & { signInUrl?: string } & AwaySignIn =>
+  (url ? { ...account, signInUrl: url, ...how } : account);
+
 export interface CliHomeDeps {
   accounts: string; // the accounts folder (Paths.accounts)
   app?: AccountServiceDeps['app'];
@@ -232,7 +236,7 @@ export interface CliHomeDeps {
   /** A new account row with the service's defaults (label, priority, id). */
   blank(provider: ProviderId, patch: Partial<Account>): Account;
   /** The service's sign-in; `url`: the sign-in page it printed. */
-  login(id: string, away: boolean, fresh?: boolean, ask?: AwayAsk): Promise<{ started: boolean; url?: string } & AwaySignIn>;
+  login(id: string, away: boolean, fresh?: boolean, ask?: AwayAsk): Promise<SignInStart>;
   require(id: string): Account;
   mkdir?: (dir: string) => Promise<void>;
 }
@@ -255,9 +259,8 @@ export class CliHomes {
     const picked = this.picking.then(() => this.entry(provider, chosenLabel, label));
     this.picking = picked.catch(() => undefined);
     const account = await picked;
-    const { url, code, paste, returns } = await this.deps.login(account.id, away, fresh, ask);
-    const added = this.deps.require(account.id);
-    return url ? { ...added, signInUrl: url, ...(code ? { code } : {}), ...(paste ? { paste } : {}), ...(returns ? { returns } : {}) } : added;
+    const started = await this.deps.login(account.id, away, fresh, ask);
+    return withPage(this.deps.require(account.id), started);
   }
 
   private async entry(provider: ProviderId, chosenLabel: string | undefined, label: string): Promise<Account> {

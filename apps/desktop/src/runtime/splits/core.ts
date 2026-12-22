@@ -16,6 +16,7 @@ import type { SplitRepo } from '../store/splits.ts';
 import { releaseSessions, type ReleasedSession } from './release.ts';
 import { SplitWaits } from './wait.ts';
 import type { canIsolate, finishSplitWorktree, mergeSplit, openSplitWorktree, sweepSplitWorktrees } from '../git/split-worktree.ts';
+import type { roomyDisk } from '../git/worktree.ts';
 import { groupViews } from './views.ts';
 
 /** What the split service works with (compose/splits.ts). The dispatcher and the whole record are late-bound. */
@@ -35,13 +36,14 @@ export interface SplitServiceDeps {
   dispatcher: () => Dispatcher;
   /** Late-bound: the services record for helpers that take it (worktrees, budget, chats, catalog). */
   services: () => RuntimeServices;
-  /** `worktree: true` parts (git/split-worktree.ts – git runs processes, so it is injected); `sweep`: the boot recovery's close of ended parts' folders. */
-  worktrees: { canIsolate: typeof canIsolate; open: typeof openSplitWorktree; finish: typeof finishSplitWorktree; merge: typeof mergeSplit; sweep?: typeof sweepSplitWorktrees };
+  /** `worktree: true` parts (git/split-worktree.ts – git runs processes, so it is injected); `sweep`: the boot recovery's close of ended parts' folders;
+   *  `roomy`: the disk of a folder has room for worktrees beyond WORKTREE_LIMITS (absent: it has not). */
+  worktrees: { canIsolate: typeof canIsolate; open: typeof openSplitWorktree; finish: typeof finishSplitWorktree; merge: typeof mergeSplit; sweep?: typeof sweepSplitWorktrees; roomy?: typeof roomyDisk };
   /** Tests only: a smaller bound than PARTS_AT_ONCE (shared/model/splits.ts), so a queued part needs no 101 parts. */
   partsAtOnce?: number;
 }
 
-/** Groups that count toward SPLIT_LIMITS.activeGroupsPerAgent (work in flight). */
+/** Groups with work in flight. */
 export const BUSY_GROUPS: readonly SplitGroupStatus[] = ['pending', 'running'];
 /** Groups not yet gathered or stopped (splits.list `active`). */
 export const OPEN_GROUPS: readonly SplitGroupStatus[] = ['pending', 'running', 'settled'];

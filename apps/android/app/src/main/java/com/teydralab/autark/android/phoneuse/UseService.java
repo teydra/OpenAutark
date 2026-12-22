@@ -569,6 +569,7 @@ public final class UseService extends AccessibilityService {
         // dark, or a lock screen after typing in the bubble: a picture of the display would show nothing, or is not allowed
         boolean unseen = !asSeen && (dark() || !interactive() || Build.VERSION.SDK_INT >= 34 && session.exposed && locked());
         boolean woke = false;
+        ShotFail missed = null;
         Bitmap full;
         try {
             full = unseen ? coverShot(session, observation) : capture(session, Long.MAX_VALUE, false, asSeen, false, observation);
@@ -579,11 +580,11 @@ public final class UseService extends AccessibilityService {
             if (full == null && dark()) full = clearShot(session, observation);
         }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new UseError("conflict", "The step was interrupted on the phone."); }
-        catch (ShotFail none) { android.util.Log.w("autark", "screenshot: " + none.log()); full = null; }
+        catch (ShotFail none) { android.util.Log.w("autark", "screenshot: " + none.log()); missed = none; full = null; }
         if (full == null) throw new UseError("unavailable", BubbleTyping.session().exposed
                 ? "No safe screenshot is available after Bubble editing. Use phone.ui_tree."
                 : unseen ? "The phone is dark and the page on it gives no picture. phone.ui_tree reads it as it is."
-                : "Android did not hand over a screenshot right now (at most one per second).");
+                : missed != null ? missed.forAi() : "Android did not hand over a screenshot right now. phone.ui_tree reads the screen.");
         int width = Math.min(SHOT_WIDTH, full.getWidth());
         int height = Math.round(full.getHeight() * (width / (float) full.getWidth()));
         Bitmap scaled = unseen ? Bitmap.createScaledBitmap(full, width, height, true) : checkedImage(full, width, height);
@@ -674,7 +675,7 @@ public final class UseService extends AccessibilityService {
                     if (shown == null) request.confirmed(); else shown.prepareShot(hide);
                     if (button == null) request.confirmed(); else button.prepareShot(hide);
                 });
-                if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(ShotFail.Why.CHANGED, "bubble not hidden in time");
+                if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(ShotFail.Why.CHANGED, "overlays not hidden: " + hide.missing());
                 if (observation != null) observation.dispatch(screenshotField(page));
                 if (page != null && !page.matches(capturePage(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "before");
                 if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) throw ShotFail.of(ShotFail.Why.TIMEOUT);

@@ -168,6 +168,7 @@ export class RelayClient {
     }
     return out;
   }
+  turn(): Promise<Record<string, unknown>> { return this.ask({ t: 'turn' }, 'turn', OPEN_TIMEOUT_MS); } // a login at its media relay, unchecked (shared/model/media-relay.ts)
 
   /** The key of a device online here (pinned, or of my company), for its tunnels' signed ephemeral keys. */
   private keyOf(fp: string): string | undefined { return this.peers.get(fp) ?? this.present.get(fp)?.pub; }
@@ -257,7 +258,7 @@ export class RelayClient {
         const pending = typeof frame.ref === 'number' ? this.pending.get(frame.ref) : undefined;
         if (frame.t === 'error' && frame.ref === undefined) this.deps.log.warn('the meeting server dropped a message of this PC', { code: String(frame.code).slice(0, 20) });
         if (!pending || (frame.t !== pending.expect && frame.t !== 'error')) return;
-        if (frame.t === 'error' && (frame.code === 'quota' || frame.code === 'off')) this.hold(frame.code);
+        if (frame.t === 'error' && pending.expect !== 'turn' && (frame.code === 'quota' || frame.code === 'off')) this.hold(frame.code);
         if (frame.t === 'error') pending.reject(unavailable(`The meeting server refused this (${String(frame.code).slice(0, 20)}).`));
         else pending.resolve(frame);
       }

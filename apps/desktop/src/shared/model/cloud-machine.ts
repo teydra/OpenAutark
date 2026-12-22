@@ -69,8 +69,13 @@ export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'runni
 /** A machine with nothing to do is paused by Claude about this long after its last activity (measured 22.12.2026). */
 export const ASLEEP_AFTER_MS = 5 * 60_000;
 
+const LIMIT_MS = 30 * 60_000;
+/** Until when a used-up plan is left alone: the time Claude named, else half an hour from the last try. */
+export const limitUntil = (machine: Pick<CloudMachine, 'since' | 'freeAt'>): number => machine.freeAt ?? machine.since + LIMIT_MS;
+
 /** What a reader sees: working while a job is open, asleep once nothing happened for five minutes – from the clock, without a read. */
-export function shown(machine: Pick<CloudMachine, 'state' | 'since' | 'activeAt'>, openJobs: number, now: number): MachineState {
+export function shown(machine: Pick<CloudMachine, 'state' | 'since' | 'activeAt' | 'freeAt'>, openJobs: number, now: number): MachineState {
+  if (machine.state === 'limit' && openJobs === 0 && now >= limitUntil(machine)) return 'asleep'; // nobody looked since; the next job tries
   if (machine.state !== 'ready') return machine.state;
   if (openJobs > 0) return 'working';
   return now - (machine.activeAt ?? machine.since) >= ASLEEP_AFTER_MS ? 'asleep' : 'ready';

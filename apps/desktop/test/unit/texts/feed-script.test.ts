@@ -274,12 +274,13 @@ test('release signs main as the remote holds it, and only the commit that was sh
   assert.equal(h.git('worktree', 'list').split('\n').length, 1, 'each worktree it made is gone');
 });
 
-test('no workflow holds the signing key, and the text workflow runs pinned code', () => {
-  const dir = new URL('../../../../../.github/workflows/', import.meta.url);
-  const workflows = readdirSync(dir).filter((name) => /\.ya?ml$/.test(name));
+const WORKFLOWS = new URL('../../../../../.github/workflows/', import.meta.url);
+// A sparse checkout may leave .github out; in CI a missing folder stays a failure.
+test('no workflow holds the signing key, and the text workflow runs pinned code', { skip: !process.env.CI && !existsSync(WORKFLOWS) && 'a sparse checkout without .github' }, () => {
+  const workflows = readdirSync(WORKFLOWS).filter((name) => /\.ya?ml$/.test(name));
   assert.ok(workflows.includes('texts-manifest.yml'));
-  for (const name of workflows) assert.ok(!readFileSync(new URL(name, dir), 'utf8').includes('TEXTS_FEED_KEY'), `${name} names the key`);
-  const used = [...readFileSync(new URL('texts-manifest.yml', dir), 'utf8').matchAll(/uses: (\S+)/g)].map((m) => m[1]);
+  for (const name of workflows) assert.ok(!readFileSync(new URL(name, WORKFLOWS), 'utf8').includes('TEXTS_FEED_KEY'), `${name} names the key`);
+  const used = [...readFileSync(new URL('texts-manifest.yml', WORKFLOWS), 'utf8').matchAll(/uses: (\S+)/g)].map((m) => m[1]);
   assert.ok(used.length);
   for (const action of used) assert.match(action, /@[0-9a-f]{40}$/, action);
 });

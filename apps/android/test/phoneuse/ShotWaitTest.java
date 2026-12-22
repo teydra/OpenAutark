@@ -318,7 +318,8 @@ public final class ShotWaitTest {
                 && service.contains("capture(session, deadline, waitForKeyboard, false, true, null)"),
                 "20.12.2026: the person's picture is the app's window alone where it can be, and then the bubble stays; agents keep the display");
         check(capture2.contains("if (route == BubbleCapture.Route.DENY) throw session.denied(")
-                && !capture2.replace(alone, "").contains("return null;") && agent.contains("catch (ShotFail none) { android.util.Log.w(\"autark\", \"screenshot: \" + none.log()); full = null; }")
+                && !capture2.replace(alone, "").contains("return null;") && agent.contains("catch (ShotFail none) { android.util.Log.w(\"autark\", \"screenshot: \" + none.log()); missed = none; full = null; }")
+                && agent.contains(": missed != null ? missed.forAi() :")
                 && capture2.contains("if (route == BubbleCapture.Route.DISPLAY) {")
                 && capture2.contains("takeScreenshotOfWindow(page.id, getMainExecutor(), callback)")
                 && capture2.contains("page.fits(buffer.getWidth(), buffer.getHeight())")
@@ -343,13 +344,15 @@ public final class ShotWaitTest {
                 && capture2.indexOf("request.await(") < capture2.indexOf("takeScreenshot("), "both routes require confirmation before capture");
         check(capture2.contains("if (!request.ready()") && capture2.contains("if (!done.await(")
                 && capture2.contains("request.cancel();") && capture2.contains("hide.release();"), "reject late results and release observers");
-        check(todo.contains("hide.confirm(surface(), main)") && todo.contains("if ((look == Look.PANEL) != (next == Look.PANEL)) capture.changed()")
-                && bubble.contains("hide.confirm(view, main)") && bubble.contains("stack.typing() || editor != null"), "watch task and reply transitions");
+        check(todo.contains("hide.confirm(surface(), main, \"dot\")") && todo.contains("if ((look == Look.PANEL) != (next == Look.PANEL)) capture.changed()")
+                && bubble.contains("hide.confirm(view, main, \"bubble\")") && bubble.contains("stack.typing() || editor != null"), "watch task and reply transitions");
         String hide = source("app/src/main/java/com/teydralab/autark/android/phoneuse/ShotHide.java");
         check(hide.contains("if (shot.keep || view.getVisibility() != View.VISIBLE) { shot.confirmed(); return; }")
                 && hide.indexOf("view.addOnAttachStateChangeListener(this);") < hide.indexOf("if (shot.keep ||"),
                 "a kept window picture or a view that shows nothing needs no frame, but a detached overlay still cancels it");
-        check(hide.contains("shot::confirmed, shot::cancel") && hide.contains("onViewDetachedFromWindow(View view) { shot.cancel(); }")
+        check(hide.contains("shot::confirmed, () -> { missing = name + \" drew no frame\"; shot.cancel(); }")
+                && hide.contains("onViewDetachedFromWindow(View view) { missing = \"an overlay went\"; shot.cancel(); }")
+                && hide.contains("missing = name + \" not attached\"; shot.cancel(); return;") && capture2.contains("\"overlays not hidden: \" + hide.missing()")
                 && hide.contains("registerFrameCommitCallback") && hide.contains("COMMIT_LIMIT_MS") && hide.contains("SETTLE_MS"), "ShotHide waits for the frame commit, with a limit");
         check(todo.contains("input.setGravity(Gravity.BOTTOM)") && !todo.contains("input.setGravity(Gravity.CENTER_VERTICAL)"), "plus, mic and send sit at the bottom of the input row");
         check(todo.contains("private void keepWhole() { keepSend(); }") && todo.contains("keepSend(); keepDraft();"), "text changes and menu/strip changes keep the send button");

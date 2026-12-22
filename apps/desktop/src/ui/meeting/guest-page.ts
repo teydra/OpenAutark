@@ -15,7 +15,7 @@ import { BigScreen, LiveChat, RoundButton, SharedStage, TileGrid, Video, type Lo
 type Icon = 'microphone' | 'microphone-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'chat-circle' | 'phone-disconnect' | 'info' | 'x';
 
 const PHONE = '(max-width: 640px)';
-const ABOUT = 'This call is encrypted. Sound and video go directly between the people in it, so their devices can see each other’s IP address.';
+const ABOUT = 'This call is encrypted. Sound and video go directly between the people in it, so their devices can see each other’s IP address. Where that does not work, they go through a relay server, which cannot see or hear them.';
 const OLD_HOST = 'You can chat here. For sound and video, the host needs to update Autark.';
 const GONE: Record<GuestGone | 'left' | 'link', { title: string; text?: string; again?: string }> = {
   declined: { title: 'The host did not let you in' },
