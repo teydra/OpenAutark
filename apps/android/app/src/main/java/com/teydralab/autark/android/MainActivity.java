@@ -51,6 +51,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -903,6 +904,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> CallSession.pageVoice(this, on)); // a call accepted from a ring: the page's voice live starts it, its end ends it
         boolean call = on && "call".equals(kind);
         optional(() -> bubbleCall(call, call && connected));
+        if (call && connected) sleepBehind(); // its open microphone keeps it running from here
         if (!on && paused && web != null) web.onPause();
     }
 
@@ -911,7 +913,38 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void bubbleCall(boolean call, boolean connected) {
         DotCall.Step step = DotCall.PHONE.heard(call, connected, SystemClock.elapsedRealtime());
         if (step == DotCall.Step.STOP) voiceStop();
-        else if (step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) moveTaskToBack(true);
+        else if (step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) {
+            moveTaskToBack(true);
+            com.teydralab.autark.android.phoneuse.UseService.callBack();
+        }
+    }
+
+    /**
+     * The bubble's call goes to the page behind the app the person is in (Stanislaus, 22.12.2026: the app jumped up and away
+     * again for it). `route` is the in-app call's own (PhoneRoutes.call), so every page version takes it. False: no page here
+     * that could – the activity is gone, in front itself, still loading, pairing, or without the microphone, which only the
+     * app can ask for. Whether the page took it, its 'voice.live' says (DotCall). Main thread only.
+     */
+    public static boolean callBehind(String route) {
+        MainActivity here = current;
+        if (here == null || here.isFinishing() || here.isDestroyed() || !here.paused || here.web == null || !here.pageUp || here.setup || here.parked
+                || here.pairing != null || !Mic.allowed(here)) return false;
+        // A page out of sight for some minutes is frozen by the WebView: onResume alone leaves it so, its window has to count as
+        // seen until the call stands (22.12.2026).
+        here.web.onResume();
+        here.web.dispatchWindowVisibilityChanged(View.VISIBLE);
+        here.web.evaluateJavascript("location.hash='" + route + "'", null);
+        here.keys.postDelayed(() -> { // no call came of it
+            here.sleepBehind();
+            if (here.paused && !here.voiceLive && here.web != null) here.web.onPause();
+        }, DotCall.START_MS);
+        return true;
+    }
+
+    /** What callBehind woke counts as out of sight again, unless the app came to the front meanwhile: a page that counts as
+     *  seen marks what arrives in its open chat as read. */
+    private void sleepBehind() {
+        if (stoppedAt >= 0 && web != null) web.dispatchWindowVisibilityChanged(View.GONE);
     }
 
     @Override public void updateIdle(long request, boolean ready) { SelfUpdate.pageIdle(this, request, ready); }

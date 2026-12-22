@@ -99,6 +99,26 @@ public final class BubbleTarget {
         return new String[] { (String) id, name instanceof String && !((String) name).trim().isEmpty() ? ((String) name).trim() : null };
     }
 
+    /** Whether Call asks back instead of ringing the head's chat: the words were said to it, and they fit nobody it knows. */
+    static boolean asksBack(boolean spoken, String[] pick) {
+        return spoken && pick == null;
+    }
+
+    /** The line of that question, with what was understood – a name heard wrong shows. */
+    static String whom(String words) {
+        String said = words == null ? "" : words.trim();
+        if (said.length() > 60) said = said.substring(0, 59).trim() + "…";
+        return said.isEmpty() ? "Whom do you mean?" : "“" + said + "” – whom do you mean?";
+    }
+
+    /** What the panel's line says of its own call (the dot has its ring for it), or null without one. */
+    static String callSays(DotCall.Dot state, String name) {
+        if (state == null || state == DotCall.Dot.NONE) return null;
+        String who = name == null ? "" : name.trim();
+        if (state == DotCall.Dot.LIVE) return who.isEmpty() ? "In a call" : "In a call with " + who;
+        return who.isEmpty() ? "Calling…" : "Calling " + who + "…";
+    }
+
     /** The chat a page address shows (#/chat/<id>, a query left out), or null: any other place, or a task's own thread (task_…). */
     public static String openedChat(String url) {
         int at = url == null ? -1 : url.indexOf('#');

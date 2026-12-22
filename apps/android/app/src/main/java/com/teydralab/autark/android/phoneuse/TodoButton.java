@@ -422,7 +422,7 @@ final class TodoButton {
     private TextView headLabel;
     private LinearLayout pick;
     private int pickRound;
-    private View callIcon;
+    private ImageView callIcon;
     /** The panel's x: it stands where the dot was (closeAt). */
     private View closeIcon;
     /** The panel's window while it folds into the dot's spot; its touches do nothing any more. */
@@ -1625,8 +1625,8 @@ final class TodoButton {
         headLabel.setEllipsize(TextUtils.TruncateAt.END);
         headLabel.setPadding(dp(4), dp(6), dp(4), dp(6));
         head.addView(headLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        callIcon = icon(R.id.autark_action_call, R.drawable.ic_todo_call, "Call", () -> { if (!aiTap()) call(); });
-        callIcon.setOnLongClickListener((v) -> { if (!busy) togglePick(); return true; });
+        callIcon = icon(R.id.autark_action_call, R.drawable.ic_todo_call, "Call", () -> { if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });
+        callIcon.setOnLongClickListener((v) -> { if (!busy && !DotCall.PHONE.active()) togglePick(); return true; });
         head.addView(callIcon);
         // No x (Stanislaus, 20.12.2026): the bubble itself stays in the panel, a round of its own on the panel's ground, and its
         // mark stands turned a quarter while open. It closes this small window only; the dot stays (hiding it: the red drop target).
@@ -1700,7 +1700,7 @@ final class TodoButton {
         lineAt.topMargin = dp(2);
         view.addView(line, lineAt);
         renderStrip();
-        say(null);
+        say(callSaid); // a panel opened again during its call says whom it speaks with
         renderHead();
         return view;
     }
@@ -1866,8 +1866,7 @@ final class TodoButton {
         headLabel.setContentDescription(to);
         if (field != null) field.setHint(openRow == null ? "Write a task" : "Write a message");
         if (sendIcon != null) sendIcon.setContentDescription(openRow == null ? "Send task" : "Send message");
-        String calls = BubbleTarget.calls(headId, headGone, headTitle);
-        if (callIcon != null) callIcon.setContentDescription(calls); // no line under it (Stanislaus, 20.12.2026: no explaining texts)
+        renderCallIcon();
     }
 
     /** Why a call cannot start in the selected chat yet. */
@@ -2875,6 +2874,7 @@ final class TodoButton {
     /** Audio: the microphone records into a file until the red stop (in the paperclip's place) – sent as audio, never transcribed. */
     private void recordAudio() {
         if (busy || recording != null) return;
+        if (DotCall.PHONE.active()) { say("The call has the microphone."); return; }
         if (!Mic.allowed(service)) {
             collapse();
             openApp(); // the app asks for the microphone where the person sees why
@@ -3297,6 +3297,7 @@ final class TodoButton {
     private void dictate(MicSource said) {
         if (busy || asking || field == null) return;
         if (dictation != null) { finishDictation(); return; } // a second tap ends the take
+        if (DotCall.PHONE.active()) { say("The call has the microphone."); return; } // the panel stays open during it
         stopAudio(true); // one microphone at a time: a running recording is attached first
         if (!Mic.allowed(service)) {
             collapse();
@@ -3377,7 +3378,7 @@ final class TodoButton {
             endCallTake();
             if (sendAfter == null) { // Send tapped meanwhile: they are a task after all (below)
                 say(problem);
-                if (problem == null) { autoOnce = currentText().trim().isEmpty(); call(); }
+                if (problem == null) { callWords = currentText().trim(); autoOnce = currentText().trim().isEmpty(); call(); }
                 return;
             }
         }
@@ -3931,8 +3932,12 @@ final class TodoButton {
         return true;
     }
 
-    /** Open the same page and outgoing-call path as the in-app call; the app steps back once it is connected (DotCall).
-     *  The draft stays in the bubble. */
+    /**
+     * The same page and outgoing-call path as the in-app call. The call runs in the page, and until 22.12.2026 the bubble always
+     * closed and the app came up for it, only to step back once connected (Stanislaus: "da geht es in die Autark-App rein, dann
+     * geht's wieder raus … und die Bubble geht zu"). A page that is alive behind the panel now takes the call where it is
+     * (MainActivity.callBehind); the app comes up only without one (callInApp). The draft stays in the bubble.
+     */
     private void call() {
         boolean skipAuto = autoOnce;
         autoOnce = false;
@@ -3961,13 +3966,27 @@ final class TodoButton {
         dropDictation();
         stopAudio(true);
         stopWake(); // the call needs the microphone now, not at the next followWake
-        collapse();
-        Intent intent = new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route);
         callChat = headId;
         callCompany = link.origin();
+        callName = headTitle;
         callInitial = DotCall.initial(headTitle);
-        DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime());
+        callRoute = route;
         agentInitial(link, headId);
+        // Behind the panel the page may open the microphone: the panel's window is this app's, so the app counts as in use. A
+        // locked phone keeps the way through its lock.
+        if (look == Look.PANEL && !locked() && MainActivity.callBehind(route)) {
+            endTyping();
+            if (pick.getVisibility() == View.VISIBLE) togglePick();
+            DotCall.PHONE.askQuiet(SystemClock.elapsedRealtime());
+        } else callInApp();
+    }
+
+    /** The call's way through the app: no page is alive behind the bubble, or it did not take the call in time (DotCall.Over.APP). */
+    private void callInApp() {
+        callPanel = look == Look.PANEL;
+        collapse();
+        Intent intent = new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute);
+        DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime());
         if (!UnlockThen.open(service, intent)) {
             DotCall.PHONE.drop();
             show(Look.PANEL);
@@ -3976,8 +3995,19 @@ final class TodoButton {
         }
     }
 
+    private String callRoute, callName; // the call that was tapped: its place in the page, and the chat's name for the line
+    private String callSaid; // what the panel's line says of the call, so only a change of it replaces another line
+    private boolean callPanel; // the panel was open when the app had to come up: it is there again when the app steps back
+
+    /** The app stepped back behind the bubble's connected call: the panel the person called from is open again. */
+    void callBack() {
+        if (callPanel && root != null && look != Look.PANEL && !locked()) show(Look.PANEL);
+        callPanel = false;
+    }
+
     private boolean seeking;
     private boolean autoOnce; // the call() right after the Auto pick goes on without asking again
+    private String callWords; // the words last said to Call: while the draft still holds them they name whom
 
     /** The take that says whom to call (Stanislaus, 20.12.2026), and when it began; null while Call does not listen. */
     private Dictation callTake;
@@ -4036,11 +4066,14 @@ final class TodoButton {
 
     /**
      * Auto (CEO 15.12.2026, chat #83): the PC picks the chat from the words in the draft (calls.auto) and posts them there;
-     * the call then opens in that chat and the words leave the draft. No pick or no answer: the head's chat, as before.
+     * the call then opens in that chat and the words leave the draft. No pick or no answer: the head's chat, as before – except
+     * for words that were said to Call (Stanislaus, 22.12.2026: "da will ich lieber sagen können, wen ich anrufen will"):
+     * someone was named, so another chat would be the wrong person. Then the chooser asks back and Call listens again.
      */
     private void callAuto(UseLink link, String words) {
         if (seeking) return;
         seeking = true;
+        boolean spoken = words.equals(callWords);
         say(null); // no line while the PC picks (20.12.2026: no explanations)
         try {
             quickWork.execute(() -> {
@@ -4058,6 +4091,12 @@ final class TodoButton {
                 main.post(() -> {
                     seeking = false;
                     if (closed) return;
+                    if (BubbleTarget.asksBack(spoken, chat)) {
+                        if (field != null && words.equals(field.getText().toString().trim())) field.setText(""); // else the next tap would not listen
+                        say(BubbleTarget.whom(words));
+                        if (pick != null && pick.getVisibility() != View.VISIBLE) togglePick();
+                        return;
+                    }
                     if (chat != null) {
                         headId = chat[0];
                         if (chat[1] != null) headTitle = chat[1];
@@ -4142,16 +4181,32 @@ final class TodoButton {
         DotCall.Over over = DotCall.PHONE.due(SystemClock.elapsedRealtime());
         if (over == DotCall.Over.NO) { callChanged(); return; }
         if (over == DotCall.Over.ENDED) { callEnded(); return; }
+        if (over == DotCall.Over.APP) { // Android put the page to sleep, or it got no microphone there
+            android.util.Log.w("AutarkCall", "the page behind the bubble did not take the call: the app comes up");
+            callInApp();
+            return;
+        }
         callFailure(callCompany, callChat, "call-not-started");
         if (root != null) { show(Look.PANEL); say("The call could not start."); }
+    }
+
+    /** The panel stays open during its own call (22.12.2026), so the same icon ends it meanwhile: a red hang-up. */
+    private void renderCallIcon() {
+        if (callIcon == null) return;
+        boolean on = DotCall.PHONE.active();
+        callIcon.setImageResource(on ? R.drawable.ic_todo_hangup : R.drawable.ic_todo_call);
+        callIcon.setContentDescription(on ? "End call" : BubbleTarget.calls(headId, headGone, headTitle)); // no line under it (Stanislaus, 20.12.2026: no explaining texts)
     }
 
     /** The dot during the bubble's call: fully visible, a ring (white while it connects, orange once live) and the agent's
      *  initial. Without a call it only takes back its own look (a hold's ring and a send's tick are theirs). */
     private void renderCall() {
-        if (dot == null || root == null) return;
         DotCall.Dot state = DotCall.PHONE.dot();
         boolean on = state != DotCall.Dot.NONE;
+        renderCallIcon();
+        String says = BubbleTarget.callSays(state, callName);
+        if (!java.util.Objects.equals(says, callSaid)) { callSaid = says; say(says); }
+        if (dot == null || root == null) return;
         if (!on && !callShown) return;
         callShown = on;
         dot.setAlpha(on ? 1f : 0.72f);

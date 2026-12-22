@@ -109,6 +109,13 @@ public final class UseService extends AccessibilityService {
     /** The Autark app's main screen is in front (MainActivity tells; the main thread): read when the to-do button appears. */
     private static volatile boolean appFront;
 
+    /** MainActivity stepped back behind the bubble's connected call (TodoButton.callBack). Main thread only. */
+    public static void callBack() {
+        UseService service = current;
+        TodoButton button = service == null ? null : service.todo;
+        if (button != null) button.callBack();
+    }
+
     /** MainActivity came to the front or left it: the resting to-do button is hidden in the open app and returns after it (DotDodge). */
     public static void appFront(boolean front) {
         appFront = front;

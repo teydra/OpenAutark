@@ -11,11 +11,11 @@ import { toastError } from '../../lib/toasts.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { conversationAvailable, stopVoice } from '../composer/voice.ts';
 import { CallCard } from './CallCard.tsx';
-import { answerRing, joinCall, startCall } from './call-start.ts';
+import { answerRing, joinCall } from './call-start.ts';
 import { takeRing } from '../../calls/accepted-call.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
-import { joinRoomPath } from '../../calls/join-room.ts';
+import { callTap, joinRoomPath } from '../../calls/join-room.ts';
 import { conversationMap } from '../../lib/store.ts';
 import { demo, demoHere, demoSeat, dropLive, liveInChat, startScoped } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
@@ -103,28 +103,26 @@ function CallLeave(props: { chat: ConversationSummary }) {
 /** The header's call cell: Call → End in the same box (busy while it starts); Answer / Join while this chat's call rings or runs elsewhere. */
 export function useCallCell(chat: ConversationSummary): HeaderCell {
   const [busy, setBusy] = useState(false);
+  const live = liveCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
+  const start = () => {
+    setBusy(true);
+    // A room's call is a meeting – joining it goes to its own screen (meeting/MeetingView.tsx)
+    void callTap(chat, live, { answer: answerCall, enter: joinRoom, meeting: (id) => navigate({ view: 'meeting', chat: id }) })
+      .catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
+  };
   // The floating to-do button's Call opens this chat with its call asked for (lib/router.ts callRequest)
   const asked = callRequest.value === chat.id;
   useEffect(() => {
     if (!asked) return;
     callRequest.value = null;
     if (!callable(chat) || talking(chat.id)) return;
-    setBusy(true);
-    void startCall(chat.id).catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
+    start();
   }, [asked, chat.id]);
   if (!callable(chat)) return { id: CALL_CELL, placeholder: true };
   if (inCallHere(chat.id)) return { id: CALL_CELL, slot: <CallLeave chat={chat} /> };
-  const live = liveCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
   // A chat with a standing voice room is joined directly, without opening the ringing call sheet.
   const group = joinsDirectly(chat);
   if (!live && !busy && !group) return { id: CALL_CELL, slot: <CallStart chat={chat} /> };
-  const start = () => {
-    setBusy(true);
-    // A room's call is a meeting – joining it goes to its own screen (meeting/MeetingView.tsx)
-    if (chat.settings.room && live?.state !== 'ringing') navigate({ view: 'meeting', chat: chat.id });
-    const started = live?.state === 'ringing' ? answerCall(chat.id, live.callId) : joinRoom(chat.id, live?.callId);
-    void started.catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
-  };
   const label = live ? (live.state === 'ringing' ? 'Answer' : 'Join') : group ? 'Join' : 'Call';
   return { id: CALL_CELL, icon: 'phone', label, busy, class: 'call-cell call-start', onClick: start };
 }
