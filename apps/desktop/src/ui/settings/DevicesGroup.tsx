@@ -1,5 +1,5 @@
 // Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*):
-// "This phone" (a phone or browser only): install, notifications, shared files, forget.
+// "This phone" (a phone or browser only): install, notifications, shared files, this phone as a PC (PhonePcRow.tsx), forget.
 // "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
 // others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
@@ -33,6 +33,7 @@ import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORG
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 import { InviteRows } from './InviteRows.tsx';
+import { PhonePcRow } from './PhonePcRow.tsx';
 import { hereTitle } from './place.ts';
 import { modeTitle } from './security-model.ts';
 import { shownPc } from './SecurityPage.tsx';
@@ -108,7 +109,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
 }
 
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */
-function BrowserRows() {
+function BrowserRows(props: { ceo: boolean }) {
   const inline = useInline();
   const nativeApp = inNativeApp(); // notifications belong to the native app, not its WebView
   const androidApp = isAndroidApp();
@@ -142,6 +143,7 @@ function BrowserRows() {
           <button type="button" class="button ghost small" onClick={() => { sendNative({ t: 'ai.consent' }); }}>Change</button>
         </Row>
       )}
+      <PhonePcRow ceo={props.ceo} />
       {isPhoneApp() && (
         <Row label="Forget this phone" hint={FORGET_HINT}>
           <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Forget</button>
@@ -170,7 +172,7 @@ export function DevicesGroup() {
   const wakes = wakesFromHere(rpc.status.value === 'open', ownWay()); // a Wake pressed here has a way to go
   return (
     <>
-      {platform !== 'desktop' && <BrowserRows />}
+      {platform !== 'desktop' && <BrowserRows ceo={ceo} />}
       {can('remote.state') && <AddRows remote={remote.data} relay={relay.data} />}
       {can('devices.list') && (
         <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined}>

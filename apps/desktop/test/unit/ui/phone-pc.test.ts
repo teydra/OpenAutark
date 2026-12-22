@@ -1,0 +1,110 @@
+// 22.12.2026 "This phone as a PC": the page's side of the Android app's switch (src/ui/lib/phone-pc.ts) – the row's state
+// comes only from a well-formed app message, every state the app can be in has words that say what helps, the join code goes
+// to the app's port and only when one is needed, and a PC removed on another device is seen. The app's side is tested in
+// apps/android test/phonepc/PcRunTest.java, the two together on an emulator (tools/phonepc/join.sh).
+// Owns: these assertions. Never: a real app, phone or company.
+
+import { afterEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { phonePcDevice, phonePcGoodbye, phonePcHint, phonePcQuestion, readPhonePc, removedElsewhere, removePhonePc, startPhonePc, stopPhonePc, type PhonePcState } from '../../../src/ui/lib/phone-pc.ts';
+import { adoptPort, onNative, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
+import { SECTIONS } from '../../../src/ui/settings/sections.ts';
+
+const open: MessagePort[] = [];
+afterEach(() => { resetNativePort(); for (const port of open.splice(0)) port.close(); });
+
+/** The app's message while nothing was ever switched on (PhonePc.state). */
+const FRESH = { t: 'phonePc', available: true, on: false, state: 'off', joined: false, here: true, installed: false, fetchMb: 45, keepMb: 120, name: 'Galaxy S23 (Linux)' };
+const state = (more: Record<string, unknown> = {}): PhonePcState => { const read = readPhonePc({ ...FRESH, ...more }); assert.ok(read); return read; };
+const pc = (more: object = {}) => ({ id: 'dev_pc', kind: 'pc' as const, status: 'online' as const, caps: { onPhone: 'dev_phone' }, ...more }) as unknown as Parameters<typeof phonePcDevice>[1][number];
+
+test('the row follows the app\'s message, off by default, and ignores anything malformed', () => {
+  const fresh = state();
+  assert.equal(fresh.on, false);
+  assert.equal(fresh.phase, 'off');
+  assert.equal(readPhonePc({ t: 'phonePc' }), null, 'the page\'s own question');
+  assert.equal(readPhonePc({ ...FRESH, on: 'yes' }), null);
+  assert.equal(readPhonePc({ ...FRESH, state: 'melting' }), null);
+  assert.equal(readPhonePc({ ...FRESH, name: 'x'.repeat(900) })?.name.length, 60);
+  assert.equal(state({ state: 'setup', on: true, done: 5, total: 10 }).percent, 50);
+  assert.equal(state({ state: 'setup', on: true, done: 5, total: 0 }).percent, undefined, 'a server that names no size');
+});
+
+test('the question before the first time says what is fetched, what stays and what it is called; nothing is fetched twice', () => {
+  const first = phonePcQuestion(state()).body;
+  assert.match(first, /45 MB/); assert.match(first, /120 MB/); assert.match(first, /Galaxy S23 \(Linux\)/); assert.match(first, /battery/);
+  assert.doesNotMatch(phonePcQuestion(state({ installed: true })).body, /MB/);
+});
+
+test('every state has its words, a failure says what helps', () => {
+  const hint = (more: Record<string, unknown>, gone = false) => phonePcHint(state(more), gone);
+  assert.equal(hint({ on: true, state: 'setup', step: 'download', done: 34, total: 100 }), 'Downloading its Linux · 34 %');
+  assert.equal(hint({ on: true, state: 'setup', step: 'packages', done: 0, total: 0 }), 'Installing its programs');
+  assert.equal(hint({ on: true, state: 'joining' }), 'Joining this company');
+  assert.match(hint({ on: true, state: 'on' }), /^On as “Galaxy S23 \(Linux\)”/);
+  assert.match(hint({ on: true, state: 'again', why: 'offline', pause: 5000 }), /connection/);
+  assert.equal(hint({ on: true, state: 'again', why: 'ended', pause: 120_000 }), 'It stopped and it tries again in 2 min');
+  assert.match(hint({ on: true, state: 'again', why: 'ended', pause: 5000 }), /in a moment$/);
+  assert.equal(hint({ on: true, state: 'failed', why: 'space', needed: 350 * 1024 * 1024, free: 120 * 1024 * 1024 }), 'Not enough free space: it needs 350 MB, 120 MB are free. Free some, then try again.');
+  assert.equal(hint({ on: true, state: 'failed', why: 'join', detail: 'This code was used already.' }), 'It could not join this company: This code was used already. Try again.');
+  for (const why of ['offline', 'download', 'packages', 'code', 'join', 'ended', 'other']) assert.match(hint({ on: true, state: 'failed', why }), /[Tt]ry again( in a few minutes)?\.$/, why);
+  assert.match(hint({ joined: true }), /files stay/);
+  assert.match(hint({ here: false }), /another of your companies/);
+  assert.match(hint({ available: false }), /64-bit/);
+  assert.match(hint({ on: true, state: 'on' }, true), /removed from this company/);
+});
+
+test('the words match what the app can say', () => { // the Java names are the app's codes (PhonePc.state lowers them)
+  const java = readFileSync(new URL('../../../../android/app/src/site/java/com/teydralab/autark/android/phonepc/PcRun.java', import.meta.url), 'utf8');
+  const names = (kind: string) => java.match(new RegExp(`enum ${kind} \\{([^}]+)\\}`))![1]!.split(',').map((name) => name.trim().toLowerCase());
+  for (const name of names('State')) assert.ok(readPhonePc({ ...FRESH, state: name }), name);
+  const other = phonePcHint(state({ on: true, state: 'failed', why: 'other' }), false);
+  for (const why of names('Why').filter((name) => !['none', 'ended', 'other'].includes(name))) assert.notEqual(phonePcHint(state({ on: true, state: 'failed', why }), false), other, why);
+});
+
+test('removed on another device: seen once it had joined and the list is here, never while it joins or without a list', () => {
+  const joined = { on: true, state: 'on', joined: true, phone: 'dev_phone' };
+  assert.equal(removedElsewhere(state(joined), [pc()]), false);
+  assert.equal(removedElsewhere(state(joined), []), true);
+  assert.equal(removedElsewhere(state(joined), [pc({ status: 'revoked' })]), true);
+  assert.equal(removedElsewhere(state(joined), [pc({ caps: { onPhone: 'dev_other' } })]), true, 'another phone\'s PC is not this one');
+  assert.equal(removedElsewhere(state(joined), undefined), false, 'no PC answers this page');
+  assert.equal(removedElsewhere(state({ ...joined, state: 'joining' }), []), false);
+  assert.equal(removedElsewhere(state({ ...joined, joined: false }), []), false);
+  assert.equal(removedElsewhere(state({ ...joined, here: false }), []), false, 'the list is another company\'s');
+  assert.equal(phonePcDevice(state(joined), [pc({ id: 'dev_a', caps: {} }), pc()])?.id, 'dev_pc');
+});
+
+test('the goodbye says that its files go, and when its entry stays', () => {
+  assert.match(phonePcGoodbye(false).body, /every file agents kept/);
+  assert.match(phonePcGoodbye(true).body, /until a CEO removes it/);
+});
+
+test('switching goes to the app, the code only when there is one; without the app nothing is sent', async () => {
+  assert.equal(startPhonePc('AJ1-x'), false);
+  const channel = new MessageChannel();
+  open.push(channel.port2);
+  const got: unknown[] = [];
+  const all = new Promise<void>((resolve) => { channel.port2.onmessage = (event: MessageEvent) => { got.push(JSON.parse(event.data as string)); if (got.length === 4) resolve(); }; });
+  adoptPort(channel.port1);
+  startPhonePc('AJ1-x'); startPhonePc(); stopPhonePc(); removePhonePc();
+  await all;
+  assert.deepEqual(got, [{ t: 'phonePc', on: true, code: 'AJ1-x' }, { t: 'phonePc', on: true }, { t: 'phonePc', on: false }, { t: 'phonePc', remove: true }]);
+});
+
+test('a page that opens Settings later still gets the last state', async () => {
+  const channel = new MessageChannel();
+  open.push(channel.port2);
+  adoptPort(channel.port1);
+  const first = new Promise<void>((resolve) => { onNative('phonePc', () => resolve()); });
+  channel.port2.postMessage(JSON.stringify(FRESH));
+  await first;
+  let late: Record<string, unknown> | undefined;
+  onNative('phonePc', (msg) => { late = msg; });
+  assert.equal(late?.name, 'Galaxy S23 (Linux)');
+});
+
+test('Settings search finds the switch under Devices', () => {
+  assert.ok(SECTIONS.find((section) => section.id === 'devices')?.keywords.includes('this phone as a pc'));
+});
