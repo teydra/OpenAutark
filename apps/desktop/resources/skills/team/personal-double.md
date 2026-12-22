@@ -50,7 +50,8 @@ So what comes from private chats goes into the double's own notes (`memory.write
 corrections on its replies included, never into `references/` or `people/`: those are for what everyone may know about the
 person, every agent's search finds them, and a company the person starts later on this PC may take them along. Only a
 general rule that the person would say in front of everyone ("I never promise a date on the phone") goes to
-`references/<the person>`. What other people wrote in those chats serves only to understand the answer.
+`references/human`, for a colleague to `references/<their per_… id>`. What other people wrote in those chats serves only
+to understand the answer.
 
 The same care holds for each reply. What one chat or the calendar shows about the person goes into another chat only as far
 as they themselves tell that recipient such things: a customer reads "Donnerstag geht nicht", not that it is the doctor.

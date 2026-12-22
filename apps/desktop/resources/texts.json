@@ -676,8 +676,8 @@
    ]
   },
   "skills/memory/references.md": {
-   "v": 1,
-   "sha256": "19e8da01bcb46c5b51f25fd017c882d998d48b8ed0065322e7c841915b675b75",
+   "v": 2,
+   "sha256": "1e5d25ed7efd41f972aa119b5714e7990f7623cb03523433363141cf986b98e2",
    "minApp": "0.3.75",
    "uses": [
     "knowledge.find",
@@ -938,8 +938,8 @@
    ]
   },
   "skills/team/personal-double.md": {
-   "v": 3,
-   "sha256": "dbbc2d5272e480b469e2bf8a5f9ffe78654a8a3c53c06c46722e27d9eb46ff42",
+   "v": 4,
+   "sha256": "b40b234e4d6b2b1be9e3cb627547e46d62fe92231e03b41250a4ac0fbcfee9fd",
    "minApp": "0.3.76",
    "uses": [
     "agents.create",

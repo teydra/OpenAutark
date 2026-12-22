@@ -41,10 +41,11 @@ test('a double of the person is not their assistant, in any mode and however old
   }
 });
 
-test('a double with a helper of its own leads, yet never stands in as the assistant, also where nobody else would', () => {
+test('a double whose helper has a helper leads a team, yet never stands in as the assistant, also where nobody else would', () => {
   const f = dayFixture();
   f.org.add(agent('ag_double', 'Dana', { template: 'double', mode: 'general', createdAt: 0 }));
   f.org.add(agent('ag_help', 'Hugo', { template: 'worker', createdAt: 1, managerId: 'ag_double' }));
+  f.org.add(agent('ag_help2', 'Hedi', { template: 'worker', createdAt: 1, managerId: 'ag_help' }));
   assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID), undefined);
   f.org.add(manager());
   assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID)?.id, 'ag_mgr');
