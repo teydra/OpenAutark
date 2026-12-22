@@ -50,7 +50,7 @@ const speak = generationTool<SpeakArgs>({
       language: { type: 'string', maxLength: 8, description: "ISO code; default the text's." },
       name: NAME,
       send: { type: 'boolean', description: `true: posts it into the chat as my voice message, said as I would say it to them; at most ${VOICE_MESSAGE_CHARS} characters, about two minutes.` },
-      to: { type: 'string', minLength: 1, maxLength: 200, description: 'With send: a chat or task id; default this chat.' },
+      to: { type: 'string', minLength: 1, maxLength: 200, description: 'The chat or task id it goes to, which sends it as well; default this chat.' },
       force: { type: 'boolean', description: 'After held: true, once I have read the new lines and mine still adds something.' },
     },
     required: ['text'], additionalProperties: false,

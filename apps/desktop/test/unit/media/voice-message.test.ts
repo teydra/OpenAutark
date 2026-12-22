@@ -65,6 +65,8 @@ test('send: the speech is my line in the chat, drawn like a person\'s voice mess
 test('a length the library knows goes along with the line, so the player has it before the sound is there', async () => {
   const s = await setup();
   try {
+    await s.speak({ text: 'Bin da.', send: true }); // brand new, and this provider names no length
+    assert.equal(s.lines().at(-1)!.attachments[0]!.durationMs, 2000, 'measured before the line goes out');
     const first = await s.speak({ text: 'Noch da?' });
     await s.media.idle(); // measured
     await s.speak({ text: 'Noch da?', send: true }); // the same sound again
