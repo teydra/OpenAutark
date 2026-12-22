@@ -139,7 +139,9 @@ tested on an arm64 Linux machine with the same proot, not inside Android. Nobody
 
 ## Next stages
 
-Each is one pull request, and each gives the person something.
+Each is one pull request, and each gives the person something. One rule for all of them: `LinuxHome` rebuilds `root` from nothing when
+the app brings a new runtime or another Alpine, so companies, repositories and installed CLIs belong in a folder beside it that is shown
+inside (proot can bind one), never in `root` itself. Today only the test's own work lies there.
 
 1. **This phone as one of your PCs.** The runtime starts with `--join`, behind a switch in the website app (off). *The phone appears
    under Devices, and agents work on it while the PC is off.*
