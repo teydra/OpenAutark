@@ -96,7 +96,10 @@ function refreshAgent(agentId: string): void {
   if (timers.has(agentId)) return;
   timers.set(agentId, setTimeout(() => {
     timers.delete(agentId);
-    void loadSplits({ agentId, limit: AGENT_LIMIT });
+    const query = { agentId, limit: AGENT_LIMIT };
+    const older = inflight.get(JSON.stringify(query));
+    // A read still in flight may have been answered before this change: read again once it is back, instead of sharing it.
+    if (older) void older.then(() => loadSplits(query)); else void loadSplits(query);
   }, COALESCE_MS));
 }
 

@@ -227,6 +227,9 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   await go(`#/chat/${launch.id}`, '.message-scroller');
   await expectStable(page, chatFixed, openBar);
   assert.equal(await page.locator('.live-bar .live-bar-parts').count(), 1, 'one line per running group in the bar');
+  // 22.12.2026: the header's "1 part working" follows the live activity at once, the rows a read 250 ms later (split-model.ts
+  // COALESCE_MS). A bar opened in between still shows #2 running (CI, PR 929, twice) – wait for the read, then compare.
+  await page.waitForFunction(() => document.querySelectorAll('.live-bar-parts .split-icon')[1]?.classList.contains('done'), null, { timeout: 10_000 }).catch(() => undefined);
   assert.deepEqual(await live.locator('.split-icon').evaluateAll((icons) => icons.map((i) => i.className.replace('split-icon ', ''))), ['running', 'done', 'waiting']);
   assert.equal(await live.locator('.split-icon.running .spinner').count(), 1);
   // The running part names the model it runs on (the live activity's – its run row gets the model only when it ends).
