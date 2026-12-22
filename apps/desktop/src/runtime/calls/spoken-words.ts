@@ -22,8 +22,6 @@ const END_SURE = 12;
 const END_NEAR = 18;
 /** A recognizer writes it in up to so many pieces; three only as a reason to ask ("the mission is complete"). */
 const END_PARTS = 3;
-/** "Oh no cancel": a sentence that may be the stop word's. A longer one that ends with it is a request ("… and if it fails, stop"). */
-const STOP_WORDS = 3;
 
 const STOP = new Set(['stop', 'stopp', 'abbrechen', 'abbruch', 'cancel']);
 const CALL = new Set(['call', 'ring', 'phone', 'dial', 'ruf', 'rufe', 'ruft', 'anrufen', 'anruf', 'telefonieren', 'telefonier', 'telefoniere']);
@@ -150,13 +148,4 @@ export function verb(said: readonly string[], names: readonly number[] = []): { 
     if (at >= 0) return { kind, heard: lead[at] };
   }
   return undefined;
-}
-
-/** What the last words may be meant as: a command word stands in them, though it may as well belong to a request ("… and call Thomas"). */
-export function mayMean(last: readonly string[]): { call: boolean; stop: boolean } {
-  const end = last.at(-1) ?? '';
-  return {
-    call: last.some((word) => CALL.has(word) || JOIN.has(word) || TALK.has(word)),
-    stop: (last.length <= STOP_WORDS && STOP.has(end)) || (last.length === 1 && STOP_LIKE.test(end)),
-  };
 }
