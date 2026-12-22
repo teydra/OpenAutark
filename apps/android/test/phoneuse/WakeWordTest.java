@@ -157,7 +157,7 @@ public final class WakeWordTest {
                 "the page's voice: the listener lets go first");
         // put away, the bubble comes out for the words alone and goes again; a restart leaves nobody deaf until the app is opened
         String away = part(button, "    private boolean putAway() {", "\n    }");
-        check(away.contains("if (!summoned") && away.contains("engaged()") && away.contains("awaiting != null") && away.contains("!draftEmpty()"),
+        check(away.contains("if (!summoned") && away.contains("engaged()") && away.contains("awaiting != null") && away.contains("|| !draftEmpty()"),
                 "a called-out bubble stays while anything of the person's is in it");
         check(part(button, "    private void sync() {", "boolean locked").contains("if (UseLink.linked() == null && Hotword.on(service)) MainActivity.linkBehind(service);"),
                 "after a restart the link stands without the app's screen");
@@ -169,6 +169,18 @@ public final class WakeWordTest {
         check(follow.contains("(wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake();") && button.contains("        wakeDark = dark;\n        wakeAny ="),
                 "locked or unlocked meanwhile: the listener starts anew with that state's limit");
         check(follow.contains("if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && on && darkToo && pc != null) stayAwake();") && button.contains("wakeAwake.acquire(3 * Hotword.CHECK_MS);"), "the dark phone's processor stays on only while it listens, by a time limit");
+        // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note
+        String sends = part(button, "        @Override public void send(String text, java.util.function.Consumer<Boolean> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
+        check(sends.contains("if (wakeFrom != Look.PANEL && !draftEmpty()) { sendAlone(text); return; }") && sends.indexOf("sendAlone(text)") < sends.indexOf("putWords(text);"),
+                "an unfinished line in the closed panel does not go along");
+        check(alone.contains("put(company, spokenBody(text, page), new TodoPost(), page, new ArrayList<>(), choice, false, null);") && !alone.contains("draftSent()") && alone.contains("holdToPanel(text, problem[0]);"),
+                "it stays, with its files, and a note that could not go waits behind it");
+        // the same run, Android 12: after the panel's first opening Android gives no picture until a restart, and the note waited for a tap
+        String submits = part(button, "    private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace) {", "\n    }");
+        check(sends.contains("handsFree = true;\n            submit();\n            handsFree = false;") && submits.contains("boolean spoken = handsFree;") && submits.contains("if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace); return; }")
+                && alone.contains("pictureIfAny(picture)") && button.contains("BubbleChat.withNote(text, NO_PAGE_NOTE)"),
+                "a spoken note goes without a picture that cannot be taken, and says so");
+        check(away.contains("!draftEmpty() && !currentText().equals(leftDraft)"), "and it keeps no called-out bubble on the screen");
         // on the locked phone it may not be the owner (BubbleLock): the callee hears so before the call, the agents with the request
         String voice = part(button, "    private void callByVoice(", "    private boolean spokenCall;");
         String dark = voice.substring(voice.indexOf("if (!dark)"));
