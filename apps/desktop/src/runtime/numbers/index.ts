@@ -1,5 +1,5 @@
 // The numbers island's door (identity-sync §3.1, P4 30.11.2026): users and devices by number, this device's stamps
-// (`u.d.c`, shared/stamp.ts) and the legend. One list each, every entry the next free number for ever; a device's counter
+// (`u.d.c`, shared/stamp.ts); the prompt names them (context/environment.ts). One list each, every entry the next free number for ever; a device's counter
 // per user is written before a stamp leaves. Numbers come in at the doors where a user or device comes in today – a hire,
 // a person added, a device row stored (devices/repo.ts upsert: pairing, accepting a phone, a browser, the devices list) – through
 // giveUser / giveDevice; the start numbers what still has none (ensure.ts, the converter of §4 as built). Every number given
@@ -17,7 +17,6 @@ import { newId, type IdPrefix } from '../../shared/ids.ts';
 import { parseStamp, stampOf, type Stamp } from '../../shared/stamp.ts';
 import { deviceEntries, deviceEntry, memberHere, userEntries } from './entries.ts';
 import { numberMissing, type Given } from './ensure.ts';
-import { legendText } from './legend.ts';
 import { join, moveFolders, put, take } from './lists.ts';
 import { OWNER_REF, addUser, bumpCounter, counterOf, deviceRow, numberDevice, raiseCounter, selfNumbers, userByNumber, userByRef, writeCommOnly, writeSecurity, type DeviceRow } from './store.ts';
 import type { DeviceEntry, Numbers, Renumbered } from './types.ts';
@@ -26,7 +25,6 @@ export type { DeviceEntry, Numbers, Renumbered, UserEntry } from './types.ts';
 export { numberMissing } from './ensure.ts';
 export { selfNumbers } from './store.ts';
 export { mergeNumbers } from './merge.ts';
-export { LEGEND_DEVICES, LEGEND_USERS } from './legend.ts';
 
 type Announce = (list: 'users' | 'devices', n: number) => void;
 
@@ -167,6 +165,5 @@ export function createNumbers(deps: NumbersDeps): Numbers {
       const ids = put(db, input, announce);
       if (ids.length) moveFolders(roots, ids, deps.log);
     },
-    legend: () => legendText(users(), deviceEntries(db, ownerN()), self()),
   };
 }

@@ -14,6 +14,7 @@ import { applyPendingRestore, restorePending } from '../portability/restore.ts';
 import type { Network } from './network.ts';
 import { stopCalls } from '../calls/wiring.ts';
 import { stopCalendar } from './calendar.ts';
+import { stopCloud } from './cloud.ts';
 import { closeCatalogs } from '../library/catalog.ts';
 import { clearBrowserTmp } from '../secrets/browser-copy.ts';
 import type { Core } from './services.ts';
@@ -54,6 +55,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'dispatcher', run: () => core.dispatcher.stop() },
     { name: 'calls', run: () => stopCalls(s) }, // realtime sessions close
     { name: 'calendar', run: () => stopCalendar(s) }, // B-041: the keep-awake hold and calendar sync stop before the engines
+    { name: 'cloud', run: () => stopCloud(s) }, // 2.1.107: its waits end; a job goes on on its machine
     { name: 'account monitor', run: () => core.accountMonitor.stop() },
     { name: 'sign-ins', run: () => s.accounts.dispose?.() },
     { name: 'apps', run: () => s.apps?.stop() }, // connector sign-ins and the connectors watcher end, connections and servers close

@@ -45,7 +45,7 @@ function rig(t: TestContext) {
     secrets: { redact: (text: string) => text.replaceAll('hunter2', '•••') },
     settings: { get: () => ({ preferences: { closeUnused: pc.closeUnused }, security: { mode: pc.mode } }) },
     decisions: { available: () => true, decide: async (request: { context: string }) => { pc.asked.push(request.context); return pc.answer; } },
-    paths: { logs: path.join(dir, 'logs'), temp: path.join(dir, 'tmp') }, clock: { now: () => Date.UTC(2026, 11, 19, 12) }, log: { info: () => undefined, warn: () => undefined },
+    paths: { logs: path.join(dir, 'logs'), temp: path.join(dir, 'tmp'), data: path.join(dir, 'data') }, clock: { now: () => Date.UTC(2026, 11, 19, 12) }, log: { info: () => undefined, warn: () => undefined },
   } as unknown as RuntimeServices;
   const ctx = { agent: { id: 'ag_1', name: 'Mira' }, services: s, status: () => undefined, signal: new AbortController().signal } as unknown as ToolContext;
   const tool = memoryTool(computer);
@@ -110,10 +110,11 @@ test('refused, with nothing closed: in use, unknown, switched off, another agent
 });
 
 test('the regular cleaning closes only on a clear yes, in a mode in which Autark decides, with the switch on', async (t) => {
+  const taskNotes: string[] = []; // stands in for the change of this PC's real scheduled tasks
   const run = async (change: (pc: ReturnType<typeof rig>['pc']) => void) => {
     const r = rig(t);
     change(r.pc);
-    const cleanup = createPcCleanup(r.s, r.computer);
+    const cleanup = createPcCleanup(r.s, r.computer, async (note) => { taskNotes.push(path.basename(note)); return []; });
     await cleanup.tick();
     cleanup.stop();
     return r;
@@ -130,6 +131,7 @@ test('the regular cleaning closes only on a clear yes, in a mode in which Autark
     (pc) => { pc.mode = 'secure'; },
     (pc) => { pc.free = 6 * GIB; },
   ] satisfies ((pc: ReturnType<typeof rig>['pc']) => void)[]) assert.deepEqual((await run(change)).pc.closed, []);
+  assert.deepEqual(taskNotes, ['hidden-tasks.md'], 'one look at the scheduled tasks for all these rounds');
 });
 
 function script(answer: string, platform: NodeJS.Platform = 'win32') {

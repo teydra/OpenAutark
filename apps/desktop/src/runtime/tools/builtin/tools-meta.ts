@@ -43,6 +43,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'memory.': 'memory remember note fact preference pin pinned forget',
   'skills.': 'skill procedure instructions how-to save write',
   'media.': 'image picture photo video audio sound music speech voice transcribe generate draw clip',
+  'media.speak': 'send message voicemail sprachnachricht read aloud tts', // 2.1.122: "send a voice message" found the agents' voices
   'browser.': 'browser website page site click form login sign-in tab download',
   'computer.': 'screen desktop window mouse keyboard click app gui',
   'phone.': 'phone android mobile adb smartphone', // 17.11.2026: phone questions found mail tools
@@ -73,6 +74,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'files.edit': 'edit replace change line string patch modify',
   'files.delete': 'delete remove erase clean cleanup rmdir rd rm recursive worktree node_modules dist folder trash recycle bin gone permanent permanently for good', // task_7ja3mcr6
   'shell.': 'terminal command run script bash powershell cmd console linked pc remote secret env environment',
+  'cloud.': 'cloud machine vm server linux remote job build compile test long download convert background run elsewhere',
   'web.': 'web internet search url page online',
   'models.': 'model llm compare stronger cheaper',
   'devices.': 'pc device linked computer transfer send fetch',
@@ -243,7 +245,7 @@ function families(specs: readonly ToolSpec[]): string {
 /** What a family holds, in a few words, where its name alone does not say it (tools.find's description). */
 const FAMILY_WORDS: Readonly<Record<string, string>> = {
   accounts: 'model accounts', agents: 'colleagues, split parts', app: 'this app', apps: 'connected services', browser: 'web pages',
-  call: 'live voice', computer: "a PC's screen, mouse and keyboard", devices: 'linked PCs', folders: 'folders kept alike on linked PCs',
+  call: 'live voice', cloud: 'whole jobs on a cloud machine', computer: "a PC's screen, mouse and keyboard", devices: 'linked PCs', folders: 'folders kept alike on linked PCs',
   library: 'shared skills', media: 'pictures, sound, video', phone: 'Android phones', ui: 'rich answers',
 };
 
