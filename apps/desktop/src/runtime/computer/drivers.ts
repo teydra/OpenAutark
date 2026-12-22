@@ -29,7 +29,7 @@ export interface DriverInfo { name: string; semantic: boolean; input: 'full' | '
 export const DRIVERS: Partial<Record<NodeJS.Platform, DriverInfo>> = {
   win32: { name: 'Windows UI Automation', semantic: true, input: 'full' },
   linux: { name: 'Linux AT-SPI', semantic: true, input: 'x11', needs: 'python3, python3-gi and gir1.2-atspi-2.0' },
-  darwin: { name: 'macOS Accessibility (AX)', semantic: true, input: 'full', needs: 'the Accessibility permission for Autark (System Settings › Privacy & Security › Accessibility)' },
+  darwin: { name: 'macOS Accessibility (AX)', semantic: true, input: 'full', needs: 'the Accessibility permission for Autark (Autark opens a window for it; also under Settings › General)' },
 };
 
 /** The platform's driver, or undefined when this PC can only be watched (screenshots). */

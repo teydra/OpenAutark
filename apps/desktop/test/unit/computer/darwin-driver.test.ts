@@ -18,7 +18,7 @@ import { securityDefaults } from '../../../src/shared/model/security-settings.ts
 import { MemoryLogger } from '../fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
-const MISSING = 'macOS has not given Autark the Accessibility permission, so this PC cannot be controlled yet. Open System Settings › Privacy & Security › Accessibility, switch Autark on and try again.';
+const MISSING = 'macOS does not let Autark control this Mac yet. Autark shows the person which switch to turn on; go on with work that needs no mouse or keyboard and try again once it is on.';
 
 /** A helper stand-in: ready line, then one answer per request (a mac without the permission refuses every control op). */
 const STAND_IN = `
@@ -28,7 +28,7 @@ console.log(JSON.stringify({ ready: true, protocol: 4, pid: process.pid, dpiAwar
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, op, args } = JSON.parse(line);
   const control = ['windows', 'tree', 'find', 'act', 'click', 'move', 'path', 'scroll', 'type', 'key'].includes(op);
-  if (control && !trusted) return console.log(JSON.stringify({ id, ok: false, error: { code: 'unavailable', message: ${JSON.stringify(MISSING)} } }));
+  if (control && !trusted) return console.log(JSON.stringify({ id, ok: false, error: { code: 'no_permission', message: ${JSON.stringify(MISSING)} } }));
   if (op === 'screenshot') return console.log(JSON.stringify({ id, ok: false, error: { code: 'unavailable', message: 'Not available from the macOS helper; the desktop app captures the screen.' } }));
   console.log(JSON.stringify({ id, ok: true, result: op === 'windows' ? [{ hwnd: 7, title: 'Notes', process: 'Notes', pid: 4242, minimized: false, foreground: true, app: false, rect: [0, 0, 800, 600] }] : { op, args } }));
 });
@@ -67,12 +67,13 @@ test('darwin helper: starts the unpacked binary without arguments and talks prot
   } finally { await r.helper.dispose(); }
 });
 
-test('darwin helper: the binary can be named (macHelper); a missing permission arrives as unavailable with the way to grant it', async () => {
+test('darwin helper: the binary can be named (macHelper); a missing permission arrives as unavailable, marked as a right of macOS', async () => {
   const r = rig(false, '/opt/test/autark-mac-helper');
   try {
-    await assert.rejects(r.helper.call('tree', {}), code('unavailable', /System Settings › Privacy & Security › Accessibility/));
-    await assert.rejects(r.helper.call('click', { x: 1, y: 1 }), code('unavailable', /Accessibility/));
-    await assert.rejects(r.helper.call('screenshot', {}), code('unavailable'));
+    const right = (marked: boolean) => (error: unknown) => code('unavailable')(error) && ((error as WorkforceError).details?.missingRight === true) === marked;
+    await assert.rejects(r.helper.call('tree', {}), code('unavailable', /shows the person which switch/));
+    await assert.rejects(r.helper.call('click', { x: 1, y: 1 }), right(true));
+    await assert.rejects(r.helper.call('screenshot', {}), right(false));
     assert.deepEqual(r.spawned.map((s) => s.command), ['/opt/test/autark-mac-helper']);
     assert.equal((await r.helper.call<{ op: string }>('ping')).op, 'ping', 'ping needs no permission');
   } finally { await r.helper.dispose(); }
@@ -105,6 +106,19 @@ test('macOS can be controlled: the app\'s process ids reach the helper\'s guard 
   assert.ok(config, 'the guard goes before the first call');
   assert.ok((config!.args.appPids as number[]).includes(4321), "Autark's own pid is guarded");
   assert.equal(secure.helper.calls.findIndex((call) => call.op === 'config') < secure.helper.calls.findIndex((call) => call.op === 'windows'), true);
+});
+
+test('a step macOS refuses tells the app which right is missing and still fails with its own words; other failures tell nothing', async () => {
+  const told: string[] = [];
+  let refusal = new WorkforceError('unavailable', MISSING, { details: { missingRight: true } });
+  const helper: HelperClient = { call: async <T>(op: HelperOp): Promise<T> => { if (op === 'config') return { ok: true } as T; throw refusal; }, running: () => true, dispose: async () => {} };
+  const services = () => ({ security: { current: () => securityDefaults('trust'), openApps: () => [] }, host: { ...host(), macRights: async (need: string) => { told.push(need); throw new Error('the window did not open'); } } }) as unknown as RuntimeServices;
+  const computer = new ComputerService({ host: host(), supervisor: { spawn: () => { throw new Error('no processes in tests'); } }, resourcesDir: '/r', log: new MemoryLogger(), helper, platform: 'darwin', services });
+  await assert.rejects(computer.windows(), code('unavailable', /does not let Autark control this Mac yet/));
+  assert.deepEqual(told, ['control']);
+  refusal = new WorkforceError('unavailable', 'The helper is busy.');
+  await assert.rejects(computer.windows());
+  assert.deepEqual(told, ['control']);
 });
 
 test('macOS in Trust mode: settings that cannot be read close input to every app, as on Windows (helper-route.ts)', async () => {

@@ -12,9 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   BaseWindow, BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, autoUpdater as nativeUpdater, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor,
-  powerSaveBlocker, protocol, safeStorage, screen, session, shell, utilityProcess,
+  powerSaveBlocker, protocol, safeStorage, screen, session, shell, utilityProcess, type MessagePortMain,
 } from 'electron';
-import type { MessagePortMain } from 'electron';
 import { IPC } from '../shared/api/desktop.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
@@ -56,6 +55,7 @@ import { AppTray } from './tray.ts';
 import { DesktopUpdates, inactiveUpdater, loadUpdater, settleAfterStart, siblingUpdates, updateFromElsewhere } from './updates-wiring.ts';
 import { MainWindow } from './window.ts';
 import { WorkspaceBrowser } from './workspace-browser.ts';
+import { wireMacRights } from './mac-rights/wiring.ts'; // 22.12.2026: macOS's rights in one window of Autark
 import { setFillRpc } from './workspace-fill.ts';
 import { SideDriver } from './side-driver/driver.ts'; // B-055 F1
 import { SideCaster } from './side-driver/caster.ts'; // B-076
@@ -123,6 +123,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
 
   // ---------------------------------------------------------------- capture
   let appWindow: MainWindow | null = null;
+  const macRights = wireMacRights({ testMode, first: !company, dir: companies?.first ?? paths.data, icon: paths.icon, args: companyArgs(company), changed: status => renderer.send(IPC.macRightsState, status), quitting: () => stop.closing(), quit: () => stop.requestStop(), log: line => log.line(line) }), offerRights = () => { if (appWindow?.focused && settings.current?.onboarding.step === 'done') macRights?.offer(); };
   // Hidden windows, each in a private session – never the person's window: MM4 video keyframes, sound and images
   // (media-analyzer.ts), light video preview copies (media-preview.ts) and the script-less PDF printer (print-pdf.ts).
   const hiddenElectron = { BrowserWindow, fromPartition: (partition: string, partitionOptions: { cache: boolean }) => session.fromPartition(partition, partitionOptions) };
@@ -131,14 +132,14 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const pdfPrinter = new PdfPrinter({ open: electronAnalyzerWindows(hiddenElectron, { partition: 'wf-print', origin: PRINT_ORIGIN, javascript: false }) });
   const capture = new Capture({
     screen, platform: process.platform,
-    getSources: sourceOptions => desktopCapturer.getSources(sourceOptions),
+    getSources: async sourceOptions => { macRights?.mayLook(); return desktopCapturer.getSources(sourceOptions); },
     appContents: () => appWindow?.browserWindow?.webContents ?? null,
     // B-055: the feedback shot includes the side browser's native view (capture.ts windowLayers)
     appLayers: () => windowLayers(appWindow?.browserWindow ?? null),
     fromBitmap: (data, size) => nativeImage.createFromBitmap(Buffer.from(data.buffer, data.byteOffset, data.byteLength), size),
   });
 
-  const meetings = new MeetingWindows({ ...hiddenElectron, preload: paths.meetingPreload, bridgeScript: () => readFileSync(paths.bridgePage, 'utf8'), platform: process.platform, screens: () => capture.screens(), getSources: sourceOptions => desktopCapturer.getSources(sourceOptions) }); // 19.12.2026
+  const meetings = new MeetingWindows({ ...hiddenElectron, preload: paths.meetingPreload, bridgeScript: () => readFileSync(paths.bridgePage, 'utf8'), platform: process.platform, screens: () => capture.screens(), getSources: async sourceOptions => { macRights?.mayLook(true); return desktopCapturer.getSources(sourceOptions); } }); // 19.12.2026
 
   // ---------------------------------------------------------------- tray, host services, runtime
   const tray = new AppTray({
@@ -219,7 +220,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request),
       image: (request) => mediaAnalyzer.image(request), preview: (request) => mediaPreview.preview(request), // 17.11.2026
     }, pdf: (html) => pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
-    meeting: ask => meetings.ask(ask),
+    meeting: ask => meetings.ask(ask), macRights: macRights && (need => macRights.need(need)),
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
     memory: { read: () => process.getSystemMemoryInfo(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
@@ -328,7 +329,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (prefs.betaVersions !== (previous?.preferences.betaVersions ?? false)) desktopUpdates.channelChanged();
     if (changed.includes('openAtLogin') || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(prefs.openAtLogin, launcher)); task.arm(); } // B-044 "Keep agents running"; wake
     const wakeHelper = next.devices?.wakeHelper !== false; // 0.3.19: "Wake while closed" – the broker's waker registration (sleeper.ts)
-    if (!previous || wakeHelper !== (previous.devices?.wakeHelper !== false)) void applyWaker(wakeHelper, waker);
+    if (!previous || wakeHelper !== (previous.devices?.wakeHelper !== false)) void applyWaker(wakeHelper, waker); if (previous?.onboarding.step !== 'done') offerRights(); // right after the first run's Start
   });
 
   // ---------------------------------------------------------------- window
@@ -345,7 +346,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       media.disarm();
       // Close ≠ quit: the tray and the runtime (agents) keep running; the tray's Quit ends them (20.11.2026: no toggle for it).
     },
-    onFocus: () => { desktopUpdates.focused(); companyMenus?.focused(); }, // at most one update check per 15 min (update-service.ts); the company list every 30 s
+    onFocus: () => { desktopUpdates.focused(); companyMenus?.focused(); offerRights(); }, // at most one update check per 15 min (update-service.ts); the company list every 30 s
     log: line => log.line(line),
   });
   appWindow = mainWindow;
@@ -357,8 +358,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     oldTabsFile: path.join(paths.data, 'workspace-tabs.json'),
     historyFile: path.join(paths.data, 'browser-history.json'),
     zoomFile: path.join(paths.data, 'workspace-zoom.json'),
-    // B-044: the person's downloads go to the runtime's workspace (runtime/system/paths.ts: <home>/Workforce; a test profile's
-    // and another company's own: <data>/workspace, runtime/root/companies.ts)
+    // B-044: the person's downloads go to the runtime's workspace (runtime/system/paths.ts; another company's own: runtime/root/companies.ts)
     downloadsDir: personalDownloads(options.testData || company ? path.join(paths.data, 'workspace') : path.join(os.homedir(), 'Workforce')),
   });
 
@@ -380,7 +380,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     media,
     appContentsId: () => mainWindow.contentsId,
     appMainFrame: () => mainWindow.mainFrame,
-    screenSources: () => desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }),
+    screenSources: async () => { macRights?.mayLook(true); return desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }); },
     primaryDisplayId: () => screen.getPrimaryDisplay().id,
     platform,
     log: line => log.line(line),
@@ -405,7 +405,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
     voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => bubble.call(call), bubbleHandle: step => bubble.handle(step), bubbleHome: at => bubble.home(at), bubbleState: () => bubble.state(), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
-    broker, log: line => log.line(line),
+    broker, macRights, log: line => log.line(line),
   });
 
   // ---------------------------------------------------------------- power events
@@ -415,7 +415,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- graceful quit
   const stop = desktopStop({
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
-    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); meetings.dispose(); }, () => workspaceBrowser?.dispose()],
+    cleanup: [() => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); meetings.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),

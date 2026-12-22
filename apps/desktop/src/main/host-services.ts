@@ -16,6 +16,7 @@ import { WorkforceError } from '../shared/errors.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
 import { isId } from '../shared/ids.ts';
 import { isStamp } from '../shared/stamp.ts';
+import { MAC_RIGHTS, type MacRight } from '../shared/model/mac-rights.ts';
 import { ownBytes, type DisplayInfo, type Shot } from './capture.ts';
 import { keyframeRequest, type KeyframeRequest } from './media-keyframes.ts';
 import { audioRequest, type AudioRequest } from './media-audio.ts'; // B-058 T2
@@ -68,6 +69,7 @@ export interface HostServicesDeps extends TimerHooks {
   /** 08.12.2026: HTML → PDF in a hidden window (main/print-pdf.ts); missing = 'unavailable'. */
   pdf?(html: string): Promise<Uint8Array>;
   meeting?(ask: Args<'meeting'>): Promise<Result<'meeting'>>; // 19.12.2026: main/meeting-window.ts
+  macRights?(need: MacRight): void; // 22.12.2026: main/mac-rights/rights.ts
   /** B-055: agents in the person's side browser (main/side-driver); missing = 'unavailable'. */
   sideBrowser?: (call: SideBrowserCall) => Promise<SideBrowserResult>;
   /** B-076: a side tab watched from another PC or a phone (main/side-driver/caster.ts checks every field); missing = 'unavailable'. */
@@ -182,6 +184,12 @@ export class HostServices {
       case 'meeting':
         if (!this.deps.meeting) throw new WorkforceError('unavailable', 'Meetings of other services need the desktop app.');
         return this.deps.meeting(args as unknown as Args<'meeting'>);
+      case 'mac.rights': { // an agent's work stopped at a right macOS has not given
+        const { need } = args as Args<'mac.rights'>;
+        if (!MAC_RIGHTS.includes(need)) bad('Invalid need.');
+        this.deps.macRights?.(need);
+        return { ok: true } satisfies Result<'mac.rights'>;
+      }
       case 'sideBrowser': // B-055: main/side-driver answers when wired
         if (!this.deps.sideBrowser) throw new WorkforceError('unavailable', 'The side browser is not available in this window.');
         return this.deps.sideBrowser(args as unknown as Args<'sideBrowser'>); // main/side-driver checks every field

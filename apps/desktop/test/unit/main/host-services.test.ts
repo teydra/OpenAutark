@@ -182,6 +182,15 @@ test('trash: an absolute path goes to the shell’s Recycle Bin; its refusal com
   assert.deepEqual(binned, ['/home/me/old build']);
 });
 
+test('mac.rights: only a known right reaches the window; without one (another system) nothing happens', async () => {
+  const needed: string[] = [];
+  const h = harness({ macRights: need => { needed.push(need); } });
+  assert.deepEqual(await h.call('mac.rights', { need: 'control' }), { ok: true });
+  await rejectsWith(h.call('mac.rights', { need: 'camera' }), 'bad_request');
+  assert.deepEqual(needed, ['control']);
+  assert.deepEqual(await harness().call('mac.rights', { need: 'files' }), { ok: true });
+});
+
 test('keepAwake blockers are tracked and released with the runtime', async () => {
   const kinds: string[] = [];
   const stopped: number[] = [];

@@ -19,7 +19,7 @@ import { WINDOWS_DESKTOP_REFUSAL } from '../security/policy.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts';
 import { lazy, type Lazy } from '../../shared/flow/lazy.ts';
 import { realTimers } from '../flow/timers.ts';
-import { deadlineOf, encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, TARGET_COVERED, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
+import { deadlineOf, encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, NO_PERMISSION, TARGET_COVERED, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
 
 /** A request's options: its caller's stop, and the length of the input it plans (a path, typed text), which its deadline adds. */
 export interface CallOptions { inputMs?: number; signal?: AbortSignal }
@@ -178,7 +178,7 @@ export class WindowsHelper implements HelperClient {
     if (response.ok) { this.calls.answer(response.id, response.result); return; }
     const { code, message: text, wheel } = response.error;
     this.calls.refuse(response.id, code === 'protected_desktop' ? new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL)
-      : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true, ...(wheel ? { wheel } : {}) } } : code === TARGET_COVERED ? { details: { covered: true } } : {}));
+      : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true, ...(wheel ? { wheel } : {}) } } : code === TARGET_COVERED ? { details: { covered: true } } : code === NO_PERMISSION ? { details: { missingRight: true } } : {}));
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
