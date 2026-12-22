@@ -3459,9 +3459,10 @@ real CLI logins are never detected or used. Typecheck runs in four projects (`ts
 **Cloud PC / headless Linux.** A Linux x64 PC without the desktop app (a Claude Code or Codex cloud VM, a server) runs
 the headless runtime on its own Node, 22.16 or newer (its `node:sqlite` has `isTransaction` and the busy `timeout`):
 the `cli` target is built for `node22`, with `scripts/runtime-node22-shim.mjs` (the `DisposableStack` Node 22 lacks)
-as its banner. `scripts/runtime-tarball.mjs` packs `autark-runtime-linux-x64.tar.gz` (about 2.8 MB; 11 MB unpacked):
-`app/runtime-cli.mjs`, `resources/`, `install-runtime.sh` and in `node_modules` only pdf.js's legacy build and
-`@thednp/dommatrix` (PDF text). Not inside: `app/ui` (such a PC is driven from a linked PC; `GET /` answers 404),
+as its banner. `scripts/runtime-tarball.mjs` packs `autark-runtime-linux-x64.tar.gz` (about 3 MB; 11 MB unpacked):
+`app/runtime-cli.mjs`, `resources/`, `install-runtime.sh` and in `node_modules` only pdf.js's legacy build with
+`@thednp/dommatrix` (PDF text) and `qrcode` with its two (the Company ID's QR code). The same archive is what the Android
+app runs as the phone's own PC, under `--attended` (docs/PHONE_RUNTIME.md). Not inside: `app/ui` (such a PC is driven from a linked PC; `GET /` answers 404),
 `playwright-core` and `sherpa-onnx-node` (the browser tool and local voice do not work there). Each Linux release run attaches
 the tarball, its `.sha256` and `install-runtime.sh` to the draft. On the VM:
 `curl -fsSLO https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh && AUTARK_START=1 AUTARK_JOIN=<code> sh install-runtime.sh`

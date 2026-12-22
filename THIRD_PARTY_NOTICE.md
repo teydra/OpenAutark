@@ -19,7 +19,7 @@ Copyright (c) Vanilagy. Mozilla Public License 2.0, https://www.mozilla.org/en-U
 
 ## PRoot, talloc and Android's C library
 
-The one native program that lets Autark's Android app run a small Linux on the phone (docs/PHONE_RUNTIME.md): `libproot.so` and `libproot-loader.so`, built by `apps/android/native/proot/build.sh` from PRoot as the Termux project released it (https://github.com/termux/proot), linked with talloc (https://talloc.samba.org) and the C library and compiler helpers of the Android NDK. No binary lies in this repository; so far only the test build `phonepc` contains them.
+The one native program that lets Autark's Android app run a small Linux on the phone (docs/PHONE_RUNTIME.md): `libproot.so` and `libproot-loader.so`, built by `apps/android/native/proot/build.sh` from PRoot as the Termux project released it (https://github.com/termux/proot), linked with talloc (https://talloc.samba.org) and the C library and compiler helpers of the Android NDK. No binary lies in this repository. The app from the website and its test build `phonepc` contain them, the Play version does not.
 PRoot: Copyright (C) 2015 STMicroelectronics and contributors, GNU GPL 2.0 or any later version. talloc: Copyright (C) Andrew Tridgell 2004, Stefan Metzmacher 2006, GNU LGPL 3.0 or any later version. Passed on together under the GNU GPL 3.0; both texts are in `apps/android/native/proot/licenses`. The build puts the full notice, with those of the NDK, into the APK (`assets/phonepc/licenses`) and packs the complete source as `autark-android-proot-source.tar.gz`, to be offered beside every APK that contains the programs.
 
 ## Geist, Geist Mono and Instrument Serif
