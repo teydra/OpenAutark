@@ -78,6 +78,16 @@ public final class WakeWordTest {
             check(WakeWord.heard(words + " ruf Thomas an."), "“" + words + "” sounds like the words");
             after(words + " ruf Thomas an.", "Ruf Thomas an.");
         }
+        // the name glued to the next word, and one further off right before a word that calls or joins (the same recordings, the emulator)
+        String[][] bent = { { "Heotagbuch einen Tisch für vier", "Buch einen Tisch für vier" }, { "Hel o tagstell ein Wecker auf 7 Uhr.", "Stell ein Wecker auf 7 Uhr." },
+                { "Hier auch Tagruf an der Maie an.", "Ruf an der Maie an." }, { "Herr Otter, ruft Thomas an.", "Ruft Thomas an." },
+                { "Hotar call Thomas.", "Call Thomas." }, { "Here you tar call Thomas.", "Call Thomas." }, { "Hey up Tarth, join the meeting.", "Join the meeting." },
+                { "Je autarkt tritt der Besprechung bei.", "Tritt der Besprechung bei." } };
+        for (String[] one : bent) { check(WakeWord.heard(one[0]), "“" + one[0] + "” holds the words"); after(one[0], one[1]); }
+        for (String other : new String[] { "Herr Otter kommt heute", "Hey, the talk was good", "Der Tag war gut, ruf Thomas an", "Please call Thomas", "Dann ruf Thomas an",
+                "I will call Thomas", "Heute noch Thomas anrufen", "You should join the meeting", "Let us call Thomas", "Leute, ruft Thomas an", "He has to call Thomas", "Der Beruf ist schwer", "Ein Anruf von Thomas" }) {
+            check(!WakeWord.heard(other), "“" + other + "” holds no words");
+        }
         // what people say beside the phone does not, nor what sounds like it further in
         for (String other : new String[] { "Heute Abend dann auch im Park", "Heute kann ich nicht", "Hätte ich das gewusst", "Guten Tag, Herr Huber", "Hey, guten Tag",
                 "Der Tag war lang", "Ein Auto kam von links", "Mein Auto ist kaputt", "Wir hatten keine Zeit", "Hey Leute, kommt ihr", "It is quite dark outside already",

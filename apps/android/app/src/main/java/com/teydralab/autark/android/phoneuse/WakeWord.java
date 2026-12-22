@@ -35,6 +35,12 @@ public interface WakeWord {
     /** How far the first words may sound off "hey autark" (soundOff). At 6 none of the 56 wrong wakes in 15 hours of speech
      *  and music got through, and 44 of 71,600 beginnings cut from read sentences would have; at 7 it was one and 270. */
     int SOUND_OFF = 6;
+    /** … right before a word that calls or joins: still none of the wakes and no more of the beginnings. At 9 "let us call" gets through, at 10 "dann ruf". */
+    int SOUND_COMMAND = 8;
+    /** … inside a word, where the name runs into the next one ("Heotagbuch einen Tisch"). */
+    int SOUND_GLUED = 3;
+    /** "call", "ruf", "join", "tritt" as recognizers write them; the PC reads what they ask for (spoken-words.ts). */
+    Pattern COMMAND = Pattern.compile("[^a-z0-9]*(call|cole?|cold|coal|kohl|[ck]?ruf+[et]?|gruf+t|join(ed|t)?|tritt|trete?|dritte?)(?![a-z0-9])");
     String VOWELS = "aeo";
 
     /** `text` without the "Hey Autark" near its start, and what came before it; as it is when the words are not there. The
@@ -100,15 +106,21 @@ public interface WakeWord {
     private static int soundEnd(String plain) {
         Matcher word = WORD.matcher(plain);
         StringBuilder said = new StringBuilder();
-        int best = SOUND_OFF + 1, end = -1;
+        int best = SOUND_COMMAND + 1, end = -1, glued = SOUND_OFF + 1, inside = -1;
         for (int n = 0, from = 0; n <= NAME_WORDS && word.find(from); n++) {
             if (n > 1 && stopBetween(plain, from, word.start())) break;
+            for (int at = word.start() + 2; at <= word.end() - 3; at++) {
+                int off = soundOff(sound(said + plain.substring(word.start(), at)));
+                if (off < glued && off <= (commandAt(plain, at) ? SOUND_OFF : SOUND_GLUED)) { glued = off; inside = at; }
+            }
             from = word.end();
             int off = soundOff(sound(said.append(word.group()).toString()));
-            if (off < best) { best = off; end = from; }
+            if (off < best && off <= (commandAt(plain, from) ? SOUND_COMMAND : SOUND_OFF)) { best = off; end = from; }
         }
-        return end;
+        return end >= 0 ? end : inside;
     }
+
+    private static boolean commandAt(String plain, int at) { return COMMAND.matcher(plain).region(at, plain.length()).lookingAt(); }
 
     /** `word` as it sounds, in either language: one letter per sound, a, e and o for all vowels, no h. */
     private static String sound(String word) {
