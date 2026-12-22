@@ -17,6 +17,8 @@
 // the watcher's echo) gives the page back its pane's size GIVE_BACK_MS later; the watcher's next press takes it again;
 // a renewal that names no box gives it back too. A watcher's press that ends asks the page if its focus takes text
 // (page-script.ts). A watcher's input goes past this PC's Pin picker (SideTab.holdPicking), as an agent's act batch does.
+// 22.12.2026: before a watcher's press the page is told to draw a drop-down's list itself (SideTab.drawSelects): the
+// screencast never holds the system window it opens in otherwise. The end of the cast closes a list left open.
 // Owns: the casts, their viewport, throttle and end. Never: imports electron, runs any DevTools command a watcher names
 // other than the three Input ones and the dialog's answer, or keeps a frame or what is typed.
 
@@ -52,6 +54,8 @@ export interface CastTab {
   localPress?: () => void;
   /** B-081: the tab's Pin picker lets this input through while it goes in (SideTab.holdPicking). */
   holdPicking?(hold: boolean): Promise<void>;
+  /** The watcher's next press opens a drop-down's list in the page, not in a window of this PC; false closes it. */
+  drawSelects?(on: boolean): Promise<void>;
 }
 
 export interface CasterDeps extends TimerHooks {
@@ -132,7 +136,11 @@ export class SideCaster {
     if (cast) this.renew(cast);
     try {
       await tab.holdPicking?.(true); // the watcher's input reaches the page as it is, never this PC's Pin picker
-      for (const command of commands) { tab.watcherAt = this.now(); await tab.cdp.send(command.method, command.params); }
+      for (const command of commands) {
+        if (command.params.type === 'mousePressed') await tab.drawSelects?.(true);
+        tab.watcherAt = this.now();
+        await tab.cdp.send(command.method, command.params);
+      }
     } catch {
       throw new WorkforceError('unavailable', 'The page did not take that input. Try again.'); // never the input itself
     } finally { void tab.holdPicking?.(false); }
@@ -250,6 +258,7 @@ export class SideCaster {
     cast.ended = true;
     for (const off of cast.offs) off();
     if (cast.tab.localPress === cast.local) cast.tab.localPress = undefined;
+    void cast.tab.drawSelects?.(false);
     this.hold(cast);
     this.clearTimer(cast.timer);
     this.clearTimer(cast.idle);

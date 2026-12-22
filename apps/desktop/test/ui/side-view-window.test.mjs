@@ -4,8 +4,9 @@
 // (B-081) while the page animates; a click mapped the runtime's way (view-input.ts inputCommands on side-view.ts sideMeta) lands
 // on the button as a trusted click – also with the tab zoomed to 125 % – and counts as the person's (an agent waits, the
 // tab is kept); typed text reaches the focused field; an address, back; a confirm() the page opens comes with the page,
-// input waits for its answer and the watcher's answer lets the page go on; `off` stops the frames. The caster and driver
-// are bundled by the test (esbuild); no app profile, no external sites. Owns: these paths. Never: touches the person's profile.
+// input waits for its answer and the watcher's answer lets the page go on; a drop-down's list is in the frame and a click
+// on an entry picks it (22.12.2026, shared/model/page-select.ts); `off` stops the frames. The caster and driver are
+// bundled by the test (esbuild); no app profile, no external sites. Owns: these paths. Never: touches the person's profile.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,11 +32,14 @@ const PAGE = `<!doctype html><title>Remote test</title>
 <button id="go">Go</button>
 <p><input id="name" placeholder="Name"></p>
 <button id="ask">Ask</button>
+<select id="pick" style="position:fixed;left:620px;top:40px;width:240px;font:24px system-ui"><option>None</option><option style="background:rgb(0,0,220);color:white">Blue</option></select>
 <script>
   let clicks = 0;
   document.getElementById('go').addEventListener('click', (e) => { clicks += 1; document.title = 'clicked ' + clicks + ' trusted=' + e.isTrusted; });
   document.getElementById('name').addEventListener('input', (e) => { document.title = 'typed:' + e.target.value; });
   document.getElementById('ask').addEventListener('click', () => { document.title = 'answer:' + confirm('Delete?'); });
+  const heard = [];
+  for (const type of ['input', 'change']) document.getElementById('pick').addEventListener(type, (e) => { heard.push(type + ' ' + e.isTrusted + ' ' + e.target.value); document.title = 'picked:' + heard.join(', '); });
 </script>`;
 
 const HARNESS = `const { app, BrowserWindow, WebContentsView } = require('electron');
@@ -177,8 +181,34 @@ test('a watched side tab in real Electron: frames at most ten a second, a mapped
   assert.equal(await app.evaluate(() => globalThis.pages.at(-1)?.dialog), undefined, 'answered: gone from the page');
   t.diagnostic(`the click that opened the dialog: ${await asking}`);
 
-  // 7. off: no more frames
+  // 7. 22.12.2026: a drop-down's list is in the frame, and a click where the frame shows an entry picks it, as the person's
+  /** The middle of the blue entry in the last frame, in the frame's own CSS px; null while the frame shows none. */
+  const blue = () => app.evaluate(({ nativeImage }) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(globalThis.lastFrame, 'base64'));
+    const { width, height } = image.getSize();
+    const data = image.toBitmap(); // BGRA
+    let n = 0; let x = 0; let y = 0;
+    for (let at = 0; at < data.length; at += 4) {
+      if (data[at + 2] + data[at + 1] + Math.abs(data[at] - 220) > 60) continue;
+      n += 1; x += (at / 4) % width; y += Math.floor(at / 4 / width);
+    }
+    const { deviceWidth, deviceHeight } = globalThis.frames.at(-1).meta;
+    return n < 200 ? null : { x: (x / n / width) * deviceWidth, y: (y / n / height) * deviceHeight };
+  });
+  assert.equal(await blue(), null, 'the closed drop-down shows no entry');
+  await click('#pick');
+  const entry = await until('the entry in the frame', blue);
+  const shown = (await frames()).at(-1).meta;
+  for (const type of ['down', 'up']) await input(inputCommands({ kind: 'mouse', type, ...entry, width: shown.deviceWidth, height: shown.deviceHeight, button: 'left', clicks: 1 }, sideMeta(shown)));
+  assert.equal(await until('the pick', () => inPage('document.title.includes("change") && document.title')), 'picked:input true Blue, change true Blue');
+  await until('the list to leave the frame', async () => !(await blue()));
+
+  // 8. off: an open list closes without a pick, and no more frames
+  await click('#pick');
+  await until('the list once more', blue);
   await cast(false);
+  await until('the open list to close', () => inPage('!document.querySelector("#pick").matches(":open") && document.adoptedStyleSheets.length === 0'));
+  assert.equal(await inPage('document.title'), 'picked:input true Blue, change true Blue', 'nothing more was picked');
   await sleep(400);
   const stopped = (await frames()).length;
   await sleep(1500);

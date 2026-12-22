@@ -18,6 +18,7 @@ import type { SideCastUpdate } from '../../../src/shared/model/side-view.ts';
 import { HOST_OPS, parseMainMessage, parseRuntimeMessage, type HostRequest } from '../../../src/shared/api/host-bridge.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
 import { FakeContents, fakeBrowser } from './side-driver-fakes.ts';
+import { pageSelectScript } from '../../../src/shared/model/page-select.ts';
 
 const TAB = 'web-1234';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -176,12 +177,32 @@ test('input is the person\'s: agents yield, a press keeps the tab, moves do not;
   assert.deepEqual(r.kept, [TAB]);
   assert.deepEqual(r.dbg.named('Input.dispatchMouseEvent').map((c) => c.params.type), ['mouseMoved', 'mousePressed', 'mouseReleased']);
   await assert.rejects(r.caster.input({ tab: TAB, commands: [{ method: 'Runtime.evaluate', params: { expression: '1' } }] }), (error: unknown) => code(error) === 'bad_request');
-  assert.equal(r.dbg.named('Runtime.evaluate').length, 0);
+  assert.deepEqual(r.dbg.evals('1'), []);
   r.dbg.handlers['Input.insertText'] = () => { throw new Error('could not insert "hunter2"'); };
   await assert.rejects(r.caster.input({ tab: TAB, commands: [{ method: 'Input.insertText', params: { text: 'hunter2' } }] }),
     (error: unknown) => code(error) === 'unavailable' && !(error as Error).message.includes('hunter2'));
 });
 
+test('22.12.2026: before a press, and only then, every frame draws a drop-down\'s list itself; a hung frame holds no click up; the end closes it', async () => {
+  const r = rig();
+  const log: string[] = [];
+  const frame = (name: string, answer: () => Promise<unknown>) => ({ executeJavaScript: async (code: string) => {
+    if (code === pageSelectScript(true)) log.push(`${name} draws`);
+    if (code === pageSelectScript(false)) log.push(`${name} closes`);
+    return answer();
+  } });
+  Object.assign(r.contents, { mainFrame: { framesInSubtree: [frame('main', async () => []), frame('hung', () => new Promise(() => {}))] } });
+  r.dbg.handlers['Input.dispatchMouseEvent'] = (params) => { log.push(params.type); return {}; };
+  await r.caster.cast({ tab: TAB, on: true });
+  const alive = setInterval(() => {}, 1000); // the wait itself keeps no process up
+  try {
+    await r.caster.input({ tab: TAB, commands: [mouse('mouseMoved'), mouse('mousePressed'), mouse('mouseReleased'), mouse('mouseWheel'), { method: 'Input.insertText', params: { text: 'hi' } }] });
+  } finally { clearInterval(alive); }
+  assert.deepEqual(log, ['mouseMoved', 'main draws', 'hung draws', 'mousePressed', 'mouseReleased', 'mouseWheel']);
+  log.length = 0;
+  await r.caster.cast({ tab: TAB, on: false });
+  assert.deepEqual(log, ['main closes', 'hung closes']);
+});
 test('navigation: an address, back through the history, reload; the tab becomes the person\'s', async () => {
   const r = rig();
   await r.caster.nav({ tab: TAB, url: 'news.example' });
