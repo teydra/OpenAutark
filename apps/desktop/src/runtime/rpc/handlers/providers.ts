@@ -36,7 +36,7 @@ import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, t
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import { inTrustMode, isPersonScope } from '../../security/rpc-guard.ts';
-import { asCaller, callingAgent } from './provider-caller.ts';
+import { asCaller, callingAgent, offersFor, offersOnly } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { awayAsk, openOnPc, registerSignIns } from './sign-ins.ts';
 import { SessionStore } from '../../agents/sessions.ts';
@@ -176,7 +176,7 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
   table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});
-  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.detect(optBool(input(params), 'force') ?? false));
+  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, async (params, ctx) => offersFor(ctx, await ctx.services.accounts.detect(optBool(input(params), 'force') ?? false)));
   table.add('accounts.add', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI\'s sign-in printed (when it did within a few seco…',
@@ -200,7 +200,7 @@ export function register(table: HandlerTable): void {
     // PR5: `envVar` names a key variable of the one table (its value never travels), `detected` = "Add again".
     const envVar = optOneOf(o, 'envVar', ENV_KEY_NAMES);
     const detected = optBool(o, 'detected');
-    if (detected) personOnly(ctx, 'Adding a found sign-in again');
+    if (detected) { personOnly(ctx, 'Adding a found sign-in again'); offersOnly(ctx); }
     const apiKey = optText(o, 'apiKey', { max: 4096 });
     const ownKey = isPersonScope(ctx.scope) && Boolean(apiKey || envVar);
     return ctx.services.accounts.add({
@@ -260,6 +260,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
+    offersOnly(ctx);
     const o = input(params);
     return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins');
   });
@@ -270,6 +271,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     personOnly(ctx, 'Declining a found sign-in');
+    offersOnly(ctx);
     const o = input(params);
     await (ctx.services.accounts.declineFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins'));
     return { ok: true as const };
@@ -282,6 +284,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     // Not personOnly: a PC another member's device wrote into the list asks here too, so no agent answers in any mode
     if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person says which PCs are theirs, in Autark\'s window or on their phone.');
+    offersOnly(ctx);
     const o = input(params);
     const mine = optBool(o, 'mine');
     if (mine === undefined) throw new WorkforceError('bad_request', 'mine must be true or false.');
