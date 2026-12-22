@@ -33,6 +33,10 @@ const DONE_DAYS = 14;
 const DAY = 24 * 60 * 60_000;
 const THREAD_LINES = 30;
 const LONE_MAX = 30;
+/** A person's own list: whole for nearly everyone, and still bounded for the agent that reads it (3.1.32). */
+const PERSON_MAX = 200;
+/** The most rows one read of the store gives (tasks/repo.ts). */
+const READ_MAX = 1000;
 /** spend.used without a taskId: the task I work on (a blank id of tasks.list itself lists my quests, as before 19.12.2026). */
 const MY_TASK = '\u0000my task';
 
@@ -80,7 +84,7 @@ function ownerFilter(ctx: ToolContext, who: string): Pick<TaskFilter, 'assigneeK
 
 /**
  * Open work as quest lines, then lone to-dos. 22.12.2026: a person's is the list they have under Tasks – each to-do itself, also a
- * quest's, and the work that waits for their answer, all of it: "## In people's task lists now" sends the reader here for the rest.
+ * quest's, and the work that waits for their answer, up to PERSON_MAX: "## In people's task lists now" sends the reader here for the rest.
  */
 function openLines(ctx: ToolContext, found: TaskView[], ownerId: string | undefined, person: boolean): string[] {
   const s = ctx.services;
@@ -97,7 +101,7 @@ function openLines(ctx: ToolContext, found: TaskView[], ownerId: string | undefi
   }
   const quests = [...ids].map((id) => s.tasks.get(id)).filter((quest): quest is TaskView => !!quest && !isFinished(quest.status));
   const lines = quests.map((quest) => questLine(quest, ctx.agent.id, names, now, nextNoteOn(s, noteIdsOf(quest))));
-  const max = person ? lone.length : LONE_MAX;
+  const max = person ? PERSON_MAX : LONE_MAX;
   if (lone.length) lines.push('Other:', ...lone.slice(0, max).map((task) => todoLine(task, ctx.agent.id, names, now)));
   if (lone.length > max) lines.push(`(+${lone.length - max} more)`);
   return lines;
@@ -162,8 +166,8 @@ export const listTool = defineTool<{ id?: string; who?: string; query?: string; 
     }
     if (who === 'me') return text(myQuestsSection(s, ctx.agent.id, zone, true));
     const person = owner?.assigneeKind === 'human';
-    const found = s.tasks.list({ ...owner, status: [...UNFINISHED], includeSteps: true, limit: 500 });
-    if (person) found.push(...s.tasks.list({ assigneeKind: 'agent', status: ['waiting'], includeSteps: true, limit: 500 }));
+    const found = s.tasks.list({ ...owner, status: [...UNFINISHED], includeSteps: true, limit: READ_MAX });
+    if (person) found.push(...s.tasks.list({ assigneeKind: 'agent', status: ['waiting'], includeSteps: true, limit: READ_MAX }));
     const lines = openLines(ctx, found, ownerId, person);
     return text(lines.length ? lines.join('\n') : 'Nothing open there.');
   },

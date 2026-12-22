@@ -20,7 +20,7 @@ import { appFrameAttrs, appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { newId } from '../../shared/ids.ts';
 import { AppFrame } from '../blocks/AppFrame.tsx';
 import { AskBlock } from '../blocks/AskBlock.tsx';
-import { isAskTask, shownBlock, targetKey } from '../blocks/ask.ts';
+import { isAskTask, overBefore, shownBlock, targetKey } from '../blocks/ask.ts';
 import { discardTake, heldTakes } from '../blocks/ui/media-devices.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -74,7 +74,8 @@ function PlainDone(props: { task: Task }) {
   const done = async () => {
     setBusy(true);
     const view = await act(() => rpc.call('tasks.finish', { id: props.task.id, clientId: newId('up') }), 'Could not complete');
-    if (view?.status === 'dropped') pushToast({ title: `This was already over: ${view.result?.summary || 'Dropped'}` }); // its agent withdrew it before this tap
+    const stands = view && overBefore(view);
+    if (stands !== undefined) pushToast({ title: `This was already over: ${stands}` });
     setBusy(false);
   };
   return <div class="w-actions"><Button variant="primary" busy={busy} onClick={() => void done()}>Done</Button></div>;

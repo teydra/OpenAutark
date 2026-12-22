@@ -37,7 +37,7 @@ import { burstLineFor, groupRows, rowHas, type Row } from './message-rows.ts';
 import { NewPill, UnreadDivider } from './UnreadDivider.tsx';
 import { CallTranscript } from './call/CallTranscript.tsx';
 import { TaskStart } from './TaskStart.tsx';
-import { partStarts, startIdOf } from './task-start.ts';
+import { partStarts, startIdOf, startOnItsWay } from './task-start.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { fillsOlder, NEAR_TOP } from './list-fill.ts';
 import { fingerHold } from './finger-hold.ts';
@@ -97,6 +97,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   first.current = visible[0]?.id ?? null;
   shownCount.current = visible.length;
   const rows = groupRows(visible);
+  const held = taskViews.value.has(conversationId);
   /** The person's parts without a line of their own, and whether `at` lies in the lines from index `from` on (an older one's place is not here yet). */
   const parts = room ? partStarts(taskViews.value.get(conversationId)?.steps ?? [], conversationId, list) : [];
   const within = (at: number, from: number) => (from === 0 && complete) || (list[from] !== undefined && at >= list[from].createdAt);
@@ -216,7 +217,11 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const pageTo = (messageId: string) => {
     if (loadingOlder || props.loading || !live) return;
     const pages = paging.current?.id === messageId ? paging.current.pages : 0;
-    if (historyComplete.has(conversationId) || pages >= MAX_PAGES) { paging.current = null; focusMessage.value = null; return; }
+    if (historyComplete.has(conversationId) || pages >= MAX_PAGES) {
+      paging.current = null;
+      if (!startOnItsWay(messageId, held)) focusMessage.value = null;
+      return;
+    }
     paging.current = { id: messageId, pages: pages + 1 };
     older().catch((error: unknown) => { paging.current = null; focusMessage.value = null; toastError(error, 'Messages could not be loaded'); });
   };
@@ -241,7 +246,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       slip.current = null;
       focusMessage.value = null;
     });
-  }, [focusMessage.value, list.length, start, loadingOlder, live, parts.length]);
+  }, [focusMessage.value, list.length, start, loadingOlder, live, parts.length, held]);
 
   // Older lines no scroll can reach – the rows do not fill the box (a long call folds into one item, list-fill.ts), or a
   // widening at the top added no height – are fetched by the list itself, once per list length and window; a task's room
