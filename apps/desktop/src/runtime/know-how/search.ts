@@ -5,7 +5,8 @@
 // one with knowledge.open; a page read here opens at once.
 // Measured on 50 everyday tasks, blind, on a scale of 0–3 (22.12.2026): the best text came from here in 45, from the catalogue
 // of 20,000 skills in 5; mean 1.63 against 0.44. An agent's first pick was worth 2.15 with description and headings, 2.00 with
-// the search page's snippet, the search page's own first hit 1.74 – so no further model sorts the list.
+// the search page's snippet, the search page's own first hit 1.74 – so no further model sorts the list. List against list, two
+// blind judges found this one more helpful in 40 and 44 of the 50 tasks, the catalogue's in 3 and 5 (logos, animation).
 // Not asked here: the catalogue – only entries with three quarters of the question's words were worth a line, and none of the 50
 // tasks had one –, and a second question for failures alone – DuckDuckGo answers a PC only so often (it turned away all 8 of a
 // trial), and an agent asks for the mistakes in the one it has (tools/builtin/find.ts).

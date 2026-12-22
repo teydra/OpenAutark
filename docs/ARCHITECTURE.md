@@ -1801,7 +1801,8 @@ lists it with what it says about itself and its headings; `knowledge.open {id: "
 check is never got round, and no hit or redirect of one reaches a private address. An agent recommends a good place with
 `feedback.report {site, topic, text}`, where feedback may go: one fixed form of three lines (`report.ts`) that the receiving
 company keeps in `<data>/feedback/good-places.tsv` instead of making a task of it. Measured blind on 50 everyday tasks: the best
-text came from here in 45, from the 20,000-entry catalogue in 5; mean 1.63 against 0.44 of 3.
+text came from here in 45, from the 20,000-entry catalogue in 5; mean 1.63 against 0.44 of 3. As whole lists, two judges
+preferred this one in 40 and 44 of the 50, the catalogue's in 3 and 5.
 
 ### 7.2 Connectors are files plus a skill
 
