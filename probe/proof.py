@@ -4,7 +4,7 @@ import base64, json, os, re, subprocess, sys, threading, time, traceback, queue
 OUT = 'out-proof'
 os.makedirs(OUT, exist_ok=True)
 JAR = 'host/apps/desktop/resources/phone-display/autark-display.jar'
-SHARED = os.environ.get('SEPARATE') == 'on'  # Android keeps every plain virtual display in the person's screen group
+SHARED = {'on': True, 'off': False}.get(os.environ.get('SEPARATE'))  # Android keeps every plain virtual display in the person's screen group; None: the image does not say, scenario 12 reads it from the group its plain display got
 REMOTE = '/data/local/tmp/proof-of-autark-display.jar'
 MAIN = 'com.teydra.autark.display.PhoneDisplay'
 PIN = '1234'
@@ -167,8 +167,8 @@ def unlock():
 
 
 def pairings(address='02:41:55:'):
-    """The phone's companion pairings with this address (the helper's own by default)."""
-    return sorted(set(l.strip()[:200] for l in (sh('dumpsys companiondevice') + sh('cmd companiondevice list 0')).splitlines() if address in l.lower() and 'id=' in l.lower() and not l.strip().startswith('associationInfoCache')))
+    """The numbers of the phone's companion pairings with this address (the helper's own by default). Android 17 prints each several times."""
+    return sorted(set((re.search(r'(?i)\bm?id=(\d+)', l) or [l.strip()[:200]] * 2)[1] for l in (sh('dumpsys companiondevice') + sh('cmd companiondevice list 0')).splitlines() if address in l.lower() and 'id=' in l.lower() and not l.strip().startswith('associationInfoCache')))
 
 
 def keyguard(): return bool(re.search(r'^\s*(showing=true|mIsShowing=true)', sh('dumpsys window policy'), re.M))
@@ -524,10 +524,12 @@ def notices(): return sorted(set(re.findall(r'NotificationRecord\(\S+ pkg=(\S+)'
 
 @scenario('12 a screen group of its own, whichever way the phone has')
 def s12():
+    global SHARED
     unlock(); launch('person'); note('flag', grep('dumpsys display', r'separate_timeouts')[0]); before, held = rights(); seen = notices(); note('roles before', held)
     note('a pairing of somebody else', sh('cmd companiondevice associate 0 com.android.shell 02:00:00:00:00:77').strip()[:200]); time.sleep(1); note('pairings', pairings('02:00:00:00:00:77'))
     t = time.time(); h = Helper(); took = time.time() - t; facts = h.info.get('facts') or {}; d = h.info.get('display'); note('facts', json.dumps(facts))
     check('the second screen opens', h.info.get('ok') is True, h.info)
+    if SHARED is None: SHARED = (facts.get('plain') or {}).get('group') == 0; note('a plain display shares the group of the person', SHARED)
     check('the way fits the phone', facts.get('way') == ('device' if SHARED else 'plain'), facts); check('it opens within ten seconds', took < 10, f'{took:.1f}s')
     check('its group is not the person\'s', (facts.get(facts.get('way')) or {}).get('group', 0) > 0, facts)
     check('paired only when needed', len(pairings()) == (1 if SHARED else 0), pairings()); shot('12a-person-sees'); note('new notices', [n for n in notices() if n not in seen]); during, now = rights(); note('rights more meanwhile', [r for r in during if r not in before]); note('roles meanwhile', now)

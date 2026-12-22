@@ -63,8 +63,8 @@ jobs:
             sleep 20; adb unroot || true; sleep 3; adb wait-for-device; adb shell id
           fi
           adb shell dumpsys display | grep -i separate_timeouts | tee flag.txt || true
-          if [ "$SEPARATE" = on ] && ! grep -qE 'separate_timeouts: +true' flag.txt; then echo 'This image does not take the flag: nothing here would prove the shared screen group.'; exit 1; fi
-          if grep -qE 'separate_timeouts: +true' flag.txt; then echo SHARED_GROUP=on >> "$GITHUB_ENV"; else echo SHARED_GROUP=off >> "$GITHUB_ENV"; fi
+          if [ "$SEPARATE" = on ] && [ -s flag.txt ] && ! grep -qE 'separate_timeouts: +true' flag.txt; then echo 'This image does not take the flag: nothing here would prove the shared screen group.'; exit 1; fi
+          if grep -qE 'separate_timeouts: +true' flag.txt; then echo SHARED_GROUP=on >> "$GITHUB_ENV"; elif [ -s flag.txt ] || [ "$SEPARATE" = off ]; then echo SHARED_GROUP=off >> "$GITHUB_ENV"; else echo SHARED_GROUP=ask >> "$GITHUB_ENV"; fi
       - name: Probe apps
         run: bash probe/build.sh
       - name: Proof
