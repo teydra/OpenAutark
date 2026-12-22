@@ -87,6 +87,8 @@ test('the answer to a question back: one of the names, which one, yes, no', asyn
   assert.deepEqual(await read({ words: 'Ja', asked: { action: 'join', among: ['c-blue'] } }), { kind: 'join', conversationId: 'c-blue', name: 'Blue room' });
   assert.deepEqual(await read({ words: 'Nein.', asked }), { kind: 'stop' });
   assert.deepEqual(await read({ words: 'Anna', asked }), { kind: 'more' }, 'still both');
+  const both = { kind: 'ask', action: 'call', among: [{ conversationId: 'c-meyer', name: 'Anna Meyer' }, { conversationId: 'c-maier', name: 'Anna Maier' }] };
+  assert.deepEqual(await read({ words: 'Anna Meyer.', asked: { action: 'call', among: [] }, final: true }), both, '"Call whom?" – a name two of them have');
 });
 
 test('send words at the end finish a request, however the recognizer spells them; the same words inside it do not', async () => {
@@ -135,9 +137,11 @@ test('"call Thomas back tomorrow" is the model\'s to judge: a request stays one,
   assert.deepEqual(await read('Call the people from', (request) => ({ choice: option(request, 'Not finished'), outcome: 'choice' })), { kind: 'more' });
 });
 
-test('a model that is not sure calls nobody: on at a pause, asked back at the end', async () => {
+test('a model that is not sure calls nobody: it is asked back at once', async () => {
   const unsure = (request: DecisionRequest) => ({ choice: option(request, 'Hanna'), outcome: 'unsure' as const, second: { choice: option(request, 'Anna Meyer')! } });
-  assert.deepEqual(await read('Call Jana', unsure), { kind: 'more' });
+  assert.deepEqual(await read('Call Jana', unsure), { kind: 'ask', action: 'call', among: [{ conversationId: 'c-hanna', name: 'Hanna' }, { conversationId: 'c-meyer', name: 'Anna Meyer' }] });
+  assert.deepEqual(await read('Call Xaver', () => ({ none: true, outcome: 'none_fit' })), { kind: 'ask', action: 'call', among: [] }, 'at the first pause, not after twenty seconds');
+  assert.deepEqual(await read('Call and a mayor.', picks('Anna Maier')), { kind: 'ask', action: 'call', among: [{ conversationId: 'c-meyer', name: 'Anna Meyer' }, { conversationId: 'c-maier', name: 'Anna Maier' }] }, 'however sure the model is, nobody hears which Anna');
   assert.deepEqual(await read({ words: 'Call Jana', final: true }, unsure), { kind: 'ask', action: 'call', among: [{ conversationId: 'c-hanna', name: 'Hanna' }, { conversationId: 'c-meyer', name: 'Anna Meyer' }] });
   assert.deepEqual(await read({ words: 'Call Xaver', final: true }, () => ({ none: true, outcome: 'none_fit' })), { kind: 'ask', action: 'call', among: [] }, 'whom?');
 });
@@ -184,6 +188,8 @@ test('a command word at the end of a longer dictation: the model alone decides w
   const send = `${before} And send that to the order.`;
   assert.deepEqual(await read(send, picks('Send:')), { kind: 'send', text: before.slice(0, -1) });
   assert.deepEqual(await read(send, picks('No command')), { kind: 'more' });
+  assert.deepEqual(await read(`${before} Center Order`, picks('Send:')), { kind: 'send', text: before.slice(0, -1) }, '"send to Autark" in an English recognizer');
+  assert.deepEqual(await read('Book a hotel for two nights in March, somewhere quiet and not too expensive in the center of town', picks('No command')), { kind: 'more' });
   const stop = 'Schreib dem Team, dass ich morgen später komme. Abwischen.';
   assert.deepEqual(await read(stop, picks('Stop:')), { kind: 'stop' });
   assert.deepEqual(await read(stop, picks('No command')), { kind: 'more' });

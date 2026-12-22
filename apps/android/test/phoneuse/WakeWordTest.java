@@ -90,6 +90,17 @@ public final class WakeWordTest {
                 "I will call Thomas", "Heute noch Thomas anrufen", "You should join the meeting", "Let us call Thomas", "Leute, ruft Thomas an", "He has to call Thomas", "He bought a car", "The light is on", "Hey all of you", "Der Beruf ist schwer", "Ein Anruf von Thomas" }) {
             check(!WakeWord.heard(other), "“" + other + "” holds no words");
         }
+        // the name bent beyond its sound, the English command behind it written down well (the emulator, 22.12.2026)
+        for (String words : new String[] { "Hey or type,", "He or Ty,", "Hail to our", "Hey, all of our", "Hey, what's up?", "Here you are, Tarek,", "Hey, the talk," }) {
+            check(WakeWord.heard(words + " call Thomas."), "“" + words + "” before a command are the words");
+            after(words + " call Thomas.", "Call Thomas.");
+        }
+        after("He ordered Col'Animea.", "Col'Animea.");
+        after("Hey, if it's hard, join the meeting.", "Join the meeting.");
+        for (String other : new String[] { "He will call Thomas", "He had to call Thomas", "Hey, can you call Thomas?", "Hey guys, join the meeting", "Hey, come join us", "He missed our call",
+                "Here is the call", "He never called", "Hey, it is cold outside", "Hey Siri, call Thomas", "Hey, what is up with Thomas?", "We said hey, then call Thomas", "Herr Huber ruft Thomas an" }) {
+            check(!WakeWord.heard(other), "“" + other + "” is a sentence of its own");
+        }
         // what people say beside the phone does not, nor what sounds like it further in
         for (String other : new String[] { "Heute Abend dann auch im Park", "Heute kann ich nicht", "Hätte ich das gewusst", "Guten Tag, Herr Huber", "Hey, guten Tag",
                 "Der Tag war lang", "Ein Auto kam von links", "Mein Auto ist kaputt", "Wir hatten keine Zeit", "Hey Leute, kommt ihr", "It is quite dark outside already",

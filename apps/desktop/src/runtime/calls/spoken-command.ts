@@ -40,7 +40,7 @@ const REQUEST = 'No command: a request, task or message for the agents';
 const SEND = 'Send: the request before is complete, the last words only tell the phone to send it to Autark or make it a task';
 const STOP = 'Stop: the last word tells the phone to drop all of it';
 const QUESTION = 'What do the last words ask the phone for?';
-const INSTRUCTIONS = 'The person spoke to their phone after its wake word; a speech recognizer wrote it down, so names and command words may be misspelled ("Kruft Thomas an" is "Ruf Thomas an", "Send to Orta" is "Send to Autark", "Abwischen" is "Abbrechen"). Pick the chat they want to call or the meeting they want to join: an agent they name, a group they name or describe (e.g. "the programmers"), a meeting room. Pick the request when they want something done and a person or a command word is only part of it ("call Thomas back tomorrow and send him the offer", "write the offer and send it to the customer", "when that is done, call Thomas and tell him"). Last words that are nothing but a command, in a sentence of their own, are said to the phone, whatever was dictated before them: "Call Thomas." is that call, "Abwischen." is Stop. Pick "not finished" when the sentence plainly breaks off. Answer none when you would have to guess between two chats: calling the wrong person is worse than asking.';
+const INSTRUCTIONS = 'The person spoke to their phone after its wake word; a speech recognizer wrote it down, so names and command words may be misspelled ("Kruft Thomas an" is "Ruf Thomas an", "Send to Orta" and "Center Order" are "Send to Autark", "Abwischen" is "Abbrechen"). Pick the chat they want to call or the meeting they want to join: an agent they name, a group they name or describe (e.g. "the programmers"), a meeting room. Pick the request when they want something done and a person or a command word is only part of it ("call Thomas back tomorrow and send him the offer", "write the offer and send it to the customer", "when that is done, call Thomas and tell him"). Last words that are nothing but a command, in a sentence of their own, are said to the phone, whatever was dictated before them: "Call Thomas." is that call, "Abwischen." is Stop. Pick "not finished" when the sentence plainly breaks off. Answer none when you would have to guess between two chats: calling the wrong person is worse than asking.';
 /** The names that were said, by their sound: each target with where its name stands (`count` words from `from` on) and how much of the name that is: its words, 0 for only the end of it. */
 function heardNames(said: readonly string[], targets: readonly CallTarget[]): { target: CallTarget; from: number; count: number; full: number }[] {
   const hits: { target: CallTarget; from: number; count: number; full: number }[] = [];
@@ -111,8 +111,11 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   if (answer.sure && answer.other === SEND) return { kind: 'send', text: request };
   if (answer.sure && answer.other === STOP) return { kind: 'stop' };
   const kindOf = (target: CallTarget) => wants?.kind ?? (target.room || running.has(target.id) ? 'join' : 'call');
+  const twins = all.filter((target) => answer.pick && soundOf(target.name) === soundOf(answer.pick.name));
+  if (answer.pick && answer.sure && short && twins.length > 1) return ask(kindOf(answer.pick), twins); // nobody can hear which of them was meant
   if (answer.pick && answer.sure) return act(kindOf(answer.pick), answer.pick, short ? '' : end.before || words);
-  if (!short || !input.final) return rest;
+  // a call that fits nobody for sure is asked back at once: the model would have said that more is coming
+  if (!short || !(input.final || (wants && answer.read && !answer.other))) return rest;
   if (answer.pick) return ask(kindOf(answer.pick), [answer.pick, ...(answer.second ? [answer.second] : [])]);
   return answer.other || !wants ? rest : ask(wants.kind, hits.map((hit) => hit.target)); // a call was asked for, but whom? With no name: the phone asks who
 }
@@ -127,6 +130,7 @@ async function answered(s: S, input: SpokenInput, asked: SpokenAsk, all: readonl
   for (const targets of [among, all]) {
     const hits = heardNames(said, targets);
     if (hits.length === 1) return act(asked.action, hits[0].target);
+    if (hits.length && !among.length) return ask(asked.action, hits.map((hit) => hit.target)); // "Call whom?" – "Anna Meyer": one of two
   }
   if (!said.length || !input.final) return { kind: 'more' };
   const answer = await judged(s, `The person said: "${input.words}"`, among.length ? among : all, [REQUEST]);
@@ -134,7 +138,7 @@ async function answered(s: S, input: SpokenInput, asked: SpokenAsk, all: readonl
 }
 
 /** The helper model's reading: a chat, one of `others`, or nothing it would stand by. No model, no answer in time: nothing. */
-async function judged(s: S, context: string, targets: readonly CallTarget[], others: readonly string[]): Promise<{ pick?: CallTarget; second?: CallTarget; other?: string; sure?: boolean }> {
+async function judged(s: S, context: string, targets: readonly CallTarget[], others: readonly string[]): Promise<{ read?: boolean; pick?: CallTarget; second?: CallTarget; other?: string; sure?: boolean }> {
   const options = [...targets.map((target) => target.label), ...others];
   let ready = false;
   try { ready = options.length > 1 && s.decisions.available(); } catch { ready = false; }
@@ -142,7 +146,7 @@ async function judged(s: S, context: string, targets: readonly CallTarget[], oth
   try {
     const result = await s.decisions.decide({ purpose: 'route', type: 'choice', explain: true, timeoutMs: PICK_TIMEOUT_MS, question: QUESTION, instructions: INSTRUCTIONS, options, context });
     const of = (label: string | undefined) => targets.find((target) => target.label === label?.trim());
-    return { pick: of(result.choice), second: of(result.second?.choice), other: others.find((option) => option === result.choice?.trim()), sure: result.outcome === undefined || result.outcome === 'choice' };
+    return { read: true, pick: of(result.choice), second: of(result.second?.choice), other: others.find((option) => option === result.choice?.trim()), sure: result.outcome === undefined || result.outcome === 'choice' };
   } catch (error) {
     s.log?.warn('spoken command not judged', { error: String(error) });
     return {};

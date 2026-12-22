@@ -45,9 +45,12 @@ const NAME = '\\p{L}+(?:[\\s-]\\p{L}+){0,2}';
 /** The words end with "send (it) to <to>", "an <an> senden" or "als Aufgabe senden". */
 const SENDS = new RegExp(`^(?<text>.*?)[\\s.,;:!?–-]*\\b(?:und\\s+|and\\s+)?(?:${SEND}\\s+(?:(?:it|this|that|es|das|dies|sie)\\s+)?(?<by>to|two|too|tu|an|zu|als|as|ein|einen)[\\s,]+(?:(?<the>the|a|den|die|eine)\\s+)?(?<to>${NAME})`
   + `|(?:an\\s+(?<an>${NAME})|als\\s+(?<als>aufgabe))\\s+(?:senden|schicken|abschicken))$`, 'isu');
+/** "send to" as an English recognizer also writes it ("Center Order", "sensible of arc"): a reason to ask the model, no more. */
+const SEND_LIKE = 'cent(?:er|re|a)|sender|sent[ae]r|sensible';
 /** The last few words from a send word on, whatever follows it. */
-const SEND_TAIL = new RegExp(`[\\s.,;:!?–-]*(?:\\b(?:und|and)\\s+)?\\b${SEND}(?:[\\s,'’-]+[\\p{L}\\p{N}]+){0,5}[\\s.!?…]*$`, 'iu');
+const SEND_TAIL = new RegExp(`[\\s.,;:!?–-]*(?:\\b(?:und|and)\\s+)?\\b(?:${SEND}|${SEND_LIKE})(?:[\\s,'’-]+[\\p{L}\\p{N}]+){0,5}[\\s.!?…]*$`, 'iu');
 const SEND_WORD = new RegExp(`^${SEND}$`, 'iu');
+const SENT_LIKE = new RegExp(`^(?:${SEND_LIKE})$`, 'u');
 
 export function plain(text: string): string[] {
   return text.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}+/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -156,7 +159,7 @@ export function mayMean(last: readonly string[], names: readonly string[]): { ca
   const end = last.at(-1) ?? '';
   return {
     call: last.some((word) => CALL.has(word) || JOIN.has(word) || TALK.has(word)),
-    send: last.some((word) => SEND_WORD.test(word)) || TASK.test(end) || soundsAutark(end, names, SOUND_NEAR),
+    send: last.some((word) => SEND_WORD.test(word)) || last.slice(-4).some((word) => SENT_LIKE.test(word)) || TASK.test(end) || soundsAutark(end, names, SOUND_NEAR),
     stop: (last.length <= STOP_WORDS && STOP.has(end)) || (last.length === 1 && STOP_LIKE.test(end)),
   };
 }

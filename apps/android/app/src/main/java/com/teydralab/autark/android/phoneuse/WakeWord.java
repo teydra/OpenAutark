@@ -42,6 +42,12 @@ public interface WakeWord {
     /** "call", "ruf", "join", "tritt" as recognizers write them; the PC reads what they ask for (spoken-words.ts). */
     Pattern COMMAND = Pattern.compile("[^a-z0-9]*(call|cole?|cold|coal|kohl|[ck]?ruf+[et]?|gruf+t|join(ed|t)?|tritt|trete?|dritte?)(?![a-z0-9])");
     String VOWELS = "aeo";
+    /** A greeting, a few words that are no name of ours, and an English command: written down well, it is its own proof ("Hey or type,
+     *  call Thomas."). German needs none of this: there the name itself comes through. */
+    Pattern CALLED = Pattern.compile("[^a-z0-9]*(hey|hei|hay|hi|he|hail|hear|here)(?:[^a-z0-9]+([a-z0-9]+)){1,4}?[^a-z0-9]+(?=(call|cole?|cold|coal|kohl|cool|join(ed|t)?)(?![a-z0-9]))");
+    /** … unless the word before the command makes a sentence of it ("He will call Thomas", "Hey, can you call …", "Hey, come join us"). */
+    Pattern SENTENCE = Pattern.compile("to|will|can|could|should|would|did|do|does|you|we|i|they|he|she|it|let|us|please|and|then|just|not|don|t|ll|d|ve|re|s|must|may|might|shall|a|an|the|this|that"
+            + "|his|her|my|your|its|is|was|are|were|be|been|had|has|have|never|always|also|first|last|next|one|who|if|when|but|in|on|for|with|by|so|said|says|come|there|guys|everybody|everyone|siri|google|alexa");
 
     /** `text` without the "Hey Autark" near its start, and what came before it; as it is when the words are not there. The
      *  words were heard already (WordEar), so the name may be three letters off. */
@@ -96,7 +102,15 @@ public interface WakeWord {
             int end = wordsEnd(plain, word.start(), n == 0);
             if (end >= 0) return end;
         }
-        return soundEnd(plain);
+        int end = soundEnd(plain);
+        return end >= 0 ? end : calledEnd(plain);
+    }
+
+    /** Where the command starts behind words that were only heard wrong, -1 when none does (CALLED). */
+    private static int calledEnd(String plain) {
+        Matcher called = CALLED.matcher(plain);
+        if (!called.lookingAt() || SENTENCE.matcher(called.group(2)).matches()) return -1;
+        return called.group(1).equals("he") && called.group(2).matches("our|or|of") ? -1 : called.end(); // "He missed our call"
     }
 
     /** Where the words end by the sound of the text's first words taken together, -1 when that is another sound. A hearing
