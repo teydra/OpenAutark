@@ -40,9 +40,8 @@ class Helper:
         threading.Thread(target=lambda: [self.err.append(l.decode('utf8', 'replace')) for l in self.p.stderr], daemon=True).start()
         self.info = None
         if start:
-            req = dict(width=1080, height=2340, dpi=420, **extra)
+            req = dict(**extra)
             if notice: req['notice'] = notice
-            if sdk < 34: req['unchecked'] = True
             t = time.time()
             self.info = self.ask('start', **req)
             note('helper start', f'{json.dumps(self.info)} in {time.time() - t:.2f}s')
@@ -188,6 +187,30 @@ note('phone', sh('getprop ro.build.fingerprint').strip()); note('sdk', sdk); not
 adb('push', JAR, REMOTE); sh(f'chmod 444 {REMOTE}')
 for a in ('person', 'agent', 'single', 'secure', 'fixed'): note(a, adb('install', '-r', '-g', f'probe/out/{a}.apk').strip()[-60:])
 sh('settings put secure show_ime_with_hard_keyboard 1; settings put system screen_off_timeout 1800000; svc power stayon false; cmd battery unplug; for k in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $k 0; done')
+sh('echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome')
+
+
+def lost(lines): return [l for l in lines if l.startswith('person') and ('focus=false' in l or 'topResumed=false' in l or 'pause' in l)]
+
+
+def icon(app):
+    """As a person does it: home, all apps, the app's icon."""
+    sh('input keyevent 3'); time.sleep(1.5); sh('input swipe 540 1900 540 500 250'); time.sleep(2.5)
+    ok = main_tap(f'text="Probe {app}"'); note(f'icon of {app} tapped', ok)
+    if not ok: shot(f'no-icon-{app}'); sh(f'am start --display 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n com.autark.probe.{app}/com.autark.probe.Main')
+    time.sleep(2)
+
+
+if sdk < 34:
+    @scenario('0 Android 13: refused, and the person notices nothing')
+    def s0():
+        launch('person'); main_tap(r'resource-id="[^"]*:id/field"'); time.sleep(2); sh('input text abc'); log_clear()
+        h = Helper(notice=dict(title='Autark works on a second screen', text='-', channel='Second screen')); check('refused as unsupported', h.info.get('code') == 'unsupported', h.info)
+        a = h.timed('open', package='com.autark.probe.agent'); check('opens nothing', a.get('code') == 'closed'); h.stop()
+        sh('input text def'); time.sleep(1); lines = probe(); [note('log', l) for l in lines]
+        check('the person lost nothing and types on', not lost(lines) and any('text=abcdef' in l for l in lines)); check('no display left', '"Autark"' not in sh('dumpsys display'))
+    print('\n\n######## SUMMARY'); [print(l) for l in results if '===' in l or '[PASS]' in l or '[FAIL]' in l or '[CRASH]' in l]
+    sys.exit(0)
 
 
 @scenario('1 unlocked: the person types, the agent works beside')
@@ -197,38 +220,45 @@ def s1():
     log_clear()
     h = Helper()
     look('1b-display-open')
-    a = h.timed('open', package='com.autark.probe.agent'); time.sleep(1)
+    h.timed('open', package='com.autark.probe.agent'); time.sleep(1)
     look('1c-agent-app-open')
     h.tap_id('field'); h.timed('type', text='hello Agent 1'); h.timed('type', text=' äöü€😀'); h.tap_id('count'); time.sleep(.5)
     x = h.tree('1d-agent-tree'); h.shot('1d-agent-screen'); h.timed('state')
     look('1d-after-agent-input')
     sh('input text def'); time.sleep(1); shot('1e-person-typed-on')
+    before = len(probe()); sh('input tap 540 1870'); time.sleep(.3); sh('input tap 645 1870'); time.sleep(1); shot('1e-person-typed-on-screen-keys')
     lines = probe(); open(f'{OUT}/1-probe.log', 'w').write('\n'.join(lines))
-    person = [l for l in lines if l.startswith('person')]; agent = [l for l in lines if l.startswith('agent')]
     for l in lines: note('log', l)
+    person = [l for l in lines if l.startswith('person')]; agent = [l for l in lines if l.startswith('agent')]
     d = h.info.get('display')
     check('app runs on the second display', any(f'display={d} resume' in l for l in agent))
-    check('the person\'s app lost neither focus nor top place', not any('focus=false' in l or 'topResumed=false' in l or 'pause' in l for l in person))
+    check('the person\'s app lost neither focus nor top place', not lost(lines), lost(lines))
     check('no touch reached the person\'s app', not any('touch' in l for l in person))
     check('agent text arrived', 'hello Agent 1 äöü€😀' in x, re.findall(r'text="(hello[^"]*)"', x))
     check('agent button pressed once', 'Count 1' in x)
-    check('the person types on, in their own field', any('text=abcdef' in l for l in person))
+    check('the person types on, in their own field (hardware keyboard)', any('text=abcdef' in l for l in person))
+    check('the person types on with the on-screen keyboard', any('text=' in l and l.startswith('person') for l in lines[before:]), lines[before:])
+    check('nothing the person typed landed at the agent', not any('text=' in l and ('def' in l or 'g' in l.split('text=')[1][13:]) for l in agent))
     check('keyboard still open for the person', any('mInputShown=true' in l for l in grep('dumpsys input_method', 'mInputShown')[0]))
-    m = main_xml(); check('the main tree still works beside it (uiautomator)', 'com.autark.probe.person' in m)
-    # a link from one app to another stays on the display
+    m = main_xml(); check('the main tree still works beside it (uiautomator)', 'com.autark.probe.person' in m, m[:200])
+    # a protected app, reached by a link from another app
     h.tap_id('link'); time.sleep(2); note('tasks', tasks_on()); h.timed('state')
     s = h.shot('1f-secure-app'); t = h.tree('1f-secure-tree')
-    check('a protected app is black in the picture', bool(s.get('blank'))); check('its tree can be read', 'com.autark.probe.secure' in t)
-    h.timed('key', code=4); time.sleep(1); h.timed('state')
-    # cost while nothing happens
+    check('a protected app says so in the picture', s.get('protected') is True); check('its tree can be read', 'com.autark.probe.secure' in t)
+    for op, kw in (('tap', dict(x=540, y=600)), ('type', dict(text='a')), ('key', dict(code=4))): a = h.timed(op, **kw); check(f'{op} on it answers protected', a.get('code') == 'protected')
+    h.timed('open', package='com.autark.probe.agent'); time.sleep(1); h.timed('state'); x = h.tree(); check('back from it to the other app, as it was left', 'hello Agent 1' in x)
+    h.timed('open', package='com.android.settings'); time.sleep(1); h.timed('key', code=4); time.sleep(1); a = h.timed('state'); check('BACK works in an app that is not protected', a.get('package') == 'com.autark.probe.agent')
+    # the person's list of recent apps
+    look('1g-before-recents'); sh('input keyevent 187'); time.sleep(3); shot('1h-recents'); m = main_xml(); open(f'{OUT}/1h-recents.xml', 'w').write(m)
+    check('the agent\'s copy is not in the person\'s recent apps', 'Probe agent' not in m, re.findall(r'(?:text|content-desc)="([^"]*(?:Probe|Settings)[^"]*)"', m)); sh('input keyevent 3'); time.sleep(1); a = h.timed('state'); check('the agent\'s app stays through it', a.get('package') == 'com.autark.probe.agent')
+    launch('person')
     pid = sh(f'pgrep -f {MAIN}').split()
-    note('pid', pid)
     if pid:
         c = 'cat /proc/%s/stat' % pid[-1]; a1 = sh(c).split(); time.sleep(10); a2 = sh(c).split()
         note('cpu ticks (10 ms) in 10 s idle', int(a2[13]) + int(a2[14]) - int(a1[13]) - int(a1[14])); note('memory', grep(f'dumpsys meminfo {pid[-1]}', r'TOTAL PSS|TOTAL:')[0])
-    log_clear(); h.stop(); look('1g-after-stop')
+    log_clear(); h.stop(); look('1i-after-stop')
     lines = probe(); [note('log', l) for l in lines]
-    check('the end changed nothing on the person\'s screen', not any(l.startswith('person') and ('focus=false' in l or 'pause' in l) for l in lines))
+    check('the end changed nothing on the person\'s screen', not lost(lines), lost(lines))
     check('the agent\'s app ended with its screen', not any('com.autark.probe.agent' in r for d in tasks_on().values() for r in d), tasks_on())
 
 
@@ -243,7 +273,7 @@ def s2():
     check('main screen off', main_state() != 'ON', main_state()); check('PHONE LOCKED after the power key', locked(), grep('dumpsys trust', 'deviceLocked')[0])
     h.timed('state'); h.tap_id('field'); h.timed('type', text='in the dark'); h.tap_id('count'); x = h.tree('2b-tree'); h.shot('2b-agent-screen')
     check('agent works on while dark and locked', 'in the dark' in x and 'Count 1' in x)
-    h.timed('open', package='com.android.settings'); time.sleep(2); h.shot('2c-settings-opened-while-locked'); h.timed('state')
+    h.timed('open', package='com.android.settings'); time.sleep(2); h.shot('2c-settings-opened-while-locked'); a = h.timed('state'); check('a further app opens while dark and locked', a.get('package') == 'com.android.settings')
     check('main still off', main_state() != 'ON', main_state()); check('still locked', locked())
     for l in probe(): note('log', l)
     note('adb gsm call', adb('emu', 'gsm', 'call', '5551234').strip()); time.sleep(5); look('2d-incoming-call'); h.timed('state'); adb('emu', 'gsm', 'cancel', '5551234'); time.sleep(3)
@@ -251,7 +281,16 @@ def s2():
     sh('input keyevent 224'); time.sleep(2); look('2e-woken-by-a-stranger')
     check('a stranger meets the lock', locked() and keyguard(), f'locked={locked()} keyguard={keyguard()}')
     h.timed('tap', x=500, y=500); check('agent input does not unlock', locked())
-    check('the PIN opens it for the person', unlock()); time.sleep(1); look('2f-unlocked-by-the-person'); h.timed('state')
+    sh('input keyevent 82'); time.sleep(1); sh('input swipe 540 1700 540 300 200'); time.sleep(2); shot('2f-pin-pad'); m = main_xml(); open(f'{OUT}/2f-pin-pad.xml', 'w').write(m)
+    pad = 0
+    for digit in PIN:
+        k = re.search(r'<node[^>]*resource-id="[^"]*key' + digit + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', m) or re.search(r'<node[^>]*(?:text|content-desc)="' + digit + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', m)
+        if k: l, t, r, b = map(int, k.groups()); sh(f'input tap {(l + r) // 2} {(t + b) // 2}'); pad += 1
+    k = re.search(r'<node[^>]*resource-id="[^"]*key_enter"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', m)
+    if k: l, t, r, b = map(int, k.groups()); sh(f'input tap {(l + r) // 2} {(t + b) // 2}')
+    time.sleep(3); note('digits tapped on the pad', pad); check('the PIN opens it for the person (tapped on the lock screen)', not locked())
+    if locked(): check('the PIN opens it for the person (keyboard)', unlock())
+    time.sleep(1); look('2g-unlocked-by-the-person'); h.timed('state')
     h.stop()
 
 
@@ -274,59 +313,78 @@ def s4():
     h.timed('open', package='com.autark.probe.agent'); time.sleep(2); h.tap_id('field'); h.timed('type', text='started locked'); h.tap_id('count')
     x = h.tree('4b-tree'); h.shot('4b-agent-screen'); h.timed('state'); look('4b-dark-with-agent')
     check('agent works from a dark, locked start', 'started locked' in x and 'Count 1' in x); check('main off, locked', main_state() != 'ON' and locked(), f'{main_state()} {locked()}')
-    h.timed('open', url='https://example.com/'); time.sleep(8); h.shot('4c-link'); h.tree('4c-link-tree'); h.timed('state'); note('tasks', tasks_on())
+    a = h.timed('open', url='https://example.com/'); check('a link names the browser, not the app before it', a.get('opened') == 'com.android.chrome'); time.sleep(8); h.shot('4c-link'); h.tree('4c-link-tree'); h.timed('state'); note('tasks', tasks_on())
     h.stop(); time.sleep(3); look('4d-after-stop'); check('main off, locked after the end', main_state() != 'ON' and locked(), f'{main_state()} {locked()}')
     sh('input keyevent 224'); time.sleep(2); look('4e-woken'); check('a stranger meets the lock', locked() and keyguard())
 
 
-@scenario('5 an app that exists once')
+@scenario('5 the person has or opens the same app')
 def s5():
     unlock(); launch('single'); h = Helper()
-    a = h.timed('open', package='com.autark.probe.single'); check('left with the person while they look at it', a.get('busy') == 'com.autark.probe.single')
-    launch('person'); log_clear(); a = h.timed('open', package='com.autark.probe.single'); time.sleep(1); note('tasks', tasks_on()); look('5a-single-moved')
-    check('opens when it lies behind', a.get('opened') == 'com.autark.probe.single')
-    h.stop(); note('tasks', tasks_on()); look('5b-after-stop')
-    for l in probe(): note('log', l)
-    # two copies of a normal app
-    launch('agent'); launch('person'); h = Helper(); h.timed('open', package='com.autark.probe.agent'); time.sleep(1); note('two copies', tasks_on())
-    # the person opens the same app
-    log_clear(); launch('agent'); note('after the person opened it too', tasks_on()); h.timed('state'); look('5c-person-opens-same')
+    a = h.timed('open', package='com.autark.probe.single'); check('an app that exists once stays with the person while they look at it', a.get('busy') == 'com.autark.probe.single')
+    launch('person'); log_clear(); a = h.timed('open', package='com.autark.probe.single'); time.sleep(1); note('tasks', tasks_on())
+    check('it opens when it lies behind', a.get('opened') == 'com.autark.probe.single'); check('nothing changed in front of the person', not lost(probe()), lost(probe()))
+    h.stop(); note('tasks', tasks_on())
+    # both have a copy, the person's one has text in it
+    launch('agent'); main_tap(r'resource-id="[^"]*:id/field"'); time.sleep(1); sh('input text mine'); launch('person'); h = Helper(); h.timed('open', package='com.autark.probe.agent'); time.sleep(1); h.tap_id('field'); h.timed('type', text='yours'); note('two copies', tasks_on())
+    log_clear(); icon('agent'); note('after the person opened it too', tasks_on()); h.timed('state'); look('5c-person-opens-same'); m = main_xml()
+    check('the person gets their own copy, as they left it', 'com.autark.probe.agent' in m and 'mine' in m, re.findall(r'text="([^"]*)"', m)); x = h.tree(); check('the agent keeps its copy', 'yours' in x)
     for l in probe(): note('log', l)
     h.stop(); note('tasks', tasks_on())
-    sh('am force-stop com.autark.probe.agent'); launch('person'); h = Helper(); h.timed('open', package='com.autark.probe.agent'); time.sleep(1)
-    log_clear(); launch('agent'); note('person opens an app only the agent has', tasks_on()); h.timed('state'); look('5d-person-takes-it')
+    # only the agent has it
+    sh('am force-stop com.autark.probe.agent'); launch('person'); h = Helper(); h.timed('open', package='com.autark.probe.agent'); time.sleep(1); h.tap_id('field'); h.timed('type', text='yours')
+    log_clear(); icon('agent'); t = tasks_on(); note('the person opens an app only the agent has', t); a = h.timed('state'); h.shot('5d-agent-screen'); look('5d-person-takes-it')
+    check('it comes up in front of the person', any('com.autark.probe.agent' in r for r in t.get(0, [])), t); note('the agent\'s screen then', a)
     for l in probe(): note('log', l)
-    h.stop()
+    a = h.timed('open', package='com.autark.probe.agent'); time.sleep(1); note('the agent opens it again', tasks_on()); h.timed('state'); h.stop()
 
 
-@scenario('6 an app that wants no second screen, a dialer link')
+@scenario('5e the browser: the person reads a page, the agent opens a link')
+def s5e():
+    unlock(); sh('am start --display 0 -a android.intent.action.VIEW -d https://example.com/ -p com.android.chrome'); time.sleep(10); look('5e-1-person-reads'); note('tasks', tasks_on())
+    h = Helper(); a = h.timed('open', url='https://www.iana.org/help/example-domains'); time.sleep(8); look('5e-2-agent-opened-link'); note('tasks', tasks_on()); h.shot('5e-2-agent-screen'); h.tree('5e-2-agent-tree'); h.timed('state')
+    m = main_xml(); check('the person\'s page is still theirs', 'example.com' in m and 'iana' not in m, re.findall(r'text="([^"]{3,60})"', m)[:12])
+    a = h.timed('open', package='com.android.chrome'); time.sleep(3); note('tasks', tasks_on()); h.timed('state'); look('5e-3-agent-opened-browser'); h.stop(); time.sleep(1); look('5e-4-after-stop'); note('tasks', tasks_on())
+
+
+@scenario('6 real apps on the second screen')
 def s6():
-    unlock(); launch('person'); h = Helper(); h.timed('open', package='com.autark.probe.fixed'); time.sleep(1); h.timed('state'); note('tasks', tasks_on()); h.shot('6a-fixed')
-    h.timed('open', url='tel:123'); time.sleep(3); h.shot('6b-dialer'); h.timed('state'); note('tasks', tasks_on()); h.timed('open', package='com.android.chrome'); time.sleep(4); h.shot('6c-chrome'); h.timed('state')
-    h.timed('swipe', points=[[540, 1800], [540, 600]], ms=300); h.timed('open', package='does.not.exist'); h.timed('open', url='nosuch:thing'); h.timed('tap', x=540, y=1000); look('6d'); h.stop()
+    unlock(); launch('person'); h = Helper(); log_clear(); h.timed('open', package='com.autark.probe.fixed'); time.sleep(1); a = h.timed('state'); check('an app marked as not resizable runs there', a.get('package') == 'com.autark.probe.fixed')
+    h.timed('open', url='tel:123'); time.sleep(3); h.shot('6-dialer'); h.timed('state')
+    have = sh('pm list packages')
+    for pkg in ('com.google.android.apps.messaging', 'com.google.android.gm', 'com.google.android.youtube', 'com.google.android.apps.photos', 'com.google.android.apps.maps', 'com.google.android.calendar', 'com.google.android.contacts', 'com.google.android.deskclock', 'com.google.android.documentsui', 'com.android.camera2', 'com.android.settings'):
+        if f'package:{pkg}\n' not in have.replace('\r', ''): continue
+        a = h.timed('open', package=pkg); time.sleep(4); s = h.timed('state'); h.shot('6-' + pkg.split('.')[-1]); check(f'{pkg} stays on the second screen', a.get('opened') == pkg and s.get('package') not in (None, 'com.autark.probe.fixed'), f'{a} {s}')
+    check('the person\'s app noticed none of it', not lost(probe()), lost(probe())); note('tasks', tasks_on())
+    h.timed('swipe', points=[[540, 1800], [540, 600]], ms=300); a = h.timed('open', package='does.not.exist'); b = h.timed('open', url='nosuch:thing'); check('what is not there says so', a.get('code') == b.get('code') == 'not_found'); h.stop()
 
 
 @scenario('7 the notice, and swiping it away')
 def s7():
     unlock(); sh('input keyevent 3'); h = Helper(notice=dict(title='Autark works on a second screen', text='Your screen stays yours. Swipe this away to stop it.', channel='Second screen')); time.sleep(3)
-    h.timed('open', package='com.autark.probe.agent'); note('notification', grep('dumpsys notification --noredact', r'autark-second-screen|android.substName|android.title=.*Autark', 6)[0])
-    sh('cmd statusbar expand-notifications'); time.sleep(2); shot('7a-shade'); x = main_xml()
-    m = re.search(r'text="Autark works on a second screen"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x); check('the notice is there', bool(m))
+    h.timed('open', package='com.autark.probe.agent'); n = grep('dumpsys notification --noredact', r'autark-second-screen|android.substName|android.title=.*Autark', 6)[0]; check('the notice is posted', any('Autark works' in l for l in n), n)
+    m = None
+    for i in range(10):
+        sh('cmd statusbar expand-notifications'); time.sleep(2.5); x = main_xml(); m = re.search(r'text="Autark works on a second screen"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+        if m: break
+    shot('7a-shade'); open(f'{OUT}/7a-shade.xml', 'w').write(x); check('the person sees it in the open shade', bool(m), f'after {i + 1} looks')
     if m:
         y = (int(m.group(2)) + int(m.group(4))) // 2; sh(f'input swipe 200 {y} 1060 {y} 150'); time.sleep(5); shot('7b-swiped')
         check('swiping it away ends the second screen', h.p.poll() is not None and {'event': 'dismissed'} in h.events, f'{h.p.poll()} {h.events}')
-        check('its display is gone', 'Autark' not in sh('dumpsys display | grep -m1 "DisplayDeviceInfo{\\"Autark"'))
+        check('its display is gone', '"Autark"' not in sh('dumpsys display'))
     sh('cmd statusbar collapse'); h.stop()
 
 
-@scenario('8 the cable comes out')
+@scenario('8 the cable comes out; two agents')
 def s8():
     unlock(); launch('person'); h = Helper(); h.timed('open', package='com.autark.probe.agent'); time.sleep(1); log_clear(); h.p.kill(); time.sleep(3)
     check('the helper ended with its line', not sh(f'pgrep -f {MAIN}').strip()); check('the display is gone', '"Autark"' not in sh('dumpsys display'))
     check('nothing jumped to the person', not any('com.autark.probe.agent' in r for r in tasks_on().get(0, [])), tasks_on())
     for l in probe(): note('log', l)
-    a, b = Helper(), Helper(); a.timed('open', package='com.autark.probe.agent'); b.timed('open', package='com.autark.probe.secure'); time.sleep(1); a.timed('state'); b.timed('state'); a.tap_id('field'); b.tap_id('field'); a.timed('type', text='one'); b.timed('type', text='two')
-    xa, xb = a.tree(), b.tree(); check('two agents, two screens', 'one' in xa and 'two' in xb and 'two' not in xa); a.stop(); b.stop()
+    main_tap(r'resource-id="[^"]*:id/field"'); log_clear()
+    a, b = Helper(), Helper(); a.timed('open', package='com.autark.probe.agent'); b.timed('open', package='com.autark.probe.fixed'); time.sleep(1); a.timed('state'); b.timed('state'); a.tap_id('field'); b.tap_id('field'); a.timed('type', text='one'); b.timed('type', text='two')
+    xa, xb = a.tree(), b.tree(); check('two agents, two screens', 'one' in xa and 'two' in xb and 'two' not in xa and 'one' not in re.findall(r'text="([^"]*)"', xb)); a.tap_id('count'); sh('input text zzz'); time.sleep(1); lines = probe(); [note('log', l) for l in lines]
+    check('the person types on beside both', any(l.startswith('person') and 'zzz' in l for l in lines) and not lost(lines), lost(lines)); a.stop(); x = b.tree(); check('one ends, the other goes on', 'two' in x); b.stop()
 
 
 @scenario('9 before the first unlock after a restart')
@@ -336,7 +394,7 @@ def s9():
         if sh('getprop sys.boot_completed').strip() == '1': break
         time.sleep(2)
     time.sleep(15); note('unlocked user', grep('dumpsys activity', r'RUNNING_LOCKED|RUNNING_UNLOCKED|State:')[0][:4])
-    h = Helper(); h.timed('open', package='com.autark.probe.agent'); time.sleep(2); h.timed('state'); h.shot('9a'); look('9a-before-first-unlock'); h.stop()
+    h = Helper(); a = h.timed('open', package='com.autark.probe.agent'); check('says that the phone must be unlocked once', a.get('code') == 'locked'); look('9a-before-first-unlock'); h.stop()
 
 
 print('\n\n######## SUMMARY'); [print(l) for l in results if '===' in l or '[PASS]' in l or '[FAIL]' in l or '[CRASH]' in l]

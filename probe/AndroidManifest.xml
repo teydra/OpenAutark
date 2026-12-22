@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.autark.probe" android:versionCode="1" android:versionName="1">
   <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
   <queries><intent><action android:name="android.intent.action.MAIN"/></intent></queries>
-  <application android:label="@string/name" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" @RESIZE@>
+  <application android:label="Probe @APP@" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" @RESIZE@>
     <activity android:name="com.autark.probe.Main" android:exported="true" android:launchMode="@MODE@">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>

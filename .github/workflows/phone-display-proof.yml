@@ -10,7 +10,7 @@ concurrency:
 jobs:
   proof:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +42,7 @@ jobs:
       - name: Probe apps
         run: bash probe/build.sh
       - name: Proof
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb logcat -G 8M; python3 probe/proof.py

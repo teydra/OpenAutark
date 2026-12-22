@@ -9,7 +9,7 @@ echo '<resources><string name="name">Probe</string><item type="id" name="field"/
 for app in person agent single secure fixed; do
   mode=standard; resize=''; [ $app = single ] && mode=singleTask; [ $app = fixed ] && resize='android:resizeableActivity="false"'
   mkdir -p out/$app/classes out/$app/gen
-  sed -e "s/@MODE@/$mode/" -e "s/@RESIZE@/$resize/" AndroidManifest.xml > out/$app/AndroidManifest.xml
+  sed -e "s/@MODE@/$mode/" -e "s/@RESIZE@/$resize/" -e "s/@APP@/$app/" AndroidManifest.xml > out/$app/AndroidManifest.xml
   "$bt/aapt2" link -I "$jar" --manifest out/$app/AndroidManifest.xml --rename-manifest-package com.autark.probe.$app --java out/$app/gen -o out/$app/u.apk out/res.zip
   javac -nowarn --release 11 -cp "$jar" -d out/$app/classes Main.java $(find out/$app/gen -name R.java)
   "$bt/d8" --min-api 33 --lib "$jar" --output out/$app $(find out/$app/classes -name '*.class')
