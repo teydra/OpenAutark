@@ -131,17 +131,18 @@ memory on a server with x86_64 processors, so times on a phone will differ; size
 | Claude Code, on request | 153 MB to fetch, 302 MB on the phone (arm64: 157 and 326 MB) |
 | Codex, on request | 154 MB to fetch, 413 MB on the phone |
 
-The switch, from the join proof (run 51035503116, 22 Dec 2026; in other runs that day Android 16 took 24 to 44 s to join):
+The switch, from the join proof (run 51071610563, 22 Dec 2026; in other runs that day Android 16 took 24 to 44 s to join):
 
 | | Android 11 | Android 16 |
 | --- | --- | --- |
-| From the tap to a PC of the company | 12 s | 26 s |
-| PC off: an agent on the phone opens Android's settings on the phone's screen and reads them | 4 s | 5 s |
-| Off, then on again: back under Devices | 2 s | 3 s |
+| From the tap to a PC of the company | 11 s | 53 s |
+| PC off: an agent on the phone opens Android's settings on the phone's screen and reads them | 3 s | 5 s |
+| Off, then on again: back under Devices | 1 s | 4 s |
 | App in the background with a dark screen for 90 s, then a minute of deep sleep | stays online, agents answer | stays online, agents answer |
-| App ended by force, then opened | back after 3 s | back after 6 s |
+| App ended by force, then opened | back after 4 s | back after 9 s |
 | Network gone: the PC's list says offline | after 75 s; back 1 s after the network | after 75 s; back 1 s after the network |
-| Phone restarted, Autark opened once | back after 4 s | back after 11 s |
+| Phone restarted, Autark opened once | back after 4 s | back after 22 s |
+| Turns started in all of this, by 8 messages and 2 tasks of Autark's own | one each | one each |
 | Removed | no file of it left | no file of it left |
 
 What proot costs, in milliseconds (`speed.mjs`; the first two columns are one server in one run, without and with it; the app's are two
