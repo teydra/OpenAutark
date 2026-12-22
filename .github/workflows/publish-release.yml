@@ -22,7 +22,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: publish-release
+  group: publish-release-${{ contains(inputs.tag, '-beta.') && 'beta' || 'official' }} # an official run waiting for his review must not hold up a beta
   cancel-in-progress: false
 jobs:
   publish:

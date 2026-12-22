@@ -112,7 +112,9 @@ version also replaces its betas on the devices of beta users.
 4. Publish only through the [release gate](#release-gate-stanislauss-approval):
    `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z-beta.N`. It publishes at once, without his review
    (Stanislaus, 22.12.2026). The waiting "Sign" job of a beta's `android-release.yml` run is covered by the same word: whoever
-   cuts the beta approves it after comparing its commit with the tag's.
+   cuts the beta approves it after comparing its commit with the tag's: `gh api repos/teydra/OpenAutark/actions/runs/RUN_ID/pending_deployments`
+   names the environment id, then `gh api -X POST` on the same path with `-F "environment_ids[]=ID" -f state=approved -f comment="…"`.
+   Only `android-release`, only on a run of a `-beta.N` tag.
 5. The official version later: the same steps with `X.Y.Z`, the next `versionCode`, a draft **without** `--prerelease`, and
    the Mac run; publish with `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z` and his approval.
 
@@ -150,7 +152,7 @@ environment* `release` → *Required reviewers*: `teydra` → *Deployment branch
   API call with that token, so an agent *could* approve the run (`POST …/pending_deployments`) or publish a draft directly with
   `gh release edit`. The gate makes the safe path the only documented one and refuses every scripted shortcut; the rule in
   the standing text forbids the rest. A GitHub-enforced stop needs either a token for the agents **without** the
-  *Deployments* permission (then they cannot approve) or a separate agent account with *Write* but without *Maintain/Admin*
+  *Deployments* permission (then they cannot approve, a beta's `android-release` included; he clicks that again) or a separate agent account with *Write* but without *Maintain/Admin*
   plus a tag ruleset on `v*` that only the workflow may bypass. Both are his choice in his account.
 - A release that is already public is not unpublished by this gate.
 
