@@ -19,7 +19,7 @@ import { World, linkedIds, settle, type Dev } from './rig.ts';
 interface Run { dev: Dev; leaving: Leaving; removed: number; told: string[]; later: Dev[]; withdrawn: number; revoked: string[]; notes: string[] }
 
 /** The leave steps on a device, with the removal, the phones told, whom it tells later and the access ended recorded (removed: the device is gone). */
-function leavingOn(dev: Dev, how: 'app' | 'headless' | 'fails' = 'app', world?: World): Run {
+function leavingOn(dev: Dev, how: 'app' | 'headless' | 'phone' | 'fails' = 'app', world?: World): Run {
   const run = { dev, removed: 0, told: [], later: [], withdrawn: 0, revoked: [], notes: [] } as unknown as Run;
   run.leaving = new Leaving({
     company: dev.company, numbers: () => dev.numbers, log: silentLog, name: () => 'Teydra', now: () => dev.clock.now(),
@@ -30,7 +30,8 @@ function leavingOn(dev: Dev, how: 'app' | 'headless' | 'fails' = 'app', world?: 
     mesh: { online: (id) => dev.mesh.online(id), bye: (reason) => dev.mesh.bye(reason) },
     rows: () => dev.repo.list().filter((row) => !row.self).map((row) => ({ id: row.id, kind: row.kind, ...(row.publicKey ? { key: row.publicKey } : {}) })),
     tellPhones: async (ids) => { run.told.push(...ids); return ids; },
-    removeHere: async () => { run.removed++; if (how === 'fails') throw new Error('the folder is in use'); if (how === 'headless') return 'kept'; dev.off = true; return 'removed'; },
+    removeHere: async () => { run.removed++; if (how === 'fails') throw new Error('the folder is in use'); if (how === 'headless' || how === 'phone') return 'kept'; dev.off = true; return 'removed'; },
+    inPhone: () => how === 'phone',
     revoke: (ref) => { run.revoked.push(ref); },
     notify: (note) => { run.notes.push(note.title); },
   });
@@ -240,6 +241,27 @@ test('a phone\'s wish from when no PC answered: the devices of that time go, one
     assert.equal(run.removed, 1, 'it holds');
     assert.ok(c.company.leaves.list()[0].at <= c.clock.now() && c.company.leaves.list()[0].at > 5);
   }
+});
+
+test('a PC inside a phone takes no phone\'s wish: it would be deleted with whom it still has to tell', async () => {
+  const world = new World();
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const b = await world.add('Phone PC', 'http://10.0.0.2:47812', { setUp: false });
+  await join(world, a, b, a.company.ids().myId!);
+  const phone = await world.add('Pixel', 'http://10.0.0.3:47812', { setUp: false });
+  for (const dev of [a, b]) dev.repo.upsert({ id: 'dev_phone', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'fp', publicKey: phone.company.selfKey, addresses: [], caps: {}, status: 'online', self: false, pairedAt: dev.clock.now() });
+  await settle(20);
+  const [la, lb] = [leavingOn(a, 'app', world), leavingOn(b, 'phone', world)];
+
+  const answers: string[] = [];
+  await assert.rejects(lb.leaving.forPhone(phone.company.selfKey, () => answers.push('phone PC')), /Another PC has to take this/);
+  assert.deepEqual([answers, b.company.leaves.list(), lb.removed, lb.later], [[], [], 0, []], 'nothing is kept and nothing went: the phone keeps its wish');
+
+  off(b); // the phone app deleted it with the company
+  await la.leaving.forPhone(phone.company.selfKey, () => answers.push('Alpha'));
+  assert.deepEqual([answers, la.removed], [['Alpha'], 1], 'the next PC takes it');
+  assert.deepEqual(la.later, [b], 'and goes on telling whoever is off');
 });
 
 test('false leaves are never taken: another person\'s, a tampered one, an outsider\'s, a removed signer\'s, the owner left out by a CEO', async () => {

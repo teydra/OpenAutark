@@ -111,6 +111,7 @@ export function createLeaving(input: LeavingInput): Leaving {
     rows: () => repo.list().filter((record) => !record.self).map((record) => ({ id: record.id, kind: record.kind, ...(record.publicKey ? { key: record.publicKey } : {}) })),
     tellPhones: input.tellPhones,
     removeHere: () => removeThisCompany(s, company.keys.pub()),
+    inPhone: () => repo.list().some((record) => record.self && record.caps.onPhone !== undefined),
     revoke: (ref) => {
       const person = s.people?.get(ref);
       if (person && !person.owner && person.status !== 'revoked') s.people!.revoke(ref, ref);

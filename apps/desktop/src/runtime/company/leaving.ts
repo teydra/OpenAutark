@@ -15,6 +15,8 @@
 // - Once: a leave that went here is done here (leave.ts), so a company put back from the recycle bin stays, and what this
 //   PC still had to tell the others about it is taken back.
 // Where no desktop app runs the company (a headless device) its data stays: it says its goodbye and the person hears it.
+// A PC inside a phone (docs/PHONE_RUNTIME.md) takes no phone's wish: the phone app deletes it with the company, and with it the
+// list of whom it still had to tell. The phone keeps its wish and tells the next PC.
 // Owns: these steps and their order. Never: the rules (leave.ts), the removal itself (main), a phone's wipe (the phone app).
 
 import type { Logger } from '../contracts.ts';
@@ -47,6 +49,8 @@ export interface LeavingDeps {
   parcels: { write(leave: Leave, to: ParcelTarget[]): void; withdraw(leave: Leave): void };
   /** Takes the company off this PC (companies.remove's way); 'kept' where no desktop app runs it. */
   removeHere(): Promise<LeftHere>;
+  /** This PC runs inside a phone (its caps.onPhone). */
+  inPhone?(): boolean;
   /** Ends the access of the person with this record id (people/service.ts revoke); absent where there are no people. */
   revoke?(ref: string): void;
   notify(note: { title: string; body: string }): void;
@@ -106,6 +110,7 @@ export class Leaving {
     const phone = numbers?.deviceByKey(key);
     const self = this.deps.company.self();
     if (!numbers || !phone || phone.kind !== 'phone' || phone.removedAt !== undefined || !self) throw new WorkforceError('forbidden', 'This phone is not in the devices list here.');
+    if (this.deps.inPhone?.()) throw new WorkforceError('unavailable', 'This PC runs inside a phone and goes with it. Another PC has to take this.');
     // a phone's clock may be off: its wish is no older than this phone's own row (added again, it has a new key), nor in the future
     const wish = at === undefined ? undefined : { at: Math.max(Math.min(at, this.deps.now()), phone.addedAt), key };
     if (phone.user !== self.user) {
