@@ -684,7 +684,8 @@ public final class TodoTest {
         // Stanislaus 20.12.2026: the camera is the bubble's own preview, never the camera app; the mark records while it is open
         check(!pick.contains("ACTION_IMAGE_CAPTURE") && !button.contains("ACTION_IMAGE_CAPTURE") && button.contains("new BubbleCamera(service, windows, dp(THUMB_DP), cameraListener())"));
         String fold = button.substring(button.indexOf("private void fold() {"), button.indexOf("private void collapse()"));
-        check(fold.indexOf("camera.press();") >= 0 && fold.indexOf("camera.press();") < fold.indexOf("window.fold(closeIcon)"));
+        // Stanislaus, 22.12.2026: the camera button is the shutter now, so the mark closes the panel and the camera with it, a running video kept
+        check(!fold.contains("camera.press();") && fold.indexOf("closeCamera();") >= 0 && fold.indexOf("closeCamera();") < fold.indexOf("window.fold(closeIcon)"));
         check(button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say(")).contains("closeCamera();"));
         check(manifest.contains("android:name=\".phoneuse.BubblePick\" android:exported=\"false\"") && !manifest.contains("READ_EXTERNAL_STORAGE") && !manifest.contains("READ_MEDIA_"));
     }

@@ -15,6 +15,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -217,7 +218,6 @@ final class CameraBar extends FrameLayout {
         knob.setSingleLine(true);
         knob.setTypeface(Typeface.DEFAULT_BOLD);
         knob.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
-        knob.setBackground(round(dp(KNOB_DP) / 2));
         knob.setOnClickListener(v -> action.run());
         if (row != null) row.addView(knob, sized(KNOB_DP));
         return knob;
@@ -235,7 +235,9 @@ final class CameraBar extends FrameLayout {
         int colour = on ? ON : Color.WHITE;
         Drawable picture = icon == 0 ? null : getContext().getDrawable(icon);
         if (picture != null) picture.mutate().setTint(colour);
-        knob.setForeground(picture == null ? null : new InsetDrawable(picture, dp(9)));
+        // the picture stands in the background: a one-line text scrolls to its middle, and a foreground would go along, out of sight
+        Drawable disc = round(knob.getLayoutParams().height / 2);
+        knob.setBackground(picture == null ? disc : new LayerDrawable(new Drawable[] {disc, new InsetDrawable(picture, dp(9))}));
         knob.setText(picture == null ? words : "");
         knob.setTextColor(colour);
         knob.setContentDescription(says);

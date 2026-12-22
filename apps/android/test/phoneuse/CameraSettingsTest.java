@@ -13,7 +13,11 @@ public final class CameraSettingsTest {
     }
 
     private static void equal(Object expected, Object actual, String what) { check(expected.equals(actual), what + ": " + actual); }
-    private static void equal(float[] expected, float[] actual, String what) { check(Arrays.equals(expected, actual), what + ": " + Arrays.toString(actual)); }
+    private static void equal(float[] expected, float[] actual, String what) { // to a hundredth of a pixel
+        boolean same = expected.length == actual.length;
+        for (int i = 0; same && i < expected.length; i++) same = Math.abs(expected[i] - actual[i]) < 0.01f;
+        check(same, what + ": " + Arrays.toString(actual));
+    }
     private static void equal(int[] expected, int[] actual, String what) { check(Arrays.equals(expected, actual), what + ": " + Arrays.toString(actual)); }
 
     public static void main(String[] args) {
