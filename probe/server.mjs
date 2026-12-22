@@ -13,7 +13,8 @@ import { TOTAL_MS } from '../apps/desktop/src/runtime/calls/spoken-model.ts';
 import { HUMAN_ID } from '../apps/desktop/src/shared/ids.ts';
 import { wallOf, wallTime } from '../apps/desktop/src/shared/text/when.ts';
 
-const lang = process.argv[2] ?? 'de', out = process.argv[3] ?? 'out';
+let lang = process.argv[2] ?? 'de'; // the driver changes it (cmd lang)
+const out = process.argv[3] ?? 'out';
 const { address, audience } = JSON.parse(readFileSync(process.argv[4] ?? new URL('run.json', import.meta.url), 'utf8'));
 const ZONE = 'Europe/Vienna';
 const NOW = wallTime('2026-12-22', 21 * 60 + 40, ZONE);
@@ -181,6 +182,7 @@ http.createServer((request, response) => {
   request.on('data', (some) => { body += some; });
   request.on('end', () => {
     const cmd = JSON.parse(body);
+    if (cmd.cmd === 'lang') { lang = cmd.lang; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'deaf') { deaf = cmd.what; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'away') { away = Date.now() + cmd.seconds * 1000; phone?.destroy(); log('DRIVER ' + body.trim()); response.end('ok'); return; }
     phone?.write(body.trim() + '\n'); log('DRIVER ' + body.trim()); response.end('ok'); });
