@@ -104,9 +104,10 @@ export function gateNote(text: string, summary?: string): string {
   return `Security gate, about an earlier step of mine${summary ? ` ("${stepLine(summary)}")` : ''}, not the call this note comes with: ${text}`;
 }
 
-/** A step's line as the request and the note show it: at most 200 characters. */
+/** A step's line as the request and the note show it: one line, at most 200 characters. */
 function stepLine(summary: string): string {
-  return summary.length > 200 ? `${summary.slice(0, 199)}…` : summary;
+  const line = summary.replace(/\s+/g, ' ').trim();
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
 /** The text a step gets when the gate itself failed: nothing ran. */

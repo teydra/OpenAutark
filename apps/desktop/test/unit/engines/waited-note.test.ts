@@ -39,6 +39,7 @@ test('the note names its own step and says it is not the call it comes with (23.
   assert.equal(note, `Security gate, about an earlier step of mine ("Write /work/allowed.txt"), not the call this note comes with: ${NOTE}`);
   assert.equal(gateNote('BLOCKED'), 'Security gate, about an earlier step of mine, not the call this note comes with: BLOCKED', 'a request the app does not know has no line');
   assert.ok(gateNote(NOTE, `Run: ${'x'.repeat(500)}`).includes(`("Run: ${'x'.repeat(194)}…")`), 'a long command is cut as in the request');
+  assert.ok(gateNote(NOTE, 'Run: cat <<EOF\n  a\nEOF').includes('("Run: cat <<EOF a EOF")'), 'one line');
 });
 
 test('claude: a Bash step the person held up has the wait first in its result; an open one has none', async () => {

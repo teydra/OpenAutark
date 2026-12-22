@@ -25,6 +25,7 @@ import { McpToolNames } from './names.ts';
 import { engineOffer } from '../tools/core-sets.ts';
 import { normalizeName } from '../tools/builtin/tools-meta.ts';
 import { withAppNotes } from '../agents/app-notes.ts';
+import { safeRedact } from '../tools/outputs.ts';
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'] as const;
 export const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
@@ -263,7 +264,7 @@ export class Mcp implements McpHub {
       const output = await services.tools.call(name, args, { ...lease.ctx, signal, status: () => {} }, this.callId(params));
       // What the app tells the running turn comes with this result (agents/app-notes.ts), never as a person's line.
       const runId = lease.ctx.runId;
-      const taken = (line: string) => { if (runId) try { services.runs.item(runId, { kind: 'note', data: { appNote: line }, effectStatus: 'none' }); } catch { /* the run log only */ } };
+      const taken = (line: string) => { if (runId) try { services.runs.item(runId, { kind: 'note', data: { appNote: safeRedact(services.secrets, line) }, effectStatus: 'none' }); } catch { /* the run log only */ } };
       return rpcResult(id, toCallResult(withAppNotes(runId, output, taken)));
     } catch (error) {
       // Tool failures are results the model can read, not protocol errors.
