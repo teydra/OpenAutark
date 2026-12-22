@@ -179,6 +179,46 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
+        keys.postDelayed(this::testPage, 4000);
+    }
+
+    /** Throwaway: a page of its own in the interface's place, in a call with itself (probe/silent.ts). */
+    @SuppressLint({ "SetJavaScriptEnabled", "JavascriptInterface", "UnspecifiedRegisterReceiverFlag" })
+    private void testPage() {
+        if (isDestroyed()) return;
+        PairScreens.stop();
+        setup = false;
+        resetHistory = false;
+        content.removeAllViews();
+        web = new WebView(this);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        web.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest request) {
+                String path = request.getUrl().getPath();
+                try {
+                    if ("/".equals(path)) return new android.webkit.WebResourceResponse("text/html", "utf-8", getAssets().open("silent.html"));
+                    if ("/silent.js".equals(path)) return new android.webkit.WebResourceResponse("text/javascript", "utf-8", getAssets().open("silent.js"));
+                } catch (IOException none) { Log.w("silent", "no asset", none); }
+                return new android.webkit.WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
+            }
+        });
+        web.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override public void onPermissionRequest(android.webkit.PermissionRequest request) { request.grant(request.getResources()); }
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) { Log.i("silent", "console " + message.message()); return true; }
+        });
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface public void voice(boolean on, boolean connected) {
+                runOnUiThread(() -> { if (!isDestroyed()) voiceLive(on, on ? "call" : null, connected); });
+            }
+            @android.webkit.JavascriptInterface public void log(String line) { Log.i("silent", line); }
+        }, "T");
+        content.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        web.loadUrl("https://probe.local/");
+        pageUp = true;
+        registerReceiver(new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context context, Intent intent) { if (web != null) web.evaluateJavascript(intent.getStringExtra("js"), null); }
+        }, new android.content.IntentFilter("rig.js"), 2 /* exported */);
     }
 
     /** A part the screen does without (bar colours, the notification question, the update line): its failure never stops the app. */
