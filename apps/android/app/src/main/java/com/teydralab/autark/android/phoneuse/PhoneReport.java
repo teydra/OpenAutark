@@ -38,6 +38,17 @@ final class PhoneReport {
     /** logcat -t gives at most this many lines; reading stops after this many characters even then. */
     private static final int READ_CHARS = 2 * 1024 * 1024;
 
+    /** The phone's own display is on (PhoneFacts.lit). */
+    static boolean lit(Context context) {
+        PowerManager power = context.getSystemService(PowerManager.class);
+        DisplayManager displays = context.getSystemService(DisplayManager.class);
+        Display own = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
+        android.media.AudioManager audio = context.getSystemService(android.media.AudioManager.class);
+        int mode = audio == null ? android.media.AudioManager.MODE_NORMAL : audio.getMode();
+        return PhoneFacts.lit(power != null && power.isInteractive(), own == null ? 0 : own.getState(),
+                mode == android.media.AudioManager.MODE_IN_CALL || mode == android.media.AudioManager.MODE_IN_COMMUNICATION);
+    }
+
     /** phone.status: only what Android answered. */
     static Map<String, Object> status(Context context) {
         Map<String, Object> out = Json.map("model", Build.MODEL, "androidVersion", Build.VERSION.RELEASE);
@@ -58,7 +69,7 @@ final class PhoneReport {
             String display = screen == null ? null : PhoneFacts.display(screen.getState());
             if (display != null) out.put("display", display);
             PowerManager power = context.getSystemService(PowerManager.class);
-            if (power != null) out.put("interactive", power.isInteractive());
+            if (power != null) out.put("interactive", lit(context));
             android.app.KeyguardManager keyguard = context.getSystemService(android.app.KeyguardManager.class);
             if (keyguard != null) out.put("locked", keyguard.isKeyguardLocked());
         } catch (RuntimeException unknown) { /* left out */ }

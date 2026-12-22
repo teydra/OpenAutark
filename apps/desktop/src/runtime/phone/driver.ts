@@ -107,7 +107,8 @@ export interface PhoneSecondScreen {
 }
 
 export interface PhoneStroke { t: number; d: number; points: Array<{ x: number; y: number }> }
-/** What the phone checks right before a replayed gesture: the package in front (or the lock screen), its size and rotation. */
+/** What the phone compares right before a replayed gesture: the size it was planned for. The package in front, the lock and
+ *  the rotation only when named (a PC before 22.12.2026 names them). */
 export interface PhoneExpect { pkg?: string; locked?: boolean; width: number; height: number; rotation?: number }
 
 /** Wireless debugging (ADB only): pairing with the phone's code, connecting, phones nearby. */

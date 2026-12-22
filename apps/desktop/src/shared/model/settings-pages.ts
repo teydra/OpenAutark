@@ -112,7 +112,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     file: { path: 'secrets', label: 'Open the secrets folder' }, keys: [],
     methods: [
       'secrets.list', 'secrets.groups', 'secrets.save', 'secrets.saveGroup', 'secrets.delete', 'secrets.deleteGroup', 'secrets.capture', 'secrets.inputLog',
-      'secrets.inputApprove', 'secrets.browserSources', 'secrets.browserImport', 'secrets.import', 'secrets.export', 'secrets.folder',
+      'secrets.browserSources', 'secrets.browserImport', 'secrets.import', 'secrets.export', 'secrets.folder',
     ],
   },
   apps: {

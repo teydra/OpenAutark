@@ -29,8 +29,7 @@ import type { Db } from '../db/database.ts';
 import { json, toJson } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo, SecretInputLog } from '../../shared/model/security.ts';
-import { serializeInput } from './input-sequence.ts';
-import { approvedInput, inputLogOf, readInput, refuseSink } from './input-vault.ts';
+import { inputLogOf, readInput, refuseSink } from './input-vault.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { Redactor } from './redact.ts';
 import { RuntimeValues, type RuntimeValuesOptions } from './runtime-values.ts';
@@ -236,14 +235,14 @@ export class SecretVault implements SecretService {
   }
 
   /** Decrypts for one use – a secret works on every site, in every command and header. `domain` (where it goes) is only
-   *  logged. `input`: for phone/computer enter_input – only an input recording goes there, and it goes nowhere else. */
+   *  logged. `input`: to be entered as touches or clicks – only an input recording goes there, and it goes nowhere else. */
   async use(id: string, agentId: string, domain?: string, input = false): Promise<string> {
     const found = this.find(id);
     if (!found) throw new WorkforceError('not_found', 'Secret not found.');
     const { row, group } = found;
     const name = group ? `${row.field ?? 'field'}' of '${group.label}` : row.label;
     if (!row.cipher) throw new WorkforceError('bad_request', `The secret '${name}' has no stored value.`);
-    refuseSink(row.kind, input, id); // owner 06.12.2026: input recordings only to enter_input (input-vault.ts)
+    refuseSink(row.kind, input, id); // owner 06.12.2026: input recordings only as touches (input-vault.ts)
     const refused = this.options.refuse?.({ id, kind: row.kind, groupKind: group?.kind, route: group ? group.route : row.route }, agentId);
     if (refused) throw new WorkforceError('forbidden', refused); // Sicher-Runde: card data in Secure mode
     const now = this.options.clock.now();
@@ -265,13 +264,9 @@ export class SecretVault implements SecretService {
     return row.kind === 'totp' ? this.code(value, now) : value;
   }
 
-  /** An input recording's status and log for the person's view; `approve`: their OK for one more try after a miss. */
-  async inputLog(id: string, approve = false): Promise<SecretInputLog> {
-    const row = this.options.db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [id]);
-    const value = await readInput(row, this.options.host);
-    const next = approve ? approvedInput(value, this.options.clock.now()) : undefined;
-    if (next) await this.save({ id, label: row!.label, kind: 'input-sequence', value: serializeInput(next) });
-    return inputLogOf(next ?? value);
+  /** An input recording's log for the person's view. */
+  async inputLog(id: string): Promise<SecretInputLog> {
+    return inputLogOf(await readInput(this.options.db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [id]), this.options.host));
   }
 
   /**

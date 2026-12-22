@@ -8,6 +8,7 @@ import { inputText, keycode, sdkCandidates, shQuote } from '../../../src/runtime
 import { parseBounds, parseDevices, parseDump, parseWmSize, renderDump, screenOf } from '../../../src/runtime/phone/uiautomator.ts';
 import { encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
 import { MemoryLogger } from '../fakes.ts';
+import { sentTo } from './fakes.ts';
 import { fakeSpawn, testSupervisor } from '../engines/fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
@@ -30,7 +31,8 @@ const DEVICES = 'List of devices attached\n192.168.1.20:37099      device produc
 
 function fakeAdb(answers: Array<(args: string[]) => Partial<ExecResult> | undefined> = []) {
   const calls: string[][] = [];
-  const exec = async (command: string, args: string[]) => {
+  const exec = async (command: string, line: string[], options?: { stdin?: string }) => {
+    const args = sentTo(line, options);
     calls.push([command, ...args]);
     for (const answer of answers) {
       const result = answer(args);
@@ -191,4 +193,26 @@ test('adb runs as a supervised lease; output that arrives after the exit event i
   assert.equal(fake.calls[0].command, 'C:\sdk\adb.exe');
   assert.deepEqual(fake.calls[0].args, ['devices', '-l']);
   assert.deepEqual(fake.calls[0].options.stdio, ['ignore', 'pipe', 'pipe']);
+});
+
+test('what a step types and where it taps goes over stdin: adb is started without it, so no log of the phone holds it', async () => {
+  let read = '';
+  const fake = fakeSpawn((call) => {
+    if (call.args.includes('sh')) call.child.stdin.on('data', (chunk: Buffer) => { read += chunk; });
+    setImmediate(() => {
+      if (call.args[0] === 'devices') call.child.stdout.write(Buffer.from(DEVICES));
+      if (call.args.includes('wm')) call.child.stdout.write(Buffer.from('Physical size: 1080x2400'));
+      call.child.stdout.end();
+      call.child.exitCode = 0;
+      call.child.emit('exit', 0, null);
+    });
+  });
+  const phone = new AdbPhone({ supervisor: testSupervisor(fake.spawn), log: new MemoryLogger(), finder: { find: async () => ({ command: 'adb', prefixArgs: [], path: 'adb' }) } });
+  await phone.type(undefined, 'hunter2');
+  await phone.tap(undefined, 541, 1207);
+  assert.equal(read, "{ input text 'hunter2'\n} </dev/null\nexit\n{ input tap 541 1207\n} </dev/null\nexit\n");
+  assert.doesNotMatch(JSON.stringify(fake.calls.map((call) => call.args)), /hunter2|541|1207/);
+  const steps = fake.calls.filter((call) => call.args.includes('sh'));
+  assert.deepEqual(steps.map((call) => call.args.slice(2)), [['shell', 'sh'], ['shell', 'sh']]);
+  assert.deepEqual(steps[0].options.stdio, ['pipe', 'pipe', 'pipe']);
 });

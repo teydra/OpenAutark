@@ -42,6 +42,8 @@ final class Relock {
     private final Runnable look = this::look;
     /** The person wants the phone (it rings, or they pressed the power key): the lock screen is lit once it is locked. */
     private boolean wanted;
+    /** The display was on at the last look: with a second screen open Android says nothing when it goes off. */
+    private boolean lit;
     /** For the log: what ends the hold. */
     private String why = "";
     private volatile boolean held;
@@ -133,6 +135,7 @@ final class Relock {
     }
 
     private boolean coverUp() {
+        if (!cover.up()) lit = service.interactive();
         if (!cover.show()) return false;
         rule.seen(service.locked(), now());
         rule.covered(true);
@@ -156,6 +159,7 @@ final class Relock {
      *  power key: whoever pressed it meant to light a dark phone. */
     private void wentOff() {
         boolean off = !service.interactive(); // else Android's word came late and the display is on again
+        lit = !off;
         if (off && cover.up() && !rule.due(now())) {
             wanted = true;
             why = "power key";
@@ -166,6 +170,7 @@ final class Relock {
 
     private void look() {
         main.removeCallbacks(look);
+        if (lit && !service.interactive()) wentOff();
         long now = now();
         met(rule.seen(service.locked(), now));
         if (!rule.opened() && kept.contains(OPENED)) kept.edit().remove(OPENED).apply();
@@ -183,6 +188,7 @@ final class Relock {
             service.light();
         }
         publish();
+        lit = rule.watching(now) && service.interactive();
         if (rule.watching(now)) main.postDelayed(look, LOOK_MS);
         else why = "";
     }

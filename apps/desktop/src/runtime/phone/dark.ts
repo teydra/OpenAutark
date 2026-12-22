@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ToolContext } from '../tools/types.ts';
 import type { PhoneDriver } from './driver.ts';
+import type { PhoneAdbLink } from './drivers.ts';
 
 export const DARK_FILE = 'phone-dark.json';
 
@@ -19,12 +20,23 @@ export const lightsScreen = (key: string): boolean => LIGHTING.has(key.trim().to
 export const DARK_REFUSAL = (serial: string, what: string): string =>
   `${serial} is set to keep its screen dark (phone.status: screenDark). ${what} would light it or needs it lit, so nothing was sent. I read this phone with phone.ui_tree; phone.screen_dark with on: false lifts it when the person says so.`;
 
-/** The dark phone a lighting step would reach – the one named, or without a name any listed one (I pass device then). `covered`: the
- *  Autark app does this step under its cover, so a phone with the app is none. */
-export async function darkTarget(adb: Pick<PhoneDriver, 'devices'>, serial: string | undefined, ctx: Pick<ToolContext, 'services'>, covered = false): Promise<string | undefined> {
+type Phones = Pick<PhoneDriver, 'devices'> & { adbLink?(serial?: string): Promise<PhoneAdbLink> };
+
+/** Every name of the phone a step goes to: a phone with the Autark app and an ADB link has two, and the flag holds for both. `app`: the
+ *  step goes through its app. Empty: the step names none and several could be meant. */
+export async function phoneNames(adb: Phones, serial: string | undefined): Promise<{ names: string[]; app: boolean }> {
+  const link = await adb.adbLink?.(serial).catch(() => undefined); // refused or not here: the step itself says so
+  return { names: [...new Set([serial, link?.shown, link?.adb].filter((name): name is string => Boolean(name)))], app: Boolean(link?.shown) };
+}
+
+/** The dark phone a lighting step would reach – the one it goes to, or where that is open any listed one (I pass device then).
+ *  `covered`: the Autark app does this step under its cover, so a phone with the app is none. */
+export async function darkTarget(adb: Phones, serial: string | undefined, ctx: Pick<ToolContext, 'services'>, covered = false): Promise<string | undefined> {
   let dark: ScreenDark;
   try { dark = darkOf(ctx.services.paths.data); } catch { return undefined; }
   if (!dark.list().length) return undefined;
+  const { names, app } = await phoneNames(adb, serial);
+  if (app) return covered ? undefined : names.find((name) => dark.has(name));
   if (serial && (!covered || !dark.has(serial))) return dark.has(serial) ? serial : undefined;
   const listed = (await adb.devices().catch(() => [])).filter((device) => (serial ? device.serial === serial : dark.has(device.serial)));
   const lit = listed.find((device) => !covered || device.transport !== 'autark-app')?.serial;

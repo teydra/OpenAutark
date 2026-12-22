@@ -1,8 +1,8 @@
 // Owns: the black window over the whole phone while the AI works on it and nobody is meant to see it (2.1.98, 22.12.2026): the
 // display is on, because Android draws apps only then, but at its lowest light and black, so the phone lies there dark. Pages
 // below go on as usual; the AI's own touches pass through it (passThrough), a real finger does not: `touched` hears it.
-// Android takes a moment to let touches through, so one that lands on the cover meanwhile is the AI's own: `caught` tells the
-// step that it missed, and it counts as nobody's finger. Relock decides when the cover is up.
+// Android takes a moment to let touches through, so one that lands on the cover meanwhile is the AI's own: `landed` counts them,
+// so the step knows that the page below got nothing, and they count as nobody's finger. Relock decides when the cover is up.
 // Never: takes the focus, or stays when the display went off.
 package com.teydralab.autark.android.phoneuse;
 
@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -21,15 +22,19 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 final class DarkCover {
-    private static final long WAIT_MS = 500, SETTLE_MS = 80;
+    private static final long WAIT_MS = 1_000, SETTLE_MS = 80, SETTLE_MOST_MS = 640;
 
     private final Context context;
     private final WindowManager windows;
     private final Handler main;
     private final Runnable touched;
     private volatile View shown;
-    /** The AI's own gesture runs; one of its touches landed here instead of below. */
-    private volatile boolean passing, caught;
+    /** The AI's own gesture runs. */
+    private volatile boolean passing;
+    /** So many of its touches landed here instead of below. */
+    private volatile int landed;
+    /** How long this phone takes from the changed window to touches that pass; longer after each one that landed here. */
+    private volatile long settle = SETTLE_MS;
     private WindowManager.LayoutParams at;
 
     DarkCover(Context context, Handler main, Runnable touched) {
@@ -49,8 +54,10 @@ final class DarkCover {
         black.setId(R.id.autark_cover);
         black.setBackgroundColor(Color.BLACK);
         black.setOnTouchListener((view, event) -> {
-            if (event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
-            if (passing) caught = true; else touched.run();
+            int action = event.getActionMasked();
+            if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN) return true;
+            if (!passing) touched.run();
+            else if (event.getDeviceId() <= 0) landed++; // Android gives a service's gesture no device; a real finger has one
             return true;
         });
         at = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -80,7 +87,7 @@ final class DarkCover {
     /** While the AI's own gesture runs, touches pass through (a step's thread; on: returns once applied). */
     void passThrough(boolean on) {
         if (on) {
-            caught = false;
+            landed = 0;
             passing = true;
         }
         change(on, () -> {
@@ -92,8 +99,20 @@ final class DarkCover {
         });
     }
 
-    /** The gesture since passThrough(true) landed on the cover, so the page below got nothing of it. */
-    boolean caught() { return caught; }
+    /** So many touches of the gesture that just ended landed on the cover: the page below got none of these (a step's thread). */
+    int landed() {
+        CountDownLatch read = new CountDownLatch(1);
+        main.post(read::countDown); // its touches are heard on the main thread: none is still on its way there
+        await(read, WAIT_MS);
+        return landed;
+    }
+
+    /** Touches need longer to pass on this phone; waits that long, then counts anew (a step's thread, between passThrough on and off). */
+    void slower() {
+        settle = Math.min(SETTLE_MOST_MS, settle * 2);
+        SystemClock.sleep(settle);
+        landed = 0;
+    }
 
     /** Clear for the length of one picture, still at the lowest light (below Android 14, which gives no picture of a window
      *  under another; a step's thread; on: returns once applied). */
@@ -111,9 +130,12 @@ final class DarkCover {
             if (black == null) { passing = false; applied.countDown(); return; }
             flags.run();
             try { windows.updateViewLayout(black, at); } catch (RuntimeException gone) { applied.countDown(); return; }
-            black.postOnAnimation(() -> main.postDelayed(applied::countDown, SETTLE_MS));
+            black.postOnAnimation(() -> main.postDelayed(applied::countDown, settle));
         });
-        if (!wait) return;
-        try { applied.await(WAIT_MS, TimeUnit.MILLISECONDS); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+        if (wait) await(applied, WAIT_MS);
+    }
+
+    private static void await(CountDownLatch done, long ms) {
+        try { done.await(ms, TimeUnit.MILLISECONDS); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
     }
 }

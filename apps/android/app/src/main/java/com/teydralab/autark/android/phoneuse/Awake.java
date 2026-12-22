@@ -14,7 +14,6 @@ import android.os.PowerManager;
 
 final class Awake {
     private final Context context;
-    private final PowerManager power;
     private final PowerManager.WakeLock reach;
     private final PowerManager.WakeLock lit;
     private final BroadcastReceiver screen = new BroadcastReceiver() {
@@ -22,14 +21,14 @@ final class Awake {
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_ON.equals(action)) release(reach); // the screen keeps the processor awake itself
             else if (Intent.ACTION_SCREEN_OFF.equals(action)) { release(lit); hold(); }
-            else if (!power.isInteractive()) hold(); // the cable came or went with the screen off
+            else if (!PhoneReport.lit(context)) hold(); // the cable came or went with the screen off
         }
     };
 
     @SuppressWarnings("deprecation") // SCREEN_DIM_WAKE_LOCK: the one way a service keeps a lit screen on
     Awake(Context context) {
         this.context = context;
-        power = context.getSystemService(PowerManager.class);
+        PowerManager power = context.getSystemService(PowerManager.class);
         reach = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:phone-use");
         reach.setReferenceCounted(false);
         lit = power.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "autark:phone-use-screen");
@@ -39,12 +38,12 @@ final class Awake {
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
         filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
         context.registerReceiver(screen, filter); // system broadcasts only: no export flag needed
-        if (!power.isInteractive()) hold();
+        if (!PhoneReport.lit(context)) hold();
     }
 
     /** A step of the AI: reachable for the next one, and a screen it woke stays on. */
     void step() {
-        if (!power.isInteractive()) hold();
+        if (!PhoneReport.lit(context)) hold();
         if (lit.isHeld()) lit.acquire(AwakeRule.LIT_MS);
     }
 

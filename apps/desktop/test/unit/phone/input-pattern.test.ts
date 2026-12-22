@@ -1,7 +1,7 @@
 // Lock patterns and a still screen on the phone (owner 21.12.2026, task 2.1.74: his pattern from the top-left dot down to
 // the centre was replayed sideways): phone.record_input stores a pattern as its dots 1-9 with the pattern view and tells
-// the agent only where the dots were read from (dotsFrom); phone.enter_input waits until two reads of the screen agree and
-// draws one stroke through the live dot centres. Owns: these assertions only. Never: a real phone or adb.
+// the agent only where the dots were read from (dotsFrom); a replay waits until two reads of the screen agree and draws one
+// stroke through the live dot centres – of the lock screen, of Android's own prompt inside an app, or of an app's own field. Owns: these assertions only. Never: a real phone or adb.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,21 +43,97 @@ test('replay waits for a still screen: a keypad still sliding is entered where i
   assert.ok(reads >= slide.length + 1, `${reads} reads: it read again until two agreed`);
 });
 
-test('replay on a screen that never stops moving touches nothing and says so', async () => {
+test('replay on a screen that never stops moving goes in after 3 s and says so', async () => {
   let reads = -1;
   const f = setup({ onTree: (screen) => { if (reads >= 0 && screen.app === APP) screen.nodes = keypad(undefined, (reads++ % 2) * 20); } });
-  const { secret, id } = await recorded(f);
+  const { secret } = await recorded(f);
   reads = 0;
   const started = Date.now();
   const out = await f.run('phone.enter_input', { secret });
-  assert.equal(out.isError, true);
-  assert.match(text(out), /^The screen kept moving, so nothing was entered\. The phone did not show a still layout within 3 s/);
-  assert.match(text(out), /Nothing was touched/);
-  assert.equal(f.gestures.length, 0);
+  assert.equal(f.gestures.length, 1);
+  assert.match(text(out), /The screen was still moving when it went in/);
   assert.ok(Date.now() - started >= 2_900, 'it waited about 3 s');
-  const value = await stored(f, id);
-  assert.equal(value.status, 'ready', 'a refusal before touching does not mark it check needed');
-  assert.deepEqual(value.log.map((entry) => [entry.action, entry.result]).at(-1), ['refused', 'the screen kept moving']);
+});
+
+// Task 2.1.74, 22.12.2026: the pattern recorded on the lock screen goes in wherever a pattern field shows.
+const LOCK_VIEW = { cls: PATTERN_CLS, id: 'com.android.systemui:id/lockPatternView' };
+const lockRecording = (): RawRecording => ({ ...patternRecording(), app: 'keyguard', locked: true, elements: [{ ...LOCK_VIEW, b: PV }] });
+/** Android's own prompt over an app, as its service sees it on Android 14 and 16 (emulator run 51042449198). */
+const PROMPT_BOX: [number, number, number, number] = [83, 1067, 997, 1981];
+const prompt = (field = true): PhoneNode[] => [
+  { index: 0, depth: 0, parent: -1, cls: 'android.widget.FrameLayout', pkg: 'com.android.systemui', bounds: [0, 0, W, H] },
+  { index: 1, depth: 1, parent: 0, cls: 'android.widget.TextView', id: 'com.android.systemui:id/title', pkg: 'com.android.systemui', text: 'Sign in', bounds: [126, 443, 375, 570] },
+  ...(field ? [{ index: 2, depth: 1, parent: 0, cls: 'android.view.View', id: 'com.android.systemui:id/lockPattern', pkg: 'com.android.systemui', bounds: PROMPT_BOX } as PhoneNode] : []),
+];
+/** The dots 1 5 9 6 of the recording on a field at box `b`. */
+const dotsOn = (b: readonly number[]) => [[1, 1], [3, 3], [5, 5], [5, 3]].map(([x, y]) => ({ x: Math.round(b[0] + (x / 6) * (b[2] - b[0])), y: Math.round(b[1] + (y / 6) * (b[3] - b[1])) }));
+
+test('a pattern recorded on the lock screen goes into Android\'s own prompt inside an app, drawn on that prompt\'s field', async () => {
+  for (const biometric of [false, true]) { // the phone's own word for the prompt, which misses one that opens straight onto the pattern
+    const f = setup({ record: lockRecording });
+    const { secret } = await recorded(f);
+    Object.assign(f.screen, { app: biometric ? '' : 'com.android.systemui', biometric, nodes: prompt() });
+    f.calls.length = 0;
+    const out = await f.run('phone.act', { action: 'type', value: secret });
+    assert.equal(out.isError ?? false, false, text(out));
+    assert.deepEqual(f.calls, ['gesture'], 'no wake and no swipe over the prompt');
+    assert.deepEqual(f.gestures[0].strokes[0].points, dotsOn(PROMPT_BOX));
+    assert.match(text(out), /in the field x 83, y 1067, 914×914\. Android's own prompt has closed\. It was recorded on the lock screen; this time the phone was already unlocked\./);
+  }
+});
+
+test('a prompt that still shows afterwards is told plainly: a wrong pattern, or an Android that keeps apps out', async () => {
+  const f = setup({ record: lockRecording, works: () => false });
+  const { secret } = await recorded(f);
+  // Android 17: the service sees the prompt's sheet without the field in it, and the phone does not call it a prompt.
+  const sheet: PhoneNode = { index: 2, depth: 1, parent: 0, cls: 'androidx.compose.ui.platform.ComposeView', id: 'com.android.systemui:id/compose_credential_view', pkg: 'com.android.systemui', bounds: [0, 633, W, H] };
+  Object.assign(f.screen, { app: 'com.android.systemui', biometric: false, nodes: [...prompt(false), sheet] });
+  const out = await f.run('phone.act', { action: 'type', value: secret });
+  assert.equal(out.isError, true);
+  assert.equal(f.gestures.length, 1, 'one try');
+  assert.match(text(out), /Android's own prompt still shows\. Either the input was wrong, or this Android keeps apps out of the prompt \(Android 17 does\); then the person enters it on the phone\./);
+  assert.match(text(out), /No pattern field could be read on the screen/);
+});
+
+for (const [version, view] of [['up to Android 16', LOCK_VIEW], ['of Android 17', { cls: 'android.view.View', id: 'com.android.systemui:id/bouncer_pattern_root' }]] as const) test(`a pattern recorded in an app unlocks the phone too: it wakes, swipes up and draws on the lock screen's field ${version}`, async () => {
+  const lockBox: [number, number, number, number] = [140, 1200, 940, 2000];
+  const f = setup({
+    record: () => patternRecording(),
+    onWake: (screen) => { screen.interactive = true; screen.nodes = [ROOT]; },
+    onSwipe: (screen) => { screen.nodes = [ROOT, { index: 1, depth: 1, parent: 0, ...view, pkg: 'com.android.systemui', bounds: lockBox }]; },
+  });
+  const { secret } = await recorded(f);
+  Object.assign(f.screen, { interactive: false, locked: true, app: '', nodes: [] });
+  f.calls.length = 0;
+  const out = await f.run('phone.act', { action: 'type', value: secret });
+  assert.deepEqual(f.calls, ['key:wake', 'swipe', 'gesture']);
+  assert.deepEqual(f.gestures[0].strokes[0].points, dotsOn(lockBox));
+  assert.match(text(out), /The phone is unlocked now\. This time the phone was locked; it was recorded in /, 'what was and what is do not contradict each other');
+});
+
+test('a phone busy waking up drops the swipe: Autark swipes once more, and the pattern waits for its field', async () => {
+  const lockBox: [number, number, number, number] = [140, 1200, 940, 2000];
+  let swipes = 0;
+  const f = setup({
+    record: lockRecording,
+    onWake: (screen) => { screen.interactive = true; screen.nodes = [ROOT]; },
+    onSwipe: (screen) => { if (++swipes === 2) screen.nodes = [ROOT, { index: 1, depth: 1, parent: 0, ...LOCK_VIEW, pkg: 'com.android.systemui', bounds: lockBox }]; },
+  });
+  const { secret } = await recorded(f);
+  Object.assign(f.screen, { interactive: false, locked: true, app: '', nodes: [] });
+  f.calls.length = 0;
+  const out = await f.run('phone.act', { action: 'type', value: secret });
+  assert.deepEqual(f.calls, ['key:wake', 'swipe', 'swipe', 'gesture']);
+  assert.deepEqual(f.gestures[0].strokes[0].points, dotsOn(lockBox));
+  assert.match(text(out), /The phone is unlocked now\./);
+});
+
+test('phone.ui_tree reads Android\'s prompt and says how it is answered', async () => {
+  const f = setup();
+  Object.assign(f.screen, { app: '', biometric: true, nodes: prompt() });
+  const out = text(await f.run('phone.ui_tree', {}));
+  assert.match(out, /^Android is showing its unlock prompt\. A stored recording of the person's pattern enters it \(phone\.act type/);
+  assert.match(out, /\(tree text\)/, 'its buttons and its field are there to act on');
 });
 
 test('record: a lock pattern is stored as its dots; the agent reads only where the dots came from (dotsFrom), never the dots', async () => {
