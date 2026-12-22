@@ -54,6 +54,14 @@ public final class SpokenTurnTest {
     }
 
     private static Map<String, Object> thomas() { return said("call", "conversationId", "c1", "name", "Thomas"); }
+    /** "Ich rufe Thomas an." stands on the lock screen of a silenced phone, and the time for "stopp" (STOP_SHOWN_MS) begins. */
+    private static Fake shown() {
+        Fake f = new Fake(true, true);
+        f.speak(1_600).quiet(1_400).answer(thomas()).told();
+        f.now += 400;
+        f.turn.spoken(f.now, false);
+        return f;
+    }
     private static Map<String, Object> who(String id, String name) { return said("", "conversationId", id, "name", name); }
 
     public static void main(String[] args) {
@@ -73,8 +81,23 @@ public final class SpokenTurnTest {
         check(f.speak(400).quiet(800).told().equals("look"), "a word after the line is looked at");
         check(f.answer(said("stop")).told().equals("say Abgebrochen.") && f.spoken().quiet(5_000).told().equals("over"), "stopp: no call");
         f = new Fake(false, true);
-        f.speak(1_600).quiet(1_400).answer(thomas()).spoken().speak(400).quiet(800).told();
-        check(f.answer(said("more")).told().equals("call c1 | over"), "any other word lets the call go");
+        f.speak(1_600).quiet(1_400).answer(thomas()).spoken().speak(400).quiet(600).told();
+        check(f.answer(said("more")).told().isEmpty() && f.quiet(200).told().isEmpty(), "any other word does not shorten the wait");
+        check(f.quiet(400).told().equals("call c1 | over"), "the call goes after the whole of it");
+
+        // second review of 22.12.2026: a cough or a door at 1 s let the call go at once, and a "stopp" at 2.5 s came too late
+        f = shown();
+        check(f.quiet(800).speak(200).quiet(600).told().equals("look") && f.answer(said("request", "text", "")).told().isEmpty(), "a sound without words starts nothing");
+        check(f.quiet(2_200).told().isEmpty() && f.quiet(400).told().equals("call c1 | over"), "no call before the whole 4 s of a shown line");
+        f = shown();
+        f.quiet(800).speak(200).quiet(600).answer(said("request", "text", "")).told();
+        check(f.quiet(800).speak(400).quiet(600).told().equals("look") && f.answer(said("stop")).told().equals("say Abgebrochen."), "\"stopp\" at 2.5 s still stops it");
+        check(f.spoken().quiet(60_000).told().equals("over"), "and nobody's phone rings");
+
+        // a hearing that takes minutes: no call long after the line
+        f = shown();
+        check(f.quiet(800).speak(200).quiet(SpokenTurn.END_MS).told().equals("look | say Nicht verstanden, also kein Anruf."), "no answer in time: no call");
+        check(f.answer(thomas()).told().isEmpty() && f.spoken().quiet(60_000).told().equals("over"), "and a late answer starts none");
 
         // review of 22.12.2026: "Stopp" that nobody could hear or read must not let a phone ring; plain silence still does (above)
         f = new Fake(true, true);
