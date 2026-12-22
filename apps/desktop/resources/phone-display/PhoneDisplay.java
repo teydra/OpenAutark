@@ -511,7 +511,7 @@ public final class PhoneDisplay {
         return plane.getBuffer().get(at) == 0 && plane.getBuffer().get(at + 1) == 0 && plane.getBuffer().get(at + 2) == 0;
     }
 
-    private interface WithWindows<T> { T use(List<AccessibilityWindowInfo> windows) throws Exception; }
+    private interface WithWindows<T> { T use(UiAutomation automation, List<AccessibilityWindowInfo> windows) throws Exception; }
 
     /**
      * The windows of this display only: what stands on the person's screen is not read. Connected for this one look, because
@@ -534,19 +534,24 @@ public final class PhoneDisplay {
                 if (mine != null && !mine.isEmpty() && mine.get(0).getRoot() != null) break;
                 SystemClock.sleep(100);
             }
-            return use.use(mine == null ? new ArrayList<>() : mine);
+            return use.use(automation, mine == null ? new ArrayList<>() : mine);
         } finally {
             UiAutomation.class.getMethod("disconnect").invoke(automation);
         }
     }
 
     private JSONObject tree() throws Exception {
-        return windows((windows) -> {
+        return windows((automation, windows) -> {
             StringBuilder xml = new StringBuilder();
             int[] count = {0};
-            // Right after typing a window may name nothing, or its bare frame, for a moment (Android 17, 22.12.2026).
-            for (int i = 0; i < 7 && count[0] <= windows.size(); i++) {
-                if (i > 0) SystemClock.sleep(100);
+            // Right after typing a window may name its bare frame for a moment (Android 17), or all but one of its fields
+            // (Android 14, both 22.12.2026). So it is read until two looks in a row find the same number of nodes.
+            for (int i = 0, before = -1; i < 7 && (count[0] <= windows.size() || count[0] != before); i++) {
+                if (i > 0) {
+                    SystemClock.sleep(100);
+                    automation.clearCache();
+                }
+                before = count[0];
                 count[0] = 0;
                 xml.setLength(0);
                 xml.append("<hierarchy>");
@@ -602,12 +607,26 @@ public final class PhoneDisplay {
 
     // ------------------------------------------------------------------ acting
 
-    private void send(InputEvent event) throws Exception {
+    private void send(InputEvent event) throws Exception { send(event, 1); }
+
+    private void send(InputEvent event, int tries) throws Exception {
         InputEvent.class.getMethod("setDisplayId", int.class).invoke(event, id); // without it an event goes to the person's screen
         InputManager input = system.getSystemService(InputManager.class);
-        boolean sent = (boolean) InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class).invoke(input, event, 2 /* wait for finish */);
-        if (!sent) throw guarded() ? guardedApp() : new Refusal("unavailable", "Android did not take the input on the second screen.");
+        for (int i = 1; ; i++) {
+            long at = SystemClock.uptimeMillis();
+            if ((boolean) InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class).invoke(input, event, 2 /* wait for finish */)) return;
+            boolean dropped = SystemClock.uptimeMillis() - at < 1_000; // at Android's own time limit it may have arrived: never twice
+            if (guarded()) throw guardedApp();
+            if (!dropped || i >= tries) throw new Refusal("unavailable", "Android did not take the input on the second screen.");
+            SystemClock.sleep(100);
+        }
     }
+
+    /**
+     * A key goes to the app in focus, and one that has just opened gets the focus a moment later. Until then Android drops the
+     * key at once (Settings, Android 17, 22.12.2026), so the first event of a key step is offered for about two seconds.
+     */
+    private static final int KEY_TRIES = 10;
 
     private void touch(long down, int action, float x, float y) throws Exception {
         MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, action == MotionEvent.ACTION_UP ? 0 : 1, 1, 0, 1, 1, 0, 0);
@@ -650,7 +669,8 @@ public final class PhoneDisplay {
     private void press(int code) throws Exception {
         long now = SystemClock.uptimeMillis();
         for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
-            send(new KeyEvent(now, SystemClock.uptimeMillis(), action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD));
+            send(new KeyEvent(now, SystemClock.uptimeMillis(), action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD),
+                    action == KeyEvent.ACTION_DOWN ? KEY_TRIES : 1);
         }
     }
 
@@ -667,10 +687,10 @@ public final class PhoneDisplay {
         KeyCharacterMap keys = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
         KeyEvent[] events = text.matches("[\\x20-\\x7e\\n]*") ? keys.getEvents(text.toCharArray()) : null;
         if (events != null) {
-            for (KeyEvent event : events) send(event);
+            for (int i = 0; i < events.length; i++) send(events[i], i == 0 ? KEY_TRIES : 1);
             return new JSONObject().put("ok", true);
         }
-        return windows((windows) -> {
+        return windows((automation, windows) -> {
             AccessibilityNodeInfo field = null;
             for (AccessibilityWindowInfo window : windows) {
                 AccessibilityNodeInfo root = window.getRoot();
