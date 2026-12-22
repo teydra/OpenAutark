@@ -4,7 +4,8 @@
 // the check asks for one (Copilot CLI's window also when the check failed otherwise: it may answer a
 // missing sign-in with another error). Gemini CLI and Antigravity sign in through ACP authenticate (the Google method opens
 // the browser) and are checked again when that ends; a refusal the agent answers with is announced (AF-024). Copilot CLI
-// runs its own /login in a visible terminal window (sign-in.ts). None has a sign-out Workforce could start. B-044 and AF-024:
+// runs its own /login in a visible terminal window (sign-in.ts). From the phone (2.1.110) each signs in through its CLI's own login
+// there instead (sign-in-flows.ts), one sign-in per account either way. None has a sign-out Workforce could start. B-044 and AF-024:
 // Kimi Code and Gemini CLI have a home variable (KIMI_CODE_HOME, GEMINI_CLI_HOME), so the service adds their accounts like
 // Codex (cli-homes.ts, each its own home); their sign-in and the missing sign-out run through login()/logout() here.
 // Owns: the one-account-per-PC rule, whether that one sign-in may be started here (claim) and the running ACP sign-ins
@@ -19,6 +20,8 @@ import { acpProvider, startAuthentication, type AcpSignInPort } from '../engines
 import type { Engine } from '../engines/types.ts';
 import type { AccountRepo } from './repo.ts';
 import type { SignIns } from './sign-in.ts';
+import type { SignInOptions, SignInStart } from './sign-in-flows.ts';
+import { withPage, type CliHomes } from './cli-homes.ts';
 import { loginKey, type DismissedLogins } from './dismissed.ts';
 
 export interface AcpPlanDeps {
@@ -58,18 +61,18 @@ export class AcpPlans {
    * may answer a missing sign-in with another error, and its own window shows what is wrong. A new one the gate (claim)
    * refuses leaves nothing.
    */
-  async add(provider: ProviderId, label: string, fresh = false): Promise<Account> {
+  async add(provider: ProviderId, label: string, options: SignInOptions = {}): ReturnType<CliHomes['add']> {
     const here = () => this.deps.repo.list().find((a) => a.provider === provider && a.home === undefined);
     const blank = this.deps.blank(provider, { auth: 'cli', label, state: 'unknown' });
     if (!here()) await this.claim(blank, 'added');
     this.deps.dismissed.delete(loginKey(provider)); // added by hand: detection may adopt it again
     const account = here() ?? this.deps.save(blank);
-    if (fresh) await this.restart(account); // before the check: it would wait in the process the old sign-in holds
+    if (options.fresh) await this.restart(account); // before the check: it would wait in the process the old sign-in holds
     await this.deps.check(account.id);
     const checked = this.deps.repo.get(account.id) ?? account;
     const ownWindow = acpProvider(provider)?.signIn === 'terminal';
-    if (checked.state === 'needs_login' || (checked.state === 'error' && ownWindow)) await this.login(checked, fresh);
-    return this.deps.repo.get(account.id) ?? checked;
+    const start = checked.state === 'needs_login' || (checked.state === 'error' && ownWindow) ? await this.login(checked, options) : { started: false };
+    return withPage(this.deps.repo.get(account.id) ?? checked, start);
   }
 
   /**
@@ -91,13 +94,19 @@ export class AcpPlans {
   /**
    * Gemini CLI, Antigravity: ACP authenticate, checked when it ends; Copilot CLI: its own sign-in in a terminal window.
    * `fresh` (the person's own click, Stanislaus 20.12.2026): a sign-in still waiting ends with its agent process and a new
-   * one opens the browser again; otherwise a running one is left as it is.
+   * one opens the browser again; otherwise a running one is left as it is. `away`: from the phone, finished there.
    */
-  async login(account: Account, fresh = false): Promise<{ started: boolean }> {
+  async login(account: Account, options: SignInOptions = {}): Promise<SignInStart> {
+    const { page = false, away = false, fresh = false, returns, device } = options;
     const spec = acpProvider(account.provider);
     if (!spec) return { started: false };
     await this.claim(account, 'signed in');
-    if (spec.signIn === 'terminal') return this.deps.signIns.login(account);
+    if (away) await this.restart(account);
+    if (away || spec.signIn === 'terminal') return this.deps.signIns.login(account, page, away, away && fresh, { returns, device });
+    if (this.deps.signIns.busy(account.id)) { // the one started on the phone
+      if (!fresh) return { started: true };
+      await this.deps.signIns.cancel(account.id);
+    }
     if (fresh) await this.restart(account);
     if (this.signingIn.has(account.id)) return { started: true };
     const who = { account: account.id, provider: account.provider };
