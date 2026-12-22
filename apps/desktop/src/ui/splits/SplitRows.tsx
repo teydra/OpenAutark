@@ -101,11 +101,11 @@ function SplitList(props: { group: SplitGroupView }) {
   );
 }
 
-/** A split part's line in a chat's live bar, opened (chat/LiveBarMore.tsx): its group's rows; a group only the live run named is read. */
+/** A split part's line in a chat's live bar, opened (chat/LiveBarMore.tsx): its group's rows, read as they open – what this
+ *  window knew shows at once, but may be from before a part ended (closed, the bar holds no runs:<agentId>). */
 export function SplitGroupRows(props: { groupId: string }) {
   const group = splitGroups.value.get(props.groupId);
-  const known = Boolean(group);
-  useEffect(() => (known ? undefined : watchSplits({ groupId: props.groupId })), [props.groupId, known]);
+  useEffect(() => watchSplits({ groupId: props.groupId }), [props.groupId]);
   return group ? <SplitList group={group} /> : <span class="split-row-loading"><Spinner size={14} /></span>;
 }
 
