@@ -122,7 +122,7 @@ public interface WakeWord {
         StringBuilder said = new StringBuilder();
         int best = SOUND_COMMAND + 1, end = -1, glued = SOUND_OFF + 1, inside = -1;
         for (int n = 0, from = 0; n <= NAME_WORDS && word.find(from); n++) {
-            if (n > 1 && stopBetween(plain, from, word.start())) break;
+            if (n > 1 && stopBetween(plain, from, word.start(), ".!?;:\n")) break; // a comma may stand in the name ("He, au, tag, …")
             for (int at = word.start() + 2; at <= word.end() - 3; at++) {
                 int off = soundOff(sound(said + plain.substring(word.start(), at)));
                 if (off < glued && off <= (commandAt(plain, at) ? SOUND_OFF : SOUND_GLUED)) { glued = off; inside = at; }
@@ -177,7 +177,7 @@ public interface WakeWord {
         Matcher word = WORD.matcher(plain);
         StringBuilder name = new StringBuilder();
         for (int n = 0; n < (greeted ? NAME_WORDS : 1) && word.find(from); n++) {
-            if (n > 0 && stopBetween(plain, from, word.start())) break;
+            if (n > 0 && stopBetween(plain, from, word.start(), ".!?,;:\n")) break;
             from = word.end();
             name.append(word.group());
             int off = off(name.toString(), "autark") + n; // one word rather than two
@@ -187,8 +187,8 @@ public interface WakeWord {
         return end;
     }
 
-    private static boolean stopBetween(CharSequence text, int from, int to) {
-        for (int i = from; i < to; i++) if (".!?,;:\n".indexOf(text.charAt(i)) >= 0) return true;
+    private static boolean stopBetween(CharSequence text, int from, int to, String stops) {
+        for (int i = from; i < to; i++) if (stops.indexOf(text.charAt(i)) >= 0) return true;
         return false;
     }
 

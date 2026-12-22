@@ -81,7 +81,7 @@ public final class WakeWordTest {
         // the name glued to the next word, and one further off right before a word that calls or joins (the same recordings, the emulator)
         String[][] bent = { { "Heotagbuch einen Tisch für vier", "Buch einen Tisch für vier" }, { "Hel o tagstell ein Wecker auf 7 Uhr.", "Stell ein Wecker auf 7 Uhr." },
                 { "Hier auch Tagruf an der Maie an.", "Ruf an der Maie an." }, { "Hi Otter, ruft Thomas an.", "Ruft Thomas an." },
-                { "Hotar call Thomas.", "Call Thomas." }, { "Hey up Tarth, join the meeting.", "Join the meeting." },
+                { "Hotar call Thomas.", "Call Thomas." }, { "He, au, tag, dritte Montagsrunde bei.", "Dritte Montagsrunde bei." }, { "Hey-ya, Doc Cole Thomas.", "Cole Thomas." }, { "Hey up Tarth, join the meeting.", "Join the meeting." },
                 { "Hearta, tritt der Besprechung bei.", "Tritt der Besprechung bei." },
                 { "He ought our call and a mayor.", "Call and a mayor." }, { "He ought to make a note.", "Make a note." }, { "Here I'll talk right to the team", "Right to the team" }, { "Healtaric call Thomas.", "Call Thomas." },
                 { "Die Autarkrufe an der Meier an.", "Rufe an der Meier an." } };
