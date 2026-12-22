@@ -14,7 +14,7 @@ import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import { connectSecure } from '../../../src/runtime/devices/channel.ts';
 import { socketPair } from '../devices/socket-pair.ts';
-import { PHONE_ID, link, pairedPhone, pc, settle, until } from './rig.ts';
+import { PHONE_ID, PhoneEnd, link, pairedPhone, pc, settle, until, type Pc } from './rig.ts';
 
 test('a call runs with the scope the phone\'s row gives – no token in any frame – and a live frame follows a topic it holds', async (t) => {
   const desk = await pc();
@@ -106,6 +106,59 @@ test('devices.call reaches the linked phone; the beat comes while nothing else g
   assert.deepEqual(await second.call('test.who'), { scope: { kind: 'device', deviceId: PHONE_ID, secure: true } });
 });
 
+/** The phone dials directly; the PC gets its last handshake frame, the proof, only with `prove`. */
+async function halfDirect(desk: Pc, handset: Awaited<ReturnType<typeof pairedPhone>>) {
+  const [mine, theirs] = socketPair();
+  let frames = 0, proof: (() => void) | undefined;
+  const wire: typeof theirs = { ...theirs, onMessage: (listener) => theirs.onMessage((data, isText) => { if (++frames === 2) proof = () => listener(data, isText); else listener(data, isText); }) };
+  const accepted = desk.bridge.acceptDirect(wire);
+  accepted.catch(() => undefined);
+  const channel = await connectSecure(mine, handset, desk.identity.fingerprint);
+  return { channel, accepted, drop: () => mine.close(1000), prove: () => proof!() };
+}
+
+// 2.1.121, seen on Android 14 and 16: the app closes the tunnel once it has sent its proof on the direct way. The PC had not read
+// that yet, took the phone for gone and ended its connection, so its phone use, its topics and its synced folders were off
+// until the app linked anew – the app itself knew only of a better way to the same PC.
+test('a phone changes to a direct way and closes the tunnel before the PC has its proof: its connection stays, and what the PC says meanwhile arrives', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const tunnel = await link(desk, handset);
+  await tunnel.call('events.subscribe', { topics: ['system'] });
+  const changes: boolean[] = [];
+  desk.links.onChange((_id, online) => changes.push(online));
+  const next = await halfDirect(desk, handset);
+  tunnel.channel.close();
+  await settle();
+  desk.bus.emit('notify', { kind: 'info', title: 'Hi', body: 'meanwhile' } as never);
+  next.prove();
+  await next.accepted;
+  const direct = new PhoneEnd(next.channel, { ping: () => 'pong' });
+  await until(() => direct.lives.some((live) => live.event === 'notify'), 'the frame of a topic it held before');
+  assert.equal(await desk.links.call(PHONE_ID, 'ping', {}), 'pong');
+  assert.deepEqual(changes, [], 'it was never gone');
+});
+
+test('a proof that never comes keeps nobody linked: the connection ends with that handshake', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const tunnel = await link(desk, handset);
+  const next = await halfDirect(desk, handset);
+  const changes: boolean[] = [];
+  desk.links.onChange((_id, online) => changes.push(online));
+  tunnel.channel.close();
+  await settle();
+  assert.equal(desk.links.online(PHONE_ID), false, 'no way to it now');
+  next.drop();
+  await assert.rejects(next.accepted);
+  await until(() => changes.length > 0, 'its end');
+  assert.deepEqual(changes, [false]);
+  const again = await link(desk, handset);
+  assert.deepEqual(await again.call('test.who'), { scope: { kind: 'device', deviceId: PHONE_ID, secure: true } });
+});
+
 test('a removed phone\'s link ends and a new channel is refused; a person\'s phone gets that person\'s scope', async (t) => {
   const desk = await pc();
   t.after(() => desk.stop());
@@ -124,6 +177,23 @@ test('a removed phone\'s link ends and a new channel is refused; a person\'s pho
   desk.bus.emit('device.upserted', { id: PHONE_ID, status: 'revoked', revokedAt: Date.now() } as never);
   await until(() => again.channel.closed, 'the removed phone\'s channel ends');
   await assert.rejects(link(desk, handset), 'a removed phone gets no channel');
+});
+
+test('a phone given to another person while it changes its way comes back with that person\'s scope, not in the connection that waited for it', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const tunnel = await link(desk, handset);
+  const next = await halfDirect(desk, handset);
+  tunnel.channel.close();
+  await settle();
+  new PeopleRepo(desk.db).save({ id: 'per_anaaaaaaaa', name: 'Ana', title: '', avatar: { kind: 'initials', value: 'A' }, status: 'active', owner: false, scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 });
+  desk.db.run(`UPDATE devices SET allow = json_set(allow, '$.personId', 'per_anaaaaaaaa') WHERE id = ?`, [PHONE_ID]);
+  desk.links.rescope();
+  next.prove();
+  await next.accepted;
+  const who = await new PhoneEnd(next.channel).call('test.who') as { scope: { kind: string; personId?: string } };
+  assert.deepEqual([who.scope.kind, who.scope.personId], ['person', 'per_anaaaaaaaa']);
 });
 
 test('rescope: a phone given to another person loses the link with the scope it had and links again as theirs; an unchanged one stays', async (t) => {

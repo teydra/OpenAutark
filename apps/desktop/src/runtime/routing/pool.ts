@@ -1,6 +1,6 @@
 // Which accounts can run a model now: connected, healthy (accounts.candidates), of its provider and - when the catalog
-// names them - its own, and, while Settings do not allow paid use, only those that cost nothing beyond a plan
-// (accounts/paid-lock.ts). The one rule for a turn (router.ts), the pickers (RPC models.runnable), the prompt line and
+// names them - its own, and, while Settings do not allow paid use, only plans within their quota, free ones and the keys
+// a person entered (accounts/paid-lock.ts workCause). The one rule for a turn (router.ts), the pickers (RPC models.runnable), the prompt line and
 // models.list. 11.12.2026: what is picked by itself leaves out an account kept to other uses (a free key for images only,
 // provider-entries.ts servesAuto); a model someone named runs on it all the same.
 // Owns: these filters. Never: picks a model or changes state.
@@ -8,7 +8,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { compareVersions, familyOf } from '../../shared/model/family.ts';
-import { paidAllowed, paidCause, type PaidCause } from '../accounts/paid-lock.ts';
+import { paidAllowed, paidCause, workCause, type PaidCause } from '../accounts/paid-lock.ts';
 import { servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
 import type { ModelUse } from '../../shared/model/models-uses.ts';
 
@@ -41,18 +41,20 @@ export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = n
     }
     return list;
   };
-  const cost = (model: ModelInfo, account: Account): PaidCause | undefined => (allowPaid ? undefined : paidCause(account, now, model.model));
+  const cost = (model: ModelInfo, account: Account): PaidCause | undefined => (allowPaid ? undefined : workCause(account, now, model.model));
+  /** A call there may be billed beyond a plan: what a plan can do instead goes first (router.ts, stand-in.ts). */
+  const pays = (model: ModelInfo, account: Account): boolean => paidCause(account, now, model.model) !== undefined;
   const accountsFor = (model: ModelInfo): Account[] => healthy(model).filter((account) => !cost(model, account));
   const lockedFor = (model: ModelInfo) => healthy(model).flatMap((account) => { const cause = cost(model, account); return cause ? [{ account, cause }] : []; });
   const serves = (model: ModelInfo, account: Account) => servesAuto(account, entries, use, model.model) || (alsoUse !== undefined && servesAuto(account, entries, alsoUse, model.model));
   /** What may be picked by itself: accountsFor without an account that keeps this model to other uses. */
   const autoFor = (model: ModelInfo): Account[] => accountsFor(model).filter((account) => serves(model, account));
-  return { healthy, accountsFor, autoFor, serves, lockedFor, allowPaid, now };
+  return { healthy, accountsFor, autoFor, serves, lockedFor, pays, allowPaid, now };
 }
 
 /**
  * 10.12.2026 (task 3.4.60): for the person's pickers (RPC models.runnable) - the catalog ids that can run now (`runs`)
- * and those that only a pay-per-use key could run while paid use is off (`paid`: asking "billed per use - allow?" opens them).
+ * and those that only a login billed per use could run while paid use is off (`paid`: asking "billed per use - allow?" opens them).
  */
 export function runnableNow(s: RuntimeServices): { runs: string[]; paid: string[] } {
   const access = modelAccess(s);

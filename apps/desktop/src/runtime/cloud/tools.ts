@@ -34,17 +34,29 @@ const OUTPUT_BYTES = 30_000;
 const PIECE = MB;
 const SEAM = 5_000;
 
-/** A program that reads PEM keys holds their first and last line too, with NULs and no key between them. */
-const KEY_BODY = /[A-Za-z0-9+/]{40}/;
-/** Letters with a NUL beside each: UTF-16 of either order, a whole file or a value in a database or a program. */
-const WIDE = /(?:[\t\n\r -~]\0){4,}[\t\n\r -~]?/g;
+/** Four letters or more with a NUL beside each are UTF-16 of either order, a whole file or a value in a database or a program: they come
+ *  back without those NULs, one between two runs. Byte by byte, because a pattern gives up on one run of 12 MB. */
+function wideText(bytes: Buffer): string {
+  const letter = (at: number) => { const byte = bytes[at]; return (byte >= 0x20 && byte < 0x7f) || byte === 9 || byte === 10 || byte === 13; };
+  const out = Buffer.allocUnsafe(bytes.length); // a run gives back less than it takes
+  let length = 0;
+  for (let at = 0; at < bytes.length;) {
+    let end = at;
+    while (letter(end) && bytes[end + 1] === 0) end += 2;
+    if (end - at < 8) { at += 1; continue; }
+    for (; at < end; at += 2) out[length++] = bytes[at];
+    if (letter(at)) out[length++] = bytes[at++]; // the last one of the other order has its NUL before it
+    out[length++] = 0;
+  }
+  return out.toString('latin1', 0, length);
+}
 
 /** What of `body` may not go to the machine: undefined when nothing was found. */
 async function secretIn(body: string, redact: (text: string) => string): Promise<string | undefined> {
   if (body.includes('secret://')) return 'a secret:// handle, which only works on this PC';
   for (let at = 0; at < body.length || at === 0; at += PIECE) {
     const piece = body.slice(Math.max(0, at - SEAM), at + PIECE);
-    const key = findKeys(piece, { apps: false }).find(({ value }) => !value.includes('\0') || KEY_BODY.test(value));
+    const [key] = findKeys(piece, { apps: false });
     if (key) return `what looks like a key (${key.name})`;
     if (redact(piece) !== piece) return 'a value from the secrets catalog';
     if (at + PIECE < body.length) await new Promise((resolve) => { setImmediate(resolve); });
@@ -55,8 +67,8 @@ async function secretIn(body: string, redact: (text: string) => string): Promise
 /** Every way a file's bytes can be text, whatever the file is: a tar or a database holds keys as readable as a text does. */
 function* textsOf(bytes: Buffer): Generator<string> {
   yield bytes.toString('utf8');
-  if (bytes.includes(0)) yield (bytes.toString('latin1').match(WIDE) ?? []).map((wide) => wide.replaceAll('\0', '')).join('\0');
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) yield bytes.toString('utf16le'); // with the letters WIDE leaves out
+  if (bytes.includes(0)) yield wideText(bytes);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) yield bytes.toString('utf16le'); // with the letters wideText leaves out
 }
 
 class Refused extends Error {}

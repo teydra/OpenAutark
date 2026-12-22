@@ -126,7 +126,7 @@ function firstValue(part: string, from: number): number {
  */
 function valueAt(text: string, end: number, labels: ReadonlyArray<readonly [number, number]>): { at: number; lineEnd: number; direct: boolean } | undefined {
   const limit = Math.min(text.length, end + PLACE_CHARS);
-  const lineEnd = (from: number) => { const at = text.indexOf('\n', from); return at < 0 || at > limit ? limit : at; };
+  const lineEnd = (from: number) => { const at = text.slice(from, limit + 1).indexOf('\n'); return at < 0 ? limit : from + at; };
   const close = lineEnd(end);
   const rest = blank(text.slice(end, close), end, ATTRIBUTE, labels);
   const same = firstValue(rest, end);
@@ -154,8 +154,10 @@ export function maskInPlaces(text: string, keys: ReadonlyMap<string, string>, ma
   if (!labels.length) return text;
   const patterns = [...keys].sort((a, b) => b[0].length - a[0].length).map(([key, id]) => [shortPattern(key), id] as const);
   const spans = new Map<number, [number, string | undefined]>(); // value start → [end, id for a clear assignment]
-  for (const [, end] of labels) {
-    const place = valueAt(text, end, labels);
+  for (const [index, [, end]] of labels.entries()) {
+    let near = index + 1; // only the labels within reach: a table can hold thousands
+    while (near < labels.length && labels[near][0] < end + PLACE_CHARS) near += 1;
+    const place = valueAt(text, end, labels.slice(index + 1, near));
     if (!place || spans.get(place.at)?.[1] !== undefined) continue;
     for (const [pattern, id] of patterns) {
       pattern.lastIndex = place.at;

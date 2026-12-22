@@ -13,7 +13,7 @@ import { isDecisionModel, usesLine } from '../context/setup-facts.ts';
 import { profileZone, stampText } from '../context/time.ts';
 import { headroom } from '../accounts/candidates.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
-import { effectivePolicy } from './policies.ts';
+import { effectivePolicy, excludes } from './policies.ts';
 import { inputsLegend, inputsTag } from '../models/hears.ts';
 import { modelAccess, newestOnly, runnableEntries, tierRank } from './pool.ts';
 import { personNote } from './uses-settings.ts';
@@ -32,11 +32,12 @@ export interface ModelListInput {
 export function modelList(input: ModelListInput): string {
   const s = input.services;
   if (input.category === 'decision') return useModelList(s);
-  const models = s.catalog.list().filter((model) => !model.functions?.length);
-  if (!models.length) return NO_MODELS_TEXT;
+  const listed = s.catalog.list().filter((model) => !model.functions?.length);
+  if (!listed.length) return NO_MODELS_TEXT;
   const policy = effectivePolicy(s, input.agent);
   const access = modelAccess(s);
-  const runnable = runnableEntries(models.filter((model) => !policy.avoid.includes(model.id)), access.accountsFor);
+  const models = listed.filter((model) => !excludes(policy.avoid, model));
+  const runnable = runnableEntries(models, access.accountsFor);
   const newest = new Set(newestOnly(runnable).map(({ model }) => model.id));
   for (const entry of runnable) entry.accounts.sort((a, b) => compareAccounts(a, b, access.now, entry.model.model));
   const rank = (model: ModelInfo) => model.smarts ?? model.scores?.overall ?? -1;
@@ -56,6 +57,7 @@ export function modelList(input: ModelListInput): string {
     ...lines.slice(0, MAX_MODELS),
     ...(lines.length > MAX_MODELS ? [`… ${lines.length - MAX_MODELS} more not shown.`] : []),
     ...(!input.includeUnavailable && others.length ? [`${others.length} more cannot run now (includeUnavailable: true lists them).`] : []),
+    ...(models.length < listed.length ? [`Left out, not to be used here: ${policy.avoid.join(', ')}.`] : []),
     ...accountLines(s, policy.account),
     `${own} models.set names another model, effort or account for me; it applies from my next turn (now: true: at once). Another model reads my whole context again, so I switch seldom.`,
   ].join('\n');
