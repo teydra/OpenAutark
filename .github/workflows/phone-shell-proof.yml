@@ -51,6 +51,8 @@ jobs:
           sed -i "s#new WebSocketServer({ host: '127.0.0.1', port: 0 })#new WebSocketServer({ host: '0.0.0.0', port: 18080 })#; s#const relayUrl = .*#const relayUrl = 'ws://10.0.2.2:18080';#" $E
           test "$(grep -c "runtimeToken\|80 \* 60_000\|port: 18080\|relayUrl = 'ws://10.0.2.2:18080'" $E)" = 4
           grep -q '10.0.2.2:18080' $A/ConnectionAddress.java; grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java
+          # A test profile takes a meeting server on 127.* only; here it stands on this machine's 10.0.2.2.
+          M=apps/desktop/src/runtime/devices/meeting-address.ts; sed -i "s#hostname.startsWith('127.')#(hostname.startsWith('127.') || hostname === '10.0.2.2')#" $M; grep -q "10.0.2.2" $M
           F=apps/desktop/src/runtime/engines/fake.ts
           sed -i 's#for (const match of source.matchAll(TOOL)) {#for (const match of source.matchAll(TOOL)) { if (input.signal.aborted) return;#; s#^    await tools(fresh);#    await tools(fresh); if (input.signal.aborted) return stopped();#' $F
           test "$(grep -c 'input.signal.aborted) return;\|await tools(fresh); if' $F)" = 2
@@ -61,7 +63,7 @@ jobs:
           # The PC's adb is a server of its own that looks for no emulator: what it knows of the phone comes through the app.
           ANDROID_ADB_SERVER_PORT: '5099'
           ADB_LOCAL_TRANSPORT_MAX_PORT: '5553'
-        run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"
+        run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" || { cut -c1-300 "$RUNNER_TEMP/pc-out/pc.stderr" | tail -20; exit 1; }
       - name: The app's build
         run: |
           set -e
