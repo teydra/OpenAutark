@@ -2,7 +2,7 @@
 // "Verify you are human") sets a plain fact on the page state (service.ts PageState.humanCheck, the person's side
 // browser SideBrowserResult.humanCheck) so web.fetch reports it got no readable page. Nothing is refused, and no tool
 // result says what to do with it – a line telling them to hand it off only makes models loop (owner 08.11.2026). What an
-// agent does at one is its security text (topic captcha) and "# How I work" (prompts/work-undo.md): in Trust AI and Full
+// agent does at one is the security text of the mode in force (topic captcha) alone: in Trust AI and Full
 // Autark it passes the check itself, the way a person would (owner 22.12.2026); in Secure it leaves it, and the person
 // sees the check on the tab (their side browser is live on every one of their devices) and clicks it there.
 // B-080 (live 07.11.: Cloudflare's German "Nur einen Moment…" and "Sicherheitsüberprüfung wird durchgeführt" went
