@@ -51,7 +51,7 @@ for abi in "${abis[@]}"; do
   proot_make() {
     env CC="$cc" STRIP="$tools/llvm-strip" OBJCOPY="$tools/llvm-objcopy" OBJDUMP="$tools/llvm-objdump" CFLAGS="$1" \
       CPPFLAGS="-DARG_MAX=131072 -DVERSION=\\\"${PROOT_VERSION}\\\" -I$work/src/talloc-${TALLOC_VERSION}" \
-      LDFLAGS="-static -L$build/talloc -Wl,-z,max-page-size=16384" \
+      LDFLAGS="-static -L$build/talloc -Wl,-z,max-page-size=16384" LOADER_LDFLAGS="-Wl,-z,max-page-size=16384" \
       make -s -C "$build/proot/src" V=0 PROOT_UNBUNDLE_LOADER=/not-set "${@:2}"
   }
   # This one file calls strcmp and memset without their header, which the compiler refuses; the source stays as it was released.
