@@ -135,7 +135,7 @@ export class AcpEngine implements Engine {
     return listing(config, proc.launch.name, proc.info.images, proc.info.audio);
   }
 
-  async checkAccount(account: Account): Promise<AccountCheck> {
+  async checkAccount(account: Account, options: { background?: boolean } = {}): Promise<AccountCheck> {
     let probed;
     const reused = this.processes.has(account.id);
     try {
@@ -149,7 +149,7 @@ export class AcpEngine implements Engine {
     } catch (error) { return { state: 'error', message: error instanceof StartFailure ? error.message : `${account.label} could not start.` }; }
     const name = probed.proc.launch.name;
     if (!probed.error) {
-      const limits = await probed.proc.launch.quota?.().catch(() => undefined); // 2.1.118: signed in, so the CLI answers for this plan; a failed reading is quiet
+      const limits = await probed.proc.launch.quota?.(probed.proc.conn, options.background === false).catch(() => undefined); // 2.1.118: signed in, so the CLI answers for this plan; a failed reading is quiet
       return { state: 'ok', ...(probed.proc.email ? { email: probed.proc.email } : {}), ...(limits ? { limits } : {}) };
     }
     if (isAuthError(probed.error)) return { state: 'needs_login', message: `Sign in to ${name}.` };

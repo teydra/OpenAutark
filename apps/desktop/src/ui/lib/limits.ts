@@ -1,12 +1,13 @@
 // Plan limit texts shared by the quota rail (shell/QuotaRail.tsx) and the account rows
 // (settings/AccountRow.tsx, B-044): humanized window names, the share left, the reset countdown
 // with its clock time ("resets in 2 h 14 min (14:27)"), the rail's 5-hour ring and short wait ("42m", B-078), the slots of a plan row
-// (5-hour limit, Weekly – '–' while a reading is missing; no 5-hour slot once a reading has no 5-hour window, #28) and the
+// (5-hour limit, Weekly – '–' while a reading is missing; no 5-hour slot once a reading has no 5-hour window, #28; Monthly in the
+// place of Weekly on a plan that counts by the month alone, 2.1.118) and the
 // banked Codex resets (count, the credit a reset uses and when it expires, the confirm and outcome texts).
 // Owns: these display rules. Never: fetches, estimates or changes a limit – every number comes from
 // the runtime's readings (an unknown or passed reading is '–', never 0 % or 100 %).
 
-import { quotaResetAt } from '../../shared/model/plan-quota.ts';
+import { monthlyPlan, quotaResetAt } from '../../shared/model/plan-quota.ts';
 import type { AccountLimits, LimitResets, LimitWindow, ResetCredit } from '../../shared/model/providers.ts';
 import type { ResetOutcome } from '../../shared/api/methods-providers.ts';
 import { locale, relative, relativeDay, resetTime, time } from './format.ts';
@@ -14,7 +15,7 @@ import { locale, relative, relativeDay, resetTime, time } from './format.ts';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const WINDOW_LABELS: Record<string, string> = {
-  '5h': '5-hour limit', weekly: 'Weekly', '1d': 'Daily',
+  '5h': '5-hour limit', weekly: 'Weekly', monthly: 'Monthly', '1d': 'Daily',
   '5h-claude-and-gpt': '5-hour limit · Claude and GPT', 'weekly-claude-and-gpt': 'Weekly · Claude and GPT', // 2.1.118: Antigravity's second quota
 };
 const dayTimeFmt = new Intl.DateTimeFormat(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
@@ -105,17 +106,17 @@ export interface LimitSlot {
   brief?: string;
 }
 
-const SHORT_SLOTS: Record<string, string> = { '5h': '5h', weekly: 'Week' };
+const SHORT_SLOTS: Record<string, string> = { '5h': '5h', weekly: 'Week', monthly: 'Month' };
 
-/** The windows every plan row reserves a bar for, in this order. */
-export const PLAN_SLOTS: readonly string[] = ['5h', 'weekly'];
+/** The windows a plan row reserves a bar for, in this order. */
+const planSlots = (limits: AccountLimits | undefined): readonly string[] => ['5h', monthlyPlan(limits) ? 'monthly' : 'weekly'];
 
-/** The two fixed bars of a plan row (5-hour limit, Weekly), each '–' while its reading is missing. */
+/** The two fixed bars of a plan row (5-hour limit, Weekly or Monthly), each '–' while its reading is missing. */
 export function limitSlots(limits: AccountLimits | undefined, now: number): LimitSlot[] {
   // teydra/OpenAutark#28 (from desquerteur/Autark-Plus b560c13): Codex plans and idle Claude plans report only the weekly
   // window; an empty "5-hour limit · –" bar read as broken. Before the first reading both slots stand and wait.
   const noFiveHour = Boolean(limits?.windows.length) && !limits!.windows.some((entry) => entry.name === '5h');
-  return PLAN_SLOTS.filter((name) => !(noFiveHour && name === '5h')).map((name) => {
+  return planSlots(limits).filter((name) => !(noFiveHour && name === '5h')).map((name) => {
     const window = limits?.windows.find((entry) => entry.name === name);
     const left = window ? leftOf(window, now) : undefined;
     const line = `${windowLabel(name)} · ${windowText(window, now)}`;
@@ -134,7 +135,8 @@ export function dailyLines(limits: AccountLimits | undefined, now: number): stri
 
 /** The readings outside the fixed slots ("Weekly · Opus · 80% left · …"), for a tooltip. */
 export function otherWindows(limits: AccountLimits | undefined, now: number): string[] {
-  return (limits?.windows ?? []).filter((window) => !PLAN_SLOTS.includes(window.name)).map((window) => `${windowLabel(window.name)} · ${windowText(window, now)}`);
+  const slots = planSlots(limits);
+  return (limits?.windows ?? []).filter((window) => !slots.includes(window.name)).map((window) => `${windowLabel(window.name)} · ${windowText(window, now)}`);
 }
 
 // ------------------------------------------------------------------ banked resets (Codex)

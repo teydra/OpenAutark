@@ -126,7 +126,7 @@ export const signInStopped = (ms: number): string => `Sign-in stopped after wait
 export const SIGN_IN_ENDED = 'The sign-in closed before it finished.';
 
 export interface LimitWindow {
-  name: string; // "5h", "weekly", "weekly-opus" …
+  name: string; // "5h", "weekly", "monthly", "weekly-opus" …
   windowMinutes: number;
   usedPercent: number; // 0..100
   resetsAt?: number; // epoch ms
@@ -323,7 +323,7 @@ export interface UsageSummary {
   /** 2.1.118: Account.tone – the login's own colour (ui/lib/plan-ink.ts). */
   tone?: number;
   active: boolean; // the plan its provider uses first right now (accounts/candidates.ts)
-  weeklyRemainingPercent?: number;
+  weeklyRemainingPercent?: number; // the month's share where `limits` names a month and no week (plan-quota.ts longWindow)
   weeklyResetsAt?: number;
   limits?: AccountLimits;
 }

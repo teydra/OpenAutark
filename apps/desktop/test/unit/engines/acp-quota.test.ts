@@ -2,17 +2,18 @@
 // Claude Code's. Google Antigravity: `agy usage --json` – the recorded shape, what is left out of it, a malformed answer, an
 // older CLI, a signed-out one; the account check takes the reading along and stays 'ok' without one.
 // The samples follow answers recorded from agy 1.5.25 and 1.5.29 (no schema is published), numbers made up.
-// Owns: these assertions. Never: a real CLI, sign-in or network.
+// Grok, Kimi and Copilot: acp-quota-others.test.ts. Owns: these assertions. Never: a real CLI, sign-in or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeAntigravityUsage } from '../../../src/runtime/accounts/limits.ts';
-import { AcpLaunches, ACP_PROVIDERS } from '../../../src/runtime/engines/acp/providers.ts';
-import { atLeast } from '../../../src/runtime/engines/acp/quota.ts';
+import { ACP_PROVIDERS } from '../../../src/runtime/engines/acp/providers.ts';
+import { atLeast, QUOTA_EVERY_MS, type QuotaReader } from '../../../src/runtime/engines/acp/quota.ts';
 import { quotaResetAt, weeklyWindow } from '../../../src/shared/model/plan-quota.ts';
 import { limitSlots, windowLabel } from '../../../src/ui/lib/limits.ts';
 import { setup } from './acp-fixture.ts';
-import { account, fakeFinder, fakeSpawn, testSupervisor } from './fakes.ts';
+import { quotaLaunch, unasked } from './acp-quota-fixture.ts';
+import { account } from './fakes.ts';
 
 const NOW = Date.parse('2026-12-22T10:00:00Z');
 const WEEK = '2026-12-27T12:00:00Z', SOON = '2026-12-22T13:30:00Z';
@@ -55,49 +56,57 @@ test('atLeast: compares versions by number', () => {
   assert.deepEqual(['1.5.22', '1.5.9', '1.6.0', 'agy version 2.0.1 (linux)', '1.4.99', ''].map((text) => atLeast(text, [1, 5, 22])), [true, false, true, true, false, false]);
 });
 
-/** A launch of `provider` whose CLI answers `answers[<arguments>]` (its output, or the exit code with none). */
-async function launch(provider: 'antigravity' | 'gemini-cli', answers: Record<string, string | number>) {
-  const { spawn, calls } = fakeSpawn((call) => {
-    const answer = answers[call.args.join(' ')] ?? '';
-    setImmediate(() => { if (typeof answer === 'string') call.child.stdout.write(answer); setImmediate(() => call.child.exit(typeof answer === 'number' ? answer : 0)); });
-  });
-  const launches = new AcpLaunches({ finder: fakeFinder({ agy: '/bin/agy', gemini: '/bin/gemini' }), supervisor: testSupervisor(spawn), cwd: '/tmp/neutral', env: { GEMINI_API_KEY: 'not-passed-on' } });
-  const found = (await launches.resolve({ provider }))!;
-  calls.length = 0;
-  return { found, calls };
-}
-
-test('agy usage: asked with the version known, without a key, in the neutral folder; the version is read once', async () => {
-  const { found, calls } = await launch('antigravity', { '--version': '1.6.2\n', 'usage --json': `${JSON.stringify(usage([GEMINI]))}\n` });
-  assert.deepEqual((await found.quota!())?.windows.map((window) => [window.name, window.usedPercent]), [['weekly', 31], ['5h', 3]]);
-  await found.quota!();
-  assert.deepEqual(calls.map((call) => call.args.join(' ')), ['--version', 'usage --json', 'usage --json']);
+test('agy usage: asked with the version known, without a key, in the neutral folder; the version is read once, the usage every five minutes', async () => {
+  const { found, calls, clock } = await quotaLaunch('antigravity', { '--version': '1.6.2\n', 'usage --json': `${JSON.stringify(usage([GEMINI]))}\n` });
+  const reading = (await found.quota!(unasked))!;
+  assert.deepEqual(reading.windows.map((window) => [window.name, window.usedPercent]), [['weekly', 31], ['5h', 3]]);
+  assert.equal(reading.readAt, clock.now);
+  clock.now += QUOTA_EVERY_MS - 1;
+  assert.equal(await found.quota!(unasked), undefined, 'too soon: the last reading stays');
+  assert.deepEqual(calls.map((call) => call.args.join(' ')), ['--version', 'usage --json'], 'and no process starts');
+  assert.ok(await found.quota!(unasked, true), 'a check the person asked for reads at once');
+  clock.now += QUOTA_EVERY_MS;
+  assert.ok(await found.quota!(unasked));
+  assert.deepEqual(calls.map((call) => call.args.join(' ')), ['--version', 'usage --json', 'usage --json', 'usage --json']);
   assert.equal(calls[1].options.cwd, '/tmp/neutral');
   assert.equal(calls[1].options.env?.GEMINI_API_KEY, '', 'the plan\'s own sign-in only');
   assert.equal(ACP_PROVIDERS.antigravity.env?.AGY_ADC_AUTH, '');
 });
 
+test('the five minutes hold across the starts of an agent', async () => {
+  const { launches, calls } = await quotaLaunch('antigravity', { '--version': '1.6.2\n', 'usage --json': JSON.stringify(usage([GEMINI])) });
+  const again = async () => (await launches.resolve({ provider: 'antigravity' }))!.quota!(unasked);
+  assert.ok(await again());
+  assert.equal(await again(), undefined);
+  assert.equal(calls.filter((call) => call.args[0] === 'usage').length, 1);
+});
+
 test('agy usage: an older CLI is not asked; a failing, signed-out or talkative one gives no reading', async () => {
-  const old = await launch('antigravity', { '--version': '1.5.21\n' });
-  assert.equal(await old.found.quota!(), undefined);
+  const old = await quotaLaunch('antigravity', { '--version': '1.5.21\n' });
+  assert.equal(await old.found.quota!(unasked), undefined);
   assert.deepEqual(old.calls.map((call) => call.args.join(' ')), ['--version'], 'it would not know the command');
-  for (const answer of [1, 'Authentication required. Run agy login.\n', '{"command":{"name":"usage"', '']) {
-    const { found } = await launch('antigravity', { '--version': '1.6.2\n', 'usage --json': answer });
-    assert.equal(await found.quota!(), undefined, String(answer));
+  for (const answer of [1, 'Please sign in to view usage.\n', '{"command":{"name":"usage"', '']) {
+    const { found } = await quotaLaunch('antigravity', { '--version': '1.6.2\n', 'usage --json': answer });
+    assert.equal(await found.quota!(unasked), undefined, String(answer));
   }
 });
 
 test('a CLI without such a command has no reader', async () => {
-  assert.equal((await launch('gemini-cli', {})).found.quota, undefined);
+  assert.equal((await quotaLaunch('gemini-cli', {})).found.quota, undefined);
 });
 
 test('the account check takes the reading along; without one, or with a failing one, the plan stays connected', async () => {
   const limits = normalizeAntigravityUsage(usage([GEMINI]), NOW)!;
-  const agent = (quota?: () => Promise<typeof limits | undefined>) => ({ launch: async () => ({ name: 'Fake Agent', command: '/bin/fake-agent', args: ['acp'], ...(quota ? { quota } : {}) }) });
+  const agent = (quota?: QuotaReader) => ({ launch: async () => ({ name: 'Fake Agent', command: '/bin/fake-agent', args: ['acp'], ...(quota ? { quota } : {}) }) });
   const check = (options: Parameters<typeof setup>[0], extra: Record<string, unknown>) => setup(options, extra).engine.checkAccount(account({ provider: 'antigravity' }));
   assert.deepEqual(await check({}, agent(async () => limits)), { state: 'ok', limits });
   assert.deepEqual(await check({}, agent(async () => { throw new Error('gone'); })), { state: 'ok' });
   assert.deepEqual(await check({}, agent()), { state: 'ok' });
+
+  const how: unknown[] = [];
+  const seen = agent(async (_conn, fresh) => { how.push(fresh); return limits; });
+  for (const options of [undefined, { background: true }, { background: false }]) await setup({}, seen).engine.checkAccount(account({ provider: 'antigravity' }), options);
+  assert.deepEqual(how, [false, false, true], 'only a check the person asked for is fresh');
 
   let asked = 0;
   const signedOut = await check({ handle: (msg, reply) => { if (msg.method !== 'session/new') return false; reply.error(-32000, 'Authentication required'); return true; } }, agent(async () => { asked += 1; return limits; }));

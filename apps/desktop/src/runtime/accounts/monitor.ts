@@ -26,7 +26,7 @@ import { PROVIDER_NAMES, type Account, type AccountLimits, type EngineId, type U
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
-import { weeklyWindow } from '../../shared/model/plan-quota.ts';
+import { longWindow } from '../../shared/model/plan-quota.ts';
 import { planNames } from '../../shared/model/plan-names.ts';
 
 const MINUTE = 60_000;
@@ -75,7 +75,7 @@ export function isStale(limits: AccountLimits, now: number, staleMs = STALE_MS):
 
 /**
  * Quota rail entries: enabled plans not known to be signed out, with their short names (B-078,
- * shared/model/plan-names.ts), weekly headroom, all windows and the stale flag. Feedback 16.11.2026 (F24): a switched-off plan runs no turn here, so its last reading
+ * shared/model/plan-names.ts), weekly headroom (the month's on a plan that counts by the month alone, longWindow), all windows and the stale flag. Feedback 16.11.2026 (F24): a switched-off plan runs no turn here, so its last reading
  * (headroom it cannot give) is not shown – the rail said "plenty left" while every turn here waited.
  * `reserveStaleMs`: the stale age of a plan that is not its engine's next (read at the reserve cadence while working).
  */
@@ -88,7 +88,7 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
   const plans = accounts.filter((account) => account.enabled && account.state !== 'needs_login' && isPlanProvider(account.provider));
   const names = planNames(plans, PROVIDER_NAMES);
   return plans.map((account) => {
-    const weekly = weeklyWindow(account.limits, now);
+    const weekly = longWindow(account.limits, now);
     const name = names.get(account.id);
     return {
       accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), ...(account.tone ? { tone: account.tone } : {}), active: active.has(account.id),
