@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { CUT_MAX_MS, PLAYBACK } from '../../../shared/model/call-voice-keys.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
-import { HeardMark } from './heard-mark.ts';
+import { HeardMark, sayAgain } from './heard-mark.ts';
 import { LastWords, later, type Later } from './last-words.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
@@ -235,7 +235,7 @@ export class LiveSideband implements LiveVoiceSession {
       }
       case PLAYBACK: {
         const lost = this.mark.playback(event.still === true);
-        if (lost) this.tell(`The sound on the person's device had failed; it plays again now. They heard nothing of this: "${lost}". I say in a few words that my sound was gone and give them the point of it again, short.`);
+        if (lost) this.tell(sayAgain(lost));
         return;
       }
       case 'session.closed': case 'session.ended': case 'call.ended': this.end(String(event.reason ?? '') || undefined); return;

@@ -14,6 +14,23 @@ import { PlaybackWatch } from './playback.ts';
 import type { VoiceTap } from './voice-out.ts';
 import { followCallVolume } from './call-volume.ts';
 
+/** How long an offer waits for its candidates. */
+const GATHER_MS = 1_000;
+
+/** The offer of a leg, a renewed leg and a mouth. No trickle: it goes out once gathering completes or after GATHER_MS. */
+export async function offerSdp(pc: LegPeer, wait: MediaLegDeps['wait']): Promise<string> {
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  if (pc.iceGatheringState !== 'complete') {
+    await Promise.race([
+      new Promise<void>((resolve) => { pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(); }; }),
+      wait(GATHER_MS),
+    ]);
+    pc.onicegatheringstatechange = null;
+  }
+  return pc.localDescription?.sdp ?? offer.sdp ?? '';
+}
+
 /** The one peer teardown of a leg, a renewed leg's old connection and a mouth: its own close is no lost voice, then channel and connection close. */
 export function closePeer(pc: LegPeer | null, channel?: LegChannel | null): void {
   if (pc) { pc.onconnectionstatechange = null; pc.ontrack = null; }
@@ -31,13 +48,10 @@ export class Mouths {
   private readonly legs = new Map<string, MouthLeg>();
   private readonly callId: string;
   private readonly deps: MediaLegDeps;
-  private readonly offerSdp: (pc: LegPeer) => Promise<string>;
 
-  /** `offerSdp`: the leg's way to offer. */
-  constructor(callId: string, deps: MediaLegDeps, offerSdp: (pc: LegPeer) => Promise<string>) {
+  constructor(callId: string, deps: MediaLegDeps) {
     this.callId = callId;
     this.deps = deps;
-    this.offerSdp = offerSdp;
   }
 
   /** MOUTH: an agent's own voice opens beside the shared one (`mic`: the leg's microphone), or closes. One that cannot open just goes. */
@@ -46,7 +60,7 @@ export class Mouths {
     if (this.legs.has(agentId) || !mic) return;
     const mouth: MouthLeg = new MouthLeg(this.callId, agentId, this.deps, () => this.lost(agentId, mouth));
     this.legs.set(agentId, mouth);
-    void mouth.open(mic, audioChoice().output, this.offerSdp).catch(() => this.lost(agentId, mouth));
+    void mouth.open(mic, audioChoice().output).catch(() => this.lost(agentId, mouth));
   }
 
   /** This device's side of a mouth failed: it goes here, and the runtime closes its session – else posts go to a voice nobody hears. */
@@ -111,8 +125,8 @@ class MouthLeg {
     this.playback = new PlaybackWatch({ now: deps.now, changed: (still) => { if (still) this.lost(); }, repair: () => undefined });
   }
 
-  /** Opens beside the shared voice: `mic` the leg's microphone, `output` its speaker, `offerSdp` its way to offer. Throws when it cannot. */
-  async open(mic: MediaStream, output: string | undefined, offerSdp: (pc: LegPeer) => Promise<string>): Promise<void> {
+  /** Opens beside the shared voice: `mic` the leg's microphone, `output` its speaker. Throws when it cannot. */
+  async open(mic: MediaStream, output: string | undefined): Promise<void> {
     const pc = this.deps.peer();
     this.pc = pc;
     const audio = this.deps.audio();
@@ -133,7 +147,7 @@ class MouthLeg {
     this.channel = pc.createDataChannel('oai-events', { ordered: true }); // Live expects it
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.lost(); };
     if (output) await this.sink(output);
-    const sdp = await offerSdp(pc);
+    const sdp = await offerSdp(pc, this.deps.wait);
     if (this.closed) return; // closed meanwhile: the runtime opens nothing for it
     const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp, agentId: this.agentId });
     if (!this.closed) await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
