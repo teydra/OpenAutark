@@ -770,8 +770,8 @@
    ]
   },
   "skills/skills/finding.md": {
-   "v": 3,
-   "sha256": "ed7810a7be9779db8f5c672bc9112128362b4e75c6237763266d8a7aee2d8e1e",
+   "v": 4,
+   "sha256": "e94055fa7f48a5989ecc83886f895fb7c0b14e703980f192df1674435211507d",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.find",

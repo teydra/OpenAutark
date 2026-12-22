@@ -5,7 +5,7 @@
 // A site that turns the request away as a bot is left alone: the reader says so and the next page is read instead.
 // Owns: which address is asked for a hit, and its text. Never: solves or gets round a bot check, or judges the text.
 
-import { htmlToText, type PageAnswer } from '../tools/builtin/web.ts';
+import { NotPublic, htmlToText, type PageAnswer } from '../tools/builtin/web.ts';
 import { decodeEntities } from '../tools/builtin/web-search.ts';
 import { fallbackDescription } from '../../shared/text/external.ts';
 import { GITHUB_RAW } from '../../shared/model/library.ts';
@@ -13,6 +13,8 @@ import { mainText, pageFacts, type PageFacts } from './page.ts';
 
 /** A page read: what it says about itself and its text. */
 export interface FoundPage extends PageFacts { text: string }
+/** None read, and why: `shut` lets no program in or holds no text, `silent` did not answer, `inside` is or leads to no public site. */
+export interface NotRead { why: string; kind: 'shut' | 'silent' | 'inside' }
 /** Asks one address on the agent's gated path (tools/builtin/web.ts pageFor). */
 export type AskPage = (url: string) => Promise<PageAnswer>;
 
@@ -79,8 +81,10 @@ async function firstRead(urls: readonly string[], ask: AskPage, make: (raw: stri
   return undefined;
 }
 
-/** The page behind an address, or in `why` a few words on why there is none. */
-export async function readFound(href: string, ask: AskPage): Promise<FoundPage | { why: string }> {
+const shut = (why: string): NotRead => ({ why, kind: 'shut' });
+
+/** The page behind an address, or a few words on why there is none. */
+export async function readFound(href: string, ask: AskPage): Promise<FoundPage | NotRead> {
   const url = new URL(href);
   const files = githubFiles(url);
   if (files) {
@@ -94,13 +98,13 @@ export async function readFound(href: string, ask: AskPage): Promise<FoundPage |
     if (page) return page;
   }
   let answer: PageAnswer;
-  try { answer = await ask(href); } catch (error) { return { why: (error as Error).message.slice(0, 200) || 'no answer' }; }
-  if (answer.refused) return { why: `${url.hostname} lets no program read it` };
-  if (!answer.ok) return { why: `HTTP ${answer.status}` };
+  try { answer = await ask(href); } catch (error) { return { why: (error as Error).message.slice(0, 200) || 'no answer', kind: error instanceof NotPublic ? 'inside' : 'silent' }; }
+  if (answer.refused) return shut(`${url.hostname} lets no program read it`);
+  if (!answer.ok) return shut(`HTTP ${answer.status}`);
   if (/html/i.test(answer.type) || (!answer.type && /^\s*</.test(answer.raw))) {
     const text = mainText(answer.raw);
-    return text.length >= MIN_TEXT ? { ...pageFacts(answer.raw), text } : { why: 'the page holds hardly any text without its scripts' };
+    return text.length >= MIN_TEXT ? { ...pageFacts(answer.raw), text } : shut('the page holds hardly any text without its scripts');
   }
-  if (!/^\s*(text\/|application\/(json|xml))/i.test(answer.type)) return { why: `it is a file of the kind ${answer.type.split(';')[0] || 'unknown'}` };
-  return answer.raw.trim().length >= MIN_TEXT ? markdownPage(answer.raw, url.pathname.split('/').at(-1) || url.hostname) : { why: 'the page is nearly empty' };
+  if (!/^\s*(text\/|application\/(json|xml))/i.test(answer.type)) return shut(`it is a file of the kind ${answer.type.split(';')[0] || 'unknown'}`);
+  return answer.raw.trim().length >= MIN_TEXT ? markdownPage(answer.raw, url.pathname.split('/').at(-1) || url.hostname) : shut('the page is nearly empty');
 }

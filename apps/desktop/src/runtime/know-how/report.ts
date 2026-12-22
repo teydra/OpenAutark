@@ -31,7 +31,7 @@ export function readGoodPlace(text: string): GoodPlace | undefined {
   return match && placeOf(match[1]) === match[1] ? { site: match[1], topic: match[2], why: match[3] } : undefined;
 }
 
-/** The receiving company's list, one line a report: day, place, topic, reason, the report's id (which keeps a second fetch from counting twice). */
+/** The receiving company's list, one line a report: day, place, topic, reason, the report's id (which keeps a second fetch from counting twice). A cell that a table program would run as a formula starts with a '. */
 export const placesFile = (data: string): string => path.join(data, 'feedback', 'good-places.tsv');
 
 export function keepGoodPlace(data: string, place: GoodPlace, id: string, at: number): void {
@@ -40,5 +40,5 @@ export function keepGoodPlace(data: string, place: GoodPlace, id: string, at: nu
   try { held = readFileSync(file, 'utf8'); } catch { /* the first one */ }
   if (held.includes(`\t${id}\n`)) return;
   mkdirSync(path.dirname(file), { recursive: true });
-  appendFileSync(file, `${[new Date(at).toISOString().slice(0, 10), place.site, place.topic, place.why, id].map((cell) => cell.replace(/\t/g, ' ')).join('\t')}\n`);
+  appendFileSync(file, `${[new Date(at).toISOString().slice(0, 10), place.site, place.topic, place.why, id].map((cell) => cell.replace(/\t/g, ' ').replace(/^(?=[=+@-])/, "'")).join('\t')}\n`);
 }

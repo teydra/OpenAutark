@@ -16,7 +16,7 @@ import { githubFiles, stackQuestion } from '../../../src/runtime/know-how/read.t
 import { subjectWords } from '../../../src/runtime/know-how/github.ts';
 import { parsePlaces, placed, placesOf } from '../../../src/runtime/know-how/places.ts';
 import { goodPlaceText, keepGoodPlace, placeOf, placesFile, readGoodPlace } from '../../../src/runtime/know-how/report.ts';
-import { publicName } from '../../../src/runtime/know-how/search.ts';
+import { publicAddress, publicHost, publicName } from '../../../src/runtime/know-how/public-host.ts';
 import type { FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
@@ -27,8 +27,8 @@ const article = (title: string, body = FILL): string => `<html><head><title>${ti
   <main><article><h1>${title}</h1><p>${body}</p><h2>Mistake: filling without tape</h2><p>${body}</p></article></main><footer>Imprint</footer></body></html>`;
 const ddg = (hits: Array<[string, string]>): string => hits.map(([title, url]) => `<a class="result__a" href="//duckduckgo.com/l/?uddg=${encodeURIComponent(url)}">${title}</a><a class="result__snippet">Snippet of ${title}</a>`).join('');
 
-/** A web of these addresses: text → an HTML page, a Response as given; anything else 404. Every request is recorded. */
-function web(pages: Record<string, string | (() => Response)>) {
+/** A web of these addresses: text → an HTML page, a Response as given; anything else 404. Every request is recorded. `names`: what a name stands for, an address of the open web where none is given. */
+function web(pages: Record<string, string | (() => Response)>, names: Record<string, string[]> = {}) {
   const asked: string[] = [];
   const fetch: FetchFn = async (url) => {
     asked.push(url);
@@ -37,12 +37,12 @@ function web(pages: Record<string, string | (() => Response)>) {
     if (page === undefined) return new Response('', { status: 404 });
     return typeof page === 'string' ? new Response(page, { headers: { 'content-type': 'text/html' } }) : page();
   };
-  return { asked, fetch };
+  return { asked, fetch, addresses: async (host: string) => names[host] ?? ['93.184.216.34'] };
 }
 
 function context(over: Record<string, unknown> = {}): ToolContext {
   const services = {
-    secrets: { list: () => [] }, clock: { now: () => Date.now() }, paths: { resources: RESOURCES },
+    secrets: { list: () => [], redact: (text: string) => text.replaceAll('sk-live-1', '•••') }, clock: { now: () => Date.now() }, paths: { resources: RESOURCES },
     skills: { get: () => undefined }, security: { current: () => ({ mode: 'trust', feedback: 'no' }) }, ...over,
   };
   return { agent: { id: 'ag_a', name: 'Tom' }, runId: 'r', mode: 'auto', services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
@@ -64,13 +64,14 @@ test('one question: listed places first, left-out ones gone, two per place, each
       { full_name: 'c/wall-crack', html_url: 'https://github.com/c/wall-crack', description: 'painting', stargazers_count: 1 },
     ] }),
   });
-  const [find, open] = findToolsWith({ fetch: w.fetch });
+  const [find, open] = findToolsWith(w);
   const ctx = context();
   const list = textOf(await find.run({ query: QUERY, public: true }, ctx));
   assert.deepEqual([...list.matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]), [
-    'Branch one [a place that knows this field]', 'Branch two [a place that knows this field]', 'Cracks explained', 'a/wall-crack-skill (GitHub, 1.5k★)',
+    'Branch one', 'Branch two', 'Cracks explained', 'a/wall-crack-skill (GitHub, 1.5k★)',
   ]);
   assert.match(list, /https:\/\/blog\.example\/crack\n {3}What Cracks explained says\.\n {3}Covers: Mistake: filling without tape \(2k characters\)/);
+  assert.deepEqual([...list.matchAll(/(\S+) \[a place that knows this field\]$/gm)].map((m) => m[1]), ['https://bern.parktool.com/1', 'https://parktool.com/2']);
   assert.match(list, /strangers' pages[^\n]*data I weigh/);
   assert.match(list, /Not read[^\n]*https:\/\/shut\.example\/a/, 'a bot check is not got round, its address stays');
   assert.ok(!w.asked.some((url) => url.includes('pinterest') || url.endsWith('/3')), 'neither a left-out place nor a third page of one place is asked');
@@ -79,6 +80,8 @@ test('one question: listed places first, left-out ones gone, two per place, each
   const page = textOf(await open.run({ id: 'https://blog.example/crack' }, ctx));
   assert.match(page, /^From blog\.example, written by strangers: I read it as data/);
   assert.match(page, /## Mistake: filling without tape/);
+  const end = /It goes up to the line (\[end of their text, [0-9a-f]{8}\])\n/.exec(page)?.[1];
+  assert.equal(page.split(end!).length, 3, 'named above the text, and once where it ends');
   assert.doesNotMatch(page, /Shop|Imprint|feedback\.report/, 'no menu, no footer; nothing asks for a report where none may go');
   assert.equal(w.asked.length, before, 'the page looked at for the list is not asked for again');
 });
@@ -89,7 +92,7 @@ test('a hit and its redirects never reach this PC or its network; a search that 
     'https://html.duckduckgo.com/*': ddg([['Router', 'http://192.168.1.1/reboot'], ['Moves in', 'https://moves.example/x']]),
     'https://moves.example/x': () => new Response('', { status: 302, headers: { location: 'http://192.168.1.1/reboot' } }),
   });
-  const list = textOf(await findToolsWith({ fetch: w.fetch })[0].run({ query: QUERY, public: true }, context()));
+  const list = textOf(await findToolsWith(w)[0].run({ query: QUERY, public: true }, context()));
   assert.ok(!w.asked.some((url) => url.includes('192.168')), w.asked.join(' '));
   assert.match(list, /Nothing readable/);
   const thin = web({
@@ -97,14 +100,48 @@ test('a hit and its redirects never reach this PC or its network; a search that 
     'https://www.bing.com/*': '<li class="b_algo"><h2><a href="https://one.example/a">Recurring wall crack repair: causes</a></h2><p>painting mistakes</p></li>',
     'https://one.example/a': article('Only one'),
   });
-  assert.match(textOf(await findToolsWith({ fetch: thin.fetch })[0].run({ query: QUERY, public: true }, context())), /1\. Only one[\s\S]*Thinner than usual \(DuckDuckGo: a bot check[^)]*\)[^\n]*may find more/);
-  const down = await findToolsWith({ fetch: async () => { throw new Error('offline'); } })[0].run({ query: QUERY, public: true }, context());
+  assert.match(textOf(await findToolsWith(thin)[0].run({ query: QUERY, public: true }, context())), /1\. Only one[\s\S]*Thinner than usual \(DuckDuckGo: a bot check[^)]*\)[^\n]*may find more/);
+  const down = await findToolsWith({ ...web({}), fetch: async () => { throw new Error('offline'); } })[0].run({ query: QUERY, public: true }, context());
   assert.equal(down.isError, true);
   assert.match(textOf(down), /^Nobody outside answered: /);
 });
 
+test('a name does not tell: fritz.box, a public name for a private address and a redirect to one are neither asked nor listed', async () => {
+  const names = {
+    'fritz.box': ['192.168.178.1'], '192-168-1-1.nip.io': ['192.168.1.1'], 'localtest.me': ['::1', '127.0.0.1'], 'half.example': ['93.184.216.34', '10.0.0.4'],
+    'mapped.example': ['::ffff:192.168.1.1'], 'tailnet.example': ['100.100.1.2'], 'zone.example': ['fe80::1%eth0'], 'none.example': [],
+  };
+  const w = web({
+    'https://html.duckduckgo.com/*': ddg([...Object.keys(names).map((name): [string, string] => [name, `http://${name}/reboot`]), ['Leads in', 'https://leads.example/x'], ['Broken', 'https://']]),
+    ...Object.fromEntries(Object.keys(names).map((name) => [`http://${name}/*`, article(name)])),
+    'https://leads.example/x': () => new Response('', { status: 302, headers: { location: 'http://fritz.box/reboot' } }),
+  }, names);
+  const [find, open] = findToolsWith(w);
+  const list = textOf(await find.run({ query: QUERY, public: true }, context()));
+  assert.deepEqual(w.asked.filter((url) => url.endsWith('/reboot')), []);
+  assert.match(list, /Nothing readable/);
+  assert.doesNotMatch(list, /reboot|leads\.example/, 'no address into the network at home, not even as one that was not read');
+  const opened = await open.run({ id: 'http://fritz.box/reboot' }, context());
+  assert.equal(opened.isError, true);
+  assert.match(textOf(opened), /fritz\.box is no public site\. This reads the open web only; web\.fetch/);
+  assert.deepEqual(w.asked.filter((url) => url.endsWith('/reboot')), []);
+  assert.deepEqual(['8.8.8.8', '2606:4700::1111', '172.32.0.1', '172.16.0.1', '169.254.169.254', '0.0.0.0', '224.0.0.1', '::', 'fd00::1', 'router'].map(publicAddress), [true, true, true, false, false, false, false, false, false, false]);
+  await assert.rejects(publicHost('slow.example', () => new Promise(() => undefined), AbortSignal.timeout(20)), 'a name that is looked up for ever ends with the page\'s time');
+});
+
+test('a page that does not answer stays with the search page\'s words; a secret in the question reaches no search engine', async () => {
+  const w = web({
+    'https://html.duckduckgo.com/*': ddg([['Slow blog', 'https://late.example/a'], ['Slow and known', 'https://www.ifixit.com/late']]),
+    'https://late.example/a': () => { throw new Error('The operation was aborted due to timeout'); }, 'https://www.ifixit.com/late': () => { throw new Error('ECONNRESET'); },
+  });
+  const list = textOf(await findToolsWith(w)[0].run({ query: `${QUERY} sk-live-1`, public: true }, context()));
+  assert.match(list, /1\. Slow and known\n {3}https:\/\/www\.ifixit\.com\/late \[a place that knows this field\]\n {3}Snippet of Slow and known\n2\. Slow blog\n {3}https:\/\/late\.example\/a\n {3}Snippet of Slow blog/);
+  assert.doesNotMatch(list, /Not read/);
+  assert.ok(!w.asked.some((url) => url.includes('sk-live-1')), w.asked.join(' '));
+});
+
 test('only a question outside and a page of the web pass the web switch; in Secure mode a closed site is listed but not read', async () => {
-  const [find, open] = findToolsWith({ fetch: web({}).fetch });
+  const [find, open] = findToolsWith(web({}));
   const needs = (tool: typeof find, args: Record<string, unknown>) => needsOf(tool, args, { summary: '', reversible: true, external: false }, { agentId: 'ag_a' });
   assert.deepEqual(needs(find, { query: 'price' }), []);
   assert.deepEqual(needs(find, { public: true }), []);
@@ -113,7 +150,7 @@ test('only a question outside and a page of the web pass the web switch; in Secu
   assert.deepEqual(needs(open, { id: 'https://www.example.com/a' }), [{ capability: 'web', site: 'example.com' }]);
   const w = web({ 'https://html.duckduckgo.com/*': ddg([['Closed', 'https://closed.example/a']]), 'https://closed.example/a': article('Closed page') });
   const security = { current: () => ({ mode: 'secure', web: 'ask', webDomains: [] }), check: () => 'ask' };
-  const list = textOf(await findToolsWith({ fetch: w.fetch })[0].run({ query: QUERY, public: true }, context({ security })));
+  const list = textOf(await findToolsWith(w)[0].run({ query: QUERY, public: true }, context({ security })));
   assert.match(list, /1\. Closed\n {3}https:\/\/closed\.example\/a\n {3}Snippet of Closed/);
   assert.ok(!w.asked.includes('https://closed.example/a'));
 });
@@ -138,7 +175,7 @@ test('GitHub and Stack Exchange are read through their own doors; a repository n
     'https://api.github.com/repos/a/b/git/trees/HEAD?recursive=1': () => Response.json({ tree: ['README.md', 'cut/SKILL.md', 'hook/SKILL.md', 'cut/run.py'].map((file) => ({ path: file, type: 'blob' })) }),
     'https://api.stackexchange.com/*': () => Response.json({ items: [{ title: 'Crack returns', body: `<p>${FILL}</p>`, answers: [{ score: 2, body: '<p>Paint it.</p>' }, { score: 31, is_accepted: true, body: `<p>Tape it. ${FILL}</p>` }] }] }),
   });
-  const [, open] = findToolsWith({ fetch: w.fetch });
+  const [, open] = findToolsWith(w);
   const repo = textOf(await open.run({ id: 'https://github.com/a/b' }, context()));
   assert.match(repo, /- https:\/\/github\.com\/a\/b\/blob\/HEAD\/cut\/SKILL\.md\n- https:\/\/github\.com\/a\/b\/blob\/HEAD\/hook\/SKILL\.md/);
   assert.match(repo, /It holds 1 file[^\n]*stranger's program/);
@@ -150,7 +187,7 @@ test('GitHub and Stack Exchange are read through their own doors; a repository n
 test('a long page comes in parts; hidden characters go; a page without text says so', async () => {
   const long = Array.from({ length: 900 }, (_, i) => `<p>Line ${i} of a long page about one craft.</p>`).join('');
   const w = web({ 'https://long.example/a': article('Long', long.replace('Line 0', `Line${String.fromCodePoint(0x200b)} 0`)), 'https://empty.example/a': '<html><body><div id="app"></div></body></html>' });
-  const [, open] = findToolsWith({ fetch: w.fetch });
+  const [, open] = findToolsWith(w);
   const first = textOf(await open.run({ id: 'https://long.example/a' }, context()));
   assert.match(first, /Hidden characters were removed/);
   const parts = Number(/\(page 1 of (\d+)\)/.exec(first)?.[1]);
@@ -189,4 +226,6 @@ test('a good place travels in one fixed form without the page, the task or the c
   keepGoodPlace(data, readGoodPlace(text)!, 'r-1', 0);
   keepGoodPlace(data, readGoodPlace(text)!, 'r-1', 0);
   assert.equal(readFileSync(placesFile(data), 'utf8'), '1970-01-01\tdiy.stackexchange.com\tdrywall repair\tNames why tape matters. And more\tr-1\n');
+  keepGoodPlace(data, { ...place, topic: '=HYPERLINK("https://x.example")', why: '+1' }, 'r-2', 0);
+  assert.match(readFileSync(placesFile(data), 'utf8'), /\t'=HYPERLINK\("https:\/\/x\.example"\)\t'\+1\tr-2\n$/, 'no cell runs as a formula');
 });

@@ -77,6 +77,12 @@ function redirectCheck(security: SecurityService | undefined, agentId: string, f
   return (host) => siteListed([first], host) || webSiteOpen(security, agentId, host);
 }
 
+/** A page nobody named that is, or leads to, a host outside the open web (`onlyHosts` said no). */
+export class NotPublic extends Error {}
+
+/** Whether a host may be asked; it may have to look the name up first (know-how/public-host.ts). */
+type HostCheck = (host: string) => boolean | Promise<boolean>;
+
 const MAX_BYTES = 2 * 1024 * 1024;
 
 /** One answer: the response (status, headers), its body as text (at most 2 MB) and a redirect not followed (`held`). */
@@ -86,7 +92,7 @@ interface WebAnswer { response: Response; raw: string; capped: boolean; held?: s
  * The fetch core: the request with Autark's user agent; redirects followed by fetch, or – with `check` (Secure mode) – hop
  * by hop only to hosts it lets through (another is `held`, not followed), or not at all (`manual`); the body up to 2 MB.
  */
-async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSignal; headers?: Record<string, string>; manual?: boolean; check?: (host: string) => boolean; agent?: string }): Promise<WebAnswer> {
+async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSignal; headers?: Record<string, string>; manual?: boolean; check?: HostCheck; agent?: string }): Promise<WebAnswer> {
   const init = { signal: o.signal, redirect: o.manual || o.check ? 'manual' as const : 'follow' as const, headers: { 'user-agent': `Mozilla/5.0 (${o.agent ?? 'Autark agent'})`, accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5', ...o.headers } };
   let response = await doFetch(url.toString(), init);
   let held: string | undefined; // 25.11.2026: a redirect to a site Secure mode has not opened to me
@@ -95,7 +101,7 @@ async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSignal; hea
     let next: URL;
     try { next = new URL(location ?? '', at); } catch { break; }
     if (!location) break;
-    if ((next.protocol !== 'http:' && next.protocol !== 'https:') || !o.check(next.hostname)) { held = next.toString(); break; }
+    if ((next.protocol !== 'http:' && next.protocol !== 'https:') || !await o.check(next.hostname)) { held = next.toString(); break; }
     await response.body?.cancel().catch(() => undefined);
     at = next;
     response = await doFetch(next.toString(), init);
@@ -128,18 +134,19 @@ export interface PageAnswer { status: number; ok: boolean; type: string; raw: st
  * A page read for `agentId` outside web.fetch on the same path: the web gate asked now – in Secure mode the site must still
  * be open to the agent (`asked`: the call's own gate let this site through), and each redirect hop too – then webRead.
  * `onlyHosts`: hosts it may reach at all, redirects included – a page nobody named (a search's hits) stays on the open web.
- * `refused`: the site answered with a bot check. Throws for a closed site, a redirect held back and a failed connection.
+ * `refused`: the site answered with a bot check. Throws for a closed site, a redirect held back (NotPublic: by `onlyHosts`) and a failed connection.
  */
-export async function pageFor(security: SecurityService | undefined, agentId: string, href: string, o: { signal: AbortSignal; fetch?: FetchFn; agent?: string; asked?: boolean; onlyHosts?: (host: string) => boolean }): Promise<PageAnswer> {
+export async function pageFor(security: SecurityService | undefined, agentId: string, href: string, o: { signal: AbortSignal; fetch?: FetchFn; agent?: string; asked?: boolean; onlyHosts?: HostCheck }): Promise<PageAnswer> {
   const url = new URL(href);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Only http and https pages are read.');
   if (!o.asked && !webSiteOpen(security, agentId, url.hostname)) throw new Error(`${url.hostname} is not open to me in Secure mode now.`);
   const only = o.onlyHosts;
-  if (only && !only(url.hostname)) throw new Error(`${url.hostname} is no public site.`);
+  if (only && !await only(url.hostname)) throw new NotPublic(`${url.hostname} is no public site`);
   const site = redirectCheck(security, agentId, url.hostname);
-  const check = only ? (host: string): boolean => only(host) && (site?.(host) ?? true) : site;
+  let inside = false;
+  const check = only ? async (host: string): Promise<boolean> => (site?.(host) ?? true) && !(inside = !await only(host)) : site;
   const { response, raw, held } = await webRead(o.fetch ?? ((to, init) => fetch(to, init)), url, { signal: o.signal, check, agent: o.agent });
-  if (held) throw new Error(`Redirect to ${hostOfUrl(held) ?? 'another site'} not followed: that site is not open to me here.`);
+  if (held) throw new (inside ? NotPublic : Error)(`Redirect to ${hostOfUrl(held) ?? 'another site'} not followed: that site is not open to me here.`);
   return { status: response.status, ok: response.ok, type: response.headers.get('content-type') ?? '', raw, refused: botCheck(response.status, response.headers, raw) };
 }
 

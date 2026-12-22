@@ -1798,7 +1798,9 @@ at once, drops the places on the "left out" list, puts those on the good list fi
 lists it with what it says about itself and its headings; `knowledge.open {id: "https://…"}` (`open.ts`) gives one as text
 (`page.ts`: the main part; `read.ts`: GitHub's own file, Stack Exchange's answers by votes). Both lists stand in the skill page
 `resources/skills/skills/places.md`, so they come with the signed texts feed. Only these two calls pass the web switch; a bot
-check is never got round, and no hit or redirect of one reaches a private address. An agent recommends a good place with
+check is never got round, and no hit or redirect of one reaches a private address: `public-host.ts` looks at the name and at every
+address it stands for (fritz.box, a public name for 192.168.…). A page that does not answer within 6 s stays in the list with the
+search page's words. An agent recommends a good place with
 `feedback.report {site, topic, text}`, where feedback may go: one fixed form of three lines (`report.ts`) that the receiving
 company keeps in `<data>/feedback/good-places.tsv` instead of making a task of it. Measured blind on 50 everyday tasks: the best
 text came from here in 45, from the 20,000-entry catalogue in 5; mean 1.63 against 0.44 of 3. As whole lists, two judges
