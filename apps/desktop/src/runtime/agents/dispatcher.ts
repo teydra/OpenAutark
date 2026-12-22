@@ -147,6 +147,8 @@ export class DispatcherImpl implements Dispatcher {
     await settleWithin([entry.finished], SETTLE_MS);
   }
 
+  awaited(runId: string): boolean { return this.runs.byRunId(runId)?.person === true; }
+
   /** Stops one run by id (RPC runs.cancel); false when it is not running here. */
   async cancelRun(runId: string): Promise<boolean> {
     const entry = this.runs.byRunId(runId);
