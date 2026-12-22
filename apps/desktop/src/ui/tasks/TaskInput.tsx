@@ -15,7 +15,7 @@ import { agentName, isMobile, todoClock } from '../lib/store.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { FileChips, LinePlus } from './LineExtras.tsx';
 import { sendLine } from './page-actions.ts';
-import { isMine } from './page-model.ts';
+import { isMine } from '../../shared/model/person-lists.ts';
 import { clearLine, lineOf, micKey, type PageScope } from './page-state.ts';
 import { useFieldDictation } from './use-dictation.ts';
 import { joinSaid, phraseText } from './when-text.ts';

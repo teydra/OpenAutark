@@ -381,6 +381,40 @@ test('no signed file yet, or one of another format, changes nothing; the error i
   }
 });
 
+// Live 21.12.2026: "text feed not read … no signed texts on GitHub yet" stood in the log as a warning at every session start.
+test('a feed nobody published yet is said once per start and is no warning; a real failure warns, and so does a feed that is gone', async (t) => {
+  const s = setup(t);
+  s.ship(STANDARD, 'shipped', 2);
+  const files: Record<string, string> = {};
+  let online = true;
+  const served = github(files);
+  const start = () => new Texts({ ...s.deps, fetch: async (url, init) => { if (!online) throw new Error('fetch failed'); return served(url, init); }, url: URL_BASE });
+  const lines = () => s.log.entries.splice(0).map(({ level, message, data }) => [level, message, data?.error].filter(Boolean).join(': '));
+  const NONE_YET = 'info: no texts published on GitHub yet: the app uses its own';
+  const texts = start();
+  await texts.refresh('session', { force: true });
+  await texts.refresh('session', { force: true });
+  assert.deepEqual(lines(), [NONE_YET]);
+  online = false;
+  await texts.refresh('session', { force: true });
+  assert.deepEqual(lines(), ['warn: text feed not read: fetch failed']);
+  online = true;
+  files['feed.json'] = '{"format":7}';
+  await texts.refresh('session', { force: true });
+  assert.match(lines().join(), /^warn: text feed not read: .*not a signed file/);
+  delete files['feed.json'];
+  await start().refresh('session', { force: true });
+  assert.deepEqual(lines(), [NONE_YET], 'the next start says it again');
+
+  Object.assign(files, published(10, {}));
+  const later = start();
+  await later.refresh('session', { force: true });
+  assert.deepEqual(lines().filter((line) => line.startsWith('warn')), []);
+  delete files['feed.json'];
+  await later.refresh('session', { force: true });
+  assert.deepEqual(lines(), ['warn: text feed not read: no signed texts on GitHub yet (HTTP 404)'], 'it was there once: now it is gone');
+});
+
 test('one look in 10 minutes (a forced one any time); listeners hear only a look that brought something', async (t) => {
   const s = setup(t);
   s.ship(STANDARD, 'shipped standard', 2);

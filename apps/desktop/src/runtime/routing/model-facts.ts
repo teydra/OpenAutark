@@ -15,6 +15,8 @@
 // refresh, an account that cools or signs out move the line – and every agent's sessions started cold): the line is no
 // longer in the stable prompt but the volatile section 'models' (context/prompt-volatile.ts), sent to a resumed session
 // only when it changes.
+// 22.12.2026 (2.1.100): what a model takes besides text and images stands behind its name (models/hears.ts inputsTag), by the
+// route its turn would take; a person's own text for a model (settings.json routing.notes) stands in place of our note.
 // Owns: these texts and the prompt shortlist order. Never: picks a route or writes anything.
 
 import { COST_TESTS, SCORE_SOURCES, isAcpPlan, type Account, type Effort, type ModelInfo, type ModelScores, type ScoreSource } from '../../shared/model/providers.ts';
@@ -22,10 +24,12 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { EFFORT_ORDER, effortRank } from '../models/efforts.ts';
 import { CATEGORIES } from '../models/priors.ts';
+import { hearsInTurn, inputsLegend, inputsTag } from '../models/hears.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { familyOf } from '../../shared/model/family.ts';
 import type { PoolEntry } from './pool.ts';
+import { personNote } from './uses-settings.ts';
 
 /** The kinds of agent work a prior rates (the specialist ones are not work agents do). */
 const WORK_CATEGORIES: readonly string[] = CATEGORIES.filter((category) => category !== 'decision' && category !== 'embeddings');
@@ -198,6 +202,18 @@ function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries:
 
 const NOT_MEASURED = '–';
 
+/** What the model takes, by the route its turn would take (`first`); one that hears only on another route names that one ("hears audio on API key"). */
+function inputsOf(first: ModelInfo, variants: ReadonlyArray<{ model: ModelInfo; account?: Account }>): string | undefined {
+  const other = hearsInTurn(first) ? undefined : variants.find(({ model }) => hearsInTurn(model));
+  return other ? `${inputsTag(other.model)} on ${sourceOf(other.model, other.account)}` : inputsTag(first);
+}
+
+/** The last cell: the person's own text for the model on any of its routes, named as theirs, else our note. */
+function noteCell(first: ModelInfo, variants: readonly ModelInfo[], notes: Record<string, string> | undefined): string {
+  const own = personNote(notes, first, ...variants);
+  return own ? `the person's own: ${own}` : first.note ?? variants.find(({ note }) => note)?.note ?? NOT_MEASURED;
+}
+
 /** The head line; the columns follow it (costColumns), the sources with their links and licences (CC BY) stand under the rows, the full legend in models.list. */
 const TABLE_HEAD = `Benchmark figures, not our price; "–" = not measured, never zero; "${FIRST_ON_NONE}" = Arena ranks it first nowhere; each cost column is one test's own dollars; plan: included up to quota. Columns explained: models.list.`;
 
@@ -217,7 +233,7 @@ const COST_COLUMNS: ReadonlyArray<{ name: string; test: ScoreSource; of: (scores
  * A cost column stands only when at least max(2, a quarter of the rows) have a figure in it; one left out that some row
  * measured is named in the head line, so the reader knows the test exists and why its column is missing.
  */
-export function factsTable(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = []): string {
+export function factsTable(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = [], notes?: Record<string, string>): string {
   if (!entries.length) return '';
   const counts = new Map(recent.map(({ model, count }) => [model, count]));
   const options = entries.slice().sort((a, b) => a.model.id.localeCompare(b.model.id))
@@ -225,7 +241,8 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
   const ranked = groupRoutes(options).map(({ first, variants }) => ({
     model: first.model,
     price: first.model.price ?? variants.find(({ model }) => model.price)?.model.price,
-    note: first.model.note ?? variants.find(({ model }) => model.note)?.model.note,
+    note: noteCell(first.model, variants.map(({ model }) => model), notes),
+    inputs: inputsOf(first.model, variants),
     scores: first.model.scores ?? variants.find(({ model }) => model.scores)?.model.scores,
     sources: new Set(variants.flatMap(({ model, accounts }) => accounts.map((account) => sourceOf(model, account)))),
     uses: variants.reduce((sum, { model }) => sum + (counts.get(model.id) ?? 0), 0),
@@ -245,16 +262,16 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
   const measured = COST_COLUMNS.map((_, index) => cells.filter((row) => row[index]).length);
   const kept = COST_COLUMNS.flatMap((column, index) => (measured[index] >= least ? [index] : []));
   const left = COST_COLUMNS.filter((_, index) => measured[index] > 0 && measured[index] < least).map(({ name }) => name);
-  const rows = shown.map(({ model, price, note, sources, scores }, row) => [
-    model.name,
+  const rows = shown.map(({ model, price, note, sources, scores, inputs }, row) => [
+    inputs ? `${model.name} (${inputs})` : model.name,
     scores ? byEffort(scores, scores.overall, (entry) => entry.overall, model.efforts, true) : NOT_MEASURED,
     scores ? byEffort(scores, scores.intelligence, (entry) => entry.intelligence, model.efforts, false) : NOT_MEASURED,
     scores?.votes ?? NOT_MEASURED, scores ? (scores.firsts ?? FIRST_ON_NONE) : NOT_MEASURED,
     rates(price), ...kept.map((index) => cells[row][index] || NOT_MEASURED), SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED,
-    effortNote(scores?.note, model.efforts) ?? NOT_MEASURED, note ?? NOT_MEASURED,
-  ].join(' | '));
-  const head = left.length ? `${TABLE_HEAD} Left out, too few of these models measured: ${left.join(', ')}.` : TABLE_HEAD;
-  const columns = ['model', 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', 'effort note', "Autark's note"].join(' | ');
+    effortNote(scores?.note, model.efforts) ?? NOT_MEASURED, note,
+  ].map((cell) => String(cell).replace(/\\?\|/g, '\\|')).join(' | ')); // a "|" in a name or a note would open a column of its own
+  const head = [TABLE_HEAD, inputsLegend(shown.map(({ inputs }) => inputs)), left.length ? `Left out, too few of these models measured: ${left.join(', ')}.` : ''].filter(Boolean).join(' ');
+  const columns = ['model', 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', 'effort note', "note (Autark's or the person's own)"].join(' | ');
   const more = ranked.length - rows.length;
   // the sources' names, links and licences under the rows they sourced (CC BY asks for attribution where the figures are used)
   const credits = shown.some(({ scores }) => scores) ? CREDITS : undefined;

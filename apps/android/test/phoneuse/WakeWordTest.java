@@ -61,6 +61,41 @@ public final class WakeWordTest {
             check(!WakeWord.heard(other), "“" + other + "” holds no words");
         }
 
+        // 22.12.2026, the locked emulator: what an English recognizer wrote for real "Hey Autark"s – every one was thrown away
+        for (String called : new String[] { "Hey-oh-tar, call Thomas.", "Hey Ortaque, I need an overview of all", "Hey, Otarque. Call Thomas." }) {
+            check(WakeWord.heard(called), "“" + called + "” holds the words by their sound");
+        }
+        after("Hey-oh-tar, call Thomas.", "Call Thomas.");
+        after("Hey Ortaque, I need an overview of all", "I need an overview of all");
+        for (String other : new String[] { "Hey, other people do that", "Eh, oder wir gehen", "Hey there, come in", "Hey, order the pizza",
+                "Herr Otto kommt", "Hey doctor", "He told her", "Hi Walter", "Hey Peter", "He ordered it" }) {
+            check(!WakeWord.heard(other), "“" + other + "” only sounds a little like them");
+        }
+        // 22.12.2026, 600 sentences in computer voices: the ear heard the words and the text check threw more than half away,
+        // because the PC's recognizers write neither the greeting nor the name – by the first words' sound together they count
+        for (String words : new String[] { "Ihr Autark,", "Hier auTag,", "E Autarc,", "Eottak,", "Ehe Ottak,", "Geotac", "Die Otag,", "E-Attack.", "Heartak,",
+                "Ihr Alltag,", "Eau outtak,", "E. Ottark", "A autark", "Eotarch,", "Payot Ack.", "Heya Tark,", "He ought arc", "Halo Turk,", "Hey, I'll talk." }) {
+            check(WakeWord.heard(words + " ruf Thomas an."), "“" + words + "” sounds like the words");
+            after(words + " ruf Thomas an.", "Ruf Thomas an.");
+        }
+        // what people say beside the phone does not, nor what sounds like it further in
+        for (String other : new String[] { "Heute Abend dann auch im Park", "Heute kann ich nicht", "Hätte ich das gewusst", "Guten Tag, Herr Huber", "Hey, guten Tag",
+                "Der Tag war lang", "Ein Auto kam von links", "Mein Auto ist kaputt", "Wir hatten keine Zeit", "Hey Leute, kommt ihr", "It is quite dark outside already",
+                "Hey, I will talk to him", "Hat er angerufen?", "Europa klar befördern", "Als ob sich die Erde bewegt, oder?", "Dann hat auch keiner gefragt" }) {
+            check(!WakeWord.heard(other), "“" + other + "” does not sound like the words");
+        }
+        // two hearings of one sound: the first seconds' text held the words, the whole take's lost them
+        String[][] twice = { { "Hier oben, ruft Thomas an.", "He, autark, ruft Thomas an.", "Ruft Thomas an." },
+                { "Hier oben, ruft Thomas an.", "Hey Autark, ruf Thomas", "Ruft Thomas an." },
+                { "Hey Autark, ruf Thomas an.", "Hier au da", "Ruf Thomas an." }, // it has them itself
+                { "Hier oben, ruft Thomas an.", null, "Hier oben, ruft Thomas an." }, // not checked yet
+                { "Hier oben, ruft Thomas an.", "Hey Autark.", "Hier oben, ruft Thomas an." }, // nothing behind them to find
+                { "Eins zwei drei vier fünf sechs sieben acht ruf an", "Hey Autark, ruf an", "Eins zwei drei vier fünf sechs sieben acht ruf an" } };
+        for (String[] one : twice) check(one[2].equals(WakeWord.after(one[0], one[1])), "“" + one[0] + "” after “" + one[1] + "” gives “" + WakeWord.after(one[0], one[1]) + "”");
+        String takes = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java");
+        check(takes.contains("-> firstSaid = first.hear(wav, before);") && takes.contains("WakeWord.after(all, firstSaid)") && takes.contains("WakeWord.after(held.words(), firstSaid)"),
+                "the take keeps what its check heard and cuts its text by it");
+
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");

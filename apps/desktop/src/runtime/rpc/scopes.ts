@@ -4,7 +4,7 @@
 //   device  – a paired phone/browser of the owner (one tier, Einfach-Runde 2: the rules apply to everyone): over a
 //             secure transport every topic and event the owner hears; over plain LAN http 'org', 'chats', 'chat:<id>',
 //             'tasks' and 'runs:<agentId>' whole, and from 'providers' and 'system' only PLAIN_EVENTS (usage, models,
-//             update state, theme, notify, knowledge, modes, an agent's SYSTEM.md, the stops of computer use and agent work,
+//             update state, theme, notify, knowledge, modes, an agent's SYSTEM.md, that a security text changed (its mode only), the stops of computer use and agent work,
 //             the PC's side pane and its positions, settings.updated, the chat's receipts' sync.seen, that the unsent task line changed, screen.ask: a number only) – like the `secure` methods, what else travels there
 //             (accounts, a browser's sessions, devices, connectors, calendar sources …) and a browser's live frames
 //             ('browser:<agentId>') must not be read on the way.
@@ -26,7 +26,7 @@ const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers'
 /** The events of the 'providers' and 'system' topics a phone/browser hears over plain LAN http too (see the header). */
 const PLAIN_EVENTS: ReadonlySet<string> = new Set([
   'usage.updated', 'models.updated', 'update.state', 'theme.updated', 'notify', 'settings.updated',
-  'knowledge.upserted', 'knowledge.removed', 'modes.changed', 'agentCore.changed',
+  'knowledge.upserted', 'knowledge.removed', 'modes.changed', 'agentCore.changed', 'securityTexts.changed',
   'computer.activity', 'work.state', 'tabs.changed', 'tabs.position', 'sync.seen', 'task.draft', 'screen.ask',
 ]);
 /** Events for runtime listeners only: never sent to any client (see the header). */

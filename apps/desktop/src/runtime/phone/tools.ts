@@ -27,7 +27,7 @@ import type { JobScope } from '../../shared/model/security-settings.ts';
 import { typedText } from '../secrets/handles.ts';
 import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
 import { FIELD_MAX } from './app-driver.ts';
-import type { PhoneApp, PhoneDriver, PhoneStepOptions, PhoneWireless } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneSecondScreen, PhoneStepOptions, PhoneWireless } from './driver.ts';
 import { phoneFileCopy, type PhoneFileArgs, type PhoneFileStep } from './files.ts';
 import { pushMedia } from './media.ts';
 import { realInside } from '../tools/builtin/files.ts';
@@ -44,7 +44,7 @@ import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { askUseTool } from './ask-use.ts';
 
-type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
+type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
 
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
 const BUBBLE = { type: 'boolean', description: "true: the screen as the person sees it, with Autark's bubble and to-do button over the app; default without them." };
@@ -189,11 +189,12 @@ export function phoneTools(adb: Phone): ToolDef[] {
     needs: { gate: 'phone', job: 'look' },
     describe: (_args, ctx) => phone('Screenshot of the phone', ctx, true),
     async run(args, ctx) {
-      const dark = await darkTarget(adb, args.serial, ctx);
+      // A second screen lights nothing: it has its own picture also while the phone is kept dark.
+      const dark = await adb.onSecond?.(args.serial, withBubble(ctx, args.bubble)).catch(() => false) ? undefined : await darkTarget(adb, args.serial, ctx);
       if (dark) return failure(DARK_REFUSAL(dark, 'A screenshot'));
       ctx.status('looking at the phone');
       const shot = await adb.screenshot(args.serial, withBubble(ctx, args.bubble));
-      return imageOutput(shot, `Phone ${shot.serial} screen ${shot.screen.width}×${shot.screen.height}; image ${shot.width}×${shot.height} (1 image pixel = ${Math.round(shot.scale * 1000) / 1000} phone pixels). Tap with phone pixels.`);
+      return imageOutput(shot, `Phone ${shot.serial}${shot.where ? ` (${shot.where})` : ''} screen ${shot.screen.width}×${shot.screen.height}; image ${shot.width}×${shot.height} (1 image pixel = ${Math.round(shot.scale * 1000) / 1000} phone pixels). Tap with phone pixels.`);
     },
   });
 
@@ -206,13 +207,13 @@ export function phoneTools(adb: Phone): ToolDef[] {
     describe: (_args, ctx) => phone('Read the phone screen', ctx, true),
     async run(args, ctx) {
       ctx.status('reading the phone screen');
-      const sample = await adb.state(args.serial, step(ctx)).catch(() => undefined);
+      const sample = await adb.state(args.serial, withBubble(ctx, args.bubble)).catch(() => undefined);
       const blocked = sample && lockLine(sample);
       // 8-1.2: a phone kept dark is read with its screen off (the tree is all an agent gets of it); a lock still stops the read.
       const darkRead = sample && !sample.locked && !sample.interactive && await darkTarget(adb, sample.serial ?? args.serial, ctx);
       if (blocked && !darkRead) return text(blocked);
       const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble));
-      const head = `Phone ${tree.serial}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. Format: class "text" (description) #id (actions) @x,y`;
+      const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : ''}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. Format: class "text" (description) #id (actions) @x,y`;
       return text(`${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
     },
   });
@@ -308,19 +309,21 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  const open = defineTool<{ url?: string; package?: string; app?: string; serial?: string }>({
+  const open = defineTool<{ url?: string; package?: string; app?: string; screen?: 'main'; serial?: string }>({
     name: 'phone.open',
-    description: "Opens a link or an installed app on the phone. The app goes by the name under its icon or by its package. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
+    description: "Opens a link or an installed app on the phone. The app goes by the name under its icon or by its package. Where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
     inputSchema: {
       type: 'object',
       properties: {
         url: { type: 'string', maxLength: 4000, description: 'http(s) or tel: (app 0.3.48+); a private link works as its secret:// handle.' },
         app: { type: 'string', maxLength: 100, description: 'The name under the icon, e.g. WhatsApp (Autark app).' },
         package: { type: 'string', maxLength: 200, description: 'e.g. com.whatsapp.' },
+        screen: { type: 'string', enum: ['main'], description: 'main: in front of the person, when they should see it or an app does not run on a second screen.' },
       },
       additionalProperties: false,
     },
     category: 'device', remote: true, onPhone: true,
+    wire: (args) => ({ name: 'phone.open', args: { ...args }, ...(args.screen === undefined ? {} : { since: '0.3.76' }) }),
     // an open is a use in the app it opens
     needs: { gate: 'phone', job: (args) => (args.url === undefined ? 'use' : undefined), scope: async (args, ctx) => {
       const named = { ...(typeof args.package === 'string' && args.package ? { package: args.package } : {}), ...(typeof args.app === 'string' && args.app ? { app: args.app } : {}) };
@@ -330,7 +333,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     async run(args, ctx) {
       if (!args.url && !args.package && !args.app) return failure('Give url, app or package.');
       const link = args.url === undefined ? undefined : await typedText(ctx, args.url); // a stored private link opens by its handle
-      const opened = await adb.open(args.serial, { url: link?.text, package: args.package, app: args.app }, step(ctx));
+      const opened = await adb.open(args.serial, { url: link?.text, package: args.package, app: args.app, ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
       const named = link !== undefined && link.text !== args.url;
       const result = typeof opened === 'string' ? { opened } : opened;
       const note = result.already ? 'Already in front – not reopened.' : result.biometric

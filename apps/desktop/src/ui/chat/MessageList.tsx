@@ -12,11 +12,13 @@
 // way is an ordinary message of the list (state 'sending', store.ts) that MessageItem draws with the clock – no second renderer.
 // 04.12.2026: a jump to a line (focusMessage – search hits, task links, the ask strip, tasks/jump.ts) pages older lines in
 // here, bounded, once the chat's own page is loaded – the one copy of that; a jump that finds no line ends quietly. A task's
-// room starts with its start message (TaskStart.tsx) once its first line is loaded. A list that cannot scroll up to its older
+// room starts with its start message (TaskStart.tsx) once its first line is loaded; a person's part with no line of its own is
+// drawn the same way at the time it was made, and a jump finds it there like a line (22.12.2026). A list that cannot scroll up to its older
 // lines – a short room, or a chat whose newest rows fold into one call item – fetches them by itself (list-fill.ts).
 // 21.12.2026 (2.1.88): any move up off the end leaves the bottom, and a finger on the list holds it – no stick moves it under the
 // finger; away from the newest line the window keeps its oldest line while new ones arrive. 22.12.2026: also not a change of the
-// list's box (the live bar opening or closing) in the frame of the finger's first move.
+// list's box (the live bar opening or closing) in the frame of the finger's first move; and a slip of a few px is no scroll up,
+// however far that box took the newest line away meanwhile (SLIP).
 // Owns: windowing, scroll anchoring, paging to a jump's line, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
@@ -35,6 +37,8 @@ import { burstLineFor, groupRows, rowHas, type Row } from './message-rows.ts';
 import { NewPill, UnreadDivider } from './UnreadDivider.tsx';
 import { CallTranscript } from './call/CallTranscript.tsx';
 import { TaskStart } from './TaskStart.tsx';
+import { partStarts, startIdOf } from './task-start.ts';
+import { taskViews } from '../lib/task-map.ts';
 import { fillsOlder, NEAR_TOP } from './list-fill.ts';
 import { fingerHold } from './finger-hold.ts';
 
@@ -42,6 +46,7 @@ const WINDOW = 80; // rendered messages initially
 const STEP = 40; // widened by this when scrolling up
 const MAX_WINDOW = 400; // trimmed back when the user returns to the bottom
 const MAX_PAGES = 15; // a jump pages back this far at most
+const SLIP = 16; // px: a move up by no more than this is a nudge (a trackpad's tail, a thumb's slip), not a scroll up
 
 /** The element a message is found under: its own, or its collapsed status burst's (message-rows.ts). */
 function elementFor(root: HTMLElement, rows: Row[], messageId: string): Element | null {
@@ -57,6 +62,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const atBottom = useRef(true);
   /** scrollTop at the last scroll event: only a move up (the person, or a jump) leaves the bottom. */
   const lastTop = useRef(0);
+  /** How far (px) the person has moved the list up since it left the newest line; null at that line, and once it was more than a slip. */
+  const slip = useRef<number | null>(null);
   /** The scroller's size as the resize observer last saw it ("w x h"). */
   const box = useRef('');
   const anchor = useRef<{ height: number; top: number } | null>(null);
@@ -90,6 +97,9 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   first.current = visible[0]?.id ?? null;
   shownCount.current = visible.length;
   const rows = groupRows(visible);
+  /** The person's parts without a line of their own, and whether `at` lies in the lines from index `from` on (an older one's place is not here yet). */
+  const parts = room ? partStarts(taskViews.value.get(conversationId)?.steps ?? [], conversationId, list) : [];
+  const within = (at: number, from: number) => (from === 0 && complete) || (list[from] !== undefined && at >= list[from].createdAt);
   const lastSeq = list.length ? list[list.length - 1].seq : 0;
   const info = catchUp(list, props.start);
   const self = systemInfo.value?.deviceId;
@@ -146,7 +156,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   // loading: the browser keeps the offset (or its scroll anchor, a line in view), which would leave
   // the newest lines below the fold. The browser's own scroll event for such a change arrives
   // before the observer: onScroll leaves the "at the bottom" state alone while the box size differs
-  // from the one it last saw (`box`), so it is the layout that moved, not the person.
+  // from the one it last saw (`box`), so it is the layout that moved, not the person – except under a
+  // finger, where nothing sticks and every move is the person's.
   useEffect(() => {
     const el = scroller.current;
     const column = el?.firstElementChild;
@@ -164,7 +175,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   // 21.12.2026 (2.1.88): a finger on the list holds it. A phone draws the list again for every synced page, every streamed
   // part and receipt; each drawing stuck it back to the newest line under the finger, so scrolling up jittered a few pixels
   // and a slow finger never got away. While the finger is down nothing sticks; lifted at the end, the list sticks again. Any
-  // move up leaves the end, so a nudge that comes to rest within 16 px of it (a trackpad's tail, a thumb's slip) is the end again.
+  // move up leaves the end, so a nudge that comes to rest within SLIP of it is the end again – also one that moved no further
+  // than that while the end itself went away under the finger (3.1.26: the live bar opening left the list 50 px short for good).
   // Passive listeners: the browser's scrolling never waits for them.
   useEffect(() => {
     const el = scroller.current;
@@ -174,8 +186,10 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       if (!held && atBottom.current) scrollTo(el, el.scrollHeight);
     });
     const settle = () => {
-      if (atBottom.current || touching.current || el.scrollHeight - el.scrollTop - el.clientHeight > 16) return;
+      if (atBottom.current || touching.current) return;
+      if (slip.current === null && el.scrollHeight - el.scrollTop - el.clientHeight > SLIP) return;
       atBottom.current = true;
+      slip.current = null;
       scrollTo(el, el.scrollHeight);
     };
     el.addEventListener('scrollend', settle, { passive: true });
@@ -211,7 +225,9 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   useEffect(() => {
     const target = focusMessage.value;
     if (!target || target.conversationId !== conversationId) return;
-    const index = list.findIndex((message) => message.id === target.messageId);
+    let index = list.findIndex((message) => message.id === target.messageId);
+    const part = index === -1 ? parts.find((item) => startIdOf(item.id) === target.messageId) : undefined;
+    if (part && within(part.at, 0)) index = Math.max(0, list.findLastIndex((message) => message.createdAt <= part.at)); // the line it stands after
     if (index === -1) { pageTo(target.messageId); return; }
     paging.current = null;
     if (index < start) { setWindowSize(list.length - index + 10); return; }
@@ -222,9 +238,10 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       el?.classList.add('flash');
       setTimeout(() => el?.classList.remove('flash'), 1600);
       atBottom.current = false;
+      slip.current = null;
       focusMessage.value = null;
     });
-  }, [focusMessage.value, list.length, start, loadingOlder, live]);
+  }, [focusMessage.value, list.length, start, loadingOlder, live, parts.length]);
 
   // Older lines no scroll can reach – the rows do not fill the box (a long call folds into one item, list-fill.ts), or a
   // widening at the top added no height – are fetched by the list itself, once per list length and window; a task's room
@@ -276,9 +293,16 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     // scrollbar, a finger – and by any amount: a slow finger on a phone moves under a pixel per event, and near the end
     // counted as the bottom, so its move was stuck back (2.1.88). Near the end is the bottom again.
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (moved < 0 && gap > 1) atBottom.current = false;
-    else if (gap < 48) atBottom.current = true;
+    if (moved < 0 && gap > 1) {
+      if (atBottom.current) slip.current = 0;
+      atBottom.current = false;
+    } else if (gap < 48) atBottom.current = true;
     else if (atBottom.current && !touching.current) { scrollTo(el, el.scrollHeight); return; }
+    if (atBottom.current) slip.current = null;
+    else if (slip.current !== null) {
+      slip.current = Math.max(0, slip.current - moved); // reading on down saves up nothing for a later pull up
+      if (slip.current > SLIP) slip.current = null; // a real scroll up, for good
+    }
     if (atBottom.current) seen.current = lastSeq;
     if (el.scrollTop < NEAR_TOP) void widen();
     if (atBottom.current && !touching.current && windowSize > MAX_WINDOW) setWindowSize(WINDOW);
@@ -289,7 +313,11 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const divider = () => <UnreadDivider key="unread-divider" count={info!.count} />;
   const members = conversationMap.value.get(conversationId)?.members ?? [];
   const replaced = supersededCards(rows.flatMap((row) => (row.kind === 'message' ? [row.message] : []))); // "too small" cards a newer one has replaced
+  const shownParts = parts.filter((part) => within(part.at, start));
+  /** The parts made before `time` that are not drawn yet. */
+  const partsBefore = (time: number) => { while (shownParts.length && shownParts[0].at < time) { const { id } = shownParts.shift()!; nodes.push(<TaskStart key={startIdOf(id)} taskId={id} roomId={conversationId} lines={list} />); } };
   for (const row of rows) {
+    partsBefore((row.kind === 'message' ? row.message : row.messages[0]).createdAt);
     if (info && rowHas(row, info.dividerBefore)) nodes.push(divider());
     const held = row.kind === 'message' ? receipts[row.message.id] : undefined;
     const receipt = row.kind === 'message' ? receiptFor(row.message, members, (memberId) => Boolean(held?.members.includes(memberId)), agentHere, (memberId) => Boolean(held?.seen?.includes(memberId))) : undefined;
@@ -299,13 +327,14 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       ? <MessageItem key={row.message.id} message={row.message} receipt={receipt} superseded={replaced.has(row.message.id)} />
       : <StatusGroup key={row.messages[0].id} messages={row.messages} />);
   }
+  partsBefore(Infinity);
 
   return (
     <div class="message-scroller" ref={scroller} onScroll={onScroll}>
       <div class="message-column" role="log" aria-live="polite" aria-relevant="additions">
         {loadingOlder && <div class="older-loading"><Spinner size={14} /></div>}
         {props.loading && <div class="older-loading"><Spinner size={16} /></div>}
-        {room && start === 0 && complete && <TaskStart roomId={conversationId} lines={list} />}
+        {room && start === 0 && complete && <TaskStart taskId={conversationId} roomId={conversationId} lines={list} />}
         {nodes}
         <NewPill count={below} onClick={toNewest} />
       </div>

@@ -295,7 +295,7 @@ export class TaskServiceImpl implements TaskService {
         draft.ledger.repeatFrom = draft.ledger.repeat === 'monthly' ? from : undefined; // the anchor day: 31 January is back on 31 March
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(draft.at).toISOString() };
       }
-      draft.ledger = { ...draft.ledger, doneCount: (draft.ledger.doneCount ?? 0) + 1, movedAt: now };
+      draft.ledger = { ...draft.ledger, doneCount: (draft.ledger.doneCount ?? 0) + 1, movedAt: now, ...(input.answer !== undefined ? { answeredAt: now } : {}) };
     }));
   }
 

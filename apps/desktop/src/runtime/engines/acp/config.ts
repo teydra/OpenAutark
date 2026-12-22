@@ -22,7 +22,6 @@ export interface SessionConfig {
 
 /** The model id that means "whatever the agent uses by default" (no set request). */
 export const DEFAULT_MODEL = 'default';
-const MAX_CHOICES = 200;
 
 function choices(raw: unknown): Choice[] {
   const out: Choice[] = [];
@@ -32,7 +31,7 @@ function choices(raw: unknown): Choice[] {
     const value = str(item.value) ?? str(item.modelId);
     if (value && value.length <= 200) out.push({ value, name: (str(item.name) ?? value).slice(0, 200) });
   }
-  return out.slice(0, MAX_CHOICES);
+  return out;
 }
 
 function effortsOf(values: Choice[]): SessionConfig['efforts'] {
@@ -67,7 +66,7 @@ export function parseConfig(result: unknown, previous: SessionConfig = { models:
 
 /** EngineModels for an account from what its agent offered (one 'default' model when it offered none).
  *  B-058 G7: `audio` (initialize promptCapabilities.audio) lists every model with audioIn, so the listener
- *  may route a recording to the agent (decision/listener.ts hearsAudio; turn.ts sends it as ACP audio blocks). */
+ *  may route a recording to the agent (models/hears.ts hearsAudio; turn.ts sends it as ACP audio blocks). */
 export function listing(config: SessionConfig | undefined, label: string, vision: boolean, audio = false): EngineModel[] {
   const efforts = [...new Set((config?.efforts ?? []).map((e) => e.effort))];
   const defaultEffort = config?.efforts.find((e) => e.value === config.effort)?.effort;

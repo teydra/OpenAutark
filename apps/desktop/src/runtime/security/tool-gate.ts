@@ -10,7 +10,8 @@
 // linked PC gets a full copy of the company). Every linked PC gates a forwarded call itself (identity-sync P2: one from
 // before 0.3.15, which did not, links only for its update).
 // A need's fingerprint holds what the step does – its declared effect, path, app or URL – never free text such as a
-// reason, so the same step tried again after a late "once" is the same step. A step held for the person's answer runs only
+// reason, so the same step tried again after a late "once" is the same step – in the same company: one that runs in
+// another company of this PC (tools.call's company) is a step of its own. A step held for the person's answer runs only
 // on the aim that answer was about (Need.about read again; the app a 'use' job acts in, looked up again).
 // Owns: reading the declaration into needs, the fingerprints and the receiving side's gate of a forwarded call
 // (gateForwarded). Never: names a tool, decides (policy.ts) or waits (service.ts).
@@ -109,8 +110,8 @@ function handles(args: Record<string, unknown>): string[] {
   return [...new Set([...text.matchAll(HANDLE)].map((match) => match[1]))];
 }
 
-/** One need's fingerprint: the tool, the switch and what the step does with it – never free text. */
-export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Need, args: Record<string, unknown>): string {
+/** One need's fingerprint: the tool, the switch, what the step does with it and the other company it runs in, if any – never free text. */
+export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Need, args: Record<string, unknown>, company?: string): string {
   if (need.job) return `job:${need.capability}:${need.job}${need.job === 'use' && need.scope ? `:${need.scope.id}` : ''}`; // one ask for the job's kind (and app), whichever tool asks first
   let effect: unknown;
   const keys = tool.needs?.effect;
@@ -119,13 +120,13 @@ export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Nee
   else if (need.capability === 'computer') effect = { app: need.app ?? null };
   else if (str(args.url)) effect = { url: str(args.url) };
   else effect = Object.fromEntries(Object.entries(args).filter(([key]) => !FREE_TEXT.includes(key)));
-  return `${fingerprintOf(tool.name, effect)}:${need.capability}`;
+  return `${fingerprintOf(tool.name, company === undefined ? effect : { company, effect })}:${need.capability}`;
 }
 
 /** What one need asks of the gate: the gate (gateToolCall) and a wait that looks again later (verdictOf) build it the same way. */
 function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): GateRequest {
   return {
-    agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args),
+    agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args, action.company),
     ...(need.path ? { path: need.path } : {}), ...(need.app ? { app: need.app } : {}), ...(need.site ? { site: need.site } : {}), ...(need.web ? { web: need.web } : {}), ...(need.capture ? { capture: true } : {}),
     ...(need.job ? { job: need.job } : {}), ...(need.job === 'use' && need.scope ? { scope: need.scope } : {}),
     ...(action.ask ? { ask: action.ask } : {}),

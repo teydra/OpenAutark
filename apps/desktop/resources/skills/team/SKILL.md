@@ -1,6 +1,6 @@
 ---
 name: team
-description: "I read this when I hire, change, merge or remove a colleague, duplicate or import agents, make an agent from a folder, write my SYSTEM.md or hand over my system prompt, make my portrait and voice, or something should hold for every agent."
+description: "I read this when I set up a team, hire, change, merge or remove a colleague, make an agent that writes and decides like one person (their double), duplicate or import agents, make an agent from a folder, write my SYSTEM.md or hand over my system prompt, make my portrait and voice, or something should hold for every agent."
 metadata:
   replaces:
     org-setup-onboarding: organisation
@@ -12,7 +12,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # The team: colleagues, and who each of us is
@@ -21,8 +21,10 @@ Each agent is a folder `agents/<id>/` in the data folder – `SYSTEM.md`, `skill
 for it: role, manager, mode, model and effort, space, home PC and home project, face and voice (`agents.list`,
 `agents.update`). The pages:
 
-- Hiring, changing, merging, archiving colleagues; how deep the organisation goes; when a split beats a hire:
-  knowledge.open team/organisation.
+- A team set up or enlarged: how many agents, who does what, how deep the organisation goes, who gets a personal agent:
+  knowledge.open team/setting-up-a-team.
+- An agent that answers messages, writes and decides like one person: knowledge.open team/personal-double.
+- Hiring, changing, merging, archiving colleagues, and the tools for it: knowledge.open team/organisation.
 - A copy of an agent ("Duplicate…", clone): knowledge.open team/duplicate.
 - One agent who lives in a folder the person gave me (a code project, CLAUDE.md, AGENTS.md): knowledge.open
   team/from-folder.

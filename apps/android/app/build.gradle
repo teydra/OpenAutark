@@ -9,6 +9,9 @@
 // every flavour and build type has it; nothing of it is committed.
 // 02.12.2026 (identity-sync §6 answer 4): no WebRTC on the phone any more – the libwebrtc build (F25, 16.11.2026), its ABI
 // filter and its compressed native packaging went with it; the APK carries no native library.
+// 22.12.2026 (docs/PHONE_RUNTIME.md): the build type phonepc is the exception – the phone as a PC of its own, first stage. Its code,
+// its two native programs and its assets exist in that build type alone (src/phonepc, build/generated/phonepc), so every other APK
+// and bundle stays what it was; no release builds it.
 // Owner 25.11.2026 (anonymous usage count, README › What Autark counts): copyUsageReceiver puts the feedback receiver's file (project and
 // public web key of the Firestore counter, public by design – no secret) into assets/usage/receiver.json, so the phone's count reaches
 // the same counter as the PCs' (usage/UsageCount).
@@ -71,9 +74,26 @@ android {
             matchingFallbacks = ['release']
             if (releaseKeystore) signingConfig = signingConfigs.release
         }
+        // Not debuggable: Android gives a debuggable app other rights, and the point is what a shipped one may do.
+        phonepc {
+            initWith release
+            matchingFallbacks = ['release']
+            applicationIdSuffix = '.phonepc'
+            signingConfig = signingConfigs.debug
+            ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        }
     }
+    sourceSets { phonepc { assets.srcDir('build/generated/phonepc/assets'); jniLibs.srcDir('build/generated/phonepc/jniLibs') } } // .github/workflows/phone-pc.yml fills both
     packaging {
         resources { excludes += ['META-INF/versions/9/OSGI-INF/MANIFEST.MF'] }
+    }
+}
+androidComponents {
+    beforeVariants(selector().withBuildType('phonepc')) { variant -> if (variant.flavorName == 'play') variant.enable = false }
+    onVariants(selector().withBuildType('phonepc')) { variant ->
+        // Android runs a program from the APK only as a file of its own, so these are unpacked at the install and kept as built.
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+        variant.packaging.jniLibs.keepDebugSymbols.add('**/*.so')
     }
 }
 def copyUsageReceiver = tasks.register('copyUsageReceiver', Copy) {

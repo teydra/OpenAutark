@@ -70,6 +70,8 @@ final class Dictation {
     private volatile boolean patient, deaf;
     private volatile long began;
     private final HeldAudio.Hearer checker;
+    /** What the check heard in the first seconds: where the words end when the whole take's text lost them (WakeWord.after). */
+    private volatile String firstSaid;
     private final HeldAudio held;
     private final BubbleSound sound;
     private final HeldAudio.Hearer hearer;
@@ -98,7 +100,8 @@ final class Dictation {
         this.done = done;
         this.full = full;
         this.hearer = hearer(link, language, () -> smallModel = true);
-        this.checker = hearer(link, language, () -> { }); // the check's words never reach the person
+        HeldAudio.Hearer first = hearer(link, language, () -> { }); // the check's words never reach the person
+        this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
     }
 
     /** What nobody could hear, as recordings of the draft (read in done). */
@@ -144,7 +147,7 @@ final class Dictation {
                 checked(WakeWord.heard(all));
                 if (!confirmed) return;
             }
-            main.post(() -> { if (!cancelled && !take.closed()) said.words(whole ? called ? WakeWord.after(all) : all : null); });
+            main.post(() -> { if (!cancelled && !take.closed()) said.words(whole ? called ? WakeWord.after(all, firstSaid) : all : null); });
         });
     }
 
@@ -206,7 +209,7 @@ final class Dictation {
             } else if (held.words().isEmpty() && take.silent()) {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
-            String heard = called ? WakeWord.after(held.words()) : held.words();
+            String heard = called ? WakeWord.after(held.words(), firstSaid) : held.words();
             String why = line;
             main.post(() -> {
                 if (cancelled) return;

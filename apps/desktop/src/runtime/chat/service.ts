@@ -7,7 +7,7 @@
 // the same chat only; the person's reply to an agent's line addresses that agent when they @mention nobody. A chat
 // carries no model choice; the default 1:1 never takes a title from its first line; a 1:1 stays two. A deleted chat
 // puts its sub-chats back on top. A silent line leaves last_message_at/updated_at alone; an agent's quiet text that
-// @mentions a person is a normal line. send()'s runtime-only `deliver: false` stores and announces without delivering.
+// @mentions a person is a normal line. send()'s runtime-only `deliver: false` only stores and announces; a silent one stays silent.
 // A send's clientId names the message: the same id again returns the stored line when chat and author match, any
 // other match is a conflict. An agent's read cursor that moves also announces 'sync.seen' – the ticks of a phone read
 // "the agent had the line in a model call" from sync.receipts, not from the summary.
@@ -194,7 +194,8 @@ export class ChatServiceImpl implements ChatService {
       state: 'final',
       // an agent's quiet text that names a person is a normal line, as its quiet run answer (publish-message.ts)
       // gap b2 G3: a line that names only colleagues is theirs – quiet for the person (forColleaguesOnly)
-      silent: authorKind === 'agent' && (input.kind ?? 'text') === 'text' ? quietUnlessPerson(input.silent || forColleaguesOnly(mentions, input.priority, { group: isGroupChat(members), repliesToPerson: replyTo?.authorKind === 'human' }), mentions) : input.silent ?? input.kind === 'status',
+      // 22.12.2026: a quiet line delivered to nobody stays quiet whatever names it holds (tasks/human.ts postAsk, the repair at start)
+      silent: authorKind === 'agent' && (input.kind ?? 'text') === 'text' && !(input.silent && input.deliver === false) ? quietUnlessPerson(input.silent || forColleaguesOnly(mentions, input.priority, { group: isGroupChat(members), repliesToPerson: replyTo?.authorKind === 'human' }), mentions) : input.silent ?? input.kind === 'status',
       // SM8: a dictated/spoken human message carries the recognizer's uncertainty (validated, capped).
       meta: authorKind === 'human' ? withSpeech(input.meta ?? {}, input.speech, input.body, input.marks, input.attachments) : input.meta ?? {}, // B-082: + meta.marks; a voice message: + meta.dictation
       createdAt: now,

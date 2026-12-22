@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CREDITS, FACTS_MODELS, factsTable, priceText, scoresLegend, scoresText, sourceOf, specialistKinds, temperatureTag } from '../../../src/runtime/routing/model-facts.ts';
 import { availableEntries } from '../../../src/runtime/routing/pool.ts';
+import { hearsInTurn, inputsLegend, inputsTag } from '../../../src/runtime/models/hears.ts';
+import { personNote } from '../../../src/runtime/routing/uses-settings.ts';
 import type { Account, ModelInfo, ModelScores } from '../../../src/shared/model/providers.ts';
 
 function model(id: string, patch: Partial<ModelInfo> = {}): ModelInfo {
@@ -87,7 +89,7 @@ test('one cost column per test, "–" where that test did not measure the model;
   ];
   const table = factsTable(options(models));
   assert.deepEqual(columnsOf(table), ['model', 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out',
-    'cost per task (Arena)', 'cost per task (SWE-rebench)', 'cost per solved task (SWE-rebench)', 'paid by', 'effort note', "Autark's note"]);
+    'cost per task (Arena)', 'cost per task (SWE-rebench)', 'cost per solved task (SWE-rebench)', 'paid by', 'effort note', "note (Autark's or the person's own)"]);
   assert.deepEqual(rows(table), [
     'A | 60 | – | – | none | – | max $4.03 | high $1.87 | high $1.92 | plan | – | –',
     'B | 50 | – | – | none | – | medium $0.77 | – | $2.5 | plan | – | –',
@@ -183,6 +185,50 @@ test('the model table leads the prompt table: its overall ranks, then intelligen
   assert.equal(table.split('\n').at(-1), CREDITS, 'a row of the model table names all its sources, with links and licences, under the rows');
   assert.equal(scoresLegend([{ scores: OPUS_SCORES }]).endsWith(CREDITS), true, 'models.list credits them too');
   assert.equal(rows(factsTable(options([{ ...opus, efforts: ['high'] }])))[0], 'Opus | 57 (max), 53 (high) | 54 (max), 50 (high) | 1511 | agent; webdev: image to webdev | – | high $2.41 | high $1.92 | plan | – | –', 'an effort the model does not take is left out, also from the effort note; a table of one keeps the columns its row fills');
+});
+
+test('2.1.100: a mark says what a turn on this model really takes, by its engine – never what only the model could, and never a video', () => {
+  const tag = (engine: ModelInfo['engine'], caps: ModelInfo['caps'], id = 'some-model') => inputsTag({ engine, model: id, caps });
+  for (const engine of ['codex', 'acp', 'compatible'] as const) assert.equal(tag(engine, { audioIn: true, vision: true }), 'hears audio', engine);
+  for (const engine of ['claude', 'anthropic', 'openai'] as const) assert.equal(tag(engine, { audioIn: true, vision: true }), undefined, `${engine} sends a recording as its words`);
+  assert.equal(tag('compatible', { vision: true, audioIn: false }, 'google/gemini-3.8-flash'), undefined, 'the listing outranks the name');
+  assert.equal(tag('claude', { vision: true }), undefined, 'images are the usual: no word');
+  assert.equal(tag('compatible', {}), undefined, 'what nobody knows is not said');
+  assert.equal(tag('compatible', { vision: false }), 'text only');
+  assert.equal(tag('compatible', { vision: false, audioIn: true }), 'hears audio');
+  assert.equal(hearsInTurn({ engine: 'compatible', model: 'whisper', caps: { audioIn: true }, functions: ['stt'] }), false, 'a speech model takes no turn');
+  assert.equal(inputsLegend([undefined, 'text only']), '', 'no line for a mark nobody carries');
+  assert.match(inputsLegend(['hears audio on API key']), /^"hears audio": takes a recording itself, .* a video reaches no model whole/);
+});
+
+test('2.1.100: the prompt table names it behind the model, by the route that would run; another route is named; the legend comes only with a mark', () => {
+  const opus = model('Claude Opus 5.6', { model: 'claude-opus-5-6', caps: { vision: true }, scores: scored(62) });
+  const astra = model('GPT-6.3 Astra', { model: 'openai/gpt-6.3-astra', provider: 'openrouter', engine: 'compatible', accounts: ['acc_key'], caps: { vision: true, audioIn: true }, scores: scored(60) });
+  const glm = model('GLM 5.3', { model: 'z-ai/glm-5.3', provider: 'openrouter', engine: 'compatible', accounts: ['acc_key'], caps: { vision: false, audioIn: false }, scores: scored(50) });
+  const table = factsTable(options([opus, astra, glm]));
+  assert.deepEqual(names(table), ['Claude Opus 5.6', 'GPT-6.3 Astra (hears audio)', 'GLM 5.3 (text only)']);
+  assert.ok(table.split('\n')[0].endsWith(` models.list. ${inputsLegend(['hears audio'])}`));
+  assert.doesNotMatch(factsTable(options([opus, glm])), /hears audio/, 'without a hearing model no line about it');
+  // the plan comes first and its route takes no recording: the row says over which one it does
+  const plan = model('GPT-6.3 Astra', { id: 'codex:gpt-6.3-astra', model: 'gpt-6.3-astra', provider: 'codex', engine: 'codex', caps: { vision: true, audioIn: false }, scores: scored(60) });
+  assert.deepEqual(names(factsTable(options([plan, astra]))), ['GPT-6.3 Astra (hears audio on API key)']);
+});
+
+test('2.1.100: the person\'s own text for a model stands in place of our note, by name or id on any route; the others keep ours', () => {
+  const opus = model('Claude Opus 5.5', { id: 'claude:claude-opus-5-5', model: 'claude-opus-5-5', scores: scored(59), note: 'Good for: code.' });
+  const other = model('Claude Fable 5.2', { model: 'claude-fable-5-2', scores: scored(65), note: 'Good for: one hard text.' });
+  const last = (notes?: Record<string, string>) => rows(factsTable(options([opus, other]), [], notes)).map((line) => line.split(' | ').at(-1));
+  assert.deepEqual(last(), ['Good for: one hard text.', 'Good for: code.']);
+  for (const name of ['claude opus 5.5', 'claude-opus-5-5', 'claude:claude-opus-5-5']) {
+    assert.deepEqual(last({ [name]: 'never for letters to clients' }), ['Good for: one hard text.', "the person's own: never for letters to clients"], name);
+  }
+  // a "|" in a text or a name stays inside its cell (Markdown's own escape)
+  const barred = factsTable(options([opus, model('Odd | Name', { scores: scored(40) })]), [], { 'claude opus 5.5': 'code | reviews, a|b, c\\|d' });
+  for (const row of rows(barred)) assert.equal(row.split(/(?<!\\)\|/).length, columnsOf(barred).length, row);
+  assert.deepEqual(rows(barred).map((row) => row.split(/(?<!\\)\|/).map((cell) => cell.trim())).map((cells) => [cells[0], cells.at(-1)]),
+    [['Claude Opus 5.5', "the person's own: code \\| reviews, a\\|b, c\\|d"], ['Odd \\| Name', '–']]);
+  assert.equal(personNote({ 'Claude Opus 5.5': 'mine' }, other), undefined);
+  assert.equal(personNote(undefined, opus), undefined);
 });
 
 test('models.list: every source of the model table named, each cost under its test, a gap "–", below the scale "<0"; nothing without a row', () => {

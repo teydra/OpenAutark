@@ -14,6 +14,7 @@ import { UNWATCHED_MS, type TakeoverEnded } from '../../../src/runtime/browser/t
 import type { BrowserFrame, BrowserViewState } from '../../../src/shared/model/browser.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MemoryLogger } from '../fakes.ts';
+import { pageSelectScript } from '../../../src/shared/model/page-select.ts';
 import { cleanup, fakeBrowser, fakeSecrets, JPEG, manualTimers, recordingBus, tick, type FakeCdp } from './view-fakes.ts';
 
 after(cleanup);
@@ -216,6 +217,38 @@ test('the person\'s input turns the takeover on and goes to the shown tab; hand 
   await browser.snapshot('ag_1');
 });
 
+test('22.12.2026: before the person\'s press, and only then, the page draws a drop-down\'s list itself; hand back and the end of the view close it', async () => {
+  const { browser, contexts, view } = rig();
+  await browser.open('ag_1', { url: 'https://example.com' });
+  const release = view.watch('ag_1');
+  await view.current('ag_1');
+  const cdp = contexts[0].cdps[0];
+  cdp.frame(1);
+  const log: string[] = [];
+  Object.assign(contexts[0].list[0], { evaluate: async (code: string) => {
+    if (code === pageSelectScript(true)) { await tick(); log.push('draws'); }
+    if (code === pageSelectScript(false)) log.push('closes');
+    return [];
+  } });
+  const send = cdp.send.bind(cdp);
+  cdp.send = async (method, params) => { if (method.startsWith('Input.')) log.push(String(params?.type)); return send(method, params); };
+  const at = { x: 64, y: 36, width: 128, height: 72 };
+  await view.input('ag_1', 't1', { kind: 'mouse', type: 'move', ...at });
+  await view.input('ag_1', 't1', { kind: 'mouse', type: 'down', ...at });
+  await view.input('ag_1', 't1', { kind: 'mouse', type: 'up', ...at });
+  await view.input('ag_1', 't1', { kind: 'key', type: 'down', key: 'a', code: 'KeyA' });
+  assert.deepEqual(log.slice(0, 4), ['mouseMoved', 'draws', 'mousePressed', 'mouseReleased'], 'the page knows before the press goes in');
+  assert.equal(log.filter((entry) => entry === 'draws').length, 1);
+  log.length = 0;
+  await view.takeover('ag_1', { on: false });
+  await tick();
+  assert.deepEqual(log, ['closes'], 'handed back: the agent finds no list open');
+  await view.input('ag_1', 't1', { kind: 'mouse', type: 'down', ...at });
+  log.length = 0;
+  release();
+  await view.current('ag_1');
+  assert.deepEqual(log, ['closes'], 'nobody watches any more');
+});
 test('a takeover no client shows goes back to the agent after UNWATCHED_MS; a view back in time or the window on the screen keeps it', async () => {
   const { browser, contexts, view, timers, lastState } = rig();
   const clocks = () => timers.pending().filter((ms) => ms === UNWATCHED_MS).length;

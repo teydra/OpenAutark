@@ -121,6 +121,20 @@ test('agents.create (B-078): a head stands beside me and reports to the person; 
   assert.equal(org.get(under.agentId)!.managerId, manager.id);
 });
 
+test('agents.create (22.12.2026): a double stands beside me, keeps what I say about its person, and every person can have one', async () => {
+  const { org, manager, create } = setup();
+  const own = data(await create({ template: 'double', name: 'Dana', role: 'Double of Ada', instructions: 'I am the double of Ada. I read her WhatsApp and answer her customers.' }));
+  assert.equal(own.ok, true);
+  const agent = org.get(own.agentId)!;
+  assert.deepEqual([agent.managerId, agent.template, agent.role], [undefined, 'double', 'Double of Ada'], 'reports to the person');
+  assert.match(org.instructions(agent.id), /\nMy job: I am the double of one person[\s\S]*team\/personal-double[\s\S]*\n\nI am the double of Ada\. I read her WhatsApp and answer her customers\.$/, 'double.md, then whose double it is');
+  const second = data(await create({ template: 'double', name: 'Tilo', instructions: 'I am the double of Tom.' }));
+  assert.equal(second.existing, undefined, 'a second person gets their own');
+  assert.notEqual(second.agentId, own.agentId);
+  org.update(agent.id, { mode: 'manager' }, { by: manager.id });
+  assert.equal(org.get(agent.id)!.template, 'double', 'a mode is only how it works right now');
+});
+
 test('agents.create: the secretary works for the person; she is started like any hire; no agent core, no path', async () => {
   const { create } = setup(false);
   const secretary = data(await create({ template: 'secretary', name: 'Ella' }));

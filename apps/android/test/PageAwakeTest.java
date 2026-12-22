@@ -1,8 +1,8 @@
 package com.teydralab.autark.android;
 
-import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Paths;
 
 public final class PageAwakeTest {
     private static int assertions;
@@ -25,7 +25,7 @@ public final class PageAwakeTest {
         check(page.asleep(), "hung up, failed or never come: the wake is over");
         check(page.pauses(false, true), "and a late 'off' pauses again");
 
-        String main = new String(Files.readAllBytes(new File("app/src/main/java/com/teydralab/autark/android/MainActivity.java").toPath()), StandardCharsets.UTF_8).replace("\r\n", "\n");
+        String main = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/MainActivity.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(main.contains("if (awake.pauses(on, paused) && web != null) web.onPause();"), "the page's word goes through it");
         String behind = part(main, "public static boolean callBehind(String route)");
         check(behind.contains("here.awake.woken();"), "the bubble's call wakes the page");

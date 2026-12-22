@@ -50,6 +50,8 @@ export interface DeviceEntry {
    * PC its mode (runtime/security/pc-security.ts). Absent: not said yet; an entry without it never clears it.
    */
   security?: PcSecurity;
+  /** When a CEO set it on a member's PC (ms, 3.1.25 follow-up) – only a CEO's PC knows it. Absent: that PC's own first word, or set before migration 152. */
+  securityAt?: number;
 }
 
 /** P4: what `take` / `join` changed here – numbers of users and devices that moved (from → to) and the values re-stamped. */
@@ -109,8 +111,8 @@ export interface Numbers {
   join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }): Renumbered;
   /** Agents off (true) or on for device `n` – its switch "Agents may work on this device" (runtime/company setCommOnly). */
   setCommOnly(n: number, on: boolean): void;
-  /** 2.1.83: device `n`'s security as the list carries it (runtime/security/pc-security.ts, devices.setSecurity). */
-  setSecurity(n: number, security: PcSecurity): void;
+  /** 2.1.83: device `n`'s security as the list carries it (runtime/security/pc-security.ts); `at`: when a CEO set it (devices.setSecurity). */
+  setSecurity(n: number, security: PcSecurity, at?: number): void;
   /** The prompt legend: "Users: 1 Noah (CEO) · 2 … Devices: 1 Noah's PC (this device) · 3 Pixel (phone) …", capped (legend.ts). */
   legend(): string;
   /**

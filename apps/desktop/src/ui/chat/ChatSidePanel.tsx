@@ -2,7 +2,7 @@
 // (ChatContext.tsx). It is content below the chat header row: on the desktop its name and X sit in that row above it
 // (ChatHeader.tsx), so its body starts right under the row; the phone's sheet keeps its own top line and lies over a scrim
 // (a tap there closes it like the X). Which panel is open is remembered per chat. The chat's tabs are its area above the
-// messages (ChatArea.tsx), not here. 04.12.2026: a task's room names its details "Task details".
+// messages (ChatArea.tsx), not here.
 // Owns: the panel frame. Never: the panels' contents.
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';

@@ -47,7 +47,7 @@ const read = (input: SpokenInput | string, judge?: Parameters<typeof services>[0
 const option = (request: DecisionRequest, part: string) => request.options?.find((entry) => entry.includes(part));
 
 test('a name said with nothing else around it is called at the first pause, without a model – German and English', async () => {
-  for (const words of ['Call Thomas.', 'call Tomas', 'Please call Thomas now', 'Ruf Thomas an', 'Ruf bitte mal Thomas an.', 'Ich möchte Thomas anrufen', 'Kannst du Thomas anrufen?']) {
+  for (const words of ['Call Thomas.', 'call Tomas', 'Please call Thomas now', 'Ruf Thomas an', 'Ruft Thomas an.', 'Ruf bitte mal Thomas an.', 'Ich möchte Thomas anrufen', 'Kannst du Thomas anrufen?']) {
     assert.deepEqual(await read(words), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' }, words);
   }
 });

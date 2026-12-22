@@ -1,10 +1,10 @@
-// The person's Tasks page (src/ui/tasks/page-model.ts): only their own to-dos and the work of others that waits for
+// What a person has under Tasks (src/shared/model/person-lists.ts): only their own to-dos and the work of others that waits for
 // their answer – "To do", "Later", "Done today". The agents' tasks, parts and quests never list.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Task } from '../../../src/shared/model/tasks.ts';
-import { myLists } from '../../../src/ui/tasks/page-model.ts';
+import { myLists } from '../../../src/shared/model/person-lists.ts';
 
 const NOW = Date.UTC(2026, 10, 20, 8, 40);
 const DAY_START = Date.UTC(2026, 10, 19, 23);
@@ -35,6 +35,18 @@ test('only the person\'s own to-dos, and others\' work that waits for them', () 
   ], [], NOW, DAY_START, DAY_END);
   assert.deepEqual(titles(lists.todo), ['the agent waits for me', 'asked of me', 'at nine', 'own']);
   assert.deepEqual(titles(lists.later), ['tomorrow']);
+});
+
+test('a colleague\'s list holds their to-dos and what waits for them, never this device\'s person\'s', () => {
+  const meral = 'per_meral0001';
+  const lists = myLists([
+    task('own'),
+    task('asked of Meral', { assigneeId: meral, createdBy: 'ag_lukas' }),
+    task('Meral\'s own', { assigneeId: meral, createdBy: meral }),
+    task('waits for Meral', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: meral, since: NOW, why: 'the logo' } }),
+    task('waits for me', { ...agent, status: 'waiting', waitingOn: { on: 'who', who: 'human', since: NOW, why: 'the logo' } }),
+  ], [], NOW, DAY_START, DAY_END, meral);
+  assert.deepEqual(titles(lists.todo), ['waits for Meral', 'asked of Meral', 'Meral\'s own']);
 });
 
 test('work a to-do of the person already asks about is that to-do, not a second row', () => {

@@ -3,7 +3,8 @@
 # W: the work folder outside the checkout; SIZE: small or full (file `size` beside this).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); HOT=$REPO/apps/android/hotword
-NET=$REPO/apps/android/app/src/main/res/raw/hey_autark.bin
+NET=$W/net.bin; mkdir -p "$W"; cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" "$NET" # the app's net, with the limit of file `limit` beside this
+python3 -I -c 'import struct,sys; b=bytearray(open(sys.argv[1],"rb").read()); print("limit", struct.unpack_from("<f",b,4)[0], "->", sys.argv[2], file=sys.stderr); struct.pack_into("<f",b,4,float(sys.argv[2])); open(sys.argv[1],"wb").write(b)' "$NET" "$(tr -d '\r\n ' < "$HERE/limit")"
 PY=$W/venv/bin/python; HF=https://huggingface.co
 export BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$REPO/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java" | tr -d _)
 # After the take's 4 s: about 1.5 s for the recognizer's answer and on average 1 s until TodoButton looks again (every 2 s).
@@ -14,7 +15,6 @@ if [ "$SIZE" = small ]; then FILES=40; MUSAN=60; VOX=0.1; SAY=150; elif [ "$SIZE
 
 judge() { # name language: what the app's own words check says about each text of its own local model; the others' texts are kept
   $PY "$HERE/hear.py" "$W/judged/$1-$2.text" "$2" "$W/parakeet" "$W/judged/$1.list"
-  $PY "$HERE/hear.py" "$W/judged/$1-$2.whisper.text" "$2" whisper "$W/judged/$1.list"
   [ "$2" != de ] || $PY "$HERE/hear.py" "$W/judged/$1-$2.fastconformer.text" "$2" "$W/fastconformer" "$W/judged/$1.list"
   ear words < "$W/judged/$1-$2.text" > "$W/judged/$1-$2.tsv"
 }

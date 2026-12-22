@@ -83,7 +83,7 @@ export function pageScript(binding: string): string {
   };
   const target = (el) => {
     if (!el || el.nodeType !== 1) return undefined;
-    const hit = el.closest(CONTROL);
+    const hit = el.closest('select') || el.closest(CONTROL); // a drop-down's entry is its drop-down: what somebody picks is not told
     const sel = picker.sel(hit || el);
     if (!hit) { const t = clip(el.textContent, 120); return t && t.length < 120 ? { name: clip(t, 80), ...(sel ? { sel } : {}) } : sel ? { sel } : undefined; }
     const role = roleOf(hit), name = clip(nameOf(hit), 80);

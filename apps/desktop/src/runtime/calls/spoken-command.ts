@@ -40,7 +40,7 @@ const QUESTION = 'What do the words ask for?';
 const INSTRUCTIONS = 'The person said the words below to their phone after its wake word; a speech recognizer wrote them down, so names may be misspelled. Pick the chat they want to call or the meeting they want to join: an agent they name, a group they name or describe (e.g. "the programmers"), a meeting room. Pick the request when they want something done, even when a person is named in it ("call Thomas back tomorrow and send him the offer"). Pick "not finished" when the sentence plainly breaks off. Answer none when you would have to guess between two chats: calling the wrong person is worse than asking.';
 
 const STOP = new Set(['stop', 'stopp', 'abbrechen', 'abbruch', 'cancel']);
-const CALL = new Set(['call', 'ring', 'phone', 'dial', 'ruf', 'rufe', 'anrufen', 'anruf', 'telefonieren', 'telefonier', 'telefoniere']);
+const CALL = new Set(['call', 'ring', 'phone', 'dial', 'ruf', 'rufe', 'ruft', 'anrufen', 'anruf', 'telefonieren', 'telefonier', 'telefoniere']);
 const JOIN = new Set(['join', 'beitreten', 'tritt', 'trete', 'enter']);
 const MEETING = new Set(['meeting', 'meetings', 'besprechung', 'konferenz', 'raum', 'room', 'standup', 'daily']);
 /** Words around a name that say nothing of their own. */

@@ -5,12 +5,14 @@
 // listeners hear it (compose/services.ts: the prompt set and the security texts read anew, the reviews of edited copies,
 // the tasks from Autark). A running session gets a changed Autark text as changed lines in its next turn
 // (agents/stable-delta.ts); a fold or a new session reads it whole.
+// 22.12.2026: until the first signed publish GitHub has no feed at all. That is the normal state and no failure: it is said
+// once per start as info. Every other failure warns, also a feed that is gone after one was read.
 // Owns: the timing, the state's times and error, the listeners. Never: throws from a look, or blocks a turn longer than SESSION_WAIT_MS.
 // Off while the app trusts no key (texts/feed-keys.ts, Felix #404): no timer is set and refresh() makes no look – at the
 // start, on the timer, before a session or by hand (texts.check) –, and status() says the feed is off and names nothing from it.
 
 import type { Logger } from '../contracts.ts';
-import { pullFeed, type FeedFetch, type PullResult } from './feed.ts';
+import { NoFeedYet, pullFeed, type FeedFetch, type PullResult } from './feed.ts';
 import { FEED_OFF, Standards, type StandardsDeps, type StandardText } from './standard.ts';
 
 export const FEED_EVERY_MS = 6 * 60 * 60_000;
@@ -43,6 +45,7 @@ export class Texts {
   private readonly deps: TextsDeps;
   private readonly listeners = new Set<(result: PullResult) => void>();
   private running?: Promise<void>;
+  private saidNoneYet = false;
   private timers: Array<ReturnType<typeof setTimeout>> = [];
 
   constructor(deps: TextsDeps) {
@@ -120,8 +123,13 @@ export class Texts {
       this.standards.saveState({ ...state, checkedAt: at, okAt: at });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.deps.log.warn('text feed not read', { why, error: message });
-      try { this.standards.saveState({ ...this.standards.state(), checkedAt: at, error: message }); } catch { /* the next look tries again */ }
+      const state = this.standards.state();
+      if (!(error instanceof NoFeedYet) || state.okAt !== undefined) this.deps.log.warn('text feed not read', { why, error: message });
+      else if (!this.saidNoneYet) {
+        this.saidNoneYet = true;
+        this.deps.log.info('no texts published on GitHub yet: the app uses its own', { why });
+      }
+      try { this.standards.saveState({ ...state, checkedAt: at, error: message }); } catch { /* the next look tries again */ }
       return;
     }
     if (!result.changed.length && !result.tasks.length) return;
