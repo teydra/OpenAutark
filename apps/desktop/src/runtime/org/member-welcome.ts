@@ -1,7 +1,8 @@
 // B-078 (D15/D20, owner 06.11.2026: "dass Mitarbeiter praktisch persönlichen Assistent bekommen"): when an employee
 // joins the organisation (their first device is accepted, devices/connect.ts), the owner's personal manager gets one wake
-// that names them – a personal manager or assistant of their own is its to set up (skill head-of-staff). One wake per
-// person, ever: a marker in kv, and the wake coalesces per person while it waits.
+// that names them, so that it offers them a personal agent of their own (skill head-of-staff). CEO 22.12.2026: only his
+// exists by itself, every other one is made when that person wants it. One wake per person, ever: a marker in kv, and the
+// wake coalesces per person while it waits.
 // Owns: that wake and its marker. Never: hires an agent itself, wakes for the owner, or puts a person into the origin.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -14,7 +15,7 @@ const NAMESPACE = 'member-welcome';
 
 /** The note the personal manager reads, in its own voice. */
 export function welcomeNote(label: string, personId: string): string {
-  return `${label} (${personId}) just joined our organisation. A personal manager or assistant of their own is mine to set up, as the head-of-staff skill shows: who they are for this person, reporting to them, a first line – and one line to ${label.split(' · ')[0]} saying who works for them now.`;
+  return `${label} (${personId}) just joined our organisation. A personal agent of their own is there for them when they want one: I offer it to ${label.split(' · ')[0]} in one line that says what it would take off their hands, and set it up when they say yes, as the head-of-staff skill shows.`;
 }
 
 /** One wake for the owner's personal manager about a person who joined; false when nothing was woken. */

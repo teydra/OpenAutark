@@ -392,10 +392,11 @@
    ]
   },
   "skills/ceo-assistant/SKILL.md": {
-   "v": 2,
-   "sha256": "e6e7a041d381cda76144eca84869ebb0b1f1323a50068750e1010457d444bfc4",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "460ae274496dcd7e6023a610e9db2167769535d900d48c2887f4be35db3c9160",
+   "minApp": "0.3.76",
    "uses": [
+    "knowledge.open",
     "memory.write"
    ]
   },
@@ -609,8 +610,8 @@
    "minApp": "0.3.27"
   },
   "skills/head-of-staff/SKILL.md": {
-   "v": 6,
-   "sha256": "246e7f00c09bbf89f2781fe7773e951c66196d51b0a6f7af8efe1c12516a7dff",
+   "v": 7,
+   "sha256": "59d0073c62d20d66abcdb0a3d55483ab9e7a662b0240d4e948ebab2f6f0ea008",
    "uses": [
     "agents.create",
     "agents.list",
@@ -619,6 +620,7 @@
     "calendar.save",
     "chat.read",
     "devices.list",
+    "knowledge.open",
     "people.list",
     "shell.exec",
     "tasks.list",
@@ -720,10 +722,11 @@
    "minApp": "0.3.27"
   },
   "skills/representation/SKILL.md": {
-   "v": 3,
-   "sha256": "fe0a06c103dcd1cf38d6f1a87e9123ff28fdb569a9ab47ce522c2414a31ca4f3",
+   "v": 4,
+   "sha256": "aa81caa739daef6cd834df27210ae731972feecd0b72596f3cac9babd34bb937",
    "uses": [
     "knowledge.find",
+    "knowledge.open",
     "memory.write"
    ]
   },
@@ -868,9 +871,9 @@
    "minApp": "0.3.75"
   },
   "skills/team/SKILL.md": {
-   "v": 1,
-   "sha256": "f598c9d1051d82ca3199c4e8ac3f9b766557dc7e4a9991b05bce195365231cfc",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "616fdea5e25cec78030d574e2cc2553161e07e35e0c7df2dcecaf527c94ef8e0",
+   "minApp": "0.3.76",
    "uses": [
     "agents.list",
     "agents.split",
@@ -918,18 +921,29 @@
    ]
   },
   "skills/team/organisation.md": {
-   "v": 1,
-   "sha256": "dc4dd6efd8051e48c72563796a03a89c4f275f44ddcc62b328d0279e626609c2",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "ead6df3037d5baa3ccbb88170b07b04dc5b10f907a651dee29470c60a164ab24",
+   "minApp": "0.3.76",
    "uses": [
     "agents.archive",
     "agents.create",
-    "agents.split",
     "agents.templates",
     "agents.update",
     "knowledge.open",
     "spaces.list",
     "spaces.save"
+   ]
+  },
+  "skills/team/personal-double.md": {
+   "v": 1,
+   "sha256": "b97b8ce6a77ad4bb3bfe3f52620af34761d78590c67eebcabe55738089337129",
+   "minApp": "0.3.76",
+   "uses": [
+    "agents.create",
+    "agents.update",
+    "knowledge.open",
+    "memory.write",
+    "tasks.save"
    ]
   },
   "skills/team/portrait.md": {
@@ -942,6 +956,16 @@
     "chat.read",
     "media.image",
     "tools.find"
+   ]
+  },
+  "skills/team/setting-up-a-team.md": {
+   "v": 2,
+   "sha256": "a5a987af1776316f2059cc7f8b69e7b5539918c29b30e2c6fdab04c2a9a050dc",
+   "minApp": "0.3.76",
+   "uses": [
+    "agents.create",
+    "agents.split",
+    "knowledge.open"
    ]
   },
   "skills/team/system-md.md": {
