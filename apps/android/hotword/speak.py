@@ -1,18 +1,20 @@
 """Speaks what the detector learns from, dry: no room and no noise yet, so those can change without speaking again.
-Owns: the voices (Piper), the change into other people's voices (OpenVoice), where in each clip the words end.
+Owns: the voices (Piper, Pocket TTS), the change into other people's voices (OpenVoice), where in each clip the words end.
 Never: rooms, noise or the numbers the net sees (sounds.py).
 
 speak.py piper <voice folder> <name> <first speaker> <after the last> <count> <out folder> [autark|marvin]
+speak.py pocket <name> <count> <out folder>                                  Pocket TTS, German, texts instead of sounds
 speak.py people <Common Voice .tsv> <its .tar> <out folder> <count>          a few seconds of so many people, half of them high voices
 speak.py turn <converter folder> <people folder> <folder> <name> <copies> <out folder> <seconds of work>   name's clips in their voices
 
 Writes <name>-yes, <name>-no and <name>-near: .pcm (16 kHz, 16 bit, one clip after the other) and .npy, for each clip its first
 sample, its length, the sample in it where the words end (-1: none) and the speaker.
 """
-import csv, glob, io, os, sys, tarfile, time
+import csv, glob, io, math, os, sys, tarfile, time
 import numpy as np
 from scipy.signal import resample_poly
 from words import lists, miss, pick
+import split
 
 RATE, LONGEST = 16000, 16000 * 32 // 10
 
@@ -103,6 +105,60 @@ def piper(folder, name, first, last, count, out, which="autark"):
     yes.close(), no.close(), near.close()
 
 
+def even(sound, rate):
+    by = math.gcd(RATE, rate)
+    return resample_poly(np.asarray(sound, np.float32), RATE // by, rate // by).astype(np.float32)
+
+
+def spoken(x):
+    """First and last sample of the voice: frames of 10 ms no more than 30 dB below the loudest."""
+    n = RATE // 100
+    level = np.sqrt(np.mean(x[:len(x) // n * n].reshape(-1, n) ** 2, 1) + 1e-12)
+    on = np.flatnonzero(level > level.max() * 10 ** -1.5)
+    return int(on[0]) * n, int(on[-1] + 1) * n
+
+
+def pocket(name, count, out):
+    """The call is spoken alone, because this engine does not say when a word ends; what may follow is a clip of its own."""
+    import torch
+    from pocket_tts import TTSModel
+    from words import WRITTEN, near_written, DE
+    seed = sum(map(ord, name))
+    rng = np.random.default_rng(seed)
+    torch.manual_seed(seed)
+    model = TTSModel.load_model(language="german_24l", temp=.6)
+    states = [model.get_state_for_audio_prompt(who) for who in split.POCKET]
+    yes, no, near = Dry(out, name + "-yes"), Dry(out, name + "-no"), Dry(out, name + "-near")
+    began, dropped = time.time(), 0
+
+    def speak(text, who, size):
+        with torch.no_grad():
+            x = model.generate_audio(states[who], text).numpy()
+        return even(x, round(model.sample_rate / size / 100) * 100)
+
+    for k in range(int(count)):
+        who, size = int(rng.integers(len(states))), float(rng.uniform(.84, 1.2))
+        x = speak(pick(rng, WRITTEN), who, size)
+        first, last = spoken(x)
+        if not .35 < (last - first) / RATE < 1.35:
+            dropped += 1
+            continue
+        x = x[max(0, first - RATE // 20):last + RATE * 15 // 100]
+        end = last - max(0, first - RATE // 20)
+        if rng.random() < .5:
+            y = speak(pick(rng, DE["then"]), who, size)
+            x = np.concatenate([x, np.zeros(int(rng.uniform(0, .45) * RATE), np.float32), y[spoken(y)[0]:]])
+        yes.add(x, end, 20000 + who)
+        if k % 2:
+            near.add(speak(near_written(rng), who, size), -1, 20000 + who)
+        else:
+            no.add(speak(pick(rng, DE["other"] if rng.random() < .8 else DE["then"]), who, size), -1, 20000 + who)
+        if k % 100 == 0:
+            print(name, k, round(time.time() - began), "s, dropped", dropped, flush=True)
+    yes.close(), no.close(), near.close()
+    print(name, "not of a usable length:", dropped, "of", count, flush=True)
+
+
 def pitch(x, rate):
     """The middle pitch of a voice in hertz: the strongest repeat of each loud 80 ms."""
     n, found, top = int(rate * .04), [], np.sqrt(np.mean(x ** 2))
@@ -191,4 +247,4 @@ def turn(folder, voices, source, name, copies, out, seconds):
 
 
 if __name__ == "__main__":
-    dict(piper=piper, people=people, turn=turn)[sys.argv[1]](*sys.argv[2:])
+    dict(piper=piper, pocket=pocket, people=people, turn=turn)[sys.argv[1]](*sys.argv[2:])

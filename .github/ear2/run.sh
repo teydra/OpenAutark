@@ -74,7 +74,12 @@ voices) # voices <lang> <percent of the full count> [marvin]: Piper's voices, fo
   done
   sort -rn jobs | cut -d' ' -f2- | xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _
   lap spoken; du -sh out/* ;;
-turn) # turn <lang> <which part of Common Voice's train people> <people> <clips of each voice> <seconds> [marvin]: clips in real people's voices
+pocket) # pocket <which round> <clips of each of four>: Pocket TTS, for the training, German
+  space; venv pocket --extra-index-url https://download.pytorch.org/whl/cpu torch pocket-tts numpy scipy; lap engine there
+  go pocket speak.py pocket warm 2 "$W/warm" # fetches the model once
+  for i in 1 2 3 4; do echo "de-pocket_$2$i $3 $W/out/train"; done | xargs -P 4 -L 1 bash -c 'set -e; go pocket speak.py pocket "$@"' _
+  lap spoken; du -sh out/* ;;
+turn) # turn <lang> <which part of Common Voice's train people> <people> <clips of each voice> <seconds> [marvin | from <artifact>]: clips in real people's voices
   L=$2; say
   venv turn --extra-index-url https://download.pytorch.org/whl/cpu torch librosa soundfile scipy numpy
   turn/bin/pip -q install --no-deps git+https://github.com/myshell-ai/OpenVoice@74a1d147b17a8c3092dd5430504bd83ef6c7eb23
@@ -85,8 +90,12 @@ turn) # turn <lang> <which part of Common Voice's train people> <people> <clips 
   go turn speak.py people "$W/down/cv/t.tsv" "$W/down/cv/a.tar" "$W/people" "$4"; rm down/cv/a.tar; lap people chosen
   go say split.py piper train "$L" > list; : > jobs
   case $L in de) these='de-thorsten de-thorsten de-eva de-ramona' ;; en) these='en-libritts en-libritts en-vctk en-vctk' ;; esac
-  i=0; for name in $these; do i=$((i + 1)); read -r _ url first last < <(grep "^$name " list); [ -d "down/voices/$name" ] || voice "$name" "$url"; echo "$W/down/voices/$name ${name}_t$3$i $first $last $5 $W/dry ${7:-autark}" >> jobs; done
-  xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _ < jobs; lap spoken
+  if [ "${7:-}" = from ]; then # clips another stage has spoken
+    fetch "$8" given; mv given/train dry; for f in dry/*-yes.npy; do echo "- $(basename "$f" -yes.npy)" >> jobs; done
+  else
+    i=0; for name in $these; do i=$((i + 1)); read -r _ url first last < <(grep "^$name " list); [ -d "down/voices/$name" ] || voice "$name" "$url"; echo "$W/down/voices/$name ${name}_t$3$i $first $last $5 $W/dry ${7:-autark}" >> jobs; done
+    xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _ < jobs
+  fi; lap spoken
   awk '{ print $2 }' jobs | xargs -P 4 -I{} bash -c 'set -e; go turn speak.py turn "$W/down/turn" "$W/people" "$W/dry" {} 9 "$W/out/train" '"$6"
   mkdir -p out/hear; cp people/high-0000.wav people/low-0000.wav out/hear/; lap turned; du -sh out/* ;;
 others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>] [marvin]: the test's voices, and what a recognizer reads in their clips

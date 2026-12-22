@@ -10,10 +10,9 @@ others.py read <recognizer folder> <out folder> [<most of each>]   <name>.txt be
 
 Writes <lang>-<engine>-yes, -near and -tell as speak.py does (.pcm and .npy). -tell is what the same voice says afterwards.
 """
-import glob, math, os, sys, time
+import glob, os, sys, time
 import numpy as np
-from scipy.signal import resample_poly
-from speak import Dry, RATE, clips
+from speak import Dry, RATE, clips, even, spoken
 
 WORDS = dict(autark=["Hey Autark.", "Hey Autark!", "Hey, Autark!"], marvin=["Marvin.", "Marvin!", "Marvin?"])
 # None of these stands in words.py: the net must not be tested on a sentence it learned
@@ -28,19 +27,6 @@ NEAR = dict(
     en=["Hey Archer, look here.", "Hey, out of the dark.", "Hey, what a lark.", "Hey Auckland.", "They sought a park.", "Hey, outdoor talk.",
         "Hey Stark.", "Hey, autumn park.", "Hey, that's dark.", "Hello Arthur."],
     marvin=["Marlon.", "Marching.", "Garvin.", "Marvellous.", "Mavis.", "Harding.", "Parking.", "Marcus.", "Mild wind.", "Darwin."])
-
-
-def even(sound, rate):
-    by = math.gcd(RATE, rate)
-    return resample_poly(np.asarray(sound, np.float32), RATE // by, rate // by).astype(np.float32)
-
-
-def spoken(x):
-    """First and last sample of the voice: frames of 10 ms no more than 30 dB below the loudest."""
-    n = RATE // 100
-    level = np.sqrt(np.mean(x[:len(x) // n * n].reshape(-1, n) ** 2, 1) + 1e-12)
-    on = np.flatnonzero(level > level.max() * 10 ** -1.5)
-    return int(on[0]) * n, int(on[-1] + 1) * n
 
 
 class Voices:

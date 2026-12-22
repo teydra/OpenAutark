@@ -28,6 +28,11 @@ PIPERS = dict(
     kerstin=("de/de_DE/kerstin/medium/de_DE-kerstin-medium", "de", dict(old=(0, 1))),
 )
 
+# Pocket TTS speaks German (kyutai, CC BY 4.0) with the voices of these recordings: VCTK and Alba MacKenna (CC BY 4.0), voice
+# donations and LibriVox (CC0). Left out: cosette and jean (non-commercial), azelma (an old test voice), and those whose source or licence is not written down.
+POCKET = ["anna", "vera", "fantine", "charles", "paul", "eponine", "george", "mary", "jane", "michael", "eve", "alba", "marius", "javert", "bill_boerst",
+          "peter_yearsley", "stuart_bell", "caro_davy", "estelle"]
+
 # Real people, heard for a few seconds in Common Voice (CC0), whose own train, dev and test parts share nobody. Training clips
 # are turned into the voices of its train people by OpenVoice V2 (MIT); its test people speak the final test through another
 # engine, Chatterbox Multilingual (MIT). MOSS-TTS-Nano (Apache-2.0) was tried for the training and says "Autark" wrong.

@@ -45,6 +45,16 @@ MARVIN = dict(
            "backward", "bed", "bird", "cat", "dog", "down", "eight", "five", "follow", "forward", "four", "go", "happy", "house", "learn", "left", "nine", "no", "off", "on", "one", "right",
            "seven", "sheila", "six", "stop", "three", "tree", "two", "up", "visual", "wow", "yes", "zero"] + EN["other"][20:])
 
+# For an engine that reads letters: the call as Germans might say it, and calls with a wrong part
+WRITTEN = ["Hey Autark!", "Hey Autark.", "Hey Autark!", "Hey, Autark!", "Hey, Autark.", "Hey Autark?", "Hei Autark!", "Hey Autaak!", "Hey Autarrk!", "Hey Au-Tark!", "He Autark!"]
+
+
+def near_written(rng):
+    while True:
+        a, b, c = pick(rng, ["Au", "Au", "Au", "I", "E", "Ei", "U", "O"]), pick(rng, ["t", "t", "t", "p", "k", "s", "m", "ß", "l", "fst"]), pick(rng, ["ark", "ark", "irk", "ork", "urk", "arn", "ast", "al", "am", "iker", "o", "en", "arsch", "and"])
+        if not (a in ("Au", "O") and b == "t" and c == "ark"):
+            return pick(rng, ["Hey ", "Hey ", "Hey, ", "Der ", "Bei ", "Mein "]) + a + b + c + pick(rng, [".", "!", "?"])
+
 # "hey", the first vowel, the consonant, the second vowel, the end: what each may be, and what it may not. One wrong part makes
 # another word.
 RIGHT = (None, ["aʊ", "ɔː", "oː", "ɑː", "a"], ["t"], ["aː", "ɑː", "a"], ["k", "ɾk", "ɹk"])
