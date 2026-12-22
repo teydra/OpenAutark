@@ -72,7 +72,7 @@ export interface SplitService {
   markBranch?(splitId: string, branch: NonNullable<SplitView['branch']>): void;
   /** B-057 S4: how the split's session was seeded (splits/fork.ts SeedResult → Split.fork), recorded by the turn pipeline at its first start. Optional for fakes. */
   markFork?(splitId: string, fork: NonNullable<SplitView['fork']>): void;
-  /** B-057 R1-4: the agent's groups still at work (pending or running; B-080: from every thread, `thread`'s first, then newest first, at most `limit`) – the 'splits' line of its own turns. Optional for fakes. */
+  /** B-057 R1-4: the agent's groups still at work (pending or running; B-080: from every thread, `thread`'s first, then newest first, at most `limit`, else all) – the 'splits' line of its own turns. Optional for fakes. */
   activeOn?(agentId: string, thread: string, limit?: number): SplitProgress[];
 }
 

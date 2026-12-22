@@ -57,6 +57,16 @@ test('a guest\'s shared screen says so, large and in the strip; a member\'s does
   assert.deepEqual(words(draw(h(Tile, { tile: screen({ guest: true }), face: 48, look }))), ['Guest']);
 });
 
+test('a tile without a connection says so, also over the last picture', () => {
+  const person = (over: Partial<StageTile>) => draw(h(Tile, { tile: screen({ kind: 'person', name: 'Jo', guest: true, ...over }), face: 48, look }));
+  const said = (root: Node) => root.all('span').filter((node) => String(node.attributes.class).includes('meeting-link')).map((node) => node.textContent);
+  assert.deepEqual(said(person({ link: 'connecting' })), ['Connecting…']);
+  const failed = person({ link: 'failed' });
+  assert.deepEqual(said(failed), ['No connection. Trying again…']);
+  assert.match(String(failed.all('li')[0]!.attributes['aria-label']), /No connection/);
+  assert.deepEqual(said(person({})), []);
+});
+
 test('Remove is on a guest\'s own tile, not on their screen', () => {
   const removable = (tile: StageTile) => texts(draw(h(Tile, { tile, face: 48, look, onRemove() {} })), 'button').length;
   assert.equal(removable(screen({ key: 'person:guest:jo', kind: 'person', name: 'Ada', guest: true })), 1);

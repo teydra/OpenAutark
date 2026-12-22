@@ -8,7 +8,7 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Account } from '../../../shared/model/providers.ts';
 import { openTerminal, type TerminalDeps } from '../../accounts/terminal-login.ts';
-import { homeEnv } from '../../accounts/sign-in.ts';
+import { homeEnv } from '../../accounts/sign-in-flows.ts';
 import { CloudError, type MachineChannel } from '../channel.ts';
 import { classify, cloudEnv, readText, sendText, type CloudCliDeps } from './cli.ts';
 import { readTranscript } from './transcript.ts';
@@ -39,7 +39,8 @@ export class ClaudeChannel implements MachineChannel {
     if (!exe) throw new CloudError('other', 'Claude Code is not installed on this PC.');
     await mkdir(cwd, { recursive: true });
     const file = path.join(path.dirname(cwd), `${machine.id}.window.txt`);
-    await rm(file, { force: true });
+    const clear = () => Promise.all([file, `${file}.tmp`].map((left) => rm(left, { force: true })));
+    await clear();
     const extra = { ...homeEnv(account), CCR_FORCE_BUNDLE: '1' }; // the folder itself goes up, no GitHub repository is asked for
     const lease = await openTerminal({ supervisor, ...terminal }, {
       exe, args: ['--cloud', first, ...MODEL, '-n', machine.name], env: { ...cloudEnv(account, this.deps.env), ...extra }, extra,
@@ -51,7 +52,7 @@ export class ClaudeChannel implements MachineChannel {
       if (session) return session;
       const error = classify(said, Date.now());
       throw error.fault === 'other' ? new CloudError('other', error.message, { why: 'no_session' }) : error;
-    } finally { await rm(file, { force: true }); }
+    } finally { await clear(); }
   }
 
   send(machine: Parameters<MachineChannel['send']>[0], text: string): Promise<void> {
@@ -62,7 +63,7 @@ export class ClaudeChannel implements MachineChannel {
     return readTranscript(await readText(this.deps, this.account(machine.account), `cloud:${machine.id}`, this.session(machine)), machine.key);
   }
 
-  /** The window's last lines once Claude Code ended in it. On Windows the launcher ends with the window; elsewhere it may end at once, so only the file or the time tells. */
+  /** The window's last lines once Claude Code ended in it. On Windows the launcher ends with the window; elsewhere it may end at once, and a window that was closed leaves an empty file. */
   private async windowText(file: string, closed: Promise<number | null>): Promise<string> {
     const platform = this.deps.terminal?.platform ?? process.platform;
     let gone = false;
@@ -71,8 +72,8 @@ export class ClaudeChannel implements MachineChannel {
     while (Date.now() < until) {
       const last = gone; // the file is written before the window closes: one look after that decides
       const text = await readFile(file, 'utf8').catch(() => undefined);
-      if (text !== undefined) return text.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '');
-      if (last) break;
+      if (text?.trim()) return text.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '');
+      if (last || text !== undefined) break;
       await new Promise((resolve) => { setTimeout(resolve, this.deps.pollMs ?? POLL_MS); });
     }
     throw new CloudError('other', 'The window was closed before it finished.', { why: 'window_closed' });

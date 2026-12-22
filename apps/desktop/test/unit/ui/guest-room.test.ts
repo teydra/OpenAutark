@@ -39,22 +39,22 @@ class FakeStream {
   getVideoTracks() { return this.tracks.filter((track) => track.kind === 'video'); }
 }
 
-async function rig(t: TestContext) {
+async function rig(t: TestContext, options: object = {}) {
   const before = globalThis.MediaStream;
   globalThis.MediaStream = FakeStream as unknown as typeof MediaStream;
-  const relay = await startRelay();
+  const relay = await startRelay(0, options);
   const closers: Array<() => void> = [];
   t.after(async () => { for (const close of closers) close(); globalThis.MediaStream = before; await relay.close(); });
 
   const voice = new FakeStream([new FakeTrack('audio')]);
   // `prompt`: the browser still asks the person; `lost`: the microphone went away by itself
-  const seen = { peers: [] as FakePeer[], mics: 0, closed: 0, refuse: false, prompt: undefined as Promise<void> | undefined, lost: undefined as (() => void) | undefined, pictures: [] as FakeTrack[], played: new Map<string, unknown>() };
+  const seen = { peers: [] as FakePeer[], relays: [] as string[], mics: 0, closed: 0, refuse: false, prompt: undefined as Promise<void> | undefined, lost: undefined as (() => void) | undefined, pictures: [] as FakeTrack[], played: new Map<string, unknown>() };
   const picture = async () => { await seen.prompt; const track = new FakeTrack('video'); seen.pictures.push(track); return new FakeStream([track]) as unknown as MediaStream; };
   const media: GuestMedia = {
     voice: () => voice as unknown as MediaStream,
     async openMic(lost) { seen.mics++; seen.lost = lost; await seen.prompt; if (seen.refuse) throw new Error('denied'); },
     openCamera: picture, openScreen: picture,
-    peer: () => { const peer = new FakePeer(true); seen.peers.push(peer); return peer; },
+    peer: (relays) => { seen.relays.push(relays.map((one) => one.username).join()); const peer = new FakePeer(true); seen.peers.push(peer); return peer; },
     videoCodecs: () => [],
     play: (key, stream) => { if (stream) seen.played.set(key, stream); else seen.played.delete(key); },
     meter: () => null,
@@ -67,9 +67,9 @@ async function rig(t: TestContext) {
 
 async function hosted(net: Awaited<ReturnType<typeof rig>>) {
   const link = Promise.withResolvers<string>();
-  const seen = { guests: [] as readonly HostedGuest[], signals: [] as Array<{ from: string; signal: CallSignal }> };
+  const seen = { guests: [] as readonly HostedGuest[], signals: [] as Array<{ from: string; signal: CallSignal }>, logins: 0 };
   const host = await hostGuests({
-    ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: () => undefined, ended: () => undefined,
+    ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: () => undefined, ended: () => undefined, relay: () => { seen.logins++; },
     signal: (from, _to, signal) => { seen.signals.push({ from, signal }); },
   }, net.relay.url);
   net.closers.push(() => host.close());
@@ -102,6 +102,37 @@ test('waiting: no connection, no signal, nobody on the screen; let in: voice and
   assert.ok(out.includes(net.voice.tracks[0] as unknown as MediaStreamTrack), 'the voice goes out');
   await until('the camera goes out', () => net.seen.peers[0].slots.some((slot) => slot.track === net.seen.pictures[0] as unknown as MediaStreamTrack));
   assert.deepEqual(net.room.scene().tiles.map((tile) => tile.name), ['You', 'Kim']);
+});
+
+const LOGIN = [{ urls: ['turn:relay.test:3478?transport=udp'], username: 'login', credential: 'word' }];
+
+test('the first connection already knows the relay; the tile says how it stands until it is there', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t, { turn: async () => LOGIN });
+  const { seen, fragment, letIn } = await hosted(net);
+  void net.room.join(fragment, 'Jo');
+  await until('the host has the login', () => seen.logins === 1);
+  await letIn('Jo');
+  await until('an offer', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  const kim = () => net.room.scene().tiles.find((tile) => tile.name === 'Kim')?.link;
+  assert.deepEqual([net.seen.relays, kim()], [['login'], 'connecting']);
+  const peer = net.seen.peers[0];
+  for (const [stands, says] of [['connected', undefined], ['failed', 'failed'], ['connected', undefined]] as const) {
+    peer.connectionState = stands;
+    peer.onconnectionstatechange?.();
+    assert.equal(kim(), says, stands);
+  }
+});
+
+test('a relay that comes late: who is not connected yet is offered again with it', { timeout: 20_000 }, async (t) => {
+  const login = Promise.withResolvers<object[]>();
+  const net = await rig(t, { turn: () => login.promise });
+  const { seen, fragment, letIn } = await hosted(net);
+  void net.room.join(fragment, 'Jo');
+  await letIn('Jo');
+  await until('an offer without it', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  login.resolve(LOGIN);
+  await until('another with it', () => net.seen.relays.length === 2 && seen.signals.filter(({ signal }) => signal.op === 'offer').length === 2);
+  assert.deepEqual(net.seen.relays, ['', 'login']);
 });
 
 test('a refused microphone leaves the guest muted in the meeting; allowed later it needs no new connection', { timeout: 20_000 }, async (t) => {
@@ -164,7 +195,7 @@ test('only the host\'s side brings the agents\' voice: what another guest sends 
   const { host, seen, fragment, letIn } = await hosted(net);
   // the other guest claims an agents' voice on its media channel
   const other = await joinAsGuest({
-    waiting: () => undefined, inside: () => undefined, people: () => undefined, recording: () => undefined, line: () => undefined, ended: () => undefined,
+    waiting: () => undefined, inside: () => undefined, people: () => undefined, recording: () => undefined, line: () => undefined, ended: () => undefined, relay: () => undefined,
     signal: (from, signal) => {
       if (signal.op === 'hello') other.signal(from, { op: 'offer', sdp: FULL });
       if (signal.op === 'offer') other.signal(from, { op: 'answer', sdp: FULL });
