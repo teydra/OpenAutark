@@ -8,7 +8,8 @@
 // the topic has a default; it waits behind the same double confirm as the field. Each field is as tall as its text, on the
 // PC and at phone width (lib/field/auto-height.ts; review of PR 920: no box scrolling inside the scrolling page).
 // 22.12.2026 (task 2.1.91): a field nobody typed in follows its text, whoever changed it; typed words are never replaced, and
-// saving them over a text that changed elsewhere meanwhile is the person's own choice, made under the field (Clash).
+// saving them over a text that changed elsewhere meanwhile is the person's own choice, made under the field (Clash). A save
+// that fails keeps them in the field and says so there (Unsaved), or in a toast when the field is gone by then.
 // Owns: these fields and their lock state. Never: decides which field is critical (security-model.ts) or holds a
 // value beyond the field being edited.
 
@@ -72,9 +73,9 @@ export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote
   );
 }
 
-/** What a text field holds: `draft`, the text it was typed over (`base`), and `clash`: a save met a text changed elsewhere. */
-interface Edit { draft: string; base: string; clash: boolean }
-const untouched = (text: string): Edit => ({ draft: text, base: text, clash: false });
+/** What a text field holds: `draft`, the text it was typed over (`base`), `clash`: a save met a text changed elsewhere, `failed`: a save did not go through. */
+interface Edit { draft: string; base: string; clash: boolean; failed: boolean }
+const untouched = (text: string): Edit => ({ draft: text, base: text, clash: false, failed: false });
 
 /** The text of now that a refused save brings (security.saveTopic 'conflict'); undefined for any other failure. */
 const newerText = (error: unknown): TopicText | undefined =>
@@ -89,6 +90,19 @@ function Clash(props: { now: string; busy: boolean; onMine: () => void; onNew: (
       <span class="sec-clash-actions">
         <Button variant="secondary" class="small" busy={props.busy} onClick={props.onMine}>Save mine</Button>
         <Button variant="ghost" class="small" disabled={props.busy} onClick={props.onNew}>Use the new text</Button>
+      </span>
+    </div>
+  );
+}
+
+/** Under a field whose save failed (the connection went away, say): the words still stand in it, and can be saved again. */
+function Unsaved(props: { busy: boolean; onAgain: () => void; onDiscard: () => void }) {
+  return (
+    <div class="sec-clash" role="alert">
+      <span>Your text is not saved yet.</span>
+      <span class="sec-clash-actions">
+        <Button variant="secondary" class="small" busy={props.busy} onClick={props.onAgain}>Save again</Button>
+        <Button variant="ghost" class="small" disabled={props.busy} onClick={props.onDiscard}>Discard</Button>
       </span>
     </div>
   );
@@ -112,30 +126,33 @@ export function TopicField(props: {
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const dropped = useRef(false); // Escape: leave without saving
-  const latest = useRef(shown);
-  latest.current = shown;
+  const gone = useRef(false); // the person left the page: nothing under the field is seen any more
+  useEffect(() => () => { gone.current = true; }, []);
   const writable = props.editable && Boolean(text) && lock.state === 'open';
   // Whether something was typed decides, not where the focus is: a field only clicked into, or opened with "Edit", would keep the
-  // old text and write it back on leaving.
-  useEffect(() => setEdit((at) => (at.draft === at.base && at.base !== shown ? untouched(shown) : at)), [shown]);
+  // old text and write it back on leaving. Typed words that stand in the text by now are saved (an answer that got lost).
+  useEffect(() => setEdit((at) => (at.base !== shown && (at.draft === at.base || at.draft === shown) ? untouched(shown) : at)), [shown]);
   useEffect(() => { if (critical && lock.state === 'open') area.current?.focus(); }, [lock.state]);
   useAutoHeight(area, [draft], Infinity, true); // the whole text stands, also while typing; `rows` is the least height
   useFitOnWidth(area, Infinity, true);
 
-  /** Saves `value` over the text `base`. Refused because that changed meanwhile: typed words wait for the choice (Clash), a reset says so and shows the text. */
+  /**
+   * Saves `value` over the text `base`. Refused because that changed meanwhile: typed words wait for the choice (Clash), a reset
+   * says so and shows the text. Failed otherwise: typed words stay as they are (Unsaved).
+   */
   const write = async (value: string | null, base: string, reset = false) => {
     let newer: TopicText | undefined;
     const saved = await run(() => rpc.call('security.saveTopic', { mode, topic, text: value, base }).catch((error: unknown) => {
       newer = newerText(error);
-      if (newer && !reset) return undefined; // said under the field, not as a failure
+      if (newer && !reset && !gone.current) return undefined; // said under the field, not as a failure
       throw error;
     }), 'Could not save the text');
     const now = saved ?? newer;
     if (now) props.onSaved(now); // a refused save too: the event of the change may never have come here
     setEdit((at) => {
-      if (at.draft !== draft) return saved ? { ...at, base: saved.text, clash: false } : at; // typed on while it was saved
-      if (newer && !reset) return { ...at, clash: true };
-      return now ? untouched(now.text) : at.clash ? at : untouched(latest.current);
+      if (at.draft !== draft) return saved ? { ...at, base: saved.text, clash: false, failed: false } : at; // typed on while it was saved
+      if (newer && !reset) return { ...at, clash: true, failed: false };
+      return now ? untouched(now.text) : reset || at.clash ? at : { ...at, failed: true };
     });
   };
   const leave = () => {
@@ -159,6 +176,12 @@ export function TopicField(props: {
     lock.lock();
   };
   const takeNew = () => { setEdit(untouched(shown)); lock.lock(); };
+  const again = () => {
+    const value = text && topicWrite({ ...text, text: edit.base }, draft);
+    if (value === undefined) setEdit(untouched(shown));
+    else void write(value, edit.base);
+    lock.lock();
+  };
   const hasDefault = text?.hasDefault === true;
   const confirming = lock.state === 'confirm';
   return (
@@ -185,6 +208,7 @@ export function TopicField(props: {
         {confirming && <div class="sec-confirm" role="alert">{confirmText(mode, topic)}</div>}
       </div>
       {edit.clash && props.editable && <Clash now={shown} busy={busy} onMine={saveMine} onNew={takeNew} />}
+      {edit.failed && props.editable && <Unsaved busy={busy} onAgain={again} onDiscard={takeNew} />}
     </div>
   );
 }
