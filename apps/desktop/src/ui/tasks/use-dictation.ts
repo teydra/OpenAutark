@@ -2,7 +2,8 @@
 // lib/dictation.ts – the same path the chat composer uses). Offered only where it gives text (lib/dictation.ts dictationNote is empty); the words are
 // appended to the field. B-082: a take (or a piece of it) that was not heard is kept: a lasting toast offers "Transcribe
 // again", whose words are appended, too – an Add while they are heard waits for them (chat/composer/field-words.ts). The Tasks
-// line keeps it besides as a chip (keepOf), so it survives a restart and goes with the task. A field that goes away
+// line keeps it besides as a chip (keepOf), so it survives a restart and goes with the task – and the sound of a take that was
+// heard, for the hearing model's better words and for whoever works on the task (2.1.114, line-takes.ts). A field that goes away
 // mid-dictation ends it into that line; one without a line of its own (the feedback form) cancels it. While a take
 // starts, records or is transcribed, `cancel` is the line's + turned × (LineExtras.tsx LinePlus). Adding while a take
 // records or is transcribed takes its words with it (settle – feedback FCMWNZ0H 20.11.2026, the composer's Send alike).
@@ -38,13 +39,14 @@ export interface FieldDictation {
 /** Stops `key`'s running take: its words ('' when none). A piece that was not heard is offered again, its words go to `append`. */
 export async function stopFieldTake(key: string, append: (said: string) => void): Promise<string> {
   if (dictating.peek() !== key) return '';
-  const outcome = await stopDictation({ attach: false });
   const line = keepOf(key);
+  const outcome = await stopDictation({ attach: false, sound: line !== undefined });
   for (const piece of outcome.kept ?? []) {
     const kept = line ? uploadedChip(piece) : piece;
     if (line && !heldKey(kept.fileId)) line.add(kept); // one still held joins the line once it is uploaded (voice.ts flushHeld)
     if (!outcome.unheard) offerRetry(kept, append, outcome.error, key);
   }
+  if (outcome.sound && outcome.text) line?.take(outcome.sound, outcome.text);
   return outcome.text ?? '';
 }
 

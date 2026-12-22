@@ -19,29 +19,27 @@ import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Runs programs in the phone's Linux while Autark is not on the screen: a foreground service, because Android ends an app's child
- * processes soon after the app itself is no longer in front. In this first stage (build type phonepc, no store and no website
- * carries it) it takes one shell line per start and leaves its output in a file; the next stage starts Autark's runtime with it.
+ * The emulator test's way in (build type phonepc; no store and no website carries it): takes one shell line per start, runs it in the
+ * phone's Linux and leaves its output in a file. What a person gets is PhonePcService, which starts Autark's runtime and no lines.
  * Owns: the notice, the wake lock while something runs, and per command logs/<name>.log and logs/<name>.exit.
  * Never: is reachable for another app (not exported), or runs a line on the main thread.
  */
-public final class PhonePcService extends Service {
+public final class TestShellService extends Service {
     static final String COMMAND = "command";
     static final String NAME = "name";
-    private static final String CHANNEL = "phonepc";
-    private static final int NOTICE = 7301;
+    private static final String CHANNEL = "phonepc-test";
+    private static final int NOTICE = 7302;
 
     private final ExecutorService work = Executors.newCachedThreadPool();
-    private final AtomicInteger running = new AtomicInteger();
+    private int running;
     private LinuxHome home;
     private PowerManager.WakeLock awake;
 
     @Override public void onCreate() {
         super.onCreate();
-        home = new LinuxHome(this);
+        try { home = AndroidPhone.linux(this); } catch (IOException e) { throw new IllegalStateException(e); }
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Autark on this phone", NotificationManager.IMPORTANCE_LOW));
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:phonepc");
         awake.setReferenceCounted(false);
@@ -54,15 +52,20 @@ public final class PhonePcService extends Service {
         else startForeground(NOTICE, notice);
         String command = intent == null ? null : intent.getStringExtra(COMMAND);
         String name = intent == null ? null : intent.getStringExtra(NAME);
-        if (command == null || name == null || !name.matches("[a-z0-9-]{1,40}")) { if (running.get() == 0) stopSelf(startId); return START_NOT_STICKY; }
-        running.incrementAndGet();
-        awake.acquire(60 * 60_000L);
+        if (command == null || name == null || !name.matches("[a-z0-9-]{1,40}")) { if (idle()) stopSelf(startId); return START_NOT_STICKY; }
+        begin();
         work.execute(() -> {
             try { run(command, name); }
-            finally { if (running.decrementAndGet() == 0) { awake.release(); stopSelf(startId); } }
+            finally { end(startId); }
         });
         return START_NOT_STICKY;
     }
+
+    // Counting and the lock are one step: a line that begins while the last one ends keeps the phone awake.
+    @android.annotation.SuppressLint("WakelockTimeout") // a line runs as long as it runs; the test ends the app
+    private synchronized void begin() { running++; awake.acquire(); }
+    private synchronized void end(int startId) { if (--running == 0) { awake.release(); stopSelf(startId); } }
+    private synchronized boolean idle() { return running == 0; }
 
     private void run(String command, String name) {
         File log = new File(home.logs, name + ".log");
@@ -70,7 +73,7 @@ public final class PhonePcService extends Service {
         exit.delete();
         String code;
         try {
-            home.prepare(line -> append(new File(home.logs, "prepare.log"), line + "\n"));
+            home.prepare((step, done, total) -> { });
             code = String.valueOf(home.run(Arrays.asList("/bin/sh", "-c", command), log));
         } catch (IOException | InterruptedException | RuntimeException e) {
             StringWriter text = new StringWriter();

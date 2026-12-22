@@ -107,6 +107,8 @@ public final class OutboxTest {
             agreement(new File(root, "agreement"));
             toChat(new File(root, "chat"));
             toChatFiles(new File(root, "chat-files"));
+        spokenInChat(new File(root, "chat-spoken"));
+        spokenInTask(new File(root, "task-spoken"));
             pieces();
             wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
                     source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"));
@@ -315,6 +317,52 @@ public final class OutboxTest {
         check(outbox.entries().isEmpty(), "a line without its chat never goes anywhere else");
     }
 
+    /** 2.1.114: spoken words in a chat line name the recording they were heard from, whatever id it gets; words a person changed name none. */
+    private static void spokenInChat(File folder) throws Exception {
+        Outbox outbox = new Outbox(folder);
+        String name = BubbleChat.dictationName(2000, 1), line = "Bitte schreib dem thomas, danke";
+        Map<String, Object> mia = BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1));
+        mia.put("spoken", List.of(BubbleChat.spokenAt(line, "schreib dem thomas", name)));
+        check(BubbleChat.spokenAt("Schreib dem Tommy", "schreib dem thomas", name) == null, "changed words are the person's");
+        outbox.put(HERE, line, List.of(new Outbox.Part("Plan.pdf", "application/pdf", new byte[] {1}), new Outbox.Part(name, "audio/wav", new byte[] {2})), 1, mia);
+        List<Map<String, Object>> sent = new ArrayList<>();
+        int[] ids = { 0 };
+        Outbox.Round round = new Outbox(folder).round((method, params) -> { // a new process: the takes are in the entry on the disk
+            if (method.equals("messages.send")) { sent.add(params); return Json.map("id", "m1"); }
+            return Json.map("received", 1, "file", Json.map("id", "file_" + ++ids[0]));
+        }, HERE);
+        check(round.sent.size() == 1, "it went out");
+        Map<?, ?> marks = (Map<?, ?>) sent.get(0).get("marks");
+        Map<?, ?> take = (Map<?, ?>) ((List<?>) marks.get("dictated")).get(0);
+        check("file_2".equals(take.get("file")), "the recording, not the other file");
+        check(line.substring(((Number) take.get("start")).intValue(), ((Number) take.get("end")).intValue()).equals("schreib dem thomas"), "exactly the spoken words");
+        check("phone".equals(sent.get(0).get("via")), "still said to come from the phone");
+        check(!BubbleChat.chatLine("ch_1", "typed", "c", List.<String[]>of(new String[] { "f", "a.pdf" })).containsKey("marks"), "a typed line has none");
+    }
+
+    /** 2.1.114: a spoken to-do names its recording, too – it stays a task, also read again from the disk; an Autark that takes no such words gets the line without them. */
+    private static void spokenInTask(File folder) throws Exception {
+        String name = BubbleChat.dictationName(2000, 1), line = "fahr nach Verona";
+        for (boolean older : new boolean[] { false, true }) {
+            File place = new File(folder, older ? "older" : "now");
+            Outbox.Entry entry = new Outbox(place).putAll(HERE, line, List.of(new Outbox.Part(name, "audio/wav", new byte[] {2})), 1,
+                    Json.map("spoken", List.of(BubbleChat.spokenAt(line, line, name)))).get(0);
+            check("task".equals(entry.kind), "a task: " + entry.kind);
+            List<Map<String, Object>> sent = new ArrayList<>();
+            Outbox.Round round = new Outbox(place).round((method, params) -> { // a new process
+                if (!method.equals("tasks.addLine")) return Json.map("received", 1, "file", Json.map("id", "file_1"));
+                sent.add(params);
+                if (older && params.containsKey("marks")) throw new Outbox.Refused("Unknown parameter marks.", "bad_request");
+                return Json.map("tasks", List.of(Json.map("id", "task_1")), "failed", List.of());
+            }, HERE);
+            check(round.sent.size() == 1 && sent.size() == (older ? 2 : 1), "it went out: " + sent);
+            Map<?, ?> take = (Map<?, ?>) ((List<?>) ((Map<?, ?>) sent.get(0).get("marks")).get("dictated")).get(0);
+            check("file_1".equals(take.get("file")) && ((Number) take.get("end")).intValue() == line.length(), "the recording and its words: " + take);
+            Map<String, Object> last = sent.get(sent.size() - 1);
+            check(last.containsKey("marks") != older && last.containsKey("attachments") && line.equals(last.get("text")) && "phone".equals(last.get("from")), "the words and the sound either way: " + last);
+        }
+    }
+
     /** Files of a chat line: an id Autark no longer knows goes up again once; more than one line takes go behind it in the same chat. */
     private static void toChatFiles(File folder) throws Exception {
         Map<String, Object> mia = BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1));
@@ -463,7 +511,7 @@ public final class OutboxTest {
     /** TodoButton: Send and the hold put an entry, one loop sends it with the waiting rule, no ping, a late answer reconnects. */
     private static void wiring(String button, String link) throws Exception {
         check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to);")
-                && button.contains("entry = put(company, text, new TodoPost(), page, voice, choice, wasLocked, null);"), "Send and the hold put an entry, the hold always a task");
+                && button.contains("entry = put(company, text, said, page, voice, choice, wasLocked, null);"), "Send and the hold put an entry, the hold always a task");
         check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
         check(button.contains("sendOutbox(); // the link stands (again)") && link.contains("tellLinked(); // the link stands (again)"), "a link that stands again starts a round");
         check(button.contains("if (refused.late) link.reconnect();") && !button.contains("alive(") && !link.contains("boolean alive(") && !link.contains("todos.speechLanguage"), "no ping; a socket that answered nothing is dropped");

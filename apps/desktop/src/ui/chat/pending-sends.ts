@@ -21,6 +21,7 @@ import { heldAttachment, heldKey, takeStore } from '../lib/take-store.ts';
 import { draftFor, flushDraft, isBlank, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
 import { joinMarks } from './composer/draft-marks.ts';
 import { markDictated } from './composer/draft-speech.ts';
+import { keepTake, renameTakes } from './composer/draft-takes.ts';
 import { noteSavedKeys } from './message-keys.ts';
 
 /** A line as the outbox keeps it until a PC has it: the sent Draft, and what goes to the PC. */
@@ -39,7 +40,7 @@ export interface OutboxLine extends Draft {
   speech?: SpeechMeta;
   /** The hidden marks that fit `body` (the draft's `marks` fit its `text`). */
   sentMarks?: TextMarks;
-  /** The held chips' audio by chip fileId. */
+  /** The held chips' audio by chip fileId, and that of the draft's takes (composer/draft-takes.ts). */
   held?: Record<string, Blob>;
 }
 
@@ -103,6 +104,7 @@ interface Showing {
   replyTo?: string;
   as?: MessageLevel;
   speech?: SpeechMeta;
+  sentMarks?: TextMarks;
 }
 
 const inList = (conversationId: string, id: string): Message | undefined => messages.get(conversationId)?.peek().find((message) => message.id === id);
@@ -113,11 +115,12 @@ function show(line: Showing, pending?: Pending): void {
   const before = inList(line.conversationId, line.id);
   if (before && !isSending(before)) return; // a PC's row is there already: it is never made a sending line again
   const recording = line.speech?.recording; // a voice message looks like one from the start (as the PC will store it)
+  const dictated = line.sentMarks?.dictated?.filter((span) => span.file); // and a take's recording is no file to look at (message-rows.ts takesOf)
   putMessage({
     id: line.id, conversationId: line.conversationId, seq: 0, authorId: 'human', authorKind: 'human', kind: 'text',
     body: line.body, attachments: [...line.attachments], mentions: [...(line.mentions ?? [])],
     priority: line.as === 'important' ? 'important' : 'normal', ...(line.replyTo ? { replyTo: line.replyTo } : {}),
-    state: 'sending', silent: line.as === 'silent', meta: { ...(recording ? { dictation: { fileId: recording } } : {}), ...(pending ? { pending } : {}) }, createdAt: before?.createdAt ?? line.at,
+    state: 'sending', silent: line.as === 'silent', meta: { ...(recording ? { dictation: { fileId: recording } } : {}), ...(dictated?.length ? { marks: { dictated } } : {}), ...(pending ? { pending } : {}) }, createdAt: before?.createdAt ?? line.at,
   }, true, false);
 }
 
@@ -200,13 +203,15 @@ async function withFiles(line: OutboxLine): Promise<ParamsOf<'messages.send'>> {
   const lost = line.attachments.filter((file) => heldKey(file.fileId) && !line.held?.[file.fileId]);
   if (lost.length) throw new UploadRefused(`${lost.map((file) => file.name).join(', ')} could not be recovered`); // never the words alone
   const attachments: Attachment[] = [];
+  const names = new Map<string, string>();
   let { speech } = line;
   for (const file of line.attachments) {
     const sent = heldKey(file.fileId) ? await uploadFile(line.held![file.fileId]!, file.name, { conversationId: line.conversationId }) : file;
     attachments.push(sent);
+    names.set(file.fileId, sent.fileId);
     if (speech?.recording === file.fileId) speech = { ...speech, recording: sent.fileId }; // a voice message names its recording as uploaded
   }
-  return paramsOf({ ...line, speech }, attachments);
+  return paramsOf({ ...line, speech, sentMarks: renameTakes(line.sentMarks, names) }, attachments);
 }
 
 /** A refused line back into the field, beside what the person wrote meanwhile; its held pieces are held chips again. */
@@ -215,6 +220,7 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   let recording: string | undefined;
   for (const file of line.attachments) {
     const blob = heldKey(file.fileId) ? line.held?.[file.fileId] : undefined;
+    if (line.marks?.dictated?.some((span) => span.file === file.fileId)) { keepTake(line.conversationId, file, blob); continue; } // its words name it again
     const back = !heldKey(file.fileId) ? file : blob && heldAttachment(await takeStore.hold(blob, file.name, line.conversationId));
     if (back) files.push(back);
     if (back && file.fileId === line.speech?.recording) recording = back.fileId;
@@ -286,13 +292,13 @@ async function heldOf(files: readonly Attachment[]): Promise<Record<string, Blob
  * Shows the line at once, keeps it (`kept` runs once the outbox holds it) and gives it to the PC; true once a PC has it
  * (false: it waits for one, or was refused and is back in the field).
  */
-export async function queueLine(line: Omit<OutboxLine, 'held'>, kept?: () => void): Promise<boolean> {
+export async function queueLine(line: OutboxLine, kept?: () => void): Promise<boolean> {
   waiting.add(line.id);
   show(line);
   outcomes.set(line.id, 'waiting');
   // a chat's lines are kept one after another: a line that reads its recordings from storage is not overtaken by the next Send
   const turn = preparing.get(line.conversationId);
-  const prepared = (async () => { await turn; const held = await heldOf(line.attachments); return box.put(held ? { ...line, held } : line); })();
+  const prepared = (async () => { await turn; const chips = await heldOf(line.attachments.filter((file) => !line.held?.[file.fileId])); return box.put(chips ? { ...line, held: { ...line.held, ...chips } } : line); })();
   const tail = prepared.then(() => undefined, () => undefined);
   preparing.set(line.conversationId, tail);
   void tail.then(() => { if (preparing.get(line.conversationId) === tail) preparing.delete(line.conversationId); });

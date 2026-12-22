@@ -3,7 +3,8 @@
      for adding phone use (SelfUpdate, PhoneUseUpgrade; the person still allows "Install unknown apps" for Autark once),
      UpdateReceiver for the install session's status and the "installed" notification after MY_PACKAGE_REPLACED, and the
      one ask for Android's battery exemption (BatteryExempt, phone use behind a dark screen).
-     Also owns the website-only shared-file permission and native owner disclosure. Never: part of the Play build. -->
+     Also owns the website-only shared-file permission and native owner disclosure, and the phone as a PC (docs/PHONE_RUNTIME.md): the
+     service that runs its Linux and the page of licences; it runs only after the person switched it on. Never: part of the Play build. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- From Android 12: lets SelfUpdate's USER_ACTION_NOT_REQUIRED count, so Android may install Autark's own update
@@ -20,10 +21,17 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- The phone as a PC. specialUse, not dataSync: Android 15 ends a dataSync service after six hours a day, and an agent's work
+         has no such end. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="29" />
     <application android:requestLegacyExternalStorage="true">
         <activity android:name=".phoneuse.FilesDisclosure" android:exported="false" />
+        <activity android:name=".phonepc.LicencesActivity" android:exported="false" android:label="Licences" />
+        <service android:name=".phonepc.PhonePcService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Runs the person's own AI agents, their shell and their files on this phone while the app is not on the screen" />
+        </service>
         <receiver android:name=".UpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

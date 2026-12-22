@@ -15,6 +15,7 @@ import { addLine } from '../../tasks/line.ts';
 import { nowList } from '../../tasks/now.ts';
 import { bad, id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
+import { cleanMarks, type TextMarks } from '../../../shared/voice/marks.ts';
 import { attachmentsOf } from './messages.ts';
 
 
@@ -32,6 +33,7 @@ export function register(table: HandlerTable): void {
       picked: { type: ['string', 'null'] },
       dropped: { type: ['array', 'null'], maxItems: 20 },
       from: { type: ['string', 'object', 'null'], description: 'the door: phone, float or { chat } (its origin)' },
+      marks: { type: ['object', 'null'], description: 'which words of text were spoken with which attached recording ({ dictated: [{ start, end, file }] })' },
     },
     required: ['clientId'],
     additionalProperties: false,
@@ -72,7 +74,7 @@ export function register(table: HandlerTable): void {
 }
 
 /** The keys tasks.addLine takes – the person's variant checks them (people/rpc-tasks.ts); the owner's are its schema above. */
-export const LINE_KEYS = ['text', 'clientId', 'attachments', 'quest', 'slotAt', 'picked', 'dropped', 'from'];
+export const LINE_KEYS = ['text', 'clientId', 'attachments', 'quest', 'slotAt', 'picked', 'dropped', 'from', 'marks'];
 
 /** Where the line comes from (shared/model/task-center.ts LineFrom); whether the caller reads that chat or message is runtime/tasks/line.ts's. */
 function fromOf(o: Obj): LineFrom | undefined {
@@ -85,13 +87,15 @@ function fromOf(o: Obj): LineFrom | undefined {
 }
 
 /** The checked text, idempotency key, slot time, phrase choice and source of a tasks.addLine call (shared by the person's variant). */
-export function lineOf(o: Obj): { text: string; clientId: string; slotAt?: number; picked?: string; dropped?: string[]; from?: LineFrom } {
+export function lineOf(o: Obj): { text: string; clientId: string; slotAt?: number; picked?: string; dropped?: string[]; from?: LineFrom; marks?: TextMarks } {
   const slotAt = optNum(o, 'slotAt', { min: 0 });
   const picked = optText(o, 'picked', { max: 200 });
   const dropped = optStrings(o, 'dropped', { maxItems: 20, max: 200 });
   const from = fromOf(o);
+  const line = optText(o, 'text', { max: LINE_TEXT_MAX, multiline: true, allowEmpty: true }) ?? '';
+  const marks = cleanMarks(line, o.marks);
   return {
-    text: optText(o, 'text', { max: LINE_TEXT_MAX, multiline: true, allowEmpty: true }) ?? '', clientId: text(o, 'clientId', { max: 100 }),
-    ...(slotAt !== undefined ? { slotAt } : {}), ...(picked ? { picked } : {}), ...(dropped ? { dropped } : {}), ...(from ? { from } : {}),
+    text: line, clientId: text(o, 'clientId', { max: 100 }),
+    ...(slotAt !== undefined ? { slotAt } : {}), ...(picked ? { picked } : {}), ...(dropped ? { dropped } : {}), ...(from ? { from } : {}), ...(marks ? { marks } : {}),
   };
 }

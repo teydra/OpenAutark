@@ -51,7 +51,8 @@ import { SaveSecurity, ScopeList, SwitchRow, type SecuritySaver } from './securi
 type Topics = Partial<Record<SecurityTopic, TopicText>>;
 
 /**
- * The shown mode's topic texts (null: this session may not read them – `error` says why); again after a text changed – on
+ * The shown mode's topic texts (null: none could be read – `error` says why; one read before stays when a later read fails:
+ * the fields hold words being typed); again after a text changed – on
  * another device, in a second window, in its file (22.12.2026, task 2.1.91: an open page kept the old text until it was
  * loaded anew) –, a settings change (the name and who uses this PC are part of the defaults) or a reconnect.
  */
@@ -71,27 +72,28 @@ function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: Topic
     const at = latest.current;
     if (at?.mode === mode) loaded.set({ mode, topics: { ...at.topics, [text.topic]: text } });
   };
-  return [loaded.error ? null : now?.topics, saved, loaded.error];
+  const kept = can('security.topics') ? now?.topics : undefined;
+  return [loaded.error ? kept ?? null : now?.topics, saved, loaded.error];
 }
 
 /**
  * `editable`: the texts; `switches`: the switches (on a member's PC a CEO's word, 2.1.83); `texts` false: none shown (another
- * PC's); `failed`: why the texts could not be read – one plain line in their place and no field.
+ * PC's); `failed`: why the texts could not be read – one plain line in their place and no field, or above the texts read before.
  */
 interface Shown {
   mode: SecurityMode; security: SecuritySettings; topics: Topics | undefined; editable: boolean; switches: boolean; saved: (text: TopicText) => void;
   texts?: false; failed?: string | null;
 }
 
-/** The line where the texts should be when they could not be read; a session that may not read them (a member) hears why. */
+/** The line where the texts should be, or above them, when they could not be read; a session that may not read them (a member) hears why. */
 const failedLine = (props: Shown) => (!props.failed ? null : can('security.topics')
-  ? <Note tone="error">{`Could not read the security texts: ${props.failed}`}</Note>
+  ? <Note tone="error">{`Could not read the security texts${props.topics ? ' again' : ''}: ${props.failed}`}</Note>
   : <Note tone="muted">Only the owner of the organisation sees and changes these texts.</Note>);
 
 /** A text field of the shown mode; `under` = it sits under its switch. A text with a default is an agreement in both modes. */
 function Topic(props: Shown & { topic: SecurityTopic; under?: boolean }) {
   const { mode, topic } = props;
-  if (props.failed) return null; // no empty grey fields that read as "nothing agreed" (review of PR 920)
+  if (props.failed && !props.topics) return null; // no empty grey fields that read as "nothing agreed" (review of PR 920)
   const text = props.topics?.[topic];
   const ruled = text?.hasDefault === true;
   const plain = props.under && plainNote(mode, topic, ruled);
@@ -132,7 +134,7 @@ function SecureGroups(props: Shown) {
           </div>
         ))}
       </Group>
-      {props.texts !== false && !props.failed && <Group title="Agreements" hint="These are written agreements, not access controls. They do not override the switches above. Agents can suggest a change, but a person must apply it here.">
+      {props.texts !== false && (props.topics || !props.failed) && <Group title="Agreements" hint="These are written agreements, not access controls. They do not override the switches above. Agents can suggest a change, but a person must apply it here.">
         {SECURE_EXTRA_TOPICS.map((topic) => <div key={topic} class="sec-block"><Topic {...props} topic={topic} /></div>)}
       </Group>}
     </>

@@ -6,7 +6,7 @@
 // Owns: the two pure selection rules. Never: reads signals, RPC or any store.
 
 import { HUMAN_ID } from '../ids.ts';
-import { isManager } from '../model/agent-kind.ts';
+import { DOUBLE_TEMPLATE, isManager } from '../model/agent-kind.ts';
 import { directPair, type ConversationSummary } from '../model/chat.ts';
 import type { Agent } from '../model/org.ts';
 import { byId, depthOf } from '../model/org-chain.ts';
@@ -18,11 +18,12 @@ export type ManagerChatInput = Pick<ConversationSummary, 'id' | 'settings' | 'me
 /**
  * The person's personal manager – the one answer everywhere (07.12.2026): among the managers (model/agent-kind.ts) the
  * top of the org first, then the manager template (B-078: a department head beside it is never taken for it), oldest first.
+ * Never a double, which a helper of its own makes a manager too: it answers only what it was given (3.1.33).
  */
 export function managerAgent(list: readonly Agent[]): Agent | undefined {
   const map = byId(list);
   return list
-    .filter((agent) => !agent.archivedAt && isManager(agent, list))
+    .filter((agent) => !agent.archivedAt && agent.template !== DOUBLE_TEMPLATE && isManager(agent, list))
     .sort((a, b) => depthOf(map, a) - depthOf(map, b) || Number(a.template !== 'manager') - Number(b.template !== 'manager')
       || a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
 }

@@ -133,6 +133,26 @@ test('recover (Q4): an open ask of an agent without a line gets it – quiet, an
   assert.equal(h.tasks.get(old.id)!.messageId, task.messageId);
 });
 
+test('3.1.32: the app ended between the ask\'s line and the to-do naming it – the next start finds that line and writes no second one', async () => {
+  const h = setup();
+  const id = String((await h.ask()).data?.taskId);
+  const line = h.tasks.get(id)!.messageId;
+  h.db.run('UPDATE tasks SET message_id = NULL WHERE id = ?', [id]); // the second write never came
+  new TaskOwnership(h.s).recover();
+  assert.equal(h.tasks.get(id)!.messageId, line);
+  assert.equal(h.chats.messages(id, { limit: 50 }).filter((row) => row.authorId === 'ag_tom').length, 1);
+});
+
+test('3.1.32: the repair at start reaches every ask without a line, however long the person\'s list is', () => {
+  const h = setup();
+  const ask = (title: string) => h.tasks.create({ title, notes: 'The build waits for it.', assigneeKind: 'human', createdBy: 'ag_tom' }).id;
+  const first = ask('Plug in the signing stick');
+  for (let i = 0; i < 510; i++) h.tasks.create({ title: `Errand ${i}`, assigneeKind: 'human', createdBy: HUMAN_ID });
+  const last = ask('Unplug the signing stick');
+  new TaskOwnership(h.s).recover();
+  assert.deepEqual([first, last].map((id) => typeof h.tasks.get(id)!.messageId), ['string', 'string']);
+});
+
 test('an ask without what and why is refused at the tool – a timer asks nothing and is exempt', async () => {
   const h = setup();
   const bare = await h.call('ag_tom', 'tasks.add', { title: 'Ship it?', for: 'person', notes: NOTES, ask: { type: 'choice', options: ['Yes', 'No'] } });

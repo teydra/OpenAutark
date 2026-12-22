@@ -15,6 +15,7 @@ import type { BubbleCall } from '../shared/api/desktop.ts';
 import { newId } from '../shared/ids.ts';
 import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
+import { SpokenTakes } from './float-spoken.ts';
 import type { FloatAction, FloatDeps, FloatShot, FloatView, FloatWindow } from './float-bar-types.ts';
 import { HOME_SNAP } from '../shared/brand/autark-mark.ts';
 import { QUICK_WORDS, quickLines, quickTarget, type QuickLine } from './float-quick.ts';
@@ -46,6 +47,7 @@ export class FloatBar {
   private details: QuickLine[] | null = null; private detailsRound = 0; // the quick area: open with its lines, or closed
   private holdShot: FloatShot | null = null; // the screen at a hold's start (until the release)
   /** Recordings nobody could hear yet, in order; heard again by itself, or sent along as audio. */
+  private readonly spoken = new SpokenTakes();
   private readonly held = new HeldAudio({
     later: (ms, fn) => this.later(ms, fn), hear: async (wav) => (await this.transcribe(wav)).trim(), busy: () => this.busy,
     heard: (words) => this.addWords(words), log: (line) => this.deps.log(line),
@@ -382,7 +384,7 @@ export class FloatBar {
 
   private async transcribe(data: Uint8Array): Promise<string> {
     const fileId = await this.upload(`dictation-${Date.now()}.wav`, 'audio/wav', data);
-    return (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text;
+    return this.spoken.add(fileId, (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text);
   }
 
   private async hear(wav: string): Promise<void> {
@@ -417,7 +419,8 @@ export class FloatBar {
         const name = `dictation-${index + 1}.wav`;
         attachments.push({ fileId: await this.upload(name, 'audio/wav', wav), name });
       }
-      const { tasks: [task] } = await this.deps.rpc.call('tasks.addLine', { text: this.text.trim(), attachments, clientId: this.clientId, from: 'float' }, 60_000);
+      const { tasks: [task] } = await this.deps.rpc.call('tasks.addLine', { text: this.text.trim(), ...this.spoken.along(this.text.trim(), attachments, audio.length), clientId: this.clientId, from: 'float' }, 60_000);
+      this.spoken.sent(this.text);
       if (call && task.assigneeKind === 'agent' && task.assigneeId) {
         const chat = await this.deps.rpc.call('chats.direct', { memberId: task.assigneeId });
         this.startCall(chat.id); // the window stays where it is: the pill shows the call

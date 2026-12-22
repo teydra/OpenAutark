@@ -52,7 +52,7 @@ test('a colleague\'s /todo: from a chat she is in it stands with that chat as or
 test('wiring: the bubble, the float bar and /todo send through tasks.addLine with their own name and no receiver of their own', () => {
   const desktop = (file: string) => readFileSync(new URL(`../../../src/${file}`, import.meta.url), 'utf8');
   const android = (file: string) => readFileSync(new URL(`../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/${file}`, import.meta.url), 'utf8');
-  assert.match(desktop('main/float-bar.ts'), /rpc\.call\('tasks\.addLine', \{ text: this\.text\.trim\(\), attachments, clientId: this\.clientId, from: 'float' \}/);
+  assert.match(desktop('main/float-bar.ts'), /rpc\.call\('tasks\.addLine', \{ text: this\.text\.trim\(\), \.\.\.this\.spoken\.along\(this\.text\.trim\(\), attachments, audio\.length\), clientId: this\.clientId, from: 'float' \}/);
   assert.match(desktop('ui/chat/composer/slash.ts'), /rpc\.call\('tasks\.addLine', \{ text, clientId: newId\('up'\), from: \{ chat: chat\.id \}, \.\.\.\(asPart/);
   const bubble = android('BubbleChat.java');
   assert.match(bubble, /static final String FROM = "phone";/);
@@ -60,10 +60,10 @@ test('wiring: the bubble, the float bar and /todo send through tasks.addLine wit
   for (const door of [desktop('main/float-bar.ts'), desktop('ui/chat/composer/slash.ts'), bubble]) assert.doesNotMatch(door, /tasks\.addLine[^\n]*target/, 'the door\'s own default receiver');
   // The bubble's send goes through its durable outbox (Einfach-Runde 2 point 26): one tasks.addLine per entry, its client id the task's.
   const outbox = android('Outbox.java');
-  assert.match(outbox, /try \{ result = wire\.call\("tasks\.addLine", BubbleChat\.addLine\(entry\.text, entry\.clientId, attachments\(entry, wire\)\)\)/);
+  assert.match(outbox, /try \{ result = wire\.call\("tasks\.addLine", BubbleChat\.addLine\(entry\.text, entry\.clientId, attachments\(entry, wire\), spoken\)\)/);
   assert.equal(outbox.match(/wire\.call\("tasks\.addLine", /g)!.length, outbox.match(/wire\.call\("tasks\.addLine", BubbleChat\.addLine\(entry\.text, entry\.clientId, /g)!.length, 'every try is the same line');
   // Only a line written into an opened row of the bubble's list is no task (19.12.2026): its entry says so, and it goes into that chat.
-  assert.match(outbox, /if \("chat"\.equals\(entry\.kind\)\) return toChat\(entry, wire\);\s*Object result;\s*try \{ result = wire\.call\("tasks\.addLine"/);
+  assert.match(outbox, /if \("chat"\.equals\(entry\.kind\)\) return toChat\(entry, wire\);\s*Object result, spoken = [^;]+;\s*try \{ result = wire\.call\("tasks\.addLine"/);
   assert.equal(outbox.match(/wire\.call\("messages\.send", /g)!.length, outbox.match(/wire\.call\("messages\.send", BubbleChat\.chatLine\(chat, entry\.text, entry\.clientId, /g)!.length);
-  assert.match(android('TodoButton.java'), /outbox\.putAll\(company, body, parts, System\.currentTimeMillis\(\), to == null \? null : BubbleNow\.to\(to\)\)/);
+  assert.match(android('TodoButton.java'), /chat = to == null \? null : BubbleNow\.to\(to\);[\s\S]{0,200}outbox\.putAll\(company, body, parts, System\.currentTimeMillis\(\), chat\)/);
 });

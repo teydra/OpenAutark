@@ -13,6 +13,7 @@
 - `main/old-profile.ts` - sets aside an unopenable older-schema profile at startup so the app starts instead of the repair screen | worth a look: startup data-moving logic at index.ts top; check it cannot move a good profile
 - `main/protocols` - app://, wf-sandbox:// and wf-file:// protocol handlers and pure URL/CSP rules
 - `main/capture.ts` - screen and window capture for computer use and feedback screenshots (desktopCapturer, capturePage) | worth a look: workspace-capture.ts also captures pages, two capture paths
+- `main/runtime-exit.ts` - the log's words for a runtime that ended unasked: the exit code named, this PC's memory now and just before it
 - `main/runtime-host.ts` - forks and supervises the runtime utility process: handshake, crash restart with backoff, drain on stop | worth a look: runtime-host.ts:129-153 stop/drain('quit'|'update'); crash-restart backoff vs runtime-link.ts reconnect
 - `main/workspace-tabs.ts` - persists side-tabs.json: tabs per space with shown tab and order | worth a look: overlaps workspace-shown.ts, workspace-marks.ts, workspace-tab-memory.ts state
 - `main/window.ts` - the one app BrowserWindow: hardened, bounds persistence, close handling; CAN CLOSE/HIDE app window | worth a look: window.ts:216-224 close handler preventDefault when voice live (window stays hidden/minimized, close may be swallowed), :64,214-215 letGo, :104 delayed close, :116 close(), :272 crash-box 'Close window'

@@ -51,6 +51,14 @@ function service(options: { platform?: NodeJS.Platform; host?: Host; services?: 
   return { computer, helper, host: h };
 }
 
+test('a PC that can never have a screen (Autark on a phone) offers no mouse and keyboard, and says why', async () => {
+  assert.equal(service({ platform: 'linux', host: host({ kind: 'node' }) }).computer.canControl(), true, 'a headless Linux PC may have a display');
+  const { computer, helper } = service({ platform: 'linux', host: host({ kind: 'node', noScreen: true }) });
+  assert.equal(computer.canControl(), false);
+  await assert.rejects(computer.click({ x: 1, y: 1 }), /Linux on a phone and has no screen\. Shell, files and git work/);
+  assert.deepEqual(helper.ops(), []);
+});
+
 test('human priority: recent input that is not ours pauses every input action', async () => {
   let now = 100_000;
   const { computer, helper, host: h } = service({ now: () => now });
