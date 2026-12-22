@@ -169,11 +169,13 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
 
-    /// A company goes: the web storage of its origin (`port`); nil when none is left – then all of 127.0.0.1 and the entrance's gate cookie.
-    func forgetWebData(port: Int?, completion: @escaping () -> Void) {
-        let store = webView.configuration.websiteDataStore
-        if let port = port { OriginWipe.run(port: port, in: store, done: completion); return }
-        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { completion() }
+    /// A company goes: the web storage of its origin (`port`), and with the `last` one what frames in its page kept for other hosts. Never all
+    /// of 127.0.0.1: WebKit carries that out seconds later, when a company joined meanwhile already has its page and the entrance's gate
+    /// cookie there (which is the app's own and names no company). `completion` hears whether the origin's storage is gone.
+    func forgetWebData(port: Int, last: Bool, completion: @escaping (Bool) -> Void) {
+        let store = webView.configuration.websiteDataStore, types = WKWebsiteDataStore.allWebsiteDataTypes()
+        if last { store.fetchDataRecords(ofTypes: types) { records in store.removeData(ofTypes: types, for: records.filter { $0.displayName != "127.0.0.1" }) {} } }
+        OriginWipe.run(port: port, in: store, done: completion)
     }
 
     @objc private func pullToRefresh(_ control: UIRefreshControl) {

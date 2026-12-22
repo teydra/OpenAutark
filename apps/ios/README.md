@@ -74,6 +74,7 @@ Ein Handy, das vor P5 gekoppelt wurde (Zeile ohne Zertifikat), fragt beim ersten
   Gerät der Firma zählt es nur mit einem Austritt, den ein gepinnter PC für den Schlüssel dieses Handys unterschrieben hat (`Proofs.leaves`). Nur
   die Firma vorn hat eine Verbindung; die übrigen hören es über einen kurzen stillen Blick (`Core/LeaveLook.swift`: beim Öffnen und bei neuem Netz, höchstens
   einmal je Minute). Web-Daten verliert nur die Firma, die geht (`App/OriginWipe.swift`; WebKit selbst kennt nur den gemeinsamen Host `127.0.0.1`).
+  WebKit braucht dafür manchmal viele Sekunden oder antwortet nie: Der Wunsch geht deshalb sofort an den PC, und ohne WebKits Ja löscht der nächste Start.
 
 ## Seite ↔ App
 

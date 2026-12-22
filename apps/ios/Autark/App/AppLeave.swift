@@ -74,13 +74,13 @@ extension AppModel {
         clearPage(key, port)
     }
 
-    /// The company of `key` is off the list: its page's data goes too, then a kept wish is told. The other companies keep theirs.
+    /// The company of `key` is off the list: a kept wish is told at once, and its page's data goes – WebKit may take many seconds for that
+    /// or never answer, so nothing waits for it; without its yes the next start tries again. The other companies keep theirs.
     func clearPage(_ key: String?, _ port: Int) {
-        bridge.forgetWebData(port: companies.ids.isEmpty ? nil : port) { [weak self] in
-            onMain {
-                if let key = key { self?.leaving.removed(key) }
-                self?.teller.tryNow()
-            }
+        if let key = key { leaving.offList(key) }
+        teller.tryNow()
+        bridge.forgetWebData(port: port, last: companies.ids.isEmpty) { [leaving] gone in
+            if gone, let key = key { leaving.removed(key) }
         }
     }
 
