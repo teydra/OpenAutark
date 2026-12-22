@@ -12,6 +12,7 @@ import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
 import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
 import { CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { callMicrophone } from '../../../src/ui/chat/call/call-sound.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import type { PhoneSound } from '../../../src/ui/chat/call/phone-sound.ts';
@@ -422,6 +423,18 @@ async function withMouths(options: Parameters<typeof harness>[0] = {}) {
   const voiceOn = (index: number) => { const remote = new FakeStream(); peers[index].ontrack?.({ track: remote.tracks[0] as unknown as MediaStreamTrack, streams: [remote as unknown as MediaStream] }); return remote; };
   return { h, e, leg, peers, audios, control, mouth, offers, sent, voiceOn };
 }
+
+test('media leg: its open microphone stands ready for the meeting\'s recorder – a chosen one takes its place, a hang-up takes it away', async () => {
+  const h = harness();
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  assert.equal(callMicrophone.value, h.mics[0].stream);
+  await leg.setInput('mic-2');
+  assert.equal(h.mics.length, 2);
+  assert.equal(callMicrophone.value, h.mics[1].stream);
+  leg.stop();
+  assert.equal(callMicrophone.value, null);
+});
 
 test('mouth: a second connection offers with the agentId, hears nobody, and plays on the same speaker', async () => {
   const kept = new Map<string, string>();

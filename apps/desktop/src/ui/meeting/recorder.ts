@@ -21,6 +21,7 @@ import { selfIdentity } from '../lib/self-identity.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { guestRoom } from './guest-host.ts';
+import { openOwnMicrophone } from './own-microphone.ts';
 import { RecordingFeed } from './recording-feed.ts';
 
 const SOUND_TYPE = 'audio/webm;codecs=opus';
@@ -50,7 +51,7 @@ function nameOf(conversationId: string, person: string): string {
   return guest ? `${guest.name} (guest)` : 'Guest';
 }
 
-interface Source { stream: MediaStream; close(): void }
+interface Source { stream?: MediaStream; close(): void }
 
 /** The sound of one call, ready before the recording starts; `begin` lets it out. */
 class CallMix {
@@ -80,21 +81,17 @@ class CallMix {
       effect(() => {
         const track = voiceOut.value?.conversationId === conversationId ? voiceOut.value.track : null;
         if (!track) this.drop(AGENTS);
-        else if (this.sources.get(AGENTS)?.stream.getAudioTracks()[0] !== track) this.hear(AGENTS, new MediaStream([track]));
+        else if (this.sources.get(AGENTS)?.stream?.getAudioTracks()[0] !== track) this.hear(AGENTS, new MediaStream([track]));
       }),
     );
   }
 
-  /** This person's microphone, one of its own: the call's may not be open when nobody else is there. */
+  /** This person's microphone: the call's own, or one of the recording's while the call has none (own-microphone.ts). */
   async openOwn(): Promise<void> {
-    const gain = this.context.createGain();
-    const listen = this.listener(OWN, HUMAN_ID);
-    const mic = await openMicrophone((samples, rate) => { if (!callMuted.peek()) listen(samples, rate); }, { sampleRate: PCM_RATE, blockMs: BLOCK_MS });
+    const mic = await openOwnMicrophone(this.context, this.limit, this.listener(OWN, HUMAN_ID), { sampleRate: PCM_RATE, blockMs: BLOCK_MS });
     if (this.closed) return mic.close();
-    const node = this.context.createMediaStreamSource(mic.stream);
-    node.connect(gain).connect(this.limit);
-    const off = effect(() => { gain.gain.value = callMuted.value ? 0 : 1; if (callMuted.value) this.feed?.pause(OWN); });
-    this.sources.set(OWN, { stream: mic.stream, close: () => { off(); node.disconnect(); gain.disconnect(); mic.close(); } });
+    const off = effect(() => { if (callMuted.value) this.feed?.pause(OWN); });
+    this.sources.set(OWN, { close: () => { off(); mic.close(); } });
   }
 
   begin(feed: RecordingFeed): void {

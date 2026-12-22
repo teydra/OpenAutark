@@ -20,6 +20,7 @@ import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
+import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { closePeer, Mouths, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
@@ -148,6 +149,7 @@ export class MediaLeg {
       return d.mic(inputConstraints(undefined));
     });
     if (this.closed) { this.release(); throw new Error('The call ended while it started.'); }
+    microphoneIn(this.stream, true);
     const pc = d.peer();
     this.pc = pc;
     const audio = d.audio();
@@ -191,6 +193,8 @@ export class MediaLeg {
     if (!track || !sender) { for (const one of next.getAudioTracks()) one.stop(); return; }
     track.enabled = !callMuted.peek();
     await sender.replaceTrack(track);
+    microphoneIn(next, true);
+    microphoneIn(this.stream, false);
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
     this.stream = next;
     this.micLevel = this.deps.meter(next);
@@ -299,6 +303,7 @@ export class MediaLeg {
   }
 
   private release(): void {
+    microphoneIn(this.stream, false);
     for (const track of this.stream?.getTracks() ?? []) track.stop();
     this.stream = null;
     silence(this.audio);

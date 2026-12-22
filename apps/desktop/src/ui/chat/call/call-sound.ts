@@ -1,6 +1,7 @@
 // C38: the sound of the people in this window's calls as it arrives, for the one that needs the streams themselves and not a
 // loudspeaker (meeting/recorder.ts records the meeting). people-call.ts, where every stream comes in, reports each here.
-// Owns: that list. Never: plays, sends or keeps sound. What this PC plays of its own agents is voice-out.ts.
+// The microphone a call has open stands here too, for the same listener (meeting/own-microphone.ts), which takes a copy of it.
+// Owns: these lists. Never: plays, sends or keeps sound. What this PC plays of its own agents is voice-out.ts.
 
 import { signal } from '@preact/signals';
 
@@ -18,4 +19,15 @@ export function soundArrived(key: string, sound: CallSound | null): void {
   const next = new Map(all);
   if (sound) next.set(key, sound); else next.delete(key);
   callSounds.value = next;
+}
+
+const microphones = new Set<MediaStream>();
+/** The microphone this window's call has open (the last one opened), or null. */
+export const callMicrophone = signal<MediaStream | null>(null);
+
+/** A call opened this microphone (`open`) or lets it go. */
+export function microphoneIn(stream: MediaStream | null | undefined, open: boolean): void {
+  if (!stream) return;
+  if (open) microphones.add(stream); else microphones.delete(stream);
+  callMicrophone.value = [...microphones].at(-1) ?? null;
 }
