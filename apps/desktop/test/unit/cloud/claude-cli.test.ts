@@ -95,6 +95,8 @@ test('each error text seen is sorted into the fault it means', () => {
   const limit = classify("You've hit your weekly limit · resets Dec 28, 4pm (Europe/Vienna)", now);
   assert.equal(limit.fault, 'limit');
   assert.equal(limit.freeAt, new Date(2026, 11, 28, 16).getTime());
+  const older = classify('Claude usage limit reached. Your limit will reset at 11pm (Europe/Vienna).', now);
+  assert.deepEqual([older.fault, older.freeAt], ['limit', new Date(2026, 11, 22, 23).getTime()]);
 });
 
 test('the hour a plan is free again is always ahead of now', () => {
@@ -103,6 +105,8 @@ test('the hour a plan is free again is always ahead of now', () => {
   assert.equal(resetsAt('resets 11pm', evening), new Date(2026, 11, 30, 23).getTime());
   assert.equal(resetsAt('resets Jan 2, 12am', evening), new Date(2027, 0, 2, 0).getTime());
   assert.equal(resetsAt('resets soon', evening), undefined);
+  assert.equal(resetsAt('resets 10pm', evening), undefined, 'just passed: asked again soon, not tomorrow');
+  assert.equal(resetsAt('resets Dec 30, 9:30pm', evening), undefined, 'and not in a year');
 });
 
 test('the environment names this login and no other key or session', () => {

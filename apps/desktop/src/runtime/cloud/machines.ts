@@ -165,7 +165,8 @@ export class CloudMachines {
   private turn(machine: CloudMachine, next: Partial<CloudMachine> & Pick<CloudMachine, 'state'>): void {
     const { why: _why, detail: _detail, freeAt: _freeAt, ...current } = this.get(machine.id) ?? {} as CloudMachine;
     if (current.key !== machine.key || this.closing.signal.aborted) return;
-    this.save({ ...current, ...next, since: current.state === next.state ? current.since : this.deps.clock.now() });
+    // A limit met again counts anew: without a time from Claude the next try is measured from the last one (jobs.ts).
+    this.save({ ...current, ...next, since: current.state === next.state && next.state !== 'limit' ? current.since : this.deps.clock.now() });
   }
 
   private save(machine: CloudMachine): void {

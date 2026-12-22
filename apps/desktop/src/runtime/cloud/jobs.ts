@@ -189,14 +189,15 @@ export class CloudJobs {
       if (state.kind === 'end') return state;
       if (state.kind === 'lost') throw new JobOver(state.fields.why === 'asleep' ? 'asleep' : 'lost');
       if (state.kind === 'refused') throw new JobOver(state.fields.why === 'changed' ? 'changed' : 'refused', bytesOf(state.fields.text).toString('utf8'));
-      const now = this.deps.clock.now(); const current = this.get(job.id) ?? job;
-      if (current.state !== 'running') this.save({ ...current, state: 'running', script: undefined });
+      const now = this.deps.clock.now(); let current = this.get(job.id) ?? job;
+      // Its time counts from here: until it was handed over it may have waited hours for the plan.
+      if (current.state !== 'running') { current = { ...current, state: 'running', script: undefined, sentAt: now }; this.save(current); }
       if (current.stopping && !stopped) {
         stopped = true; // a hook that waits lets nothing through: then the job runs to its end, or to its time
         const answer = await this.ask(machine(), () => [cancelMessage(job.id)], (t) => ending(job.id, t)).catch(ignoreSilence);
         if (answer) { state = answer; continue; }
       }
-      if (now > overAt(current)) return await this.ask(machine(), () => [holdMessage(job.id, 5)], (t) => ending(job.id, t));
+      if (now > overAt(current)) { state = await this.ask(machine(), () => [holdMessage(job.id, 5)], (t) => ending(job.id, t)); continue; }
       const seen = this.last.get(job.machine); const active = seen?.activeAt ?? 0;
       // Nobody waits there: the turn is over and something happened since we asked, or our question never arrived.
       if (seen?.turnOver && (waits === 0 || active > before || (waits === 1 && now - sentAt > ANSWER_MS))) {

@@ -37,14 +37,19 @@ export function cloudEnv(account: Pick<Account, 'provider' | 'home'>, base: Node
 }
 
 const MONTHS = 'janfebmaraprmayjunjulaugsepoctnovdec';
+const JUST_PASSED_MS = 60 * 60_000;
 
-/** When a used-up plan is free again: "resets 4pm (…)" or "resets Dec 28, 4:30pm (…)", in this PC's own time. */
+/**
+ * When a used-up plan is free again: "resets 4pm (…)", "will reset at 4pm (…)" or "resets Dec 28, 4:30pm (…)", in this PC's own time.
+ * A time that has just passed is no answer: this PC's clock is a little ahead of Claude's, so it is not tomorrow's.
+ */
 export function resetsAt(text: string, now: number): number | undefined {
-  const match = /resets (?:at )?(?:([A-Za-z]{3})[a-z]* (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(text);
+  const match = /resets? (?:at )?(?:([A-Za-z]{3})[a-z]* (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(text);
   if (!match) return undefined;
   const at = new Date(now);
   if (match[1]) { const month = MONTHS.indexOf(match[1].toLowerCase()) / 3; if (!Number.isInteger(month) || month < 0) return undefined; at.setMonth(month, Number(match[2])); }
   at.setHours((Number(match[3]) % 12) + (match[5].toLowerCase() === 'pm' ? 12 : 0), Number(match[4] ?? 0), 0, 0);
+  if (at.getTime() <= now && now - at.getTime() < JUST_PASSED_MS) return undefined;
   if (at.getTime() <= now) { if (match[1]) at.setFullYear(at.getFullYear() + 1); else at.setDate(at.getDate() + 1); }
   return at.getTime();
 }

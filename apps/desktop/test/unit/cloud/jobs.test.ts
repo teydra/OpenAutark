@@ -106,15 +106,18 @@ test('a job the runner stopped at its time, one the machine lost asleep and one 
   await late.jobs.idle();
   assert.deepEqual([late.jobs.get('cj_late')!.state, late.jobs.get('cj_late')!.why], ['failed', 'timeout']);
 
-  const asleep = world();
-  asleep.cloud.plan = () => ({ ms: 25 * MIN });
-  asleep.cloud.turnMs = 0;
-  let slept = false;
-  asleep.clock.during = () => { if (!slept && asleep.modes().includes('wait')) { slept = true; asleep.clock.at += 10 * MIN; } }; // this PC slept, nobody waited there
-  asleep.jobs.add(jobRow('cj_asleep'));
-  await asleep.jobs.idle();
-  assert.deepEqual([asleep.jobs.get('cj_asleep')!.state, asleep.jobs.get('cj_asleep')!.why], ['failed', 'asleep']);
-  assert.equal(asleep.cloud.ran.get('cj_asleep'), 1, 'nothing is run a second time by itself');
+  for (const minutes of [10, 40]) { // this PC slept, nobody waited there: within the job's time, and past it
+    const asleep = world();
+    asleep.cloud.plan = () => ({ ms: 25 * MIN });
+    asleep.cloud.turnMs = 0;
+    let slept = false;
+    asleep.clock.during = () => { if (!slept && asleep.modes().includes('wait')) { slept = true; asleep.clock.at += minutes * MIN; } };
+    asleep.jobs.add(jobRow('cj_asleep'));
+    await asleep.jobs.idle();
+    const job = asleep.jobs.get('cj_asleep')!;
+    assert.deepEqual([job.state, job.why, job.exit], ['failed', 'asleep', undefined], `${minutes} minutes`);
+    assert.equal(asleep.cloud.ran.get('cj_asleep'), 1, 'nothing is run a second time by itself');
+  }
 
   const refused = world();
   refused.cloud.plan = () => ({ refused: 'error' });
@@ -192,6 +195,25 @@ test('a used-up plan: the job waits for the time Claude named, with one call the
   await w.jobs.idle();
   assert.equal(w.jobs.get('cj_limit')!.state, 'done');
   assert.ok(w.cloud.sent[1].at >= T0 + 90 * MIN, 'nothing went out before the plan was free');
+});
+
+test('a used-up plan without a time from Claude: one try every half hour, and the job still gets its whole time after that', async () => {
+  const w = world();
+  for (let i = 0; i < 6; i += 1) w.cloud.faults.push(new CloudError('limit', 'Claude usage limit reached.'));
+  w.cloud.plan = () => ({ ms: 25 * MIN });
+  w.jobs.add(jobRow('cj_unnamed'));
+  await w.jobs.idle();
+  assert.deepEqual(w.cloud.sent.slice(0, 7).map((one) => (one.at - T0) / MIN), [0, 30, 60, 90, 120, 150, 180]);
+  assert.deepEqual([w.jobs.get('cj_unnamed')!.state, w.modes().slice(6)], ['done', ['run', 'wait']], 'three hours of waiting are not the job\'s time');
+});
+
+test('a plan that was used up for hours before the job went out takes nothing from the job\'s time', async () => {
+  const w = world();
+  w.cloud.faults.push(new CloudError('limit', "You've hit your limit", { freeAt: T0 + 90 * MIN }));
+  w.cloud.plan = () => ({ ms: 25 * MIN });
+  w.jobs.add(jobRow('cj_whole'));
+  await w.jobs.idle();
+  assert.deepEqual([w.jobs.get('cj_whole')!.state, w.jobs.get('cj_whole')!.why], ['done', undefined]);
 });
 
 test('a session that no longer exists fails the job and the machine at once', async () => {
