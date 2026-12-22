@@ -272,6 +272,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** True while this screen is open in front of the person (the large phone-use card shows only then). */
+    @Override public String company() { return companies.currentId(); }
+    @Override public String device() { String id = companies.currentId(); return id == null ? null : companies.deviceIdOf(id); }
     @Override public boolean inFront() { return port != null && !paused && !isFinishing() && !isDestroyed(); }
 
     private void createWebView() {
@@ -593,6 +595,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         CaptureFiles.clear(context); // camera files the page or bubble asked for, not uploaded yet
         AppNotices.clear(context);
         CallNotice.clear(context);
+        com.teydralab.autark.android.phonepc.PhonePc.forget(context, company); // a phone that left the company keeps no PC in it
         // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
         // company's – another company's target stays (ForgetTargets: by the device id the Forget began with, never by prefix).
         SharedPreferences bubble = context.getSharedPreferences(com.teydralab.autark.android.phoneuse.BubbleTarget.PREFS, android.content.Context.MODE_PRIVATE);
@@ -1022,6 +1025,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(this::offerFullScreenCalls);
         if (link != null) { askForMore(); link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
         if (web != null && !setup) { web.onResume(); port.syncFront(true); port.sendHotword(); } // the notice's Off or the microphone's answer changed it
+        optional(() -> com.teydralab.autark.android.phonepc.PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch

@@ -6,7 +6,9 @@
 // every piece as a file before anybody hears it and the words beside them after each one, so an hour nobody hears costs
 // storage, not memory, and a take whose app died, whose window or whose link went is found again (left()) with all that was
 // said. words.txt names the last piece its words hold, so a piece is never both words and sound. What still waits at the
-// take's end becomes recordings of the bubble's draft (BubbleSound.pack). Pure Java and thread-safe (the microphone's
+// take's end becomes recordings of the bubble's draft (BubbleSound.pack). 2.1.114 (owner 20.12.2026: the sound goes to the AI
+// with a task, too): a heard piece's sound stays in the take's folder until its owner has the words, so the whole take can go
+// along with them (BubbleSound.whole) – up to BubbleSound.PART_MS; a longer one goes as words alone. Pure Java and thread-safe (the microphone's
 // thread adds, the take's worker hears); pinned by test/phoneuse/HeldAudioTest.java.
 // Never: drops a piece that was not heard, hears two at once, or hands a running take to left().
 package com.teydralab.autark.android.phoneuse;
@@ -59,6 +61,8 @@ final class HeldAudio {
 
     private final File folder; // null: in memory only
     private final List<Piece> pieces = new ArrayList<>();
+    /** The sound of the pieces that were heard, in order; null: more than one recording holds, or a file could not be kept. */
+    private List<Piece> heard = new ArrayList<>();
     /** The last piece's number, the last one heard, and the words up to it. */
     private int last;
     private int heardTo;
@@ -118,6 +122,7 @@ final class HeldAudio {
         if (files == null) return;
         Arrays.sort(files);
         for (File file : files) {
+            if (file.getName().matches("h[0-9]{6}\\.wav")) file.delete(); // the heard sound was for this take's own end
             if (!file.getName().matches("p[0-9]{6}\\.wav")) continue;
             int number = Integer.parseInt(file.getName().substring(1, 7));
             last = Math.max(last, number);
@@ -190,11 +195,32 @@ final class HeldAudio {
                     if (closed) return heard; // the take was left meanwhile: the piece stays sound
                     heard = SpokenAudio.join(heard, said);
                     pieces.remove(next);
+                    keepHeard(next);
                     note(next.number, SpokenAudio.join(before, heard), next.file);
                 }
             }
         }
     }
+
+    /** The heard piece's sound stays under another name (load() counts only waiting ones), so its own file may go. */
+    private void keepHeard(Piece piece) {
+        if (heard == null || folder == null) return;
+        long sound = piece.bytes;
+        for (Piece one : heard) sound += one.bytes;
+        File file = new File(folder, String.format(Locale.ROOT, "h%06d.wav", piece.number));
+        try {
+            if (sound > SpokenAudio.samples(BubbleSound.PART_MS) * 2L) throw new IOException("too long for one recording");
+            if (piece.file == null) commit(file, piece.wav); else Files.copy(piece.file.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            heard.add(new Piece(piece.number, null, file, piece.bytes));
+        } catch (IOException | RuntimeException none) {
+            file.delete();
+            for (Piece one : heard) one.file.delete();
+            heard = null;
+        }
+    }
+
+    /** The sound of the whole take when every piece of it was heard; empty: something still waits, or it was not kept. */
+    synchronized List<Piece> heard() { return heard == null || !pieces.isEmpty() ? new ArrayList<>() : new ArrayList<>(heard); }
 
     /** The words now reach up to piece `number`; its file goes only once they are on the disk. */
     private void note(int number, String text, File heard) {

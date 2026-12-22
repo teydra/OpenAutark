@@ -11,12 +11,16 @@
 // goes out added; no second copy of its fields is made.
 // 16.11.2026: a key in the text is stored by the runtime before the message (runtime/secrets/text-capture.ts); the
 // message comes back with its handle, and one notice in the status line says so (message-keys.ts noteSavedKeys).
+// 2.1.114: the recordings of the draft's takes go along (draft-takes.ts), named by the marks – with the line's speech, how
+// they were recorded.
 // Owns: turning the draft into one outbox line. Never: parses commands (slash.ts), delivers, or renders.
 
 import { newId } from '../../../shared/ids.ts';
 import { clearSent, draftFor, emptyDraft, type SendLevel } from './draft.ts';
 import { takeDraftSpeech } from './draft-speech.ts';
 import { marksFor } from './draft-marks.ts';
+import { renameTakes, takesToSend } from './draft-takes.ts';
+import { spokenFrom } from '../../lib/spoken-from.ts';
 import { queueLine } from '../pending-sends.ts';
 
 export interface DraftSend {
@@ -37,12 +41,15 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
   const saved = draftFor(conversationId).peek();
   const body = send.body.trim();
   const speech = takeDraftSpeech(conversationId, saved.attachments);
-  const marks = marksFor(saved.text, saved.marks, body);
+  const fitting = marksFor(saved.text, saved.marks, body);
+  const { files, held, names } = takesToSend(conversationId, fitting);
+  const sentMarks = renameTakes(fitting, names);
+  const marks = renameTakes(saved.marks, names); // a refused line comes back with its takes
   const empty = emptyDraft(conversationId);
   return queueLine({
-    ...saved,
+    ...saved, ...(marks ? { marks } : {}), attachments: [...saved.attachments, ...files],
     id, conversationId, at: Date.now(), body, mentions: send.mentions(body), as: level,
-    ...(speech ? { speech } : {}),
-    ...(marks ? { sentMarks: marks } : {}),
+    ...(speech ? { speech: { ...speech, from: spokenFrom(speech.recording ? 'voice' : 'field') } } : {}),
+    ...(sentMarks ? { sentMarks } : {}), ...(held ? { held } : {}),
   }, () => clearSent(conversationId, empty));
 }

@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SpanMark, TextMarks } from '../../../src/shared/voice/marks.ts';
-import { insertMarked, markAt, marksFor, replaceMark, shiftMarks } from '../../../src/ui/chat/composer/draft-marks.ts';
+import { insertMarked, joinMarks, markAt, marksFor, replaceMark, shiftMarks } from '../../../src/ui/chat/composer/draft-marks.ts';
 
 const at = (start: number, end = start) => ({ start, end, focused: true });
 const unsure = (text: string, word: string, from = 0): SpanMark => {
@@ -114,6 +114,22 @@ test('marksFor: only the spans inside the sent text, moved to its start; a dicta
     'the body is the end of the text, not the first equal letters in the command');
   assert.equal(marksFor(text, undefined, 'hello'), undefined);
   assert.equal(marksFor(text, marks, 'other'), undefined);
+});
+
+test('2.1.114: a dictated span names its take until its words are changed; two takes that touch stay two; who speaks moves along', () => {
+  const one = insertMarked('Note:', undefined, null, { text: 'buy milk' }, 'take_1');
+  const two = insertMarked(one.text, one.marks, null, { text: 'and bread', marks: { speakers: [{ at: 0, name: 'Mara' }] } }, 'take_2');
+  assert.equal(two.text, 'Note: buy milk and bread');
+  const files = (marks: TextMarks | undefined) => (marks?.dictated ?? []).map((span) => span.file);
+  assert.deepEqual(files(two.marks), ['take_1', 'take_2']);
+  const moved = shiftMarks(`A ${two.text}`, `A ${two.text}!`, shiftMarks(two.text, `A ${two.text}`, two.marks))!;
+  assert.deepEqual(files(moved), ['take_1', 'take_2']);
+  assert.deepEqual(moved.speakers, [{ at: `A ${two.text}`.indexOf('and'), name: 'Mara' }]);
+  assert.deepEqual(files(shiftMarks(two.text, 'Note: buy silk and bread', two.marks)), [undefined, undefined, 'take_2'], 'an edit inside takes the name away');
+  assert.deepEqual(files(marksFor(two.text, two.marks, 'and bread')), ['take_2'], 'the whole text spoken: the span stays, it names the recording');
+  assert.deepEqual(files(joinMarks(one.marks, two.marks, 20)), ['take_1', 'take_1', 'take_2']);
+  const unsureIn = insertMarked('', undefined, null, { text: 'Kodex', marks: { uncertain: [unsure('Kodex', 'Kodex')] } }, 'take_3');
+  assert.deepEqual(files(replaceMark(unsureIn.text, unsureIn.marks!, 0, 'Codex', false)!.marks), [undefined], 'a picked word is the person\'s');
 });
 
 test('markAt: the unsure place the caret is in, its ends included', () => {

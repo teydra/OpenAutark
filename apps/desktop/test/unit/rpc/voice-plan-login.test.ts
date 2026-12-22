@@ -19,6 +19,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { ResultOf } from '../../../src/shared/api/methods.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { RETAKE_SYSTEM } from '../../../src/shared/voice/retake-prompt.ts';
 
 const table = new HandlerTable();
 register(table);
@@ -39,7 +40,7 @@ const ROWS: Record<string, object> = {
 };
 
 let clock = NOW;
-function rig(options: { stt?: string; signedIn?: boolean } = {}) {
+function rig(options: { stt?: string; signedIn?: boolean; hears?: string[]; voice?: object } = {}) {
   const home = mkdtempSync(path.join(os.tmpdir(), 'plan-login-'));
   writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ tokens: { access_token: 'tok-test', account_id: 'acct-test' } }));
   const refreshes: unknown[] = [];
@@ -49,8 +50,9 @@ function rig(options: { stt?: string; signedIn?: boolean } = {}) {
     clock: { now: () => clock },
     db: { get: (_sql: string, params: unknown[]) => ROWS[String(params[0])] },
     log: { info: (msg: string, data: unknown) => logs.push({ msg, data }), debug: () => undefined, warn: () => undefined, error: () => undefined },
-    settings: { get: () => ({ routing: options.stt ? { stt: options.stt } : {} }) },
-    accounts: { list: () => (options.signedIn === false ? [] : [account]) },
+    settings: { get: () => ({ routing: options.stt ? { stt: options.stt } : {}, ...(options.voice ? { voice: options.voice } : {}) }) },
+    catalog: { list: () => (options.hears ?? []).map((model) => ({ id: `codex/${model}`, provider: 'codex', engine: 'codex', model, tier: /astra/.test(model) ? 'frontier' : 'strong', available: true, accounts: [], caps: { audioIn: true } })) },
+    accounts: { list: () => (options.signedIn === false ? [] : [account]), candidates: () => [account] },
     engines: { get: () => ({ realtime: async () => ({ hold: () => () => undefined, request: async (_m: string, params: unknown) => { refreshes.push(params); return {}; } }) }) },
   } as unknown as RuntimeServices;
   const call = async (params: Record<string, unknown>, scope: ClientScope = phone, secure = true) => await entry.handler(params as never, {
@@ -86,6 +88,20 @@ test('my Android phone, proven by its device key, gets the login, its expiry and
     t.done();
     if (before === undefined) delete process.env.AUTARK_SYSTEM_LANGUAGE; else process.env.AUTARK_SYSTEM_LANGUAGE = before;
   }
+});
+
+test('2.1.114: with the login goes the model that hears best and its rules, the learned words in them; none when hearing again is off', async () => {
+  const t = rig({ hears: ['gpt-6.2-sol', 'gpt-6.3-astra'], voice: { vocabulary: ['Tomasz Wójcik', 'Freilassing'] } });
+  try {
+    const { hearing } = await t.call(t.proven({ language: 'de' }));
+    assert.equal(hearing?.model, 'gpt-6.3-astra');
+    assert.ok(hearing!.system.startsWith(RETAKE_SYSTEM));
+    assert.match(hearing!.system, /spelled like this\): Tomasz Wójcik, Freilassing$/);
+  } finally { t.done(); }
+  const off = rig({ hears: ['gpt-6.3-astra'], voice: { retake: 'off' } });
+  try { assert.equal((await off.call(off.proven())).hearing, undefined); } finally { off.done(); }
+  const deaf = rig();
+  try { assert.equal((await deaf.call(deaf.proven())).hearing, undefined); } finally { deaf.done(); }
 });
 
 test('the page\'s bearer token, a browser or iPhone device, another key, an old or replayed proof: refused', async () => {

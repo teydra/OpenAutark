@@ -108,10 +108,15 @@ export function register(table: HandlerTable): void {
     if (!device) throw new WorkforceError('not_found', 'Device not found.');
     // identity-sync P5: a device with a key leaves the company everywhere – the company's signed removal (a CEO's device
     // only), which also ends a phone's tokens here; a browser without a key only loses its token here.
-    const key = ctx.extras.company.keyOf(deviceId);
-    if (key) ctx.extras.company.remove(key);
-    else if (device.kind === 'phone' || device.kind === 'browser') await ctx.extras.pwa.revoke(deviceId);
-    else ctx.extras.mesh.revoke(deviceId);
+    // 22.12.2026: with a phone goes the PC inside its app (caps.onPhone) – a lost phone holds both. That PC says it of itself,
+    // so it counts only for a PC of the phone's own person: the claim can cost nobody but the device that makes it.
+    const inside = device.kind === 'phone' ? ctx.services.devices.list().filter((entry) => entry.kind === 'pc' && !entry.self && entry.status !== 'revoked' && entry.caps?.onPhone === deviceId && entry.user === device.user) : [];
+    for (const entry of [...inside, device]) {
+      const key = ctx.extras.company.keyOf(entry.id);
+      if (key) ctx.extras.company.remove(key);
+      else if (entry.kind === 'phone' || entry.kind === 'browser') await ctx.extras.pwa.revoke(entry.id);
+      else ctx.extras.mesh.revoke(entry.id);
+    }
     return { ok: true };
   });
   table.add('devices.commOnly', { agent: 'person', secure: true, params: {

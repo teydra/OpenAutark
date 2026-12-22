@@ -6,14 +6,16 @@
 // call that endpoint: chatgpt.com answers a preflight from another origin 400 without Access-Control-Allow-Origin
 // (measured 21.11.2026), so browsers keep the PC's way. Any failure, a slow answer or no app gives
 // undefined and lib/dictation.ts uploads the piece for voice.transcribe as before; '' is a piece without words.
+// 2.1.114: with a `prompt` the same port asks the plan's hearing model for a take's better words (status hearBest:true;
+// lib/best-direct.ts writes the prompt and checks the answer).
 // Owns: the page side of that request. Never: a token (the app holds the login), or audio anywhere but the app's port.
 
 import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
 
 /** How long the app may take for one piece (its own request ends at 45 s, a fresh login adds up to 20 s). */
 export const DIRECT_WAIT_MS = 70_000;
-/** The largest piece that goes this way (a 90 s WAV is 2.9 MB; the endpoint takes 25 MB). */
-const DIRECT_MAX_BYTES = 8 * 1024 * 1024;
+/** The largest piece that goes this way (a 90 s WAV is 2.9 MB; the endpoint takes 25 MB). A longer take: best-direct.ts cuts it. */
+export const DIRECT_MAX_BYTES = 8 * 1024 * 1024;
 const FORMATS = /^audio\/wav$/; // Einfach-Runde 29.11.2026: WAV only, the one format every hearing stage reads
 
 /** What the page hears a piece with, without the PC; undefined: not here or it failed – the PC's way follows. */
@@ -22,6 +24,9 @@ export interface DirectHearing {
   ready(): boolean;
   hear(blob: Blob, language: string | undefined): Promise<string | undefined>;
 }
+
+/** The plan's hearing model, asked by the app itself: a take's words with their marks inline; undefined: none came. */
+export type AskBest = (blob: Blob, prompt: string) => Promise<string | undefined>;
 
 /** The port the request goes over (tests: a fake). */
 export interface DirectPort {
@@ -32,34 +37,44 @@ export interface DirectPort {
 
 const appPort: DirectPort = { can: nativeCan, send: sendNative, on: onNative };
 let ids = 0;
+/** The app waits up to two minutes for the hearing model (PlanHearing BEST_MS), after a login that takes at most 30 s. */
+const BEST_WAIT_MS = 160_000;
+
+/** One 'hear' over the port and its 'heard'; undefined: not a take for it, no answer in time, or it failed. */
+async function ask(port: DirectPort, blob: Blob, say: { language?: string; prompt?: string }, waitMs: number): Promise<string | undefined> {
+  const mime = blob.type.split(';')[0].trim().toLowerCase();
+  if (!FORMATS.test(mime) || !blob.size || blob.size > DIRECT_MAX_BYTES) return undefined;
+  const data = await base64Of(blob);
+  const id = `h${Date.now().toString(36)}${(++ids).toString(36)}`;
+  return new Promise<string | undefined>((resolve) => {
+    let done = false;
+    const finish = (text: string | undefined) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      off();
+      resolve(text);
+    };
+    const off = port.on('heard', (msg) => {
+      if (msg.id !== id) return;
+      finish(typeof msg.text === 'string' && msg.error === undefined ? msg.text.trim() : undefined);
+    });
+    const timer = setTimeout(() => finish(undefined), waitMs);
+    if (!port.send({ t: 'hear', id, data, mime, ...say })) finish(undefined);
+  });
+}
 
 /** The Android app's hearing over `port`, waiting at most `waitMs` for its answer. */
 export function directHearing(port: DirectPort = appPort, waitMs = DIRECT_WAIT_MS): DirectHearing {
   return {
     ready: () => port.can('hear'),
-    hear: async (blob, language) => {
-      const mime = blob.type.split(';')[0].trim().toLowerCase();
-      if (!port.can('hear') || !FORMATS.test(mime) || !blob.size || blob.size > DIRECT_MAX_BYTES) return undefined;
-      const data = await base64Of(blob);
-      const id = `h${Date.now().toString(36)}${(++ids).toString(36)}`;
-      return new Promise<string | undefined>((resolve) => {
-        let done = false;
-        const finish = (text: string | undefined) => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          off();
-          resolve(text);
-        };
-        const off = port.on('heard', (msg) => {
-          if (msg.id !== id) return;
-          finish(typeof msg.text === 'string' && msg.error === undefined ? msg.text.trim() : undefined);
-        });
-        const timer = setTimeout(() => finish(undefined), waitMs);
-        if (!port.send({ t: 'hear', id, data, mime, ...(language ? { language } : {}) })) finish(undefined);
-      });
-    },
+    hear: async (blob, language) => (port.can('hear') ? ask(port, blob, language ? { language } : {}, waitMs) : undefined),
   };
+}
+
+/** The Android app's way to the plan's hearing model, or undefined where there is none (a browser, an iPhone, an app from before). */
+export function directBest(port: DirectPort = appPort, waitMs = BEST_WAIT_MS): AskBest | undefined {
+  return port.can('hearBest') ? (blob, prompt) => ask(port, blob, { prompt }, waitMs) : undefined;
 }
 
 /** The blob's bytes as base64 (in slices: no argument list grows with the take). */

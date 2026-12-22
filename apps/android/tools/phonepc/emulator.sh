@@ -7,7 +7,7 @@
 set -uo pipefail
 apk="$1"; out="$(mkdir -p "$2" && cd "$2" && pwd)"
 app=com.teydralab.autark.android.phonepc
-service="$app/com.teydralab.autark.android.phonepc.PhonePcService"
+service="$app/com.teydralab.autark.android.phonepc.TestShellService"
 logs="/data/data/$app/no_backup/phonepc/logs"
 failed=0
 say() { echo "=== $*" | tee -a "$out/summary.txt"; }

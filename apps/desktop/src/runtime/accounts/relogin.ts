@@ -29,7 +29,7 @@
 // sign-out), creates a chat for the work, or throws into the turn that found the sign-out.
 
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import { isManager } from '../../shared/model/agent-kind.ts';
+import { forUnnamedWork, isManager } from '../../shared/model/agent-kind.ts';
 import { ORIGINS, type Origin } from '../../shared/model/origin.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -264,10 +264,10 @@ export class Relogin implements ReloginService {
   }
 }
 
-/** Who signs in: the origin manager (no manager of its own), else any manager (agent-kind.ts), else an agent in computer mode, else the first active agent. */
+/** Who signs in: the origin manager (no manager of its own), else any manager (agent-kind.ts), else an agent in computer mode, else the first active agent; a double only when it is the last one. */
 export function signInAgent(s: Pick<RuntimeServices, 'org'>): Agent | undefined {
   const all = s.org.list();
-  const active = all.filter((agent) => !agent.archivedAt && agent.status !== 'paused');
+  const active = forUnnamedWork(all.filter((agent) => !agent.archivedAt && agent.status !== 'paused'));
   return active.find((agent) => isManager(agent, all) && !agent.managerId)
     ?? active.find((agent) => isManager(agent, all))
     ?? active.find((agent) => agent.mode === 'computer')

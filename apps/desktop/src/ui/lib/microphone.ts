@@ -17,6 +17,7 @@
 import { openCapture, microphoneConstraints as constraints } from '../../shared/voice/capture.ts';
 import { PCM_TAP, PCM_TAP_MODULE } from './pcm-worklet.ts';
 import { bridge } from './platform.ts';
+import { noteMicrophone } from './spoken-from.ts';
 
 export interface Microphone {
   readonly stream: MediaStream;
@@ -55,5 +56,6 @@ export async function openMicrophone(onSamples?: SampleListener, options: Microp
     constraints: constraints(options.plain, options.constraints as Record<string, unknown> | undefined),
     worklet: { module: PCM_TAP_MODULE, name: PCM_TAP },
   });
+  noteMicrophone((capture.stream as MediaStream).getAudioTracks?.()[0]?.label);
   return { stream: capture.stream as MediaStream, close: () => capture.close() };
 }

@@ -23,9 +23,11 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import type { Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { firstAnswered } from '../onboarding/first-answer.ts';
+import { TaskRepo } from '../tasks/repo.ts';
 
 export type FaceServices = Pick<RuntimeServices, 'tasks' | 'org' | 'db' | 'log' | 'clock'>;
 
@@ -101,10 +103,12 @@ export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startI
       ...(asked ? {} : { at, waitingOn: { on: 'outside' as const, why: FACE_WAIT_WHY } }), // the wait opens at its time (tasks/due.ts)
       origin: ORIGINS.faceAndVoice,
     };
-    let view = s.tasks.create(input, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
+    // The agent's own ones, also those it brought from the PC it lived on before: their key stayed there.
+    const own = asked ? [] : new TaskRepo(s.db).onceOnly(ORIGINS.faceAndVoice, agent.id);
+    let view: Task = own[0] ?? s.tasks.create(input, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
     // 3.4.24 fix: the once-per-agent task is done, yet the agent has no face or voice now (a sync wiped them, 10.12.2026): one new
     // task, once (a fixed key: tasks.create returns the known one afterwards). A task the person dropped stays dropped.
-    if (!asked && view.status === 'done') view = s.tasks.create(input, { clientId: faceTaskAgainKey(agent.id) });
+    if (!asked && view.status === 'done') view = own[1] ?? s.tasks.create(input, { clientId: faceTaskAgainKey(agent.id) });
     // A task an older build left waiting without a time gets one.
     if (view.status === 'waiting' && view.waitingOn?.why === FACE_WAIT_WHY && view.at === undefined) s.tasks.update(view.id, { at }, SYSTEM_ID);
     return view.id;
