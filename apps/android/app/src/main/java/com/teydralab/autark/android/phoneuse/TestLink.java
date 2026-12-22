@@ -117,6 +117,7 @@ public final class TestLink {
         Map<String, Object> said = (Map<String, Object>) read;
         Object cmd = said.get("cmd");
         if ("locked".equals(cmd)) { main.post(() -> { Hotword.setLocked(app, Boolean.TRUE.equals(said.get("on"))); log("locked switch " + said.get("on")); }); return; }
+        if ("hotword".equals(cmd)) { main.post(() -> { app.getSharedPreferences("todo_button", Context.MODE_PRIVATE).edit().putBoolean("hotword", Boolean.TRUE.equals(said.get("on"))).putBoolean("hotword_locked", Boolean.TRUE.equals(said.get("on"))).apply(); Hotword.follow(app); log("main switch " + said.get("on")); }); return; }
         if ("bubble".equals(cmd)) { main.post(() -> { UseService.testBubble(Boolean.TRUE.equals(said.get("on"))); log("bubble " + said.get("on")); }); return; }
         if ("line".equals(cmd)) { main.post(() -> { still = !Boolean.TRUE.equals(said.get("again")); WakeLine.show(app, String.valueOf(said.get("text"))); log("line shown"); }); return; }
         if ("drop".equals(cmd)) { main.post(() -> app.getSystemService(android.app.NotificationManager.class).cancel(4113)); return; }

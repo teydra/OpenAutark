@@ -51,7 +51,7 @@ final class UpdateCheck {
 
     /** At start and on return: shows a remembered newer release at once and looks for a new one when it is time. */
     static void start(Activity activity, UpdateBar bar) {
-        if ((activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) return; // the preview build updates by hand
+        if ((activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 || activity.getPackageName().endsWith(".preview")) return; // the preview build updates by hand
         SharedPreferences preferences = preferences(activity);
         if (UpdateRelease.source(installer(activity), SelfUpdate.BUILT) == UpdateRelease.Source.PLAY) {
             if (preferences.contains("release")) preferences.edit().remove("release").apply(); // from the feed before: no news from Play

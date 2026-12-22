@@ -65,7 +65,7 @@ android {
     }
     buildTypes {
         // The preview phones keep updating the debug build in place (same package, same debug key).
-        debug { debuggable = true; applicationIdSuffix = '.preview' }
+        debug { debuggable = false; applicationIdSuffix = '.preview' } // THROWAWAY rig: measured as a shipped app runs, a debuggable one runs its Java slower
         release { if (releaseKeystore) signingConfig = signingConfigs.release }
         // The Play build without phone use: release plus src/playLite/AndroidManifest.xml, which removes the AccessibilityService.
         // Play bars apps that are not accessibility tools from letting an AI plan and execute actions through that API;
