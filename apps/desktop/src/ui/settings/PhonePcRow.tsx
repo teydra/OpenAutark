@@ -1,5 +1,5 @@
-// Settings › Devices › "This phone as a PC" (22.12.2026, docs/PHONE_RUNTIME.md stage 1; the website's Android app only): the
-// switch, off until the person turns it on. Turning it on says what is downloaded and asks; the yes makes a one-time join code
+// Settings › Devices › Agents on this phone › "Run agents on this phone" (22.12.2026, docs/PHONE_RUNTIME.md stage 1; the website's
+// full Android app only), beneath the phone's own switch for agents (PhoneAgentsGroup.tsx): the switch, off until the person turns it on. Turning it on says what is downloaded and asks; the yes makes a one-time join code
 // for one more device of this person (role 'own', as InviteRows' for a member) and hands it to the app. That tap is the
 // person's own step: no second device accepts, and nobody types anything. "…" has Licences – readable while it is off – and Remove.
 // Owns: this row, making the code, taking a removed PC off the list. Never: shows, keeps or logs the code; words (lib/phone-pc.ts).
@@ -12,7 +12,7 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Row, Toggle, useInline } from './controls.tsx';
 
-const TITLE = 'This phone as a PC';
+const TITLE = 'Run agents on this phone';
 
 /** Turning it on or trying again: a new code unless the phone's PC is in the company already – one that was cut off is gone. */
 async function start(state: PhonePcState): Promise<void> {
@@ -20,17 +20,18 @@ async function start(state: PhonePcState): Promise<void> {
   if (!startPhonePc(code)) throw new Error('The app did not answer. Close Autark and open it again.');
 }
 
-export function PhonePcRow(props: { ceo: boolean }) {
+/** `allowed`: the switch above it. While that is off this row is only here to remove what is on the phone. */
+export function PhonePcRow(props: { ceo: boolean; allowed: boolean }) {
   const state = usePhonePc();
   const inline = useInline();
   const listed = deviceList.use();
-  if (!state) return null;
+  if (!state || (!props.allowed && !state.installed && !state.joined && state.phase !== 'removing')) return null;
   const known = can('devices.list') && deviceList.loaded.value && rpc.status.value === 'open' ? listed : undefined;
   const gone = removedElsewhere(state, known);
   const entry = phonePcDevice(state, known ?? []);
   const revokes = props.ceo && can('devices.revoke');
   const joins = state.joined || can('remote.invite');
-  const usable = state.available && state.here && !gone && joins && state.phase !== 'removing';
+  const usable = props.allowed && state.available && state.here && !gone && joins && state.phase !== 'removing';
 
   const flip = (on: boolean) => {
     if (!on) { stopPhonePc(); return; }
@@ -50,7 +51,7 @@ export function PhonePcRow(props: { ceo: boolean }) {
     { label: 'Licences', onSelect: () => { showPhonePcLicences(); } },
     ...(state.here && (state.installed || state.joined) && state.phase !== 'removing' ? [{ label: 'Remove', danger: true, onSelect: remove }] : []),
   ] }];
-  const hint = !joins && state.available && state.here ? 'Update Autark on your PC to use this.' : phonePcHint(state, gone);
+  const hint = !props.allowed && !gone && state.phase !== 'removing' ? 'Off with the switch above. Its files stay on this phone.' : !joins && state.available && state.here ? 'Update Autark on your PC to use this.' : phonePcHint(state, gone);
   return (
     <Row label={TITLE} hint={hint} inline={inline} menu={sections}>
       {usable && state.phase === 'failed' && state.why !== 'processor' && (
