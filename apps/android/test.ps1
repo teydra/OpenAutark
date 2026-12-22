@@ -39,7 +39,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     @('TarGz', 'LinuxImage', 'LinuxCommand', 'LinuxFiles', 'LinuxFailure', 'LinuxHome', 'PcRun' | ForEach-Object { Join-Path $root "app/src/site/java/com/teydralab/autark/android/phonepc/$_.java" }) + # its other tests need Linux: phone-pc.yml
     (Join-Path $root 'test/phonepc/PcRunTest.java') +
     @('AdbFailure', 'Spake2', 'AdbPairingTalk', 'AdbWire', 'AdbPacket', 'AdbServer', 'AdbServerServices', 'AdbServerShell', 'AdbServerStream', 'AdbServerSync', 'AdbServerSystem', 'AdbServerTerminal', 'ShellStream' | ForEach-Object { Join-Path $root "app/src/site/java/com/teydralab/autark/android/shell/$_.java" }) + # the rest of the adb client needs Android
-    @('AdbPairingTest', 'AdbWireTest', 'AdbServerPlain', 'AdbServerTest', 'ShellStreamTest' | ForEach-Object { Join-Path $root "test/shell/$_.java" }) +
+    @('AdbPairingTest', 'AdbWireTest', 'AdbServerPc', 'AdbServerPlain', 'AdbServerTest', 'ShellStreamTest' | ForEach-Object { Join-Path $root "test/shell/$_.java" }) +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UpdatePhoneGate.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PhoneRoutes.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CallRingPlan.java') +
