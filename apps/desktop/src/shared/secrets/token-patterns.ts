@@ -8,6 +8,8 @@
 // shows one still standing in a message masked. A key inside an ```app fence belongs to that app's page (a web key
 // like Google's is public there, and the page needs it as written; appRanges), and a secret:// handle is stored
 // already (inHandle).
+// A tool's output runs through these on the runtime's one thread, up to megabytes of it: no pattern may look back or on over a run
+// of unknown length for every character of that run (22.12.2026: 1 MB of spaces took over 120 s behind Bearer's [ \t]+).
 // Owns: the patterns, findKeys, appRanges, inHandle, maskKey and handleCount. Never: prose rules ("password: x" – the
 // word after "password" is no key by its shape; redact-text.ts keeps that rule for reports).
 
@@ -17,7 +19,8 @@ export interface KeyPattern { pattern: RegExp; chat?: RegExp; name: string; kind
 
 /** In this order for the feedback redactor (a private key first, then the prefixed keys, the JWT, the Bearer credential). */
 export const KEY_PATTERNS: readonly KeyPattern[] = [
-  { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, name: 'Private key', kind: 'note', mark: '[private key]' },
+  // Never across a NUL or a second first line: a program that reads such keys holds their first and last line with its own data between.
+  { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[^\0-]|-(?!----BEGIN ))*?-----END [A-Z ]*PRIVATE KEY-----/g, name: 'Private key', kind: 'note', mark: '[private key]' },
   {
     pattern: /\b(?:sk|pk|rk)-(?:proj-|live-|test-|ant-(?:api\d+-)?|or-v1-)?[A-Za-z0-9_-]{16,}/g,
     chat: /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{32,}/g, name: 'API key', kind: 'api_key', mark: '[key]',
@@ -29,10 +32,10 @@ export const KEY_PATTERNS: readonly KeyPattern[] = [
   { pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, name: 'Slack token', kind: 'token', mark: '[token]' },
   { pattern: /\bAKIA[0-9A-Z]{16}\b/g, name: 'AWS key', kind: 'api_key', mark: '[key]' },
   { pattern: /\bAIza[0-9A-Za-z_-]{30,}\b/g, name: 'Google API key', kind: 'api_key', mark: '[key]' },
-  { pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, name: 'Token', kind: 'token', mark: '[token]' },
+  { pattern: /\beyJ[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, name: 'Token', kind: 'token', mark: '[token]' },
   {
-    pattern: /(?<=\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{12,}/gi,
-    chat: /(?<=\bBearer[ \t]+)[A-Za-z0-9._~+/=-]{20,}|(?<=\bBasic[ \t]+)[A-Za-z0-9+/]{16,}={0,2}(?![\w-])/g, name: 'Token', kind: 'token', mark: '[token]',
+    pattern: /(?<=\b(?:Bearer|Basic)\s{1,8})[A-Za-z0-9._~+/=-]{12,}/gi,
+    chat: /(?<=\bBearer[ \t]{1,8})[A-Za-z0-9._~+/=-]{20,}|(?<=\bBasic[ \t]{1,8})[A-Za-z0-9+/]{16,}={0,2}(?![\w-])/g, name: 'Token', kind: 'token', mark: '[token]',
   },
 ];
 

@@ -11,6 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
+import { Redactor } from '../../../src/runtime/secrets/redact.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { redactText } from '../../../src/shared/secrets/redact-text.ts';
@@ -155,6 +156,20 @@ test('Bearer/Basic prose, paths and slugs are no key in chat; the feedback redac
   assert.deepEqual(findKeys('Authorization: Bearer abcd1234efgh5678ijkl9012 and Basic dXNlcjpwYXNzd29yZDEyMw==').map((key) => key.value),
     ['abcd1234efgh5678ijkl9012', 'dXNlcjpwYXNzd29yZDEyMw=='], 'a credential after Bearer or Basic on its line');
   assert.equal(redactText('see the basic example.com/api/v2/items page'), 'see the basic [token] page', 'reports keep the broad rule');
+});
+
+test('one thing repeated over a whole output does not hold the masking up, and a key behind a few blanks is still found', () => {
+  const redactor = new Redactor();
+  redactor.set('sec_cvc', '737');
+  for (const one of [' ', '\t', '\n', 'eyJaaaaaaaa-', '-----BEGIN PRIVATE KEY-----\n', 'pin ', 'password: ', 'pass-', '7-']) {
+    const output = one.repeat(Math.ceil(512 * 1024 / one.length));
+    const started = performance.now();
+    assert.equal(findKeys(output, { apps: false }).length, 0);
+    redactText(output);
+    assert.equal(redactor.redact(output), output);
+    assert.ok(performance.now() - started < 5_000, `512 KB of ${JSON.stringify(one)} took ${Math.round(performance.now() - started)} ms`); // 1 MB of blanks took over 120 s
+  }
+  assert.equal(findKeys(`Authorization: Bearer    ${'a1B2c3D4e5'.repeat(3)}`).length, 1);
 });
 
 test("saving a key leaves an app's own fence as written (secrets.fromMessage and secrets.save with seq)", async (t) => {
