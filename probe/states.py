@@ -198,6 +198,25 @@ def restart():
     note(f'listens {(lambda at: at and round(at[0] - since, 1))(wait("PHONE listening", since, 90))} s after the first unlock')
 
 
+def mic_off():
+    """The microphone switched off for all apps in Android's quick settings, and on again: the notice may not say that it listens."""
+    note('switched off: ' + adb('cmd sensor_privacy enable 0 microphone 2>&1').strip()[:200])
+    since = time.time()
+    while time.time() < since + 90 and not any('no sound' in one for one in notices()):
+        time.sleep(2)
+    note(f'microphone off: {round(time.time() - since)} s later the notices say {notices()}; log {applog()}')
+    shot('mic-off')
+    for take in range(2):
+        began, _ = say(HEY[take] + ' ' + NOTE, take=take)
+        note(f'microphone off take {take}: woke {wait("PHONE woke", began, 4)}')
+    adb('cmd sensor_privacy disable 0 microphone')
+    lock(); unlock(); home()
+    since = time.time()
+    while time.time() < since + 60 and not any('Listening' in one for one in notices()):
+        time.sleep(1)
+    note(f'microphone on again, {round(time.time() - since)} s after the unlock the notices say {notices()}; log {applog()}')
+
+
 def update():
     since = time.time()
     done = subprocess.run(['adb', 'install', '-r', '-g', 'app.apk'], capture_output=True, text=True, timeout=300)
@@ -261,6 +280,8 @@ note('locked: ' + json.dumps(lock()))
 run('updated, locked', note_take('updated, locked', locked=True), tries=N // 2)
 
 unlock(); home()
+mic_off()
+run('microphone off and on again', note_take('microphone off and on again'), tries=N // 2)
 bubble(True)
 run('lit bubble, at the end', note_take('lit bubble at the end', closed=False))
 shot('end')

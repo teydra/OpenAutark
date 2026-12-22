@@ -46,6 +46,9 @@ jobs:
           pactl load-module module-null-sink sink_name=room; pactl set-default-source room.monitor; pactl set-default-sink room
           python3 -m venv ~/v; ~/v/bin/pip -q install grpcio-tools numpy scipy onnxruntime piper-tts faster-whisper
           mkdir -p out
+          # a room is never digitally silent; a null sink is, and the app rightly calls that a dead microphone
+          ~/v/bin/python -c "import numpy as np; np.random.default_rng(2).normal(0, 12, 16000 * 600).astype('<i2').tofile('/tmp/room.raw')"
+          nohup sh -c 'while :; do pacat --raw --device=room --rate=16000 --channels=1 --format=s16le /tmp/room.raw; done' >/dev/null 2>&1 &
       - name: Emulator
         run: |
           export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
@@ -76,7 +79,12 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH" pkg=com.teydralab.autark.android.preview
           nohup node probe/server.mjs "$LANG2" out > out/server.txt 2>&1 &
           adb logcat -G 8M
-          [ "$LANG2" = de ] && adb shell "su 0 setprop persist.sys.locale de-DE; su 0 stop; su 0 start" && sleep 45
+          # a whole restart: 'stop; start' killed the audio service in the middle of a stream, and Android 16's microphone stayed dead (run 51156563294)
+          if [ "$LANG2" = de ]; then
+            adb shell su 0 setprop persist.sys.locale de-DE; sleep 2; adb reboot; sleep 15; timeout 400 adb wait-for-device
+            for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done; sleep 25; adb logcat -G 8M
+            adb shell getprop persist.sys.locale
+          fi
           for i in $(seq 1 60); do adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
           adb install -g app.apk
           adb shell dumpsys deviceidle whitelist +$pkg
