@@ -930,9 +930,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      * app can ask for. Whether the page took it, its 'voice.live' says (DotCall). Main thread only.
      */
     public static boolean callBehind(String route) {
+        if (!callsBehind()) return false;
         MainActivity here = current;
-        if (here == null || here.isFinishing() || here.isDestroyed() || !here.paused || here.web == null || !here.pageUp || here.setup || here.parked
-                || here.pairing != null || !Mic.allowed(here)) return false;
         // A page out of sight for some minutes is frozen by the WebView: onResume alone leaves it so, its window has to count as
         // seen until the call stands (22.12.2026).
         here.web.onResume();
@@ -942,6 +941,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         here.keys.removeCallbacks(here.asleep); // the call before this one: its wait would hide this one's page
         here.keys.postDelayed(here.asleep, DotCall.START_MS); // no call came of it
         return true;
+    }
+
+    /** Whether there is a page behind the screen that could take a call now (callBehind). Main thread only. */
+    public static boolean callsBehind() {
+        MainActivity here = current;
+        return here != null && !here.isFinishing() && !here.isDestroyed() && here.paused && here.web != null && here.pageUp && !here.setup && !here.parked
+                && here.pairing == null && Mic.allowed(here);
     }
 
     /** The bubble's call was hung up, or did not come about: the page it woke sleeps again now. Main thread only. */

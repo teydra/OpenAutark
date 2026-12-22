@@ -1,7 +1,7 @@
 // Owns: one turn with "Hey Autark" on this phone (22.12.2026, task 2.1.99): it gives SpokenTurn – which decides when the person
 // is finished and what follows – its ears, its reader and its voice. The ears are the take the words began (Dictation.soFar:
 // only the new piece is heard), the reader is the company's own small model on the PC (calls.said), the voice is the phone's
-// (PhoneSpeech). While the phone speaks, the take is deaf: it would hear itself and take "Thomas?" for an answer. The same turn
+// (PhoneSpeech), or on a silenced phone a vibration and the line on the lock screen (WakeLine). While the phone speaks, the take is deaf: it would hear itself and take "Thomas?" for an answer. The same turn
 // runs in the open panel and, with nothing on the screen, on the locked phone; what is done there – the call, the message, the
 // draft – is the bubble's (Host, TodoButton). Main thread; only the PC's answer is waited for beside it.
 // Never: opens a microphone, sends or calls by itself, or speaks anything but SpokenTurn's lines.
@@ -41,8 +41,11 @@ final class WakeTalk implements SpokenTurn.Phone {
     private static final long ECHO_MS = 250;
     /** A voice that never says it is done (an engine that hangs): the turn goes on without it. */
     private static final long VOICE_MS = 9_000;
+    /** A line that is shown and not said: the vibration is over, and the microphone hears the person again. */
+    private static final long SHOWN_MS = 2 * WakeLine.BUZZ_MS;
     private static final int TONE_MS = 120, TONE_LOUD = 50;
 
+    private final Context context;
     private final UseLink link;
     private final Dictation take;
     private final Host host;
@@ -57,9 +60,10 @@ final class WakeTalk implements SpokenTurn.Phone {
     /** The take's text so far (its length), and from where it is the answer to the phone's last line. */
     private int heard, from;
     private int lines;
-    private boolean speaking;
+    private boolean speaking, aloud = true;
 
     WakeTalk(Context context, UseLink link, Dictation take, String language, boolean locked, Host host) {
+        this.context = context;
         this.link = link;
         this.take = take;
         this.host = host;
@@ -116,6 +120,7 @@ final class WakeTalk implements SpokenTurn.Phone {
                     try { said = link.request("calls.said", params, READ_MS); }
                     catch (UseLink.Refused refused) { android.util.Log.w("autark", "Hey Autark: the PC did not read the words" + (refused.late ? " in time" : "")); }
                     catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                    catch (RuntimeException broken) { android.util.Log.w("autark", "Hey Autark: the words were not read", broken); } // no answer is one too
                     Object read = said;
                     main.post(() -> answer(read));
                 });
@@ -123,11 +128,12 @@ final class WakeTalk implements SpokenTurn.Phone {
         });
     }
 
-    /** Only on the locked phone: on a lit one the glow already said it. The tone is the notifications', so a silenced phone stays silent. */
+    /** Only on the locked phone: on a lit one the glow already said it. A phone that does not ring vibrates instead. */
     @Override public void ready() {
         if (!locked) return;
         take.deaf(true);
-        try {
+        if (!WakeLine.rings(context)) WakeLine.buzz(context, WakeLine.READY_MS);
+        else try {
             ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, TONE_LOUD);
             tone.startTone(ToneGenerator.TONE_PROP_ACK, TONE_MS);
             main.postDelayed(tone::release, 2 * TONE_MS);
@@ -139,6 +145,12 @@ final class WakeTalk implements SpokenTurn.Phone {
         take.deaf(true);
         speaking = true;
         host.shows(line);
+        aloud = WakeLine.aloud(context);
+        if (!aloud) {
+            if (locked) WakeLine.show(context, line); // else the panel shows it
+            main.postDelayed(voiceLate, SHOWN_MS);
+            return;
+        }
         main.postDelayed(voiceLate, VOICE_MS);
         voice.speak("wake" + ++lines, line, german ? "de-DE" : "en-US");
     }
@@ -151,7 +163,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             if (over || speaking) return;
             take.deaf(false);
             from = heard;
-            turn.spoken(SystemClock.elapsedRealtime());
+            turn.spoken(SystemClock.elapsedRealtime(), aloud);
         }, ECHO_MS);
     }
 
@@ -164,6 +176,8 @@ final class WakeTalk implements SpokenTurn.Phone {
         host.send(text, (kept) -> { if (!over) turn.sent(kept); });
     }
 
+    @Override public boolean keeps() { return SpokenTurn.keeps(locked, take.sure()); }
+
     @Override public void over(String kept) {
         if (over) return; // it was a call
         leave();
@@ -172,8 +186,9 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     // ------------------------------------------------------------------ a line outside a turn
 
-    /** One line aloud after the turn, on a phone whose screen shows none (the call that has to wait for the unlock). */
+    /** One line after the turn, aloud or as WakeLine shows it, on a phone whose screen shows none (the call that has to wait for the unlock). */
     static void tell(Context context, String language, String english, String german) {
+        if (!WakeLine.aloud(context)) { WakeLine.show(context, german(language) ? german : english); return; }
         PhoneSpeech[] one = new PhoneSpeech[1];
         one[0] = new PhoneSpeech(context, (id) -> new Handler(Looper.getMainLooper()).post(() -> one[0].shutdown()));
         one[0].speak("tell", german(language) ? german : english, german(language) ? "de-DE" : "en-US");

@@ -160,7 +160,9 @@ public final class DotCallTest {
         check(main.contains("DotCall.PHONE.heard(call, connected, SystemClock.elapsedRealtime())"), "the page's report is the one source");
         check(main.contains("step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) {\n            moveTaskToBack(true);"), "back only with the microphone held for the background");
         String taken = method(main, "public static boolean callBehind(String route)");
-        check(taken.contains("!here.paused") && taken.contains("!here.pageUp") && taken.contains("here.setup") && taken.contains("!Mic.allowed(here)"), "only a living page behind another app, with the microphone allowed");
+        String can = method(main, "public static boolean callsBehind()");
+        check(taken.contains("if (!callsBehind()) return false;") && can.contains("&& here.paused &&") && can.contains("&& here.pageUp &&") && can.contains("&& !here.setup &&") && can.contains("&& !here.parked") && can.contains("&& here.pairing == null && Mic.allowed(here)"),
+                "only a living page behind another app, with the microphone allowed");
         check(!taken.contains("startActivity") && !taken.contains("moveTask"), "nothing comes up for it");
         int seen = taken.indexOf("dispatchWindowVisibilityChanged(View.VISIBLE)");
         check(seen >= 0 && seen < taken.indexOf("evaluateJavascript("), "a page asleep since minutes counts as seen before it is asked, else it never answers");

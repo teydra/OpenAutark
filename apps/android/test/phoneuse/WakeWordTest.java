@@ -148,14 +148,32 @@ public final class WakeWordTest {
                 "switched off the microphone is not opened");
         check(follow.contains("if (!shown) stopWake();") && follow.contains("if (appFront || micBusy()) stopWake();"),
                 "no listening without the bubble, in the app or with the microphone busy");
-        check(follow.contains("boolean shown = !dark ? root != null : Hotword.locked(service) && UseLink.linked() != null && !place.getBoolean(HIDDEN, false);"),
-                "locked or dark only with that switch, and never for a bubble the person put away");
-        check(follow.contains("if (dark && shown) stayAwake();") && button.contains("wakeAwake.acquire(3 * Hotword.CHECK_MS);"), "the dark phone's processor stays on only while it listens, by a time limit");
+        check(follow.contains("boolean wanted = dark && Hotword.locked(service) && pc != null && !place.getBoolean(HIDDEN, false), reached = wanted && pc.reachable();")
+                && follow.contains("boolean shown = dark ? reached : root != null;"),
+                "locked or dark only with that switch, never for a bubble the person put away, and not without a PC that could act on it");
+        check(follow.contains("(wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake();") && button.contains("        wakeDark = dark;\n        wakeAny ="),
+                "locked or unlocked meanwhile: the listener starts anew with that state's limit");
+        check(follow.contains("if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && wanted) stayAwake();") && button.contains("wakeAwake.acquire(3 * Hotword.CHECK_MS);"), "the dark phone's processor stays on only while it listens, by a time limit");
         // on the locked phone it may not be the owner (BubbleLock): the callee hears so before the call, the agents with the request
         String voice = part(button, "    private void callByVoice(", "    private boolean spokenCall;");
         String dark = voice.substring(voice.indexOf("if (!dark)"));
         check(dark.contains("BubbleLock.CALL_TEXT") && dark.indexOf("messages.send") < dark.indexOf("told = true;") && dark.contains("if (may) startCall("),
                 "no call from the locked phone without the line that says so");
+        int page = dark.indexOf("if (!MainActivity.callsBehind()) { startCall(link, chat, name, route, false); return; }");
+        check(page >= 0 && page < dark.indexOf("messages.send"), "a call that cannot start leaves no line in the chat");
+        check(part(button, "    private void callInApp() {", "Intent intent").contains("takeBackLine();") && part(button, "        takeBackLine();\n        callFailure(", "\n    }").contains("call-not-started"),
+                "and one that did not start takes its line back");
+        // the room's talk on a dark phone, which nobody could check, is dropped however the take ends
+        check(part(button, "    private void finishDictation() {", "endTalk();").contains("if (unmeant()) { dictation.cancel(); wakeOver(); return; }")
+                && part(button, "    private void dropDictation() {", "    // ----").contains("if (unmeant) dictation.cancel(); else dictation.leave(recover);"),
+                "an unchecked take of the locked phone is not kept");
+        // silent or do not disturb: no voice, but the line on the lock screen; no tone either
+        String talk = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java");
+        String says = part(talk, "    @Override public void say(String line) {", "    private void voiceEnded() {"), tells = part(talk, "    static void tell(", "PhoneSpeech[] one");
+        check(says.indexOf("if (!aloud) {") >= 0 && says.indexOf("if (!aloud) {") < says.indexOf("voice.speak(") && says.contains("if (locked) WakeLine.show(context, line);")
+                && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
+        check(part(talk, "    @Override public void ready() {", "ToneGenerator tone").contains("if (!WakeLine.rings(context)) WakeLine.buzz("), "and vibrates where the tone would come");
+        check(hotword.contains("the 2.5 seconds before and what ") && hotword.contains("BACK_MS = 2_500") && hotword.contains("also when it was wrong"), "the switch says what leaves the phone, also after a wrong reaction");
         check(part(button, "    private void sendLocked(", "    // ----").contains("new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, null)"), "nor a request");
         // second review of PR 837, finding B: every look goes through the pace, so the switch, a new screen-on and Autark in
         // front start a lost microphone's pause anew (WakePaceTest), before a switched-off look returns

@@ -10,8 +10,9 @@
 // it costs battery day and night, and anybody near the phone can say the words (what they may do there: BubbleLock).
 // Weighed and not taken: becoming the phone's default assistant (VoiceInteractionService) – it would take the person's own
 // assistant from the side key, and Android gives its hardware listener only to apps the phone's maker installed.
-// Never: the microphone open while the switch is off, sound that leaves the phone before the words were heard, or listening
-// on a locked phone or with the screen off without LOCKED.
+// Never: the microphone open while the switch is off, sound that leaves the phone before the net heard the words (then the
+// BACK_MS before them go along, also when it was wrong: only the speech recognition can tell), or listening on a locked phone
+// or with the screen off without LOCKED or without a PC that could do something with it.
 package com.teydralab.autark.android.phoneuse;
 
 import android.Manifest;
@@ -81,8 +82,8 @@ public final class Hotword {
 
     /** What is heard, what leaves the phone, what a stranger could do, what it costs – in the page's row, before the switch. */
     public static String lockedText() {
-        return "Also with the screen off. This phone listens for the words only; nothing is stored or sent before them. What you say then goes to the "
-                + "speech recognition you chose. Anyone near the phone can call, join a meeting or send a request that way; your agents are told that it "
+        return "Also with the screen off. This phone waits for the words itself; when it thinks it heard them, the 2.5 seconds before and what "
+                + "follows go to the speech recognition you chose, also when it was wrong. Anyone near the phone can call, join a meeting or send a request that way; your agents are told that it "
                 + "may not be you and to read nothing private aloud. Uses battery day and night.";
     }
 

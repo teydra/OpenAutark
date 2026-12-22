@@ -2,15 +2,20 @@
 // Each loss in a row waits longer (again), so its green dot does not go on and off (review of PR 837, finding 5). Anything
 // the person does to bring it back – the switch off and on, a new screen-on, Autark in front (where Android 14+ gives the
 // service its microphone type back, MainActivity) – starts anew, so the listener tries at once when the bubble shows again
-// (second review of PR 837, finding B: up to 5 minutes of words that did nothing). Never: the microphone itself.
+// (second review of PR 837, finding B: up to 5 minutes of words that did nothing). And how long the dark phone stays awake for
+// a PC that went away (awake). Never: the microphone itself.
 package com.teydralab.autark.android.phoneuse;
 
 final class WakePace {
     /** The first pause after a loss; the same again after 60 s, then every 5 minutes. */
     static final long AGAIN_MS = 15_000;
 
+    /** So long the dark phone stays awake after its PC was last there: a short drop is mended by the link's own tries, which
+     *  need the processor. After it the phone sleeps, and the PC coming back wakes it (UseLink.onLinked). */
+    static final long AWAY_MS = 5 * 60_000;
+
     private int losses;
-    private long not;
+    private long not, seen = -AWAY_MS;
 
     /** Each look (`now`: SystemClock.elapsedRealtime): whether the listener may open now. `on`: the switch; `shown`: the bubble
      *  on a lit, unlocked screen; `appFront`: Autark in front. */
@@ -28,6 +33,12 @@ final class WakePace {
 
     /** The words were heard: the microphone works, the next loss is a first one again. */
     void heard() { losses = 0; }
+
+    /** Each look on the locked phone: whether its processor stays on until the next one. `reached`: the PC is there. */
+    boolean awake(long now, boolean reached) {
+        if (reached) seen = now;
+        return now - seen < AWAY_MS;
+    }
 
     /** The pause after the listener lost its microphone `losses` times in a row before (0: the first loss). */
     static long again(int losses) { return losses <= 0 ? AGAIN_MS : losses == 1 ? 60_000 : 300_000; }

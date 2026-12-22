@@ -3207,13 +3207,16 @@ final class TodoButton {
     // ------------------------------------------------------------------ "Hey Autark"
 
     /** Hotword: the listener runs while the switch is on and the bubble shows on a lit screen outside the app with the microphone
-     *  free, and while the phone is locked or dark if the person switched that on too – then whether or not the bubble shows there; looked at again every Hotword.CHECK_MS while the switch is on (a take ended, a call went, the screen came on). */
+     *  free, and while the phone is locked or dark if the person switched that on too – then whether or not the bubble shows there, but only
+     *  while the PC can be reached: it reads what was said, and calls, meetings and agents are there, so a dark phone alone could do nothing; looked at again every Hotword.CHECK_MS while the switch is on (a take ended, a call went, the screen came on). */
     private void followWake() {
         main.removeCallbacks(wakeCheck);
         boolean dark = locked();
         boolean on = !closed && Hotword.on(service);
-        boolean shown = !dark ? root != null : Hotword.locked(service) && UseLink.linked() != null && !place.getBoolean(HIDDEN, false);
-        if (wake != null && !wakeTake && wakeAny != Hotword.anyVoice(service, dark)) stopWake(); // locked or unlocked meanwhile: the other ear
+        UseLink pc = UseLink.linked();
+        boolean wanted = dark && Hotword.locked(service) && pc != null && !place.getBoolean(HIDDEN, false), reached = wanted && pc.reachable();
+        boolean shown = dark ? reached : root != null;
+        if (wake != null && !wakeTake && (wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake(); // locked or unlocked meanwhile: the other ear
         // the switch off, a new screen-on or Autark in front start the pause anew: the bubble tries at once when it shows again
         boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, shown, appFront);
         if (!on) { stopWake(); return; }
@@ -3222,7 +3225,7 @@ final class TodoButton {
             if (appFront || micBusy()) stopWake();
             else if (wake == null && may) listen();
         }
-        if (dark && shown) stayAwake();
+        if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && wanted) stayAwake();
         main.postDelayed(wakeCheck, Hotword.CHECK_MS);
     }
 
@@ -3238,11 +3241,13 @@ final class TodoButton {
     }
 
     private PowerManager.WakeLock wakeAwake;
+    private boolean wakeDark; // the running listener was started for the locked phone (its limit is another: Hotword.listener)
 
     private void listen() {
         Hotword.follow(service); // the service may have lost the microphone type meanwhile (a new process)
         boolean dark = locked();
         WakeWord listener = Hotword.listener(service, dark);
+        wakeDark = dark;
         wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
         if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) wakeLost(listener); }))) wake = listener;
@@ -3459,6 +3464,7 @@ final class TodoButton {
     /** The take goes to the PC (a second mic tap, Collapse, Send); the mic is dimmed until the words are there. */
     private void finishDictation() {
         if (dictation == null || transcribing) return;
+        if (unmeant()) { dictation.cancel(); wakeOver(); return; }
         endTalk(); // by the turn itself, or the person ended the take: then nothing is called or sent by voice
         transcribing = true;
         keepAwake();
@@ -3466,6 +3472,10 @@ final class TodoButton {
         say(null); // the dimmed mic says it writes
         dictation.finish();
     }
+
+    /** A take on the locked phone in which nobody could hear "Hey Autark" yet (Dictation.sure): it may be a wrong reaction and the
+     *  room's talk, so however it ends – the microphone went, the link went, its limit – nothing of it is kept (SpokenTurn.keeps). */
+    private boolean unmeant() { return talk != null && dictation != null && !SpokenTurn.keeps(talk.locked(), dictation.sure()); }
 
     /** Heard words go at the visible or saved selection. */
     private void putWords(String text) {
@@ -3599,9 +3609,10 @@ final class TodoButton {
 
     /** The take is left (the window goes, the link went): nothing more is sent, and what was said comes back into the draft. */
     private void dropDictation() {
+        boolean unmeant = unmeant();
         endCallTake();
         endTalk();
-        if (dictation != null) dictation.leave(recover);
+        if (dictation != null) { if (unmeant) dictation.cancel(); else dictation.leave(recover); }
         dictation = null;
         transcribing = false;
         keepAwake();
@@ -4053,6 +4064,7 @@ final class TodoButton {
         boolean skipAuto = autoOnce;
         autoOnce = false;
         spokenCall = false;
+        callNote = null;
         if (busy) return;
         if (callTake != null && callTake == dictation) { finishDictation(); return; } // the second tap: these were the words
         if (DotCall.PHONE.active()) { say("A call is already running."); return; }
@@ -4101,26 +4113,33 @@ final class TodoButton {
     }
 
     /**
-     * "Hey Autark, call …" or "join …". On the locked phone the chat is told first that it may not be the owner (BubbleLock.CALL_TEXT, a
-     * quiet line, before the call begins: the call's agent reads the chat); without that line there is no call. Then the page takes it behind the
-     * lock screen – the service holds the microphone type for the listener already –, and where no page is alive the phone says that it has
-     * to be unlocked for it.
+     * "Hey Autark, call …" or "join …". On the locked phone the page takes the call behind the lock screen – the service holds the
+     * microphone type for the listener already. Where no page could, the phone says that it has to be unlocked for it, and the chat
+     * hears nothing: whoever unlocks it is the owner. Where one can, the chat is told right before the call that it may not be the owner
+     * (BubbleLock.CALL_TEXT, a quiet line; not later, because the call's agent reads the chat as the call begins); without that line
+     * there is no call, and when no call comes of it the line goes again (takeBackLine).
      */
     private void callByVoice(UseLink link, String chat, String name, boolean dark) {
         String route = PhoneRoutes.call(chat);
         spokenCall = dark;
+        callNote = null;
         if (route == null) { callUnheard("This chat cannot be called.", "Diesen Chat kann ich nicht anrufen."); return; }
         if (!dark) { startCall(link, chat, name, route, true); return; }
+        if (!MainActivity.callsBehind()) { startCall(link, chat, name, route, false); return; }
         run(() -> {
             boolean told = false;
+            Object line = null;
             try {
-                link.request("messages.send", Json.map("conversationId", chat, "body", BubbleLock.CALL_TEXT, "silent", true, "via", "phone",
+                line = link.request("messages.send", Json.map("conversationId", chat, "body", BubbleLock.CALL_TEXT, "silent", true, "via", "phone",
                         "clientId", java.util.UUID.randomUUID().toString()), QUICK_MS);
                 told = true;
             } catch (UseLink.Refused refused) { android.util.Log.w("autark", "Hey Autark: no call, the chat could not be told that the phone is locked"); }
             boolean may = told;
+            Object id = line instanceof java.util.Map ? ((java.util.Map<?, ?>) line).get("id") : null;
             main.post(() -> {
                 if (closed) return;
+                callNote = id instanceof String ? (String) id : null;
+                callNoteAt = link;
                 if (may) startCall(link, chat, name, route, true);
                 else callUnheard("The call could not start.", "Der Anruf hat nicht geklappt.");
             });
@@ -4128,6 +4147,20 @@ final class TodoButton {
     }
 
     private boolean spokenCall; // the last call was asked for by voice on the locked phone: what becomes of it is said, not shown
+    private String callNote; // the line that call left in its chat (callByVoice)
+    private UseLink callNoteAt;
+
+    /** No call came of the line in the chat: it stands there in the owner's name for nothing, so it goes. */
+    private void takeBackLine() {
+        String line = callNote;
+        UseLink link = callNoteAt;
+        callNote = null;
+        if (line == null) return;
+        run(() -> {
+            try { link.request("messages.delete", Json.map("id", line), QUICK_MS); }
+            catch (UseLink.Refused refused) { android.util.Log.w("autark", "Hey Autark: the line of a call that did not start stays in its chat"); }
+        });
+    }
 
     private void callUnheard(String english, String german) {
         say(english);
@@ -4136,6 +4169,7 @@ final class TodoButton {
 
     /** The call's way through the app: no page is alive behind the bubble, or it did not take the call in time (DotCall.Over.APP). */
     private void callInApp() {
+        takeBackLine(); // on the locked phone it starts once somebody unlocked it: the owner
         callPanel = look == Look.PANEL;
         collapse();
         if (spokenCall && locked()) WakeTalk.tell(service, language(), "Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf.");
@@ -4341,6 +4375,7 @@ final class TodoButton {
             callInApp();
             return;
         }
+        takeBackLine();
         callFailure(callCompany, callChat, "call-not-started");
         if (spokenCall && locked()) WakeTalk.tell(service, language(), "The call could not start.", "Der Anruf hat nicht geklappt.");
         if (root != null) { show(Look.PANEL); say("The call could not start."); }

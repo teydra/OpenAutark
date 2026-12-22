@@ -59,6 +59,13 @@ public final class WakePaceTest {
         hit.lost(WakePace.AGAIN_MS);
         hit.heard();
         check(hit.lost(200_000) == WakePace.AGAIN_MS, "after a hit the next loss waits AGAIN_MS again");
+
+        // the dark phone and a PC that is away: awake for a short drop, asleep after it, awake again once it is back
+        WakePace away = new WakePace();
+        check(!away.awake(1_000, false), "a PC that was never there keeps nobody awake");
+        check(away.awake(2_000, true) && away.awake(2_000 + WakePace.AWAY_MS - 1, false), "a short drop: awake, the link tries again");
+        check(!away.awake(2_000 + WakePace.AWAY_MS, false) && !away.awake(9_000_000, false), "away for longer: the phone sleeps");
+        check(away.awake(9_100_000, true), "back: awake");
         System.out.println("WakePaceTest: " + assertions + " assertions passed");
     }
 }
