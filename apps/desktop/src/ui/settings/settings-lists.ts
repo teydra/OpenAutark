@@ -6,6 +6,7 @@
 // Owns: these declarations. Never: draws, or loads a secret's value (secrets.list and secrets.groups carry metadata only).
 
 import type { ConnectedApp } from '../../shared/model/apps.ts';
+import type { CloudMachineView } from '../../shared/model/cloud-machine.ts';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import type { SecretGroup, SecretInfo } from '../../shared/model/security.ts';
@@ -14,6 +15,8 @@ import { liveList } from '../lib/use-load.ts';
 export const appList = liveList<'apps.list', ConnectedApp>({ method: 'apps.list', reread: ['apps.changed'] });
 export const secretList = liveList<'secrets.list', SecretInfo>({ method: 'secrets.list', reread: ['secrets.changed'] });
 export const secretGroupList = liveList<'secrets.groups', SecretGroup>({ method: 'secrets.groups', reread: ['secrets.changed'] });
+/** The PC's cloud machines (Settings › Devices, CloudMachineRows.tsx). */
+export const cloudList = liveList<'cloud.list', CloudMachineView>({ method: 'cloud.list', reread: ['cloud.changed'] });
 /** The companies on this PC with their facts (the profile menu: a desktop window only). */
 export const companyList = liveList<'companies.list', CompanyEntry>({ method: 'companies.list', params: () => ({ facts: true }), read: (answer) => answer.companies });
 /** The skills as skills.list gives them by default (the search's words; the Skills page reads its own `every` view). */

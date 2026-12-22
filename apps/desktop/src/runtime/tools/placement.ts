@@ -70,7 +70,7 @@ export function resolveDevice(services: RuntimeServices, value: unknown): Device
   const pcs = devices.filter((device) => device.kind === 'pc' && device.status !== 'revoked' && device.n !== undefined)
     .map((device) => `${device.n} ${device.name}${device.self || device.id === self?.id ? ' (this one)' : ''}`);
   const which = pcs.length ? ` PCs: ${pcs.join(', ')}.` : '';
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) return { error: `device takes a PC's number from the legend or devices.list.${which}` };
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) return { error: `device takes a PC's number, as devices.list shows it.${which}` };
   const device = devices.find((entry) => entry.n === value);
   const listed = device ? undefined : safe(() => services.numbers?.device(value)); // a removed device is no longer in devices.list
   if (device?.status === 'revoked' || listed?.removedAt !== undefined) {

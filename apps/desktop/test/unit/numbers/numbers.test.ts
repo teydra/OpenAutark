@@ -3,7 +3,7 @@
 // by pairing), idempotently, removed devices and an employer's PC left out; a device that comes in later takes the next free
 // number and keeps it; stamps come from a durable counter per user; syncedId falls back to an old-shape id without numbers;
 // the merge rule is the same from both sides (earlier acceptance keeps a number, the same entry keeps one); take() moves
-// numbers and re-stamps ids and references, leaving words and versions alone; the legend is capped.
+// numbers and re-stamps ids and references, leaving words and versions alone.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,13 +12,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
-import { createNumbers, giveDevice, giveUser, mergeNumbers, numberMissing, syncedId, LEGEND_USERS } from '../../../src/runtime/numbers/index.ts';
+import { createNumbers, giveDevice, giveUser, mergeNumbers, numberMissing, syncedId } from '../../../src/runtime/numbers/index.ts';
 import { idTime } from '../../../src/runtime/numbers/ensure.ts';
-import { legendText } from '../../../src/runtime/numbers/legend.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
 import { isStamp } from '../../../src/shared/stamp.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
-import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import { SEED, T, clock, company, first, second } from './rig.ts';
 
 const numbersOf = (db: Db) => ({
@@ -193,19 +191,9 @@ test('put (P6: one entry that won by the version order): the local holder of its
   assert.equal(numbers.device(3)?.name, 'Studio 2', 'a rename that arrives is taken');
 });
 
-test('the legend names active users and present devices, this device marked, capped with where the rest are', () => {
-  const db = company(SEED);
-  const numbers = createNumbers({ db, clock, ownerName: () => 'Noah' });
-  db.run(`UPDATE devices SET comm_only = 1 WHERE id = 'dev_phone2'`);
-  assert.equal(numbers.legend(), [
-    'Users: 1 Noah (CEO) · 2 Manager (AI, Role) · 3 Ida (AI, Role) · 5 Anna (Sales)',
-    'Devices: 1 Tower (this device) · 2 Anna PC (of Anna) · 3 Notebook · 4 Galaxy (phone) · 5 Pixel (phone, agents off)',
-  ].join('\n'));
-  const many: UserEntry[] = Array.from({ length: LEGEND_USERS + 3 }, (_, i) => ({ n: i + 1, ref: `r${i}`, kind: 'ai', name: `A${i}`, role: 'member', status: 'active' }));
-  assert.match(legendText(many, []), / · \+3 more \(people\.list, agents\.list\)$/);
-  assert.equal(legendText([], []), '');
+test('STATUS.md says this device\'s numbers, and without them that new things keep old-shape ids', () => {
+  const numbers = createNumbers({ db: company(SEED), clock, ownerName: () => 'Noah' });
   assert.ok(isStamp(numbers.next()));
-  // STATUS.md says this device's numbers – and, without them, that new things keep old-shape ids (the fallback).
   assert.deepEqual(statusLines({ numbers: { device: 3, user: 1 }, problems: [] }), [{ word: 'ok', part: 'Numbers', reason: 'this device is 3, its user 1 – new chats, agents, spaces and schedules take stamps 1.3.n' }]);
   assert.equal(statusLines({ numbers: {}, problems: [] })[0].word, 'fallback');
 });
