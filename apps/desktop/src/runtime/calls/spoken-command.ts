@@ -25,7 +25,7 @@ import { dayZone } from '../day/clock.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { spokenPlaces, type ReadSpoken } from './spoken-model.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, plain, soundOf, stops, verb } from './spoken-words.ts';
+import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, plain, soundOf, STOP_WORDS, stops, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -50,8 +50,6 @@ const SURE = 0.55;
 const VERY_SURE = 0.8;
 /** So long is something to do that needs no end word; a longer one is a dictation. */
 const TASK_WORDS = 30;
-/** "Forget it", "laisse tomber" at the end of a longer dictation. */
-const STOP_WORDS = 4;
 /** So many words before a short command are more than "Okay." and are kept. */
 const KEEP_WORDS = 4;
 

@@ -18,7 +18,8 @@ import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type SpokenPla
 import { wallOf, wallTime } from '../../src/shared/text/when.ts';
 import type { ModelInfo } from '../../src/shared/model/providers.ts';
 
-/** `want`: every reading that is right. `to`: the place's id. `at`: local time. `ask`: right only when it is asked back. */
+/** `want`: every reading that is right. `to`: the place's id, looked at only for a wish that has one. `at`: local time, "" when
+ *  none may be named (a deadline is no reminder). `ask`: right only when it is asked back. */
 interface Case { lang: string; words: string; want: Want | Want[]; to?: string; at?: string; ask?: boolean; final?: boolean }
 
 const arg = (name: string, fallback: string): string => {
@@ -116,7 +117,7 @@ for (const one of cases) {
     got = `${reading.want}${reading.place ? ` ${reading.place.id}` : ''}${reading.at ? ` ${local(reading.at)}` : ''} (${reading.sure})`;
     const needs = ['call', 'join', 'tell', 'add'].includes(reading.want);
     const asks = reading.sure < SURE || (needs && !reading.place);
-    const fits = [one.want].flat().includes(reading.want) && (one.to === undefined || reading.place?.id === one.to) && (one.at === undefined || (reading.at !== undefined && local(reading.at) === one.at));
+    const fits = [one.want].flat().includes(reading.want) && (one.to === undefined || !needs || reading.place?.id === one.to) && (one.at === undefined || (reading.at === undefined ? '' : local(reading.at)) === one.at);
     verdict = one.ask ? (asks ? 'right' : 'wrong') : asks ? 'asked' : fits ? 'right' : 'wrong';
   } catch (error) {
     got = error instanceof Error ? error.message.slice(0, 80) : 'error';

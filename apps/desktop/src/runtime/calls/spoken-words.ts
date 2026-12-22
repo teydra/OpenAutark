@@ -10,6 +10,8 @@ import { END_WORD } from '../../shared/model/call-spoken.ts';
 
 /** A command is short; what is longer is a request, whatever verb stands in it. */
 export const COMMAND_WORDS = 14;
+/** So short is a stop of its own at the end of a longer dictation: "Stopp.", "Forget it", "laisse tomber". */
+export const STOP_WORDS = 4;
 /** The verb stands near the start ("could you please call …") or at the very end ("ich will Thomas anrufen"). */
 const LEAD = 5;
 /** The end word as endings() gives the last words: small letters, in one piece. */
@@ -20,6 +22,11 @@ const END = plain(END_WORD).join('');
  */
 const END_SURE = 12;
 const END_NEAR = 18;
+/**
+ * Said in two words, each is still its own half, at most so far off: "Mischen" 3, "compete" 1, "completed" 4 are, "Mieten" 6,
+ * "Meeting" and "Meinung" 10, "kaputt" 12 are not. Off as a whole alone, "Mark the meeting complete" ended a dictation.
+ */
+const HALVES = plain(END_WORD).map((word, at) => ({ word, sure: at ? 5 : 4 }));
 /** A recognizer writes it in up to so many pieces; three only as a reason to ask ("the mission is complete"). */
 const END_PARTS = 3;
 
@@ -82,29 +89,41 @@ function soundsOff(word: string, like: string): number {
 }
 
 /** Those of the last words, one to END_PARTS of them, that sound most like the end word, and what stands before them. */
-function ending(words: string): { heard: string; pieces: number; off: number; before: string } | undefined {
+function ending(words: string): { heard: string; pieces: string[]; off: number; before: string } | undefined {
   const said = [...words.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
-  return said.slice(-END_PARTS).reverse().map((part, at) => {
-    const heard = plain(words.slice(part.index)).join('');
-    return { heard, pieces: at + 1, off: soundsOff(heard, END), before: words.slice(0, part.index).replace(/[\s.,;:!?…–-]+$/u, '').trim() };
+  return said.slice(-END_PARTS).reverse().map((part) => {
+    const pieces = plain(words.slice(part.index));
+    const heard = pieces.join('');
+    return { heard, pieces, off: soundsOff(heard, END), before: unmarked(words.slice(0, part.index)) };
   }).sort((a, b) => a.off - b.off)[0];
+}
+
+const unmarked = (words: string): string => words.replace(/[\s.,;:!?…–-]+$/u, '').trim();
+
+/** The request without tries at the end word that were misheard before it: a sentence of its own that sounds near it ("… paid. Vision komplette. Mission complete."). */
+function request(before: string): string {
+  const sentence = lastSentence(before);
+  const tried = ending(sentence.last);
+  return tried && !tried.before && tried.pieces.length <= HALVES.length && tried.off <= END_NEAR ? request(unmarked(sentence.before)) : before;
 }
 
 /**
  * The last thing said is the end word: what was said before it ('': nothing yet), else undefined. Bent, it still begins with its
- * m ("session complete" may be part of the request), and it is no chat's name in `names`.
+ * m and is both its words, or one ("session complete", "the meeting complete" may be part of the request), and it is no chat's
+ * name in `names`.
  */
 export function ended(words: string, names: readonly string[] = []): string | undefined {
   const end = ending(words);
   if (!end || end.off > END_SURE) return undefined;
-  const bent = end.pieces < END_PARTS && /^[mn]/.test(end.heard) && !names.some((name) => soundOf(name) === soundOf(end.heard));
-  return end.heard === END || bent ? end.before : undefined;
+  const both = end.pieces.length === HALVES.length && HALVES.every((half, at) => soundsOff(end.pieces[at], half.word) <= half.sure);
+  const bent = /^[mn]/.test(end.heard) && (both || end.pieces.length === 1) && !names.some((name) => soundOf(name) === soundOf(end.heard));
+  return end.heard === END || bent ? request(end.before) : undefined;
 }
 
 /** What stands before last words that only sound like the end word: a reason to ask the model, no more. */
 export function nearlyEnded(words: string): string | undefined {
   const end = ending(words);
-  return end && end.off <= END_NEAR && end.before ? end.before : undefined;
+  return end && end.off <= END_NEAR && end.before ? request(end.before) || undefined : undefined;
 }
 
 /** A thought to keep, asked for right after "Hey Autark" ("notiere dir …", "schreib dir auf, dass …", "remind me …"; "notiert ihr" is how a recognizer bends it). */
@@ -125,11 +144,18 @@ export function lastSentence(words: string): { before: string; last: string } {
   return { before: words.slice(0, at).trim(), last: words.slice(at).trim() };
 }
 
-/** The last thing said is a stop word and nothing else. One that only sounds like it ("Abwischen.") counts when it is all that was said. */
+/**
+ * The last thing said is a stop word and nothing else. One that only sounds like it ("Abwischen.") counts when it is all that was
+ * said. Behind a comma it stops a command ("Call Thomas, stop"); in a longer dictation it belongs to its sentence ("… and if it
+ * fails, stop"), and nothing dictated is dropped for it.
+ */
 export function stops(words: string): boolean {
   const said = words.replace(/[\s.!?…,;]+(bitte|please)[\s.!?…]*$/iu, '');
   const last = plain(said.split(/[.!?…,;]+/u).filter((part) => part.trim()).at(-1) ?? '');
-  return last.length === 1 && (STOP.has(last[0]) || (plain(said).length === 1 && STOP_LIKE.test(last[0])));
+  if (last.length !== 1) return false;
+  const all = plain(said).length;
+  if (all === 1 && STOP_LIKE.test(last[0])) return true;
+  return STOP.has(last[0]) && (all <= COMMAND_WORDS || plain(lastSentence(said).last).length <= STOP_WORDS);
 }
 
 /** The verb of a short command, and as it was heard where it is one only with nothing else around it: a bent one, or "talk to". `names`: where an exact name starts; a bent English verb counts only right before one. */
