@@ -318,6 +318,8 @@ final class TodoButton {
     /** What nobody heard of the hold's take (its recordings go along, or into the draft with the words), and that take once it
      *  is heard: it goes (taken) when its words are in the outbox or the draft. */
     private List<BubbleSound.Kept> holdHeld = new ArrayList<>();
+    /** The sound of the hold's words (2.1.114), or null. */
+    private BubbleSound.Kept holdSpoken;
     private Dictation holdEnded;
     /** The draft's recordings on the disk, and where a dictation keeps all that was said while it runs (HeldAudio). */
     private final BubbleSound sound;
@@ -1399,6 +1401,7 @@ final class TodoButton {
     private void holdHeard(String text, String problem) {
         if (holdTake == null) return;
         holdHeld = holdTake.kept();
+        holdSpoken = holdTake.spoken();
         holdEnded = holdTake;
         holdTake = null;
         keepAwake();
@@ -1448,6 +1451,7 @@ final class TodoButton {
         holdProblem = null;
         holdShot = null;
         holdHeld = new ArrayList<>();
+        holdSpoken = null;
         holdEnded = null;
         hold.reset();
         keepAwake();
@@ -1462,6 +1466,8 @@ final class TodoButton {
         String problem = holdProblem;
         FutureTask<TodoPost.Shot> picture = holdShot;
         List<BubbleSound.Kept> voice = holdHeld; // what nobody heard goes along as a recording
+        TodoPost said = new TodoPost(); // and so does the sound of the words
+        said.spoken(holdSpoken, text);
         Dictation ended = holdEnded;
         holdShot = null; // the send now owns the image
         holdEnded = null; // and the words
@@ -1487,7 +1493,7 @@ final class TodoButton {
                 Outbox.Entry entry;
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) { if (ended != null) ended.leave(recover); return; }
-                    entry = put(company, text, new TodoPost(), page, voice, choice, wasLocked, null);
+                    entry = put(company, text, said, page, voice, choice, wasLocked, null);
                 }
                 if (ended != null) ended.taken();
                 main.post(() -> {
@@ -3373,6 +3379,7 @@ final class TodoButton {
             setText(put.text, put.start);
         }
         attach(take.kept());
+        post.spoken(take.spoken(), text);
         afterDraft(take::taken);
         if (take == callTake) { // the words for the call: they say whom (Auto), or the head's chat when none came
             endCallTake();
@@ -3617,7 +3624,18 @@ final class TodoButton {
         }
         int number = 0;
         for (BubbleSound.Kept one : voice) parts.add(new Outbox.Part(BubbleChat.dictationName(one.ms, ++number), one.mime(), one.file));
-        return outbox.putAll(company, body, parts, System.currentTimeMillis(), to == null ? null : BubbleNow.to(to)).get(0);
+        // 2.1.114: the sound of the spoken words goes along for the model that hears; another person reads the words alone
+        List<Object> spoken = new ArrayList<>();
+        for (TodoPost.Spoken one : whole || (to != null && to.people) ? new ArrayList<TodoPost.Spoken>() : from.spokenIn(text)) {
+            if (parts.size() >= BubbleChat.FILES_MAX) break;
+            String name = BubbleChat.dictationName(one.sound.ms, ++number);
+            parts.add(new Outbox.Part(name, one.sound.mime(), one.sound.file));
+            Map<String, Object> at = BubbleChat.spokenAt(body, one.words, name);
+            if (at != null) spoken.add(at);
+        }
+        Map<String, Object> chat = to == null ? null : BubbleNow.to(to);
+        if (!spoken.isEmpty()) { if (chat == null) chat = Json.map("spoken", spoken); else chat.put("spoken", spoken); }
+        return outbox.putAll(company, body, parts, System.currentTimeMillis(), chat).get(0);
     }
 
     /** Whether words may go from the lock screen now (the person's choice, BubbleLock): the use bubble asks before its field. */

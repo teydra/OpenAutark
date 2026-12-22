@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Build type phonepc (docs/PHONE_RUNTIME.md): the phone as a PC of its own, first stage. Owns: the one service that runs the
-     phone's Linux and the permission for its kind. specialUse, not dataSync: Android 15 ends a dataSync service after six hours a day,
-     and an agent's work has no such end. Never: exports it – it runs shell lines. -->
+<!-- Build type phonepc (docs/PHONE_RUNTIME.md): the website's app plus the emulator tests' way into it. Owns: the service that runs
+     shell lines in the phone's Linux (its permission comes with src/site) and the receiver that does what a test cannot tap.
+     Never: exports one of them. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <application>
-        <service android:name="com.teydralab.autark.android.phonepc.PhonePcService" android:exported="false" android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Runs the person's own AI agents, their shell and their files on this phone while the app is not on the screen" />
+        <service android:name="com.teydralab.autark.android.phonepc.TestShellService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Runs the emulator test's shell lines in the phone's Linux" />
         </service>
+        <receiver android:name="com.teydralab.autark.android.TestPhoneReceiver" android:exported="false" />
     </application>
 </manifest>

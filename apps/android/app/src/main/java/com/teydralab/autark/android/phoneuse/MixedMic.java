@@ -27,6 +27,8 @@ public final class MixedMic implements MicSource {
         this.phone = projection == null ? null : new PhoneAudio(context, projection);
     }
 
+    @Override public String name() { return mic.name(); }
+
     /** Whether the phone's sound is in the mix now. */
     public boolean phoneOn() { return phoneOn; }
 

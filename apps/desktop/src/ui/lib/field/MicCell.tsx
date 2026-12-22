@@ -20,6 +20,7 @@ import { useEffect } from 'preact/hooks';
 import { dictationNote } from '../dictation.ts';
 import { IconButton, Spinner } from '../ui.tsx';
 import type { DictationTarget } from '../../chat/composer/dictation-insert.ts';
+import { holdField } from '../../chat/composer/take-targets.ts';
 import { dictating, dictationCaret, dictationStarting, transcribing } from '../../chat/composer/voice.ts';
 
 /** The field's caret/selection right now (`focused`: the take goes there, else it is appended). */
@@ -139,6 +140,7 @@ export function MicCell(props: MicCellProps) {
 /** After a take went into this draft: the caret after its words (when the field still has the focus). */
 export function useDictationField(key: string, field: RefObject<HTMLTextAreaElement>, onCaret?: (caret: number) => void): void {
   const placed = dictationCaret.value;
+  useEffect(() => (field.current ? holdField(key, field.current) : undefined), [key]);
   useEffect(() => {
     if (!placed || placed.conversationId !== key) return;
     const frame = requestAnimationFrame(() => {

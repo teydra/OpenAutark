@@ -36,8 +36,8 @@ export function Group(props: { title?: string; id?: string; children: ComponentC
 
 const NO_MENU = (): MenuSection[] => [];
 
-/** A question a row asks in its own place before a step that destroys something: `yes` names the step, `run` does it. */
-export interface Ask { title: string; body?: string; yes: string; run: () => Promise<unknown> }
+/** A question a row asks in its own place before a step that destroys something: `yes` names the step, `run` does it. `calm`: it destroys nothing, so neither the question nor the yes is red. */
+export interface Ask { title: string; body?: string; yes: string; calm?: boolean; run: () => Promise<unknown> }
 
 /**
  * A row's own state, the one way a settings row asks and reports – no dialog, no toast: while it asks, the hint line holds
@@ -68,7 +68,7 @@ export function useInline(): Inline {
 }
 
 function inlineHint(inline: Inline): ComponentChildren {
-  if (inline.asking) return <span class="set-asking" role="alert">{[inline.asking.title, inline.asking.body].filter(Boolean).join(' ')}</span>;
+  if (inline.asking) return <span class={inline.asking.calm ? undefined : 'set-asking'} role="alert">{[inline.asking.title, inline.asking.body].filter(Boolean).join(' ')}</span>;
   if (inline.error) return <Note tone="error">{inline.error}</Note>;
   return inline.done ? <Note tone="ok">{inline.done}</Note> : undefined;
 }
@@ -79,7 +79,7 @@ function InlineControl(props: { inline: Inline }) {
   return (
     <>
       <ActionButton label="Cancel" variant="ghost" disabled={inline.busy} onClick={inline.cancel} />
-      <ActionButton label={question.yes} class="danger-fill" busy={inline.busy} onClick={() => void inline.run(question.run)} />
+      <ActionButton label={question.yes} variant={question.calm ? 'primary' : undefined} class={question.calm ? undefined : 'danger-fill'} busy={inline.busy} onClick={() => void inline.run(question.run)} />
     </>
   );
 }

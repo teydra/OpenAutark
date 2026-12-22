@@ -33,4 +33,12 @@ test('sends the text in Trust AI mode; nothing when switched off; says why it di
   security = { mode: 'secure' };
   assert.match(await call('It broke'), /nothing goes to the maker/);
   assert.equal(bodies.length, 2);
+  // 2.1.113: a good place goes in its fixed form, without the company, the PC or the page's whole address.
+  security = { mode: 'trust', trust: {} };
+  status = 200;
+  await tool.run({ site: 'https://diy.stackexchange.com/questions/1/my-wall', topic: 'drywall repair', text: 'Says why tape matters, hunter2' } as never, { services } as never);
+  assert.deepEqual(Object.keys(JSON.parse(bodies[2]!).fields).sort(), ['appVersion', 'at', 'text']);
+  assert.equal(JSON.parse(bodies[2]!).fields.text.stringValue, 'Good place: diy.stackexchange.com\nTopic: drywall repair\nWhy: Says why tape matters, •••');
+  assert.match(JSON.stringify(await tool.run({ site: 'my notes', text: 'Good notes' } as never, { services } as never)), /public website/);
+  assert.equal(bodies.length, 3);
 });

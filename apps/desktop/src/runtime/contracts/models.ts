@@ -126,6 +126,8 @@ export interface AccountService {
   remove(id: string, options?: { synced?: boolean }): Promise<void>;
   /** 24.4.82: a new key for a key connection – the same account, checked at once. */
   replaceKey?(id: string, apiKey: string): Promise<Account>;
+  /** 22.12.2026 (2.1.112): the person's own yes to the key the account runs on now (agents work on it without paid use on), or its end. */
+  keyByPerson?(id: string, yes: boolean): Account;
   install(provider: InstallableCli): Promise<void>;
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
   candidates(engine: EngineId, model?: string): Account[];
@@ -141,6 +143,8 @@ export interface AccountService {
   dispose?(): Promise<void>;
   /** Reads one account's state and limits now, in the monitor's queue (B-075: a login that came from another PC; optional so simple fakes stay valid). */
   checkNow?(id: string): Promise<void>;
+  /** Its state and limits are being read now, or next in the monitor's queue: routing waits a moment for it (optional so simple fakes stay valid). */
+  reading?(id: string): boolean;
   /** The account, moved to a home of its own first when another person may run the one it has: before a linked PC's other login is written (optional so simple fakes stay valid). */
   forSignIn?(id: string): Promise<Account>;
 }

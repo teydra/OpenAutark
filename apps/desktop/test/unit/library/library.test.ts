@@ -1,6 +1,7 @@
 // The public library's tools with no server of ours (tools/builtin/library.ts, find/library.ts, library/hub.ts, used.ts; DESIGN-2
-// §4) against a stand-in of GitHub raw and Firestore: library.find reads only the local catalogue and never calls the network
-// once it has rows (an empty one that cannot be read says why), and names my skill whose entry changed by a local comparison;
+// §4) against a stand-in of GitHub raw and Firestore: library.find without words lists the best rated from the local catalogue
+// without a request once it has rows (an empty one that cannot be read says why), and names my skill whose entry changed by a local
+// comparison (with words it asks outside: test/unit/know-how);
 // library.open reads SKILL.md at the pinned commit – refused when its hash differs, hidden characters stripped, a file only when
 // listed, a shared entry from the index branch; library.rate sends one signed libsig row; a first use sends one 'use' row, only
 // from a packaged build or to a loopback receiver.
@@ -51,7 +52,7 @@ const run = (name: string, args: Record<string, unknown>, ctx: never) => {
 const textOf = (output: { content: Array<{ text: string }> }) => output.content[0].text;
 const fieldsOf = (commit: Commit) => commit.writes[0].update.fields;
 
-test('library.find reads only the local catalogue: no request once it has rows, the line format, my skill whose entry changed', async () => {
+test('library.find without words reads only the local catalogue: no request once it has rows, the line format, my skill whose entry changed', async () => {
   const s = setup();
   try {
     await syncCatalog(s.services as never);
@@ -59,49 +60,45 @@ test('library.find reads only the local catalogue: no request once it has rows, 
     s.skills.save({ name: 'same-pdf', description: 'I fill PDF forms too.', body: 'Steps.', ownerAgentId: 'ag_a', derivedFrom: [`library:pdf@${entryVersion(PDF)}`] });
     const calls = s.net.calls.length;
     s.net.state.down = 'offline';
-    const found = textOf(await run('library.find', { words: 'pdf forms' }, s.ctx));
-    assert.match(found, /^- library:pdf · skill – Fill and merge PDF forms\. · ★4\.5 \(2 teams\) · the only skill in a 12k★ repository \(anthropics\/skills\) · Apache-2\.0 · has scripts$/m);
-    assert.match(found, /knowledge\.open <id> reads one\./);
     const browse = textOf(await run('library.find', {}, s.ctx));
+    assert.match(browse, /^- library:pdf · skill – Fill and merge PDF forms\. · ★4\.5 \(2 teams\) · the only skill in a 12k★ repository \(anthropics\/skills\) · Apache-2\.0 · has scripts$/m);
+    assert.match(browse, /knowledge\.open <id> reads one;/);
     assert.match(browse, /my skill pdf-forms came from pdf, which changed \(2026-12-01\): knowledge\.open library:pdf/);
     assert.doesNotMatch(browse, /same-pdf/);
     assert.match(browse, /^- library:tip · note – .* · shared by an Autark team · CC0-1\.0$/m);
-    assert.equal(s.net.calls.length, calls, 'library.find sent nothing – no words, no request');
+    assert.equal(s.net.calls.length, calls, 'library.find sent nothing');
   } finally { s.done(); }
 });
 
-test('knowledge.find with public is the library search: the old call maps words, kind, page and limit; the More line names knowledge.find', () => {
+test('the old library calls reach knowledge.find and knowledge.open: words and limit go over, what only narrowed the catalogue goes', () => {
   const fromOld = findTools.find((tool) => tool.name === 'knowledge.find')!.replaces!['library.find'] as (args: Record<string, unknown>) => Record<string, unknown>;
-  assert.deepEqual(fromOld({ words: 'pdf', kind: 'skill', page: 2, limit: 30 }), { query: 'pdf', public: { kind: 'skill', page: 2 }, limit: 20 });
+  assert.deepEqual(fromOld({ words: 'pdf', kind: 'skill', page: 2, limit: 30 }), { query: 'pdf', public: true, limit: 20 });
   assert.deepEqual(fromOld({ words: '  ' }), { public: true }, 'empty words: no query, the best rated');
   const openOld = findTools.find((tool) => tool.name === 'knowledge.open')!.replaces!['library.open'] as (args: Record<string, unknown>) => Record<string, unknown>;
   assert.deepEqual(openOld({ id: 'pdf', file: 'run' }), { id: 'library:pdf', file: 'run' });
   assert.deepEqual(openOld({ id: 'library:pdf' }), { id: 'library:pdf' });
 });
 
-test('knowledge.find {public} pages with a call to itself, and knowledge.open {library:<id>, file} reads a file beside it', async () => {
+test('knowledge.open {library:<id>, file} reads a file beside it', async () => {
   const s = setup();
   try {
     await syncCatalog(s.services as never);
-    const first = textOf(await run('knowledge.find', { query: 'pdf csv forms tip', public: { noScripts: false }, limit: 1 }, s.ctx));
-    assert.match(first, /^More: knowledge\.find \{query: "pdf csv forms tip", public: \{page: 2\}, limit: 1\}$/m);
     assert.match(textOf(await run('knowledge.open', { id: 'library:pdf', file: 'scripts/fill.py' }, s.ctx)), /print\(1\)$/);
-    assert.match(textOf(await run('knowledge.find', { query: 'Rechnung', public: true }, s.ctx)), /Nothing in the public library for "Rechnung"\. Its entries are written in English: the same in English words finds more/, '3#42');
   } finally { s.done(); }
 });
 
 test('library.find on an empty catalogue waits for the first fill; when the index cannot be read it says why', async () => {
   const s = setup();
   try {
-    assert.match(textOf(await run('library.find', { words: 'csv' }, s.ctx)), /^- library:tip · note/m, 'filled on the first call');
+    assert.match(textOf(await run('library.find', {}, s.ctx)), /^- library:tip · note/m, 'filled on the first call');
   } finally { s.done(); }
   const down = setup();
   try {
     down.net.state.down = 'getaddrinfo ENOTFOUND raw.githubusercontent.com';
-    const failed = await run('library.find', { words: 'pdf' }, down.ctx);
+    const failed = await run('library.find', {}, down.ctx);
     assert.equal(failed.isError, true);
     assert.match(textOf(failed), /^The library index could not be read \(GitHub did not answer: getaddrinfo ENOTFOUND/);
-    assert.ok(down.net.calls.every((call) => call.url.endsWith('/catalog-meta.json')), 'only the index was asked for, never with words');
+    assert.ok(down.net.calls.every((call) => call.url.endsWith('/catalog-meta.json')), 'only the index was asked for');
   } finally { down.done(); }
 });
 

@@ -1,8 +1,8 @@
 // 2.1.84 (owner 21.12.2026, 1.1.2 #359): a person's line as a model that hears its recordings reads it. Not the plain speech
 // service's long text – the model gets the sound itself (context/voice-input.ts) – but each recording's first and last words,
 // the same start and end the person sees, around "[recording N, 1:41, audio attached]"; text typed between the takes stays
-// as typed. A voice message is one take; a partly typed line maps its dictated spans (meta.marks.dictated) to its recordings
-// in order, only when both counts agree. A model that cannot hear reads the hearing model's marked text instead
+// as typed. A voice message is one take; a partly typed line's dictated spans (meta.marks.dictated) name their recordings
+// (2.1.114: `file`) – those of a line from before that are its recordings in order, only when both counts agree. A model that cannot hear reads the hearing model's marked text instead
 // (voice/retake.ts), so this applies only to the turn's audio (render.ts, delta.ts `hears`).
 // Owns: that line. Never: decides which recordings go along (delta.ts) or neutralizes (render.ts does).
 
@@ -54,6 +54,10 @@ function heardTakes(heard: ReadonlyMap<string, number>, message: Message, whole:
   const take = whole && typeof dictation?.fileId === 'string' ? audio.find((file) => file.fileId === dictation.fileId) : undefined;
   const spans = take ? [{ start: 0, end: message.body.length }] : [...(message.meta?.marks?.dictated ?? [])].sort((a, b) => a.start - b.start);
   const files: Attachment[] = take ? [take] : audio;
+  if (!take && spans.some((span) => span.file)) { // 2.1.114: each take names its recording; one without stays as its words
+    const named = spans.flatMap((span) => { const file = audio.find((one) => one.fileId === span.file); return file ? [{ span, file }] : []; });
+    return named.length ? named : undefined;
+  }
   if (!spans.length || spans.length !== files.length) return undefined;
   return spans.map((span, index) => ({ span, file: files[index]! }));
 }

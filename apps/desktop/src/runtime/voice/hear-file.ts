@@ -23,8 +23,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import { FileRepo } from '../store/files.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { Miss } from '../flow/ways.ts';
-import { NO_TEXT, partialNote, type Heard } from './transcribe-endpoint.ts';
-import { doubtedWords, isNotTranscript, notTranscript } from './not-transcript.ts';
+import { doubtedWords, isNotTranscript, NO_TEXT, notTranscript } from '../../shared/voice/not-transcript.ts';
+import { partialNote, type Heard } from './transcribe-endpoint.ts';
 
 /** What the text is for: 'dictation' goes into the person's text field (unsure places shown), 'file' is read by an agent. */
 export type HearPurpose = 'dictation' | 'file';

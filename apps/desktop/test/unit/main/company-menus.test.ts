@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JumpListCategory, Menu, MenuItemConstructorOptions } from 'electron';
-import { CompanyMenus, electronCompanyMenus, jumpList, menuCompanies, type CompanyMenusDeps } from '../../../src/main/company-menus.ts';
+import { CompanyMenus, electronCompanyMenus, jumpList, menuCompanies, windowTitle, type CompanyMenusDeps } from '../../../src/main/company-menus.ts';
 import { quoteArg } from '../../../src/shared/windows-args.ts';
 import { trayMenu } from '../../../src/main/tray.ts';
 import type { CompanyEntry } from '../../../src/shared/model/companies.ts';
@@ -25,6 +25,13 @@ test('menu names: the company name as it is, shared names not numbered (each ent
   assert.deepEqual(menuCompanies([A, entry('company-2', 'Company A'), entry('company-3', 'company-3')]), [
     { id: null, title: 'Company A', current: true }, { id: 'company-2', title: 'Company A', current: false }, { id: 'company-3', title: 'Unnamed company', current: false },
   ], 'CEO 17.12.2026: two of one name stay two, told apart by id');
+});
+
+test('window title: the app alone until the settings came, then the company; "Unnamed company" only for one that has no name', () => {
+  assert.equal(windowTitle('Autark', true, null), 'Autark', '22.12.2026: "Autark – Unnamed company" stood there for the first seconds');
+  assert.equal(windowTitle('Autark', true, { profile: { company: 'Company B' } }), 'Autark – Company B');
+  assert.equal(windowTitle('Autark', true, { profile: { company: '' } }), 'Autark – Unnamed company');
+  assert.equal(windowTitle('Autark', false, { profile: { company: 'Company A' } }), 'Autark', 'the only company on this PC');
 });
 
 test('Windows arguments are quoted only where they need it', () => {

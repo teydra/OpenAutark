@@ -15,10 +15,12 @@ import { DRAFT_FILES_MAX, DRAFT_TEXT_MAX, mergeDraft, type DraftBody, type Draft
 import { choiceAfterEdit } from '../../shared/model/task-line.ts';
 import { keepTakes } from '../chat/composer/field-words.ts';
 import { dayZone } from '../lib/day-store.ts';
+import type { TakeFile } from '../lib/dictation.ts';
 import { Outbox } from '../lib/outbox.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { pushToast } from '../lib/toasts.ts';
+import { keepLineTake } from './line-takes.ts';
 import { lineOf, micKey, type Line } from './page-state.ts';
 import { joinSaid } from './when-text.ts';
 
@@ -254,6 +256,7 @@ export function startLineSync(): void {
     add: (file: Attachment) => { if (!line.files.peek().some((entry) => entry.fileId === file.fileId)) line.files.value = [...line.files.peek(), file]; },
     drop: (fileId: string) => { if (line.files.peek().some((entry) => entry.fileId === fileId)) line.files.value = line.files.peek().filter((entry) => entry.fileId !== fileId); },
     say: (words: string) => { line.text.value = joinSaid(line.text.peek(), words); },
+    take: (sound: TakeFile, words: string) => keepLineTake(line, sound, words),
   };
   keepTakes(micKey('main'), keep);
   keepTakes(micKey('pane'), keep);

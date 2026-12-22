@@ -6,6 +6,7 @@
 // Never: behaviour.
 
 import type { AwayReason, Device, PushConfig, PwaState } from '../model/devices.ts';
+import type { FolderView } from '../model/folders.ts';
 import type { PcSecurity } from '../model/security-settings.ts';
 import type { Settings } from '../model/system.ts';
 import type { ComputerActivityState } from '../model/computer.ts';
@@ -45,6 +46,12 @@ declare module '../api/methods.ts' {
     'devices.bye': { params: { reason: AwayReason }; result: { ok: true; sleeper: boolean } };
     /** Wakes my own linked PC whose app is closed: a signed wake through the meeting server to its wake helper (runtime/devices/wake.ts). */
     'devices.wake': { params: { id: string }; result: { ok: true } };
+    /** The synced folders (19.12.2026, runtime/devices/folders/): their devices, state and conflicts. The AI sets one up (folders.sync). */
+    'folders.list': { params: void; result: FolderView[] };
+    /** Decides a conflict as it was shown: `keep` a version's id or 'both'. Refused (conflict) when a version changed since. */
+    'folders.settle': { params: { folder: string; path: string; shown: string; keep: string }; result: { ok: true } };
+    /** Ends a synced folder, or only one device's part in it; the files stay. */
+    'folders.end': { params: { folder: string; device?: string }; result: { ok: true } };
     'pwa.state': { params: void; result: PwaState };
     'pwa.enable': { params: { enabled: boolean; bind?: Settings['pwa']['bind'] }; result: PwaState };
     'pwa.pushSubscribe': { params: { subscription: unknown }; result: { ok: true } };

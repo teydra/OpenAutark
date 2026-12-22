@@ -30,6 +30,11 @@ export const BROKE_OFF: Partial<Record<Why, string>> = {
   outside: 'The recording ended when a Teams, Meet or Zoom meeting was linked to this call. What came before is here.',
 };
 
+/** The first line of a recording's transcript. */
+export const transcriptHead = (title: string) => `# ${title}: transcript`;
+/** This stored text is a recording's transcript (its turns were heard one by one, and it knows who spoke). */
+export const isCallTranscript = (text: string | undefined) => /^# [^\n]*: transcript\n/.test(text ?? '');
+
 /** A name or title on one line that mentions nobody. */
 export const plain = (value: string, max = 80) => flat(value, max).replace(/@/g, '');
 export const naming = (text: string, who?: string) => text.replace('{who}', () => who || 'someone');

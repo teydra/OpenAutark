@@ -107,24 +107,46 @@ final class BubbleSound {
         List<Kept> out = new ArrayList<>();
         for (List<HeldAudio.Piece> part : parts(take.pieces(), PART_MS)) {
             File file = fresh();
-            long sound = 0;
-            for (HeldAudio.Piece piece : part) sound += Math.max(0, piece.bytes - SpokenAudio.WAV_HEAD);
-            try {
-                try (OutputStream to = new BufferedOutputStream(new FileOutputStream(file))) {
-                    to.write(SpokenAudio.wavHead(sound));
-                    for (HeldAudio.Piece piece : part) {
-                        byte[] wav = piece.read();
-                        if (wav.length > SpokenAudio.WAV_HEAD) to.write(wav, SpokenAudio.WAV_HEAD, wav.length - SpokenAudio.WAV_HEAD);
-                    }
-                }
-                out.add(keep(file, true, SpokenAudio.soundMs(sound), now));
-            } catch (IOException | RuntimeException error) {
+            try { out.add(keep(file, true, join(part, file), now)); }
+            catch (IOException | RuntimeException error) {
                 file.delete();
                 throw error;
             }
             take.packed(part);
         }
         return out;
+    }
+
+    /**
+     * 2.1.114: the sound of a take whose words were all heard, as one recording that goes with those words (null: none). It is no
+     * recording of the draft – the words stand there –, so it keeps its .part name: list() never shows it, and a start clears one
+     * whose words never went out.
+     */
+    synchronized Kept whole(HeldAudio take) {
+        List<HeldAudio.Piece> heard = take.heard();
+        if (heard.isEmpty()) return null;
+        File file = null;
+        try {
+            file = fresh();
+            return new Kept(file, true, join(heard, file));
+        } catch (IOException | RuntimeException noRoom) { // the words go without it
+            if (file != null) file.delete();
+            return null;
+        }
+    }
+
+    /** The pieces as one WAV in `file`; its length in ms. */
+    private static long join(List<HeldAudio.Piece> pieces, File file) throws IOException {
+        long sound = 0;
+        for (HeldAudio.Piece piece : pieces) sound += Math.max(0, piece.bytes - SpokenAudio.WAV_HEAD);
+        try (OutputStream to = new BufferedOutputStream(new FileOutputStream(file))) {
+            to.write(SpokenAudio.wavHead(sound));
+            for (HeldAudio.Piece piece : pieces) {
+                byte[] wav = piece.read();
+                if (wav.length > SpokenAudio.WAV_HEAD) to.write(wav, SpokenAudio.WAV_HEAD, wav.length - SpokenAudio.WAV_HEAD);
+            }
+        }
+        return SpokenAudio.soundMs(sound);
     }
 
     /** The pieces in order, as many together as play at most `maxMs` (a longer piece stands alone). */

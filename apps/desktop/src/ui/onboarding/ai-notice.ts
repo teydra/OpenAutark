@@ -3,7 +3,7 @@
 // 08.12.2026 "Working forever": while work waits at the runtime's account gate, there and in chats, the line says
 // so with [Set up a model] ([Allow] when only the paid-use lock keeps it) – the runtime's own answer (the `open` list of
 // agent.activity, agents/dispatch-gate.ts), ahead of every guess from the account and model lists, which still name a model
-// whose server is gone. Those checks (quota, paid key, nothing connected) are setup guidance while nothing is held.
+// whose server is gone. Those checks (quota, paid login, nothing connected) are setup guidance while nothing is held.
 // Owner 19.11.2026 (security modes; before: B-085's careful-access line): the Secure-mode notice beside it – after the
 // first run, while the company is in Secure mode (settings.json `security`) and this connection may write settings, a
 // quiet info line "Secure mode: the app asks you before the team goes beyond what you opened." with [Security settings]
@@ -32,8 +32,8 @@ import { asksPaidUse, noUsableModel } from './first-run-model.ts';
 
 export const AI_NOTICE_ID = 'no-ai';
 export const AI_NOTICE_TEXT = "No AI is connected yet – your team can't start.";
-/** 08.12.2026: the only AI is a key billed per use while paid use is off (runtime accounts/paid-lock.ts). */
-export const PAID_NOTICE_TEXT = "Your AI key is billed per use, and paid use is off – your team can't start.";
+/** 08.12.2026: the only AI is a CLI login billed per use while paid use is off (runtime accounts/paid-lock.ts). */
+export const PAID_NOTICE_TEXT = "Your AI login is billed per use, and paid use is off – your team can't start.";
 const HELD_TEXT = 'Work is waiting: no AI model can run it.';
 /** 09.12.2026: a model is set up and only pauses after an error (slow PC, busy server): no setup button, it goes on by itself. */
 const HELD_BUSY_TEXT = 'The model is slow or busy – work starts again by itself.';

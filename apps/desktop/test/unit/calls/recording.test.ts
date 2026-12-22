@@ -24,6 +24,7 @@ import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import { MediaService } from '../../../src/runtime/media/service.ts';
 import { mayReadFile } from '../../../src/runtime/people/access.ts';
 import { storedForAgent } from '../../../src/runtime/voice/hear-file.ts';
+import { VoiceRetake } from '../../../src/runtime/voice/retake.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -153,6 +154,34 @@ test('a stopped recording comes into the chat once: sound with its length, trans
 
 /** A line the live voice heard in the call, with the speaker it named (Owner 20.12.2026, meta.call.speaker). */
 const heardLine = (h: Setup, callId: string, text: string, speaker: string) => h.chats.send({ conversationId: h.chat.id, body: text, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], meta: { call: { id: callId, participant: 'device:pc', name: 'Anna', speaker } } as never });
+
+test('2.1.114: a model that hears writes each turn\'s words again; the better ones are in the transcript, what it missed stays plain', () => within(async (h) => {
+  const plain = ['wir senden es nach Verona morgen früh', 'ja genau', 'das macht der Thomas bei Teidra'];
+  h.state.hear = () => plain[h.heard.length - 1];
+  const asked: Array<{ fast: string; what?: string }> = [];
+  let answers = 0;
+  const retake = new VoiceRetake(() => h.s);
+  retake.best = async (fileId, ask) => {
+    assert.ok(existsSync(h.blobs.path(fileId)), 'the turn\'s sound is still there');
+    asked.push({ fast: ask.fast, what: ask.what });
+    await new Promise((done) => { setTimeout(done, 20); });
+    answers++;
+    return ask.fast.includes('Verona') ? { better: { text: 'Wir senden es nach Freilassing, morgen früh.' } } : { missed: true };
+  };
+  const { id } = await recorded(h);
+  await h.recordings.speech(id, 'pc', part(2, 'Momo', 20_000));
+  await h.recordings.speech(id, 'pc', part(3, 'Anna', 40_000));
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(answers, 2, 'the message waited for the turns still being heard');
+  assert.deepEqual(asked.map((one) => one.fast), [plain[0], plain[2]], 'two words need no second hearing');
+  assert.match(asked[0].what!, /one person in a recorded meeting/);
+  const transcript = String(h.read(h.posted()[0], /transcript\.md$/));
+  assert.match(transcript, /Anna: Wir senden es nach Freilassing, morgen früh\./);
+  assert.doesNotMatch(transcript, /Verona/);
+  assert.match(transcript, /Momo: ja genau/);
+  assert.match(transcript, /Anna: das macht der Thomas bei Teidra/, 'not heard again: the plain words stay');
+}));
 
 test('one microphone, several voices: each turn takes the name the live voice gave the line said then', () => within(async (h) => {
   const callId = h.log.start(h.chat.id, PC);
