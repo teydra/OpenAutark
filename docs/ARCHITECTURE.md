@@ -2839,6 +2839,13 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   planned devices – the row's `ring.alert/devices/urgent`, the PC's notice silent for display, pushes per loudness, the
   `notify` event's `call.devices` for the Android app. Agent tools: `call.ring {devices?, alert?}` returns
   what rang where (`ChatCallResult`), `call.invite` brings agents in (or knocks), rings people, `call.leave` steps back.
+  `call.show` fills the agent's picture (22.12.2026): its look until then, one screen, window, area, image or video after.
+  `calls/pictures.ts` holds one picture per agent and call as a leg of its own, `picture-<agentId>` (`shared/model/call.ts`:
+  nobody's device, so no row, roster or recording counts it); `call-peer.ts` links it with every device in any kind of call,
+  phones too, never with another picture. A hidden window (`main/picture-window.ts`, page `ui/meeting/picture-page.ts`)
+  captures (`main/capture-source.ts`, shared with `call.outside`) and sends it as an ordinary participant's video; without a
+  source there is no window and no traffic. It ends with the video, the shown window, the agent's place in the call, the call,
+  or a person's Stop (signal `stop`). A bridge to another service reads it per agent among the call's members (`bridge-page.ts`).
   The person's RPCs: `calls.role`, `calls.invite`, `calls.recent`, `calls.clear` (`rpc/handlers/calls-ring.ts`). `calls.clear`
   takes calls out of this person's list on the Meetings page and nowhere else (`calls/cleared.ts`): one moment per chat, the later
   wins, synced between their own PCs (`sync/kinds/calls-cleared.ts`); the call's row in the chat stays as it is.

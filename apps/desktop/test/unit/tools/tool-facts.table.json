@@ -39,6 +39,7 @@
   "call.phone": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "call.ring": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "call.say": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "call.show": {"gate":["message fp=62df5a6eb1d628c41226efd5f167810e:message","computer fp=62df5a6eb1d628c41226efd5f167810e:computer","read path=/data/file fp=7861fdd26b0c81f56f24839bb58706bc:read"],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "chat.edit": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "chat.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "chat.notes.read": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},

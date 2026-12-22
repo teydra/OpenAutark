@@ -63,7 +63,7 @@ export class Pictures {
     this.off = [
       deps.log.onEnd((_chat, callId) => each(callId, (one) => this.close(one))),
       s.bus.on('conversation.upserted', ({ id }) => { for (const one of [...this.open.values()]) if (one.conversationId === id) this.meet(one); }),
-      s.bus.on('calls.state', ({ callId, agents }) => each(callId, (one) => { if (!agents.some((agent) => agent.agentId === one.agentId && agent.role !== 'out')) this.close(one); })),
+      s.bus.on('calls.state', ({ callId, agents }) => each(callId, (one) => { if (!agents.some((agent) => agent.agentId === one.agentId && agent.role === 'in')) this.close(one); })),
       s.bus.on('calls.signal', ({ callId, to, from, data }) => each(callId, (one) => {
         if (one.me !== to) return;
         if (data.op === 'stop') return this.end(one, 'person');
