@@ -268,7 +268,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
         if (step.signal?.aborted || stopped) throw error;
         const unsupported = error instanceof WorkforceError && (error.details as { unsupported?: unknown } | undefined)?.unsupported === true;
         const why = unsupported ? (error as Error).message : `The second screen did not start (${error instanceof Error ? error.message : 'no reason given'}).`;
-        refused.set(adb, { why, until: unsupported ? Infinity : now() + REST_MS });
+        refused.set(adb, { why, until: now() + REST_MS });
         return onMain(why);
       }
     }

@@ -340,9 +340,11 @@ test('the runtime ends: every second screen ends with it', async () => {
 test('the helper in the app is built from the source beside it', () => {
   const file = (name: string) => readFileSync(new URL(name, RESOURCES));
   const sha = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
-  const built = file('build.sha256').toString('utf8').trim().split(/\s+/);
-  assert.equal(sha(file('PhoneDisplay.java').toString('utf8').replaceAll('\r\n', '\n')), built[0], 'PhoneDisplay.java changed: run resources/phone-display/build.ps1');
-  assert.equal(sha(file('autark-display.jar')), built[2], 'autark-display.jar is not the one build.ps1 made');
+  const built = new Map(file('build.sha256').toString('utf8').trim().split(/\r?\n/).map((line) => line.split(/\s+/).reverse() as [string, string]));
+  const sources = readdirSync(RESOURCES).filter((name) => name.endsWith('.java'));
+  assert.deepEqual([...built.keys()].sort(), [...sources, 'autark-display.jar'].sort());
+  for (const name of sources) assert.equal(sha(file(name).toString('utf8').replaceAll('\r\n', '\n')), built.get(name), `${name} changed: run resources/phone-display/build.ps1`);
+  assert.equal(sha(file('autark-display.jar')), built.get('autark-display.jar'), 'autark-display.jar is not the one build.ps1 made');
 });
 
 function adbWithHelper(sdk: number, there: () => number) {
