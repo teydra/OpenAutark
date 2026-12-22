@@ -10,6 +10,7 @@
 // the company that pressed Update (F25: any company) wakes the other companies the install ended once its runtime is up
 // (companies.ts wakeWhenUp, wakeCompanies).
 // 16.11.2026: a company taken off this PC never starts again, and with the first one gone a plain start opens the next.
+// 22.12.2026: with none left a plain start opens a new one; one put back from the recycle bin counts again (company-remove.ts).
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs (the install lock) quits at once.
 // Linux (3.1.102): at a start and at a second one, a .deb installed over the terminal install gets the app menu (linux-package.ts).
 // 01.12.2026: the elevated start for the desktop broker (broker-elevated.ts) is no app start: it runs that one job
@@ -23,7 +24,8 @@ import { existsSync } from 'node:fs';
 import { BrowserWindow, Menu, Notification, app, protocol, screen } from 'electron';
 import { launchFlags, shouldFailStart } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
-import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies, wakeWhenUp } from './companies.ts';
+import { companiesDir, companyArgs, companyDir, companyFlag, isRemoved, newCompanyFolder, spawnApp, startingCompany, wakeCompanies, wakeWhenUp } from './companies.ts';
+import { returnedCompanies } from './company-remove.ts';
 import type { Desktop } from './desktop.ts';
 import { askInWindow, failStart, tellInWindow } from './box-in-window.ts';
 import { boxWindow, inWindows } from './box-window.ts';
@@ -46,14 +48,17 @@ const firstData = app.getPath('userData');
 // B-072: another company's folder, before the keyring name and the lock. 16.11.2026: a removed first company hands a plain
 // start to the next company; undefined – a removed company's own start (its sign-in task, say) – ends at once below.
 // The broker's elevated start picks no company either: it takes no lock and ends (above).
-const picked = brokerRun ? undefined : testData ? null : startingCompany(companyFlag(process.argv), { first: firstData, dir: companiesDir(firstData) });
-const company = picked ?? null;
-if (company) app.setPath('userData', companyDir(firstData, company));
+const here = { first: firstData, dir: companiesDir(firstData) };
+if (!brokerRun && !testData) returnedCompanies(here);
+let picked = brokerRun ? undefined : testData ? null : startingCompany(companyFlag(process.argv), here);
 // The company folder must be openable before anything starts (D2 20.12.2026: data this version cannot open is no longer set
 // aside here as a whole folder – the runtime keeps the tables it cannot carry in quarantine, runtime/db/quarantine.ts).
 let profileFailed = false;
 if (picked !== undefined) {
   try {
+    // 22.12.2026: every company of this PC was removed: the person's start opens a new one, a launcher's nothing
+    if (picked === null && !testData && isRemoved(firstData)) picked = launchFlags(process.argv).launcher ? undefined : newCompanyFolder(here.dir);
+    if (picked) app.setPath('userData', companyDir(firstData, picked));
     startupOwnership(app.getPath('userData')).close();
   } catch (error) {
     // Leave dismissal and exit to failStart. Never start the launcher, run state or tray.
@@ -61,7 +66,8 @@ if (picked !== undefined) {
     reportStartFailure(error);
   }
 }
-const companies = testData ? null : { first: company ? firstData : app.getPath('userData'), dir: companiesDir(firstData) };
+const company = picked ?? null;
+const companies = testData ? null : here;
 
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null); // macOS gets a minimal Edit menu after ready
 protocol.registerSchemesAsPrivileged(PRIVILEGED_SCHEMES);
