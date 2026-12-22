@@ -367,7 +367,7 @@ export class FolderSync {
     }
     return {
       id, name: [...members.values()][0].name,
-      members: [...members].map(([member, record]) => {
+      members: [...members].sort(([a], [b]) => labels.get(a)!.localeCompare(labels.get(b)!)).map(([member, record]) => {
         const state = this.store.state(id, member);
         return {
           id: member, device: record.device, name: labels.get(member)!, path: record.path,
