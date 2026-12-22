@@ -128,6 +128,7 @@ async function main(): Promise<void> {
   await attend({
     lines: createInterface({ input: process.stdin }), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), log: (text) => console.error(text),
   });
+  await mesh.bye('quit').catch(() => undefined); // switched off: the other devices say so at once, not "not reachable" half a minute later
   stop();
 }
 

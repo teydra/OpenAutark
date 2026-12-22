@@ -199,7 +199,9 @@ public final class PhonePc {
 
         @Override public Process start() throws IOException {
             String phone = prefs(app).getString(PHONE, null);
-            List<String> command = new java.util.ArrayList<>(Arrays.asList("node", "/opt/autark-runtime/app/runtime-cli.mjs", "--data", DATA, "--port", "0", "--attended", "--name", name(app)));
+            List<String> command = new java.util.ArrayList<>(Arrays.asList("node", "/opt/autark-runtime/app/runtime-cli.mjs", "--data", DATA, "--port", "0",
+                // no port open to the networks a phone passes through, and nobody asks to join here: it reaches its company by itself
+                "--peer", "off", "--attended", "--name", name(app)));
             if (phone != null) { command.add("--phone"); command.add(phone); }
             return linux().start(command, new File(linux().logs, "runtime.log"));
         }
