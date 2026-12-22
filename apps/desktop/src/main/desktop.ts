@@ -20,7 +20,7 @@ import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
 import { copyAsFile, runHidden } from './clipboard-file.ts';
 import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
-import { electronCompanyMenus } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
+import { electronCompanyMenus, windowTitle } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
 import { removeCompany, sweepRemoved } from './company-remove.ts';
 import { wakeCleanup } from './wake-cleanup.ts'; // 21.12.2026: removed companies stay gone – their wake helpers end, leftover folders go
 import { pickAndUpload, pickFolder } from './files-pick.ts';
@@ -110,7 +110,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const companies = options.companies ?? undefined;
   const start = testMode ? undefined : startFlag(process.argv); // B-078: the "+" menu's --start=join (none in a test profile)
   let several = companies ? remainingCompanies(companies).length > 1 : false; // 07.12.2026: then the first company names itself too
-  const title = () => (company || several ? `${productName} – ${companyLabel(settings.current?.profile)}` : productName);
+  const title = () => windowTitle(productName, Boolean(company) || several, settings.current);
   let updates: DesktopUpdates | null = null;
   const renderer = new RendererLink({
     onReadyChange: () => updates?.reevaluate(),
@@ -323,7 +323,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const stopPowerSource = reportPowerSource(powerMonitor, source => link.power(source)); // mains or battery for the runtime's one keep-awake rule (runtime/day/keep-awake.ts)
   settings.onChange((next, previous) => {
     const changed = changedPreferences(next, previous), prefs = settings.preferences();
-    if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) { retitle(); void companyMenus?.refresh(); }
+    if (!previous || next.profile?.company !== previous.profile?.company || next.profile?.name !== previous.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
     if (prefs.betaVersions !== (previous?.preferences.betaVersions ?? false)) desktopUpdates.channelChanged();
     if (changed.includes('openAtLogin') || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(prefs.openAtLogin, launcher)); task.arm(); } // B-044 "Keep agents running"; wake

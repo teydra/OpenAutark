@@ -287,8 +287,9 @@ export class TaskOwnership implements OwnershipService {
    */
   private giveAsksTheirLine(): void {
     try {
-      for (const task of this.t.repo.list({ status: ['open', 'waiting'], assigneeKind: 'human', includeSteps: true, limit: 500 })) {
-        if (task.messageId || isFinished(task.status)) continue;
+      for (const { id } of this.s.db.all<{ id: string }>("SELECT id FROM tasks WHERE assignee_kind = 'human' AND status IN ('open', 'waiting') AND message_id IS NULL")) {
+        const task = this.t.repo.get(id);
+        if (!task) continue;
         const asker = askerOf(this.s, task);
         if (!asker || !this.active(asker) || homeElsewhere(this.s, asker) || approvalIdOf(this.s.db, task.id)) continue;
         postAsk(this.s, task.id, asker, undefined, { quiet: true });

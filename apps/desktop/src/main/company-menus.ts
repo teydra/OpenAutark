@@ -7,11 +7,11 @@
 // person removed from the jump list stay out (Windows drops a custom category holding one). The list comes from the
 // runtime's companies.list (it names each company from its settings – main reads none). `several` tells desktop.ts to
 // name the first company in its title too once there is more than one.
-// Owns: the menu entries, the jump list's categories and the refresh. Never: imports electron at runtime (desktop.ts
+// Owns: the menu entries, the jump list's categories, the refresh and the words of the window title. Never: imports electron at runtime (desktop.ts
 // passes it in), reads a company's folder or settings, starts a company itself (the `open` it is given does).
 
 import type { JumpListCategory, JumpListItem, JumpListSettings, Menu, MenuItemConstructorOptions } from 'electron';
-import { companyMenuName, type CompanyEntry } from '../shared/model/companies.ts';
+import { companyLabel, companyMenuName, type CompanyEntry } from '../shared/model/companies.ts';
 import { quoteArg } from '../shared/windows-args.ts';
 import { companyArgs } from './companies.ts';
 
@@ -25,6 +25,11 @@ export interface MenuCompany {
 /** The list's entries: each company's menu name as it is (CEO 17.12.2026: no numbers – each entry opens by its id). */
 export function menuCompanies(list: readonly CompanyEntry[]): MenuCompany[] {
   return list.map((entry) => ({ id: entry.id, title: companyMenuName(entry.label, entry.folder).slice(0, 120), current: entry.current }));
+}
+
+/** The window title and the tray tooltip: "Autark – <company>" once a company is to be `named`. Until the runtime has sent the settings nobody here knows its name, so it is the app's name alone. */
+export function windowTitle(product: string, named: boolean, settings: { profile?: { company?: unknown } | null } | null): string {
+  return named && settings ? `${product} – ${companyLabel(settings.profile)}` : product;
 }
 
 /** What starts a company: [program, args] (companies.ts appCommand). */
