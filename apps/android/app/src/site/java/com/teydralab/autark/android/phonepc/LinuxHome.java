@@ -263,6 +263,7 @@ final class LinuxHome {
         File told = new File(temp, "packages");
         File log = new File(logs, "packages.log");
         String last = "";
+        progress.at(Step.PACKAGES, 0, 0); // apk's first number comes seconds later, with the first package there
         for (String server : LinuxImage.SERVERS) {
             write(new File(root, "etc/apk/repositories"), LinuxImage.repositories(server)); // the one that works stays, for what agents install later
             int exit = run(add, log, () -> { long[] at = apkProgress(told); if (at != null) progress.at(Step.PACKAGES, at[0], at[1]); });

@@ -121,12 +121,14 @@ public final class LinuxHomeTest {
         equal("SPACE", before.reason.name());
         check(before.free <= 200 * mb && before.needed > before.free && !linux.root.exists(), "what is there and what it takes: " + before.getMessage());
         // 60 MB: room for the small packages and not for Node, whose half file apk takes away again, so the phone does not look full.
+        // The packages find it full when they begin: on a fast machine all of them are there before apk's first number is read
+        // (0.9 s on GitHub's arm64, 22.12.2026), and then a whole Linux stays, as it should.
         for (String way : new String[] { "UNPACK 0", "PACKAGES 0", "PACKAGES 60", "RUNTIME 0" }) {
             LinuxHome.Step at = LinuxHome.Step.valueOf(way.split(" ")[0]);
             long left = Long.parseLong(way.split(" ")[1]) * mb;
             filler.delete();
             boolean[] filled = new boolean[1];
-            LinuxFailure failure = refused(linux, (step, done, total) -> { if (step == at && done > 0 && !filled[0]) { filled[0] = true; leave(filler, left); } });
+            LinuxFailure failure = refused(linux, (step, done, total) -> { if (step == at && (done > 0 || at == LinuxHome.Step.PACKAGES) && !filled[0]) { filled[0] = true; leave(filler, left); } });
             System.out.println("  full in " + way + ": " + failure.getMessage().split("\n")[0]);
             equal("SPACE", failure.reason.name());
             check(failure.needed > failure.free && failure.free == folder.getUsableSpace(), "both numbers as the next start finds them");
