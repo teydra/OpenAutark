@@ -60,7 +60,7 @@ test('events: over plain LAN http the plain ones of providers and system; over a
   assert.ok(mayReceive(plain, 'providers', 'usage.updated') && mayReceive(plain, 'providers', 'models.updated'));
   assert.ok(!mayReceive(plain, 'providers', 'account.upserted') && mayReceive(secure, 'providers', 'account.upserted'), 'B-078: accounts like accounts.*');
   assert.ok(mayReceive(plain, 'runs:ag_ava', 'run.item'));
-  for (const event of ['settings.updated', 'theme.updated', 'knowledge.upserted', 'knowledge.removed', 'modes.changed', 'work.state'] as const) assert.ok(mayReceive(plain, 'system', event), event);
+  for (const event of ['settings.updated', 'theme.updated', 'knowledge.upserted', 'knowledge.removed', 'modes.changed', 'securityTexts.changed', 'work.state'] as const) assert.ok(mayReceive(plain, 'system', event), event);
   for (const kind of ['reply', 'important', 'done', 'info', 'todo', 'blocker', undefined]) assert.ok(mayReceive(plain, 'system', 'notify'), String(kind));
   // B-084 (D6) Settings › Devices on the phone, and what was the owner's alone (phone access): over a secure transport only
   for (const event of ['device.upserted', 'remote.updated', 'relay.updated', 'pwa.updated'] as const) {

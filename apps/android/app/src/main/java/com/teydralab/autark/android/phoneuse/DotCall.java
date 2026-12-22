@@ -2,7 +2,9 @@
 // up). The call is the page's – the same as the app's call button (PhoneRoutes.call); this only follows what the page says
 // about it ('voice.live' {on, kind, connected}, MainActivity.voiceLive): when the app steps back (once, as soon as the voice
 // is connected, only when the tap came from outside the app), what the dot shows, whether a tap on the dot has a call to
-// end, and when a call that never started or that ended is over. Main thread only. Pure Java, so a host test pins it.
+// end, and when a call that never started or that ended is over. 22.12.2026: a page that is alive behind the other app takes
+// the call there (askQuiet) – nothing comes up, nothing steps back; one that does not take it gets the way through the app
+// (Over.APP). Main thread only. Pure Java, so a host test pins it.
 // Never: starts, stops or hears any audio, or knows Android.
 package com.teydralab.autark.android.phoneuse;
 
@@ -11,6 +13,9 @@ public final class DotCall {
     public static final DotCall PHONE = new DotCall();
     /** The page has this long after the tap to start the call. */
     public static final long START_MS = 20_000;
+    /** A page behind the other app has this long to take the call; then the app comes up for it. Its voice says so as soon as
+     *  it starts (well under a second), so this is the wait of a page that Android has put to sleep. */
+    public static final long QUIET_MS = 5_000;
     /** The page's voice may be off this long inside one call (the live voice hands over to the free one). */
     public static final long GAP_MS = 3_000;
 
@@ -18,13 +23,15 @@ public final class DotCall {
     public enum Dot { NONE, CONNECTING, LIVE }
     /** What the app does after the page's report: nothing, step back behind the app the person was in, end the page's call. */
     public enum Step { NOTHING, BACK, STOP }
-    /** Whether the bubble's call is over by itself: not, it ran and ended, it never connected. */
-    public enum Over { NO, ENDED, FAILED }
+    /** Whether the bubble's call is over by itself: not, it ran and ended, it never connected, the page behind did not take it
+     *  and the app has to come up. */
+    public enum Over { NO, ENDED, FAILED, APP }
 
     private boolean asked;    // a call of the bubble's is on its way or runs
     private boolean live;     // it was connected
     private boolean pageCall; // the page holds a call now
     private boolean back;     // the app still owes the step back
+    private boolean quiet;    // handed to the page behind the other app
     private boolean unwanted; // ended on the dot while the page held no call (not started yet, or between two voices)
     private long unwantedUntil; // a call the page brings until then is that one
     private long askedAt;
@@ -43,9 +50,17 @@ public final class DotCall {
         asked = true;
         live = false;
         back = fromOutside && !pageCall;
+        quiet = false;
         unwanted = false;
         askedAt = now;
         goneAt = -1;
+        changed();
+    }
+
+    /** The tap on Call, with the page alive behind the app the person is in: it takes the call there. */
+    void askQuiet(long now) {
+        ask(false, now);
+        quiet = true;
         changed();
     }
 
@@ -102,14 +117,14 @@ public final class DotCall {
     /** How long until due() may say the call is over; -1 while the page holds it (or none is asked). */
     long overIn(long now) {
         if (!asked || pageCall) return -1;
-        long until = goneAt >= 0 ? goneAt + GAP_MS : askedAt + START_MS;
+        long until = goneAt >= 0 ? goneAt + GAP_MS : askedAt + (quiet ? QUIET_MS : START_MS);
         return Math.max(0, until - now);
     }
 
     /** Says once that the call is over: the page's voice stayed off, or never came. */
     Over due(long now) {
         if (overIn(now) != 0) return Over.NO;
-        Over over = live ? Over.ENDED : Over.FAILED;
+        Over over = live ? Over.ENDED : quiet ? Over.APP : Over.FAILED;
         asked = false;
         back = false;
         changed();

@@ -32,6 +32,8 @@ import { dayZone } from '../day/clock.ts';
 import { dayName, dueText } from '../context/time.ts';
 import { roomOf, threadOf } from './thread.ts';
 import { askDropped } from './ask-back.ts';
+import { askerOf } from './answer-receipt.ts';
+import { renewAsk } from './human.ts';
 
 
 /** The notice, after the name, when the one a wait named ended it (exported: tests of what memory may draw from it read the same words). */
@@ -44,9 +46,9 @@ export class TaskLifecycle {
 
   created(task: Task): void {
     // One log per task (P4): a new part stands in its task's room as one quiet line ("Part: Sign the build · Ida"); an ask
-    // made from a line's block needs none – that line stands there already –, nor an agent's tasks.add ask: its asker's
-    // line follows at once (A3 rule 1, 04.12.2026, tasks/human.ts postAsk).
-    if (task.parentId && !task.messageId && !agentAsk(task)) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, ownerOf(task))}`, details: { taskId: task.id } }, task.createdBy);
+    // made from a line's block needs none – that line stands there already –, nor a to-do an agent gives a person: its
+    // asker's line follows at once (A3 rule 1, 04.12.2026; without a widget too since 22.12.2026, tasks/human.ts postAsk).
+    if (task.parentId && !task.messageId && !askerOf(this.t.s, task)) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, ownerOf(task))}`, details: { taskId: task.id } }, task.createdBy);
     if (task.status === 'waiting' && (task.waitingOn?.on !== 'task' || !task.dependsOn?.length)) {
       this.changed({ ...task, status: 'open', waitingOn: undefined }, task, task.createdBy);
       if (task.assigneeKind === 'agent') return; // work created in an explicit wait doesn't start now
@@ -58,6 +60,7 @@ export class TaskLifecycle {
   changed(before: Task, task: Task, by: string): void {
     const change = by === SYSTEM_ID ? undefined : changeText(this.t, before, task);
     if (change) this.t.line(task, { type: 'note', text: ownLine(this.t, task.id, by) ? change : `${change} (by ${nameOf(this.t.s, by)})`, details: { taskId: task.id } }, by);
+    renewAsk(this.t.s, before, task, by);
     withdrawWait(this.t.s, before, task); // before a new request goes out under the same key
     if (before.status === task.status && before.waitingOn?.why === task.waitingOn?.why && before.waitingOn?.who === task.waitingOn?.who) return;
     if (before.status === 'waiting' && task.status === 'waiting') dropWaitLine(this.t, task); // only the wait changed
@@ -106,7 +109,7 @@ export class TaskLifecycle {
   finished(task: Task, by: string, before: Task): void {
     const s = this.t.s;
     const closing = task.kind === 'quest' ? openTodos(this.t, task.id).length : 0; // the open to-dos that end with the quest
-    if (!answeredTodo(task) && !withdrawnAsk(task, by)) {
+    if (!answeredTodo(this.t, task) && !withdrawnAsk(task, by)) {
       const done = task.status === 'done';
       const ended = closing ? ` · ${closing} open to-do${closing === 1 ? '' : 's'} ended` : '';
       // one line with its proof (16.12.2026): how it ended, what came out, the check that says so (ui/chat/MessageItem.tsx links it)
@@ -119,12 +122,13 @@ export class TaskLifecycle {
     stopRuns(this.t, task, by);
     if (task.assigneeKind === 'human' && task.status === 'dropped') releaseAppFiles(s, task.widget, []);
     if (closing) closeTodos(this.t, task);
-    // an answered ask: the person's own line reaches whoever asked (answer-receipt.ts) – no second word
-    const answered = answeredTodo(task);
-    const told = !answered && pieceEnded(this.t, task, by);
+    // an answered ask: the person's own line reaches whoever asked (answer-receipt.ts) – no second word. 22.12.2026: a plain
+    // to-do a colleague put to the person inside this quest is news to the quest's owner all the same, who gets no such line.
+    const answered = answeredTodo(this.t, task);
+    const told = (!answered || (!task.widget && askerOf(this.t.s, task) !== this.parentOwner(task))) && pieceEnded(this.t, task, by);
     if (answered && task.parentId) endWaitOn(this.t, this.t.repo.get(task.parentId), task, by); // the asked person's answer ends the wait on them
     this.tellGiver(task, by, told ? this.parentOwner(task) : undefined);
-    waitsEnded(this.t, task, task.status === 'dropped' ? 'dropped' : 'done', answered ? task.createdBy : undefined);
+    waitsEnded(this.t, task, task.status === 'dropped' ? 'dropped' : 'done', answered ? askerOf(this.t.s, task) ?? task.createdBy : undefined);
     askDropped(this.t, task, by); // an ask to the person dropped without their word asks back (ask-back.ts)
     if (task.parentId) { const parent = this.t.repo.get(task.parentId); if (parent) this.t.emit(parent); }
   }
@@ -142,7 +146,7 @@ export class TaskLifecycle {
     const word = task.status === 'done' ? 'done' : 'dropped';
     chain.forEach((giver, index) => {
       if (giver === by || giver === owner || giver === SYSTEM_ID || giver === alreadyTold) return;
-      if (answeredTodo(task) && giver === task.createdBy) return; // the asker reads the person's own line
+      if (giver === askerOf(this.t.s, task) && answeredTodo(this.t, task)) return; // the asker reads the person's own line
       if (isHumanActor(giver)) {
         tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${stateWord(task)}: ${excerpt(task.title, 80)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
         return;
@@ -229,15 +233,10 @@ function dropWaitLine(t: TaskServiceImpl, task: Task): void {
   }
 }
 
-/** An agent's ask to a person (a person's to-do with a widget an agent made): its line in the room is the asker's own. */
-function agentAsk(task: Task): boolean {
-  return task.assigneeKind === 'human' && task.widget !== undefined && !isHumanActor(task.createdBy) && task.createdBy !== SYSTEM_ID;
-}
-
-/** A to-do the person answered through its widget or declined: their own line in the chat says it (answer-receipt.ts). */
-function answeredTodo(task: Task): boolean {
+/** A to-do the person answered or declined: their own line in the chat says it (answer-receipt.ts). */
+function answeredTodo(t: TaskServiceImpl, task: Task): boolean {
   if (task.assigneeKind !== 'human' || task.result?.answer === undefined) return false;
-  return task.widget !== undefined || task.status === 'dropped';
+  return task.widget !== undefined || task.status === 'dropped' || askerOf(t.s, task) !== undefined;
 }
 
 /**

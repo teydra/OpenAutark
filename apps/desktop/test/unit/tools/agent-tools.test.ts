@@ -131,7 +131,7 @@ test('agents.templates lists every template, the secretary reporting to the pers
   const out = await run(manager, 'agents.templates', {});
   assert.equal(out.failed, false);
   const list = (out.data as unknown as { templates: Array<Record<string, unknown>> }).templates;
-  assert.equal(list.length, 18); // F-52: + ceo-assistant; B-078: + head
+  assert.equal(list.length, 19); // F-52: + ceo-assistant; B-078: + head; 22.12.2026: + double
   assert.equal(list.find((template) => template.key === 'manager')?.role, 'Personal manager');
   assert.equal(list.find((template) => template.key === 'head')?.mode, 'manager');
   assert.equal(list.find((template) => template.key === 'secretary')?.reportsTo, 'human');

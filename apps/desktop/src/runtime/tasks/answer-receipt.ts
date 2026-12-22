@@ -52,6 +52,18 @@ export function authorOf(message: Message | undefined, task: Task | undefined): 
   return task && task.createdBy !== HUMAN_ID && task.createdBy !== SYSTEM_ID ? task.createdBy : undefined;
 }
 
+/**
+ * The agent that put this to-do to a person: who made it, or who handed it over with a line of their own in its room
+ * (human.ts postAsk). Undefined for the person's own to-do and the app's. 22.12.2026 (2.1.103): with or without a widget –
+ * the person's "Done" on it is their line in the chat, like every other answer.
+ */
+export function askerOf(s: { chats: Pick<ReceiptDeps['chats'], 'message'> }, task: Task): string | undefined {
+  if (task.assigneeKind !== 'human') return undefined;
+  const line = task.messageId ? s.chats.message(task.messageId) : undefined;
+  const who = line && line.taskId === task.id ? authorOf(line, task) : task.createdBy;
+  return !who || who === SYSTEM_ID || isHumanActor(who) ? undefined : who;
+}
+
 /** Posts the person's line and wakes the author (see the header). */
 export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
   const human = isHumanActor(post.by); // F-52: a person's answer is theirs (never the owner's)

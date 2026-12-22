@@ -1,5 +1,5 @@
 // The ONE right-click menu of a task (its row, its chat's title and start message, a chip): for the person's own to-do
-// Later ›, Can't do…, Send to team, Only me, Stop repeating; for every task Open in chat, Rename…, Give to… (me,
+// Later ›, Can't do… (asks why in a dialog, 22.12.2026), Send to team, Only me, Stop repeating; for every task the chat it came from, Rename…, Give to… (me,
 // "Team – Autark picks", agents and people), Undo file changes (files/undo.ts), Resume, Done, Reopen, Drop and Remove/Delete. Closing a task with parts ends
 // its open parts with it – the confirmation says how many.
 // Owns: which items a task offers and what each sends. Never: draws the menu (lib/context-menu.tsx).
@@ -18,10 +18,10 @@ import { dayZone } from '../lib/day-store.ts';
 import { dropTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { recipientGroups } from './center-model.ts';
-import { canOpenChat, closeTask, openTask, openTaskInChat } from './jump.ts';
-import { act, attempt, later, removeOwn, rename, sendToTeam, setOnlyMe, stopRepeating } from './page-actions.ts';
-import { isMine } from './page-model.ts';
-import { declining } from './page-state.ts';
+import { handBackQuietly } from './BrowserTodo.tsx';
+import { canOpenChat, closeTask, openTaskInChat } from './jump.ts';
+import { act, attempt, decline, later, removeOwn, rename, sendToTeam, setOnlyMe, stopRepeating } from './page-actions.ts';
+import { isMine } from '../../shared/model/person-lists.ts';
 import { todoActions } from './todo-actions.ts';
 import { letGoOfTake, markDoneByHand } from './TodoWidget.tsx';
 import { snoozeChoices } from './todo-time.ts';
@@ -52,10 +52,17 @@ export async function renameTask(task: Task): Promise<void> {
   if (title && title !== task.title) await rename(task, title);
 }
 
+/** "Can't do…": why, or nothing – the asker hears it; a take not sent yet asks first. */
+async function cantDo(task: TaskView): Promise<void> {
+  const reason = await askText({ title: "Can't do this?", label: 'Why not? (optional)', confirmLabel: 'Send', optional: true });
+  if (reason === null || !(await letGoOfTake(task))) return;
+  if (await decline(task, reason)) handBackQuietly(task.id);
+}
+
 const give = (task: TaskView, to: string) => act(() => rpc.call('tasks.give', { id: task.id, to }), 'Could not give it');
 
 /** "Give to…" for every unfinished task: the current owner is left out. */
-export function giveTo(task: TaskView): MenuSection[] {
+function giveTo(task: TaskView): MenuSection[] {
   if (isFinished(task.status)) return [];
   const owner = ownerOf(task);
   const groups = recipientGroups(agents.value, isOwner() ? people.value : []); // F-52: people only in the owner's own session
@@ -72,8 +79,8 @@ export function giveTo(task: TaskView): MenuSection[] {
   ].filter((section) => section.items.length > 0);
 }
 
-/** Done as a button: an unfinished task with parts, or the person's own one without a tool. */
-export function doneOf(task: TaskView): (() => void) | undefined {
+/** Done: an unfinished task with parts, or the person's own one without a tool. */
+function doneOf(task: TaskView): (() => void) | undefined {
   return !isFinished(task.status) && ((task.steps?.length ?? 0) > 0 || (isMine(task) && !task.widget)) ? () => void finishTask(task, 'done') : undefined;
 }
 
@@ -87,11 +94,11 @@ export function menuOfTask(source: Task | TaskView): MenuSection[] {
     sections.push({ title: 'Later', items: snoozeChoices(Date.now(), workStart, dayZone.value).map((choice) => ({ label: choice.label, onSelect: () => void later(task, choice.until, choice.label) })) });
   }
   const first: MenuItem[] = [];
-  if (own?.decline) first.push({ label: "Can't do…", onSelect: () => { declining.value = task.id; openTask(task.id); } });
+  if (own?.decline) first.push({ label: "Can't do…", onSelect: () => void cantDo(task) });
   if (own?.sendToTeam) first.push({ label: 'Send to team', onSelect: () => void sendToTeam(task) });
   if (own?.onlyMe) first.push({ label: 'Only me', description: 'I do this one; the AI keeps it in view', checked: Boolean(task.private), onSelect: () => void setOnlyMe(task, !task.private) });
   if (own && task.ledger.repeat) first.push({ label: 'Stop repeating', onSelect: () => void stopRepeating(task) });
-  if (canOpenChat(task.conversationId)) first.push({ label: 'Open in chat', onSelect: () => openTaskInChat(task) });
+  if (canOpenChat(task.conversationId)) first.push({ label: 'Open the chat it came from', onSelect: () => openTaskInChat(task) });
   first.push({ label: 'Rename…', onSelect: () => void renameTask(task) });
   first.push({ label: 'Undo file changes', description: 'Files it overwrote, back as before (7 days)', onSelect: () => void rpc.call('tasks.undoFiles', { id: task.id })
     .then((result) => pushToast({ title: result.text, ...(result.ok ? {} : { tone: 'error' as const }) }), (error) => toastError(error, 'Could not undo')) });

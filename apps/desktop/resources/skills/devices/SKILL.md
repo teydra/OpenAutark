@@ -9,7 +9,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # Devices: phones, other PCs, phone calls
@@ -24,6 +24,8 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
 - Autark onto the person's phone, a phone that does not connect, a phone to remove: knowledge.open devices/phone-app.
 - A step on their Android phone through the app – look, tap, type, open an app, a link, a dialer code, a route, reply
   to a notification, a sign-in code: knowledge.open devices/phone-use.
+- Working on their phone while they use it or while it is locked, on a second screen of my own (Android 14+, ADB link):
+  knowledge.open devices/second-screen.
 - A phone without the app, or maintenance (install an APK, a setting, an app, the full logcat, an emulator):
   knowledge.open devices/adb.
 - Their unlock, an approval on the phone or an authenticator code: knowledge.open devices/waiting-for-the-person. A lock

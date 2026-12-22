@@ -16,6 +16,9 @@
 // isAccepted() tells file sync (devices/sync/kinds/files.ts) whether a file says what the app accepted – only that travels. A copy from a linked PC is accepted before it is put in place
 // (acceptSynced, devices/sync/kinds/files.ts). The first look records what is there. A file that cannot be read as text is
 // moved aside the same way in both modes.
+// 22.12.2026 (task 2.1.91): every change of a text – a save, an edit taken over or put back, a linked PC's copy – is told as
+// securityTexts.changed (onChange), so a Settings › Security that is open elsewhere reads again; and a save that names the
+// text it was written from (`base`) never overwrites one that changed meanwhile: it is refused and gets the newer text.
 // One instance per runtime (securityTopics): made, registered and reconciled on first use – the prompt, the RPC or a
 // synced copy, whichever comes first; the composition may call it at start.
 // Owns: the folder, the files' read/write, the defaults, {{name}}, the accepted texts and the put-back. Never: decides a
@@ -34,12 +37,13 @@ import type { SecurityActor, SecurityChange, SecurityField } from '../../shared/
 import { securityOf, type Settings } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
-import { TextDoc, readText } from '../root/text-doc.ts';
+import { TextDoc, readText, staleBase } from '../root/text-doc.ts';
 import { FILE_EDIT, LINKED_PC, noteSecurityChanges, type LogKv } from '../settings/security-log.ts';
 
 const NS = 'security.topics';
 /** A topic file larger than this is no text the app reads (MAX_TOPIC_TEXT characters fit many times). */
-const LIMITS = { maxBytes: 64 * 1024 };
+export const MAX_TOPIC_BYTES = 64 * 1024;
+const LIMITS = { maxBytes: MAX_TOPIC_BYTES };
 /** Control characters other than tab and line ends. */
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
 
@@ -58,6 +62,8 @@ export interface TopicsDeps {
    * from the feed); undefined, or absent: the shipped file.
    */
   standard?: (rel: string) => string | undefined;
+  /** A text of the mode may read differently now (the bus's securityTexts.changed); once per step, however many texts it changed. */
+  onChange?: (mode: SecurityMode) => void;
 }
 
 /** The text as files and the accepted record keep it: LF, no white space around it. */
@@ -109,6 +115,8 @@ function checkText(topic: SecurityTopic, text: string | null): void {
 export class SecurityTopics {
   private readonly deps: TopicsDeps;
   private readonly docs = new Map<string, TextDoc>();
+  /** Modes whose change is not told yet (announce). */
+  private readonly untold = new Set<SecurityMode>();
 
   constructor(deps: TopicsDeps) {
     this.deps = deps;
@@ -187,15 +195,23 @@ export class SecurityTopics {
    * The person's save: `text` becomes the topic's file; null, or a text that says what the default says (filled or with
    * {{name}}), removes it – the default stands again and no file is made for it. An empty text keeps an empty file where the
    * topic has a default (no text there, by choice); without a default it removes the file. Logged with `by`. An edit on
-   * disk not handed over yet is looked at first.
+   * disk not handed over yet is looked at first. `base`: the text as the person saw it when they began (TopicText.text); when it
+   * says something else by now, nothing is written – 'conflict', with the text of now in details.now (22.12.2026: a page that
+   * had not heard of a change wrote its old text over the newer one).
    */
-  save(mode: SecurityMode, topic: SecurityTopic, text: string | null, by: SecurityActor | (() => SecurityActor)): TopicText {
+  save(mode: SecurityMode, topic: SecurityTopic, text: string | null, by: SecurityActor | (() => SecurityActor), base?: string): TopicText {
     checkText(topic, text);
     this.reconcile();
     const before = this.fileText(mode, topic);
     const clean = text === null ? null : norm(text);
     const standard = this.standardOf(mode, topic);
     const next = clean === null || clean === standard || clean === norm(fillName(standard, this.name())) ? null : clean;
+    if (base !== undefined) {
+      const now = this.entry(mode, topic);
+      if (staleBase(now.text, base, next === null ? this.defaultText(mode, topic) : fillName(next, this.name()))) {
+        throw new WorkforceError('conflict', 'This text was changed elsewhere meanwhile, so nothing was saved. Read the new text and try again.', { details: { now } });
+      }
+    }
     const actor = typeof by === 'function' ? by() : by; // recheck after reconcile, synchronously at commit
     if (next !== before) {
       if (typeof by === 'function') {
@@ -216,6 +232,7 @@ export class SecurityTopics {
     const next = text === null ? null : norm(text);
     const before = this.accepted(rel);
     this.record(topic.mode, topic.topic, next);
+    if (before?.text !== next) this.announce(topic.mode); // told once the caller has put the file in place, in this same step
     if (before !== undefined && before.text !== next) this.log([this.change(topic.mode, topic.topic, before.text, next, LINKED_PC)]);
   }
 
@@ -256,6 +273,7 @@ export class SecurityTopics {
           continue;
         }
         this.record(mode, topic, now);
+        this.announce(mode);
         changes.push(this.change(mode, topic, stored.text, now, FILE_EDIT));
       }
     }
@@ -294,6 +312,24 @@ export class SecurityTopics {
   /** Writes the topic's file (null: removes it), as the app's own write. */
   private put(mode: SecurityMode, topic: SecurityTopic, text: string | null): void {
     this.writeDoc(this.doc(mode, topic), text);
+    this.announce(mode);
+  }
+
+  /**
+   * Tells that a text of `mode` changed, when the running step is through (a microtask): an agent's save is committed by then,
+   * a linked PC's copy lies in its place, and several files taken over at once are told once.
+   */
+  private announce(mode: SecurityMode): void {
+    const tell = this.deps.onChange;
+    if (!tell) return;
+    if (this.untold.size === 0) {
+      queueMicrotask(() => {
+        const modes = [...this.untold];
+        this.untold.clear();
+        modes.forEach(tell);
+      });
+    }
+    this.untold.add(mode);
   }
 
   private writeDoc(doc: TextDoc, text: string | null): void {
@@ -350,7 +386,7 @@ export class SecurityTopics {
   }
 }
 
-type TopicServices = Pick<RuntimeServices, 'paths' | 'settings' | 'db' | 'clock' | 'log'> & { rootWatcher?: RootWatcher; texts?: RuntimeServices['texts'] };
+type TopicServices = Pick<RuntimeServices, 'paths' | 'settings' | 'db' | 'clock' | 'log'> & { bus?: RuntimeServices['bus']; rootWatcher?: RootWatcher; texts?: RuntimeServices['texts'] };
 const BY_RUNTIME = new WeakMap<object, SecurityTopics>();
 
 /** This runtime's topics: made, registered on the data folder watcher and reconciled on first use (see the header). */
@@ -361,6 +397,7 @@ export function securityTopics(s: TopicServices): SecurityTopics {
       dataDir: s.paths.data, resourcesDir: s.paths.resources, settings: s.settings, kv: new KvRepo(s.db), transaction: (run) => s.db.tx(run), clock: s.clock, log: s.log, root: s.rootWatcher,
       // read late: the texts service may be wired after the first use; without it the shipped file stands
       standard: (rel) => s.texts?.standard(rel)?.text, // not there (no feed, a text the list lacks): the shipped file itself
+      onChange: (mode) => s.bus?.emit('securityTexts.changed', { mode }),
     });
     BY_RUNTIME.set(s, topics);
   }

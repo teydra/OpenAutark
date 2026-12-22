@@ -115,7 +115,7 @@ export function validateBlock(input: unknown, opts: { nested?: boolean } = {}): 
 }
 
 /** An id with no ASCII letter or digit (東京) keeps its own stable identity: "block-" plus a hash of the text. */
-function blockId(value: string): string {
+export function blockId(value: string): string {
   if (/[a-z0-9]/i.test(value)) return slug(value);
   let hash = 5381;
   for (const char of value) hash = (Math.imul(hash, 33) + char.codePointAt(0)!) >>> 0;

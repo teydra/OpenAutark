@@ -1,5 +1,5 @@
 // B-078 (D15): the personal manager is the agent from the manager template – a department head in mode manager beside
-// it is never taken for it; when an employee joins, that personal manager gets one wake to set up a personal manager
+// it is never taken for it; when an employee joins, that personal manager gets one wake to offer a personal agent
 // for them (org/member-welcome.ts), once per person, without hiring anyone itself.
 // Owns: these assertions only.
 
@@ -44,8 +44,8 @@ test('welcomeMember: one wake for the personal manager per person, in its own vo
   assert.equal(wakes.list(seed.id).length, 1);
   assert.equal(wake.reason, 'event');
   assert.deepEqual(wake.origin, { source: 'people', label: 'Someone joined' }, 'no person in the origin');
-  assert.match(wake.note!, /^Anna Berg · Designer \(per_anna\) just joined our organisation\. A personal manager or assistant of their own is mine to set up/);
-  assert.match(wake.note!, /one line to Anna Berg saying who works for them now\.$/);
+  assert.match(wake.note!, /^Anna Berg · Designer \(per_anna\) just joined our organisation\. A personal agent of their own is there for them when they want one: I offer it to Anna Berg in one line/);
+  assert.match(wake.note!, /set it up when they say yes, as the head-of-staff skill shows\.$/);
   assert.equal(org.list().length, 1, 'nobody hired by the app');
   assert.equal(welcomeMember(s, { id: 'per_ben', label: 'Ben' }), true, 'another person gets their own wake');
 });

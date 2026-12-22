@@ -97,6 +97,15 @@ test('acp: legacy models field uses session/set_model; no offer gives one defaul
   await plain.engine.dispose();
 });
 
+test('acp: an agent that offers many models lists them all, and a turn can take the last one', async () => {
+  const offered = Array.from({ length: 700 }, (_, i) => ({ modelId: `m-${i}`, name: `M${i}` }));
+  const many = setup({ session: { models: { availableModels: offered, currentModelId: 'm-0' } } });
+  assert.equal((await many.engine.listModels(account())).length, 700);
+  await many.engine.run(turnInput({ model: 'm-699' }).input);
+  assert.deepEqual(many.requests('session/set_model').map((r: any) => r.params.modelId), ['m-699']);
+  await many.engine.dispose();
+});
+
 test('acp: an exact turn (models.ask) on a model the agent did not offer, or would not switch to, sends no prompt', async () => {
   const offered = { models: { availableModels: [{ modelId: 'm-1', name: 'M1' }, { modelId: 'm-2', name: 'M2' }], currentModelId: 'm-1' } };
   const missing = setup({ session: offered });
