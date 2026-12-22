@@ -30,7 +30,7 @@ function cleanHomes(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) throw new WorkforceError('bad_request', 'homes is a list of PCs.');
   if (value.length > MAX_HOMES) throw new WorkforceError('bad_request', `homes takes at most ${MAX_HOMES} PCs.`);
-  const ids = [...new Set(value.map((id) => cleanText(id, 'home PC', 80)).filter(Boolean))];
+  const ids = [...new Set(value.map((id) => cleanText(id, 'PC', 80)).filter(Boolean))];
   return ids.length ? ids : undefined;
 }
 
