@@ -77,7 +77,7 @@ voices) # voices <lang> <percent of the full count> [marvin]: Piper's voices, fo
   sort -rn jobs | cut -d' ' -f2- | xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _
   lap spoken; du -sh out/* ;;
 pocket) # pocket <which round> <clips of each of four>: Pocket TTS, for the training, German
-  space; venv pocket --extra-index-url https://download.pytorch.org/whl/cpu torch pocket-tts numpy scipy; lap engine there
+  space; venv pocket --extra-index-url https://download.pytorch.org/whl/cpu torch 'pocket-tts==4.0.1' 'tokenizers<1' numpy scipy; lap engine there
   go pocket speak.py pocket warm 2 "$W/warm" # fetches the model once
   for i in 1 2 3 4; do echo "de-pocket_$2$i $3 $W/out/train"; done | xargs -P 4 -L 1 bash -c 'set -e; go pocket speak.py pocket "$@"' _
   lap spoken; du -sh out/* ;;
