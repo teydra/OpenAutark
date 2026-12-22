@@ -20,7 +20,7 @@ const CSP = "default-src 'none'; script-src 'self'; img-src 'self'; media-src 's
 const PAGE_MS = 10_000;
 /** Each picture is a window of its own that sends to every device: more at once would slow this PC down for everyone. */
 const MOST = 4;
-/** The runtime asks for news again as soon as it was answered; a window nobody asks any more (the runtime died) shows it to nobody and closes. */
+/** The runtime asks for news again as soon as it was answered; a window nobody asks any more closes by itself (a runtime that exits ends them at once: call-windows.ts). */
 export const FORGOTTEN_MS = 10_000;
 
 export interface PictureWindowDeps extends ElectronAnalyzerDeps, CaptureSourceDeps {
@@ -46,6 +46,7 @@ export class PictureWindows {
     return {};
   }
 
+  /** Ends every picture; a later ask opens a new window. */
   dispose(): void { for (const window of [...this.open.values()]) window.destroy(); }
 
   private async show(id: string, own: PictureWindow | undefined, source: PictureSource): Promise<PictureTell> {

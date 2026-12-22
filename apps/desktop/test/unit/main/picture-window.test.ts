@@ -86,6 +86,21 @@ test('a first source that cannot be shown leaves no window, a later one leaves w
   assert.equal(f.windows[1].destroyed, false);
 });
 
+test('when the runtime exits every picture ends at once, and the next runtime can show again', async (t) => {
+  const f = setup();
+  t.after(() => f.made.dispose());
+  const first = f.show({ window: 'Budget' });
+  (await f.asked(1)).done({ width: 800, height: 600 });
+  await first;
+  f.made.dispose();
+  assert.equal(f.windows[0].destroyed, true);
+  assert.deepEqual(await f.made.ask({ id: 'one', do: 'news' }), { over: 'closed' });
+  const again = f.show({ window: 'Budget' });
+  (await f.asked(2)).done({ width: 800, height: 600 });
+  await again;
+  assert.deepEqual(f.windows.map(({ destroyed }) => destroyed), [true, false]);
+});
+
 test('only the file shown now is served, by its own address', async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'picture-window-'));
   const f = setup();

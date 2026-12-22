@@ -13,5 +13,10 @@ export function callWindows(deps: ElectronAnalyzerDeps & CaptureSourceDeps, path
   const meetings = new MeetingWindows({ ...deps, preload: paths.meetingPreload, bridgeScript: () => readFileSync(paths.bridgePage, 'utf8'), platform: process.platform }); // 19.12.2026
   const pictures = new PictureWindows({ ...deps, pictureScript: () => readFileSync(paths.picturePage, 'utf8') }); // 22.12.2026
   const asks: { meeting: MeetingWindows['ask']; picture: PictureWindows['ask'] } = { meeting: (ask) => meetings.ask(ask), picture: (ask) => pictures.ask(ask) };
-  return { asks, dispose(): void { meetings.dispose(); pictures.dispose(); } };
+  return {
+    asks,
+    /** The runtime exited: nobody can stop or steer what is shown any more. */
+    endPictures: () => pictures.dispose(),
+    dispose(): void { meetings.dispose(); pictures.dispose(); },
+  };
 }

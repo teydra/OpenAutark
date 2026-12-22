@@ -4,7 +4,8 @@
 // with audio on one device per person). Direct between the PCs over UDP, or through the meeting server's relay where no
 // direct way exists (media-relay.ts names it); the SDP goes through the runtimes' mesh link (calls.signal → runtime/calls/call-peer.ts → the event calls.signal there).
 // Who offers: the smaller id (callHolder form) of a pair; the larger says hello when it sees the other, and a hello
-// makes the smaller offer anew – so a signal that arrived before the other side knew the call heals by itself. No
+// makes the smaller offer anew – so a signal that arrived before the other side knew the call heals by itself. An answer names
+// the offer it is for: a hello and an offer that cross make two offers, and the first one's answer must not land on the second. No
 // trickle: an SDP goes out with its candidates (≤ GATHER_MS of gathering, with a relay ≤ RELAY_GATHER_MS more until its candidate is there). The SDP that goes out asks the other side to
 // send Opus mono with in-band FEC and DTX at ≤ AUDIO_MAX_BPS (tunedOpus); the sender caps itself the same way. No
 // buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection is offered
@@ -32,6 +33,8 @@ export const GATHER_MS = 1_500;
 export const RELAY_GATHER_MS = 3_500;
 /** How long a link may take before its peer's tile says that there is none. */
 export const CONNECT_MS = 15_000;
+/** How long the answerer waits for the far side's first word on a channel before it speaks itself (arrived()). */
+export const ARRIVED_MS = 300;
 /** Tries of a signal in a row, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4, 8, 16 s) – about as long as a PC keeps a dropped device in the call. */
 export const RETRIES = 5;
 
@@ -106,6 +109,35 @@ function tunedSection(sdp: string): string {
   if (at >= 0) lines[at] = line;
   else lines.splice(lines.findIndex((entry) => entry.startsWith(`a=rtpmap:${pt} `)) + 1, 0, line);
   return lines.join('\r\n');
+}
+
+/** The offer an answer is for, by its ICE name; an app before 23.12.2026 does not say. The browser skips lines it does not know. */
+const ANSWERS = /\r\na=x-autark-offer:(\S+)/;
+const iceName = (sdp: string | undefined): string | undefined => /\r\na=ice-ufrag:(\S+)/.exec(sdp ?? '')?.[1];
+
+/**
+ * A channel the far side made. Chromium calls it open while `datachannel` fires, a moment before it can send, and a word
+ * said in that moment is lost without an error: the video came, and nobody was told to show it. So it counts as open once
+ * the far side is heard on it (who made it speaks first), or after `quiet`.
+ */
+function arrived(channel: MediaChannel, quiet: Promise<void>): MediaChannel {
+  let sure = false;
+  const line: MediaChannel = {
+    label: channel.label,
+    get readyState() { return sure || channel.readyState !== 'open' ? channel.readyState : 'connecting'; },
+    onopen: null, onclose: null, onmessage: null,
+    send: (data) => channel.send(data),
+    close: () => channel.close(),
+  };
+  const open = () => {
+    if (sure || channel.readyState !== 'open') return;
+    sure = true;
+    line.onopen?.();
+  };
+  channel.onmessage = (event) => { open(); line.onmessage?.(event); };
+  channel.onclose = () => line.onclose?.();
+  void quiet.then(() => { channel.onopen = open; open(); });
+  return line;
 }
 
 export class PeopleAudio {
@@ -244,14 +276,12 @@ export class PeopleAudio {
         link.slots.select('off', false);
         this.report(id, link);
       };
-      // The receiver may see an already-open channel in datachannel. Keep the initial state even in that order.
-      this.publish(link);
     };
     if (offerer && pc.createDataChannel) {
       bind(pc.createDataChannel(MEDIA_CHANNEL, { ordered: true }));
       if (this.deps.side) bind(pc.createDataChannel(SIDE_CHANNEL, { ordered: true }));
     }
-    if (!offerer) pc.ondatachannel = (event) => bind(event.channel);
+    if (!offerer) pc.ondatachannel = (event) => bind(arrived(event.channel, this.wait(ARRIVED_MS)));
     pc.ontrack = (event) => {
       if (this.links.get(id) !== link) return;
       const role = link.slots.role(event.transceiver, event.track?.kind);
@@ -305,19 +335,21 @@ export class PeopleAudio {
     link.slots.take();
     await link.slots.send(this.sending);
     await link.pc.setLocalDescription(await link.pc.createAnswer());
-    await this.out(id, link, 'answer');
+    await this.out(id, link, 'answer', iceName(sdp));
     await link.slots.tune();
   }
 
   private async answered(id: string, sdp: string): Promise<void> {
     const link = this.links.get(id);
     if (!link?.offerer || link.pc.signalingState !== 'have-local-offer') return;
+    const offer = ANSWERS.exec(sdp)?.[1];
+    if (offer && offer !== iceName(link.pc.localDescription?.sdp)) return; // to an offer before this one; ours is still being answered
     await link.pc.setRemoteDescription({ type: 'answer', sdp }).catch(() => undefined);
     await link.slots.tune();
   }
 
   /** The description goes out once its candidates are there (or GATHER_MS passed and, with a relay, the relay's own). */
-  private async out(id: string, link: Link, op: 'offer' | 'answer'): Promise<void> {
+  private async out(id: string, link: Link, op: 'offer' | 'answer', offer?: string): Promise<void> {
     const { pc } = link;
     if (pc.iceGatheringState !== 'complete') {
       await Promise.race([
@@ -329,7 +361,7 @@ export class PeopleAudio {
     }
     const sdp = pc.localDescription?.sdp;
     if (!sdp || this.links.get(id) !== link) return;
-    await this.say(id, { op, sdp: tunedOpus(sdp) });
+    await this.say(id, { op, sdp: tunedOpus(offer ? `${sdp.replace(/\r\n$/, '')}\r\na=x-autark-offer:${offer}\r\n` : sdp) });
   }
 
   private async again(id: string, link: Link): Promise<void> {
@@ -361,7 +393,6 @@ export class PeopleAudio {
       side.message(id, event.data);
     };
     channel.onclose = () => { if (this.links.get(id) === link && told) { told = false; side.open(id, null); } };
-    open(); // the receiver may see an already-open channel
   }
 
   private publish(link: Link): void {

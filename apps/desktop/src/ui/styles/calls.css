@@ -168,9 +168,9 @@
 .call-share-strip small { display: block; font-size: calc(12px * var(--ui-text, 1)); font-weight: 400; }
 .call-share-strip .call-share-stop { flex: none; background: var(--call-on-fill); border-color: var(--call-on-fill); color: var(--call-stop-ink); }
 
-/* what an agent shows (AgentPicture.tsx): in a low panel the roster gives way to it, and it gives way to the controls; `large` it fills the window */
-.in-call-picture { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 120px; margin: 0; overflow: hidden; border-radius: 10px; background: #000; color: #fff; }
-.in-call.panel:has(> .in-call-picture) > .in-call-body { flex-shrink: 20; min-height: 0; }
+/* what an agent shows (AgentPicture.tsx): in a low panel the roster gives way to it down to one face, and it gives way to the controls; `large` it fills the window */
+.in-call-picture { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 120px; margin: 0; overflow: hidden; border-radius: 10px; background: var(--media-backdrop); color: var(--media-mark-fg); }
+.in-call.panel:has(> .in-call-picture) > .in-call-body { flex-shrink: 20; }
 .picture-size { display: block; flex: 0 1 auto; width: 100%; min-height: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .picture-size > video { display: block; width: 100%; height: 100%; max-height: min(40vh, 360px); aspect-ratio: 16 / 9; object-fit: contain; }
 .in-call-picture.large { position: fixed; z-index: 1; inset: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); border-radius: 0; -webkit-app-region: no-drag; app-region: no-drag; }
@@ -292,6 +292,6 @@
 /* under the header and the status line, and short enough to end above the composer: a call never covers what is typed or sent */
 .global-call-bar { position: fixed; z-index: 50; right: 16px; top: max(100px, calc(anchor(--status-lines bottom, 0px) + 8px)); } /* under the status lines, however many stand there */
 .global-call-panel { width: min(380px, calc(100vw - 32px)); height: min(560px, calc(100vh - 260px)); box-shadow: var(--shadow-raised); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.global-call-panel .in-call { height: 100%; }
+.global-call-panel .in-call { width: 100%; height: 100%; }
 
 .call-pill-controls { display: flex; align-items: center; gap: 4px; background: var(--surface); border-radius: 24px; }

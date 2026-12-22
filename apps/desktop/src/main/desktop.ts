@@ -274,7 +274,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (status.state === 'up') void workStop.start().catch(error => log.line(`agent work stop state not loaded: ${errorText(error)}`));
     if (status.state === 'up') void screenCursor.start().catch(error => log.line(`screen cursor not started: ${errorText(error)}`)); // B-081
     if (status.state === 'up') void companyMenus?.refresh(); // 07.12.2026: the companies in the taskbar, dock and tray
-    if (status.state === 'restarting' || status.state === 'stopped') { host.releaseAll(); workStop.reset(); caster.stopAll(); }
+    if (status.state === 'restarting' || status.state === 'stopped') { host.releaseAll(); workStop.reset(); caster.stopAll(); inCalls.endPictures(); }
   });
 
   // ---------------------------------------------------------------- updates
