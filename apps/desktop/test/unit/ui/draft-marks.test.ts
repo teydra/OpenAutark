@@ -122,7 +122,7 @@ test('2.1.114: a dictated span names its take until its words are changed; two t
   assert.equal(two.text, 'Note: buy milk and bread');
   const files = (marks: TextMarks | undefined) => (marks?.dictated ?? []).map((span) => span.file);
   assert.deepEqual(files(two.marks), ['take_1', 'take_2']);
-  const moved = shiftMarks(two.text, `A ${two.text}!`, two.marks)!;
+  const moved = shiftMarks(`A ${two.text}`, `A ${two.text}!`, shiftMarks(two.text, `A ${two.text}`, two.marks))!;
   assert.deepEqual(files(moved), ['take_1', 'take_2']);
   assert.deepEqual(moved.speakers, [{ at: `A ${two.text}`.indexOf('and'), name: 'Mara' }]);
   assert.deepEqual(files(shiftMarks(two.text, 'Note: buy silk and bread', two.marks)), [undefined, undefined, 'take_2'], 'an edit inside takes the name away');
