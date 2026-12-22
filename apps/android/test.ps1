@@ -25,6 +25,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/ForgetJournal.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/ForgetTargets.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/LeaveWishes.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/LinkRule.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/DiskCommit.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PartFiles.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/OpenTypes.java') +
@@ -148,7 +149,7 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
 # Build A1: the bubble's gear strip (R27) and the other A1 checks.
-foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'phonepc.PcRunTest', 'AgentsRuleTest') {
+foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'phonepc.PcRunTest', 'AgentsRuleTest', 'LinkRuleTest') {
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
