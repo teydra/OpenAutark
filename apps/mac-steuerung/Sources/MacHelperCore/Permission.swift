@@ -17,7 +17,9 @@ public enum Permission {
 
     /// Ohne den Namen der Liste in den Systemeinstellungen: macOS 27 hat ihn zweimal geändert, das Fenster kennt den richtigen.
     public static let missing = "macOS does not let Autark control this Mac yet. Autark shows the person which switch to turn on; "
-        + "go on with work that needs no mouse or keyboard and try again once it is on."
+        + "go on with work that needs no mouse or keyboard and try again once it is on. "
+        + "If it already stands on there, it belongs to an older Autark and does not count: turning it off and on does not help, "
+        + "the Turn on button in Autark's own window (also under Settings › General) renews it."
 
     /// Wirft `no_permission`, wenn das Recht fehlt.
     public static func require() throws {

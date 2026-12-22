@@ -18,7 +18,8 @@ import { securityDefaults } from '../../../src/shared/model/security-settings.ts
 import { MemoryLogger } from '../fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
-const MISSING = 'macOS does not let Autark control this Mac yet. Autark shows the person which switch to turn on; go on with work that needs no mouse or keyboard and try again once it is on.';
+const MISSING = 'macOS does not let Autark control this Mac yet. Autark shows the person which switch to turn on; go on with work that needs no mouse or keyboard and try again once it is on. '
+  + 'If it already stands on there, it belongs to an older Autark and does not count: turning it off and on does not help, the Turn on button in Autark\'s own window (also under Settings › General) renews it.';
 
 /** A helper stand-in: ready line, then one answer per request (a mac without the permission refuses every control op). */
 const STAND_IN = `
