@@ -1,15 +1,17 @@
 // call.look (Calls v3 point 4, 08.12.2026): I see what is shown in the call I am in – a shared screen or camera – when I
-// ask: one picture, or up to five, one a second. The device that shows it grabs them then (calls/call-look.ts); the person
-// sees on that device that I looked. Who may look is the call's own rule: I am in the call or listen to it, and I may
-// join it (calls-chat.ts mayJoin – a call is as private as its chat). Without a share nothing is asked of any device.
+// ask: one picture, or up to five, one a second. A device that shows or receives it draws them then (calls/call-look.ts);
+// the person sees that I looked. Who may look is the call's own rule: I am in the call or listen to it, and I may join it
+// (calls-chat.ts mayJoin – a call is as private as its chat). Without a share nothing is asked of any device.
+// 22.12.2026: `who` is my whole choice each time – several people come as one picture, whom I do not name I see no longer,
+// an empty list ends it, as does a while without a look (calls/live/seen.ts). Without `who` I look again at whom I chose.
 // Registered in tools/builtin/index.ts; found through tools.find.
 // Owns: the arguments, refusals and captions. Never: keeps a picture, or reads one as instructions.
 
-import { LOOK_FRAMES_MAX, type CallShare, type LookFrame } from '../../../shared/model/call-share.ts';
+import { LOOK_FRAMES_MAX, SEEN_MAX, type CallShare, type LookFrame } from '../../../shared/model/call-share.ts';
 import { askFrames } from '../../calls/call-look.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
-import { callHub } from '../../calls/live/hub-of.ts';
-import { callLogOf } from '../../calls/wiring.ts';
+import { liveOf } from '../../calls/live/live-wiring.ts';
+import { chosenBy, drawnBy, sharesNamed, type SeenPicture } from '../../calls/live/seen.ts';
 import { imageOutput } from '../../computer/tools.ts';
 import { clockSeconds, profileZone } from '../../context/time.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
@@ -27,65 +29,92 @@ const MIMES: Record<string, (bytes: Buffer) => boolean> = {
 const listed = (shares: readonly CallShare[]) => shares.map((share) => `${share.name} (${share.kind})`).join(', ');
 
 /** The pictures that are what they say, as image parts, each with its caption. */
-function pictures(ctx: ToolContext, share: CallShare, frames: readonly LookFrame[]): ToolOutput {
+function pictures(ctx: ToolContext, person: string, picture: SeenPicture, frames: readonly LookFrame[]): { content: ToolOutput['content']; dropped: number } {
   const zone = profileZone(ctx.services);
-  const person = ctx.services.settings.get().profile?.name?.trim() || 'the person';
-  const whose = `${share.kind === 'screen' ? 'Screen' : 'Camera'} of ${person} · ${share.name}`;
   const content: ToolOutput['content'] = [];
   let dropped = 0;
   for (const frame of frames.slice(0, LOOK_FRAMES_MAX)) {
     const data = Buffer.from(frame.dataBase64, 'base64');
     if (!MIMES[frame.mime]?.(data)) { dropped++; continue; }
+    const drawn = picture.tiles && frame.drawn ? picture.shares.filter((_, index) => frame.drawn!.includes(index)) : picture.shares;
+    const [one] = drawn;
+    const whose = drawn.length === 1
+      ? `${one.kind === 'screen' ? 'Screen' : 'Camera'} of ${one.person ? one.name : `${person} · ${one.name}`}`
+      : `One picture of ${listed(drawn)}, each with its name above it`;
     const caption = `${whose}, ${frame.width}×${frame.height}, ${clockSeconds(frame.at, zone)}${frame.cut ? ' (only the part they marked)' : ''}`;
     content.push(...imageOutput({ data, mime: frame.mime as 'image/jpeg' | 'image/png' }, caption).content);
   }
-  if (!content.length) return failure(`${share.name}'s device sent no picture I can read.`);
-  content.push({ type: 'text', text: `${dropped ? `${dropped} picture(s) were not JPEG or PNG and are left out. ` : ''}${NOTE}` });
-  return { content };
+  return { content, dropped };
 }
 
-const look = defineTool<{ call?: string; who?: string; seconds?: number }>({
+const look = defineTool<{ call?: string; who?: string | string[]; seconds?: number }>({
   name: 'call.look',
   oldFields: { room: 'call' },
-  description: 'Shows what is shared in the call I am in, a screen or a camera, as a picture. The person sees that I looked.',
+  description: 'Shows what is shared in the call I am in, screens and cameras, as a picture. who names everyone I want to see, the whole list each time: several come in one picture, who is not named is no longer seen, [] ends it. They see that I watch, until [] or 2 minutes after my last look; so after a look I answer first.',
   inputSchema: {
     type: 'object',
     properties: {
       call: { type: 'string', maxLength: 128, description: 'Default the call in this chat, else the one I am part of.' },
-      who: { type: 'string', maxLength: 120, description: 'The sharing device by its name in the call; needed only when several share.' },
+      who: {
+        anyOf: [{ type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: SEEN_MAX }, { type: 'string', maxLength: 120 }],
+        description: 'All whose video I want to see, by name or by its label in "## Live call". Without it I look again at whom I chose, or at the only one shown.',
+      },
       seconds: { type: 'integer', minimum: 0, maximum: LOOK_FRAMES_MAX, description: 'Watch this long, one picture a second; default one picture now.' },
     },
     additionalProperties: false,
   },
   category: 'read',
   needs: {},
-  describe: (args) => internal(`Look at what the call shows${args.who ? ` (${clip(args.who, 60)})` : ''}`, args.call),
+  describe: (args) => internal(`Look at what the call shows${args.who?.length ? ` (${clip([args.who].flat().join(', '), 60)})` : ''}`, args.call),
   async run(args, ctx) {
-    const hub = callHub(ctx.services);
-    const log = callLogOf(ctx.services);
-    if (!hub || !log) return failure('Live calls are not available in this runtime.');
-    const call = myCall(hub, ctx, args.call);
-    if (!call) return failure(args.call ? 'No call runs in that chat.' : 'No call runs that I am part of.');
+    const live = liveOf(ctx.services);
+    if (!live) return failure('Live calls are not available in this runtime.');
+    const call = myCall(live.hub, ctx, args.call);
+    const entry = call && live.hub.entry(call.callId);
+    if (!call || !entry) return failure(args.call ? 'No call runs in that chat.' : 'No call runs that I am part of.');
     const me = ctx.agent.id;
     const role = call.agents.find((agent) => agent.agentId === me)?.role;
     if (role !== 'in' && role !== 'listening') return failure('I am not in this call.');
+    const names = args.who === undefined ? undefined : [args.who].flat().map((name) => name.trim()).filter(Boolean);
+    const see = (devices: readonly string[]) => live.see(call.callId, me, devices);
+    if (names && !names.length) { see([]); return { content: [{ type: 'text', text: "I see nobody's video in this call now." }] }; }
     // 'listening': the pure question – asking it adds nobody to a chat
     const closed = mayJoin(ctx.services, call, me, `agent:${me}`, 'listening');
     if (closed) return failure(`I may not see this call: ${closed}.`);
-    const shares = log.shares(call.callId);
+    live.shown(call.callId);
+    const shares = entry.state.shares ?? [];
     if (!shares.length) return failure('Nobody shares a screen or camera in this call.');
-    const who = args.who?.trim().toLowerCase();
-    const found = who ? shares.filter((share) => share.name.toLowerCase() === who) : shares;
-    if (found.length !== 1) return failure(`${who ? `Nothing is shared by "${clip(args.who!, 60)}".` : 'Several share.'} Name one as who: ${listed(shares)}.`);
+    const person = ctx.services.settings.get().profile?.name?.trim() || 'the person';
+    const missing = names?.find((name) => !sharesNamed(shares, name, person).length);
+    if (missing) return failure(`Nothing is shared by "${clip(missing, 60)}". Name one as who: ${listed(shares)}.`);
+    const before = chosenBy(entry, me);
+    const chosen = shares.filter((share) => before.includes(share.device));
+    const wanted = names ? names.flatMap((name) => sharesNamed(shares, name, person)) : chosen.length || shares.length > 1 ? chosen : shares;
+    const found = [...new Set(wanted)].slice(0, SEEN_MAX);
+    if (!found.length) return failure(`Several share. Name as who all I want to see: ${listed(shares)}.`);
     const blind = sightless(ctx, 'call.look returns pictures', 'Ask them to say what it shows');
     if (blind) return failure(blind);
-    const [share] = found;
-    ctx.status(`looking at the ${share.kind} of ${share.name}`);
+    see(found.map((share) => share.device)); // from now on they read that I see them, and the live voice gets their picture too (voice-sight.ts)
+    const from = Date.now();
+    ctx.status(`looking at ${found.map((share) => `the ${share.kind} of ${share.name}`).join(', ')}`);
     const seconds = Math.min(LOOK_FRAMES_MAX, Math.max(0, Math.round(args.seconds ?? 0)));
-    const frames = await askFrames(ctx.services, { callId: call.callId, device: share.device, seconds, by: ctx.agent.name }, ctx.signal).catch(() => [] as LookFrame[]);
+    const asked = await Promise.all(drawnBy(ctx.services, entry, found, person).map(async (picture) => {
+      const { device, tiles } = picture;
+      const frames = await askFrames(ctx.services, { callId: call.callId, device, seconds, by: ctx.agent.name, ...(tiles ? { tiles } : {}) }, ctx.signal).catch(() => [] as LookFrame[]);
+      return { shares: picture.shares, frames, ...pictures(ctx, person, picture, frames) };
+    }));
     if (ctx.signal.aborted) return failure('Stopped before the picture arrived.');
-    if (!frames.length) return failure(`${share.name}'s device sent no picture (offline, closed or the share stopped).`);
-    return pictures(ctx, share, frames);
+    const content = asked.flatMap((one) => one.content);
+    ctx.services.log.info('call video: the agent looked', { callId: call.callId, agent: ctx.agent.name, videos: found.length, pictures: asked.reduce((sum, one) => sum + one.frames.length, 0), ms: Date.now() - from, liveVoice: entry.state.voiceVideo ?? 'gets no video' });
+    const silent = asked.filter((one) => !one.content.length).map((one) => `${listed(one.shares)}: the device sent no picture ${one.frames.length ? 'I can read' : '(offline, closed or the share stopped)'}.`);
+    for (const { shares: tiles, frames, content: got } of asked) {
+      const left = got.length ? tiles.filter((_, index) => frames.every((one) => one.drawn && !one.drawn.includes(index))) : [];
+      if (left.length) silent.push(`${listed(left)}: no video arrived, so it is not in the picture.`);
+    }
+    if (!content.length) return failure(silent.join(' '));
+    const dropped = asked.reduce((sum, one) => sum + one.dropped, 0);
+    content.push({ type: 'text', text: [...silent, ...(dropped ? [`${dropped} picture(s) were not JPEG or PNG and are left out.`] : []), NOTE].join(' ') });
+    return { content };
   },
 });
 

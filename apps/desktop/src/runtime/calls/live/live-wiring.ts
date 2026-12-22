@@ -16,7 +16,7 @@ import { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
 import { CallLive, type CallSource } from './hub.ts';
 import { briefed } from './roster.ts';
-import { readShown, watchShown } from './shown.ts';
+import { readShown, sight, watchShown } from './shown.ts';
 import { followParticipants } from './speakers.ts';
 import { CallStops } from './stop.ts';
 import { briefText, voiceBrief } from './voice-context.ts';
@@ -30,8 +30,10 @@ export interface Live {
   bridge: Bridge;
   stops: CallStops;
   digest: Digest;
-  /** A share was said or ended on a leg: the call's live state takes it (shown.ts). */
+  /** A share, a received video or a choice was said or ended: the call's live state takes it (shown.ts). */
   shown(callId: string): void;
+  /** Whom an agent sees in the call from now on, all of them by CallShare.device (tool call.look). */
+  see(callId: string, agentId: string, devices: readonly string[]): void;
   stop(): void;
 }
 
@@ -42,7 +44,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   const hub = new CallLive({ services: () => services, log, timers });
   let made = opener;
   const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
-  const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => log.shares(callId) });
+  const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => hub.state(callId)?.shares ?? log.shares(callId) });
   const digest = new Digest({ services: () => services, hub, timers });
   const stops = new CallStops({ services: () => services, hub, bridge, timers });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
@@ -79,11 +81,13 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   };
   const untap = tapMessages(hub, () => services);
   const unshown = watchShown(services, hub, log);
+  const eyes = sight(services, hub, log, timers);
   const unpeople = followParticipants(hub); // the voices hear who is in (the transcript's names, speakers.ts)
   return {
     hub, bridge, stops, digest,
-    shown: (callId) => readShown(hub, log, callId),
-    stop: () => { untap(); unshown(); unpeople(); digest.stop(); bridge.stop(); hub.stop(); },
+    shown: (callId) => readShown(services, hub, log, callId),
+    see: eyes.see,
+    stop: () => { untap(); unshown(); eyes.stop(); unpeople(); digest.stop(); bridge.stop(); hub.stop(); },
   };
 }
 

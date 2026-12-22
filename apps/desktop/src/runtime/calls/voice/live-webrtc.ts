@@ -15,6 +15,7 @@ import { LastWords, later, type Later } from './last-words.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
 import { SidebandLink, type Redialed } from './sideband-link.ts';
+import { withoutVideo } from './video-line.ts';
 
 export type LiveDialect = 'codex' | 'public';
 
@@ -33,7 +34,7 @@ export interface LiveRoute {
 }
 
 /** ChatGPT's route opens a call for any id and never names the model that speaks (18.12.2026, real runs). */
-export const CODEX_LIVE_MODEL = 'gpt-live-1.2-codex';
+export const CODEX_LIVE_MODEL = 'gpt-live-1.2'; // the id OpenAI names for live video (22.12.2026)
 export const GPT_LIVE_MODEL = 'gpt-live-1.2';
 export const CODEX_CALLS_URL = 'https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas';
 export const LIVE_SESSIONS_URL = 'https://api.openai.com/v1/live/sessions';
@@ -69,8 +70,21 @@ export function liveSession(route: Pick<LiveRoute, 'model' | 'dialect'>, config:
   return { model: route.model, instructions, ...(route.dialect === 'codex' ? { initial_items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: instructions }] }] } : {}), audio: { output: { voice: liveVoice(config.voice, route.dialect) } }, delegation: { type: 'client' } };
 }
 
-/** Creates the call from the leg's SDP offer: the answer SDP and the provider's call id. Errors carry no secret. */
+/**
+ * Creates the call from the leg's SDP offer: the answer SDP and the provider's call id. Errors carry no secret. The leg's video
+ * line goes only to ChatGPT's route: OpenAI's own API bills a minute with video higher. Refused there, the call opens without it.
+ */
 export async function createLiveCall(route: LiveRoute, offer: string, session: Record<string, unknown>, fetch: LiveFetch, signal?: AbortSignal): Promise<{ answer: string; callId: string }> {
+  const plain = withoutVideo(offer);
+  const soundOnly = async () => { const made = await postCall(route, plain!.offer, session, fetch, signal); return { ...made, answer: plain!.answer(made.answer) }; };
+  if (plain && route.dialect === 'public') return soundOnly();
+  try { return await postCall(route, offer, session, fetch, signal); } catch (error) {
+    if (plain && error instanceof LiveCallError && [400, 415, 422].includes(error.status)) return soundOnly();
+    throw error;
+  }
+}
+
+async function postCall(route: LiveRoute, offer: string, session: Record<string, unknown>, fetch: LiveFetch, signal?: AbortSignal): Promise<{ answer: string; callId: string }> {
   const codex = route.dialect === 'codex';
   const ids: Record<string, string> = codex ? { 'session-id': randomUUID(), 'thread-id': randomUUID(), 'x-session-id': randomUUID() } : {};
   const body = codex ? { sdp: offer, session } : { session, transport: { type: 'webrtc', sdp: offer } };

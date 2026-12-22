@@ -158,6 +158,7 @@ export interface CallLiveState {
   floor?: FloorState;
   /** Who shows a screen or camera now, as call.look reads it (live/shown.ts): a device ends a share named here no longer. */
   shares?: CallShare[];
+  voiceVideo?: 'sent' | 'seen'; // the live voice gets the chosen ones too; seen: it said the words in the picture (live/voice-sight.ts)
   /** Grows with every change (screens drop older states). */
   seq: number;
 }

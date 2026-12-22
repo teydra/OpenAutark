@@ -144,6 +144,9 @@ export const AI_VOICE_NOTICE = 'AI voice (machine-generated)';
 /** C38: what everyone in a recorded meeting reads while it runs, guests too. */
 export const recordingNotice = (name: string): string => `${name} is recording this meeting`;
 
+/** What a person reads while agents see the camera or screen they show in a call (tool call.look). */
+export const seenNotice = (names: readonly string[], kind: 'camera' | 'screen'): string => `${names.join(' and ')} ${names.length > 1 ? 'see' : 'sees'} your ${kind}`;
+
 /** A ring notice's body (the PC's OS notice, the phones' push): the AI voice notice first – it stays when a long why is cut –, then why. */
 export function ringBody(why: string): string {
   return why ? `${AI_VOICE_NOTICE}\n${why}` : AI_VOICE_NOTICE;

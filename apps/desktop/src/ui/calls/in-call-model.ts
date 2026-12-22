@@ -7,7 +7,7 @@
 // API key with the money so far / free, voice mode, words spoken).
 // Owns: these rules. Never: reads stores or the clock (callers pass `now`), renders.
 
-import { callLength } from '../../shared/model/call.ts';
+import { callLength, seenNotice } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { CallShareKind } from '../../shared/model/call-share.ts';
 import { VOICE_NAME } from '../../shared/model/voice-line.ts';
@@ -153,7 +153,8 @@ export function pillLine(state: Pick<CallLiveState, 'agents' | 'lead' | 'started
   return `${callLength(now - state.startedAt)} ${name}`.trim();
 }
 
-/** The red strip's words while this device shows its screen or camera, and the newest look at it. */
-export function shareStrip(kind: CallShareKind, look: { by: string; at: number } | null): { what: string; looked?: string } {
-  return { what: `Sharing your ${kind}`, ...(look ? { looked: `${look.by} looked · ${time(look.at)}` } : {}) };
+/** The red strip's words while this device shows its screen or camera: the agents that see it now, else the newest look at it. */
+export function shareStrip(kind: CallShareKind, look: { by: string; at: number } | null, seenBy: readonly string[] = []): { what: string; looked?: string } {
+  const looked = seenBy.length ? seenNotice(seenBy, kind) : look ? `${look.by} looked · ${time(look.at)}` : undefined;
+  return { what: `Sharing your ${kind}`, ...(looked ? { looked } : {}) };
 }

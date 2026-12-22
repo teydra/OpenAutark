@@ -84,7 +84,7 @@ test('the engine badge and its details: "unofficial" for the plan voice, the mon
   assert.equal(costLine({ paid: 'free' }, 0), 'free');
   const rows = Object.fromEntries(engineDetails(plan, 60_000));
   assert.equal(rows.Voice, 'ChatGPT Live');
-  assert.equal(rows.Model, 'gpt-live-1.2-codex');
+  assert.equal(rows.Model, 'gpt-live-1.2');
   assert.equal(rows.Cost, 'your plan · unofficial');
   assert.equal(rows['Words spoken'], '312');
   assert.equal(rows.Mode, 'live');
