@@ -85,7 +85,9 @@ test('a pattern recorded on the lock screen goes into Android\'s own prompt insi
 test('a prompt that still shows afterwards is told plainly: a wrong pattern, or an Android that keeps apps out', async () => {
   const f = setup({ record: lockRecording, works: () => false });
   const { secret } = await recorded(f);
-  Object.assign(f.screen, { app: '', biometric: true, nodes: prompt(false) }); // Android 17: the service does not see the field
+  // Android 17: the service sees the prompt's sheet without the field in it, and the phone does not call it a prompt.
+  const sheet: PhoneNode = { index: 2, depth: 1, parent: 0, cls: 'androidx.compose.ui.platform.ComposeView', id: 'com.android.systemui:id/compose_credential_view', pkg: 'com.android.systemui', bounds: [0, 633, W, H] };
+  Object.assign(f.screen, { app: 'com.android.systemui', biometric: false, nodes: [...prompt(false), sheet] });
   const out = await f.run('phone.act', { action: 'type', value: secret });
   assert.equal(out.isError, true);
   assert.equal(f.gestures.length, 1, 'one try');
@@ -93,12 +95,12 @@ test('a prompt that still shows afterwards is told plainly: a wrong pattern, or 
   assert.match(text(out), /No pattern field could be read on the screen/);
 });
 
-test('a pattern recorded in an app unlocks the phone too: it wakes, swipes up and draws on the lock screen\'s field', async () => {
+for (const [version, view] of [['up to Android 16', LOCK_VIEW], ['of Android 17', { cls: 'android.view.View', id: 'com.android.systemui:id/bouncer_pattern_root' }]] as const) test(`a pattern recorded in an app unlocks the phone too: it wakes, swipes up and draws on the lock screen's field ${version}`, async () => {
   const lockBox: [number, number, number, number] = [140, 1200, 940, 2000];
   const f = setup({
     record: () => patternRecording(),
     onWake: (screen) => { screen.interactive = true; screen.nodes = [ROOT]; },
-    onSwipe: (screen) => { screen.nodes = [ROOT, { index: 1, depth: 1, parent: 0, ...LOCK_VIEW, pkg: 'com.android.systemui', bounds: lockBox }]; },
+    onSwipe: (screen) => { screen.nodes = [ROOT, { index: 1, depth: 1, parent: 0, ...view, pkg: 'com.android.systemui', bounds: lockBox }]; },
   });
   const { secret } = await recorded(f);
   Object.assign(f.screen, { interactive: false, locked: true, app: '', nodes: [] });

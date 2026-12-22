@@ -91,7 +91,7 @@ export function bestOffset(recorded: Box[], current: Box[], w: number, h: number
   return best;
 }
 
-const PATTERN_VIEW = /lock_?pattern/i;
+const PATTERN_VIEW = /lock_?pattern|bouncer_pattern/i; // the second: Android 17's lock screen (emulator run 51051232522)
 /** A node that calls itself a lock pattern field: the lock screen's, Android's prompt's, an app's. */
 export const isPatternField = (node: { cls?: string; id?: string }): boolean => PATTERN_VIEW.test(node.id ?? '') || PATTERN_VIEW.test(node.cls ?? '');
 

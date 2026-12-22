@@ -28,8 +28,11 @@ const WAKE_MS = 600, LOOK_MS = 500, LOCK_WAIT_MS = 5_000;
 /** Before a replay is planned the screen is read every STILL_EVERY_MS until two reads agree, at most STILL_MAX_MS. */
 export const STILL_EVERY_MS = 300, STILL_MAX_MS = 3_000;
 
-/** The fields of Android's own prompt over an app (emulator proof, Android 14 and 16); the phone's `biometric` misses the prompt when it opens straight onto them. */
-const PROMPT_FIELD = /^com\.android\.systemui:id\/lock(Pattern|Password)$/;
+/**
+ * Android's own prompt over an app: its fields on Android 14 and 16, its sheet on 17, which hides the field from Autark (emulator
+ * proof 22.12.2026). The phone's `biometric` misses the prompt when it opens straight onto them.
+ */
+const PROMPT_FIELD = /^com\.android\.systemui:id\/(lock(Pattern|Password)|compose_credential_view)$/;
 
 /** A clickable node's label: its own text or description, else the first labelled node inside it (as the phone records it). */
 export function screenNodes(tree: Pick<PhoneTree, 'nodes'>): ScreenNow['nodes'] {
