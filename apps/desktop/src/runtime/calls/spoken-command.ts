@@ -41,22 +41,24 @@ const SEND = 'Send: the request before is complete, the last words only tell the
 const STOP = 'Stop: the last word tells the phone to drop all of it';
 const QUESTION = 'What do the last words ask the phone for?';
 const INSTRUCTIONS = 'The person spoke to their phone after its wake word; a speech recognizer wrote it down, so names and command words may be misspelled ("Kruft Thomas an" is "Ruf Thomas an", "Send to Orta" is "Send to Autark", "Abwischen" is "Abbrechen"). Pick the chat they want to call or the meeting they want to join: an agent they name, a group they name or describe (e.g. "the programmers"), a meeting room. Pick the request when they want something done and a person or a command word is only part of it ("call Thomas back tomorrow and send him the offer", "write the offer and send it to the customer", "when that is done, call Thomas and tell him"). Last words that are nothing but a command, in a sentence of their own, are said to the phone, whatever was dictated before them: "Call Thomas." is that call, "Abwischen." is Stop. Pick "not finished" when the sentence plainly breaks off. Answer none when you would have to guess between two chats: calling the wrong person is worse than asking.';
-/** The names that were said, by their sound: each target with where its name stands (`count` words from `from` on) and how many of the name's words that is. */
+/** The names that were said, by their sound: each target with where its name stands (`count` words from `from` on) and how much of the name that is: its words, 0 for only the end of it. */
 function heardNames(said: readonly string[], targets: readonly CallTarget[]): { target: CallTarget; from: number; count: number; full: number }[] {
   const hits: { target: CallTarget; from: number; count: number; full: number }[] = [];
   for (const target of targets) {
     const name = plain(target.name);
     const whole = soundOf(name.join(''));
-    if (whole.length < (name.length === 1 && !FILLER.has(name[0]) ? 2 : 3)) continue;
-    // the whole name, also written together or apart ("Annammeier"), else one word of it: "Thomas" or "Berger" for "Thomas Berger"
+    if (whole.length < 2) continue;
+    // the whole name, also written together or apart ("Annammeier")
     for (let count = 1; count <= name.length + 1 && hits.at(-1)?.target !== target; count++) {
       const from = said.findIndex((_, at) => at + count <= said.length && soundOf(said.slice(at, at + count).join('')) === whole);
       if (from >= 0) hits.push({ target, from, count, full: name.length });
     }
     if (hits.at(-1)?.target === target || name.length === 1) continue;
-    const words = name.filter((word) => word.length > 2 && !FILLER.has(word)).map(soundOf);
-    const from = said.findIndex((word) => words.includes(soundOf(word)));
-    if (from >= 0) hits.push({ target, from, count: 1, full: 1 });
+    // … also called by its first word: "Thomas" for "Thomas Berger". Only "Berger" is asked back, and counts when nothing else fits
+    for (const [n, word] of (name.length === 2 && !target.room ? name : name.slice(0, 1)).entries()) {
+      const from = word.length < 3 || FILLER.has(word) ? -1 : said.findIndex((one) => soundOf(one) === soundOf(word));
+      if (from >= 0) { hits.push({ target, from, count: 1, full: n ? 0 : 1 }); break; }
+    }
   }
   // "Thomas Berger" said in full is not also a hit for the "Thomas" beside him
   const most = Math.max(0, ...hits.map((hit) => hit.full));
@@ -93,7 +95,7 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   const alone = said.every((word) => FILLER.has(word) || called.has(word) || word === heard?.heard);
   const wants = heard?.heard && !alone ? undefined : heard; // "it is cold, Thomas is ill": a bent verb with more around it is a word
   if (short && wants && alone) {
-    if (hits.length) return hits.length === 1 ? act(wants.kind, hits[0].target) : ask(wants.kind, hits.map((hit) => hit.target));
+    if (hits.length) return hits.length === 1 && hits[0].full ? act(wants.kind, hits[0].target) : ask(wants.kind, hits.map((hit) => hit.target));
     if (wants.kind === 'join') { // "join the meeting": the one that runs
       const now = all.filter((target) => running.has(target.id));
       if (now.length === 1) return act('join', now[0]);

@@ -1,0 +1,255 @@
+comma	call.libritts.whisper	sound0	Hey, oh, Tark |  how many meetings do I have o
+comma	call.libritts.whisper	sound3	Hey yo, park |  makin' note
+comma	call.libritts.whisper	sound4	Hey yo, Clark | , make a note.
+glue4	call.kerstin.parakeet	glue4	E Autar | tag stell ein Wecker auf siebe
+glue4	call.kerstin.parakeet	glue4	E. A tag | stell ein Wecker auf 7 Uhr.
+glue4	call.kerstin.parakeet	glue4	E. Autar | tag, übersetzt das bitte ins E
+glue4	call.kerstin.parakeet	glue4	E Autar | tag, schick das an Autarc.
+glue4	call.libritts.parakeet	glue4	A Tarq | uin does the next train to Lon
+glue4	call.libritts.whisper	glue4	I out-tal | ked all the team that I am sic
+glue4	call.libritts.whisper	glue4	I out-tal | ked all the Dean that I am sic
+glue4	en_us.inside	glue4	you dec | ide to hike through the rainfo
+glue4	en_us.inside	glue4	yet ag | reed on rules of origin and ta
+wide8	call.kerstin.parakeet	wide8	EATA |  ruft Thomas an.
+wide8	call.kerstin.whisper	wide8	Je autarkt |  tritt der Besprechung bei.
+wide8	call.kerstin.whisper	wide8	Herr Otter | , ruft Thomas an.
+wide8	call.kerstin.fastconformer	wide8	Pautak |  ruft Thomas an.
+wide8	call.vctk.parakeet	wide8	Here you tar |  call Thomas.
+wide8	call.libritts.parakeet	wide8	Hey oh god | , call Thomas.
+wide8	call.libritts.whisper	wide8	Hadoll Tark | , call Thomas.
+wide8	call.libritts.whisper	wide8	Hey, Octahawk | . Call Thomas.
+wide9	call.kerstin.parakeet	wide9	Der Tag |  tritt der Besprechung bei.
+wide9	call.kerstin.parakeet	wide8	EATA |  ruft Thomas an.
+wide9	call.kerstin.whisper	wide8	Je autarkt |  tritt der Besprechung bei.
+wide9	call.kerstin.whisper	wide8	Herr Otter | , ruft Thomas an.
+wide9	call.kerstin.fastconformer	wide8	Pautak |  ruft Thomas an.
+wide9	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+wide9	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+wide9	call.vctk.parakeet	wide8	Here you tar |  call Thomas.
+wide9	call.vctk.parakeet	wide9	He had heart |  joined the meeting.
+wide9	call.vctk.parakeet	wide9	Piva Tark |  joined the meeting.
+wide9	call.vctk.parakeet	wide9	Tiva Tark | , join the meeting.
+wide9	call.vctk.whisper	wide9	Hey, the talk | , call Thomas.
+wide9	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide9	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide9	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide9	call.vctk.whisper	wide9	A Irta |  call, Thomas.
+wide9	call.libritts.parakeet	wide8	Hey oh god | , call Thomas.
+wide9	call.libritts.whisper	wide9	A. Altar |  joined the meeting.
+wide9	call.libritts.whisper	wide8	Hadoll Tark | , call Thomas.
+wide9	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+wide9	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+wide9	call.libritts.whisper	wide9	A Altar | . Call Thomas.
+wide9	call.libritts.whisper	wide8	Hey, Octahawk | . Call Thomas.
+wide10	call.kerstin.parakeet	wide9	Der Tag |  tritt der Besprechung bei.
+wide10	call.kerstin.parakeet	wide8	EATA |  ruft Thomas an.
+wide10	call.kerstin.whisper	wide8	Je autarkt |  tritt der Besprechung bei.
+wide10	call.kerstin.whisper	wide10	Hier, Alter | , ruft Thomas an.
+wide10	call.kerstin.whisper	wide8	Herr Otter | , ruft Thomas an.
+wide10	call.kerstin.fastconformer	wide8	Pautak |  ruft Thomas an.
+wide10	call.kerstin.fastconformer	wide10	Eheart | , ruft Thomas an.
+wide10	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+wide10	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+wide10	call.vctk.parakeet	wide8	Here you tar |  call Thomas.
+wide10	call.vctk.parakeet	wide10	Heart |  joined the meeting.
+wide10	call.vctk.parakeet	wide9	He had heart |  joined the meeting.
+wide10	call.vctk.parakeet	wide9	Piva Tark |  joined the meeting.
+wide10	call.vctk.parakeet	wide9	Tiva Tark | , join the meeting.
+wide10	call.vctk.whisper	wide9	Hey, the talk | , call Thomas.
+wide10	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide10	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide10	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide10	call.vctk.whisper	wide9	A Irta |  call, Thomas.
+wide10	call.vctk.whisper	wide10	Edithart |  Cole-Thomas
+wide10	call.vctk.whisper	wide10	Edithart |  Cole Thomas
+wide10	call.libritts.parakeet	wide8	Hey oh god | , call Thomas.
+wide10	call.libritts.parakeet	wide10	Hey Octo | . Call Tommas.
+wide10	call.libritts.whisper	wide10	AAUTER | , join the meeting.
+wide10	call.libritts.whisper	wide9	A. Altar |  joined the meeting.
+wide10	call.libritts.whisper	wide10	Hadoe Tark | , call Thomas.
+wide10	call.libritts.whisper	wide8	Hadoll Tark | , call Thomas.
+wide10	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+wide10	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+wide10	call.libritts.whisper	wide9	A Altar | . Call Thomas.
+wide10	call.libritts.whisper	wide8	Hey, Octahawk | . Call Thomas.
+wide11	call.kerstin.parakeet	wide9	Der Tag |  tritt der Besprechung bei.
+wide11	call.kerstin.parakeet	wide11	Out |  tritt der Besprechung bei.
+wide11	call.kerstin.parakeet	wide8	EATA |  ruft Thomas an.
+wide11	call.kerstin.whisper	wide8	Je autarkt |  tritt der Besprechung bei.
+wide11	call.kerstin.whisper	wide10	Hier, Alter | , ruft Thomas an.
+wide11	call.kerstin.whisper	wide8	Herr Otter | , ruft Thomas an.
+wide11	call.kerstin.fastconformer	wide8	Pautak |  ruft Thomas an.
+wide11	call.kerstin.fastconformer	wide10	Eheart | , ruft Thomas an.
+wide11	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+wide11	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+wide11	call.vctk.parakeet	wide8	Here you tar |  call Thomas.
+wide11	call.vctk.parakeet	wide10	Heart |  joined the meeting.
+wide11	call.vctk.parakeet	wide9	He had heart |  joined the meeting.
+wide11	call.vctk.parakeet	wide9	Piva Tark |  joined the meeting.
+wide11	call.vctk.parakeet	wide9	Tiva Tark | , join the meeting.
+wide11	call.vctk.parakeet	wide11	Either Tart |  Cole Thomas.
+wide11	call.vctk.whisper	wide9	Hey, the talk | , call Thomas.
+wide11	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide11	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide11	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide11	call.vctk.whisper	wide11	Hey, let's art |  join the music.
+wide11	call.vctk.whisper	wide9	A Irta |  call, Thomas.
+wide11	call.vctk.whisper	wide10	Edithart |  Cole-Thomas
+wide11	call.vctk.whisper	wide10	Edithart |  Cole Thomas
+wide11	call.libritts.parakeet	wide8	Hey oh god | , call Thomas.
+wide11	call.libritts.parakeet	wide10	Hey Octo | . Call Tommas.
+wide11	call.libritts.whisper	wide10	AAUTER | , join the meeting.
+wide11	call.libritts.whisper	wide9	A. Altar |  joined the meeting.
+wide11	call.libritts.whisper	wide10	Hadoe Tark | , call Thomas.
+wide11	call.libritts.whisper	wide8	Hadoll Tark | , call Thomas.
+wide11	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+wide11	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+wide11	call.libritts.whisper	wide9	A Altar | . Call Thomas.
+wide11	call.libritts.whisper	wide8	Hey, Octahawk | . Call Thomas.
+wide12	call.kerstin.parakeet	wide9	Der Tag |  tritt der Besprechung bei.
+wide12	call.kerstin.parakeet	wide11	Out |  tritt der Besprechung bei.
+wide12	call.kerstin.parakeet	wide8	EATA |  ruft Thomas an.
+wide12	call.kerstin.whisper	wide8	Je autarkt |  tritt der Besprechung bei.
+wide12	call.kerstin.whisper	wide12	PR-Tag | . Ruf Thomas an.
+wide12	call.kerstin.whisper	wide10	Hier, Alter | , ruft Thomas an.
+wide12	call.kerstin.whisper	wide8	Herr Otter | , ruft Thomas an.
+wide12	call.kerstin.fastconformer	wide8	Pautak |  ruft Thomas an.
+wide12	call.kerstin.fastconformer	wide10	Eheart | , ruft Thomas an.
+wide12	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+wide12	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+wide12	call.vctk.parakeet	wide8	Here you tar |  call Thomas.
+wide12	call.vctk.parakeet	wide10	Heart |  joined the meeting.
+wide12	call.vctk.parakeet	wide9	He had heart |  joined the meeting.
+wide12	call.vctk.parakeet	wide12	Aort |  joined the meeting.
+wide12	call.vctk.parakeet	wide9	Piva Tark |  joined the meeting.
+wide12	call.vctk.parakeet	wide9	Tiva Tark | , join the meeting.
+wide12	call.vctk.parakeet	wide11	Either Tart |  Cole Thomas.
+wide12	call.vctk.whisper	wide9	Hey, the talk | , call Thomas.
+wide12	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide12	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide12	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+wide12	call.vctk.whisper	wide11	Hey, let's art |  join the music.
+wide12	call.vctk.whisper	wide12	See you all back | . Join me soon.
+wide12	call.vctk.whisper	wide9	A Irta |  call, Thomas.
+wide12	call.vctk.whisper	wide12	Peter Tark | , join the meeting.
+wide12	call.vctk.whisper	wide10	Edithart |  Cole-Thomas
+wide12	call.vctk.whisper	wide10	Edithart |  Cole Thomas
+wide12	call.libritts.parakeet	wide8	Hey oh god | , call Thomas.
+wide12	call.libritts.parakeet	wide10	Hey Octo | . Call Tommas.
+wide12	call.libritts.whisper	wide10	AAUTER | , join the meeting.
+wide12	call.libritts.whisper	wide9	A. Altar |  joined the meeting.
+wide12	call.libritts.whisper	wide10	Hadoe Tark | , call Thomas.
+wide12	call.libritts.whisper	wide8	Hadoll Tark | , call Thomas.
+wide12	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+wide12	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+wide12	call.libritts.whisper	wide9	A Altar | . Call Thomas.
+wide12	call.libritts.whisper	wide8	Hey, Octahawk | . Call Thomas.
+wide12	en_us.inside	wide12	had |  joined Barça three seasons ag
+wide12	en_us.inside	wide12	to |  join the airline you fly most
+wide12	en_us.inside	wide12	to |  join the AfCFTA in the week l
+wide12	en_us.inside	wide12	to |  call you. Where the number is
+wide12	en_us.inside	wide12	you |  call someone who is thousands
+glue3+wide10	call.kerstin.parakeet	wide9	Der Tag |  tritt der Besprechung bei.
+glue3+wide10	call.kerstin.parakeet	wide8	EATA |  ruft Thomas an.
+glue3+wide10	call.kerstin.whisper	wide8	Je autarkt |  tritt der Besprechung bei.
+glue3+wide10	call.kerstin.whisper	wide10	Hier, Alter | , ruft Thomas an.
+glue3+wide10	call.kerstin.whisper	wide8	Herr Otter | , ruft Thomas an.
+glue3+wide10	call.kerstin.fastconformer	wide8	Pautak |  ruft Thomas an.
+glue3+wide10	call.kerstin.fastconformer	wide10	Eheart | , ruft Thomas an.
+glue3+wide10	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+glue3+wide10	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+glue3+wide10	call.vctk.parakeet	wide8	Here you tar |  call Thomas.
+glue3+wide10	call.vctk.parakeet	wide10	Heart |  joined the meeting.
+glue3+wide10	call.vctk.parakeet	wide9	He had heart |  joined the meeting.
+glue3+wide10	call.vctk.parakeet	wide9	Piva Tark |  joined the meeting.
+glue3+wide10	call.vctk.parakeet	wide9	Tiva Tark | , join the meeting.
+glue3+wide10	call.vctk.whisper	wide9	Hey, the talk | , call Thomas.
+glue3+wide10	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+glue3+wide10	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+glue3+wide10	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+glue3+wide10	call.vctk.whisper	wide9	A Irta |  call, Thomas.
+glue3+wide10	call.vctk.whisper	wide10	Edithart |  Cole-Thomas
+glue3+wide10	call.vctk.whisper	wide10	Edithart |  Cole Thomas
+glue3+wide10	call.libritts.parakeet	wide8	Hey oh god | , call Thomas.
+glue3+wide10	call.libritts.parakeet	wide10	Hey Octo | . Call Tommas.
+glue3+wide10	call.libritts.whisper	wide10	AAUTER | , join the meeting.
+glue3+wide10	call.libritts.whisper	wide9	A. Altar |  joined the meeting.
+glue3+wide10	call.libritts.whisper	wide10	Hadoe Tark | , call Thomas.
+glue3+wide10	call.libritts.whisper	wide8	Hadoll Tark | , call Thomas.
+glue3+wide10	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+glue3+wide10	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+glue3+wide10	call.libritts.whisper	wide9	A Altar | . Call Thomas.
+glue3+wide10	call.libritts.whisper	wide8	Hey, Octahawk | . Call Thomas.
+comma+glue3+wide10	call.kerstin.parakeet	wide9	Der Tag |  tritt der Besprechung bei.
+comma+glue3+wide10	call.kerstin.parakeet	wide8	EATA |  ruft Thomas an.
+comma+glue3+wide10	call.kerstin.whisper	wide8	Je autarkt |  tritt der Besprechung bei.
+comma+glue3+wide10	call.kerstin.whisper	wide10	Hier, Alter | , ruft Thomas an.
+comma+glue3+wide10	call.kerstin.whisper	wide8	Herr Otter | , ruft Thomas an.
+comma+glue3+wide10	call.kerstin.fastconformer	wide8	Pautak |  ruft Thomas an.
+comma+glue3+wide10	call.kerstin.fastconformer	wide10	Eheart | , ruft Thomas an.
+comma+glue3+wide10	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+comma+glue3+wide10	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+comma+glue3+wide10	call.vctk.parakeet	wide8	Here you tar |  call Thomas.
+comma+glue3+wide10	call.vctk.parakeet	wide10	Heart |  joined the meeting.
+comma+glue3+wide10	call.vctk.parakeet	wide9	He had heart |  joined the meeting.
+comma+glue3+wide10	call.vctk.parakeet	wide9	Piva Tark |  joined the meeting.
+comma+glue3+wide10	call.vctk.parakeet	wide9	Tiva Tark | , join the meeting.
+comma+glue3+wide10	call.vctk.whisper	wide9	Hey, the talk | , call Thomas.
+comma+glue3+wide10	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+comma+glue3+wide10	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+comma+glue3+wide10	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+comma+glue3+wide10	call.vctk.whisper	wide9	A Irta |  call, Thomas.
+comma+glue3+wide10	call.vctk.whisper	wide10	Edithart |  Cole-Thomas
+comma+glue3+wide10	call.vctk.whisper	wide10	Edithart |  Cole Thomas
+comma+glue3+wide10	call.libritts.parakeet	wide8	Hey oh god | , call Thomas.
+comma+glue3+wide10	call.libritts.parakeet	wide10	Hey Octo | . Call Tommas.
+comma+glue3+wide10	call.libritts.whisper	sound0	Hey, oh, Tark |  how many meetings do I have o
+comma+glue3+wide10	call.libritts.whisper	sound3	Hey yo, park |  makin' note
+comma+glue3+wide10	call.libritts.whisper	sound4	Hey yo, Clark | , make a note.
+comma+glue3+wide10	call.libritts.whisper	wide10	AAUTER | , join the meeting.
+comma+glue3+wide10	call.libritts.whisper	wide9	A. Altar |  joined the meeting.
+comma+glue3+wide10	call.libritts.whisper	wide9	Hey, y'all, Tara | , join the meeting.
+comma+glue3+wide10	call.libritts.whisper	wide10	Hadoe Tark | , call Thomas.
+comma+glue3+wide10	call.libritts.whisper	wide8	Hadoll Tark | , call Thomas.
+comma+glue3+wide10	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+comma+glue3+wide10	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+comma+glue3+wide10	call.libritts.whisper	wide9	A Altar | . Call Thomas.
+comma+glue3+wide10	call.libritts.whisper	wide8	Hey, Octahawk | . Call Thomas.
+comma+glue3+wide11	call.kerstin.parakeet	wide9	Der Tag |  tritt der Besprechung bei.
+comma+glue3+wide11	call.kerstin.parakeet	wide11	Out |  tritt der Besprechung bei.
+comma+glue3+wide11	call.kerstin.parakeet	wide8	EATA |  ruft Thomas an.
+comma+glue3+wide11	call.kerstin.whisper	wide8	Je autarkt |  tritt der Besprechung bei.
+comma+glue3+wide11	call.kerstin.whisper	wide10	Hier, Alter | , ruft Thomas an.
+comma+glue3+wide11	call.kerstin.whisper	wide8	Herr Otter | , ruft Thomas an.
+comma+glue3+wide11	call.kerstin.fastconformer	wide8	Pautak |  ruft Thomas an.
+comma+glue3+wide11	call.kerstin.fastconformer	wide10	Eheart | , ruft Thomas an.
+comma+glue3+wide11	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+comma+glue3+wide11	call.kerstin.fastconformer	wide9	Earter |  ruft Thomas an.
+comma+glue3+wide11	call.vctk.parakeet	wide8	Here you tar |  call Thomas.
+comma+glue3+wide11	call.vctk.parakeet	wide10	Heart |  joined the meeting.
+comma+glue3+wide11	call.vctk.parakeet	wide9	He had heart |  joined the meeting.
+comma+glue3+wide11	call.vctk.parakeet	wide9	Piva Tark |  joined the meeting.
+comma+glue3+wide11	call.vctk.parakeet	wide9	Tiva Tark | , join the meeting.
+comma+glue3+wide11	call.vctk.parakeet	wide11	Either Tart |  Cole Thomas.
+comma+glue3+wide11	call.vctk.whisper	wide9	Hey, the talk | , call Thomas.
+comma+glue3+wide11	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+comma+glue3+wide11	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+comma+glue3+wide11	call.vctk.whisper	wide9	Here I'll tap |  join the meeting.
+comma+glue3+wide11	call.vctk.whisper	wide11	Hey, let's art |  join the music.
+comma+glue3+wide11	call.vctk.whisper	wide9	A Irta |  call, Thomas.
+comma+glue3+wide11	call.vctk.whisper	wide10	Edithart |  Cole-Thomas
+comma+glue3+wide11	call.vctk.whisper	wide10	Edithart |  Cole Thomas
+comma+glue3+wide11	call.libritts.parakeet	wide8	Hey oh god | , call Thomas.
+comma+glue3+wide11	call.libritts.parakeet	wide10	Hey Octo | . Call Tommas.
+comma+glue3+wide11	call.libritts.whisper	sound0	Hey, oh, Tark |  how many meetings do I have o
+comma+glue3+wide11	call.libritts.whisper	sound3	Hey yo, park |  makin' note
+comma+glue3+wide11	call.libritts.whisper	sound4	Hey yo, Clark | , make a note.
+comma+glue3+wide11	call.libritts.whisper	wide10	AAUTER | , join the meeting.
+comma+glue3+wide11	call.libritts.whisper	wide9	A. Altar |  joined the meeting.
+comma+glue3+wide11	call.libritts.whisper	wide9	Hey, y'all, Tara | , join the meeting.
+comma+glue3+wide11	call.libritts.whisper	wide10	Hadoe Tark | , call Thomas.
+comma+glue3+wide11	call.libritts.whisper	wide8	Hadoll Tark | , call Thomas.
+comma+glue3+wide11	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+comma+glue3+wide11	call.libritts.whisper	wide9	Head out to our |  call, Thomas.
+comma+glue3+wide11	call.libritts.whisper	wide9	A Altar | . Call Thomas.
+comma+glue3+wide11	call.libritts.whisper	wide8	Hey, Octahawk | . Call Thomas.

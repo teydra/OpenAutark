@@ -73,6 +73,10 @@ test('names that sound alike are asked back, never guessed; one that only looks 
     assert.deepEqual(await read(words), { kind: 'ask', action: 'call', among: [{ conversationId: 'c-meyer', name: 'Anna Meyer' }, { conversationId: 'c-maier', name: 'Anna Maier' }] }, words);
   }
   assert.deepEqual(await read('Call Hanna'), { kind: 'call', conversationId: 'c-hanna', name: 'Hanna' });
+  const more = [...chats, chat('c-project', 'Projekt Thomas', ['otto', 'mia']), chat('c-berger', 'Paul Berger', ['paul'])];
+  const { s } = services();
+  assert.deepEqual(await spokenCommand(s, { words: 'Ruf Thomas an' }, more, new Set()), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' }, 'the end of another name does not get in the way');
+  assert.deepEqual(await spokenCommand(s, { words: 'Ruf Berger an' }, more, new Set()), { kind: 'ask', action: 'call', among: [{ conversationId: 'c-berger', name: 'Paul Berger' }] }, 'only its end: asked, not called');
 });
 
 test('the answer to a question back: one of the names, which one, yes, no', async () => {
