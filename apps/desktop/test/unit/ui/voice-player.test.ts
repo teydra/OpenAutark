@@ -101,6 +101,13 @@ function player(VoicePlayer: (props: unknown) => unknown, fileId: string, durati
   return { audio, draw, tag, find };
 }
 
+test('a length known from the message shows and seeks before the sound is there', () => {
+  const { VoicePlayer } = load();
+  state = []; index = 0;
+  const view = nodes(VoicePlayer({ attachment: { fileId: 'f0', name: 'speech.mp3', mime: 'audio/mpeg', size: 1000, durationMs: 65_000 }, url: undefined }));
+  assert.equal(view.find((node) => node.props.role === 'slider')!.props['aria-valuemax'], 65);
+});
+
 test('the player learns its length, seeks by tap and by key, and darkens the bars played', () => {
   const { VoicePlayer } = load();
   const one = player(VoicePlayer, 'f1', 12);
