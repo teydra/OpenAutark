@@ -541,7 +541,11 @@ def s12():
     b = Helper(); check('a second helper beside it', b.info.get('ok') is True, b.info); check('each has its own pairing', len(pairings()) == (2 if SHARED else 0), pairings())
     b.timed('open', package='com.autark.probe.fixed'); time.sleep(1); check('the first goes on', 'way one' in h.tree()); b.stop(); time.sleep(1); check('and also after the other ended', 'way one' in h.tree()); check('one pairing left', len(pairings()) == (1 if SHARED else 0), pairings())
     pids = sh(f'pgrep -f {MAIN}').split(); note('killed', sh('kill -9 ' + ' '.join(pids))); time.sleep(3); note('pairings after the kill', pairings()); check('no display is left of a killed helper', len(tasks_on()) == 1, tasks_on())
-    c = Helper(); check('the next one opens', c.info.get('ok') is True, c.info); check('and took back what the killed one left', len(pairings()) == (1 if SHARED else 0), pairings()); c.stop(); time.sleep(2)
+    c = Helper(); check('the next one opens', c.info.get('ok') is True, c.info); check('and took back what the killed one left', len(pairings()) == (1 if SHARED else 0), pairings())
+    if SHARED:  # an app may start one that refuses such screens: Android puts its own notice there, and the next open must not take it for its own
+        c.timed('open', package='com.autark.probe.agent'); sh(f"am start --display {c.info.get('display')} -f 0x18000000 -n com.autark.probe.remote/com.autark.probe.Main"); time.sleep(2); note('the notice', c.timed('state'))
+        a = c.timed('open', package='com.autark.probe.agent'); check('an app opens over the notice of Android', a.get('opened') == 'com.autark.probe.agent', a)
+    c.stop(); time.sleep(2)
     check('no pairing after the end', not pairings(), pairings()); check('the other pairing is untouched', len(pairings('02:00:00:00:00:77')) == 1 or sdk < 34, pairings('02:00:00:00:00:77'))
     after, left = rights(); note('roles after', left); check('the shell lost no right', not [r for r in before if r not in after], [r for r in before if r not in after]); note('rights it kept', [r for r in after if r not in before])
     sh('cmd companiondevice disassociate 0 com.android.shell 02:00:00:00:00:77; cmd companiondevice disassociate 0 com.android.shell --mac-address 02:00:00:00:00:77')
