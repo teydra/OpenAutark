@@ -54,6 +54,7 @@ final class ShellPairing {
         String tried = null;
         boolean paired = false;
         try {
+            ShellReturn.pairing(context);
             ResolveInfo page = context.getPackageManager().resolveActivity(ShellSetup.debuggingPage(), 0);
             String settings = page == null ? "com.android.settings" : page.activityInfo.packageName;
             for (long end = SystemClock.elapsedRealtime() + LOOK_MS; SystemClock.elapsedRealtime() < end && ShellState.granted(context, device); Thread.sleep(500)) {

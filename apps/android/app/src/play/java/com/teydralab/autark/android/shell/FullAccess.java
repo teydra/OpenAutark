@@ -18,5 +18,6 @@ public final class FullAccess {
     /** The PC hears that this app has no such way. */
     public static void request(Context context, String device, Map<String, Object> request, PageLink.Reply reply) { reply.result(Json.map("state", "none")); }
     public static void end(String device) { }
+    public static void stopped(String device) { }
     public static void off(Context context, String device) { }
 }

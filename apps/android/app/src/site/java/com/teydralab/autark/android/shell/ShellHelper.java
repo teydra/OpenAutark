@@ -3,9 +3,11 @@ package com.teydralab.autark.android.shell;
 // The process that has Android's debugging rights: started once through the phone's own adbd (ShellReturn), it runs as the
 // user `shell` from Autark's APK and stays when Wi-Fi and wireless debugging are off again.
 // Owns: handing its Binder to the app (ShellDoor) each time the app's process comes up, and what the app may ask of it: one
-// adb stream (AdbServer), a short command, trusting a further access point, renewing or removing the pairing, ending itself.
+// adb stream (AdbServer), a short command, trusting a further access point, renewing or removing the pairing, ending what an
+// agent left running (AgentProcesses), ending itself.
 // Never: a port or a socket others can reach, an answer to any other app (the caller's uid is checked on every call), or
-// starting Autark: a stopped app stays stopped. It ends itself when Autark is removed or full access is switched off.
+// starting Autark: a stopped app stays stopped. It ends itself, and before that what
+// agents left running, when Autark is removed or full access is switched off.
 
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
@@ -28,6 +30,7 @@ import android.system.Os;
 import android.system.OsConstants;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -42,7 +45,7 @@ import java.util.concurrent.CountDownLatch;
 
 @SuppressLint({"PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "NewApi"}) // runs only from Android 12 on, as shell
 public final class ShellHelper extends Binder {
-    static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7;
+    static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7, END = 8;
     static final String HELPER = "helper", APP = "app";
     private static final String TAG = "AutarkHelper";
     private static final long GONE_MS = 60_000;
@@ -77,7 +80,7 @@ public final class ShellHelper extends Binder {
             ApplicationInfo now = installed(context.getPackageManager());
             if (now == null) { // for a moment also while an update is put in
                 if (missing == 0) missing = SystemClock.elapsedRealtime();
-                if (SystemClock.elapsedRealtime() - missing > GONE_MS) return;
+                if (SystemClock.elapsedRealtime() - missing > GONE_MS) { end(null); return; }
             } else {
                 missing = 0;
                 if (own != null && !own.equals(now.sourceDir)) { // Autark was updated: go on with its new code
@@ -86,7 +89,7 @@ public final class ShellHelper extends Binder {
                 if (running(context)) {
                     try {
                         IBinder there = deliver();
-                        if (there == null) return; // switched off
+                        if (there == null) { end(null); return; } // switched off
                         CountDownLatch gone = new CountDownLatch(1);
                         there.linkToDeath(gone::countDown, 0);
                         gone.await();
@@ -147,7 +150,7 @@ public final class ShellHelper extends Binder {
         try {
             switch (code) {
                 case OPEN: {
-                    ParcelFileDescriptor end = open();
+                    ParcelFileDescriptor end = open(in.readString());
                     out.writeNoException();
                     out.writeTypedObject(end, Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
                     return true;
@@ -162,14 +165,15 @@ public final class ShellHelper extends Binder {
                 case UNPAIR: adb("unpairDevice", in.readString()); out.writeNoException(); return true;
                 case PAIR: adb("enablePairingByQrCode", in.readString(), in.readString()); out.writeNoException(); return true;
                 case PAIRED: adb("disablePairing"); out.writeNoException(); return true;
-                case EXIT: System.exit(0); return true;
+                case END: end(in.readString()); out.writeNoException(); return true;
+                case EXIT: System.exit(0); return true; // alone: a helper that a newer one replaces ends no work
                 default: return false;
             }
         } catch (Exception failed) { throw new IllegalStateException(cause(failed)); } // one of the kinds a Parcel carries
     }
 
-    /** One end of a socket pair for the app; at the other an adb server that ends with it. */
-    private static ParcelFileDescriptor open() throws ErrnoException, IOException {
+    /** One end of a socket pair for the app; at the other an adb server that ends with it, for this company's agents. */
+    private static ParcelFileDescriptor open(String device) throws ErrnoException, IOException {
         FileDescriptor here = new FileDescriptor(), there = new FileDescriptor();
         Os.socketpair(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0, here, there);
         InputStream in = new FilterInputStream(new FileInputStream(here)) {
@@ -178,10 +182,18 @@ public final class ShellHelper extends Binder {
             }
         };
         new Thread(() -> {
-            try { new AdbServer(in, new FileOutputStream(here), new AdbServerAndroid()).run(); }
+            try { new AdbServer(in, new FileOutputStream(here), new AdbServerAndroid(device)).run(); }
             finally { try { Os.close(here); } catch (ErrnoException already) { /* closed */ } }
         }, "adb").start();
         try { return ParcelFileDescriptor.dup(there); } finally { Os.close(there); }
+    }
+
+    /** What this company's agents left running, null: every company's. */
+    private static void end(String device) {
+        int ended = AgentProcesses.end(new File("/proc"), Process.myPid(), device, pid -> {
+            try { Os.kill(pid, OsConstants.SIGKILL); } catch (ErrnoException gone) { /* by itself */ }
+        });
+        if (ended > 0) Log.i(TAG, ended + " processes of agents ended");
     }
 
     /** A short command of the app's own (never an agent's: those run in their adb stream), at most ten seconds. */

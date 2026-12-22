@@ -38,6 +38,11 @@ const KEPT = 50;
 
 export const RELAY_SPENT = 'ADB through the Autark app has used up what it may move over the meeting server today, so it was closed. It works again as soon as the phone has a direct link to this PC (the same network does it), else tomorrow; a big file belongs on that link.';
 
+// "Switch it on" would send the person looking for a switch that is not there.
+const OWN_ADB = 'ADB works with it over USB or wireless debugging only (knowledge.open devices/adb).';
+export const CANNOT = `This phone cannot have Full access through its Autark app: that takes Android 12 or later, the phone's first user and the full Autark app (not the one from Google Play, not Lite). ${OWN_ADB}`;
+export const APP_TOO_OLD = `The Autark app on this phone is older than Full access. After its next update the person can switch it on there, once (Settings, Devices, Full access). Until then ${OWN_ADB}`;
+
 export interface AppShellDeps {
   bus: Pick<Bus, 'on' | 'emit'>;
   adb: Pick<AdbPhone, 'available' | 'connect' | 'disconnect' | 'devices'>;
@@ -147,6 +152,7 @@ export function appShell(deps: AppShellDeps): AppShell {
     const { deviceId } = door;
     const ask = (args: Record<string, unknown>, waitMs = ASK_MS) => call(deviceId, args, waitMs);
     const told = await ask({ do: 'state' }) as { state?: string; why?: string } | undefined;
+    if (told?.state === 'none') return { why: CANNOT };
     if (told?.state !== 'on') return told?.state === 'waiting' && told.why ? { why: String(told.why).slice(0, 300) } : {};
     const full = spent(deviceId);
     if (full) return { why: full };
@@ -199,7 +205,8 @@ export function appShell(deps: AppShellDeps): AppShell {
     door.opening = start(door).catch((error: Error & { code?: string }): ShellOpened => {
       // An app from before this way, and one whose person has not switched it on, are no failure.
       if (error.code === 'off' && error.message.startsWith('The person ')) return { why: error.message.slice(0, 300) }; // agents off on the phone itself (2.1.101), in its words
-      if (error.code === 'bad_request' || error.code === 'off') return {};
+      if (error.code === 'bad_request') return { why: APP_TOO_OLD };
+      if (error.code === 'off') return {};
       log.warn('adb through the app did not open', { phone: deviceId, error: error.message });
       return { why: spent(deviceId) ?? `ADB through its Autark app did not start: ${error.message}` };
     }).then(async (opened) => {

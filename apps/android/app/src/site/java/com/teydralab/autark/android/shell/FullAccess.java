@@ -144,7 +144,7 @@ public final class FullAccess {
         if (OPEN.size() >= MOST_STREAMS || OPEN.containsKey(key)) { reply.error("conflict", "Too many ADB connections to this phone are open."); return; }
         if (!UpdatePhoneGate.beginStep()) { reply.error("unavailable", "Autark is installing its update. Try again when the phone reconnects."); return; }
         ParcelFileDescriptor end;
-        try { end = ShellDoor.open(); }
+        try { end = ShellDoor.open(device); }
         catch (IOException failed) { UpdatePhoneGate.endStep(); reply.error("unavailable", "Full access on the phone did not answer. Try again in a moment."); return; }
         FileDescriptor socket = end.getFileDescriptor();
         ShellStream stream = new ShellStream(new FileInputStream(socket), new FileOutputStream(socket),
@@ -159,18 +159,24 @@ public final class FullAccess {
 
     // ---------------------------------------------------------------- the end
 
-    /** The company's link is gone, or phone use is off: its streams end, and with them what they ran. */
+    /** The company's link is gone: its streams end, and with them what they ran. What an agent put into the background goes on, as over a pulled cable. */
     public static void end(String device) {
         for (Map.Entry<String, ShellStream> one : OPEN.entrySet()) if (one.getKey().startsWith(device + "/")) one.getValue().close();
+    }
+
+    /** The person switched off agents or phone use here: what an agent left running ends, too (any thread). */
+    public static void stopped(String device) {
+        end(device);
+        WORK.execute(() -> { try { ShellDoor.end(device); } catch (IOException none) { /* no helper, so nothing of it runs */ } });
     }
 
     /** Switched off by the person, or the company left the phone (any thread). With the last company the phone is as it was before. */
     public static void off(Context context, String device) {
         if (device == null) return;
-        end(device);
-        if (!ShellState.granted(context, device)) return;
-        ShellState.revoke(context, device);
-        if (ShellState.any(context)) return;
+        boolean on = ShellState.granted(context, device);
+        if (on) ShellState.revoke(context, device); // first: a stream that opens this moment looks once more
+        stopped(device);
+        if (!on || ShellState.any(context)) return;
         settled(context);
         ShellPairing.stop();
         ShellReturn.undo(context);

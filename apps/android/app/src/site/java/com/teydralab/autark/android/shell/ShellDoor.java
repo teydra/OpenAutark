@@ -63,10 +63,13 @@ public final class ShellDoor extends ContentProvider {
 
     // ---------------------------------------------------------------- asking it
 
-    /** One end of a new adb stream with the helper's rights. */
-    static ParcelFileDescriptor open() throws IOException {
-        return ask(ShellHelper.OPEN, in -> { }, out -> out.readTypedObject(ParcelFileDescriptor.CREATOR));
+    /** One end of a new adb stream with the helper's rights, for this company's agents. */
+    static ParcelFileDescriptor open(String device) throws IOException {
+        return ask(ShellHelper.OPEN, in -> in.writeString(device), out -> out.readTypedObject(ParcelFileDescriptor.CREATOR));
     }
+
+    /** Ends what this company's agents left running, null: every company's. */
+    static void end(String device) throws IOException { ask(ShellHelper.END, in -> in.writeString(device), out -> ""); }
 
     static String run(String command) throws IOException { return ask(ShellHelper.RUN, in -> in.writeString(command), Parcel::readString); }
 

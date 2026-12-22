@@ -30,6 +30,10 @@ import java.util.regex.Pattern;
 final class AdbServerAndroid implements AdbServerSystem {
     private static final String SHELL = "/system/bin/sh";
     private static final Pattern PID = Pattern.compile("pid=(\\d+)");
+    /** The company whose agents it works for. */
+    private final String device;
+
+    AdbServerAndroid(String device) { this.device = device; }
 
     @Override public String property(String name) {
         switch (name) {
@@ -237,6 +241,7 @@ final class AdbServerAndroid implements AdbServerSystem {
         Map<String, String> env = builder.environment();
         // The helper's own: every app_process a command starts would load the app instead of its jar.
         env.remove("CLASSPATH");
+        env.put(AgentProcesses.MARK, String.valueOf(device)); // so that what stays behind ends with the person's switch
         env.putIfAbsent("HOME", "/");
         env.putIfAbsent("LOGNAME", "shell");
         env.putIfAbsent("USER", "shell");

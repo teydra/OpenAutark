@@ -122,6 +122,7 @@ final class ShellReturn {
             if (ShellState.any(app)) return; // switched on again meanwhile
             boolean usb = ShellState.switchedUsb(app);
             if (ShellDoor.here()) {
+                try { ShellDoor.end(null); } catch (IOException failed) { Log.w(TAG, "something of an agent may still run", failed); }
                 try { if (AdbKey.kept()) ShellDoor.unpair(AdbKey.of().fingerprint()); } catch (IOException failed) { Log.w(TAG, "not unpaired", failed); }
                 try {
                     ShellDoor.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS
@@ -162,10 +163,19 @@ final class ShellReturn {
         } catch (IOException | RuntimeException failed) { Log.w(TAG, "the look failed", failed); }
     }
 
-    /** Wireless debugging on, the helper started, wireless debugging as it was. */
+    /** Wireless debugging is on. From Android 17 on an app always reads 0, there counts what answers. Takes up to a second. */
+    private static boolean wireless(Context of) {
+        return Settings.Global.getInt(of.getContentResolver(), WIRELESS, 0) == 1 || AdbPort.find(of, AdbPort.CONNECT, 1_000) != 0;
+    }
+
+    /** The person goes to Android's page for the pairing and switches wireless debugging on there: how it was before (not on the main thread). */
+    static void pairing(Context of) { if (ShellState.wirelessBefore(of) == null) ShellState.wirelessBefore(of, wireless(of)); }
+
+    /** Wireless debugging on, the helper started, wireless debugging as the person had it. */
     private static void through(boolean person) throws IOException {
         AdbKey key = AdbKey.of();
-        boolean was = Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1 || AdbPort.find(context, AdbPort.CONNECT, 1_000) != 0;
+        Boolean before = ShellState.wirelessBefore(context);
+        boolean was = wireless(context), stays = was && (before == null || before);
         if (!was) wireless(true);
         try {
             AdbClient adb = reach(key, person);
@@ -185,8 +195,9 @@ final class ShellReturn {
                 adb.run(ShellHelper.start(context.getApplicationInfo().sourceDir, Process.myUid(), name), 10_000);
             } finally { adb.close(); }
             if (!ShellDoor.await(20_000)) throw new AdbFailure(AdbFailure.Kind.TIMEOUT, "the helper did not come");
-        } finally { if (person || !was) wireless(false); }
-        trustHere(person);
+        } finally { if (!stays) wireless(false); }
+        trustHere(person, stays);
+        if (before != null) ShellState.wirelessBefore(context, null);
     }
 
     private static AdbClient reach(AdbKey key, boolean person) throws AdbFailure {
@@ -208,7 +219,7 @@ final class ShellReturn {
 
     private static void care() throws IOException {
         if (wifi == null) return;
-        trustHere(false);
+        trustHere(false, null);
         if (System.currentTimeMillis() - ShellState.paired(context) > RENEW_MS && ShellState.known(context, wifi)) renew();
     }
 
@@ -232,16 +243,18 @@ final class ShellReturn {
     /**
      * Android keeps the access points on which wireless debugging may come on without its question. The person allowed this
      * Wi-Fi in the set-up; a further access point of the same one is told here, so that a restart beside it needs no tap.
+     * `stays`: the person has wireless debugging on for themselves; null: not known yet.
      */
-    private static void trustHere(boolean person) throws IOException {
+    private static void trustHere(boolean person, Boolean stays) throws IOException {
         Matcher status = STATUS.matcher(ShellDoor.run("cmd wifi status"));
         if (!status.find()) return;
         String name = status.group(1), point = status.group(2);
         if (!person && !ShellState.allowedName(context, name)) return;
         if (person || !ShellState.told(context, point)) {
+            boolean on = stays != null ? stays : wireless(context);
             ShellDoor.trust(point, name);
             SystemClock.sleep(2_000);
-            wireless(false); // up to 16 the word of trust also switches it on
+            if (!on) wireless(false); // up to 16 the word of trust also switches it on
             ShellState.learnPoint(context, name, point);
         }
         ShellState.learn(context, wifi);
