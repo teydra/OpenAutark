@@ -41,6 +41,8 @@ export interface ApprovalRequest {
   todoId?: string;
   /** Secure mode alone holds it: Trust AI mode would let this step run now, so its card offers the switch. Read live. */
   trustOpens?: true;
+  /** Only the person's click opens it, in every mode, and "once" does the thing itself; no "Always". 'paid': paid use is switched on. */
+  click?: 'paid';
 }
 
 declare module '../api/methods.ts' {

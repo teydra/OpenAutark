@@ -6,13 +6,14 @@
 // named in the title, but the to-do is not its own to finish or drop) with the runtime's own widget; its client id
 // `apr:<request id>` is how an answer finds the request – an agent's own to-do can never carry it. Who may answer how:
 // security/rpc-guard.ts answerAs (tasks/human.ts).
+// A request for the person's click (`click`: paid use is switched on, 22.12.2026) offers that click and "No", nothing behind "More".
 // Answering it goes to the security service (security.answer) and posts no chat line; the service then ends the to-do
 // quietly with the answer as its result, also when the person answered in Settings › Security.
 // Owns: the to-do's shape, finding the request of a to-do, ending it. Never: decides or applies an answer (security/service.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
-import { answerWords, closedWords, MORE_WORD, secureWords } from '../../shared/text/permission-words.ts';
+import { answerWords, closedWords, MORE_WORD, PAID_WORDS, secureWords } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Db } from '../db/database.ts';
@@ -43,7 +44,8 @@ function pcName(s: TodoServices): string | undefined {
 const LASTING: ReadonlySet<ApprovalAnswer> = new Set(['setting', 'place']);
 
 /** The choice the person answers. */
-export function approvalWidget(request: Pick<ApprovalRequest, 'agentName' | 'sentence' | 'capability' | 'place'>): UiBlock {
+export function approvalWidget(request: Pick<ApprovalRequest, 'agentName' | 'sentence' | 'capability' | 'place' | 'click'>): UiBlock {
+  if (request.click) return { type: 'choice', question: questionOf(request), options: (['once', 'decline'] as const).map((value) => ({ value, label: answerWords(request, value) })) } as unknown as UiBlock;
   const answers: ApprovalAnswer[] = ['once', 'setting', ...(request.place ? ['place' as const] : []), 'decline'];
   const options = answers.map((value) => ({ value, label: answerWords(request, value), ...(LASTING.has(value) ? { more: true } : {}) }));
   return { type: 'choice', question: questionOf(request), options, moreLabel: MORE_WORD } as unknown as UiBlock;
@@ -60,8 +62,8 @@ export function questionOf(request: Pick<ApprovalRequest, 'agentName' | 'sentenc
  * Settings › Security (the app's own `#` link; Markdown links in notes stay plain text in a push, tasks/give.ts).
  * Settings › Security asks "Change the mode?" before anything switches. Else the switch that is closed.
  */
-export function approvalNotes(request: Pick<ApprovalRequest, 'capability'>, pc: string | undefined, bySecure: boolean): string {
-  return bySecure ? secureWords(pc) : closedWords(request.capability, pc);
+export function approvalNotes(request: Pick<ApprovalRequest, 'capability' | 'click'>, pc: string | undefined, bySecure: boolean): string {
+  return request.click ? PAID_WORDS : bySecure ? secureWords(pc) : closedWords(request.capability, pc);
 }
 
 /**

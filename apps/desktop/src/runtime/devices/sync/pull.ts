@@ -411,7 +411,7 @@ export class DeviceSync {
       const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
       // The end: nothing more, and that answer moved nothing – so the other side knows this position too.
       const done = !page.more && page.next === position.after && page.epoch === position.epoch;
-      position = { after: page.next, epoch: page.epoch, retry: [...failed, ...skipped].slice(0, this.pageSize), first: position.first && page.more, ownRow: position.ownRow };
+      position = { after: page.next, epoch: page.epoch, retry: [...failed, ...skipped].slice(0, this.pageSize), first: position.first && page.more, ownRow: position.ownRow, cleared: position.cleared };
       kv.set(POSITION_NS, id, position, this.s.clock.now());
       if (done) break;
     }

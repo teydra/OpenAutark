@@ -10,6 +10,7 @@ import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
 test('secure permissions device edits and removes stored secrets without receiving values; export never over plain LAN http', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() }); t.after(f.cleanup);
   f.services.secrets = new SecretVault({ db: f.services.db, clock: f.services.clock, host: { encrypt: async (s: string) => Buffer.from(s), decrypt: async (b: Uint8Array) => Buffer.from(b).toString() } });
+  Object.assign(f.services, { accounts: { list: () => [] } }); // no key account uses these entries
   const owner = new TestClient(f.server, OWNER);
   const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_secretphone', secure: true });
   const single = await owner.call<{ id: string }>('secrets.save', { label: 'Synthetic', kind: 'password', value: 'synthetic-test-only' });
@@ -28,6 +29,7 @@ test('secure permissions device edits and removes stored secrets without receivi
 test('LAN, capabilityless and colleague callers cannot edit or delete owner secrets', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() }); t.after(f.cleanup);
   f.services.secrets = new SecretVault({ db: f.services.db, clock: f.services.clock, host: { encrypt: async (s: string) => Buffer.from(s), decrypt: async (b: Uint8Array) => Buffer.from(b).toString() } });
+  Object.assign(f.services, { accounts: { list: () => [] } }); // no key account uses these entries
   const owner = new TestClient(f.server, OWNER);
   const single = await owner.call<{ id: string }>('secrets.save', { label: 'Keep', kind: 'password', value: 'synthetic-keep' });
   const scopes: ClientScope[] = [

@@ -6,7 +6,9 @@
 // (a cipher has a fresh nonce each save, so its hash says nothing about the value). A removal is a tombstone. Both
 // devices held an entry under one id before they ever synced (both at 0, e.g. `sec_github` made from the same name) and
 // the values differ: this device's own stays, under a new id, and travels like a new one. Only CEO users' PCs exchange
-// secrets (access.ts). An error is logged by its code only – its text could quote a value. An entry this PC's keychain cannot
+// secrets (access.ts). A value that arrives here is no key swapped on this PC (`synced`): the accounts on it keep their credits mark
+// and the person's yes, and lose them only by their own row, from the PC where the value was changed (accounts/new-key.ts, 3.1.44).
+// Only where it takes the place of another value of this PC's own (first sync, below) it is one. An error is logged by its code only – its text could quote a value. An entry this PC's keychain cannot
 // decrypt although it works is Unreadable: not asked for again until it reads (stuck.ts); a keychain that fails altogether
 // is a fault that passes.
 // Owns: reading and writing a secret unit. Never: logs, journals or returns a value, or keeps one outside the vault.
@@ -58,14 +60,14 @@ export function secretKind(s: RuntimeServices): Kind {
   const common = (unit: SecretUnit) => ({ label: unit.label, description: unit.description, tags: unit.tags, ...(unit.source ? { source: unit.source } : {}), ...(unit.route ? { route: unit.route } : {}) });
 
   /** The first sync and both devices hold this id with other values: this device's own stays under a new id – one it cannot read now too, as it is stored. */
-  const keepOwn = async (id: string, incoming: SecretUnit) => {
+  const keepOwn = async (id: string, incoming: SecretUnit): Promise<boolean> => {
     let own: SecretUnit | undefined;
     try { own = await read(id); } catch (error) {
       if (!(error instanceof Unreadable) || !s.secrets.setAside) throw error;
       s.log.info('own unreadable secret kept beside the linked device\'s', { id, copy: s.secrets.setAside(id) });
-      return;
+      return true;
     }
-    if (!own || valuesOf(own) === valuesOf(incoming)) return;
+    if (!own || valuesOf(own) === valuesOf(incoming)) return false;
     const vault = s.secrets;
     const copy = newEntryId(vault.list(), vault.groups(), own.label);
     if (own.group) {
@@ -75,6 +77,7 @@ export function secretKind(s: RuntimeServices): Kind {
       await vault.save({ id: copy, kind: own.kind as SecretInfo['kind'], ...(own.value !== undefined ? { value: own.value } : {}), ...common(own) });
     }
     s.log.info('own secret kept beside the linked device\'s', { id, copy });
+    return true;
   };
 
   const write = async (id: string, state: State, ctx: Ctx) => {
@@ -82,9 +85,10 @@ export function secretKind(s: RuntimeServices): Kind {
     const vault = s.secrets;
     try {
       // No version here although it exists: it could not be read when the sync looked, so nothing says the arriving one is newer.
-      if ((!ctx.local || (ctx.local.at === 0 && ctx.at === 0)) && existsHere(db, id)) await keepOwn(id, unit);
+      const moved = (!ctx.local || (ctx.local.at === 0 && ctx.at === 0)) && existsHere(db, id) && await keepOwn(id, unit);
+      const synced = { synced: !moved };
       if (!unit.group) {
-        await vault.save({ id, kind: unit.kind as SecretInfo['kind'], ...(unit.value !== undefined ? { value: unit.value } : {}), ...common(unit) });
+        await vault.save({ id, kind: unit.kind as SecretInfo['kind'], ...(unit.value !== undefined ? { value: unit.value } : {}), ...common(unit) }, synced);
         return;
       }
       const local = fieldRows(db, id);
@@ -92,7 +96,7 @@ export function secretKind(s: RuntimeServices): Kind {
       await vault.saveGroup({
         id, ...(groupRow(db, id) ? {} : { kind: unit.kind as SecretGroupKind }), ...common(unit), fields,
         remove: local.filter((row) => !fields.some((field) => field.id === row.id)).map((row) => row.id),
-      });
+      }, synced);
     } catch (error) {
       const why = `secret not stored (${code(error)})`; // its text could quote a value
       throw error instanceof WorkforceError && error.code === 'bad_request' ? new Refused(why) : new Error(why); // the vault refused the entry itself: the same entry is refused again; a keychain or database fault is not

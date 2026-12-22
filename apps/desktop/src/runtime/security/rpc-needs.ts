@@ -9,7 +9,8 @@
 //   linked PC, a restore of old data, whose a profile or device is) –, an agent's `wf` in Trust AI mode as any other call;
 // - a function: a need that depends on the call – a file method's path (filePath), chats.export into a folder
 //   (exportNeed), the outside link of a chat's meeting (chatNeed), a change of my own agent (ownAgent), a company's
-//   removal (crossCompany), the security part of settings.update (settingsNeed).
+//   removal (crossCompany), the security part of settings.update and paid use switched on there (settingsNeed);
+// - `click` beside a switch: while paid use is off, only the person's own click switches it on, in every mode (person-click.ts).
 // Owns: the vocabulary and resolveNeed. Never: decides open/ask (policy.ts), asks or refuses (rpc-guard.ts).
 
 import type { SecuritySwitch } from '../../shared/model/security-settings.ts';
@@ -21,7 +22,10 @@ import type { AskAbout } from '../../shared/text/permission-words.ts';
 export type MethodNeed =
   | { kind: 'person'; always?: true }
   | { kind: 'open' }
-  | { kind: 'switch'; capability: SecuritySwitch; path?: string; ask?: AskAbout };
+  | { kind: 'switch'; capability: SecuritySwitch; path?: string; ask?: AskAbout; click?: ClickNeed };
+
+/** A call that switches paid use on: 'paid' – nothing else in it, so one click can answer it; 'mixed' – it changes more beside it. */
+export type ClickNeed = 'paid' | 'mixed';
 
 /** What a method declares (see the file header). `agentId`: the calling agent, when the session names one. */
 export type RpcNeed = 'open' | 'person' | 'person-secure' | SecuritySwitch | ((params: Record<string, unknown>, agentId?: string) => MethodNeed);
@@ -65,5 +69,14 @@ export const ownAgent = (other: SecuritySwitch): RpcNeed => (params, agentId) =>
  */
 export const crossCompany: RpcNeed = (_params, agentId) => (agentId ? { kind: 'switch', capability: 'setup' } : OPEN);
 
-/** settings.update: its `security` section is the person's own in every mode; any other section is setup. */
-export const settingsNeed: RpcNeed = (params) => (Object.hasOwn(params, 'security') ? { kind: 'person', always: true } : { kind: 'switch', capability: 'setup' });
+/** settings.update: its `security` section is the person's own in every mode; any other section is setup, and paid use switched on there is asked for by itself. */
+export const settingsNeed: RpcNeed = (params) => (Object.hasOwn(params, 'security') ? { kind: 'person', always: true } : { kind: 'switch', capability: 'setup', ...paidPart(params) });
+
+/** `routing.allowPaidFallback` switched on in a settings patch. Off, back to the default (null) and every other setting: nothing. */
+function paidPart(params: Record<string, unknown>): { click?: ClickNeed; ask?: AskAbout } {
+  const routing = params.routing && typeof params.routing === 'object' ? params.routing as Record<string, unknown> : {};
+  const value = routing.allowPaidFallback;
+  if (value === undefined || value === null || value === false) return {};
+  const alone = value === true && Object.keys(params).length === 1 && Object.keys(routing).length === 1;
+  return alone ? { click: 'paid', ask: { verb: 'paid' } } : { click: 'mixed' };
+}
