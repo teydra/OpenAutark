@@ -21,6 +21,7 @@ import { theme, watchTheme } from './blocks/host.ts';
 import { startPwa } from './pwa/install.ts';
 import { restoreDeviceCopy } from './pwa/device-copy.ts';
 import { startNativePort } from './pwa/native-port.ts';
+import { startPhoneTerms } from './pwa/phone-terms.ts';
 import { startPhoneShell } from './pwa/phone-companies.ts';
 import { startDesktopBridge } from './boot/desktop.ts';
 import { startChatOutbox } from './chat/pending-sends.ts';
@@ -66,6 +67,7 @@ async function boot(): Promise<void> {
   watchLayout();
   startLineSync(); // the unsent task line: kept here, the same on the PC and the phone (before held recordings look for their place)
   if (platform === 'pwa') {
+    startPhoneTerms(); // before the copy and before anything else asks the PC: the question never comes after the company
     void restoreDeviceCopy(); // 19.11.2026: the whole app with its last data until the PC answers; 29.11.2026: each chat opens with its newest lines at once – one restore (pwa/device-copy.ts)
     await startPwa(); // #pair=<secret> → device token, service worker, push, the offline copy kept current
   }

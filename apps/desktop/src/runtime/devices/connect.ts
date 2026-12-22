@@ -59,6 +59,7 @@ import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
 import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
+import { PersonTerms } from '../people/terms.ts';
 import { modeOf } from '../security/policy.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { followAccount, servePcAccount, startPcAccount } from '../remote/profile-pc.ts';
@@ -217,7 +218,7 @@ export function createDevices(input: DevicesInput): Devices {
     addPhone: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
-    joinedCompany: (name, person) => joinedCompany(s, name, person),
+    joinedCompany: (name, person) => joinedCompany(s, name, person), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
     rejoined: (key) => { if (s.host.app.companies) forgetRemoved(s.host.app, key); }, // a company removed here and joined again follows again
     joinedPc: (personId, device) => {
       try { s.people?.joinedWith(personId, device); }
