@@ -563,8 +563,8 @@
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 1,
-   "sha256": "60830f1b03b5ea007908a1b7fa5a65cd9e509be2baf03e22eb42bf76e5641e56",
+   "v": 2,
+   "sha256": "6d1699708b1371c97e22fff91c0ee2b35c212cf5acf580fea16eedfded081b22",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.open",

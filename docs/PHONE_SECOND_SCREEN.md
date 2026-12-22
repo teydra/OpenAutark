@@ -66,10 +66,11 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 | The same app lying in the background moves to the second screen and ends with it | Works | [ActivityStarter][starter] |
 | The person opens an app that is open on the agent's screen only: it goes to them. If they have it open themselves, both keep their copy | The agent's next look finds its screen empty | tried on the emulator |
 | Sound comes out of the phone, and calls stay on the person's screen | `tel:` opens the dialer in front of them | one speaker, one microphone |
-| While the agent works in the dark, Android calls the phone awake (`isInteractive()` is true when any group is): apps are not told "screen off" and the phone does not doze | Costs battery; the helper ends after 10 minutes without a step | [PowerManagerService][power] |
+| While the agent works in the dark, Android calls the phone awake (`isInteractive()` is true when any group is): apps are not told "screen off" and the phone does not doze | Costs battery. The PC closes the second screen after 10 minutes without a step; when the PC sleeps or is gone, the helper on the phone ends itself after 11 | [PowerManagerService][power] |
 | Samsung's Auto Blocker and Android's Advanced Protection may forbid adb | No ADB link, so the main screen | settings of the phone |
 | Recorded touches, the unlock and authenticator codes of a locked phone | Belong to the person's screen | `personStep` in `step.ts` |
 | Swiping the notice away ends the second screen on 16 and 17, not on 14 | A tap ends it on all of them, and the notice says so | tried on the emulator |
+| An app goes on in a window on the person's screen, wherever it is started | Unlocked: the steps follow it there, and the answer says so. Locked: that window is taken away again, what the person left in front stays in front, and the answer says that the phone is locked | tried on the emulator |
 | Some apps crash or refuse other displays | "opened no window", or `screen: "main"` with the reason | [scrcpy, virtual displays][scrcpy], issues [4467](https://github.com/Genymobile/scrcpy/issues/4467), [6331](https://github.com/Genymobile/scrcpy/issues/6331) |
 
 ## What only a real phone can show

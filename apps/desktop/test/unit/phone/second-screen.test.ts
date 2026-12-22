@@ -249,6 +249,20 @@ test('an app the person has open stays theirs, and a screen made for it goes aga
   assert.deepEqual(away.person, ['tap'], 'the steps follow the app');
 });
 
+test('an app that goes to the person\'s screen while the phone is locked is refused, and no step follows it there', async () => {
+  const h = rig({ answer: (op, request) => op === 'open' && request.package === 'com.stray' ? { error: 'This app put itself on the person\'s own screen. The phone is locked.', code: 'locked' } : undefined });
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  await assert.rejects(h.phone.open(undefined, { package: 'com.stray' }, CLARA), refused('unavailable', /The phone is locked/));
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), true, 'what was open before stays');
+  await h.phone.tap(undefined, 1, 1, CLARA);
+  assert.deepEqual(h.person, []);
+
+  const alone = rig({ answer: (op) => op === 'open' ? { error: 'The phone is locked.', code: 'locked' } : undefined });
+  await assert.rejects(alone.phone.open(undefined, { package: 'com.stray' }, CLARA), refused('unavailable', /locked/));
+  assert.equal(alone.helpers[0].stdin.writableEnded, true, 'a screen made for it goes again');
+  assert.deepEqual(alone.person, []);
+});
+
 test('a name the phone cannot place: in front of the person when they look, and never on a locked phone', async () => {
   const h = rig();
   const opened = await h.phone.open(undefined, { app: 'Maps' }, CLARA) as { screen: string; why: string };
