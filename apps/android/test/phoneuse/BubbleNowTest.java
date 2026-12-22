@@ -200,6 +200,8 @@ public final class BubbleNowTest {
         check(lines.split("if \\(!BubbleLock.readable\\(locked\\(\\)\\)\\) \\{ loadQuick\\(\\); return; }", -1).length == 3, "locked before it asks or before the answer is there: it closes");
         check(lines.contains("round != openRound || openRow == null) return;") && lines.contains("main.postDelayed(linesAgain, LINES_MS);")
                 && lines.contains("if (found != null) openLines = found;") && lines.contains("if (!same) renderQuick();"), "the open row stays current");
+        check(button.contains("row.task || (openLines != null && !lines && !BubbleNow.body(row).isEmpty())"),
+                "an empty chat does not show its name again as if it were a line");
         check(method(button, "private void dropRow()").contains("main.removeCallbacks(linesAgain);") && method(button, "private void dropRow()").contains("openRound++;"), "a closed one asks nothing more");
         check(lines.contains("if (row.task && \"not_found\".equals(refused.code)) lines = new ArrayList<>();"), "a to-do without a room yet is no error");
         check(method(button, "private void markSeen(").contains("\"chats.markRead\""), "read here is read everywhere");

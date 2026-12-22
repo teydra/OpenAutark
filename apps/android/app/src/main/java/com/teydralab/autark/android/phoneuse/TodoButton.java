@@ -2623,7 +2623,8 @@ final class TodoButton {
         quick.addView(head, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout talk = column();
         boolean lines = openLines != null && !openLines.isEmpty();
-        if (row.task || (openLines != null && !lines)) {
+        // a chat nobody wrote in yet has nothing below its name: the name again would look like a line
+        if (row.task || (openLines != null && !lines && !BubbleNow.body(row).isEmpty())) {
             talk.addView(message(BubbleNow.top(row, System.currentTimeMillis(), ZoneId.systemDefault()), BubbleNow.body(row), Integer.MAX_VALUE, null));
         }
         if (lines) for (BubbleNow.Line line : openLines) talk.addView(message(author(row, line), line.text, Integer.MAX_VALUE, null));
