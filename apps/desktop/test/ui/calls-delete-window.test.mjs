@@ -169,6 +169,8 @@ test('calls: one entry or the whole list leaves the Meetings page, the chats sta
   // ---------------------------------------------------------------- a phone's width, by finger
   const running = await rpc.call('chats.create', { title: 'Launch', agentIds: [clara.agent, mia.agent] });
   seedCall(profile, running.id, { ago: MINUTE, running: true });
+  await page.evaluate(() => { location.hash = '#/tasks'; }); // the list itself would mark the missed call as seen
+  await page.waitForTimeout(300);
   await page.evaluate(() => localStorage.setItem('wf.callsSeenAt', '1'));
   await page.reload();
   await page.waitForSelector('.shell, .mobile-shell', { timeout: 60_000 });
@@ -206,6 +208,7 @@ test('calls: one entry or the whole list leaves the Meetings page, the chats sta
   await page.reload();
   await page.locator('.tab-bar').waitFor({ timeout: 60_000 });
   await page.waitForTimeout(1_500);
+  assert.equal(await page.evaluate(() => localStorage.getItem('wf.callsSeenAt')), '1', 'nothing marked it as seen');
   assert.equal(await badge.count(), 0, 'a missed call that was taken out is not counted');
 
   await go('#/calls', '.calls-page .calls-entry');
