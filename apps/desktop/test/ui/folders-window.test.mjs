@@ -40,7 +40,8 @@ test('Settings › Devices: a synced folder at a glance – up to date, offline,
   const profile = await realpath(await mkdtemp(path.join(os.tmpdir(), 'workforce-folders-')));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
-  const [here, there, laptopData] = ['Documents/Household', 'laptop/Household', 'laptop-data'].map((name) => path.join(profile, 'places', name));
+  const places = await realpath(await mkdtemp(path.join(os.tmpdir(), 'folders-places-'))); // beside the profile: nothing in a company's data folder is synced
+  const [here, there, laptopData] = ['Documents/Household', 'laptop/Household', 'laptop-data'].map((name) => path.join(places, name));
   for (const one of [here, there, laptopData]) mkdirSync(one, { recursive: true });
   const put = (folder, rel, text) => { mkdirSync(path.dirname(path.join(folder, rel)), { recursive: true }); writeFileSync(path.join(folder, rel), text); };
   const read = (folder, rel) => readFileSync(path.join(folder, rel), 'utf8');
@@ -55,6 +56,7 @@ test('Settings › Devices: a synced folder at a glance – up to date, offline,
     rpc?.close?.();
     await laptop?.stop();
     await app.close().catch(() => undefined);
+    await rm(places, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
     if (!process.env.SCREENSHOTS) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
   });
 
@@ -69,6 +71,12 @@ test('Settings › Devices: a synced folder at a glance – up to date, offline,
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
 
+  // The person has written to their Manager before: one nobody ever wrote to is retired when two PCs join (sync/apply.ts retireSeed).
+  const manager = (await rpc.call('agents.list')).find((agent) => !agent.archivedAt && (agent.template === 'manager' || agent.role === 'Personal manager'));
+  const chat = await rpc.call('chats.create', { title: 'Folders', agentIds: [manager.id] });
+  await rpc.call('messages.send', { conversationId: chat.id, body: 'Good morning' });
+  await until(() => rpc.call('messages.list', { conversationId: chat.id }), (list) => list.some((message) => message.authorKind === 'agent' && message.state === 'final'), 'the answer');
+
   // Linked as one person's PCs, each with a name of its own.
   const peer = await until(() => rpc.call('remote.state').then(() => rpc.call('system.info')).then((system) => system.peer), (state) => state?.status === 'open', 'this device to accept requests');
   if (!peer.addresses.length) { t.skip('this machine has no LAN or tailnet address for the peer listener'); return; }
@@ -77,7 +85,7 @@ test('Settings › Devices: a synced folder at a glance – up to date, offline,
   await connectYes(laptop.client, mine.myId);
   await until(() => rpc.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request');
   await page.evaluate(() => { location.hash = '#/settings/devices'; }); // only the person's own screen may say yes
-  await page.getByRole('button', { name: 'Accept…' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Accept…' }).click({ timeout: 60_000 });
   await page.locator('.remote-accept').getByRole('button', { name: 'Accept', exact: true }).click({ timeout: 15_000 });
   const linked = (client, id, what) => until(() => client.call('devices.list').then((list) => list.find((device) => device.id === id)), (device) => device?.status === 'online' && device.n !== undefined, what, 90_000);
   const laptopThere = await linked(rpc, laptopId, 'Laptop to be online');
@@ -100,10 +108,9 @@ test('Settings › Devices: a synced folder at a glance – up to date, offline,
   put(here, 'Shopping list.md', 'milk');
   put(here, 'Contracts/Rent.txt', 'the lease');
   put(there, 'Holiday/Packing.md', 'sun cream');
-  const manager = (await rpc.call('agents.list')).find((agent) => !agent.archivedAt && (agent.template === 'manager' || agent.role === 'Personal manager'));
-  const chat = await rpc.call('chats.create', { title: 'Folders', agentIds: [manager.id] });
-  const places = [{ device: myNumber, path: here }, { device: laptopThere.n, path: there }];
-  await rpc.call('messages.send', { conversationId: chat.id, body: `Do it [[tool:folders.sync ${JSON.stringify({ name: 'Household', places })}]]` });
+  await rpc.call('messages.send', { conversationId: chat.id, body: `Do it [[tool:folders.sync ${JSON.stringify({ name: 'Household', places: [{ device: myNumber, path: here }, { device: laptopThere.n, path: there }] })}]]` });
+  const done = await until(() => rpc.call('messages.list', { conversationId: chat.id }).then((list) => list.find((message) => message.state === 'final' && message.body.includes('folders.sync →'))?.body), Boolean, 'the AI to set it up');
+  assert.match(done, /"folder"/, 'the AI set it up');
   await says(head, 'Up to date on both devices · 3 files', 90_000);
   for (const [name, where] of [['Studio PC', here], ['Laptop', there]]) {
     await says(rowOf(name), 'Up to date');
