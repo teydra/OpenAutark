@@ -16,7 +16,7 @@ const LEAD = 5;
 const END = plain(END_WORD).join('');
 /**
  * How far the last words may sound off it (soundsOff; measured 22.12.2026, apps/android/hotword/README.md). Up to END_SURE they
- * are it, "Mischen komplett" (6): in 30 hours of other speech nothing came nearer than 15. Up to END_NEAR the helper model says.
+ * are it, "Mischen komplett" (6): in 20 hours of other speech nothing came nearer than 15. Up to END_NEAR the helper model says.
  */
 const END_SURE = 12;
 const END_NEAR = 18;

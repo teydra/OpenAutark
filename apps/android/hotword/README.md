@@ -94,6 +94,28 @@ python train.py data 6000 hey_autark.bin 2
 it was chosen on FLEURS `dev`, never on `test`. Then `test/phoneuse/WordEarTest.java` (in `test.ps1`) checks the file with the app's
 own code on twelve clips of voices it was not trained on.
 
+## The word that ends a dictation
+
+"Mission complete", the same in every language (`END_WORD` in `shared/model/call-spoken.ts`; chosen 22.12.2026). The PC compares the last
+words of what the recognizer wrote with it by sound (`ended`, `runtime/calls/spoken-words.ts` in apps/desktop).
+
+By chance: in 1.46 billion words of film subtitles in nine languages it stands 35 times, none in 226 million German words, 34 in 335 million
+English ones, 8 of them as a line of its own. In 20 hours of other people's speech (VoxPopuli, German and English, 21,186 sentences as
+three recognizers wrote them) nothing ended a dictation wrongly; nine sentences would have been put to the helper model. The candidates at the same limit (12), found at
+the end of a running sentence / said alone, and wrong endings per 10 hours:
+
+| | German found | wrong | English found | wrong |
+|---|---|---|---|---|
+| **mission complete** | 69 / 77 % | 0 | 99 / 100 % | 0 |
+| basta finito | 77 / 81 % | 0 | 85 / 84 % | 0 |
+| presto | 90 / 92 % | 874 | 96 / 98 % | 1,142 |
+| touchdown | 90 / 88 % | 832 | 99 / 98 % | 743 |
+| finito | 95 / 93 % | 907 | 97 / 93 % | 835 |
+
+With the app's own rule (a bent form has to begin with m or n) it is 67 / 77 % in German and 96 / 96 % in English, computer voices, quiet and
+with music, heard by Whisper, Parakeet, Canary and, in German, FastConformer. Another 19 % of the German running ones are put to the helper model.
+A miss sends nothing: the phone goes on listening, so the word can be said again.
+
 ## When the person stops speaking
 
 After "Hey Autark" a pause makes the phone act. Until 22.12.2026 a pause was sound below a loudness, so beside a fan or a television
