@@ -133,10 +133,11 @@ test('better words: they replace the first ones in the chat\'s field and the tas
       field, holds, button,
       caret: () => field.evaluate((node) => [node.selectionStart, node.selectionEnd]),
       setCaret: (at) => field.evaluate((node, place) => { node.focus(); node.setSelectionRange(place, place); }, at),
-      speak: async () => {
+      /** `ms` differs from take to take: the fake microphone plays one file, and two takes of the same bytes are one recording, heard once. */
+      speak: async (ms) => {
         await button('Dictate').click();
         await button('Stop dictation').waitFor({ timeout: 15_000 });
-        await page.waitForTimeout(2_000);
+        await page.waitForTimeout(ms);
         await button('Stop dictation').click();
         return holds(PLAIN);
       },
@@ -148,7 +149,7 @@ test('better words: they replace the first ones in the chat\'s field and the tas
   await composer.button('Dictate').waitFor({ timeout: 15_000 });
   await composer.field.fill('Das Paket: ');
   speech.hold();
-  assert.equal(await composer.speak(), `Das Paket: ${PLAIN}`, 'the plain words at once');
+  assert.equal(await composer.speak(2_000), `Das Paket: ${PLAIN}`, 'the plain words at once');
   await composer.field.press('End');
   await page.keyboard.type(' Danke!');
   await composer.setCaret(4);
@@ -181,7 +182,7 @@ test('better words: they replace the first ones in the chat\'s field and the tas
 
   // 3. Words changed meanwhile are the person's
   speech.hold();
-  await composer.speak();
+  await composer.speak(3_000);
   await composer.field.fill('Wir senden es nach Wien.');
   speech.open();
   await page.waitForTimeout(2_500);
@@ -195,7 +196,7 @@ test('better words: they replace the first ones in the chat\'s field and the tas
   await line.button('Dictate').waitFor({ timeout: 15_000 });
   await line.field.fill('Paket:');
   speech.hold();
-  const first = await line.speak();
+  const first = await line.speak(4_000);
   assert.ok(first.startsWith('Paket:') && first.includes('Verona'), first);
   await line.field.press('End');
   await page.keyboard.type(' bitte');
