@@ -1,0 +1,47 @@
+name: Hey Autark ear 2 (throwaway)
+on:
+  push:
+    branches: ['ci/hey-autark-ear2-*']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      stages: ${{ steps.p.outputs.stages }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: p
+        run: echo "stages=$(tr -d '\r' < .github/ear2/plan | grep -v '^#' | grep . | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+  ear:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        stage: ${{ fromJSON(needs.plan.outputs.stages) }}
+    env:
+      W: /home/runner/ear
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash .github/ear2/run.sh ${{ matrix.stage }}
+      - if: always()
+        run: echo "NAME=$(echo '${{ matrix.stage }}' | tr ' /' '--')" >> "$GITHUB_ENV"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.NAME }}
+          path: /home/runner/ear/out
+          retention-days: 7
+          compression-level: 1
