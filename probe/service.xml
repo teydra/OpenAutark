@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Owns: what phone use asks Android for (phoneuse/UseService). Window changes, which the service ignores, window-list changes, after
+     which the resting bubble steps aside from a popup (window frames only), and notifications
+     (3.1.216 Messages), which it keeps in memory for the PC (Notices, NoticeBuffer); it reads nothing else until the PC asks and
+     costs next to no battery; the tree with view ids, gestures and screenshots on request (the window list for the screen as a whole).
+     notificationTimeout 100: Android folds events of one type inside it into the newest, and 1000 ms lost a message that came a
+     second after another. An input recording (phoneuse/RecordWatch, owner 21.12.2026) adds the clicks, scrolls, text and
+     content changes and announcements of the app in front, with timeout 0, from the person's Start to its end only.
+     Never: key filtering, touch exploration or any other event stream it would read in the background. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/use_description"
+    android:summary="@string/use_summary"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeNotificationStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:canTakeScreenshot="true"
+    android:notificationTimeout="100" />
