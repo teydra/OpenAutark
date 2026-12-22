@@ -53,7 +53,7 @@ const saveSkill = defineTool<{ name: string; description?: string; text: string;
       page: { type: 'string', minLength: 1, maxLength: 64, description: 'lowercase-hyphen: the text becomes this page of the skill (a missing skill is made).' },
       modes: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, maxItems: 30, description: 'The modes that list it; [] is all; left out keeps them.' },
       main: { type: 'boolean', description: "true: a main skill in my folder's skills/, always listed in my prompt." },
-      from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a shared entry it builds on (knowledge.find with public); its documents come along and derived-from records it.' },
+      from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a shared entry it builds on (library:<id>; knowledge.find with public and no query lists them); its documents come along and derived-from records it.' },
       scripts: { type: 'boolean', description: 'true, with from: its scripts and other code come along too. I read them first (knowledge.open with file).' },
     },
     required: ['name', 'text'], additionalProperties: false,

@@ -3,7 +3,9 @@
 // deletes it in Firebase. No inbox of its own – the tasks are the list; the old local inbox of apps before 14.12.2026
 // becomes tasks too (old-inbox.ts). Sealed letters of those apps no app opens any more; each leaves Firebase at its expiry.
 // The setting feedback.receive (on unless set to false) switches this off while the key stays, so another company can take over.
-// Owns: picking reports up and turning each into a task. Never: sending.
+// 22.12.2026 (2.1.113): a good place an agent recommends (know-how/report.ts, one fixed form) is no task: it goes into the list
+// <data>/feedback/good-places.tsv, from which the search's own lists are filled.
+// Owns: picking reports up and turning each into a task or a line of that list. Never: sending.
 
 import { createPrivateKey, sign } from 'node:crypto';
 import type { RuntimeServices } from '../contracts.ts';
@@ -12,6 +14,7 @@ import { documentsUrl } from '../../shared/feedback.ts';
 import { readReceiver } from './receiver.ts';
 import { request } from './transport.ts';
 import { importOldInbox } from './old-inbox.ts';
+import { keepGoodPlace, readGoodPlace } from '../know-how/report.ts';
 
 /** Its secret's id as saved by hand, and as a secrets export/import names it. */
 export const SERVICE_ACCOUNT_IDS = ['feedback-service-account', 'sec_feedback-service-account'] as const;
@@ -78,6 +81,12 @@ export async function receiveFeedback(s: RuntimeServices, run: typeof fetch = fe
     const text = field('text').trim() || '(no text)';
     // A report leaves Firebase only once it is a task; one that cannot become one stays for the next fetch and never holds back the ones after it.
     try {
+      const place = readGoodPlace(text);
+      if (place) {
+        keepGoodPlace(s.paths.data, place, id, atOf(doc) || s.clock.now());
+        await remove(id);
+        continue;
+      }
       const image = /^data:image\/(png|jpeg|webp);base64,(.+)$/.exec(field('image'));
       const file = image ? await s.files.put(Buffer.from(image[2]!, 'base64'), `feedback-${id}.${image[1] === 'jpeg' ? 'jpg' : image[1]}`, `image/${image[1]}`) : undefined;
       const at = Number(doc.fields?.at?.integerValue);
