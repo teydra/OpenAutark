@@ -421,6 +421,20 @@ test('replay: a lock-screen entry after which the phone is still locked says so 
   }
 });
 
+// 3.1.42: one whose screen did not change at record time counted as fine there, and the next step of the batch entered it again.
+test('a batch with the same recording several times stops at the first entry after which the phone is still locked', async () => {
+  for (const changed of [false, true]) {
+    const f = setup({ record: () => ({ ...recording(), app: 'keyguard', locked: true, changed }), works: () => false });
+    const { secret } = await recorded(f);
+    f.screen.locked = true;
+    f.screen.app = '';
+    const out = await f.run('phone.act', { steps: [1, 2, 3].map(() => ({ action: 'type', value: secret })) });
+    assert.equal(out.isError, true);
+    assert.match(text(out), /Batch: 0 of 3 steps done – step 1 \(type\).*The phone is still locked/s);
+    assert.equal(f.gestures.length, 1, 'one try at the lock, not three');
+  }
+});
+
 test('replay: an app recording on a dark phone cannot land anywhere: no wake, no swipe, nothing touched', async () => {
   const f = setup();
   const { secret } = await recorded(f);

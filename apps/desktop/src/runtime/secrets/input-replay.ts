@@ -115,11 +115,12 @@ const AFTER_MS = 3_000;
 const LOOK_MS = 700;
 const LOCKOUT = 'After several wrong patterns or PINs Android itself makes everyone wait before the next one.';
 
-/** What the screen showed after the touches, in words; `ok` false when what the recording is for plainly did not happen. */
+/** What the screen showed after the touches, in words; `ok` false when what the recording is for plainly did not happen. Still locked
+ *  is false for every recording: a batch that went on would enter a wrong code again and use up Android's tries (3.1.42). */
 function after(value: InputValue, before: ScreenNow, last: ScreenNow | undefined, changed: boolean): { ok: boolean; log: string; text: string } {
   if (before.locked) {
     return last?.locked === false ? { ok: true, log: 'the phone unlocked', text: 'The phone is unlocked now.' }
-      : { ok: !value.changes, log: 'the phone is still locked', text: `The phone is still locked. ${LOCKOUT}` };
+      : { ok: false, log: 'the phone is still locked', text: `The phone is still locked. ${LOCKOUT}` };
   }
   if (before.prompt) {
     return last && !last.prompt ? { ok: true, log: 'Android\'s prompt closed', text: 'Android\'s own prompt has closed.' }
