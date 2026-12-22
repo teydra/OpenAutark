@@ -290,7 +290,7 @@ async function scriptedPc(cli: OwnCli, options: { pc: (tmp: string) => string; v
   await fsp.writeFile(pcFile, '');
   return {
     cli, tmp, programs, pc: exe(pcFile), npm: exe(path.join(tmp, EXE('npm'))),
-    state: { version: options.version, latest: options.latest, pcCode: options.pcCode ?? 0, installs: [] as string[], staged: new Map<string, string>(), runs: new Set<string>(), later: 0 },
+    state: { version: options.version, latest: options.latest, pcCode: options.pcCode ?? 0, installs: [] as string[], staged: new Map<string, string>(), runs: new Set<string>(), later: 0, broken: false },
     cleanup: () => fsp.rm(tmp, { recursive: true, force: true }),
   };
 }
@@ -322,7 +322,7 @@ function runtime(pc: ScriptedPc) {
         await fsp.mkdir(path.dirname(file), { recursive: true });
         await fsp.writeFile(file, '');
         if (cli === 'codex' && PLATFORM === 'win32') await fsp.writeFile(path.join(path.dirname(file), 'codex-code-mode-host.exe'), '');
-        state.staged.set(cwd, pkg.split('@').at(-1)!);
+        if (!state.broken) state.staged.set(cwd, pkg.split('@').at(-1)!); // broken: the program in it names no version
         state.installs.push(pkg.split('@').at(-1)!);
         call.child.exit(0);
         return;
@@ -443,7 +443,7 @@ test('while another runtime holds the lock nothing is installed (busy, the next 
   } finally { await pc.cleanup(); }
 });
 
-test('a Claude Code whose own updater fails gets an own copy; the folders npm left beside its package go once unused', async () => {
+test('a Claude Code whose own updater fails gets an own copy; the folders npm left beside its package stay npm\'s – one may be the rollback copy of an update in flight elsewhere', async () => {
   const pc = await scriptedPc('claude', { pc: (tmp) => path.join(tmp, 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'), version: '2.1.353', latest: '2.1.354', pcCode: 1 });
   try {
     const scope = path.join(pc.tmp, 'npm', 'node_modules', '@anthropic-ai');
@@ -455,10 +455,44 @@ test('a Claude Code whose own updater fails gets an own copy; the folders npm le
     assert.equal(await r.check(), 'updated');
     assert.deepEqual(r.log.warns.filter((msg) => msg === 'Claude Code update failed'), ['Claude Code update failed']);
     assert.equal((await r.finder.find('claude'))?.path, ownExe(pc, '2.1.354'));
-    assert.ok(await exists(path.join(scope, '.claude-code-x3kbzff3')), 'younger than an hour: kept');
-    pc.state.runs.add(path.join(scope, '.claude-code-ab12cd34', 'bin', 'claude.exe')); // a turn still runs from npm's moved-aside folder
-    pc.state.later = PRUNE_AFTER_MS + 60_000;
+    pc.state.later = PRUNE_AFTER_MS + 60_000; // old by their time (a rename keeps it), and nothing runs from them
     await r.check();
-    assert.deepEqual(await fsp.readdir(scope).then((names) => names.sort()), ['.claude-code-ab12cd34', 'claude-code']);
+    assert.deepEqual(await fsp.readdir(scope).then((names) => names.sort()), ['.claude-code-ab12cd34', '.claude-code-x3kbzff3', 'claude-code']);
+    assert.deepEqual(r.log.infos.filter(([msg]) => msg === 'Claude Code old copies removed'), []);
+  } finally { await pc.cleanup(); }
+});
+
+test('an own install that failed is not tried again for the same version for 12 h (each try unpacks a few hundred MB); a newer version tries at once', async () => {
+  const pc = await scriptedPc('codex', { pc: (tmp) => path.join(tmp, 'OpenAI', 'Codex', 'bin', 'f71a721e0e6193a9', 'codex.exe'), version: '0.177.4', latest: '0.179.0' });
+  try {
+    pc.state.broken = true; // npm's ignore-scripts or omit=optional on this PC: the program never answers
+    const r = runtime(pc);
+    assert.equal(await r.check(), 'failed');
+    assert.deepEqual([pc.state.installs, r.log.warns], [['0.179.0'], ['Codex update failed']]);
+    for (const later of [30 * 60_000, 11 * 60 * 60_000]) {
+      pc.state.later = later;
+      assert.equal(await r.check(), 'failed', 'still behind');
+    }
+    assert.deepEqual([pc.state.installs, r.log.warns], [['0.179.0'], ['Codex update failed']], 'not installed again, not warned again');
+    pc.state.latest = '0.180.0';
+    assert.equal(await r.check(), 'failed');
+    assert.deepEqual([pc.state.installs, r.log.warns.length], [['0.179.0', '0.180.0'], 2], 'a newer version tries at once');
+    pc.state.broken = false;
+    pc.state.later += 12 * 60 * 60_000 + 60_000;
+    assert.equal(await r.check(), 'updated', 'after 12 h the same version once more');
+    assert.deepEqual(pc.state.installs, ['0.179.0', '0.180.0', '0.180.0']);
+    assert.equal((await r.finder.find('codex'))?.path, ownExe(pc, '0.180.0'));
+    assert.deepEqual(await fsp.readdir(path.join(pc.programs, 'codex')), ['0.180.0'], 'the failed tries left no staging folder');
+  } finally { await pc.cleanup(); }
+});
+
+test('where npm\'s Codex brings no program for this PC (no build for its platform), no own copy is tried', async () => {
+  const pc = await scriptedPc('codex', { pc: (tmp) => path.join(tmp, 'OpenAI', 'Codex', 'bin', 'f71a721e0e6193a9', 'codex.exe'), version: '0.177.4', latest: '0.179.0' });
+  try {
+    const r = runtime(pc);
+    r.deps.arch = 'ia32';
+    assert.equal(await r.check(), 'app', 'the app\'s copy stays in use');
+    assert.deepEqual(pc.state.installs, []);
+    assert.equal(await exists(path.join(pc.programs, 'codex')), false, 'no folder, no lock');
   } finally { await pc.cleanup(); }
 });

@@ -16,7 +16,7 @@ import type { Supervisor } from '../system/supervisor.ts';
 import type { Executable, ExecutableFinder } from '../accounts/executables.ts';
 import { runCli, type CliResult } from '../accounts/cli.ts';
 import { NPM_PACKAGES, npmCommand, npmInstaller, type InstallRoute } from '../accounts/install.ts';
-import { compareVersions, OWN_PACKAGES, RELEASE, type OwnCli } from '../accounts/programs.ts';
+import { compareVersions, OWN_PACKAGES, ownPrograms, RELEASE, type OwnCli } from '../accounts/programs.ts';
 import { childEnv } from './codex/server.ts';
 import { verifiedCli } from './managed-path.ts';
 import { noteCliUpdate } from './cli-update-note.ts';
@@ -55,12 +55,13 @@ export interface CliUpdateDeps {
  */
 export type CliUpdateOutcome = 'updated' | 'current' | 'busy' | 'missing' | 'unused' | 'failed' | 'app';
 
-/** What one CLI's checks remember between them: the copy last started and what was last logged. */
+/** What one CLI's checks remember between them: the copy last started, what was last logged, the own install that failed last. */
 export interface CliWatch {
   seen: Map<UpdatedCli, { path: string; version?: string }>;
   logged: Map<UpdatedCli, { key: string; at: number }>;
+  ownFailed: Map<OwnCli, { version: string; at: number }>;
 }
-export const cliWatch = (): CliWatch => ({ seen: new Map(), logged: new Map() });
+export const cliWatch = (): CliWatch => ({ seen: new Map(), logged: new Map(), ownFailed: new Map() });
 
 const UPDATE_TIMEOUT_MS = 10 * 60_000;
 const VERSION_TIMEOUT_MS = 30_000;
@@ -71,6 +72,11 @@ const EVERY_MS = 2 * 60 * 60_000;
 const RETRY_MS = 10 * 60_000;
 /** The same outcome is logged again after a day. */
 const RELOG_MS = 24 * 60 * 60_000;
+/**
+ * An own install that failed is tried again for the same version only after this (each try unpacks a few hundred MB, and one
+ * that fails for a setting of this PC – npm's ignore-scripts, omit=optional – fails again); a newer version tries at once.
+ */
+const OWN_RETRY_MS = 12 * 60 * 60_000;
 const OFTEN: ReadonlySet<UpdatedCli> = new Set(['claude', 'codex', 'gemini-cli']);
 /** A copy inside an app: the Codex desktop app's hashed folder (%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\), a Store package, an app bundle. */
 const IN_APP = /[\\/]OpenAI[\\/]Codex[\\/]bin[\\/][^\\/]+[\\/]|[\\/]WindowsApps[\\/]|\.app[\\/]Contents[\\/]/i;
@@ -103,22 +109,6 @@ async function globalNpm(exe: Executable, pkg: string, platform: NodeJS.Platform
   const dir = path.win32.join(path.win32.dirname(exe.path), 'node_modules', name);
   const own = dir.toLowerCase() + '\\';
   return [exe.command, ...exe.prefixArgs].some((part) => part.toLowerCase().startsWith(own)) ? dir : undefined;
-}
-
-/**
- * The npm package folder a copy runs from, in any npm-style install (npm's global folder, also where the finder takes
- * claude.exe inside it directly), for the folders npm leaves beside it; undefined for a native install.
- */
-async function packageDir(exe: Executable, pkg: string, platform: NodeJS.Platform): Promise<string | undefined> {
-  const win = platform === 'win32';
-  const sep = win ? '\\' : '/';
-  const marker = `${sep}node_modules${sep}${pkg.split('/').join(sep)}${sep}`;
-  const parts = win ? [exe.command, ...exe.prefixArgs, exe.path] : [await realpath(exe.path).catch(() => exe.path), ...exe.prefixArgs];
-  for (const part of parts) {
-    const at = (win ? part.toLowerCase() : part).indexOf(win ? marker.toLowerCase() : marker);
-    if (at >= 0) return part.slice(0, at + marker.length - 1);
-  }
-  return undefined;
 }
 
 /** How this install updates in place (see the header); undefined for a copy inside an app or one without a known updater. */
@@ -213,8 +203,10 @@ async function latestOf(cli: OwnCli, npm: Executable | null, deps: CliUpdateDeps
 async function updateOwnable(cli: OwnCli, deps: CliUpdateDeps, watch: CliWatch, env: NodeJS.ProcessEnv): Promise<CliUpdateOutcome> {
   const platform = deps.platform ?? process.platform;
   const running = deps.running ?? runningTest(deps.supervisor, platform);
-  const own: OwnDeps | undefined = deps.programs ? {
-    supervisor: deps.supervisor, programs: deps.programs, platform, arch: deps.arch ?? process.arch, env, now: deps.now ?? Date.now, running, timeoutMs: deps.timeoutMs,
+  const arch = deps.arch ?? process.arch;
+  // No own copy where npm's package brings no program for this PC (Codex has no build for every platform): as without the folder.
+  const own: OwnDeps | undefined = deps.programs && ownPrograms(deps.programs, cli, platform, arch).length ? {
+    supervisor: deps.supervisor, programs: deps.programs, platform, arch, env, now: deps.now ?? Date.now, running, timeoutMs: deps.timeoutMs,
   } : undefined;
   const ownNow = own ? (await ownVersions(own, cli)).filter((one) => !one.retired) : [];
   const start = await look(cli, deps, env);
@@ -261,19 +253,26 @@ async function updateOwnable(cli: OwnCli, deps: CliUpdateDeps, watch: CliWatch, 
   // Autark's own copy, when the PC's does not do and is behind npm's latest; the finder takes the newest usable one.
   const best = [installed, ...ownNow.map((one) => one.version)].filter((one): one is string => Boolean(one)).sort((a, b) => compareVersions(b, a))[0];
   if (own && npm && latest && why && older(best, latest)) {
-    const done = await lock(() => installOwn(cli, latest, npm, own));
-    if (done === undefined) outcome = 'busy';
-    else if (!done.ok) {
-      report(cli, 'failed', { ...data, own: latest, why: done.why, code: done.result?.code ?? null, timedOut: done.result?.timedOut ?? false }, deps, watch);
-      outcome = 'failed';
-    } else if (outcome !== 'failed') outcome = 'current';
-  } else if (why === 'app' && !ownNow.length) outcome = 'app'; // no npm here, or no answer from it: the app's copy stays in use
+    const failed = watch.ownFailed.get(cli);
+    if (failed?.version === latest && own.now() - failed.at < OWN_RETRY_MS) outcome = 'failed'; // warned when it failed
+    else {
+      const done = await lock(() => installOwn(cli, latest, npm, own));
+      if (done === undefined) outcome = 'busy';
+      else if (!done.ok) {
+        watch.ownFailed.set(cli, { version: latest, at: own.now() });
+        report(cli, 'failed', { ...data, own: latest, why: done.why, code: done.result?.code ?? null, timedOut: done.result?.timedOut ?? false }, deps, watch);
+        outcome = 'failed';
+      } else {
+        watch.ownFailed.delete(cli);
+        if (outcome !== 'failed') outcome = 'current';
+      }
+    }
+  } else if (why === 'app' && !ownNow.length) outcome = 'app'; // no npm here, no answer from it, or no own copy for this PC: the app's copy stays in use
   let ownInUse = false;
   if (own) {
     await retireOwn(cli, installed, own); // an own copy the PC's caught up with, or an older own one, is no longer chosen
     ownInUse = (await ownVersions(own, cli)).some((one) => !one.retired);
-    const npmPackage = other ? await packageDir(other, OWN_PACKAGES[cli], platform) : undefined;
-    const gone = await pruneOwn(cli, own, npmPackage).catch(() => []);
+    const gone = await pruneOwn(cli, own).catch(() => []); // only Autark's own: npm's folders beside a global package stay npm's
     if (gone.length) deps.log.info(`${nameOf(cli)} old copies removed`, { count: gone.length });
   }
   const end = await look(cli, deps, env, other ? { exe: other, version: installed } : undefined);

@@ -2,9 +2,10 @@
 // another app manages (the Codex desktop app) or that cannot be replaced while agents run from it: one version folder each,
 // installed by npm from the official package into a staging folder and renamed into place only after the program in it
 // named that version, all under one lock per CLI that every company's runtime on this PC takes (two never install or update
-// at once). A copy no longer chosen is marked retired and goes once nothing runs from it – also the folders npm leaves beside
-// a global package it could not delete because its program still ran (".claude-code-x3kbzff3").
-// Owns: the lock, the own install, retiring and pruning, the "something runs from here" test. Never: decides when (cli-update.ts).
+// at once). A copy no longer chosen is marked retired and goes once nothing runs from it. The folders npm leaves beside a
+// global package (".claude-code-x3kbzff3") stay npm's: one may be the rollback copy of an update in flight elsewhere.
+// Owns: the lock, the own install, retiring and pruning, the "something runs from here" test. Never: decides when (cli-update.ts),
+// touches npm's global folder.
 
 import { randomBytes } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
@@ -17,7 +18,7 @@ import { cliFolder, compareVersions, OWN_PACKAGES, ownPrograms, RELEASE, RETIRED
 
 /** A lock older than this was left by a runtime that ended mid-install: taken over. */
 export const LOCK_STALE_MS = 15 * 60_000;
-/** A retired folder, a staging folder or an npm leftover goes no sooner (every runtime has looked anew by then). */
+/** A retired folder or a staging folder goes no sooner (every runtime has looked anew by then). */
 export const PRUNE_AFTER_MS = 60 * 60_000;
 const LOCK_FILE = '.lock';
 const STAGING = /^\.staging-[0-9a-f]{8}$/;
@@ -165,24 +166,18 @@ async function pruneOne(dir: string, since: string, deps: Pick<OwnDeps, 'now' | 
 }
 
 /**
- * Removes the own copies no longer chosen and the staging folders an ended install left, once nothing runs from them; with
- * `npmPackage` (a copy in npm's global folder) also the folders npm left beside it (".claude-code-x3kbzff3"). Returns what went.
+ * Removes the own copies no longer chosen and the staging folders an ended install left, once nothing runs from them; only
+ * inside the programs folder (npm retires a global package by renaming it aside and rolls back by renaming it back: the rename
+ * keeps the folder's time, so no age tells a leftover from an update in flight). Returns what went.
  */
-export async function pruneOwn(cli: OwnCli, deps: Pick<OwnDeps, 'programs' | 'platform' | 'now' | 'running'>, npmPackage?: string): Promise<string[]> {
-  const { join, dirname, basename } = pathOf(deps.platform);
+export async function pruneOwn(cli: OwnCli, deps: Pick<OwnDeps, 'programs' | 'platform' | 'now' | 'running'>): Promise<string[]> {
+  const { join } = pathOf(deps.platform);
   const gone: string[] = [];
   const keep = async (dir: string, since: string) => { if (await pruneOne(dir, since, deps).catch(() => false)) gone.push(dir); };
   for (const one of await ownVersions(deps, cli)) if (one.retired) await keep(one.dir, join(one.dir, RETIRED_FILE));
   const folder = cliFolder(deps.programs, cli, deps.platform);
   for (const entry of await fsp.readdir(folder, { withFileTypes: true }).catch(() => [])) {
     if (entry.isDirectory() && STAGING.test(entry.name)) await keep(join(folder, entry.name), join(folder, entry.name));
-  }
-  if (npmPackage) {
-    const scope = dirname(npmPackage);
-    const leftover = new RegExp(`^\\.${basename(npmPackage).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-[a-zA-Z0-9]{8}$`);
-    for (const entry of await fsp.readdir(scope, { withFileTypes: true }).catch(() => [])) {
-      if (entry.isDirectory() && leftover.test(entry.name)) await keep(join(scope, entry.name), join(scope, entry.name));
-    }
   }
   return gone;
 }
