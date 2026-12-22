@@ -11,7 +11,7 @@
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
 import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
-import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
+import { isPlanProvider, isUsableState, readsUsage } from '../../shared/model/plan-roles.ts';
 import { creditsPossible } from '../../shared/model/charge.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { openContextMenu } from '../lib/context-menu.tsx';
@@ -146,7 +146,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   };
   const cli = account.auth === 'cli';
   const signIn = cli && SIGN_IN[account.provider] !== undefined;
-  const plan = cli && isPlanProvider(account.provider);
+  // 2.1.118: the other plans have bars once their CLI said something (one too old for it, or a plan without a share, never does)
+  const plan = cli && (isPlanProvider(account.provider) || (readsUsage(account.provider) && limitSlots(account.limits, Date.now()).some((slot) => slot.left !== undefined)));
   const newKey = keyHint(account); // 24.4.82: its own line and button
   const repair = (account.state === 'needs_login' || account.state === 'key_refused') && !signIn && !newKey ? repairText(account) : undefined;
   const title = props.planNames && account.auth === 'cli' ? planTitle(account.provider, account.label) ?? account.label : account.label;

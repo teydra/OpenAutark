@@ -1,19 +1,22 @@
 // 2.1.118: what is left of an ACP plan, read with the CLI's own command (engines/acp/quota.ts) and shown like Codex' and
 // Claude Code's. Google Antigravity: `agy usage --json` – the recorded shape, what is left out of it, a malformed answer, an
-// older CLI, a signed-out one; the account check takes the reading along and stays 'ok' without one.
+// older CLI, a signed-out one; the account check takes the reading along and stays 'ok' without one; the monitor's check of a
+// signed-in plan starts no agent for it.
 // The samples follow answers recorded from agy 1.5.25 and 1.5.29 (no schema is published), numbers made up.
 // Grok, Kimi and Copilot: acp-quota-others.test.ts. Owns: these assertions. Never: a real CLI, sign-in or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeAntigravityUsage } from '../../../src/runtime/accounts/limits.ts';
-import { ACP_PROVIDERS } from '../../../src/runtime/engines/acp/providers.ts';
+import { ACP_PROVIDERS, type AcpPlanProvider } from '../../../src/runtime/engines/acp/providers.ts';
 import { atLeast, QUOTA_EVERY_MS, type QuotaReader } from '../../../src/runtime/engines/acp/quota.ts';
 import { quotaResetAt, weeklyWindow } from '../../../src/shared/model/plan-quota.ts';
+import { readsUsage } from '../../../src/shared/model/plan-roles.ts';
+import { ACP_PLAN_PROVIDERS } from '../../../src/shared/model/providers.ts';
 import { limitSlots, windowLabel } from '../../../src/ui/lib/limits.ts';
 import { setup } from './acp-fixture.ts';
 import { quotaLaunch, unasked } from './acp-quota-fixture.ts';
-import { account } from './fakes.ts';
+import { account, untilSeen } from './fakes.ts';
 
 const NOW = Date.parse('2026-12-22T10:00:00Z');
 const WEEK = '2026-12-27T12:00:00Z', SOON = '2026-12-22T13:30:00Z';
@@ -91,8 +94,9 @@ test('agy usage: an older CLI is not asked; a failing, signed-out or talkative o
   }
 });
 
-test('a CLI without such a command has no reader', async () => {
-  assert.equal((await quotaLaunch('gemini-cli', {})).found.quota, undefined);
+test('the plans the app reads again are exactly those whose CLI can be asked', async () => {
+  for (const provider of ACP_PLAN_PROVIDERS) assert.equal(Boolean((await quotaLaunch(provider as AcpPlanProvider, {})).found.quota), readsUsage(provider), provider);
+  assert.deepEqual([readsUsage('gemini-cli'), readsUsage('codex'), readsUsage('claude'), readsUsage('openai')], [false, true, true, false]);
 });
 
 test('the account check takes the reading along; without one, or with a failing one, the plan stays connected', async () => {
@@ -104,12 +108,45 @@ test('the account check takes the reading along; without one, or with a failing 
   assert.deepEqual(await check({}, agent()), { state: 'ok' });
 
   const how: unknown[] = [];
-  const seen = agent(async (_conn, fresh) => { how.push(fresh); return limits; });
+  const seen = agent(async (_agent, fresh) => { how.push(fresh); return limits; });
   for (const options of [undefined, { background: true }, { background: false }]) await setup({}, seen).engine.checkAccount(account({ provider: 'antigravity' }), options);
-  assert.deepEqual(how, [false, false, true], 'only a check the person asked for is fresh');
+  assert.deepEqual(how, [false, undefined, true], 'only a check the person asked for is fresh');
 
   let asked = 0;
   const signedOut = await check({ handle: (msg, reply) => { if (msg.method !== 'session/new') return false; reply.error(-32000, 'Authentication required'); return true; } }, agent(async () => { asked += 1; return limits; }));
   assert.equal(signedOut.state, 'needs_login');
   assert.equal(asked, 0, 'a signed-out CLI is not asked: it could open its sign-in');
+});
+
+test('the monitor\'s check of a signed-in plan asks for its reading alone: no session, no agent that stays', async () => {
+  const limits = normalizeAntigravityUsage(usage([GEMINI]), NOW)!;
+  const rig = (quota: QuotaReader, handle?: Parameters<typeof setup>[0]) => setup(handle, { launch: async () => ({ name: 'Fake Agent', command: '/bin/fake-agent', args: ['acp'], quota }) });
+  const plan = (state: 'ok' | 'cooling' | 'unknown') => account({ provider: 'grok-cli', state });
+
+  const alone = rig(async () => limits); // the CLI has a command of its own for it
+  for (const state of ['ok', 'cooling'] as const) assert.deepEqual(await alone.engine.checkAccount(plan(state), { background: true }), { state: 'ok', limits });
+  assert.equal(alone.agent.calls.length, 0, 'the agent did not start');
+  assert.deepEqual(await alone.engine.checkAccount(plan('unknown'), { background: true }), { state: 'ok', limits });
+  assert.equal(alone.requests('session/new').length, 1, 'a login never checked is checked first');
+
+  const through: QuotaReader = async (agent) => { await agent(); return limits; }; // Grok: the agent itself answers
+  const asked = rig(through);
+  assert.deepEqual(await asked.engine.checkAccount(plan('ok'), { background: true }), { state: 'ok', limits });
+  assert.deepEqual([asked.agent.calls.length, asked.requests('session/new').length], [1, 0]);
+  await untilSeen(() => asked.agent.calls[0].child.exitCode !== null, 'the end of the agent started for the reading');
+
+  const used = rig(through);
+  await used.engine.listModels(plan('ok'));
+  await used.engine.checkAccount(plan('ok'), { background: true });
+  assert.deepEqual([used.agent.calls.length, used.agent.calls[0].child.exitCode], [1, null], 'one that already ran answers and stays');
+});
+
+test('the monitor\'s check without a reading looks why: still signed in, or signed out', async () => {
+  const none = { name: 'Fake Agent', command: '/bin/fake-agent', args: ['acp'], quota: async () => undefined };
+  const plan = account({ provider: 'copilot', state: 'ok' });
+  assert.deepEqual(await setup({}, { launch: async () => none }).engine.checkAccount(plan, { background: true }), { state: 'ok' });
+  const out = setup({ handle: (msg, reply) => { if (msg.method !== 'session/new') return false; reply.error(-32000, 'Authentication required'); return true; } }, { launch: async () => none });
+  assert.equal((await out.engine.checkAccount(plan, { background: true })).state, 'needs_login');
+  await untilSeen(() => out.agent.calls[0].child.exitCode !== null, 'the end of the agent started for the check');
+  assert.equal((await setup({}, { launch: async () => undefined }).engine.checkAccount(plan, { background: true })).state, 'error', 'the CLI is gone');
 });

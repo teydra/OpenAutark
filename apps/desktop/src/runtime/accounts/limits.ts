@@ -165,7 +165,7 @@ function planReading(windows: Array<LimitWindow | undefined>, now: number): Acco
   return known.length ? { windows: known, readAt: now } : undefined;
 }
 
-const GROK_PERIODS: Readonly<Record<string, number>> = { USAGE_PERIOD_TYPE_WEEKLY: 10080, USAGE_PERIOD_TYPE_MONTHLY: MONTH };
+const GROK_PERIODS = new Map<unknown, number>([['USAGE_PERIOD_TYPE_WEEKLY', 10080], ['USAGE_PERIOD_TYPE_MONTHLY', MONTH]]);
 const amount = (value: unknown): number => (isRecord(value) && typeof value.val === 'number' ? value.val : NaN);
 
 /**
@@ -180,7 +180,7 @@ export function normalizeGrokBilling(value: unknown, now: number): AccountLimits
   const percent = config.creditUsagePercent;
   if (typeof percent === 'number') {
     const period = isRecord(config.currentPeriod) ? config.currentPeriod : {};
-    const minutes = GROK_PERIODS[String(period.type)];
+    const minutes = GROK_PERIODS.get(period.type);
     return minutes ? planReading([planWindow(minutes, Math.min(percent, 100), period.end)], now) : undefined;
   }
   const limit = amount(config.monthlyLimit);

@@ -1,9 +1,10 @@
 // What is left of a plan, asked from the plan's own CLI (2.1.118) – for the ACP plans whose CLI reports it; ACP itself has no
 // message for it. The answer becomes the same AccountLimits as Codex' and Claude Code's, read with the account check
-// (engine.ts checkAccount), only once that check showed that the CLI is signed in, and at most every QUOTA_EVERY_MS.
+// (engine.ts checkAccount), only of a login known to be signed in, and at most every QUOTA_EVERY_MS. Which plans:
+// shared/model/plan-roles.ts readsUsage.
 //   Google Antigravity: `agy usage --json` (from 1.5.22): the quota of the signed-in plan, without a conversation or a model
 //     call (its CHANGELOG; antigravity.google/docs/cli/commands/usage). An older CLI does not know the command.
-//   Grok Build: the extension method `x.ai/billing` in the agent process that already runs (xai-org/grok-build,
+//   Grok Build: the extension method `x.ai/billing` of its agent process, the only one that needs it (xai-org/grok-build,
 //     extensions/billing.rs); ACP writes an extension with "_" in front. A CLI without it answers "method not found".
 //   Kimi Code: ACP has only a session's tokens. `kimi web --json` (from 2.7.0) serves its own API on this PC, opens no browser
 //     and says on its first line where, with a password for this one run; GET /api/v1/oauth/usage has the plan's quota.
@@ -43,10 +44,12 @@ export interface QuotaDeps {
 /** What one login's readings remember across its agent's starts. */
 export interface QuotaMemory { askedAt?: number; known?: boolean }
 
+/** The login's agent process, started when it does not run. */
+export type QuotaAgent = () => Promise<Pick<AcpConnection, 'request'>>;
 /** `fresh`: a check the person asked for (a sign-in) is not held back by the last reading. */
-export type QuotaReader = (conn: Pick<AcpConnection, 'request'>, fresh?: boolean) => Promise<AccountLimits | undefined>;
+export type QuotaReader = (agent: QuotaAgent, fresh?: boolean) => Promise<AccountLimits | undefined>;
 
-interface Cli { exe: Executable; deps: QuotaDeps; owner: string; conn: Pick<AcpConnection, 'request'>; run(args: string[], more?: Parameters<typeof runCli>[3]): Promise<CliResult> }
+interface Cli { exe: Executable; deps: QuotaDeps; owner: string; agent: QuotaAgent; run(args: string[], more?: Parameters<typeof runCli>[3]): Promise<CliResult> }
 
 interface QuotaSource {
   /** The first version that can be asked this way; an older one could open its sign-in or its screen instead. */
@@ -57,7 +60,7 @@ interface QuotaSource {
 
 const SOURCES: Readonly<Partial<Record<AcpPlanProvider, QuotaSource>>> = {
   antigravity: { since: [1, 5, 22], ask: askAntigravity, read: normalizeAntigravityUsage },
-  'grok-cli': { ask: (cli) => cli.conn.request('_x.ai/billing', {}, QUOTA_TIMEOUT_MS), read: normalizeGrokBilling },
+  'grok-cli': { ask: async (cli) => (await cli.agent()).request('_x.ai/billing', {}, QUOTA_TIMEOUT_MS), read: normalizeGrokBilling },
   'kimi-cli': { since: [2, 7, 0], ask: askKimi, read: normalizeKimiUsage },
   copilot: { since: [1, 0, 80], ask: askCopilot, read: normalizeCopilotQuota },
 };
@@ -146,11 +149,11 @@ export function quotaReader(provider: AcpPlanProvider, exe: Executable, deps: Qu
   const owner = `acp-quota:${provider}`;
   const run: Cli['run'] = (args, more) => runCli(deps.supervisor, exe, args, { env: deps.env, cwd: deps.cwd, timeoutMs: QUOTA_TIMEOUT_MS, maxBytes: MAX_BYTES, owner, ...more });
   const now = deps.now ?? Date.now;
-  return async (conn, fresh) => {
+  return async (agent, fresh) => {
     if (!fresh && memory.askedAt !== undefined && now() - memory.askedAt < QUOTA_EVERY_MS) return undefined;
     memory.askedAt = now();
     // once it can be asked, a later version can too
     if (source.since) memory.known ||= atLeast((await run(['--version'])).stdout, source.since);
-    return source.since && !memory.known ? undefined : source.read(await source.ask({ exe, deps, owner, conn, run }), now());
+    return source.since && !memory.known ? undefined : source.read(await source.ask({ exe, deps, owner, agent, run }), now());
   };
 }

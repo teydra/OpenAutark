@@ -18,7 +18,7 @@ import { _electron as electron } from 'playwright-core';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const executablePath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-/** Page init script: six made-up logins; window.__wfLogins(n) shows the first n of them. */
+/** Page init script: made-up logins; window.__wfLogins(n) shows the first n of them. */
 const FAKE = `(() => {
   const post = MessagePort.prototype.postMessage;
   const dispatch = EventTarget.prototype.dispatchEvent;
@@ -26,14 +26,16 @@ const FAKE = `(() => {
   const all = [
     ['acc-1', 'claude', 'studio', 0, 38, 24], ['acc-2', 'claude', 'atelier', 1, 12, 41], ['acc-3', 'claude', 'werkstatt', 2, 55, 63],
     ['acc-4', 'codex', 'labor', 0, 20, 35], ['acc-5', 'codex', 'archiv', 1, 71, 52], ['acc-6', 'antigravity', 'skizze', 0, 5, 18],
+    ['acc-7', 'copilot', 'entwurf', 0, null, 44], ['acc-8', 'kimi-cli', 'leise', 0, null, null],
   ];
-  const limits = (five, week) => ({ readAt: now, stale: false, windows: [
+  // Copilot counts by the month alone and names no reset; the last one's CLI has said nothing
+  const limits = (five, week) => week === null ? undefined : ({ readAt: now, stale: false, windows: five === null ? [{ name: 'monthly', windowMinutes: 43200, usedPercent: week }] : [
     { name: '5h', windowMinutes: 300, usedPercent: five, resetsAt: now + 2 * H }, { name: 'weekly', windowMinutes: 10080, usedPercent: week, resetsAt: now + 3 * D } ] });
   let count = Number(sessionStorage.getItem('logins') ?? 1);
   const account = ([id, provider, label, tone, five, week], at) => ({ id, provider, label, auth: 'cli', state: 'ok', priority: at, enabled: true, detected: false, createdAt: at + 1,
     email: label + '@example.org', tone, limits: limits(five, week) });
-  const usage = ([id, provider, label, tone, five, week], at) => ({ accountId: id, provider, label, name: label, ...(tone ? { tone } : {}), active: at === 0, weeklyRemainingPercent: 100 - week,
-    weeklyResetsAt: now + 3 * D, limits: limits(five, week) });
+  const usage = ([id, provider, label, tone, five, week], at) => ({ accountId: id, provider, label, name: label, ...(tone ? { tone } : {}), active: at === 0, ...(week === null ? {} : { weeklyRemainingPercent: 100 - week }),
+    ...(five === null ? {} : { weeklyResetsAt: now + 3 * D }), limits: limits(five, week) });
   const shown = () => all.slice(0, count);
   let port = null;
   const deliver = (data) => dispatch.call(port, new MessageEvent('message', { data }));
@@ -102,6 +104,18 @@ test('every login has its own colour, the same in the rail, its card and Setting
   await shot('card-light');
   await page.keyboard.press('Escape');
 
+  await page.evaluate(() => window.__wfLogins(7));
+  await badges(7);
+  const monthly = page.locator('.usage-badge:visible').nth(6);
+  assert.match(await monthly.getAttribute('aria-label'), /entwurf: 56% monthly left/);
+  await monthly.click();
+  assert.match(await card.textContent(), /Monthly/);
+  assert.doesNotMatch(await card.textContent(), /Weekly|5-hour/);
+  await shot('card-monthly-light');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__wfLogins(6));
+  await badges(6);
+
   await page.evaluate(() => { location.hash = '#/settings/models'; });
   const group = page.locator('#settings-models');
   await group.locator('.account-row .account-limits').nth(5).waitFor({ timeout: 20_000 });
@@ -117,6 +131,12 @@ test('every login has its own colour, the same in the rail, its card and Setting
     await size(390, 844);
     await shot(`settings-390-${scheme}`);
   }
+  await page.evaluate(() => window.__wfLogins(8));
+  await page.reload();
+  const quiet = page.locator('#settings-models .account-row').filter({ hasText: 'leise' });
+  await quiet.waitFor({ timeout: 60_000 });
+  assert.equal(await quiet.locator('.account-limits').count(), 0, 'no line that waits for a reading its CLI never gives');
+  await page.evaluate(() => window.__wfLogins(6));
   // the phone's width: the badges stand in the profile menu
   await page.evaluate(() => { location.hash = '#/'; });
   for (const scheme of ['light', 'dark']) {

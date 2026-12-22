@@ -43,16 +43,16 @@ test('Grok: an unknown period, share or answer is no reading', () => {
   for (const answer of [undefined, null, 'text', [], {}]) assert.equal(normalizeGrokBilling(answer, NOW), undefined, JSON.stringify(answer));
 });
 
-test('Grok: the agent that already runs is asked, no process starts; a refusal (signed out, unknown question) is no reading', async () => {
+test('Grok: the login\'s agent is asked, no other process starts; a refusal (signed out, unknown question) is no reading', async () => {
   const { found, calls, clock } = await quotaLaunch('grok-cli', {});
   const asked: unknown[] = [];
-  const conn = { request: async (method: string, params: unknown) => { asked.push([method, params]); return grok({ creditUsagePercent: 10, currentPeriod: WEEKLY }); } };
-  assert.deepEqual(shares(await found.quota!(conn)), [['weekly', 10, Date.parse(END)]]);
-  assert.equal(await found.quota!(conn), undefined, 'too soon');
+  const conn = { request: async <T>(method: string, params: unknown) => { asked.push([method, params]); return grok({ creditUsagePercent: 10, currentPeriod: WEEKLY }) as T; } };
+  assert.deepEqual(shares(await found.quota!(async () => conn)), [['weekly', 10, Date.parse(END)]]);
+  assert.equal(await found.quota!(unasked), undefined, 'too soon: the agent is not even started');
   assert.deepEqual([asked, calls.length], [[['_x.ai/billing', {}]], 0]);
   for (const message of ['Authentication required', 'Method not found']) {
     clock.now += QUOTA_EVERY_MS;
-    await assert.rejects(found.quota!({ request: async () => { throw new Error(message); } }), { message }, 'the account check drops it (acp-quota.test.ts)');
+    await assert.rejects(found.quota!(async () => ({ request: async () => { throw new Error(message); } })), { message }, 'the account check drops it (acp-quota.test.ts)');
   }
 });
 
@@ -144,12 +144,8 @@ test('framedAnswer: the answer to request 1 once it is whole, past notes and oth
 
 test('Copilot: asked over its headless server, which is ended with the answer; signed out, older or failing it gives no reading', async () => {
   const good = await quotaLaunch('copilot', { '--version': 'GitHub Copilot CLI 1.0.129\n', [HEADLESS]: frame({ jsonrpc: '2.0', id: 1, result: copilot(PREMIUM) }) }, [HEADLESS]);
-  let sent = '';
-  const asking = good.found.quota!(unasked);
-  await untilSeen(() => good.calls.length === 2, 'the headless server');
-  good.calls[1].child.stdin.on('data', (chunk: Buffer) => { sent += chunk.toString(); });
-  assert.deepEqual(shares(await asking), [['monthly', 18.7, undefined]]);
-  assert.equal(sent, frame({ jsonrpc: '2.0', id: 1, method: 'account.getQuota', params: {} }), 'that one question');
+  assert.deepEqual(shares(await good.found.quota!(unasked)), [['monthly', 18.7, undefined]]);
+  assert.equal(good.sent[1], frame({ jsonrpc: '2.0', id: 1, method: 'account.getQuota', params: {} }), 'that one question');
   assert.notEqual(good.calls[1].child.exitCode, null, 'ended');
 
   const old = await quotaLaunch('copilot', { '--version': '1.0.79\n' });

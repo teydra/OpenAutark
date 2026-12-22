@@ -414,8 +414,8 @@ export const ACP_PLAN_PROVIDERS: readonly ProviderId[] = ['gemini-cli', 'antigra
 /**
  * An ACP plan: one sign-in per PC in the CLI's default home (Gemini CLI, Kimi Code and Grok Build: also isolated
  * homes per account – B-044, #28). Account selection treats it as a plan (every signed-in one takes
- * turns, accounts/candidates.ts), but it has no limit readings, so the account monitor
- * does not keep re-checking it (isPlanProvider stays Codex/Claude Code).
+ * turns, accounts/candidates.ts). Which of them say how much is left: plan-roles.ts readsUsage (isPlanProvider stays
+ * Codex/Claude Code).
  */
 export function isAcpPlan(provider: ProviderId): boolean {
   return ACP_PLAN_PROVIDERS.includes(provider);
