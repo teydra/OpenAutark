@@ -539,7 +539,9 @@ final class TodoButton {
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_USER_PRESENT);
         try {
-            if (Build.VERSION.SDK_INT >= 33) service.registerReceiver(lockChanged, filter, Context.RECEIVER_NOT_EXPORTED);
+            // Exported: "unlocked" is sent by Android's System UI, an app of its own, and never reaches a receiver that is not –
+            // the bubble stayed away after every unlock (Android 13 and newer). All three are broadcasts only the system may send.
+            if (Build.VERSION.SDK_INT >= 33) service.registerReceiver(lockChanged, filter, Context.RECEIVER_EXPORTED);
             else service.registerReceiver(lockChanged, filter);
             watchingLock = true;
         } catch (RuntimeException error) { // a cut hold is still found by its next touch (holdCut)
@@ -1854,7 +1856,12 @@ final class TodoButton {
         LinearLayout.LayoutParams quickAt = new LinearLayout.LayoutParams(-1, -2);
         quickAt.topMargin = dp(2);
         view.addView(quick, quickAt);
-        pick = new LinearLayout(service); // the recipient's chooser (task_244tjyzf), one part above the head like the quick area
+        pick = new LinearLayout(service) { // the recipient's chooser (task_244tjyzf), one part above the head like the quick area
+            @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+                callTouched = SystemClock.elapsedRealtime(); // whoever scrolls here picks by hand: no call by silence (callQuiet)
+                return super.dispatchTouchEvent(event);
+            }
+        };
         pick.setOrientation(LinearLayout.VERTICAL);
         pick.setPadding(dp(4), dp(2), dp(4), dp(2));
         pick.setVisibility(View.GONE);
@@ -3823,7 +3830,13 @@ final class TodoButton {
             endCallTake();
             if (sendAfter == null) { // Send tapped meanwhile: they are a task after all (below)
                 say(problem);
-                if (problem == null) { callWords = currentText().trim(); autoOnce = currentText().trim().isEmpty(); call(); }
+                if (problem == null) {
+                    long touched = callTouched;
+                    callWords = currentText().trim();
+                    autoOnce = callWords.isEmpty() && touched == 0; // a noise while someone looks through the chats calls nobody: it listens on
+                    call();
+                    if (callTake != null) callTouched = touched;
+                }
                 return;
             }
         }
@@ -4389,7 +4402,7 @@ final class TodoButton {
         boolean skipAuto = autoOnce;
         autoOnce = false;
         if (busy) return;
-        if (callTake != null && callTake == dictation) { finishDictation(); return; } // the second tap: these were the words
+        if (callTake != null && callTake == dictation) { callTouched = 0; finishDictation(); return; } // the second tap: these were the words
         if (DotCall.PHONE.active()) { say("A call is already running."); return; }
         if (!BubbleLock.calls(lockChoiceNow(), locked())) {
             say("Unlock the phone before calling.");
@@ -4461,6 +4474,7 @@ final class TodoButton {
     /** The take that says whom to call (Stanislaus, 20.12.2026), and when it began; null while Call does not listen. */
     private Dictation callTake;
     private long callSince;
+    private long callTouched; // the chooser's last touch while Call listens (elapsedRealtime), 0 without one
 
     /** A tap on Call with nothing written: it listens at once (microphone only – Android's question for the phone's sound
      *  would stand between), the panel turns small with the chooser under its head, and quiet after the words ends it. */
@@ -4471,6 +4485,7 @@ final class TodoButton {
         if (dictation == null) return; // the microphone did not open: its line says so
         callTake = dictation;
         callSince = SystemClock.elapsedRealtime();
+        callTouched = 0;
         if (pick.getVisibility() != View.VISIBLE) togglePick();
         callCompact(true);
         main.postDelayed(callQuiet, 200);
@@ -4480,7 +4495,13 @@ final class TodoButton {
         @Override public void run() {
             Dictation take = callTake;
             if (take == null || take != dictation || transcribing) return;
-            if (BubbleTarget.callHeard(callSince, take.spokeAt(), SystemClock.elapsedRealtime())) { finishDictation(); return; }
+            long now = SystemClock.elapsedRealtime();
+            if (BubbleTarget.callLeft(callTouched, take.spokeAt(), now)) { // looked through the chats and took none: no call
+                leaveCallTake();
+                if (pick != null && pick.getVisibility() == View.VISIBLE) togglePick();
+                return;
+            }
+            if (BubbleTarget.callHeard(callSince, callTouched, take.spokeAt(), now)) { finishDictation(); return; }
             main.postDelayed(this, 200);
         }
     };

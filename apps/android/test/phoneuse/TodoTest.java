@@ -777,6 +777,9 @@ public final class TodoTest {
         check(button.contains("BubbleLock.shows(lockChoiceNow(), locked)") && button.contains("Intent.ACTION_SCREEN_OFF") && button.contains("Intent.ACTION_USER_PRESENT")
                 && button.contains("keyguard.isKeyguardLocked()") && button.contains("!power.isInteractive()") && button.contains("registerOnSharedPreferenceChangeListener(lockChoice)")
                 && button.contains("unregisterReceiver(lockChanged)") && button.contains("unregisterOnSharedPreferenceChangeListener(lockChoice)"));
+        // "Unlocked" comes from Android's System UI, not from the system itself: a receiver that is not exported never hears it, and
+        // the bubble stayed away after every unlock on Android 13 and newer (emulators with 13 and 16, 22.12.2026).
+        check(button.contains("service.registerReceiver(lockChanged, filter, Context.RECEIVER_EXPORTED);") && !button.contains("lockChanged, filter, Context.RECEIVER_NOT_EXPORTED"));
         // the note: decided when the person sends (panel and hold), put into the body only through BubbleLock
         String put = button.substring(button.indexOf("private Outbox.Entry put("), button.indexOf("private void sendOutbox()"));
         check(put.contains("if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(") && put.contains("BubbleLock.body(whole ? BubbleChat.beginning(text) : text, BubbleLock.noted(choice, wasLocked))")

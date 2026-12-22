@@ -74,18 +74,24 @@ public final class BubbleTarget {
 
     // Stanislaus, 20.12.2026: a tap on Call with nothing written listens first, the chooser under it; the first words say whom
     // (calls.auto, as above), a row tapped says it by hand, and the call opens. Nothing said: the head's chat, as before.
-    static final long CALL_QUIET_MS = 1_500, CALL_SILENT_MS = 6_000, CALL_LONGEST_MS = 15_000;
+    // A chooser touched meanwhile means picking by hand: then silence calls nobody, and a list left alone folds away.
+    static final long CALL_QUIET_MS = 1_500, CALL_SILENT_MS = 6_000, CALL_LONGEST_MS = 15_000, CALL_CHOOSING_MS = 30_000;
 
     /** Whether a tap on Call listens for whom first: Auto on, nothing written yet, and no other take on the microphone. */
     static boolean listensFirst(boolean auto, String words, boolean micBusy) {
         return auto && (words == null || words.trim().isEmpty()) && !micBusy;
     }
 
-    /** Whether the call's words are all there at `now` (elapsedRealtime; `spokeAt` 0: not a word yet): a short quiet after
-     *  speaking, a long silence from the start, or a long speech. */
-    static boolean callHeard(long since, long spokeAt, long now) {
-        if (spokeAt <= 0) return now - since >= CALL_SILENT_MS;
+    /** Whether the call's words are all there at `now` (elapsedRealtime; `spokeAt` 0: not a word yet; `touched` 0: the
+     *  chooser was not touched): a short quiet after speaking, a long silence from the start, or a long speech. */
+    static boolean callHeard(long since, long touched, long spokeAt, long now) {
+        if (spokeAt <= 0) return touched <= 0 && now - since >= CALL_SILENT_MS;
         return now - spokeAt >= CALL_QUIET_MS || now - since >= CALL_LONGEST_MS;
+    }
+
+    /** Whether the person looked through the chooser, said nothing and has left it alone since. */
+    static boolean callLeft(long touched, long spokeAt, long now) {
+        return touched > 0 && spokeAt <= 0 && now - touched >= CALL_CHOOSING_MS;
     }
 
     /** calls.auto's answer {conversationId, name} as {id, name} (name may be null), or null: no pick. */

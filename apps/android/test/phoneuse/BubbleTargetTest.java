@@ -202,17 +202,23 @@ public final class BubbleTargetTest {
         // Call listens first (Stanislaus, 20.12.2026): a tap on Call with nothing written takes the words that say whom.
         check(BubbleTarget.listensFirst(true, null, false) && BubbleTarget.listensFirst(true, "  ", false), "Auto with an empty draft listens");
         check(!BubbleTarget.listensFirst(false, "", false) && !BubbleTarget.listensFirst(true, "Paula", false) && !BubbleTarget.listensFirst(true, "", true), "no Auto, words written or the mic busy: no listening");
-        check(!BubbleTarget.callHeard(1_000, 0, 1_000 + BubbleTarget.CALL_SILENT_MS - 1) && BubbleTarget.callHeard(1_000, 0, 1_000 + BubbleTarget.CALL_SILENT_MS), "nothing said: it gives up after the silent time");
-        check(!BubbleTarget.callHeard(1_000, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS - 1) && BubbleTarget.callHeard(1_000, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS), "a short quiet after the words ends the take");
-        check(BubbleTarget.callHeard(1_000, 1_000 + BubbleTarget.CALL_LONGEST_MS, 1_000 + BubbleTarget.CALL_LONGEST_MS), "a long talk ends at the longest time");
-        check(call.contains("if (callTake != null && callTake == dictation) { finishDictation(); return; }") && call.indexOf("listensFirst") < call.indexOf("asksAuto"), "a second tap ends the words; listening comes before the Auto ask");
+        check(!BubbleTarget.callHeard(1_000, 0, 0, 1_000 + BubbleTarget.CALL_SILENT_MS - 1) && BubbleTarget.callHeard(1_000, 0, 0, 1_000 + BubbleTarget.CALL_SILENT_MS), "nothing said: it gives up after the silent time");
+        check(!BubbleTarget.callHeard(1_000, 0, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS - 1) && BubbleTarget.callHeard(1_000, 0, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS), "a short quiet after the words ends the take");
+        check(BubbleTarget.callHeard(1_000, 0, 1_000 + BubbleTarget.CALL_LONGEST_MS, 1_000 + BubbleTarget.CALL_LONGEST_MS), "a long talk ends at the longest time");
+        // The proof of 22.12.2026 scrolled the chats for a room further down, and after 6 silent seconds the head's chat rang.
+        check(!BubbleTarget.callHeard(1_000, 2_000, 0, 1_000 + 10 * BubbleTarget.CALL_SILENT_MS), "whoever scrolls the chats is not called away by silence");
+        check(BubbleTarget.callHeard(1_000, 2_000, 5_000, 5_000 + BubbleTarget.CALL_QUIET_MS), "words said while scrolling still say whom");
+        check(!BubbleTarget.callLeft(0, 0, 900_000) && !BubbleTarget.callLeft(2_000, 5_000, 900_000) && !BubbleTarget.callLeft(2_000, 0, 2_000 + BubbleTarget.CALL_CHOOSING_MS - 1)
+                && BubbleTarget.callLeft(2_000, 0, 2_000 + BubbleTarget.CALL_CHOOSING_MS), "chats looked through and left alone: it ends, without a call");
+        check(button.contains("callTouched = SystemClock.elapsedRealtime(); // whoever scrolls here picks by hand") && call.contains("{ callTouched = 0; finishDictation(); return; }"), "a touch in the chooser counts; a second tap on Call means it");
+        check(call.contains("if (callTake != null && callTake == dictation) { callTouched = 0; finishDictation(); return; }") && call.indexOf("listensFirst") < call.indexOf("asksAuto"), "a second tap ends the words; listening comes before the Auto ask");
         String listen = method(button, "private void listenForCall(UseLink link)");
         check(listen.contains("startDictation(link, null, null, null);") && listen.contains("callTake = dictation;") && listen.contains("callCompact(true);") && listen.contains("togglePick();"), "it listens with the chooser open and the panel small");
         String compact = method(button, "private void callCompact(boolean on)");
         check(compact.contains("words.setMaxLines(on ? 1 : 4)") && compact.contains("on && currentText().trim().isEmpty() ? View.GONE : View.VISIBLE"), "one line with words, none without");
-        check(button.contains("BubbleTarget.callHeard(callSince, take.spokeAt(), SystemClock.elapsedRealtime())"), "quiet after the words ends the take on its own");
+        check(button.contains("BubbleTarget.callHeard(callSince, callTouched, take.spokeAt(), now)"), "quiet after the words ends the take on its own");
         String heard = method(button, "private void dictated(Dictation take, String text, String problem)");
-        check(heard.contains("if (take == callTake) {") && heard.contains("autoOnce = currentText().trim().isEmpty(); call();"), "the heard words go to Auto; none: the head's chat");
+        check(heard.contains("if (take == callTake) {") && heard.contains("autoOnce = callWords.isEmpty() && touched == 0;"), "the heard words go to Auto; none: the head's chat – unless someone looks through the chats");
         check(method(button, "private void collapse()").contains("leaveCallTake();") && method(button, "private void dropDictation()").contains("endCallTake();"), "closing the panel ends the listening");
         check(!auto.contains("Finding whom") && !method(button, "private void callWhenChat(UseLink link)").contains("Finding the chat"), "no line while the PC picks");
 
