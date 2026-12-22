@@ -189,6 +189,38 @@ test('a voice message to a deaf agent is heard again at low effort, held until t
   assert.equal(h.heard.length, 1, 'never heard twice');
 });
 
+test('review of PR 917, n5: the heard text addresses whom its words name, else the agent it replies to – a name only the plain text had goes', async () => {
+  const h = setup();
+  h.org.add(agent('ag_lea', 'Lea'));
+  const group = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: HUMAN_ID });
+  const asked = h.chats.send({ conversationId: group.id, authorId: 'ag_tom', body: 'Welcher Tag?' });
+  const reply = (body: string) => {
+    h.db.run('DELETE FROM wakes'); // each line's own delivery
+    return h.chats.send({ conversationId: group.id, authorId: HUMAN_ID, body, replyTo: asked.id, attachments: VOICE, speech: { source: 'endpoint', recording: FILE } } as never);
+  };
+
+  h.setAnswer('Bitte buche den Zug für Montag.');
+  const dropped = reply('@Lea bitte buche den Zug für Montag');
+  assert.deepEqual(dropped.mentions, ['ag_lea'], 'the plain text names Lea');
+  await h.settle();
+  assert.equal(h.row(dropped.id).body, 'Bitte buche den Zug für Montag.');
+  assert.deepEqual(h.row(dropped.id).mentions, ['ag_tom'], 'Lea is no longer named: the reply target again');
+  assert.deepEqual(h.woken(), ['ag_tom'], 'delivered by the heard words');
+
+  h.setAnswer('@Lea, schick mir bitte die Rechnung.');
+  const added = reply('schick mir bitte die Rechnung');
+  assert.deepEqual(added.mentions, ['ag_tom'], 'the plain text names nobody: the agent it replies to');
+  await h.settle();
+  assert.deepEqual(h.row(added.id).mentions, ['ag_lea'], 'the heard words name Lea');
+  assert.deepEqual(h.woken(), ['ag_lea']);
+
+  h.setAnswer('Und ein Hotel.');
+  const kept = reply('und ein Hotel');
+  await h.settle();
+  assert.equal(h.row(kept.id).body, 'Und ein Hotel.');
+  assert.deepEqual(h.row(kept.id).mentions, ['ag_tom'], 'no name before or after: the reply target stays');
+});
+
 test('off, key-only setups and a take over 10 MB get no second hearing – one info line says why', async () => {
   const reasons: Record<string, string> = {
     '{"voice":{"retake":"off"}}': 'hearing again is off (Settings › Voice)',

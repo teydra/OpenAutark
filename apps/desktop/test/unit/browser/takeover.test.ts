@@ -1,12 +1,13 @@
 // The person's takeover of an agent's own browser (browser/takeover.ts, view.ts): one flag – while on, every agent step
 // answers that the person has it (the agent then waits); hand back wakes the agent in the chat and task of its last
-// browser call (quietly with wake false); the browser closing wakes a waiting agent; password field values the person
-// sent a form with go to the vault when it ends (a value the vault holds is skipped).
+// browser call (quietly with wake false); the browser closing, or a lapse with no view showing it, wakes a waiting
+// agent; password field values the person sent a form with go to the vault when it ends (a value the vault holds is
+// skipped).
 // Owns: these assertions only. Never: a real browser, vault or wake queue.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keepPasswords, PERSON_USING, Takeovers, type TakeoverEnded } from '../../../src/runtime/browser/takeover.ts';
+import { keepPasswords, PERSON_USING, Takeovers, UNWATCHED_MS, wakeAfterTakeover, type TakeoverEnded } from '../../../src/runtime/browser/takeover.ts';
 import { startBrowserView } from '../../../src/runtime/browser/view.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MemoryLogger } from '../fakes.ts';
@@ -37,6 +38,29 @@ test('one flag: refused while on (the agent waits), hand back ends it with the l
   takeovers.start('ag_3');
   takeovers.forget('ag_3', 'shutdown');
   assert.equal(ended.length, 2, 'shutdown ends quietly');
+
+  takeovers.guard('ag_4', { taskId: 'tk_4' });
+  takeovers.start('ag_4');
+  assert.throws(() => takeovers.guard('ag_4'));
+  takeovers.keep('ag_4', 'shop.example.com', ['pw-4']);
+  assert.equal(takeovers.lapse('ag_4'), true);
+  assert.equal(takeovers.lapse('ag_4'), false, 'not on any more');
+  assert.deepEqual(ended.at(-1), { agentId: 'ag_4', reason: 'unwatched', wake: true, context: { taskId: 'tk_4' }, passwords: [{ host: 'shop.example.com', value: 'pw-4' }] });
+  takeovers.guard('ag_4'); // free again
+  takeovers.start('ag_5');
+  takeovers.lapse('ag_5');
+  assert.equal(ended.at(-1)?.wake, false, 'a lapse the agent did not wait on wakes nobody');
+});
+
+test('a lapsed takeover wakes the waiting agent with what happened, in the task of its last browser call', () => {
+  const woken: Array<Record<string, unknown>> = [];
+  const services = { log: new MemoryLogger(), wakes: { wake: (request: Record<string, unknown>) => woken.push(request) } } as unknown as RuntimeServices;
+  wakeAfterTakeover(services, { agentId: 'ag_1', reason: 'unwatched', wake: true, context: { conversationId: 'ch_1', taskId: 'tk_1' }, passwords: [] }, 0);
+  assert.deepEqual([woken[0]?.agentId, woken[0]?.reason, woken[0]?.taskId], ['ag_1', 'task', 'tk_1']);
+  assert.equal(woken[0]?.note, `The person left my browser without handing it back, and nobody has had it on screen for ${UNWATCHED_MS / 60_000} minutes, so it is mine again. I take a new browser.snapshot before I go on.`);
+  assert.equal(UNWATCHED_MS, 5 * 60_000);
+  wakeAfterTakeover(services, { agentId: 'ag_1', reason: 'unwatched', wake: false, context: { conversationId: 'ch_1' }, passwords: [] }, 0);
+  assert.equal(woken.length, 1, 'an agent that did not wait is not woken');
 });
 
 test('the vault keeps the person\'s password once, as the agent\'s secret for that site', async () => {

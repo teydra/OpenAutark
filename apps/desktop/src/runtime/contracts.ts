@@ -134,6 +134,8 @@ export interface ChatService {
   postAgentMessage(conversationId: string, agentId: string, runId: string, final: { body: string; meta?: MessageMeta; files?: EngineFile[]; silent?: boolean; priority?: Message['priority']; state?: 'final' | 'failed' | 'stopped' }): Message;
   /** Who `body` would @mention when `authorId` posts it in this chat (agent ids, 'human', person ids) – nothing is posted. */
   mentionsOf(conversationId: string, authorId: string, body: string): string[];
+  /** Whom `message` addresses once `body` are its words, as send decides: the names in them, else the agent the person's text replies to – nothing is changed (an edit, a voice message heard again). */
+  addressedBy(message: Message, body: string): string[];
   edit(messageId: string, body: string, by: string): Message;
   /** 7-1.4: a call's transcript line grows in place as the same utterance (no edit mark, no notice). */
   amendCallLine?(messageId: string, body: string): Message;

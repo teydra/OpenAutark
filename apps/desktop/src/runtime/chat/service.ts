@@ -266,15 +266,18 @@ export class ChatServiceImpl implements ChatService {
     return members.some(m => m.memberId === replyTo.authorId && m.kind === 'agent') ? [replyTo.authorId] : named;
   }
 
+  addressedBy(message: Message, body: string): string[] {
+    const quoted = message.replyTo ? this.msgs.get(message.replyTo) : undefined;
+    const replyTo = quoted?.conversationId === message.conversationId ? quoted : undefined;
+    return this.addressed(this.mentionsOf(message.conversationId, message.authorId, body), message, replyTo, this.convs.members(message.conversationId));
+  }
+
   /** C6: the person edits only their own text messages, an agent only its own (chat/message-edits.ts). */
   edit(messageId: string, body: string, by: string): Message {
     const message = this.requireMessage(messageId);
     const words = message.authorKind === 'agent' && message.kind !== 'status' ? agentBody(completeWrittenPaths(this.s.db, message.runId, body)) : body; // an agent's edited line gets the same chip and mask as a new one (written-paths.ts, publish-message.ts agentBody)
     const next = unmarked(message, words); // B-082: new words, no old marks
-    if (words !== message.body) { // new words may address someone else: the receipt goes by whom they name now (no wake)
-      const replyTo = message.replyTo ? this.msgs.get(message.replyTo) : undefined;
-      next.mentions = this.addressed(this.mentionsOf(message.conversationId, message.authorId, words), message, replyTo, this.convs.members(message.conversationId));
-    }
+    if (words !== message.body) next.mentions = this.addressedBy(message, words); // new words may address someone else: the receipt goes by whom they name now (no wake)
     return editMessage(this.core(), next, words, by);
   }
 
