@@ -15,11 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: '34', api: '34', separate: 'off', round: 'all' }
-          - { name: '36', api: '36', separate: 'off', round: 'all' }
-          - { name: newest-plain, api: newest, separate: 'off', round: 'all' }
-          - { name: newest-shared, api: newest, separate: 'on', round: 'all' }
-          - { name: newest-shared-end, api: newest, separate: 'on', round: '11,12' }
+          - { name: '34', image: android-34, separate: 'off', round: 'all' }
+          - { name: '36', image: android-36, separate: 'off', round: 'all' }
+          - { name: '37-plain', image: android-37.0, separate: 'off', round: 'all' }
+          - { name: '37-shared', image: android-37.0, separate: 'on', round: 'all' }
+          - { name: '37-shared-end', image: android-37.0, separate: 'on', round: '11,12' }
+          - { name: '37.2-shared', image: android-37.2, separate: 'on', round: 'all' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -36,14 +37,13 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Emulator
         env:
-          API: ${{ matrix.api }}
+          IMAGE: system-images;${{ matrix.image }};google_apis;x86_64
           SEPARATE: ${{ matrix.separate }}
         run: |
           set -x
           export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          sdkmanager --list 2>/dev/null | grep -oE 'system-images;android-(3[3-9]|4[0-9])[^ ]*;google_apis[a-z0-9_]*;x86_64' | sort -uV | tee images.txt
-          if [ "$API" = newest ]; then image=$(grep -E ';google_apis(_ps16k)?;' images.txt | grep -vE 'android-[A-Za-z]' | sort -t'-' -k3 -V | tail -1); else image="system-images;android-$API;google_apis;x86_64"; fi
+          image="$IMAGE"
           echo "IMAGE $image"
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           yes | sdkmanager --install "$image" emulator platform-tools "platforms;android-36" "build-tools;36.0.0" >/dev/null
@@ -61,7 +61,9 @@ jobs:
             for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
             sleep 20; adb unroot || true; sleep 3; adb wait-for-device; adb shell id
           fi
-          adb shell dumpsys display | grep -i separate_timeouts || true
+          adb shell dumpsys display | grep -i separate_timeouts | tee flag.txt || true
+          if [ "$SEPARATE" = on ] && ! grep -q 'separate_timeouts: true' flag.txt; then echo 'This image does not take the flag: nothing here would prove the shared screen group.'; exit 1; fi
+          if [ "$SEPARATE" = off ] && grep -q 'separate_timeouts: true' flag.txt; then echo 'The flag is on by itself on this image.'; echo SEPARATE=on >> "$GITHUB_ENV"; fi
       - name: Probe apps
         run: bash probe/build.sh
       - name: Proof

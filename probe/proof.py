@@ -168,7 +168,7 @@ def unlock():
 
 def pairings(address='02:41:55:'):
     """The phone's companion pairings with this address (the helper's own by default)."""
-    return sorted(set(l.strip()[:200] for l in (sh('dumpsys companiondevice') + sh('cmd companiondevice list 0')).splitlines() if address in l.lower() and 'id=' in l.lower()))
+    return sorted(set(l.strip()[:200] for l in (sh('dumpsys companiondevice') + sh('cmd companiondevice list 0')).splitlines() if address in l.lower() and 'id=' in l.lower() and not l.strip().startswith('associationInfoCache')))
 
 
 def keyguard(): return bool(re.search(r'^\s*(showing=true|mIsShowing=true)', sh('dumpsys window policy'), re.M))
@@ -477,7 +477,9 @@ def stray(app, had):
     t = tasks_on(); check('the person finds their own window in front', front0() == front, t)
     if had: check('the window they had of that app is still there', any(f'probe.{app}/' in x for x in t.get(0, [])), t)
     else: check('nothing of that app is left on their screen', not any(f'probe.{app}/' in x for x in t.get(0, [])), t)
-    check('still locked', locked()); check('their display is dark', main_state() == light, main_state())
+    check('still locked', locked()); t = time.time()
+    while main_state() != light and time.time() - t < 45: time.sleep(1)  # an app may light the phone; its lock screen goes dark by itself
+    check('their display is dark', main_state() == light, f'{main_state()} after {time.time() - t:.0f}s')
     b = h.timed('open', package='com.autark.probe.agent'); check('another app still opens beside the lock', b.get('opened') == 'com.autark.probe.agent', b)
     check('and it does not count as strayed', front0() == front, front0()); look(f'10-{app}-{had}'); h.stop()
 
@@ -531,7 +533,7 @@ def s12():
     check('paired only when needed', len(pairings()) == (1 if SHARED else 0), pairings()); shot('12a-person-sees'); note('new notices', [n for n in notices() if n not in seen]); during, now = rights(); note('rights more meanwhile', [r for r in during if r not in before]); note('roles meanwhile', now)
     h.timed('open', package='com.autark.probe.agent'); time.sleep(1); h.tap_id('field'); h.timed('type', text='way one'); check('an app works there', 'way one' in h.tree('12b-tree')); h.shot('12b-screen')
     a = h.timed('open', package='com.autark.probe.remote'); time.sleep(1); note('after it', h.timed('state')); h.shot('12c-remote')
-    if SHARED: check('an app that refuses such screens is told', a.get('code') == 'unavailable' and 'screen "main"' in a.get('error', ''), a)
+    if SHARED or sdk >= 36: check('an app that refuses such screens is told', a.get('code') == 'unavailable' and 'screen "main"' in a.get('error', ''), a)
     else: check('such an app opens on a plain screen', a.get('opened') == 'com.autark.probe.remote', a)
     a = h.timed('open', package='com.autark.probe.agent'); check('the next app opens after it', a.get('opened') == 'com.autark.probe.agent', a); time.sleep(1); check('as it was left', 'way one' in h.tree())
     b = Helper(); check('a second helper beside it', b.info.get('ok') is True, b.info); check('each has its own pairing', len(pairings()) == (2 if SHARED else 0), pairings())
