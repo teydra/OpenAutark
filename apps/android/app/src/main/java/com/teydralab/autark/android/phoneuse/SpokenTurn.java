@@ -115,9 +115,10 @@ final class SpokenTurn {
         boolean spoke = spokeAt > since;
         long quiet = now - Math.max(spokeAt, since);
         if (phase == Phase.STOPPABLE) {
-            if (looking) return;
             boolean more = spokeAt > looked; // said since the line, and not read yet
-            if (now - since >= (more ? STOP_MAX_MS : chance)) close();
+            if (now - since >= END_MS) close(); // a reading that does not come
+            else if (looking) return;
+            else if (now - since >= (more ? STOP_MAX_MS : chance)) close();
             else if (more && quiet >= PAUSE_MS / 2) look(now, false); // was that "stopp"?
             return;
         }
@@ -232,6 +233,7 @@ final class SpokenTurn {
     }
 
     private void finish(String line, String words) {
+        looking = false; // an answer that comes later changes nothing
         kept = words;
         if (line == null) { close(); return; }
         ends = true;
