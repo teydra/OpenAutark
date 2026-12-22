@@ -6,9 +6,10 @@
 //   node scripts/model-priors/check.mts [--table <table.json>] [--aa <openrouter-aa.json>] [--model <name>]…
 //   --live <dir>  read "now" from a recorded folder (table.mts --recorded) instead of the network
 // AA comes via OpenRouter as in table.mts: with OPENROUTER_API_KEY from its Data API, else from its public model list; the
-// key is never printed. Without --aa, AA is not checked, which fails the check: no source passes unchecked. An --aa answer
-// whose figures do not match the table's aaDigest fails as well. A source that lists a model neither then nor now marks
+// key is never printed, and in GitHub Actions, whose log is public, neither are AA's figures: only whether they are the
+// same. Without --aa, AA is not checked, which fails the check: no source passes unchecked. An --aa answer whose figures do not match the table's aaDigest fails as well. A source that lists a model neither then nor now marks
 // nothing ("–"); a model no source lists fails.
+// The workflow .github/workflows/model-priors.yml runs it once a day and after each change of the table's scripts (22.12.2026).
 // Owns: the comparison and its exit code. Never: writes a file, or changes the table.
 
 import { readFileSync } from 'node:fs';
@@ -39,9 +40,10 @@ const failed = <T,>(now: Now<T>): now is { error: string } => typeof now === 'ob
 
 /**
  * The raw figures of each model in `models`, source by source, as stored and as read now, and Arena's first places as the
- * table names them and as Arena ranks now; `differ` counts each figure that changed, came, went or could not be read.
+ * table names them and as Arena ranks now; `differ` counts each figure that changed, came, went or could not be read. A
+ * source in `unnamed` shows only that its figures are the same or differ, not what they are.
  */
-export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answer>>>, models: readonly string[], rows: readonly Row[], firsts: Now<readonly First[]>): { lines: string[]; differ: number } {
+export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answer>>>, models: readonly string[], rows: readonly Row[], firsts: Now<readonly First[]>, unnamed: readonly SourceId[] = []): { lines: string[]; differ: number } {
   const lines: string[] = [];
   let differ = 0;
   const mark = (same: boolean) => {
@@ -77,7 +79,8 @@ export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answe
       if (!names.length) lines.push(`  – ${source}: none listed, then or now – ${link}`);
       for (const figure of names) {
         const was = before.get(figure), is = after.get(figure);
-        lines.push(`  ${mark(was === is)} ${source} "${figure}": ${was ?? 'none'}${was === is ? '' : ` → now ${is ?? 'none'}`} – ${link}`);
+        const shown = unnamed.includes(id) ? (was === is ? 'the same' : 'differs') : `${was ?? 'none'}${was === is ? '' : ` → now ${is ?? 'none'}`}`;
+        lines.push(`  ${mark(was === is)} ${source} "${figure}": ${shown} – ${link}`);
       }
     }
     if (!listed && !unread) lines.push(`  ${mark(false)} no source lists it: a name that changed, or a model the sources dropped`);
@@ -125,7 +128,7 @@ export async function main(args: readonly string[], env: Env, print: (line: stri
     now[id] = await reading(async () => read(recorded ? readFileSync(path.join(recorded, recordedFile), 'utf8') : await fetchText(id, undefined, env)), recorded ? 1 : TRIES);
   }
   const firsts = await reading(async () => FIRSTS.read(recorded ? readFileSync(path.join(recorded, FIRSTS.file), 'utf8') : await FIRSTS.text()), recorded ? 1 : TRIES);
-  const compared = compare(stored, now, values.model?.length ? values.model : CHECKED, rows, firsts);
+  const compared = compare(stored, now, values.model?.length ? values.model : CHECKED, rows, firsts, env.GITHUB_ACTIONS === 'true' ? ['aa'] : []);
   const differ = compared.differ + (notBuiltFrom ? 1 : 0);
   const shown = path.relative(process.cwd(), file);
   print(`The raw figures of ${shown && !shown.startsWith('..') ? shown : file} against the sources now${recorded ? ` (as recorded in ${recorded})` : ''}: stored → now.`);

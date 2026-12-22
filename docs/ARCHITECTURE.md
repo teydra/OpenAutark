@@ -2057,6 +2057,22 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   nothing to do; otherwise it tries for 3 minutes while the maker's device is not reachable, says why, and never prints
   the code; a refused code ("expired", "used already", "not valid") ends at once with that reason and the runtime stays
   up. A runtime started with a code makes no Manager of its own (`start: 'join'`). See *Cloud PC / headless Linux* (§15).
+* **Claude cloud machine** (2.1.107, 22.12.2026; `runtime/cloud/*`, `shared/model/cloud-machine.ts`, `ui/settings/CloudMachineRows.tsx`):
+  a Linux VM of a Claude Code cloud session that takes whole jobs. It is **no device**: no number, no key, no `devices` row, so
+  sync, calls and tools with a `device` cannot reach it. Its record (kv `cloud.machines`) and jobs (kv `cloud.jobs`, the last 20
+  ended ones) stay on the PC that started it. *Channel* (`cloud/claude/channel.ts`, behind the interface `cloud/channel.ts`):
+  `claude --cloud` in a window starts it, because Claude Code's folder and upload questions are the person's; `claude -p --cloud
+  <session>` with the message on stdin sends; `claude -p --teleport <session>` reads the transcript, calls no model and wakes
+  nothing. *Proof*: the session starts from a small repository Autark writes (`job-bundle.ts`, `resources/cloud/runner.mjs`). Its
+  hooks do what the `<autark-job>` blocks of a message say, in the prompt's place, so no model reads a script or a file, and
+  answer with one signed line (`marker.ts`, HMAC with the machine's key). Every state and result comes from such a line, never
+  from what a model wrote. *A job* (`jobs.ts`): files, then the script; a model turn that only runs a waiting command keeps the
+  VM awake (idle, it sleeps after five minutes and a running job is lost); at the end the named files come back in pieces,
+  each checked by its sha256, below `cloud/<job>/` of the workspace. The job's id makes a second delivery harmless; a job
+  that failed is not repeated. Asleep is read off the clock. The machine is looked at only while it starts, while a job is open,
+  or on Check again. *Agents*: `cloud.run` and `cloud.job` (`cloud/tools.ts`), which refuse handles, stored secrets, keys and
+  kept folders; the job's agent is woken once at its end, and until then the job counts as its task's coming wake
+  (`tasks/ownership.ts`). Limits: 25 MB in, 5 MB out, no live screen.
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
   (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes
@@ -3445,7 +3461,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Connectors | `runtime/apps/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
-| Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
+| Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `runtime/cloud/*` (the Claude cloud machine, no device), `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
 | Shell, header, menus, settings | `ui/shell/*`, `ui/lib/{header,header-model,context-menu,dialog}.tsx`, `ui/lib/backdrop-dim.ts`, `ui/settings/*` (`SecurityPage.tsx`, `search-marks.ts`, `settings-words.ts`), `ui/styles/*`, `main/title-bar.ts` |

@@ -7,6 +7,8 @@
 //     Accept opens the small form with the device's name prefilled; Accept there makes Tower a device row – with its
 //     number before its name and its user's name in the line under it (identity-sync P4);
 //   * a device row's "…" menu: Rename (inline) saves devices.rename;
+//   * the Cloud machine group: without a signed-in Claude Code plan Start says the next step in its row and opens nothing; a
+//     machine that is there shows its state in one sentence, takes a new name and is removed after a question;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
 // Discovery stays on loopback (WORKFORCE_DISCOVERY_TARGETS, each runtime on its own 127.0.0.x).
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
@@ -17,6 +19,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect, startRuntime } from '../e2e/lib/runtime-client.mjs';
@@ -76,6 +79,47 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
   assert.equal(await devices.getByRole('textbox').count(), 0, 'no code field inside a company');
   assert.equal(await devices.getByText('On this network', { exact: false }).count(), 0, 'no list of devices on this network');
   await shot('devices-01-light');
+
+  // The cloud machine (2.1.107). No Claude Code is signed in here, so Start may only say so.
+  const cloud = page.locator('#settings-cloud');
+  await cloud.waitFor({ timeout: 15_000 });
+  await cloud.scrollIntoViewIfNeeded();
+  assert.ok(!(await rpc.call('accounts.list')).some((one) => one.provider === 'claude' && one.auth === 'cli' && one.state === 'ok'), 'no Claude Code plan in a test profile');
+  await cloud.getByRole('button', { name: 'Start', exact: true }).click();
+  await cloud.getByText('Sign in to Claude Code first').waitFor({ timeout: 10_000 });
+  assert.deepEqual(await rpc.call('cloud.list'), [], 'nothing was started');
+  await shot('devices-02-cloud-sign-in');
+  const store = async (change) => { // a machine as this PC's runtime keeps it, read by a fresh page
+    const db = new DatabaseSync(path.join(profile, 'workforce.db'), { timeout: 5000 });
+    const ago = Date.now() - 10 * 60_000;
+    const machine = { id: 'cm_uitest01', name: 'Cloud machine', account: 'acc_none', session: 'session_01UiTest', key: 'KEY-NOBODY-SEES', startedAt: ago, state: 'ready', since: ago, activeAt: ago, ...change };
+    db.prepare('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(ns, key) DO UPDATE SET value = excluded.value').run('cloud.machines', machine.id, JSON.stringify(machine), ago);
+    db.close();
+    await page.reload();
+    await cloud.waitFor({ timeout: 30_000 });
+    await cloud.scrollIntoViewIfNeeded();
+  };
+  await store({});
+  await cloud.getByText('Asleep – wakes with the next job').waitFor({ timeout: 10_000 });
+  assert.equal(await cloud.getByRole('button', { name: 'Start', exact: true }).count(), 0, 'one machine, no second Start');
+  assert.doesNotMatch(JSON.stringify(await rpc.call('cloud.list')), /KEY-NOBODY-SEES/);
+  await shot('devices-02b-cloud-asleep');
+  const cloudMenu = async (name) => { await cloud.locator('.device-more').click(); await page.locator('.menu[aria-label="Context menu"]').getByRole('menuitem', { name }).click(); };
+  await assert.rejects(rpc.call('cloud.rename', { id: 'cm_uitest01', name: 'x' }), /person's own step/, 'no script renames it, only the window');
+  await cloudMenu('Rename');
+  await cloud.getByRole('textbox', { name: 'Machine name' }).fill('Build box');
+  await cloud.getByRole('textbox', { name: 'Machine name' }).press('Enter');
+  await cloud.locator('.set-row-label', { hasText: 'Build box' }).waitFor({ timeout: 10_000 });
+  await store({ name: 'Build box', state: 'failed', why: 'gone' });
+  await cloud.getByText('Not reachable: Its session no longer exists. Try again starts a new one.').waitFor({ timeout: 10_000 });
+  assert.equal(await cloud.getByRole('button', { name: 'Try again' }).count(), 1);
+  await shot('devices-02c-cloud-gone');
+  await cloudMenu('Remove');
+  await cloud.getByText('Remove Build box?').waitFor({ timeout: 5_000 });
+  await shot('devices-02d-cloud-remove');
+  await cloud.getByRole('button', { name: 'Remove', exact: true }).click();
+  await cloud.getByRole('button', { name: 'Start', exact: true }).waitFor({ timeout: 10_000 });
+  assert.deepEqual(await rpc.call('cloud.list'), []);
 
   // Tower enters My ID: the request row with the same code; Accept… opens the form, Accept there makes Tower a device row.
   const out = await tower.client.call('remote.connect', { code: myId }).catch((error) => { t.diagnostic(`Tower found nobody: ${error.message}`); return undefined; });

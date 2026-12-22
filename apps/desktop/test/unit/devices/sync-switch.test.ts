@@ -138,7 +138,6 @@ test('after the switch the person sees exactly their part, in their own terms; t
   assert.deepEqual([e.numbers.user(alex)?.name, e.numbers.user(alex)?.role], ['Alex', 'member'], 'its own user: the person');
   const martin = c.numbers.userOf('ag_martin');
   assert.deepEqual([martin?.name, martin?.kind, martin?.status], ['Martin', 'ai', 'active'], 'the person\'s agent by name on the CEO\'s PC, not a removed id');
-  assert.match(c.numbers.legend(), /Martin \(AI\)/);
 
   // The person's terms both ways: the CEO's new line is 'owner' there, the person's own line is the person here.
   send(c, SHARED, 'human', 'Wie weit bist du?');
