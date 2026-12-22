@@ -248,7 +248,7 @@ test('a recording an older Autark held back as "check needed" goes in like any o
 
 test('a phone stopping part-way says that part of it may be in; a phone refusing before touching says nothing was', async () => {
   const cases = [
-    [new WorkforceError('timeout', 'The phone did not answer.'), /stopped part-way \(The phone did not answer\.\)\. Part of it may have reached the screen/],
+    [new WorkforceError('timeout', 'The phone did not answer.'), /stopped part-way \(The phone did not answer\.\)\. Part of it may have reached the screen, so digits of a code may stand in its field already: I look, and empty the field before/],
     [new WorkforceError('conflict', 'The screen size changed (the phone turned?). Nothing was touched.'), /^Not entered: The screen size changed/],
   ] as const;
   for (const [error, said] of cases) {

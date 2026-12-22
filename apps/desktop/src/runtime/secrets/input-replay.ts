@@ -159,7 +159,7 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
     const why = error instanceof Error ? error.message.slice(0, 200) : 'the device refused the step';
     const sent = !(error instanceof WorkforceError && (error.code === 'conflict' || error.code === 'bad_request') && /nothing was touched/i.test(why));
     await log('replay', `stopped: ${why}`);
-    return { ok: false, text: sent ? `It stopped part-way (${why}). Part of it may have reached the screen; I look before I enter it again.` : `Not entered: ${why}` };
+    return { ok: false, text: sent ? `It stopped part-way (${why}). Part of it may have reached the screen, so digits of a code may stand in its field already: I look, and empty the field before I enter it again.` : `Not entered: ${why}` };
   }
 
   // What the screen shows then, looked at a few times for up to AFTER_MS.
