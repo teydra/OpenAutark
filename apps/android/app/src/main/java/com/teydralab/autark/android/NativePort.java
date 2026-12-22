@@ -26,7 +26,8 @@
 // own:true, title, text} goes to every new page and as the answer (Settings › General shows it, ui/lib/phone-usage.ts); only the
 // page's 'usage' {on, set:true} – the person's tap – changes it. A 0.3.71/0.3.72 page's {on:true, carried:true} is dropped unanswered (an answer would loop).
 // 16.12.2026 (task 2.1.29): 'hotword' {on?} sets the phone's "Hey Autark" switch (phoneuse/Hotword) and {t:'hotword', on,
-// available, title, text, always, alwaysTitle, alwaysText} goes to every new page ({always} the second switch, b1 G2), as the answer and when the app comes to the front (Settings › General).
+// available, title, text, always, alwaysTitle, alwaysText, locked, lockedTitle, lockedText} goes to every new page ({always} the second
+// switch, b1 G2; {locked} the third, 22.12.2026: also while the phone is locked), as the answer and when the app comes to the front (Settings › General).
 // 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is
 // answered 'beta' {on} – so the page knows that this app follows it.
 // 28.11.2026 (task_ce8270pp, "Include phone audio"): 'phoneAudio' {on?} sets the phone's switch (phoneuse/PhoneAudio) and
@@ -249,7 +250,8 @@ final class NativePort {
         try {
             send(new JSONObject().put("t", "hotword").put("on", Hotword.on(activity)).put("available", Hotword.available(activity))
                 .put("title", Hotword.title()).put("text", Hotword.text(activity))
-                .put("always", Hotword.always(activity)).put("alwaysTitle", Hotword.alwaysTitle()).put("alwaysText", Hotword.alwaysText()));
+                .put("always", Hotword.always(activity)).put("alwaysTitle", Hotword.alwaysTitle()).put("alwaysText", Hotword.alwaysText())
+                .put("locked", Hotword.locked(activity)).put("lockedTitle", Hotword.lockedTitle()).put("lockedText", Hotword.lockedText()));
         } catch (JSONException ignored) { /* never for these values */ }
     }
 
@@ -561,7 +563,8 @@ final class NativePort {
                 if (in.has("on")) UpdateCheck.beta(activity, in.optBoolean("on"));
                 try { send(new JSONObject().put("t", "beta").put("on", UpdateCheck.beta(activity))); } catch (JSONException ignored) { /* never for a boolean */ }
                 break;
-            case "hotword": if (in.has("always")) Hotword.setAlways(activity, in.optBoolean("always")); if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break; // always: b1 G2
+            case "hotword": if (in.has("locked")) Hotword.setLocked(activity, in.optBoolean("locked"));
+                if (in.has("always")) Hotword.setAlways(activity, in.optBoolean("always")); if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break; // always: b1 G2
             case "mic.start": micStart(text(in, "id")); break;
             case "mix.start": mixStart(text(in, "id")); break;
             case "mix.stop": mixStop(text(in, "id")); break;

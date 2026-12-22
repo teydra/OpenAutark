@@ -4,9 +4,14 @@
 // microphone that stays open, with the app's own small net (WordEar) – no recognizer of the phone, whose one utterance at a
 // time opened and closed the microphone and was deaf in between (CEO 19.12.2026). While the switch is on, the service
 // holds the microphone with its notice and an Off (KeepAlive.hotword, set while the app is in front, as Android 14+ wants);
-// TodoButton runs the listener while the bubble shows on a lit screen outside the app and no take uses the microphone, and on
-// the words does what the mic button does. Never: the microphone open while the switch is off, sound that leaves the phone
-// before the words were heard, or listening with the screen off.
+// TodoButton runs the listener while the bubble shows on a lit screen outside the app and no take uses the microphone, and
+// WakeTalk does what is said after the words. 22.12.2026 (task 2.1.99, Stanislaus: "wenn dieses Hey Autark auch funktionieren würde,
+// wenn das Ding im Lockscreen oder Bildschirm aus ist"): a switch of its own for the locked phone (LOCKED), off by default –
+// it costs battery day and night, and anybody near the phone can say the words (what they may do there: BubbleLock).
+// Weighed and not taken: becoming the phone's default assistant (VoiceInteractionService) – it would take the person's own
+// assistant from the side key, and Android gives its hardware listener only to apps the phone's maker installed.
+// Never: the microphone open while the switch is off, sound that leaves the phone before the words were heard, or listening
+// on a locked phone or with the screen off without LOCKED.
 package com.teydralab.autark.android.phoneuse;
 
 import android.Manifest;
@@ -25,6 +30,8 @@ public final class Hotword {
     /** Gap b1 G2: the second switch, "Without the words" – any voice starts a take and its first seconds decide whether it was
      *  meant for me (VoiceStart, WakeCheck with Addressed). Off by default; only while KEY is on. */
     static final String ALWAYS = "hotword_always";
+    /** The third switch, "Also while the phone is locked". Off by default; only while KEY is on. */
+    static final String LOCKED = "hotword_locked";
     /** MainActivity's request code for the microphone the switch needs. */
     public static final int MIC_REQUEST = 49;
     /** TodoButton looks again this often while the switch is on (a take ended, the screen came on). */
@@ -67,6 +74,21 @@ public final class Hotword {
     /** The page's second switch (in front); the listener starts anew with its new ear (TodoButton). */
     public static void setAlways(Context context, boolean on) { place(context).edit().putBoolean(ALWAYS, on).apply(); }
 
+    /** "Also while the phone is locked": on, and the first switch on too. */
+    public static boolean locked(Context context) { return on(context) && place(context).getBoolean(LOCKED, false); }
+
+    public static String lockedTitle() { return "Also while the phone is locked"; }
+
+    /** What is heard, what leaves the phone, what a stranger could do, what it costs – in the page's row, before the switch. */
+    public static String lockedText() {
+        return "Also with the screen off. This phone listens for the words only; nothing is stored or sent before them. What you say then goes to the "
+                + "speech recognition you chose. Anyone near the phone can call, join a meeting or send a request that way; your agents are told that it "
+                + "may not be you and to read nothing private aloud. Uses battery day and night.";
+    }
+
+    /** The page's third switch (in front); TodoButton follows it at once. */
+    public static void setLocked(Context context, boolean on) { place(context).edit().putBoolean(LOCKED, on).apply(); }
+
     /** The row's one line: what it costs, or what is missing. */
     public static String text(Context context) {
         if (!supported()) return "Needs Android 10 or newer.";
@@ -107,9 +129,12 @@ public final class Hotword {
         KeepAlive.hotword(context, on(context) && Mic.allowed(context));
     }
 
+    /** Whether any voice starts it now: never on the locked phone, where nobody sees what it does with a television's. */
+    static boolean anyVoice(Context context, boolean locked) { return !locked && always(context); }
+
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words). */
-    static WakeWord listener(Context context) {
-        WakeEar.Spotter ear = always(context) ? new VoiceStart() : new WordEar(net(context)); // b1 G2: any voice, else the words
+    static WakeWord listener(Context context, boolean locked) {
+        WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context)); // b1 G2: any voice, else the words
         return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS));
     }
 

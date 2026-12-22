@@ -151,7 +151,7 @@ public final class BubbleTargetTest {
         check(method(button, "private void renderHead()").contains("openRow == null ? BubbleChat.destination() : BubbleChat.destination(BubbleNow.name(openRow))"), "the visible send target is Tasks, or the row that is open");
         check(!method(button, "private boolean holdStart()").contains("BubbleChat.destination()"), "the hold shows no destination toast – the red ring says it listens (20.12.2026)");
         String call = method(button, "private void call()");
-        check(call.contains("PhoneRoutes.call(headId)") && call.contains("MainActivity.callBehind(route)") && method(button, "private void callInApp()").contains("putExtra(PhoneRoutes.EXTRA, callRoute)"), "the call opens the page call in the head's chat, behind the panel or in the app");
+        check(call.contains("PhoneRoutes.call(headId)") && call.contains("startCall(link, headId, headTitle, route,") && method(button, "private void startCall(").contains("MainActivity.callBehind(route)") && method(button, "private void callInApp()").contains("putExtra(PhoneRoutes.EXTRA, callRoute)"), "the call opens the page call in the head's chat, behind the panel or in the app");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
         String render = method(button, "private void renderHead()");
         check(render.contains("renderCallIcon();") && method(button, "private void renderCallIcon()").contains("callIcon.setContentDescription(on ? \"End call\" : BubbleTarget.calls(headId, headGone, headTitle))") && !render.contains("callLine"), "the call button says whom it rings to TalkBack; no line under it (20.12.2026)");

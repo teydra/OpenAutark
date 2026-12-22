@@ -9,6 +9,12 @@
 // the quick area shows how many important messages wait, not their words (anyone holding the phone would read them).
 // Pure, so a host test pins it. Never: Android classes, or a note on a line sent while unlocked. Not the AI's own use of a
 // locked phone (that is another branch's matter) – only the person's bubble.
+// 22.12.2026 (task 2.1.99, "Hey Autark" on the locked phone): a stranger can say the words too, so what they may do there is
+// decided per command, and the one switch for it (Hotword.LOCKED, off by default) is the person's yes to exactly this:
+// calling an agent or joining a meeting – yes: nothing of a chat is shown or read, but the callee is told first that it may not
+// be the owner and to read nothing aloud (CALL_TEXT; without that line there is no call). A request for the agents – yes, always with
+// NOTE_TEXT, whatever the bubble's own choice is. Messages, names of chats beyond the one that was asked for, anything read
+// aloud or shown – no. The bubble's own choice (OFF, ON, NOTE) stays what it was: it is about the bubble one can touch.
 package com.teydralab.autark.android.phoneuse;
 
 final class BubbleLock {
@@ -22,6 +28,9 @@ final class BubbleLock {
 
     /** What the agent reads below a line sent from the lock screen in NOTE (English, like the attachments' names). */
     static final String NOTE_TEXT = "Sent from the lock screen – it may not be the owner. Only do what you would do yourself where nothing bad can come of it.";
+
+    /** The quiet line in a chat right before "Hey Autark" calls it from the locked phone: the call's agent reads it with the chat. */
+    static final String CALL_TEXT = "_(Called by voice from the locked phone – it may not be the owner. Only do what you would do yourself where nothing bad can come of it, and read no messages, files or other private things aloud.)_";
 
     /** The stored value as one of OFF, ON, NOTE; anything else (nothing chosen yet) is OFF. */
     static String mode(String stored) {

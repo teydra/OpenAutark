@@ -137,11 +137,11 @@ public final class DotCallTest {
         String base = "app/src/main/java/com/teydralab/autark/android/";
         String button = source(base + "phoneuse/TodoButton.java");
         // 22.12.2026: the page behind the panel is asked first; neither the panel closes nor the app opens for it
-        String tapped = method(button, "private void call()");
-        int behind = tapped.indexOf("MainActivity.callBehind(route)"), quiet = tapped.indexOf("DotCall.PHONE.askQuiet("), other = tapped.indexOf("else callInApp();");
+        String tapped = method(button, "private void call()"), begun = method(button, "private void startCall(");
+        int behind = begun.indexOf("behind && MainActivity.callBehind(route)"), quiet = begun.indexOf("DotCall.PHONE.askQuiet("), other = begun.indexOf("else callInApp();");
         check(behind > 0 && quiet > behind && other > quiet, "the living page takes the call, else the app");
-        check(!tapped.contains("collapse()") && !tapped.contains("UnlockThen.open"), "the tap itself neither folds the panel nor opens the app");
-        check(tapped.contains("!locked() && MainActivity.callBehind(route)"), "a locked phone keeps the way through its lock");
+        check(!(tapped + begun).contains("collapse()") && !(tapped + begun).contains("UnlockThen.open"), "the tap itself neither folds the panel nor opens the app");
+        check(tapped.contains("startCall(link, headId, headTitle, route, look == Look.PANEL && !locked());"), "a tap on a locked phone keeps the way through its lock");
         check(method(button, "private void checkCall()").contains("DotCall.Over.APP") && method(button, "private void checkCall()").contains("callInApp();"), "a page that did not take it: the app comes up");
         String asked = method(button, "private void callInApp()");
         check(asked.contains("DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime())"), "the bubble's call asks to be brought back");

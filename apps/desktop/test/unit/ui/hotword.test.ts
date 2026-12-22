@@ -5,7 +5,8 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readHotword, setHotword, setHotwordAlways } from '../../../src/ui/lib/hotword.ts';
+import { readFileSync } from 'node:fs';
+import { readHotword, setHotword, setHotwordAlways, setHotwordLocked } from '../../../src/ui/lib/hotword.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { SECTIONS } from '../../../src/ui/settings/sections.ts';
 
@@ -42,6 +43,23 @@ test('gap b1 G2: the second switch, listening without the words, only from an ap
   adoptPort(channel.port1);
   assert.equal(setHotwordAlways(true), true);
   assert.deepEqual(await got, { t: 'hotword', always: true });
+});
+
+test('the third switch, also while the phone is locked, only from an app that knows it, and its whole text fits', async () => {
+  const java = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java', import.meta.url), 'utf8');
+  const said = java.slice(java.indexOf('String lockedText()'), java.indexOf('public static void setLocked('));
+  const text = [...said.matchAll(/"([^"]*)"/g)].map((part) => part[1]).join('');
+  assert.ok(text.endsWith('day and night.'), 'the app\'s own text');
+  const state = readHotword({ t: 'hotword', on: true, available: true, locked: false, lockedTitle: 'Also while the phone is locked', lockedText: text });
+  assert.deepEqual(state?.locked, { on: false, title: 'Also while the phone is locked', text }, 'nothing of it is cut off');
+  assert.equal(readHotword({ t: 'hotword', on: true, available: true })?.locked, undefined, 'an older app: no row');
+  assert.equal(setHotwordLocked(true), false);
+  const channel = new MessageChannel();
+  open.push(channel.port2);
+  const got = new Promise<unknown>((resolve) => { channel.port2.onmessage = (event: MessageEvent) => resolve(JSON.parse(event.data as string)); });
+  adoptPort(channel.port1);
+  assert.equal(setHotwordLocked(true), true);
+  assert.deepEqual(await got, { t: 'hotword', locked: true });
 });
 
 test('Settings search finds the switch under General', () => {

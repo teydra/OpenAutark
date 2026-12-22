@@ -29,6 +29,7 @@ public final class SpokenTurnTest {
         }
 
         @Override public void look(boolean last, String action, List<String> among) { did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among)); }
+        @Override public void ready() { did.add("ready"); }
         @Override public void say(String line) { did.add("say " + line); }
         @Override public void call(String chat, String name) { did.add("call " + chat); }
         @Override public void send(String text) { did.add("send " + text); }
@@ -77,7 +78,15 @@ public final class SpokenTurnTest {
         check(f.speak(2_000).quiet(1_400).told().equals("look"), "the next pause looks again");
         f.speak(1_000);
         check(f.answer(thomas()).told().isEmpty() && f.quiet(1_400).told().equals("look"), "\"Call Thomas … back tomorrow\": the answer to the first half starts nothing");
-        check(f.answer(said("send", "text", "Build it")).told().equals("send Build it | say Sent.") && f.spoken().told().equals("over"), "the send words send");
+        check(f.answer(said("send", "text", "Build it")).told().equals("send Build it") && f.quiet(3_000).told().isEmpty(), "the send words send");
+        f.turn.sent(true);
+        check(f.told().equals("say Sent.") && f.spoken().told().equals("over"), "and it says so once the phone keeps it for the agents");
+        f = new Fake(false, true);
+        f.speak(3_000).quiet(1_400).answer(said("send", "text", "Build it")).told();
+        f.turn.sent(false);
+        check(f.told().startsWith("say Not sent.") && f.spoken().told().equals("over kept:"), "no room for it: it says that instead, and the words stay");
+        f = new Fake(false, false);
+        check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "Build it")).told().equals("look | send Build it | over"), "unlocked the panel shows it: no line");
 
         // quiet for long without the send words: locked it says so and keeps the words, unlocked they simply stay in the line
         f = new Fake(false, true);
@@ -88,8 +97,16 @@ public final class SpokenTurnTest {
         f.speak(3_000).quiet(1_400).answer(said("more")).quiet(SpokenTurn.END_MS).told();
         check(f.answer(said("request", "text", "Build it")).told().equals("over kept:Build it"), "unlocked: no line, they stand in the field");
 
+        // only the words: it soon shows that it listens, once, and does not when the PC did not answer
+        f = new Fake(false, true);
+        check(f.quiet(1_200).told().equals("look") && f.answer(said("request", "text", "")).told().equals("ready"), "it listens");
+        check(f.speak(1_600).quiet(1_400).told().equals("look") && f.answer(said("request", "text", "")).told().isEmpty(), "said once");
+        f = new Fake(false, true);
+        check(f.quiet(1_200).answer(null).told().equals("look"), "no answer: it does not say that it listens");
+
         // nobody says anything
         f = new Fake(false, true);
+        f.quiet(1_200).answer(said("request", "text", "")).told();
         check(f.quiet(SpokenTurn.NOTHING_MS).told().equals("look last") && f.answer(said("request", "text", "")).told().equals("over"), "silence after the words: over without a line");
 
         // a question back; its answer is read as one, at most twice

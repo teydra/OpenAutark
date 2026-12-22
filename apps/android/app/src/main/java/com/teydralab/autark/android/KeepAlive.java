@@ -33,8 +33,9 @@
 // running" with End (which also ends the session and Telecom's connection), until the page's voice is over; a type Android refuses
 // (phoneCall without a Telecom call, microphone from the background) goes first-refused-first and the plainer ones stay.
 // 16.12.2026 (task 2.1.29, "Hey Autark"): while this phone's switch is on (phoneuse/Hotword) the service is also of type microphone
-// – set while the app is in front – and, with no voice live, its notice is "Listening for “Hey Autark”" with Off; no wake lock (the
-// listener runs only with the screen on). holdsMicrophone stays the page's voice alone.
+// – set while the app is in front – and, with no voice live, its notice is "Listening for “Hey Autark”" with Off. The
+// wake lock for the locked phone's listener (22.12.2026, Hotword.LOCKED) is TodoButton's, which knows when it is dark. holdsMicrophone
+// stays the page's voice alone.
 // Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;
 

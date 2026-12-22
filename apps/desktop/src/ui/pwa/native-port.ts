@@ -31,7 +31,7 @@
 // (replayed); a dictation take's mixed source: page → app mix.start {id}, mix.stop {id}; app → page mix.started, mix.pcm,
 // mix.failed, mix.alone, mix.lost, each with the take's id (lib/phone-audio.ts).
 // HOTWORD 16.12.2026: page → app {t:'hotword', on?}, app → page {t:'hotword', on, available, title, text} (replayed) –
-// the phone's "Listen for 'Hey Autark'" switch (lib/hotword.ts); an older app never answers and the row stays hidden.
+// the phone's "Listen for 'Hey Autark'" switch and, as always? and locked? with their title and text, its two more (lib/hotword.ts); an older app never answers and the row stays hidden.
 // BETA 19.12.2026: page → app {t:'beta', on}, app → page {t:'beta', on} – the person's "Beta versions" (lib/beta.ts).
 // UPDATE: app → page update.idle {id}; page → app update.idle {id, ready}, a fresh readiness reply before a silent update.
 // CLIP 01.12.2026: page → app clip {id} (the clipboard's picture, read at a tap), app → page clip {id, name, mime, data} or

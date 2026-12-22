@@ -65,7 +65,7 @@ public final class WakeWordTest {
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");
         check(hotword.contains("new WakeEar(new Mic(context, true), ear,") && hotword.contains(": new WordEar(net(context))"), "the app's own ear on one open microphone");
-        check(hotword.contains("always(context) ? new VoiceStart()") && hotword.contains("getBoolean(ALWAYS, false)"), "without the words only by its own switch, off by default (b1 G2)");
+        check(hotword.contains("anyVoice(context, locked) ? new VoiceStart()") && hotword.contains("return !locked && always(context);") && hotword.contains("getBoolean(ALWAYS, false)"), "without the words only by its own switch, off by default (b1 G2)");
         String manifest = source("app/src/main/AndroidManifest.xml");
         check(!hotword.contains("SpeechRecognizer") && !manifest.contains("android.speech.RecognitionService"),
                 "no recognizer of the phone: it opened and closed the microphone for every utterance and was deaf in between");
@@ -75,7 +75,9 @@ public final class WakeWordTest {
         }
         String port = source("app/src/main/java/com/teydralab/autark/android/NativePort.java");
         check(port.contains("if (in.has(\"on\")) Hotword.set(activity, in.optBoolean(\"on\")); sendHotword();"), "the page sets the switch and hears the answer");
-        check(port.contains("case \"hotword\": if (in.has(\"always\")) Hotword.setAlways(activity, in.optBoolean(\"always\"));"), "and the second one, before the answer (b1 G2)");
+        check(port.contains("if (in.has(\"always\")) Hotword.setAlways(activity, in.optBoolean(\"always\"));"), "and the second one, before the answer (b1 G2)");
+        check(port.contains("case \"hotword\": if (in.has(\"locked\")) Hotword.setLocked(activity, in.optBoolean(\"locked\"));"), "and the third");
+        check(hotword.contains("return on(context) && place(context).getBoolean(LOCKED, false);"), "on the locked phone only by a switch of its own, off by default (22.12.2026)");
         String keep = source("app/src/main/java/com/teydralab/autark/android/KeepAlive.java");
         check(keep.contains("mic = on || hotword;"), "the service holds the microphone while it listens");
         check(keep.contains("listen == listening && micHeld == mic) return;"), "a microphone type Android refused is asked for again");
@@ -83,11 +85,20 @@ public final class WakeWordTest {
 
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String follow = part(button, "    private void followWake() {", "    private void listen() {");
-        check(follow.contains("boolean on = !closed && Hotword.on(service), shown = root != null && !locked();")
+        check(follow.contains("boolean on = !closed && Hotword.on(service);")
                 && follow.contains("if (!on) { stopWake(); return; }") && follow.indexOf("if (!on)") < follow.indexOf("listen();"),
                 "switched off the microphone is not opened");
         check(follow.contains("if (!shown) stopWake();") && follow.contains("if (appFront || micBusy()) stopWake();"),
-                "no listening without the bubble, in the app, locked or with the microphone busy");
+                "no listening without the bubble, in the app or with the microphone busy");
+        check(follow.contains("boolean shown = !dark ? root != null : Hotword.locked(service) && UseLink.linked() != null && !place.getBoolean(HIDDEN, false);"),
+                "locked or dark only with that switch, and never for a bubble the person put away");
+        check(follow.contains("if (dark && shown) stayAwake();") && button.contains("wakeAwake.acquire(3 * Hotword.CHECK_MS);"), "the dark phone's processor stays on only while it listens, by a time limit");
+        // on the locked phone it may not be the owner (BubbleLock): the callee hears so before the call, the agents with the request
+        String voice = part(button, "    private void callByVoice(", "    private boolean spokenCall;");
+        String dark = voice.substring(voice.indexOf("if (!dark)"));
+        check(dark.contains("BubbleLock.CALL_TEXT") && dark.indexOf("messages.send") < dark.indexOf("told = true;") && dark.contains("if (may) startCall("),
+                "no call from the locked phone without the line that says so");
+        check(part(button, "    private void sendLocked(", "    // ----").contains("new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, null)"), "nor a request");
         // second review of PR 837, finding B: every look goes through the pace, so the switch, a new screen-on and Autark in
         // front start a lost microphone's pause anew (WakePaceTest), before a switched-off look returns
         int pace = follow.indexOf("boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, shown, appFront);");
@@ -121,7 +132,7 @@ public final class WakeWordTest {
         check(button.contains("if (wakeTake) wakeDictate();"), "as soon as the panel's field is there");
         String start = part(button, "    private void startDictation(", "    private void showWaves(");
         check(start.indexOf("stopWake();") >= 0 && start.indexOf("stopWake();") < start.indexOf("new Mic(service)"), "the mic's take: the listener lets go first");
-        check(start.contains("said != null ? said :") && start.contains("mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]), Hotword.always(service));") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
+        check(start.contains("said != null ? said :") && start.contains("mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]), !talks);") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
         String hold = button.substring(0, button.indexOf("holdTake = take;"));
         check(hold.lastIndexOf("stopWake();") > hold.lastIndexOf("mine[0] = new Dictation("), "the dot's hold: the listener lets go before it records");
         String record = part(button, "    private void recordAudio() {", "note.start()");

@@ -22,11 +22,13 @@ final class SpokenTurn {
     interface Phone {
         /** Hears what was said so far and has the PC read it (calls.said); its answer comes to answer(), or null when there was none. */
         void look(boolean last, String action, List<String> among);
+        /** The words were understood and nothing came after them yet: it listens. */
+        void ready();
         /** Says the line aloud (or shows it); spoken() follows once it was said. */
         void say(String line);
         /** Starts the call in this chat, or joins the meeting there. */
         void call(String chat, String name);
-        /** A finished request: for the agents. */
+        /** A finished request: for the agents. On the locked phone sent() follows. */
         void send(String text);
         /** The turn is over. `kept`: words that were not sent and wait in the bubble's line ("": all that was said, which the
          *  PC did not read), or null. */
@@ -35,6 +37,10 @@ final class SpokenTurn {
 
     /** A pause after which the words so far are looked at. Shorter ones are a breath within a sentence. */
     static final long PAUSE_MS = 1_200;
+    /** Only "Hey Autark" was said, and then quiet: looked at sooner, so the phone can show that it listens (ready). */
+    static final long FIRST_MS = 700;
+    /** The words' own sound still comes out of the listener's memory (WakeEar.take): that is not the person going on. */
+    static final long WORDS_MS = 400;
     /** Nobody said anything after "Hey Autark". */
     static final long NOTHING_MS = 8_000;
     /** The person began and is quiet: as long as somebody thinks about the next sentence. */
@@ -52,7 +58,7 @@ final class SpokenTurn {
     private final boolean german, locked;
     private Phase phase = Phase.OVER;
     private long since, looked;
-    private boolean looking, last, talked;
+    private boolean looking, last, talked, first;
     private int asks;
     private String action;
     private List<String> among = Collections.emptyList();
@@ -69,7 +75,8 @@ final class SpokenTurn {
     /** The words "Hey Autark" were just heard. */
     void begin(long now) {
         phase = Phase.LISTENING;
-        since = looked = now;
+        since = looked = now + WORDS_MS;
+        first = true;
     }
 
     boolean over() { return phase == Phase.OVER; }
@@ -88,6 +95,7 @@ final class SpokenTurn {
         talked |= spoke;
         long end = action != null ? REPLY_MS : talked ? END_MS : NOTHING_MS;
         if (spokeAt > looked && quiet >= PAUSE_MS) look(now, action != null); // an answer to a question is short: read whole at once
+        else if (first && !spoke && quiet >= FIRST_MS) look(now, false);
         else if (quiet >= end) look(now, true);
     }
 
@@ -102,6 +110,8 @@ final class SpokenTurn {
     void answer(Object said, long now, long spokeAt) {
         if (!looking || phase == Phase.OVER) return;
         looking = false;
+        boolean only = first;
+        first = false;
         Map<?, ?> read = said instanceof Map ? (Map<?, ?>) said : Collections.emptyMap();
         String kind = String.valueOf(read.get("kind"));
         if (kind.equals("stop")) { finish(line("Stopped.", "Abgebrochen."), null); return; }
@@ -116,18 +126,28 @@ final class SpokenTurn {
             phase = Phase.SAYING;
             phone.say(kind.equals("join") ? line("Joining " + name + ".", "Ich gehe in " + name + ".") : line("Calling " + name + ".", "Ich rufe " + name + " an."));
         } else if (kind.equals("send") && !text.isEmpty()) {
+            if (!locked) { // the panel shows what becomes of it, as after a tap on Send
+                phase = Phase.OVER;
+                phone.send(text);
+                phone.over(null);
+                return;
+            }
             phase = Phase.SAYING;
-            ends = true;
             phone.send(text);
-            phone.say(line("Sent.", "Gesendet."));
         } else if (kind.equals("ask")) {
             ask(read, now);
         } else if (last) { // quiet for long, and nothing that acts
             if (action != null && !read.isEmpty()) finish(sorry(), null); // no answer to the question back
-            else if (read.isEmpty()) finish(line("Autark does not answer. Your words wait in the bubble.", "Autark antwortet nicht. Deine Worte warten in der Blase."), "");
+            else if (read.isEmpty()) finish(locked ? line("Autark does not answer. Your words wait in the bubble.", "Autark antwortet nicht. Deine Worte warten in der Blase.") : null, "");
             else if (text.isEmpty()) finish(talked ? sorry() : null, null);
             else finish(locked ? line("Not sent. It waits in the bubble. End with: send to Autark.", "Nicht gesendet. Es wartet in der Blase. Ende mit: send to Autark.") : null, text);
-        }
+        } else if (only && !talked && kind.equals("request") && text.isEmpty()) phone.ready();
+    }
+
+    /** The locked phone's request is kept for the agents (Outbox), or the phone had no room for it: then it stays a draft. */
+    void sent(boolean done) {
+        if (phase != Phase.SAYING || ends) return;
+        finish(done ? line("Sent.", "Gesendet.") : line("Not sent. It waits in the bubble.", "Nicht gesendet. Es wartet in der Blase."), done ? null : "");
     }
 
     private void ask(Map<?, ?> read, long now) {
