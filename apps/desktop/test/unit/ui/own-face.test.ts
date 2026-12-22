@@ -22,7 +22,8 @@ const STUBS: Record<string, string> = {
   'lib/people.ts': `import { signal } from '@preact/signals'; export const peopleMap = signal(new Map());`,
   'lib/chat-naming.ts': 'export const personLabel = (id) => id;',
   'lib/files.ts': `import { signal } from '@preact/signals'; lab.urls = signal({});
-    export const useFileUrl = (id) => (id && lab.urls.value[id]) || null; export const fileUrlReady = async (id) => 'blob:' + id;`,
+    const loaded = new Map(); export const fileBlob = (id) => loaded.get(id);
+    export const useFileUrl = (id) => (id && lab.urls.value[id]) || null; export const fileUrlReady = async (id) => { loaded.set(id, { of: id }); return 'blob:' + id; };`,
   'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { lab.calls.push([method, params]); return {}; } }; export class RpcError extends Error {}',
   'lib/ui.tsx': `export { HumanAvatar, paletteIndex } from './avatar.tsx';`,
   'lib/dialog.tsx': 'export const Dialog = () => null; export const DialogActions = () => null;',
@@ -61,7 +62,7 @@ const THUMB = 'data:image/jpeg;base64,THUMB';
 
 /** A window with these components, on a clock that moves only when the test says so. */
 function page() {
-  const lab = { calls: [] as [string, Record<string, unknown>][], reloads: 0, urls: undefined as unknown as { value: Record<string, string> } };
+  const lab = { calls: [] as [string, Record<string, unknown>][], reloads: 0, pictures: [] as string[], urls: undefined as unknown as { value: Record<string, string> } };
   let now = 0;
   const timers = new Set<{ at: number; run: () => void }>();
   const document = {
@@ -73,8 +74,10 @@ function page() {
     lab, document, console, queueMicrotask,
     setTimeout: (run: () => void, ms = 0) => { const timer = { at: now + ms, run }; timers.add(timer); return timer; },
     clearTimeout: (timer: { at: number; run: () => void }) => { timers.delete(timer); },
-    fetch: async (url: string) => ({ blob: async () => ({ url }) }),
-    createImageBitmap: async () => ({ width: 200, height: 100, close() {} }),
+    // Found in the installed 0.3.75 (22.12.2026): the desktop page's CSP (main/protocols/rules.ts, connect-src) refuses a fetch of
+    // its own blob: URL, so a thumbnail made that way was never saved. This fetch refuses it as the page does.
+    fetch: async (url: string) => { throw new TypeError(`Failed to fetch ${url}`); },
+    createImageBitmap: async (source?: { of?: string }) => { assert.ok(source?.of, 'the bytes of the picture itself'); lab.pictures.push(source.of); return { width: 200, height: 100, close() {} }; },
   });
   vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const { page: p } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -148,7 +151,8 @@ test('OwnFace: the profile\'s thumbnail at once while it is of the picture in fo
   await until('the new thumbnail is saved', () => lab.calls.length > 0 && lab.reloads > 0);
   await new Promise((resolve) => setTimeout(resolve, 20));
   const calls: unknown = JSON.parse(JSON.stringify(lab.calls)); // the call's array and params come from the bundle's realm (node:vm): compared as plain values
-  assert.deepEqual(calls, [['profiles.save', { name: 'Ada', photo: THUMB, photoOf: 'f2' }]], 'once per picture in this window');
+  assert.deepEqual(calls, [['profiles.save', { photo: THUMB, photoOf: 'f2' }]], 'once per picture in this window, without the name this window last read');
+  assert.deepEqual(lab.pictures, ['f2'], 'made from the new picture');
   assert.equal(lab.reloads, 1, 'and the lists are read again');
   companies({ id: 'p1', name: 'Ada', username: 'ada', photo: THUMB, photoOf: 'f2' });
   assert.equal(face.picture(), THUMB);
