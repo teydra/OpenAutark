@@ -41,6 +41,8 @@ export interface AnswerPost {
   /** Receipt key: the block key, or `<key>@<n>` for the n-th Done of a repeating to-do. */
   receiptKey: string;
   clientId?: string;
+  /** The devices row the person answered on (chat send's readOn). */
+  readOn?: string;
   files?: readonly AnswerFile[];
   /** Wake the author (false: a repeating to-do's later Done). */
   wake: boolean;
@@ -74,7 +76,7 @@ export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
   if (chat) try { line = s.chats.send({
     conversationId: chat, body: post.text, kind: 'answer', authorId: post.by, authorKind: human ? 'human' : post.by === SYSTEM_ID ? 'system' : 'agent', // system: a deadline's answer
     replyTo: post.message?.id, taskId: post.task?.id,
-    clientId: post.clientId ? `ans:${post.clientId}` : `ans:${post.receiptKey}`,
+    clientId: post.clientId ? `ans:${post.clientId}` : `ans:${post.receiptKey}`, ...(human && post.readOn ? { readOn: post.readOn } : {}),
     meta: { answer: { blockKey: post.receiptKey, taskId: post.task?.id, summary: post.summary, ...(post.question ? { question: excerpt(post.question, 160) } : {}) } },
     ...(post.files?.length ? { attachments: post.files.map((file) => file.attachment) } : {}),
   }); } catch { chat = undefined; }
