@@ -4,9 +4,14 @@
 // Never: the files themselves (topics.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register, SAVE_TOPIC_PERSON_ONLY } from '../../../src/runtime/rpc/handlers/security-mode.ts';
+import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
+import { securityTopics } from '../../../src/runtime/security/topics.ts';
+import { SECURITY_MODES } from '../../../src/shared/model/security-settings.ts';
+import type { TopicText } from '../../../src/shared/api/methods-security-mode.ts';
 import { isPersonScope } from '../../../src/runtime/security/rpc-guard.ts';
 import { readSecurityChanges } from '../../../src/runtime/settings/security-log.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -51,7 +56,7 @@ test('security.topics reads for the window and the phone; saveTopic writes for t
     await assert.rejects(() => r.call('security.topics', { mode: 'other' }, { kind: 'owner', person: true }), /mode/);
     await assert.rejects(() => r.call('security.topics', { mode: 'trust' }, { kind: 'person', personId: 'per_2', deviceId: 'd2', tokenId: 't2', secure: true }), /scope/);
     const saved = await r.call('security.saveTopic', { mode: 'trust', topic: 'money', text: 'Up to 50 EUR.' }, { kind: 'owner', person: true });
-    assert.deepEqual(saved, { topic: 'money', text: 'Up to 50 EUR.', isDefault: false });
+    assert.deepEqual(saved, { topic: 'money', text: 'Up to 50 EUR.', isDefault: false, hasDefault: true });
     assert.deepEqual(readSecurityChanges(new KvRepo(r.h.db))[0]?.by, { kind: 'person', name: 'Ada' });
     await assert.rejects(() => r.call('security.saveTopic', { mode: 'trust', topic: 'money', text: 'All of it.' }, { kind: 'owner', agentId: 'ag_1' }), (error: Error) => (error.message === SAVE_TOPIC_PERSON_ONLY || /security texts/.test(error.message)) && /Trust AI mode/.test(error.message), 'in its own words (rpc-guard.ts or this handler)');
     await assert.rejects(() => r.call('security.saveTopic', { mode: 'trust', topic: 'money', text: 'x' }, { kind: 'device', deviceId: 'd1', secure: false }), /scope: insecure/);
@@ -59,5 +64,33 @@ test('security.topics reads for the window and the phone; saveTopic writes for t
     assert.equal(back.isDefault, true);
     await assert.rejects(() => r.call('security.saveTopic', { mode: 'trust', topic: 'nonsense', text: 'x' }, PHONE), /topic/);
     await assert.rejects(() => r.call('security.saveTopic', { mode: 'trust', topic: 'money', text: 'x', extra: 1 }, PHONE), /extra|params/);
+  } finally { r.done(); }
+});
+
+// 2.1.91 (21.12.2026, the S23 showed every text empty): the person's own phone – its numbers entry the same user as this PC's,
+// as the S23's (user_n 1 on both) – gets the device scope, reads every text in full and saves one the agents then get.
+test('the person\'s own phone reads every security text in full, the same as the window, and its save reaches the agents', async () => {
+  const r = rig();
+  try {
+    r.h.db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, status, self, allow) VALUES ('dev_s23', 'Galaxy S23', 'phone', 'client', 'fp_s23', 'key_s23', 'online', 0, '{}')`);
+    const sameUser = { deviceByKey: () => ({ user: 1 }), self: () => ({ user: 1 }), user: () => ({ n: 1, kind: 'human', status: 'active', ref: 'human' }) };
+    const scope = phoneScope({ db: r.h.db, numbers: () => sameUser as never }, 'dev_s23');
+    assert.deepEqual(scope, { kind: 'device', deviceId: 'dev_s23', secure: true }, 'the PC user\'s own phone');
+    for (const mode of SECURITY_MODES) {
+      const phone = await r.call('security.topics', { mode }, scope!) as TopicText[];
+      const window = await r.call('security.topics', { mode }, { kind: 'owner', person: true }) as TopicText[];
+      assert.deepEqual(phone, window, `${mode}: the phone sees what the window sees`);
+      const shipped = readdirSync(path.join(RESOURCES, 'security', mode)).filter((name) => /^[a-z]+\.md$/.test(name));
+      assert.ok(shipped.length >= 6, `${mode}: the defaults ship`);
+      for (const name of shipped) {
+        const topic = name.slice(0, -3);
+        const expected = readFileSync(path.join(RESOURCES, 'security', mode, name), 'utf8').trim().replaceAll('{{name}}', 'Ada');
+        assert.equal(phone.find((entry) => entry.topic === topic)?.text, expected, `${mode}/${topic}: the full default`);
+      }
+    }
+    await r.call('security.saveTopic', { mode: 'trust', topic: 'publish', text: 'Ask Ada before every post.' }, scope!);
+    const topics = securityTopics(r.h.services as RuntimeServices);
+    assert.equal(topics.text('trust', 'publish'), 'Ask Ada before every post.', 'what agents read');
+    assert.ok(topics.text('trust', 'money').startsWith('Money spent is gone'), 'an unsaved topic: the agents get the default the page shows');
   } finally { r.done(); }
 });

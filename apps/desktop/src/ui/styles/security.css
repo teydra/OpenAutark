@@ -1,5 +1,5 @@
 /* Settings › Security (owner 19.11.2026, src/ui/settings/SecurityPage.tsx and security-*.tsx): a switch with its list and
-   note as one block between two dividers, the topic texts (fixed height, scrolling inside), the lock button with one
+   note as one block between two dividers, the topic texts (each as tall as its text, security-fields.tsx), the lock button with one
    width for Edit / Yes, change it / Done, the "Change it?" question laid over the top of its field (nothing moves), the
    folder and app lists (quiet while their switch does not use them – colour only), the waiting requests' answers and
    the Changes group's lines. Groups and rows are settings.css's (.set-group, .set-row).
@@ -10,18 +10,22 @@
 .sec-block > .set-row { border-bottom: 0; }
 .sec-block > .sec-topic:first-child { padding-top: 12px; }
 .sec-block > .sec-list { margin: 0 0 10px; }
+.sec-block:empty { display: none; } /* a text's block while the texts could not be read: no field, no divider */
 
 /* ---------------------------------------------------------------- a topic text */
 .sec-topic { min-width: 0; }
-.sec-topic-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-bottom: 6px; }
+/* a label too long to stand beside its buttons takes the line and the buttons go under it, to the right (390 px) */
+.sec-topic-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-bottom: 6px; }
 .sec-topic-label, .sec-topic-sub { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .sec-topic-label { color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; }
 .sec-topic-sub { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; }
-.sec-topic-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+.sec-topic-actions { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; }
 .sec-topic-field { position: relative; }
-.sec-topic-text { resize: vertical; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.sec-topic-text { resize: none; min-height: 0; overflow-y: hidden; } /* its height is its text's (auto-height.ts) */
 .sec-topic-text[readonly] { background: var(--hover); color: var(--secondary); }
 .sec-topic-text[readonly]:focus { border-color: var(--field); }
+/* the inert copy of "Reset to default" while a text has no file of its own: the same box, nothing to see or press */
+.sec-reset.inert { border-color: transparent; background: transparent; color: transparent; pointer-events: none; user-select: none; }
 
 /* ---------------------------------------------------------------- the mode marker and double confirm */
 .sec-mode .segmented button { display: inline-flex; align-items: center; gap: 4px; }

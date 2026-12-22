@@ -114,6 +114,8 @@ test('the choices per switch, the values\' words and the lists', () => {
   assert.equal(plainNote('secure', 'read'), true, 'a note whose default is empty');
   assert.equal(plainNote('secure', 'money'), false, 'a critical note keeps its head line');
   assert.equal(plainNote('trust', 'publish'), false);
+  assert.equal(plainNote('secure', 'computer'), true, 'without a default: a plain note');
+  assert.equal(plainNote('secure', 'computer', true), false, 'its default (secure/computer.md) is an agreement with its head line');
 });
 
 test('a mode switch keeps the person\'s values but takes the new mode\'s three Trust switches; a company only ever in Trust AI mode starts Secure from its defaults', () => {
@@ -173,6 +175,9 @@ test('leaving a text field saves only a change; an emptied one is removed', () =
   assert.equal(topicWrite({ text: 'a' }, 'b\r\nc'), 'b\nc', 'LF only');
   assert.equal(topicWrite({ text: 'a' }, '  '), null, 'emptied: the file goes');
   assert.equal(topicWrite({ text: '' }, ' \n'), undefined, 'empty as before');
+  // a text with a default: emptied it stays empty (its own empty file), only "Reset to default" (null) brings the default back
+  assert.equal(topicWrite({ text: 'Money spent is gone.', hasDefault: true }, ' '), '', 'emptied: an empty text of its own');
+  assert.equal(topicWrite({ text: '', hasDefault: true }, ''), undefined, 'still empty: nothing to save');
 });
 
 test('the Changes group titles: current and legacy settings by their words, unknown fields by their name', () => {
