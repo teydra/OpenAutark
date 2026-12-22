@@ -44,6 +44,8 @@ test('Full Autark adds its line and takes nothing away', () => {
   assert.match(second!, /my last line is then `<idle\/>`/);
   // Owner 22.12.2026 (1.1.2 #376): no less about care, and what is thought through first it may then take on its own.
   assert.match(second!, /I work more on my own than in Trust AI, and everything my texts say about care still holds\./);
+  // Owner 13.12.2026 (1.1.2 #115): it recommends the best model; a recommendation, never a block (#117).
+  assert.match(second!, /This is made for the best model I can reach, .*: I look which one I run on and switch up where I can; a weaker one I keep only for a good reason/);
   assert.match(second!, /I think it through myself, step by step: what it changes and for whom, how it will land, what could go wrong/);
   assert.match(second!, /A step I have thought through like that I may take, and I take it without asking first/);
   assert.match(second!, /What is the CEO's alone, a person's no and how passwords travel stay as they are\./);

@@ -1,5 +1,5 @@
 // Builds the global model rating that openautark.com serves as /model-priors.json (14.11., Unterbewusstsein v1 point 4;
-// the app loads it once a day, apps/desktop/src/runtime/models/priors-feed.ts): our judgement from
+// the app loads it every two hours, apps/desktop/src/runtime/models/priors-feed.ts): our judgement from
 // apps/desktop/resources/model-priors.json – tier, strengths, smarts, notes, efforts, caps, prices, unchanged – and beside it
 // the table scores (20.12.2026): model base → the model table of table.mts (overall score of all sources on one 0–100
 // scale, each open source's score on it, each test's own cost per task and per solved task, people's votes) – from
@@ -7,7 +7,7 @@
 // table show it. No figure of Artificial Analysis stands in it on its own: its index counts only inside the table's averages,
 // and its list prices, per-effort figures and cost per task are not carried (21.12.2026, Stanislaus: the public feed
 // publishes the blended value only, never an AA column; until then it held aaIndex and AA's prices).
-// Run daily by .github/workflows/model-priors.yml (08.12.2026): it builds the file, puts it into the R2 bucket
+// Run every three hours by .github/workflows/model-priors.yml (08.12.2026): it builds the file, puts it into the R2 bucket
 // openautark-feeds as model-priors.json, and the site's worker serves that object at https://openautark.com/model-priors.json
 // (apps/website/worker/worker.mjs). By hand: node scripts/model-priors/generate.mts --out <file> [--table <table.json>]
 // Owns: the mapping of the table's rows onto the feed's scores and the written file. Never: fetches anything, changes the
