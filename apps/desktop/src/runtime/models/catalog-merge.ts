@@ -300,7 +300,7 @@ export function listingsFromRows(rows: readonly ModelInfo[], at: number): Map<st
 }
 
 /** Keeps only plausible, bounded fields of an engine listing (without models the app cannot use, UNUSABLE_NAME). */
-export function sanitizeListing(models: readonly EngineModel[], max: number): EngineModel[] {
+export function sanitizeListing(models: readonly EngineModel[]): EngineModel[] {
   const seen = new Set<string>();
   const out: EngineModel[] = [];
   for (const model of models) {
@@ -316,7 +316,6 @@ export function sanitizeListing(models: readonly EngineModel[], max: number): En
       tools: typeof model.tools === 'boolean' ? model.tools : undefined,
       contextTokens: typeof model.contextTokens === 'number' && Number.isFinite(model.contextTokens) ? model.contextTokens : undefined,
     });
-    if (out.length >= max) break;
   }
   return out;
 }

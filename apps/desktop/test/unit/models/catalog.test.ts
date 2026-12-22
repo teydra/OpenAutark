@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { account, agent, mode, setup, standardSetup, T0 } from './harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { buildModel } from '../../../src/runtime/models/catalog-merge.ts';
+import { MAX_LISTED_MODELS } from '../../../src/runtime/engines/shared.ts';
 
 test('refresh builds one row per provider model from two providers and merges priors', async () => {
   const h = await standardSetup();
@@ -47,6 +48,20 @@ test('a failing account is logged, never thrown, and keeps its previous listing'
   assert.ok(h.warnings.some((w) => w.message === 'model list failed' && w.data?.accountId === 'acc_claude'));
   const ids = h.catalog.list().map((model) => model.id).sort();
   assert.deepEqual(ids, ['claude:claude-haiku-5-5', 'claude:claude-opus-5-5', 'codex:gpt-6.1-sol']);
+});
+
+test('a long listing is stored whole; only one beyond the limit is cut, and the log says so', async () => {
+  const h = await standardSetup();
+  const list = (count: number) => Array.from({ length: count }, (_, i) => ({ model: `m-${i}`, name: `M ${i}`, efforts: [] }));
+  h.engine('codex').lists.set('codex', list(700));
+  await h.catalog.refresh({ force: true });
+  assert.equal(h.catalog.list().filter((model) => model.provider === 'codex').length, 700);
+  assert.ok(h.catalog.get('codex:m-699'), 'the model listed last is there');
+  assert.equal(h.warnings.length, 0);
+  h.engine('codex').lists.set('codex', list(MAX_LISTED_MODELS + 1));
+  await h.catalog.refresh({ force: true });
+  assert.equal(h.catalog.list().filter((model) => model.provider === 'codex').length, MAX_LISTED_MODELS);
+  assert.deepEqual(h.warnings.map(({ message, data }) => [message, data?.accountId, data?.listed, data?.kept]), [['model list cut', 'acc_codex', MAX_LISTED_MODELS + 1, MAX_LISTED_MODELS]]);
 });
 
 test('unforced refreshes run at most every 10 minutes; concurrent refreshes coalesce', async () => {

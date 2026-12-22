@@ -74,7 +74,7 @@ export function createEngineRegistry(deps: {
   supervisor: Supervisor; finder: ExecutableFinder; paths: { temp: string; data: string; accounts?: string }; version: string;
   apiKey: (account: Account) => Promise<string | undefined>;
   onLimits?: (accountId: string, limits: AccountLimits) => void;
-  /** A warning for the runtime log (Codex: why a connection closed). */
+  /** A warning for the runtime log (Codex: why a connection closed; HTTP: a model list that was cut). */
   warn?: (message: string, data: Record<string, unknown>) => void;
   lifecycle?: (message: string, data: Record<string, unknown>) => void;
   fetch?: FetchFn; fake?: boolean;
@@ -85,7 +85,7 @@ export function createEngineRegistry(deps: {
   /** 0.3.19: the managed-shell marks of native sessions (managed-path.ts) – Claude Code and Codex resume a session after a restart only on a matching mark. */
   managed?: ManagedPathStore;
 }): EngineRegistry {
-  const http = { apiKey: deps.apiKey, fetch: deps.fetch };
+  const http = { apiKey: deps.apiKey, fetch: deps.fetch, warn: deps.warn };
   const processCwd = engineCwd(deps.paths);
   // Earlier versions wrote rebuilt session copies here; nothing reads them any more, and they hold chat history.
   void rm(path.join(deps.paths.data, 'engine-transcripts'), { recursive: true, force: true }).catch(() => undefined);
