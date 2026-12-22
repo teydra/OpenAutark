@@ -30,6 +30,8 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
 - **"protected"**: a banking app or a private browser tab may forbid other screens. Android then shows it black and takes no
   touch. `phone.ui_tree` still reads it; to act, it goes to the main screen with the person's yes.
 - **"opened no window"**: this app does not run there. The main screen is the way.
+- **"put itself on the person's own screen … locked"**: this app does not stay on a second screen, and a locked phone
+  keeps what it shows. I open it again once the person has unlocked, or take another way.
 - **"has ended … Nothing was sent"**: ten minutes without a step, the cable, or my stopped turn. I open the app again
   and look before I go on, because the app starts anew.
 - **"The person ended the second screen"**: they tapped its notification. I leave the phone alone and tell them what is

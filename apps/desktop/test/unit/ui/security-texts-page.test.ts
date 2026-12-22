@@ -6,6 +6,7 @@
 // fails says so in one plain line with no field under it – for a member's session, that only the owner sees these texts.
 // 2.1.91 (22.12.2026): a text changed elsewhere – another device, a second window, its file – shows on the open page through
 // securityTexts.changed; typed text is never replaced, and saving it over a text changed meanwhile is the person's decision.
+// A save that is refused after the person left the page, or that fails, is said and loses no typed word (review of PR 943).
 // Owns: these assertions. Never: the switches (security-model.test.ts), layout (the window test).
 
 import { build, test } from '../../helpers/esbuild-gate.ts';
@@ -105,7 +106,9 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
   const settings = { profile: { name: 'Ada', company: 'Teydra' }, security: securityDefaults(mode) } as unknown as Settings;
   const silent = { debug() {}, info() {}, warn() {}, error() {} } as never;
   const listeners = new Map<string, Set<(data: unknown) => void>>();
-  const wire = { cut: false }; // cut: an event does not arrive (a phone asleep, a save in the same moment)
+  // cut: an event does not arrive (a phone asleep, a save in the same moment); down: a save fails as when the connection goes
+  // away, 'after' once it had arrived; hold: a save is under way until this settles.
+  const wire: { cut: boolean; down?: 'before' | 'after'; hold?: Promise<void> } = { cut: false };
   const topics = new SecurityTopics({
     dataDir: temp.dir, resourcesDir: RESOURCES, settings: { get: () => settings }, kv, clock: clock(), log: silent,
     // as securityTopics() puts it on the bus
@@ -128,7 +131,13 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
         if (options.refuse) throw new Error(options.refuse);
         return topics.list(params.mode as SecurityMode);
       }
-      if (method === 'security.saveTopic') return topics.save(params.mode as SecurityMode, params.topic as SecurityTopic, params.text as string | null, { kind: 'person', name: 'Ada' }, params.base as string | undefined);
+      if (method === 'security.saveTopic') {
+        await wire.hold;
+        const save = () => topics.save(params.mode as SecurityMode, params.topic as SecurityTopic, params.text as string | null, { kind: 'person', name: 'Ada' }, params.base as string | undefined);
+        if (wire.down === 'after') save();
+        if (wire.down) throw new Error('Connection to the runtime was lost.');
+        return save();
+      }
       return [];
     },
   };
@@ -163,6 +172,7 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
     /** Another device's save of the same company's text (null: its reset). */
     elsewhere: (topic: SecurityTopic, text: string | null) => { topics.save(mode, topic, text, { kind: 'phone', name: 'Ada' }); },
     saves: () => calls.filter((call) => call.method === 'security.saveTopic').length,
+    away: () => { page.render(null, root); }, // another settings section
     done: () => { page.render(null, root); temp.cleanup(); },
   };
 }
@@ -300,6 +310,70 @@ for (const heard of [true, false]) {
     } finally { shown.done(); }
   });
 }
+
+test('a save refused after the person went to another page is said in a toast: the words are not saved and no field shows it', async () => {
+  const shown = app('trust');
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    let arrive = () => {};
+    shown.wire.hold = new Promise((resolve) => { arrive = resolve; });
+    await shown.type('publish', 'Mine.');
+    shown.elsewhere('publish', 'Theirs.');
+    shown.leave('publish'); // the click on another section takes the focus, then the page goes
+    shown.away();
+    arrive();
+    await until('the toast', () => shown.toasts.length > 0);
+    await settle();
+    assert.equal(shown.toasts.length, 1, 'once');
+    assert.match(shown.toasts[0]!, /^Could not save the text: This text was changed elsewhere meanwhile/);
+    assert.equal(shown.topics.text('trust', 'publish'), 'Theirs.');
+  } finally { shown.done(); }
+});
+
+test('a save that fails keeps the typed words in the field and says so there; "Save again" saves them, "Discard" drops them', async () => {
+  const shown = app('trust');
+  const NOTE = 'Your text is not saved yet.';
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    shown.wire.down = 'before';
+    await shown.type('publish', 'Mine.');
+    shown.leave('publish');
+    await until('the field says so', () => shown.box('publish').textContent.includes(NOTE), shown.seen);
+    assert.equal(shown.value(shown.field('publish')), 'Mine.');
+    shown.button('publish', 'Save again')!.fire('Click');
+    await until('it tried again', () => shown.saves() === 2);
+    await settle();
+    assert.ok(shown.box('publish').textContent.includes(NOTE) && shown.value(shown.field('publish')) === 'Mine.', shown.seen());
+
+    shown.wire.down = undefined;
+    shown.button('publish', 'Save again')!.fire('Click');
+    await until('saved', () => shown.topics.text('trust', 'publish') === 'Mine.', shown.seen);
+    await until('the note goes', () => !shown.box('publish').textContent.includes(NOTE), shown.seen);
+
+    shown.wire.down = 'before';
+    await shown.type('publish', 'Not this.');
+    shown.leave('publish');
+    await until('the field says so again', () => shown.box('publish').textContent.includes(NOTE), shown.seen);
+    shown.button('publish', 'Discard')!.fire('Click');
+    await until('the saved text stands again', () => shown.value(shown.field('publish')) === 'Mine.' && !shown.box('publish').textContent.includes(NOTE), shown.seen);
+  } finally { shown.done(); }
+});
+
+test('a save whose answer got lost although it arrived: the change that comes back clears the note', async () => {
+  const shown = app('trust');
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    shown.wire.down = 'after';
+    shown.wire.cut = true; // the event was lost with the connection
+    await shown.type('publish', 'Mine.');
+    shown.leave('publish');
+    await until('the field says so', () => shown.box('publish').textContent.includes('Your text is not saved yet.'), shown.seen);
+    shown.wire.cut = false;
+    shown.elsewhere('money', 'Up to 20 euros.'); // any change: the page reads the texts anew
+    await until('the note goes', () => !shown.box('publish').textContent.includes('not saved yet'), shown.seen);
+    assert.equal(shown.value(shown.field('publish')), 'Mine.');
+  } finally { shown.done(); }
+});
 
 test('"Reset to default" on a page that missed a change does not remove the newer text; the field shows it first', async () => {
   const shown = app('trust');
