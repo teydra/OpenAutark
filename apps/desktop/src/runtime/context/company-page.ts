@@ -12,7 +12,6 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { SECURITY_LABELS, SECURITY_TOPICS, TRUST_TOPICS, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { securityOf } from '../../shared/model/system.ts';
-import { inFullAutark } from '../security/full-autark.ts';
 import { securityTopics } from '../security/topics.ts';
 import { offeredTools } from './environment.ts';
 import type { PromptTemplates } from './templates.ts';
@@ -41,16 +40,14 @@ export function modeSection(mode: ModeInfo): string {
 /**
  * The security texts of the mode in force, each as Settings › Security shows it (21.12.2026, owner 1.1.2 #361): the agent's
  * own copy, else the company's file, else Autark's default – so an unsaved topic gives the agents the text the page prefills.
+ * Full Autark reads them all too, "How we decide" included (owner 22.12.2026, 1.1.2 #376: just as much about care); its own
+ * line in "# Where I am" (security/agreements.ts) says what it may take on its own beside them.
  */
-function securityTexts(services: RuntimeServices, agent: Agent, split: boolean): string[] {
+function securityTexts(services: RuntimeServices, agent: Agent): string[] {
   return safe(() => {
     const { mode } = securityOf(services.settings.get());
     const topics = securityTopics(services);
-    const full = mode === 'trust' && !split && safe(() => inFullAutark(services, agent.id), false);
-    const read = (topic: SecurityTopic): string => {
-      if (full && topic === 'general') return ''; // Full Autark has its own line (security/agreements.ts) in place of it
-      return topics.text(mode, topic, agent.id);
-    };
+    const read = (topic: SecurityTopic): string => topics.text(mode, topic, agent.id);
     return (mode === 'trust' ? TRUST_TOPICS : SECURITY_TOPICS).map((topic) => part(topic === 'general' ? 'How we decide' : SECURITY_LABELS[topic], read(topic)));
   }, []);
 }
@@ -74,7 +71,7 @@ export function companyPage(services: RuntimeServices, templates: PromptTemplate
     notes && part(`How ${values.user_name || 'the person'} wants to be spoken to`, notes),
     part('Language', safe(() => templates.renderText('language', values, { agentId: agent.id }), '')),
     safe(() => skillsText(services, templates, agent, mode), '').trim(),
-    ...securityTexts(services, agent, !!input.split),
+    ...securityTexts(services, agent),
     modeSection(mode),
   ].filter(Boolean).join('\n\n');
   return text ? `${COMPANY_HEADING}\n${text}` : '';

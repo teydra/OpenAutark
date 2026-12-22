@@ -42,6 +42,13 @@ test('Full Autark adds its line and takes nothing away', () => {
   assert.equal(first, securityLine({ security }));
   assert.match(second!, /^Full Autark is on for me, signed by the CEO: when a turn of mine ends, the next one begins by itself\./);
   assert.match(second!, /my last line is then `<idle\/>`/);
+  // Owner 22.12.2026 (1.1.2 #376): no less about care, and what is thought through first it may then take on its own.
+  assert.match(second!, /I work more on my own than in Trust AI, and everything my texts say about care still holds\./);
+  assert.match(second!, /I think it through myself, step by step: what it changes and for whom, how it will land, what could go wrong/);
+  assert.match(second!, /A step I have thought through like that I may take, and I take it without asking first/);
+  assert.match(second!, /What is the CEO's alone, a person's no and how passwords travel stay as they are\./);
+  assert.doesNotMatch(second!, /set to Ask|a hold by the app/, 'Trust AI holds nothing since 21.12.2026, so Full Autark names no hold either');
+  assert.doesNotMatch(second!, /\b(you|your|must|NEVER)\b/, 'first person, no orders');
   assert.deepEqual(more, []);
   assert.deepEqual(securityLine({ security: securityDefaults('secure'), full: true }).split('\n'), secure(), 'never in Secure mode');
 });

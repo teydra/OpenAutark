@@ -111,7 +111,7 @@ test('no link, no seat; a link set in the call brings one, another link changes 
 });
 
 test('a join that fails is told once in plain words and not tried again by itself; asked for, it is', async (t) => {
-  for (const [phase, says] of [['robot', /checks whether a person is joining, and Autark does not answer/], ['refused', /did not let Autark in/], ['signin', /only signed-in accounts/], ['passcode', /asks for a passcode/]] as const) {
+  for (const [phase, says] of [['robot', /checks whether a person is joining, and Autark's meeting seat cannot pass such a check/], ['refused', /did not let Autark in/], ['signin', /only signed-in accounts/], ['passcode', /asks for a passcode/]] as const) {
     const f = setup(t, () => ({ phase, words: 'x' }));
     const callId = f.log.start(f.chat.id, PC);
     await f.until(() => f.closed() === 1, 'closed');

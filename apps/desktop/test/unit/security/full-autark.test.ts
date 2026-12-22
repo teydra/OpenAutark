@@ -11,6 +11,7 @@ import { register } from '../../../src/runtime/rpc/handlers/full-autark.ts';
 import { register as registerSystem } from '../../../src/runtime/rpc/handlers/system.ts';
 import { fullAutark, inFullAutark, leads, strokesOf } from '../../../src/runtime/security/full-autark.ts';
 import { aroundSection } from '../../../src/runtime/context/environment.ts';
+import { companyPage } from '../../../src/runtime/context/company-page.ts';
 import { drawnEnough, FULL_AUTARK_WORDS, MAX_POINTS, MAX_STROKES, type FullAutarkState } from '../../../src/shared/model/full-autark.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -139,5 +140,30 @@ test('the prompt: its managers read the Full Autark line beside the Trust AI one
     assert.ok(!text('ag_doer').includes('Full Autark'), 'an executing agent');
     await r.call('security.endFullAutark', undefined, PERSON);
     assert.equal(text('ag_head'), before);
+  } finally { r.done(); }
+});
+
+// Owner 22.12.2026 (1.1.2 #371, #376): at a bot check Trust AI and Full Autark pass it and go on, Secure leaves it; Full
+// Autark is told just as much about care as Trust AI ("How we decide" stays) and may take what it has thought through.
+test('the company page by mode: the bot check passed in Trust AI and Full Autark, left in Secure; Full Autark keeps "How we decide"', async () => {
+  const r = rig();
+  try {
+    const templates = { renderText: () => '', text: () => '' } as never;
+    const mode = { key: 'work', name: 'Work', source: 'builtin', instructions: '', description: '' } as never;
+    const page = (agentId: string, split = false) => companyPage(r.services, templates, { agent: r.services.org.get(agentId)!, mode, split }, {});
+    const around = (agentId: string) => aroundSection(r.services, { agent: r.services.org.get(agentId)!, split: false });
+    const BOT = /^## Bot checks \("I'm not a robot"\)\n(.*)$/m;
+    const trust = page('ag_head');
+    assert.match(trust, /^## How we decide\nI decide and act/m);
+    assert.match(BOT.exec(trust)?.[1] ?? '', /^I do solve checks like "I'm not a robot".* I pass them myself, the way a person would, and then go on as usual\.$/);
+    await r.call('security.signFullAutark', { signature: DRAWN }, PERSON);
+    assert.equal(page('ag_head'), trust, 'Full Autark reads every Trust AI text, "How we decide" and the bot check included');
+    assert.equal(page('ag_head', true), trust, 'and so does a split part');
+    assert.match(around('ag_head'), /A step I have thought through like that I may take, and I take it without asking first/);
+    assert.doesNotMatch(around('ag_doer'), /thought through like that/, 'an executing agent: Trust AI alone');
+    await r.call('settings.update', { security: { mode: 'secure' } }, PERSON);
+    const secure = page('ag_head');
+    assert.match(BOT.exec(secure)?.[1] ?? '', /^I don't solve checks like "I'm not a robot"/);
+    assert.doesNotMatch(secure, /I do solve|pass them myself/);
   } finally { r.done(); }
 });
