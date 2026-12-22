@@ -162,3 +162,22 @@ test('at start an open plain to-do from before gets its line, silent and once; a
   assert.equal(h.chats.messages(open.id).filter((row) => row.authorId === 'ag_tom').length, 1);
   assert.equal(h.tasks.get(over.id)!.messageId, undefined);
 });
+
+test('at start the line an old to-do gets rings nobody and reaches no agent, whatever names its words hold', () => {
+  const h = tool();
+  const quest = h.tasks.create({ title: 'Paper bags', assigneeKind: 'agent', assigneeId: 'ag_lea', createdBy: 'ag_tom' });
+  const old = { assigneeKind: 'human', createdBy: 'ag_tom', parentId: quest.id } as const;
+  const plain = h.tasks.create({ ...old, title: 'Call @Lea', notes: '@You please: @Lea has the number.' });
+  const ask = h.tasks.create({ ...old, title: 'Which paper?', notes: '@CEO, @Lea waits for it.', widget: { type: 'choice', question: 'Which paper?', options: ['Matt', 'Gloss'] } } as never);
+  h.db.run('DELETE FROM wakes');
+  h.notified.length = 0;
+  new TaskOwnership(h.s).recover();
+  for (const { id } of [plain, ask]) {
+    const line = h.chats.message(h.tasks.get(id)!.messageId!)!;
+    assert.equal(line.conversationId, quest.id);
+    assert.equal(line.silent, true, line.body);
+  }
+  assert.deepEqual(h.notified, []);
+  assert.deepEqual(h.wakeRows().filter((wake) => wake.reason === 'message'), []);
+  assert.equal(h.db.all('SELECT * FROM pending_deliveries').length, 0, 'nothing left to deliver at the next start');
+});

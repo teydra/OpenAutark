@@ -101,6 +101,7 @@ export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: stri
     const room = threadOf(s, task.id, by).id;
     const message = s.chats.send({ // a plain to-do's line is silent: tellGiven rings for it
       conversationId: room, body, authorId: by, authorKind: 'agent', taskId: task.id, priority: 'normal', silent: !task.widget || options.quiet === true, ...(runId ? { runId } : {}),
+      ...(options.quiet ? { deliver: false } : {}), // 22.12.2026: the repair writes every old to-do's line at once – an @name in old notes rings nobody and wakes no agent
     });
     // Only the message is kept: it names its room (the task's own or its quest's – roomOf). The row's chat stays unset – a
     // task never lives in a chat (create.ts), and one whose chat were its own room would name itself without end.
