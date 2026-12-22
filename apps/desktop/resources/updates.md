@@ -19,6 +19,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 - Shared agent browser (PRs 925, 935): a drop-down shows its entries in the picture and takes a pick, on the PC and the phone; date, time and colour fields still open out of sight. A takeover nobody looks at goes back to the agent after 5 minutes. Nothing to repair.
 - Voice messages (PR 925): when a recording is heard again, the new words decide whom it addresses. Nothing to repair.
 - Old Claude Code and Codex copies (PRs 927, 940) are removed only when nothing can still be using them. Nothing to repair.
+- Tasks page field (PR 946): a picture pasted with Ctrl+V or files dropped on the field go with the line like the +'s files; a dashed border shows while files are held over it. Nothing to repair.
 - Smaller: the profile picture shows at once when a window opens (PR 930); the phone's task thread stays under the finger and at the newest line when the live bar opens (PRs 929, 936); two log lines that warned of nothing are gone (PR 931).
 
 ## 0.3.75
