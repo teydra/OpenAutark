@@ -519,8 +519,8 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 3,
-   "sha256": "af1e74f766c32180c1332ab9348d445048bca7d0eb2dffa2f34c148fc1438e0e",
+   "v": 4,
+   "sha256": "d921b3749652322416df085c22232d07b680532f51c22c8513a835b8a3cea035",
    "minApp": "0.3.77",
    "uses": [
     "phone.act",
@@ -561,8 +561,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 4,
-   "sha256": "898e5a0f71a131ac2886724331fd5e46a8f844b4d18aa8a4e079c741610dabbf",
+   "v": 5,
+   "sha256": "ecb3646e587935169f139a09a332851024deff428fc769921b74264234fd8bb2",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",

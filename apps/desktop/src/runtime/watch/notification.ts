@@ -72,7 +72,7 @@ export function seeNotices(s: WatchDeps, serial: string, watches: Array<WatchOf<
     const hits = notices.filter((notice) => notice.at > old && noticeMatches(watch, notice));
     if (!hits.length) return;
     const count = hits.length === 1 ? '1 notification' : `${hits.length} notifications`;
-    const shown = hits.slice(-3).map(hideCode).map((notice) => `${quoted(notice.label || notice.app, 60)} from ${quoted(notice.title, 120)}: ${quoted(notice.text && has(notice.text, watch.on.notification.text) ? notice.text : notice.big || notice.text, 300)}${notice.locked ? ' (the phone was locked: Android kept its words back)' : ''} [key ${notice.key}; actions: ${actionsOf(notice)}]`);
+    const shown = hits.slice(-3).map(hideCode).map((notice) => `${quoted(notice.label || notice.app, 60)} from ${quoted(notice.title, 120)}: ${quoted(notice.text && has(notice.text, watch.on.notification.text) ? notice.text : notice.big || notice.text, 300)}${notice.locked ? (notice.text || notice.big ? ' (it came while the phone was locked)' : ' (the phone was locked: Android kept its words back)') : ''} [key ${notice.key}; actions: ${actionsOf(notice)}]`);
     fireWatch(s, watch.id, `What came: ${count} on phone ${serial}${hits.length > 3 ? ' (newest 3 shown)' : ''}: ${shown.join(' · ')} ${UNTRUSTED}. phone.notification_action fires one of its actions by key and label; phone.notifications {since: ${old}} lists them all.`);
   });
 }
