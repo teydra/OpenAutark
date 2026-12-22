@@ -56,6 +56,8 @@ final class UseState {
     }
 
     private Mode mode = Mode.ACTIVE;
+    /** ENDED by the phone's own switch (AgentsHere), not by a ✕: `off` says so to the step it cut. */
+    private String off;
     private Run job;
     private final Set<Run> endedJobs = new LinkedHashSet<>();
     // The shown bubble names the latest agent; previous agents can still have outstanding phone jobs (their update hold).
@@ -85,6 +87,7 @@ final class UseState {
     synchronized Refusal step(Run run) {
         if (endedJobs.contains(run)) return new Refusal("ended", ENDED);
         if (mode == Mode.ENDED) mode = Mode.ACTIVE; // a new job: the ✕ was for the one before
+        off = null;
         wrote.remove(run); // this step is past any wait: the line reached its turn with the step before
         job = run;
         if (mode == Mode.PAUSED) return new Refusal("paused", PAUSED_PERSON);
@@ -157,6 +160,7 @@ final class UseState {
     synchronized boolean end() {
         if (mode == Mode.ENDED) return false;
         mode = Mode.ENDED;
+        off = null;
         if (presented != null) job = presented;
         presented = null;
         if (job != null) {
@@ -167,8 +171,19 @@ final class UseState {
         return true;
     }
 
-    /** Why a running step stopped part-way (the person tapped Pause or ✕ while it ran). */
+    /** The phone's own switch went off (AgentsHere): whatever runs stops and reads `why`. No run is ended for good: once it is on again, each may go on. */
+    synchronized void halt(String why) {
+        mode = Mode.ENDED;
+        off = why;
+        presented = null;
+        job = null;
+        updateJobs.clear();
+        wrote.clear();
+    }
+
+    /** Why a running step stopped part-way (the person tapped Pause or ✕ while it ran, or switched agents off on this phone). */
     synchronized Refusal midStep() {
+        if (mode == Mode.ENDED && off != null) return new Refusal("off", off);
         if (mode == Mode.ENDED) return new Refusal("ended", "The person ended my phone use for this task with ✕ while this step "
                 + "ran; it stopped part-way, and the phone stays theirs for this task. I finish it another way, or tell them in "
                 + "the chat what is left on the phone.");

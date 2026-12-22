@@ -14,6 +14,7 @@ import { base64Bytes } from '../lib/base64.ts';
 import { route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { settings } from '../lib/store.ts';
+import { termsAsked } from '../onboarding/terms-asked.ts';
 import { hasNativePort, onNative, sendNative } from './native-port.ts';
 import { startShare } from './share.ts';
 import { startKeyboardPaste } from './keyboard-paste.ts';
@@ -176,6 +177,6 @@ export function startPhoneShell(): void {
   };
   onNative('port', () => { sendColors(true); sendCard(true); });
   onNative('resume', () => sendColors(true));
-  effect(() => { void theme.value; void route.value; if (hasNativePort()) sendColors(); });
+  effect(() => { void theme.value; void route.value; void termsAsked.value; if (hasNativePort()) sendColors(); });
   effect(() => { void settings.value?.profile; sendCard(false); });
 }

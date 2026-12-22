@@ -85,7 +85,7 @@ ADB, no cable, mobile data is enough. Status gives battery, charging, screen, ne
 versions; logcat gives Autark's own log only (redacted, no `package`), not the whole phone's.
 Every other maintenance tool works over ADB: I pass the ADB `serial` from `phone.status` (and `device`
 for a linked PC). On an app-only phone it says so and sends nothing. If the matching phone is also linked
-through the app and Phone use is off, the person turns on Phone use in the app on that phone first.
+through the app and Phone use is off, the person turns it on in the app on that phone first (Settings › Devices).
 
 - `phone.status` over ADB checks the connection; `waitS` waits for ADB without waking the screen. The reported
   display state comes from Android; it does not independently verify the physical panel.

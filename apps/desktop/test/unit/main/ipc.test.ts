@@ -10,12 +10,6 @@ import * as args from '../../../src/main/ipc-args.ts';
 
 const WINDOW_ID = 3;
 
-/** Runs one call as if the app ran on that platform; the handler reads process.platform at call time. */
-async function onPlatform<T>(platform: NodeJS.Platform, run: () => Promise<T>): Promise<T> {
-  const was = Object.getOwnPropertyDescriptor(process, 'platform')!;
-  Object.defineProperty(process, 'platform', { ...was, value: platform });
-  try { return await run(); } finally { Object.defineProperty(process, 'platform', was); }
-}
 const STATE: UpdateState = { status: 'development', version: '0.2.0', percent: 0, automaticInstall: true };
 
 class FakeIpcMain implements IpcMainLike {
@@ -76,7 +70,7 @@ function setup(overrides: Partial<IpcDeps> = {}) {
 
 test('every channel of the contract is registered', () => {
   const { ipc } = setup();
-  const pushOnly = new Set<string>([IPC.runtimePort, IPC.runtimeStatus, IPC.updateState, IPC.prepareRestart, IPC.navigate, IPC.bubbleEnd, IPC.bubbleState, IPC.brokerState]);
+  const pushOnly = new Set<string>([IPC.runtimePort, IPC.runtimeStatus, IPC.updateState, IPC.prepareRestart, IPC.navigate, IPC.bubbleEnd, IPC.bubbleState, IPC.brokerState, IPC.macRightsState]);
   for (const channel of Object.values(IPC)) {
     if (pushOnly.has(channel)) continue;
     assert.ok(ipc.handlers.has(channel) || ipc.listeners.has(channel), channel);
@@ -104,6 +98,18 @@ test('the desktop broker (01.12.2026): Settings reads its state and asks for the
   assert.deepEqual(calls, ['set-up']);
   const none = setup();
   for (const channel of [IPC.brokerGet, IPC.brokerSetUp]) assert.deepEqual(await none.ipc.invoke(e.app, channel), { ok: true, value: { state: 'unavailable' } });
+});
+
+test('the Mac\'s rights (22.12.2026): the app page reads them and opens Autark\'s window; nothing to read where there is none', async () => {
+  let shown = 0;
+  const rights = { rights: { control: 'off', screen: 'on', files: 'on' } } as const;
+  const { ipc, e } = setup({ macRights: { status: () => rights, show: () => { shown++; } } });
+  assert.deepEqual(await ipc.invoke(e.app, IPC.macRightsGet), { ok: true, value: rights });
+  for (const event of [e.subFrame, e.otherWindow, e.navigatedAway]) assert.equal((await ipc.invoke(event, IPC.macRightsShow)).ok, false);
+  assert.equal(shown, 0, 'no mini-app or other page opens it');
+  assert.deepEqual(await ipc.invoke(e.app, IPC.macRightsShow), { ok: true, value: null });
+  assert.equal(shown, 1);
+  assert.deepEqual(await setup().ipc.invoke(e.app, IPC.macRightsGet), { ok: true, value: null });
 });
 
 test('trust check refuses sub-frames, other windows and navigated pages', async () => {
@@ -144,8 +150,6 @@ test('argument validation: bad input never reaches the action', async () => {
   for (const name of ['../context-1.txt', 'context-..\\1.txt', 'context-1.ps1', 'context-1.json.ps1', '../context-1.json', 'com1.txt', '']) await bad(IPC.clipboardFile, name, 'text');
   await bad(IPC.clipboardFile, 'context-1.txt', 5);
   await bad(IPC.openExternal, 'file:///C:/Windows/System32/cmd.exe');
-  // 2.1.90: System Settings only by a pane's name, never by an address from the page
-  for (const pane of ['x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles', 'camera', '', 1]) await bad(IPC.openSystemSettings, pane);
   // fire-and-forget channels drop invalid input silently
   ipc.send(e.app, IPC.prepareRestartAck, -1, true);
   assert.deepEqual(calls, []);
@@ -154,10 +158,7 @@ test('argument validation: bad input never reaches the action', async () => {
   ipc.send(e.app, IPC.updateReady, true);
   assert.deepEqual(await ipc.invoke(e.app, IPC.filesOpen, 'a'.repeat(64), true), { ok: true, value: null });
   assert.deepEqual(await ipc.invoke(e.app, IPC.openExternal, 'https://example.com'), { ok: true, value: null });
-  // System Settings exists only on a Mac: elsewhere even the right pane name is refused, on a Mac it opens
-  await onPlatform('linux', () => bad(IPC.openSystemSettings, 'disk-access'));
-  assert.deepEqual(await onPlatform('darwin', () => ipc.invoke(e.app, IPC.openSystemSettings, 'disk-access')), { ok: true, value: null });
-  assert.deepEqual(calls, ['ack:4:true', 'ready:true', 'open:true', 'external:https://example.com/', 'external:x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles']);
+  assert.deepEqual(calls, ['ack:4:true', 'ready:true', 'open:true', 'external:https://example.com/']);
 });
 
 test('runtime connect posts a port to the asking renderer (none when the runtime is stopped)', async () => {

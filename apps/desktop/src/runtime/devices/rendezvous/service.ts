@@ -38,6 +38,7 @@ import { relayPhone, type PhoneBridge } from './phone.ts';
 import { PcRtc, pcOffer } from './pc-rtc.ts';
 import { RelayClient, type RelayClientDeps, type RelayCompany } from './relay-client.ts';
 import { HeldSocket, helloKind } from './held-socket.ts';
+import { carriedIn, hearCarried, type Carried } from './carry.ts';
 import type { Tunnel } from '../../../shared/link/index.ts';
 
 /** Pins a device may hold at the server (services/remote-relay MAX_PEERS). */
@@ -72,6 +73,8 @@ export interface MeetingDeps {
   /** 18.11.2026: the STUN servers for PC ↔ PC over WebRTC (settings.devices.stun; undefined while devices.rtc is off).
    * Absent: linked PCs in other networks go through a tunnel only. */
   stun?(): readonly string[] | undefined;
+  /** 22.12.2026: a leave brought here by a device this PC has no link to (carry.ts): whether it is kept (runtime/company takeCarried). */
+  carried?(carried: Carried, answered: Promise<void>): Promise<boolean>;
 }
 
 const linkedPc = (record: DeviceRecord | undefined): record is DeviceRecord =>
@@ -266,6 +269,8 @@ export class Meeting {
       first = false;
       const offer = this.pcRtc ? pcOffer(data, isText) : undefined;
       if (offer) { this.pcRtc!.answer(tunnel, tunnel.peer, offer); return; }
+      const carried = this.deps.carried ? carriedIn(data, isText) : undefined; // 22.12.2026: a leave from a PC that has the company no more
+      if (carried) { void hearCarried(tunnel, carried, (value, answered) => this.deps.carried!(value, answered)); return; }
       held.start(data, isText);
       if (!phone && phones?.acceptUnknown && helloKind(data, isText) === 'phone') void phones.acceptUnknown(held).catch(refused('unknown phone tunnel'));
       else accept(held);

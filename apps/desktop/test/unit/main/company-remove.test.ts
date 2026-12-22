@@ -1,11 +1,13 @@
 // 16.11.2026 taking a company off this PC (src/main/company-remove.ts) on real temp folders with a fake bin, start
-// registration and notice: the mark goes first, the only company stays, a bad or unknown id is refused before anything;
+// registration and notice: the mark goes first, a bad or unknown id is refused before anything;
 // the company open here hands over to the next one (a running one shows, else the first one left starts) and quits
 // after the answer, hidden it only quits; another running one is asked to remove itself, then swept. The sweep waits
 // while a company still runs, takes its start at sign-in off before the bin, moves another company's whole folder,
 // and the first company's data into one folder beside the others – Electron's own entries, the mark and this PC's
 // logins folder stay. A bin that refuses keeps everything and says where; an old mark's failure is only logged.
 // 21.12.2026: the wake helper ends (unwake) after the start at sign-in went and before the bin; a failing one blocks nothing.
+// 22.12.2026: the only company goes too – a new empty one takes its place (also when it was removed hidden) –, and one the
+// person put back from the bin counts again: its mark goes, the first company's data returns to the app's own folder.
 // HostServices routes company.remove.
 // Owns: these assertions only. Never: starts a process, uses the real bin or touches the real data folders.
 
@@ -14,8 +16,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { companiesDir } from '../../../src/main/companies.ts';
-import { moveFirstData, removeCompany, sweepRemoved, type RemoveDeps, type SweepDeps } from '../../../src/main/company-remove.ts';
+import { companiesDir, remainingCompanies, startingCompany } from '../../../src/main/companies.ts';
+import { moveFirstData, removeCompany, returnedCompanies, sweepRemoved, type RemoveDeps, type SweepDeps } from '../../../src/main/company-remove.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
@@ -54,7 +56,7 @@ function removeDeps(companies: { first: string; dir: string }, current: string |
 
 const code = async (run: () => Promise<unknown>) => { try { await run(); return 'none'; } catch (error) { return (error as WorkforceError).code; } };
 
-test('company.remove: a bad or unknown id and the only company are refused before anything; the mark names it', async () => {
+test('company.remove: a bad or unknown id is refused before anything; the mark names it', async () => {
   const p = pc();
   const r = removeDeps(p.companies, 'company-2');
   assert.equal(await code(() => removeCompany({ id: '../x' } as never, r.deps)), 'bad_request');
@@ -64,9 +66,45 @@ test('company.remove: a bad or unknown id and the only company are refused befor
   assert.deepEqual(JSON.parse(readFileSync(path.join(p.dir, 'company-3', REMOVED_FILE), 'utf8')), { at: 1_000, name: 'Side Shop' });
   assert.deepEqual(r.calls, ['sweep'], 'it does not run: straight to the sweep');
   assert.equal(await code(() => removeCompany({ id: 'company-3' }, r.deps)), 'not_found', 'once marked it is gone from here');
-  await removeCompany({ id: null }, r.deps);
-  assert.equal(await code(() => removeCompany({ id: 'company-2' }, removeDeps(p.companies, null).deps)), 'conflict', 'the only company left stays');
-  assert.ok(!existsSync(path.join(p.dir, 'company-2', REMOVED_FILE)));
+});
+
+test('22.12.2026: the only company on a PC goes like any other; a new empty one starts in its place, in the background where no window showed', async () => {
+  const p = pc();
+  for (const id of ['company-2', 'company-3']) renameSync(path.join(p.dir, id), path.join(tmp, `away-${++n}`));
+  const shown = removeDeps(p.companies, null);
+  assert.deepEqual(await removeCompany({ id: null, name: 'Solo' }, shown.deps), { ok: true });
+  assert.ok(existsSync(path.join(p.first, REMOVED_FILE)));
+  assert.deepEqual(shown.calls, ['spawn --company=company-2', 'tick', 'quit'], 'the first run opens in a folder of its own');
+  assert.deepEqual(remainingCompanies(p.companies), ['company-2']);
+  assert.equal(startingCompany(null, p.companies), 'company-2', 'a plain start opens it, never the removed one');
+  const s = sweepDeps(p.companies);
+  assert.deepEqual(await sweepRemoved(s.deps), [{ id: null, removed: true }], 'its start sweeps the removed one');
+  writeFileSync(path.join(p.dir, 'company-2', 'workforce.db'), 'db');
+  const hidden = removeDeps(p.companies, 'company-2', false);
+  await removeCompany({ id: 'company-2' }, hidden.deps);
+  assert.deepEqual(hidden.calls, ['spawn --company=company-3 --background', 'tick', 'quit'], 'left from another device: the app stays in the tray');
+});
+
+test('22.12.2026: a removed company put back from the recycle bin counts again and is not swept a second time', async () => {
+  const p = pc();
+  writeFileSync(path.join(p.dir, 'company-3', REMOVED_FILE), JSON.stringify({ at: 1_500, name: 'Side Shop' }));
+  writeFileSync(path.join(p.first, REMOVED_FILE), JSON.stringify({ at: 1_600, name: 'Solo' }));
+  const s = sweepDeps(p.companies);
+  const bin = new Map<string, string>();
+  s.deps.trash = async (folder) => { const to = path.join(tmp, `kept-${++n}`); renameSync(folder, to); bin.set(folder, to); };
+  await sweepRemoved(s.deps);
+  assert.equal(bin.size, 2);
+  returnedCompanies(p.companies);
+  assert.deepEqual(remainingCompanies(p.companies), ['company-2'], 'both are in the bin');
+  for (const [folder, to] of bin) renameSync(to, folder); // the person restores them
+  returnedCompanies(p.companies); // the next start, before it picks a company
+  assert.deepEqual(remainingCompanies(p.companies), [null, 'company-2', 'company-3']);
+  assert.deepEqual(readdirSync(p.first).sort(), ['Local State', 'Local Storage', 'Preferences', 'agents', 'settings.json', 'workforce.db'], 'the first company\'s data is back in the app\'s own folder');
+  assert.deepEqual(readdirSync(p.dir).filter((name) => name.startsWith('first')), []);
+  assert.deepEqual(await sweepRemoved(s.deps), []);
+  // removed once more, it goes once more
+  writeFileSync(path.join(p.dir, 'company-3', REMOVED_FILE), JSON.stringify({ at: 1_900, name: 'Side Shop' }));
+  assert.deepEqual(await sweepRemoved(s.deps), [{ id: 'company-3', removed: true }]);
 });
 
 test('company.remove of the company open here: its window hands over to the next one, then it quits; hidden it only quits', async () => {
@@ -141,7 +179,7 @@ test('the first company: its data goes in one folder to the bin; Electron\'s ent
   const holder = moveFirstData(q.companies, 0);
   const again = moveFirstData({ first: path.join(tmp, 'empty-first'), dir: q.dir }, 0);
   assert.notEqual(again, holder, 'a second holder of the same minute gets its own name');
-  assert.deepEqual(readdirSync(holder).sort(), ['agents', 'settings.json', 'workforce.db']);
+  assert.deepEqual(readdirSync(holder).sort(), ['agents', 'settings.json', 'workforce.db'], 'no mark here: none was in the first folder');
 });
 
 test('a company that still runs is not moved; a bin that refuses keeps it and says where; an old mark only goes into the log', async () => {

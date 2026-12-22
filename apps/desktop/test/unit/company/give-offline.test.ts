@@ -7,6 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { give, giveBack } from '../../../src/runtime/company/give.ts';
+import { names } from '../../../src/runtime/company/leave.ts';
+import { takeLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { quiet, World } from '../devices/switch-rig.ts';
 import { first, pcId, second, T } from '../numbers/rig.ts';
 import { ANNA, idOf, off, on, OWN, start, whose, type Pc } from './give-rig.ts';
@@ -45,6 +47,20 @@ async function linked(t: { after(fn: () => void): void }, ids: string[], seed = 
   await quiet(world);
   return { world, pcs };
 }
+
+test('a leave of the old owner no longer names a PC given away while it was off, once that PC took a CEO\'s lists (leaving.ts asks for them)', async (t) => {
+  const { world, pcs: [tower, notebook] } = await linked(t, [first, second]) as { world: World; pcs: [Pc, Pc] };
+  off(world, notebook);
+  give(tower.deps, { devices: [second], to: ANNA });
+  const key = (pc: Pc, id: string) => pc.numbers.deviceByRef(id)!.key!;
+  const leave = { user: tower.numbers.user(tower.numbers.self()!.user)!.ref, keys: [key(tower, first)], at: T + 3_000_000, by: key(tower, first), sig: '' };
+  assert.equal(names(tower.numbers, leave, key(tower, second)), false);
+  assert.equal(names(notebook.numbers, leave, key(notebook, second)), true, 'its own list is from before');
+  world.devices.set(notebook.id, notebook); // the link is up, the sync has not begun
+  await takeLists(notebook.core, first);
+  assert.equal(whose(notebook).Notebook, ANNA);
+  assert.equal(names(notebook.numbers, leave, key(notebook, second)), false, 'the company is Anna\'s here and stays');
+});
 
 for (const asked of [false, true]) {
   const who = asked ? 'the other PC asks first' : 'it asks first';

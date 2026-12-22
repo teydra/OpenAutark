@@ -56,8 +56,14 @@
   --provider-claude-bar: #b5593d;
   --provider-codex: #2b62b8;
   --provider-codex-bar: #3a74cc;
-  --provider-other-0: #6b4fb0; --provider-other-1: #2f7d57; --provider-other-2: #9a6a10; --provider-other-3: #b0406e;
+  --provider-other-0: #6b4fb0; --provider-other-1: #2f7d57; --provider-other-2: #946510; --provider-other-3: #b0406e;
   --provider-other-4: #0e6a74;
+  /* 2.1.118: further logins of one plan kind, in the order they came (ui/lib/plan-ink.ts): the first keeps the colour above, the
+     next ones take these. Calm, and told apart with every kind of colour vision – test/unit/styles/login-colours.test.ts measures it */
+  --provider-claude-1: #6b2262; --provider-claude-2: #574a08; --provider-claude-3: #734432; --provider-claude-4: #8b4381; --provider-claude-5: #812a4a;
+  --provider-codex-1: #02544c; --provider-codex-2: #5c347f; --provider-codex-3: #2f4266; --provider-codex-4: #695b88; --provider-codex-5: #0f5976;
+  --provider-other-0-1: #673954; --provider-other-0-2: #423189; --provider-other-2-1: #1f4e26; --provider-other-2-2: #4f6a46;
+  --provider-other-3-1: #6a302c; --provider-other-3-2: #6f427b;
 
   /* agent avatar palette: 0 = default violet, 1..5 */
   --av-0-bg: #ded8ef; --av-0-fg: #5b448c;
@@ -191,6 +197,10 @@
   --provider-claude: #e6a186; --provider-claude-bar: #c8714f; --provider-codex: #8fb6f2; --provider-codex-bar: #6d9ce6;
   --provider-other-0: #b9a6ec; --provider-other-1: #8fd0ab; --provider-other-2: #e0bd73; --provider-other-3: #e59ab9;
   --provider-other-4: #7fd0d8;
+  --provider-claude-1: #bc7db7; --provider-claude-2: #939944; --provider-claude-3: #fdc6b1; --provider-claude-4: #e2b1df; --provider-claude-5: #c9909b;
+  --provider-codex-1: #3aa78b; --provider-codex-2: #9e8abc; --provider-codex-3: #56a5da; --provider-codex-4: #d8c6fe; --provider-codex-5: #6db9cd;
+  --provider-other-0-1: #ffbfdb; --provider-other-0-2: #9d84da; --provider-other-2-1: #6fa469; --provider-other-2-2: #c1e3b6;
+  --provider-other-3-1: #d47c76; --provider-other-3-2: #fabbfe;
   --av-0-bg: #3b3352; --av-0-fg: #cfc2f2;
   --av-1-bg: #2c4136; --av-1-fg: #b5dcc6;
   --av-2-bg: #4a372a; --av-2-fg: #ecc9ad;
@@ -233,6 +243,10 @@
     --provider-claude: #e6a186; --provider-claude-bar: #c8714f; --provider-codex: #8fb6f2; --provider-codex-bar: #6d9ce6;
     --provider-other-0: #b9a6ec; --provider-other-1: #8fd0ab; --provider-other-2: #e0bd73; --provider-other-3: #e59ab9;
     --provider-other-4: #7fd0d8;
+    --provider-claude-1: #bc7db7; --provider-claude-2: #939944; --provider-claude-3: #fdc6b1; --provider-claude-4: #e2b1df; --provider-claude-5: #c9909b;
+    --provider-codex-1: #3aa78b; --provider-codex-2: #9e8abc; --provider-codex-3: #56a5da; --provider-codex-4: #d8c6fe; --provider-codex-5: #6db9cd;
+    --provider-other-0-1: #ffbfdb; --provider-other-0-2: #9d84da; --provider-other-2-1: #6fa469; --provider-other-2-2: #c1e3b6;
+    --provider-other-3-1: #d47c76; --provider-other-3-2: #fabbfe;
     --av-0-bg: #3b3352; --av-0-fg: #cfc2f2;
     --av-1-bg: #2c4136; --av-1-fg: #b5dcc6;
     --av-2-bg: #4a372a; --av-2-fg: #ecc9ad;

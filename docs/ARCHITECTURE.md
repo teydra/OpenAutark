@@ -128,9 +128,13 @@ first window runs the normal first run. **Delete from this device, export, impor
 the company is never listed, opened, woken or started; `--company=` of a removed or missing folder quits), a running
 company quits on a loopback request, and the sweep – after its runtime ended – takes its start at sign-in off and moves
 the folder to the recycle bin (never a hard delete; the first company's entries go via `<Autark Companies>/first –
-removed <time>`, and a plain start then opens the next company); the only company is refused, `~/Workforce` and
-`logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
-typed. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
+removed <time>`, and a plain start then opens the next company; after the only one an empty Autark opens); `~/Workforce`
+and `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
+typed. **On all my devices** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
+devices from before it and goes on by links and by parcels beside the companies (`parcels.ts`, `rendezvous/courier.ts`),
+so a PC that was off goes when it hears it. A PC the leave does not list acts only once a linked CEO's PC that has the
+leave gave it its lists (`devices/sync/lists.ts`): it may have been given to another person while it was off, whose
+company must stay. Without such a PC it keeps the company. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
 stages that backup's restore into the next free company folder (`portability/company.ts`). All companies of a PC
 share one updater (18.12.2026, `updates/update-share.ts` over the local socket of `updates/update-link.ts`): the first
 company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and
@@ -1580,7 +1584,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`). A value
   the device sync brings takes nothing (`synced`): the account's own row carries what the change meant where it was made; only a
   first sync that puts another value in the place of this PC's own one counts as a swap. Known limit: a key read from an environment
-  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark.
+  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. And between two PCs that are
+  apart: an agent changes the value on one while the person marks or edits that account on the other; the account row is taken
+  whole and the newer one wins, so mark and yes then stand on the agent's value (3.1.42: the yes names the value's version).
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -2237,7 +2243,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   status change runs the task service's path, their line is delivered like one from their phone); a user or device entry
   from a member's device only when it is new or renames that device (§3.2). A chat a member joins sends its units once
   (`backfill.ts`, per device, chat and join). A phone keeps a window (recent lines, open tasks) and forwards only its own
-  entries (P8 builds its link). Wakes for an agent that runs elsewhere go in that device's queue after its link-up
+  entries (P8 builds its link). Who accepted the terms (2.1.118, `people/terms.ts`) goes between that person's PCs and the
+  CEOs' PCs, and with the grant to a PC that joins as theirs; a phone asks by call (`terms.state`), so nobody is asked
+  twice. Wakes for an agent that runs elsewhere go in that device's queue after its link-up
   (`wakes.ts`, as `{ wakes }` on `feed.changed`) – never ahead of the line they are for. A row written without its event (an import, a
   repair) is stamped at the next link-up. The sync runs while the numbers island knows this device and another one.
   **Lists first** (with P4): a link-up between devices of one company begins with both numbers lists (`sync.lists`,

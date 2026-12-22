@@ -3,7 +3,7 @@
 import { accountCharge } from './charge.ts';
 import type { Account, AccountLimits, LimitWindow } from './providers.ts';
 
-/** The model a suffixed window binds ("weekly-opus" → "opus"); undefined for account-wide windows ("5h", "weekly"). */
+/** The model a suffixed window binds ("weekly-opus" → "opus"); undefined for account-wide windows ("5h", "weekly", "monthly"). */
 export function windowScope(name: string): string | undefined {
   return /^(?:weekly|\d+[dhm])-(.+)$/.exec(name)?.[1];
 }
@@ -33,6 +33,18 @@ export function weeklyWindow(limits: AccountLimits | undefined, now: number): Li
   if (!weekly) return undefined;
   if (weekly.resetsAt !== undefined && weekly.resetsAt < now) return undefined; // expired reading: unknown
   return weekly;
+}
+
+/** 2.1.118: the plan's long window – the week, on a plan that counts by the month alone (Copilot, some Grok plans) the month. */
+export function longWindow(limits: AccountLimits | undefined, now: number): LimitWindow | undefined {
+  if (!monthlyPlan(limits)) return weeklyWindow(limits, now);
+  const month = limits?.windows.find((w) => w.name === 'monthly');
+  return month?.resetsAt !== undefined && month.resetsAt < now ? undefined : month;
+}
+
+/** Whether a reading names a month and no week. */
+export function monthlyPlan(limits: AccountLimits | undefined): boolean {
+  return limits?.windows.some((w) => w.name === 'monthly') === true && !limits.windows.some((w) => w.name === 'weekly');
 }
 
 export function extraUsageAllowed(account: Account): boolean {

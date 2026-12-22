@@ -1,18 +1,20 @@
-// The terms before the first use on this PC (owner 19.12.2026, #115): the main zone's content until the person accepts, on a
-// new install before the first-run cards, once after the update that brought them (0.3.70), and again only for a new
-// TERMS_VERSION – never for an app update. Only the computer's own window asks (shell/Shell.tsx).
-// Owns: the card, and reading the state on this platform. Never: the words (shared/model/terms.ts), when a window reads
-// again (terms-asked.ts) or the stored answer (runtime/root/terms.ts).
+// The terms before a person uses Autark (owner 19.12.2026, #115; once per person 2.1.118): the main zone's content until they
+// accept – on a new install once the setup's first card is answered, on a phone (its whole page) as soon as its PC says that
+// they have not accepted anywhere yet –, and again only for a new TERMS_VERSION, never for an app update.
+// Owns: the card, and reading the state in a computer's window. Never: the words (shared/model/terms.ts), when a window
+// reads again (terms-asked.ts), when a phone asks (pwa/phone-terms.ts) or the stored answer (runtime/people/terms.ts).
 
 import { useState } from 'preact/hooks';
 import { TERMS, TERMS_PRIVACY_URL, TERMS_URL, TERMS_VERSION } from '../../shared/model/terms.ts';
 import { Header } from '../lib/header.tsx';
-import { openExternal, platform } from '../lib/platform.ts';
+import { isMobile, openExternal, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
+import { acceptOnPhone } from '../pwa/phone-terms.ts';
+import { choosing } from './first-run.ts';
 import { Card } from './parts.tsx';
-import { termsAsked, watchTerms } from './terms-asked.ts';
+import { termsAsked, termsReading, WINDOW_FRONT, watchTerms } from './terms-asked.ts';
 
 export { termsAsked };
 
@@ -22,7 +24,7 @@ let stopWatch: (() => void) | undefined;
 export function readTerms(): void {
   if (platform !== 'desktop') return;
   stopWatch?.();
-  stopWatch = watchTerms(() => rpc.call('terms.state', undefined));
+  stopWatch = watchTerms(() => rpc.call('terms.state', undefined), WINDOW_FRONT, choosing);
 }
 
 function Page(props: { url: string; children: string }) {
@@ -31,7 +33,9 @@ function Page(props: { url: string; children: string }) {
 
 export function TermsCard() {
   const [busy, setBusy] = useState(false);
+  if (termsReading.value) return <div class="first-run-view" />;
   const accept = () => {
+    if (platform !== 'desktop') { acceptOnPhone(); return; }
     setBusy(true);
     rpc.call('terms.accept', { version: TERMS_VERSION })
       .then(() => { termsAsked.value = false; stopWatch?.(); }, (error) => toastError(error, 'Could not save'))
@@ -39,7 +43,7 @@ export function TermsCard() {
   };
   return (
     <div class="first-run-view">
-      <Header zone="main" class="first-run-header" title="Terms of use" />
+      {(platform === 'desktop' || !isMobile.value) && <Header zone="main" class="first-run-header" title="Terms of use" />}
       <div class="first-run-scroll">
         <div class="first-run-column">
           <Card id="terms" title="Before you use Autark" busy={busy} actions={<Button variant="primary" busy={busy} onClick={accept}>Accept and continue</Button>}>

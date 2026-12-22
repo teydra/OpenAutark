@@ -30,6 +30,8 @@ export interface DeviceCaps {
   macs?: string[];
   /** 22.12.2026 (2.1.101): this PC runs inside that phone's Autark app (the phone's device id): a Linux without a screen or a browser. */
   onPhone?: string;
+  /** 22.12.2026 (2.1.101): phones that say themselves whether agents may work on them (device ids), as that PC last heard: their switch is on the phone. */
+  switchPhones?: string[];
 }
 
 /**

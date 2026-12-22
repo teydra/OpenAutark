@@ -7,6 +7,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.*;
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.MainActivity;
 import com.teydralab.autark.android.PhoneUseAsk;
 import com.teydralab.autark.android.relay.Json;
@@ -72,8 +73,17 @@ public final class SharedFiles {
     private static SharedPreferences prefs(Context app) { return app.getSharedPreferences("shared_file_access", Context.MODE_PRIVATE); }
     private static long grant(Context app, String what, String device) { return prefs(app).getLong(what + device, 0); }
     static boolean approved(Context app, String what, String device) { return grant(app, what, device) != 0; }
+    /** Whether any company may use shared files here (AgentsHere). */
+    public static boolean any(Context app) {
+        if (!available(app)) return false;
+        for (Map.Entry<String, ?> kept : prefs(app).getAll().entrySet()) // the other keys are the logs
+            if (kept.getValue() instanceof Long && (Long) kept.getValue() != 0) return true;
+        return false;
+    }
     static boolean set(Context app, String what, String device, boolean on) {
-        return prefs(app).edit().putLong(what + device, on ? System.currentTimeMillis() : 0).commit();
+        boolean saved = prefs(app).edit().putLong(what + device, on ? System.currentTimeMillis() : 0).commit();
+        AgentsHere.tell();
+        return saved;
     }
     static String activity(Context app, String device) { return prefs(app).getString("log:" + device, "No file requests yet."); }
     private static synchronized void audit(Context app, String device, String action, String path, String by, String outcome) {
@@ -95,7 +105,7 @@ public final class SharedFiles {
             activity.startActivity(new Intent(activity, FilesDisclosure.class).putExtra("device", device));
     }
 
-    static void cancel(Context app) {
+    public static void cancel(Context app) {
         NotificationManager manager = app.getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(NOTICE);
     }

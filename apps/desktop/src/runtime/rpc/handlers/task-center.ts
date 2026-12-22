@@ -45,10 +45,10 @@ export function register(table: HandlerTable): void {
   table.add('tasks.draft', { agent: 'open', params: { type: 'object', description: 'the owner\'s one unsent task line (Tasks page and phone bubble)', properties: {} } }, (_params, ctx) => taskDraft(ctx.services));
   table.add('tasks.now', { agent: 'open', params: {
     type: 'object',
-    description: 'what matters to the owner right now: due to-dos and chats with unread lines, the most pressing first. rank: wait for the AI\'s order.',
-    properties: { rank: { type: 'boolean' } },
+    description: 'what matters to the owner right now: due to-dos and chats with unread lines, the most pressing first; later marks a row that can wait. rank: wait for the AI\'s order. all: every open to-do, planned ones too.',
+    properties: { rank: { type: 'boolean' }, all: { type: 'boolean' } },
     additionalProperties: false,
-  } }, (params, ctx) => nowList(ctx.services, { rank: optBool(input(params), 'rank') }));
+  } }, (params, ctx) => nowList(ctx.services, { rank: optBool(input(params), 'rank'), all: optBool(input(params), 'all') }));
   table.add('tasks.saveDraft', { agent: 'open', params: {
     type: 'object',
     description: 'saves the unsent task line from the state (store, rev) it was made from; saved: false brings the line as it is now when it changed since.',
