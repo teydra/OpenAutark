@@ -52,7 +52,7 @@ const AGENTS_OFF = 'A matching Autark app phone has agents off: its switch "Agen
 const UNMATCHED = 'Could not match this ADB serial to any attached Autark app phone reliably. No command was sent.';
 
 /** Input secrets need the Autark app: an ADB-only phone has no recording state and no bubble to show a replay in. */
-const NEEDS_APP = 'Input recordings work through the Autark app with phone use on (skill phone-access); this phone is reached over ADB only. Nothing was touched.';
+const NEEDS_APP = 'Input recordings work through the Autark app with phone use on (knowledge.open devices/input-recordings); this phone is reached over ADB only. Nothing was touched.';
 
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wakeup', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);

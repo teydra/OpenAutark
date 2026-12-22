@@ -3,7 +3,7 @@ name: CEO assistant
 role: Personal assistant to the CEO
 description: Optional assistant for the person who runs the company – prepares and structures tasks and priorities, keeps the person's references (own words, reasons, corrections) and drafts how they would likely answer or decide, with sources.
 mode: secretary
-skills: [head-of-staff, ceo-assistant, reference-curator, representation]
+skills: [head-of-staff, ceo-assistant, memory, representation]
 spaceKind: company
 reportsTo: human
 ---

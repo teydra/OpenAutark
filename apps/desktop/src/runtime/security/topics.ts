@@ -1,8 +1,12 @@
 // The topic texts of the security mode (owner 19.11.2026: "jedes Textfeld ist einfach eine Datei"): one file per text,
-// <data>/security/<mode>/<topic>.md; a topic without a file has no text. Autark ships none since 19.12.2026: what it says
-// about the mode is one line (runtime/security/agreements.ts), what a company writes here stands on its page in the prompt
-// (context/company-page.ts). `{{name}}` stands for the person's name (profile.name, else "the person"). Settings › Security
-// shows and saves the texts (security.topics / security.saveTopic, rpc/handlers/security-mode.ts); an emptied one has no file.
+// <data>/security/<mode>/<topic>.md; a topic without a file reads the shipped default resources/security/<mode>/<topic>.md
+// (its variant <topic>.team.md on a team PC, topicVariant; '' when the topic has none). 21.12.2026 (owner, 1.1.2 #361:
+// "defaults fixed, only notes" is nonsense – every security text fully editable, prefilled with the default, as it used to
+// be): the defaults came back after 981aa680e had removed them. `{{name}}` stands for the person's name (profile.name, else
+// "the person"). Settings › Security shows and saves the texts (security.topics / security.saveTopic,
+// rpc/handlers/security-mode.ts); the team reads the text in force – file or default – on its company page
+// (context/company-page.ts). A save that says what the default says, or null, removes the file, so the topic follows the
+// default again; an emptied field of a topic with a default is kept as an empty file (the person wants no text there).
 // The owner of the data folder entry `security` (root/watcher.ts): the texts the app accepted are kept in kv
 // 'security.topics' (rel path → text, null = no file). An edit on disk – an agent, an editor, a script – of a Trust AI
 // text (security/trust/) is taken over in Trust AI mode (the prompt reads the file anyway; the change log names it 'an
@@ -14,22 +18,23 @@
 // moved aside the same way in both modes.
 // One instance per runtime (securityTopics): made, registered and reconciled on first use – the prompt, the RPC or a
 // synced copy, whichever comes first; the composition may call it at start.
-// Owns: the folder, the files' read/write, {{name}}, the accepted texts and the put-back. Never: decides a
-// call (runtime/security/policy.ts), renders the prompt section (agreements.ts), or polls.
+// Owns: the folder, the files' read/write, the defaults, {{name}}, the accepted texts and the put-back. Never: decides a
+// call (runtime/security/policy.ts), renders the prompt section (context/company-page.ts), or polls.
 
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Clock, Logger, RuntimeServices } from '../contracts.ts';
 import '../contracts/root.ts'; // RuntimeServices.rootWatcher
+import '../contracts/texts.ts'; // RuntimeServices.texts
 import type { RootWatcher } from '../root/watcher.ts';
-import { MAX_TOPIC_TEXT, SECURITY_DIR, SECURITY_MODES, SECURITY_TOPICS, topicPath, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { MAX_TOPIC_TEXT, SECURITY_DIR, SECURITY_MODES, SECURITY_TOPICS, topicPath, topicVariant, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import type { SecurityActor, SecurityChange, SecurityField } from '../../shared/model/security-log.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
-import { TextDoc } from '../root/text-doc.ts';
+import { TextDoc, readText } from '../root/text-doc.ts';
 import { FILE_EDIT, LINKED_PC, noteSecurityChanges, type LogKv } from '../settings/security-log.ts';
 
 const NS = 'security.topics';
@@ -40,20 +45,30 @@ const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
 
 export interface TopicsDeps {
   dataDir: string;
+  /** Where the shipped defaults lie (resources/security/<mode>/<topic>.md). */
+  resourcesDir: string;
   settings: { get(): Settings };
   kv: LogKv;
   transaction?: <T>(run: () => T) => T;
   clock: Clock;
   log: Logger;
   root?: Pick<RootWatcher, 'register' | 'wrote'>;
+  /**
+   * KI-Texte 02.12.2026: a text's standard by its path below the resources (texts/service.ts: the app's own or a newer one
+   * from the feed); undefined, or absent: the shipped file.
+   */
+  standard?: (rel: string) => string | undefined;
 }
 
 /** The text as files and the accepted record keep it: LF, no white space around it. */
 const norm = (text: string): string => text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').trim();
 
-/** `{{name}}` filled with the person's name ("the person" without one). */
+/** `{{name}}` filled with the person's name ("the person" without one, "The person" where a sentence starts). */
 export function fillName(text: string, name: string): string {
-  return text.replaceAll('{{name}}', name.trim() || 'the person');
+  const who = name.trim();
+  if (who) return text.replaceAll('{{name}}', () => who); // a function: "$&" or "$1" in a name stays as written
+  return text.replace(/([.!?]\s+|\n\s*)?\{\{name\}\}/g, (_match, lead: string | undefined, at: number) =>
+    (lead !== undefined || at === 0 ? `${lead ?? ''}The person` : 'the person'));
 }
 
 /** 'security/<mode>/<topic>.md' → its mode and topic; undefined for any other path. */
@@ -61,6 +76,29 @@ export function topicOfRel(rel: string): { mode: SecurityMode; topic: SecurityTo
   const match = /^security\/(trust|secure)\/([a-z]+)\.md$/.exec(rel);
   if (!match || !(SECURITY_TOPICS as readonly string[]).includes(match[2])) return undefined;
   return { mode: match[1] as SecurityMode, topic: match[2] as SecurityTopic };
+}
+
+/** The shipped defaults, read once per file (resources never change while the app runs) – where no feed is wired (tests). */
+const DEFAULTS = new Map<string, string>();
+/**
+ * A topic's default as stored ({{name}} unfilled): `standard` when it answers, else the shipped file; the variant's text
+ * (`<topic>.<variant>.md`) when the settings choose one and it exists. '' for a topic Autark ships no default for.
+ */
+function shippedDefault(resourcesDir: string, mode: SecurityMode, topic: SecurityTopic, variant?: string, standard?: (rel: string) => string | undefined): string {
+  const read = (name: string): string => {
+    const rel = `${SECURITY_DIR}/${mode}/${name}.md`;
+    const fed = standard?.(rel);
+    if (fed !== undefined) return norm(fed);
+    const file = path.join(resourcesDir, ...rel.split('/'));
+    let text = DEFAULTS.get(file);
+    if (text === undefined) {
+      const got = readText(file, LIMITS);
+      text = got.kind === 'ok' ? norm(got.text) : '';
+      DEFAULTS.set(file, text);
+    }
+    return text;
+  };
+  return (variant ? read(`${topic}.${variant}`) : '') || read(topic);
 }
 
 function checkText(topic: SecurityTopic, text: string | null): void {
@@ -78,21 +116,26 @@ export class SecurityTopics {
     try { deps.root?.register(SECURITY_DIR, () => this.reconcile()); } catch (error) { deps.log.warn('security folder not watched', { error: String((error as Error)?.message ?? error) }); }
   }
 
-  /** The topic's own file text, or null without a usable file (then the topic has no text). */
+  /** The topic's own file text, or null without a usable file (then the default stands). */
   fileText(mode: SecurityMode, topic: SecurityTopic): string | null {
     const read = this.doc(mode, topic).safeCheck();
     return read.kind === 'ok' ? norm(read.text) : null;
   }
 
+  /** The default with {{name}} filled ('' when the topic has none): the variant the settings choose (pcUse), else the plain text. */
+  defaultText(mode: SecurityMode, topic: SecurityTopic): string {
+    return fillName(this.standardOf(mode, topic), this.name());
+  }
+
   /**
    * What an agent reads for the topic: its own copy (KI-Texte 02.12.2026: <data>/agents/<id>/security/trust/<topic>.md, only
    * while this PC runs in Trust AI mode – owner: "wenn da sicherer Modus an ist, dann geht da gar nichts"), else the company's
-   * file, else ''; {{name}} filled, at most MAX_TOPIC_TEXT characters.
+   * file, else the default – the same text Settings › Security prefills; {{name}} filled, at most MAX_TOPIC_TEXT characters.
    */
   text(mode: SecurityMode, topic: SecurityTopic, agentId?: string): string {
     const mine = agentId ? this.agentText(mode, topic, agentId) : null;
     const own = mine ?? this.fileText(mode, topic);
-    const text = own === null ? '' : fillName(own, this.name());
+    const text = own === null ? this.defaultText(mode, topic) : fillName(own, this.name());
     return text.length > MAX_TOPIC_TEXT ? text.slice(0, MAX_TOPIC_TEXT).trimEnd() : text;
   }
 
@@ -141,13 +184,18 @@ export class SecurityTopics {
   }
 
   /**
-   * The person's save: `text` becomes the topic's file; null or an empty text removes it. Logged with `by`. An edit on disk not handed over yet is looked at first.
+   * The person's save: `text` becomes the topic's file; null, or a text that says what the default says (filled or with
+   * {{name}}), removes it – the default stands again and no file is made for it. An empty text keeps an empty file where the
+   * topic has a default (no text there, by choice); without a default it removes the file. Logged with `by`. An edit on
+   * disk not handed over yet is looked at first.
    */
   save(mode: SecurityMode, topic: SecurityTopic, text: string | null, by: SecurityActor | (() => SecurityActor)): TopicText {
     checkText(topic, text);
     this.reconcile();
     const before = this.fileText(mode, topic);
-    const next = norm(text ?? '') || null;
+    const clean = text === null ? null : norm(text);
+    const standard = this.standardOf(mode, topic);
+    const next = clean === null || clean === standard || clean === norm(fillName(standard, this.name())) ? null : clean;
     const actor = typeof by === 'function' ? by() : by; // recheck after reconcile, synchronously at commit
     if (next !== before) {
       if (typeof by === 'function') {
@@ -220,9 +268,17 @@ export class SecurityTopics {
     try { return this.deps.settings.get().profile.name ?? ''; } catch { return ''; }
   }
 
+  /** The topic's default as stored ({{name}} unfilled): the variant this PC's settings choose, else the plain text. */
+  private standardOf(mode: SecurityMode, topic: SecurityTopic): string {
+    let variant: string | undefined;
+    try { variant = topicVariant(securityOf(this.deps.settings.get()), topic); } catch { variant = undefined; }
+    return shippedDefault(this.deps.resourcesDir, mode, topic, variant, this.deps.standard);
+  }
+
   private entry(mode: SecurityMode, topic: SecurityTopic): TopicText {
     const own = this.fileText(mode, topic);
-    return { topic, text: own === null ? '' : fillName(own, this.name()), isDefault: own === null };
+    const standard = this.defaultText(mode, topic);
+    return { topic, text: own === null ? standard : fillName(own, this.name()), isDefault: own === null, hasDefault: standard !== '' };
   }
 
   private doc(mode: SecurityMode, topic: SecurityTopic): TextDoc {
@@ -283,9 +339,9 @@ export class SecurityTopics {
     this.deps.kv.set(NS, topicPath(mode, topic), { text }, this.deps.clock.now());
   }
 
-  /** One log entry: the text that applied before and after (a missing file: ''). */
+  /** One log entry: the text that applied before and after (a missing file: the default, marked so). */
   private change(mode: SecurityMode, topic: SecurityTopic, from: string | null, to: string | null, by: SecurityActor): SecurityChange {
-    const shown = (text: string | null) => (text === null ? '' : fillName(text, this.name()));
+    const shown = (text: string | null) => (text === null ? `(default) ${this.defaultText(mode, topic)}`.trim() : fillName(text, this.name()));
     return { at: this.deps.clock.now(), field: topicPath(mode, topic) as SecurityField, by, from: shown(from), to: shown(to) };
   }
 
@@ -294,7 +350,7 @@ export class SecurityTopics {
   }
 }
 
-type TopicServices = Pick<RuntimeServices, 'paths' | 'settings' | 'db' | 'clock' | 'log'> & { rootWatcher?: RootWatcher };
+type TopicServices = Pick<RuntimeServices, 'paths' | 'settings' | 'db' | 'clock' | 'log'> & { rootWatcher?: RootWatcher; texts?: RuntimeServices['texts'] };
 const BY_RUNTIME = new WeakMap<object, SecurityTopics>();
 
 /** This runtime's topics: made, registered on the data folder watcher and reconciled on first use (see the header). */
@@ -302,7 +358,9 @@ export function securityTopics(s: TopicServices): SecurityTopics {
   let topics = BY_RUNTIME.get(s);
   if (!topics) {
     topics = new SecurityTopics({
-      dataDir: s.paths.data, settings: s.settings, kv: new KvRepo(s.db), transaction: (run) => s.db.tx(run), clock: s.clock, log: s.log, root: s.rootWatcher,
+      dataDir: s.paths.data, resourcesDir: s.paths.resources, settings: s.settings, kv: new KvRepo(s.db), transaction: (run) => s.db.tx(run), clock: s.clock, log: s.log, root: s.rootWatcher,
+      // read late: the texts service may be wired after the first use; without it the shipped file stands
+      standard: (rel) => s.texts?.standard(rel)?.text, // not there (no feed, a text the list lacks): the shipped file itself
     });
     BY_RUNTIME.set(s, topics);
   }

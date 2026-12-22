@@ -1,0 +1,197 @@
+// Settings › Security's texts as the person sees them (2.1.91, owner 21.12.2026, 1.1.2 #361: every text in full, prefilled
+// with its default, editable – "wie es früher war"): the real page (SecurityPage.tsx with security-fields.tsx,
+// security-model.ts and controls.tsx, bundled with esbuild, in node:vm over a small DOM stand-in) on the real runtime texts
+// (runtime/security/topics.ts over the shipped resources/security defaults) – each field shows its whole default, an edit
+// saves on leaving the field and reaches what agents read, "Reset to default" brings the default back, and a read that
+// fails says so in one plain line with no field under it – for a member's session, that only the owner sees these texts.
+// Owns: these assertions. Never: the switches (security-model.test.ts), layout (the window test).
+
+import { build, test } from '../../helpers/esbuild-gate.ts';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { Node, tinyDocument } from '../../helpers/dom-node.ts';
+import { SecurityTopics } from '../../../src/runtime/security/topics.ts';
+import type { LogKv } from '../../../src/runtime/settings/security-log.ts';
+import {
+  SECURE_EXTRA_TOPICS, SECURITY_SWITCHES, TRUST_TOPICS, securityDefaults, type SecurityMode, type SecurityTopic,
+} from '../../../src/shared/model/security-settings.ts';
+import type { Settings } from '../../../src/shared/model/system.ts';
+import { clock, tempDir } from '../store/helpers.ts';
+
+const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
+const RESOURCES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../resources');
+/** The page and what it is made of run as they are; every other module under src/ui is a stub. */
+const REAL = new Set(['settings/SecurityPage.tsx', 'settings/security-fields.tsx', 'settings/security-model.ts', 'settings/controls.tsx']);
+const STUBS: Record<string, string> = {
+  'lib/rpc.ts': `export const rpc = { call: (method, params) => lab.call(method, params), on: () => () => {} };
+    export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause?.message ?? cause);`,
+  'lib/store.ts': 'export const settings = { get value() { return lab.settings; } }; export const updateSettings = async () => undefined;',
+  'lib/session.ts': `export const can = (method) => lab.can(method); export const canEditOwnerSettings = () => lab.can('security.saveTopic');
+    export const settingsLockNote = () => "";`,
+  'lib/devices.ts': 'export const useDevices = () => []; export const useThisPc = () => "Desk";',
+  'lib/use-load.ts': `import { useEffect } from 'preact/hooks';
+    export const useLoad = (effect, deps) => useEffect(effect, deps); // the connection stands from the start`,
+  'lib/ui.tsx': `import { h } from 'preact';
+    export const Button = (props) => h('button', { class: props.class, disabled: props.disabled, onClick: props.onClick, onMouseDown: props.onMouseDown }, props.children);
+    export const Icon = () => null;`,
+  'settings/place.ts': 'export const pcTitle = (pc) => pc ?? "This PC"; export const thePc = "this PC";',
+  'settings/security-switches.tsx': `import { createContext, h } from 'preact';
+    export const SwitchRow = (props) => h('switch', { name: props.name }); export const ScopeList = () => null; export const SaveSecurity = createContext(undefined);`,
+};
+/** A stub that exports each name the real file exports (declared or passed on with `export { a as b }`), as a function that does nothing. */
+function nothing(file: string): string {
+  const source = readFileSync(file, 'utf8');
+  const declared = [...source.matchAll(/export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)/g)].map((match) => match[1]!);
+  const passed = [...source.matchAll(/export\s+\{([^}]*)\}/g)].flatMap((match) => match[1]!.split(','))
+    .map((part) => part.trim()).filter((part) => part && !part.startsWith('type ')).map((part) => part.split(/\s+as\s+/).pop()!.trim());
+  return [...new Set([...declared, ...passed])].map((name) => `export const ${name} = () => undefined;`).join('\n');
+}
+
+const bundle = await build({
+  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { SecurityPage } from './settings/SecurityPage.tsx';` },
+  bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
+  plugins: [{
+    name: 'stubs',
+    setup(esbuild) {
+      esbuild.onResolve({ filter: /^\.\.?\// }, (args) => {
+        const file = path.resolve(args.resolveDir, args.path);
+        if (!file.startsWith(UI)) return { path: file };
+        const name = path.relative(UI, file).split(path.sep).join('/');
+        return REAL.has(name) ? { path: file } : { path: file, namespace: 'stub', pluginData: name };
+      });
+      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({
+        contents: STUBS[args.pluginData as string] ?? nothing(args.path), loader: 'js', resolveDir: path.dirname(args.path),
+      }));
+    },
+  }],
+});
+
+/** Waits for the state itself, not for a time. */
+async function until(what: string, holds: () => boolean, seen: () => string = () => ''): Promise<void> {
+  const end = Date.now() + 3_000;
+  while (!holds()) {
+    if (Date.now() > end) assert.fail(`never: ${what}${seen() ? ` – the page shows: ${seen()}` : ''}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/** The shipped default of a topic as the page must show it ({{name}} filled), '' where Autark ships none. */
+function shipped(mode: SecurityMode, topic: SecurityTopic): string {
+  const file = path.join(RESOURCES, 'security', mode, `${topic}.md`);
+  return existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n?/g, '\n').trim().replaceAll('{{name}}', 'Ada') : '';
+}
+
+/** The fields' topics in the page's order. */
+const ORDER: Record<SecurityMode, readonly SecurityTopic[]> = { trust: TRUST_TOPICS, secure: [...SECURITY_SWITCHES, ...SECURE_EXTRA_TOPICS] as SecurityTopic[] };
+
+/**
+ * Settings › Security of a company in `mode` whose person is Ada, on the real topic files of a fresh data folder.
+ * `refuse`: security.topics fails with this; `member`: the session is a member's, whose allowed methods hold neither read nor save.
+ */
+function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } = {}) {
+  const temp = tempDir('wf-sec-page-');
+  const store = new Map<string, unknown>();
+  const kv: LogKv = { get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined, set: (ns, key, value) => { store.set(`${ns}/${key}`, value); } };
+  const settings = { profile: { name: 'Ada', company: 'Teydra' }, security: securityDefaults(mode) } as unknown as Settings;
+  const silent = { debug() {}, info() {}, warn() {}, error() {} } as never;
+  const topics = new SecurityTopics({ dataDir: temp.dir, resourcesDir: RESOURCES, settings: { get: () => settings }, kv, clock: clock(), log: silent });
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const lab = {
+    settings,
+    can: (method: string) => !(options.member && ['security.topics', 'security.saveTopic'].includes(method)),
+    call: async (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+      if (method === 'security.topics') {
+        if (options.refuse) throw new Error(options.refuse);
+        return topics.list(params.mode as SecurityMode);
+      }
+      if (method === 'security.saveTopic') return topics.save(params.mode as SecurityMode, params.topic as SecurityTopic, params.text as string | null, { kind: 'person', name: 'Ada' });
+      return [];
+    },
+  };
+  const context = vm.createContext({ lab, document: tinyDocument, setTimeout, clearTimeout, queueMicrotask, console, navigator: {} });
+  vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
+  const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const root = new Node('main');
+  page.render(page.h(page.SecurityPage, {}), root);
+  const fields = () => root.all('textarea');
+  const value = (field: Node) => String((field as unknown as { value?: string }).value ?? field.attributes.value ?? '');
+  const field = (topic: SecurityTopic) => fields()[ORDER[mode].indexOf(topic)]!;
+  const seen = () => `${fields().length} fields [${fields().map((area) => value(area).slice(0, 24)).join(' | ')}] ${root.textContent.slice(0, 400)}`;
+  return { root, topics, calls, fields, value, field, seen, file: (topic: string) => path.join(temp.dir, 'security', mode, `${topic}.md`), done: () => { page.render(null, root); temp.cleanup(); } };
+}
+
+for (const mode of ['trust', 'secure'] as const) {
+  test(`${mode}: every text field shows its whole default, editable, and a text with a default is never an "(optional)" note`, async () => {
+    const shown = app(mode);
+    try {
+      await until('the texts are read', () => shown.fields().length === ORDER[mode].length && shown.fields().some((area) => shown.value(area) !== ''), shown.seen);
+      const defaults = ORDER[mode].filter((topic) => shipped(mode, topic) !== '');
+      assert.ok(defaults.length >= 6, `${mode}: the defaults ship (${defaults.join(', ')})`);
+      ORDER[mode].forEach((topic, at) => {
+        const area = shown.fields()[at]!;
+        assert.equal(shown.value(area), shipped(mode, topic), `${mode}/${topic}: the full text in its field`);
+        if (!(mode === 'trust' && topic === 'money') && !(mode === 'secure' && ['money', 'accounts', 'setup', 'captcha'].includes(topic))) {
+          assert.equal(area.attributes.readOnly, undefined, `${mode}/${topic}: editable at once`);
+        }
+        if (shipped(mode, topic)) {
+          assert.doesNotMatch(area.attributes.placeholder ?? '', /optional/, `${mode}/${topic}: no notes-only field in its place`);
+          assert.notEqual(area.attributes['aria-label'], 'Note for the team', `${mode}/${topic}: an agreement, not a note`);
+        }
+      });
+      assert.equal(shown.root.all('button').filter((button) => /\bsec-reset\b/.test(button.attributes.class ?? '')).length, 0, 'nothing to reset while every text is its default');
+    } finally { shown.done(); }
+  });
+
+  test(`${mode}: a read that fails says so in one plain line, with no empty field under it`, async () => {
+    const shown = app(mode, { refuse: 'The runtime is not reachable.' });
+    try {
+      await until('the failure shows', () => shown.root.textContent.includes('Could not read the security texts'), shown.seen);
+      assert.equal(shown.root.textContent.split('Could not read the security texts: The runtime is not reachable.').length, 2, 'one line, with the reason');
+      assert.equal(shown.fields().length, 0, `no blank field that reads as "nothing agreed" – ${shown.seen()}`);
+      assert.ok(!shown.root.textContent.includes('These are written agreements, not access controls. They do not'), 'no empty Agreements group');
+      assert.ok(shown.root.all('switch').length > 0, 'the switches stand as before');
+    } finally { shown.done(); }
+  });
+
+  test(`${mode}: a member's session hears in one line that only the owner sees these texts, and gets no field`, async () => {
+    const shown = app(mode, { refuse: 'This device is not allowed to do that.', member: true });
+    try {
+      const line = 'Only the owner of the organisation sees and changes these texts.';
+      await until('the owner line shows', () => shown.root.textContent.includes(line), shown.seen);
+      assert.equal(shown.root.textContent.split(line).length, 2, 'once');
+      assert.ok(!shown.root.textContent.includes('Could not read') && !shown.root.textContent.includes('not allowed'), 'no technical error');
+      assert.equal(shown.fields().length, 0, `no field – ${shown.seen()}`);
+    } finally { shown.done(); }
+  });
+}
+
+test('an edit saves on leaving the field and is what agents read; "Reset to default" brings the default back without a file', async () => {
+  const shown = app('trust');
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish') && shipped('trust', 'publish') !== '', shown.seen);
+    const area = shown.field('publish');
+    area.fire('Input', { currentTarget: { value: 'Ask Ada before every post.' } });
+    await until('the field holds what was typed', () => shown.value(shown.field('publish')) === 'Ask Ada before every post.', shown.seen);
+    let box: Node | null = area; // the topic's box, whose focus leaving saves (security-fields.tsx TopicField)
+    while (box && !/(^|\s)sec-topic(\s|$)/.test(box.attributes.class ?? '')) box = box.parentNode;
+    assert.ok(box, 'the topic box');
+    box.fire('focusout', { relatedTarget: null });
+    await until('saved', () => existsSync(shown.file('publish')), shown.seen);
+    const saves = shown.calls.filter((call) => call.method === 'security.saveTopic').map((call) => call.params);
+    assert.deepEqual(JSON.parse(JSON.stringify(saves)), [{ mode: 'trust', topic: 'publish', text: 'Ask Ada before every post.' }]); // the page's objects come from the vm's realm
+    assert.equal(shown.topics.text('trust', 'publish'), 'Ask Ada before every post.', 'what agents read');
+    await until('the field shows the saved text', () => shown.value(shown.field('publish')) === 'Ask Ada before every post.');
+
+    const reset = () => shown.root.all('button').find((button) => /\bsec-reset\b/.test(button.attributes.class ?? '') && button.textContent === 'Reset to default');
+    await until('"Reset to default" stands over the changed text', () => Boolean(reset()));
+    reset()!.fire('Click');
+    await until('the file goes', () => !existsSync(shown.file('publish')));
+    await until('the default shows again', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'));
+    assert.equal(shown.topics.text('trust', 'publish'), shipped('trust', 'publish'));
+    assert.equal(reset(), undefined, 'no reset while the default stands');
+  } finally { shown.done(); }
+});

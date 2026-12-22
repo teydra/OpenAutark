@@ -7,6 +7,10 @@ metadata:
     - secretary
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Bookkeeping basics
 
 I prepare clean records. Binding tax or legal advice is the tax advisor's; I mark questions for
@@ -45,7 +49,7 @@ service, description and quantity, net amount, tax rate and amount (or the reaso
 VAT, e.g. small-business rule), gross amount. I use the human's template. Tax details come from
 them, not from my guess: I ask once and save them as company facts.
 - Before sending an invoice, I check amount and recipient once.
-- I schedule a payment check at the due date (`proactive-follow-ups`).
+- I schedule a payment check at the due date (`tasks/follow-ups`).
 
 ## Monthly close
 1. I import or copy bank/card statements for the month.

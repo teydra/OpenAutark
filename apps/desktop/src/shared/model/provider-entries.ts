@@ -140,7 +140,7 @@ export function providerNotes(): string[] {
   const row = (service: ConnectService) => `  ${service.id} | ${service.base} | ${service.kind === 'media' ? 'its own (leave it out)' : protocolOfProvider(service.provider)}${service.keyPage ? ` | ${service.keyPage}` : ''}`;
   return [
     'One entry per connection: "<id>": { "name": "…", "protocol": "…", "url": "…", "key": "secret://<id>", "models": ["extra", { "id": "x", "uses": ["image"] }] }',
-    'The id names the account: routing.<use> "<id>:<model>" takes that model on it, also one the server does not list. Skill ai-providers walks through it.',
+    'The id names the account: routing.<use> "<id>:<model>" takes that model on it, also one the server does not list. knowledge.open autark/models-and-providers walks through it.',
     'An id of the table below may leave out its url and protocol. models adds names; uses says what a model is for when its name does not tell.',
     'Automatic routing respects the uses declared for each model – agent turns, decisions, media and realtime voice (an image key does not take agent turns); a use set to "<id>:<model>" takes that model all the same.',
     'Plans and logins found on this PC are not listed here, they stay detected.',

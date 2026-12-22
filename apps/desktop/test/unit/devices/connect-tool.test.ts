@@ -32,6 +32,9 @@ function rig(relay: RelayState = { status: 'connected', peersOnline: 0, relayed:
         if (refuse) throw refuse;
         return answer;
       },
+      invite: async () => { throw new Error('not here'); },
+      invites: () => [],
+      revokeInvite: () => 0,
       state: () => { throw new Error('not read here'); },
       decide: () => { throw new Error('not decided here'); },
     },
@@ -78,7 +81,15 @@ test('review H1: a My ID request says whose device this becomes, and the tool ne
   const result = (await tools.get('devices.connect')!.run({ code: '123456782' }, ctx)).structured as Record<string, string>;
   assert.deepEqual([result.status, result.kind, result.person], ['confirm', 'personal', 'Momo']);
   assert.match(result.next, /^This device would join that company as one of Momo's devices\. The person here says yes in Settings › Devices/);
-  // DeviceLink.remote is Pick<RemoteService, 'ids' | 'connect' | 'state' | 'decide'> – no confirm: the tool has no way to say yes for this side.
+  // DeviceLink.remote is Pick<RemoteService, 'ids' | 'connect' | 'state' | 'decide' | 'invite' | 'invites' | 'revokeInvite'> – no confirm: the tool has no way to say yes for this side.
+});
+
+test('2.1.87: a join code given to devices.connect shows in no summary', () => {
+  const { tools, ctx } = rig();
+  const code = 'AJ1-482913071-' + 'A'.repeat(43);
+  const said = tools.get('devices.connect')!.describe?.({ code }, ctx);
+  assert.equal(said?.summary, 'Ask to join the company of code AJ1-482913071-…');
+  assert.doesNotMatch(JSON.stringify(said), /A{20}/);
 });
 
 test('devices.connect passes the refusal through: the agent reads why', async () => {

@@ -1,4 +1,4 @@
-// RPC handlers: knowledge (the paged list – skill agent-duplicate reads an agent's notes with it; memory
+// RPC handlers: knowledge (the paged list – skill page team/duplicate reads an agent's notes with it; memory
 // is files, written with the memory tools and the file tab), skills (list/open/save/delete) and modes (list; CTX8:
 // save/delete the person's own modes).
 // Owns: param checks and the knowledge list cursor (a numeric offset as string).

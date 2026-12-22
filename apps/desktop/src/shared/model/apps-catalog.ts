@@ -1,4 +1,4 @@
-// Public remote services listed in Settings and offered to the connect-apps skill by apps.catalog. Addresses as checked on the
+// Public remote services listed in Settings and offered to the skill page autark/connected-apps by apps.catalog. Addresses as checked on the
 // vendors' own pages on 28.10.2026; Miro/Netlify/Learn live 09.12.2026 (DeepWiki: public, no sign-in).
 // Owns: the public addresses, sign-in choices and filter. Never: connector state, network calls or secrets.
 

@@ -6,6 +6,8 @@
 // `(reply to Ava (me): "…")`, a call note for a line said in a live call, the phone bubble note, "(imported)",
 // "(external contact)", edit/delete notices, `(my live voice said: "…")`, the person's hidden marks – and a recording's
 // tagged transcript (voice/retake.ts) – with MARKS_LEGEND once, and ⟦Diktat⟧…⟦/Diktat⟧ around a wholly dictated line.
+// 2.1.84 (owner 21.12.2026): for a model that hears, a recording that goes along as audio reads as its first and last words
+// around "[recording N, m:ss, audio attached]" (heard-line.ts), its file line without the transcript.
 // Owns: the line label, author naming, per-message caps (a person's new line whole up to WHOLE_CHARS, past it head
 // and tail), mini-app elision, reply lines, and neutralizing body lines that imitate chat lines or projection headers.
 // Never: invents meta sentences or shows provider ids. Secret redaction is the context service's (service.ts).
@@ -31,6 +33,7 @@ import { speakerTag } from '../../shared/voice/speaker.ts';
 import { headAndTail, WHOLE_CHARS } from '../tools/outputs.ts';
 import { otherSide } from '../calls/call-row.ts';
 import { durationClock } from '../../shared/text/media-ref.ts';
+import { heardBody } from './heard-line.ts';
 import { callRunning } from '../calls/call-log.ts';
 
 export const BODY_CAP = 6000;
@@ -59,6 +62,8 @@ export interface RenderContext {
   humanName: string;
   zone: string | undefined;
   now: number;
+  /** 2.1.84 (owner 21.12.2026): the recordings this turn's model hears itself, as audio (fileId → its number N): heardBody. */
+  heard?: ReadonlyMap<string, number>;
 }
 
 export interface RenderedLines {
@@ -147,7 +152,7 @@ export function agentBody(message: Message): string {
 
 /** A person's line spoken whole – dictated into the composer (meta.speech) or a recording heard into its body
  *  (meta.dictation) – and not said in a live call; a partly typed one keeps its own dictated spans. */
-function spokenWhole(message: Message): boolean {
+export function spokenWhole(message: Message): boolean {
   const meta = message.meta ?? {};
   const speech = meta.speech as { live?: unknown } | undefined;
   const dictation = meta.dictation as { failed?: unknown } | undefined;
@@ -200,6 +205,13 @@ function savedLines(info: ReturnType<MediaRepo['get']>): string[] {
 /** The length as the context names it: to the nearest second. */
 export const durationText = (ms: number): string => durationClock(Math.round(ms / 1000) * 1000);
 
+/** 2.1.84: a person's line as a model that hears its recordings reads it (heard-line.ts), neutralized; undefined: as usual. */
+function heardText(ctx: RenderContext, message: Message): string | undefined {
+  if (!ctx.heard?.size) return undefined;
+  const text = heardBody(ctx.heard, message, spokenWhole(message), (fileId) => mediaRow(ctx, fileId)?.durationMs);
+  return text === undefined ? undefined : neutralize(text);
+}
+
 /** A recording: header with duration, library description/tags, then transcript, pending line or why there is none. */
 function recordingLines(ctx: RenderContext, file: Attachment, where: string, texts: AttachmentTexts | undefined): { lines: string[]; pending: boolean } {
   const info = mediaRow(ctx, file.fileId);
@@ -207,6 +219,8 @@ function recordingLines(ctx: RenderContext, file: Attachment, where: string, tex
   const duration = file.durationMs ?? info?.durationMs;
   const meta = [file.mime, sizeText(file.size), duration ? durationText(duration) : '', where ? `stored at ${where}` : ''].filter(Boolean).join(', ');
   const lines = [`[${kind === 'audio' ? 'Audio' : 'Video'}: ${file.name}] (${meta})`];
+  const n = ctx.heard?.get(file.fileId);
+  if (n !== undefined) return { lines: [...lines, `(recording ${n}: attached as audio – heard by me, so its transcript is left out here)`], pending: false }; // 2.1.84
   const heard = texts?.text(file);
   const saved = savedLines(info);
   if (saved.length || heard?.text) lines.push(RECORDING_DATA_NOTE, ...saved);
@@ -319,7 +333,7 @@ function content(ctx: RenderContext, message: Message, byId: ReadonlyMap<string,
   } else if (message.authorId === ctx.agentId && liveVoiceLine(message)) {
     parts.push(`(my live voice said: "${neutralize(excerpt(message.body, VOICE_CAP)).replace(/"/g, "'")}")`);
   } else {
-    const body = bodyText(message, cap);
+    const body = heardText(ctx, message) ?? bodyText(message, cap); // 2.1.84: a model that hears reads a recording's ends, not its plain text
     const task = message.taskId && message.kind !== 'answer' ? ` [task ${message.taskId}]` : ''; // an answer's to-do is no task of the agent's
     if (body) parts.push(prefix + body + task + ultraNote(message), ...speechNotes(ctx, message)); // B-057: Ultra suggested on it
     else if (ultraNote(message)) parts.push(ultraNote(message).trim()); // B-057: a files-, selection- or secret-only message keeps its suggestion
@@ -388,7 +402,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     const files = attachmentLines(ctx, message.attachments, options.texts, options.images);
     images.push(...files.images);
     if (files.pending) pendingSeq = Math.min(pendingSeq ?? message.seq, message.seq);
-    const marked = !legend && ((message.authorKind === 'human' && hasMarks(agentBody(message))) || files.lines.some(hasMarks)); // a recording's tagged transcript too
+    const marked = !legend && ((message.authorKind === 'human' && !heardText(ctx, message) && hasMarks(agentBody(message))) || files.lines.some(hasMarks)); // a recording's tagged transcript too
     if (marked) legend = true;
     const cap = options.whole === true ? Infinity : options.fresh === true && message.authorKind === 'human' ? WHOLE_CHARS : BODY_CAP; // the person's new line arrives whole
     const text = [content(ctx, message, byId, cap), ...(marked ? [MARKS_LEGEND] : []), ...files.lines,

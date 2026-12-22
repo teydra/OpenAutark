@@ -190,7 +190,7 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'stun', about: 'STUN servers this PC asks for its public address for WebRTC between PCs', type: 'array', allowed: 'up to 4 "stun:host:port" addresses; [] = none (then direct only on the same network or tailnet)', default: DEFAULT_STUN, schema: { maxItems: 4, items: { type: 'string', pattern: PATTERNS.stun } } },
     flag('wakeHelper', 'Wake while closed: while the app is closed a small helper waits, so Wake from your phone or another PC and scheduled work start it again', true),
   ] },
-  { key: 'pwa', title: 'Browsers on this network or the tailnet (the phone app comes through the meeting server; skill phone-access)', keys: [
+  { key: 'pwa', title: 'Browsers on this network or the tailnet (the phone app comes through the meeting server; knowledge.open devices/phone-app)', keys: [
     choice('bind', 'Who reaches it: localhost = this PC only, lan = the same network, tailscale = your tailnet', ['localhost', 'lan', 'tailscale'], 'localhost'),
   ] },
   { key: 'lifecycle', title: 'Data retention', optional: true, keys: [

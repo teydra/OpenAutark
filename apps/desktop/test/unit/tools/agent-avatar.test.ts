@@ -3,7 +3,7 @@
 // attached to its answer, or a media.image result), PNG/JPEG ≤ 1 MB, never over a photo the person chose
 // (no run of the agent made it); an image an agent set may be replaced; the change writes one quiet chat line;
 // agents.list shows the avatar kind and colour; the bundled
-// skill agent-portrait and the rules line that names it. B-059: a PNG over 1 MB is shrunk to 512 px (a new file).
+// skill page team/portrait and the rules line that names it. B-059: a PNG over 1 MB is shrunk to 512 px (a new file).
 // Owns: these assertions only. Never: real engines, image generation or blobs.
 
 import { test } from 'node:test';
@@ -155,9 +155,9 @@ test('an image no run of the agent made counts as the person\'s photo', () => {
   assert.equal(personPhoto(h.db, hired), true);
 });
 
-test('the bundled skill agent-portrait; the core rules no longer name it (B-047)', () => {
-  const parsed = parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8'));
-  assert.equal(parsed.data.name, 'agent-portrait');
+test('the bundled skill page team/portrait; the core rules no longer name it (B-047)', () => {
+  const parsed = parseFrontMatter(readFileSync(path.join(RESOURCES, 'skills', 'team', 'portrait.md'), 'utf8'));
+  assert.equal(parsed.data.name, undefined, 'a page, not a skill: no name of its own');
   assert.ok(String(parsed.data.description).length <= 1024);
   assert.match(parsed.body, /A photo the person chose stays/);
   assert.match(parsed.body, /no words, border, logos or brands/);
@@ -168,7 +168,7 @@ test('the bundled skill agent-portrait; the core rules no longer name it (B-047)
   assert.match(parsed.body, /agent turns on Codex have Codex's image generation/);
   assert.match(parsed.body, /`media\.image`/);
   // B-047 (D6): How I work (the standards) does not carry the portrait line; the skill is found through the skills index.
-  assert.ok(!shippedHow().includes('agent-portrait'));
+  assert.ok(!shippedHow().includes('agent-portrait') && !shippedHow().includes('team/portrait'));
 });
 
 test('agents.list shows each agent\'s avatar kind and palette colour', async () => {

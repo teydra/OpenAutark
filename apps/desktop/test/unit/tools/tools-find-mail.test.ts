@@ -22,7 +22,7 @@ const PLAIN = [
 const BOX: Connector = { id: 'hello', name: 'hello', transport: 'mail', enabled: true, fingerprint: 'f', mail: { address: 'hello@example.com', password: 'secret://pw' } };
 const HOST: AppToolHost = { state: () => ({ connector: BOX, status: 'ok' }), call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) };
 const MAILBOX = appToolDefs(BOX, MAIL_TOOLS, HOST).map((def) => spec(def.name, def.description));
-const HINT = /My mail tools \(app\.<name>\.send, reply, search, read\) come from a mailbox in <data>\/connectors\/mail\.json – address plus password as secret:\/\/<id>, skill connect-apps/;
+const HINT = /My mail tools \(app\.<name>\.send, reply, search, read\) come from a mailbox in <data>\/connectors\/mail\.json – address plus password as secret:\/\/<id>, knowledge\.open autark\/connected-apps/;
 
 async function find(query: string, specs: readonly ToolSpec[]): Promise<string> {
   const tool = metaTools.find((item) => item.name === 'tools.find')!;
@@ -35,7 +35,7 @@ test('a mail query without a usable mailbox: the line in the found answer and in
   const found = await find('mail IMAP SMTP send', PLAIN);
   assert.match(found, /^Tools for "mail IMAP SMTP send"/);
   assert.match(found, HINT);
-  assert.ok(found.includes('connectors/mail.json') && found.includes('connect-apps'));
+  assert.ok(found.includes('connectors/mail.json') && found.includes('autark/connected-apps'));
   const nothing = await find('IMAP', PLAIN);
   assert.match(nothing, /^Nothing fits "IMAP"/);
   assert.match(nothing, HINT);
