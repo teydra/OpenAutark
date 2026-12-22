@@ -53,12 +53,12 @@ jobs:
           node-version: '24.22.2'
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-      - name: The archive reader, the pinned images and proot's command line (no phone needed)
+      - name: The archive reader, the pinned images, proot's command line and the switch's run (no phone needed)
         run: |
-          src=apps/android/app/src/phonepc/java/com/teydralab/autark/android/phonepc
+          src=apps/android/app/src/site/java/com/teydralab/autark/android/phonepc
           mkdir -p "$RUNNER_TEMP/classes"
-          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome}.java apps/android/test/phonepc/*.java
-          "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" com.teydralab.autark.android.phonepc.PhonePcTest
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome,PcRun}.java apps/android/test/phonepc/*.java
+          for test in PhonePcTest PcRunTest; do "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" "com.teydralab.autark.android.phonepc.$test"; done
       - name: proot for both processors
         run: |
           ndk="$(sed -n 's/^NDK_VERSION=\([0-9.]*\).*/\1/p' apps/android/native/proot/build.sh)" # the one place that names it
@@ -75,12 +75,7 @@ jobs:
         run: npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs
       - name: The APK
         run: |
-          to=apps/android/app/build/generated/phonepc
-          mkdir -p $to/jniLibs $to/assets/phonepc/tools
-          cp -r "$RUNNER_TEMP"/proot/arm64-v8a "$RUNNER_TEMP"/proot/x86_64 $to/jniLibs/
-          cp -r "$RUNNER_TEMP/proot/licenses" $to/assets/phonepc/
-          cp apps/desktop/dist/autark-runtime-linux-x64.tar.gz $to/assets/phonepc/autark-runtime.tgz
-          cp apps/android/tools/phonepc/{turn,clis,speed}.mjs $to/assets/phonepc/tools/
+          bash apps/android/native/pack.sh "$RUNNER_TEMP/proot" apps/desktop/dist/autark-runtime-linux-x64.tar.gz --test
           cd apps/android
           export JAVA_HOME="$JAVA_HOME_17_X64"
           sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc

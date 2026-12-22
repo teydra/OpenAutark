@@ -28,7 +28,6 @@ import java.util.concurrent.Executors;
  * its class of the same name is empty (src/play), and Play forbids programs an app fetches.
  */
 public final class PhonePc {
-    public static final boolean BUILT = true;
     /** Inside the phone's Linux; outside it is LinuxHome.home, beside `root`, so a new Linux leaves it alone. */
     static final String DATA = LinuxCommand.HOME + "/.autark";
     /** What the first switching on needs, for the question before it (measured, docs/PHONE_RUNTIME.md). */
@@ -49,8 +48,9 @@ public final class PhonePc {
     public static void listen(Runnable listener) { ear = listener; }
     public static void unlisten(Runnable listener) { if (ear == listener) ear = null; }
 
-    /** Everything the page's row needs. `company` is the one on the screen. */
+    /** Everything the page's row needs. `company` is the one on the screen. Null, so no row, in an APK built without the Linux part (native/pack.sh). */
     public static Map<String, Object> state(Context context, String company) {
+        if (!carried(context)) return null;
         SharedPreferences kept = prefs(context);
         PcRun.Status now = last;
         String its = kept.getString(COMPANY, null);
@@ -138,7 +138,6 @@ public final class PhonePc {
         });
     }
 
-    static boolean wanted(Context context) { return prefs(context).getBoolean(ON, false); }
     static void joined(Context context) { prefs(context).edit().putBoolean(JOINED, true).apply(); }
     static void network() { PcRun now; synchronized (PhonePc.class) { now = run; } if (now != null) now.network(); }
     /** Runs and is not on its way out; what it says is last(). */
@@ -168,6 +167,10 @@ public final class PhonePc {
 
     private static SharedPreferences prefs(Context context) { return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
     private static File folder(Context context) { return new File(context.getNoBackupFilesDir(), "phonepc"); }
+
+    private static boolean carried(Context context) {
+        try { return context.getAssets().list("phonepc").length > 0; } catch (IOException e) { return false; }
+    }
 
     /** The APK installs on 32-bit phones too, whose processors neither Node nor the agents' programs run on. */
     private static boolean able(Context context) {

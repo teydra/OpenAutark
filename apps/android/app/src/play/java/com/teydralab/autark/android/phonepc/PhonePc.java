@@ -8,8 +8,6 @@ import java.util.Map;
  * Owns: the same calls, empty. Never: a class, permission, asset or address of the phone's PC in the Play build.
  */
 public final class PhonePc {
-    public static final boolean BUILT = false;
-
     private PhonePc() {}
 
     public static void listen(Runnable listener) {}
