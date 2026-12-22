@@ -481,8 +481,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 2,
-   "sha256": "70e6053d22a69704c6743ce809d087eca0028580e070627d56b333e4b8553102",
+   "v": 3,
+   "sha256": "ba09ad9204148c3728514fc35b47943e54044db56d7aab2fde556468b7df52a9",
    "minApp": "0.3.76",
    "uses": [
     "devices.list",
@@ -563,8 +563,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 2,
-   "sha256": "d519de560e793eea6fa2e9128d0eb8fdff3e55ddc373bc06f60b0a8b0f6f4d0c",
+   "v": 4,
+   "sha256": "36966a04284b6c8afc23e83548973391c5c1d2dd97efbec4014c5151eff5a99a",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.open",

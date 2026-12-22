@@ -36,7 +36,7 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
 
     @Override public void onCreate() {
         super.onCreate();
-        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "This phone as a PC", NotificationManager.IMPORTANCE_LOW));
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Agents on this phone", NotificationManager.IMPORTANCE_LOW));
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:phonepc");
         awake.setReferenceCounted(false);
         network = new ConnectivityManager.NetworkCallback() {
@@ -104,7 +104,7 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
 
     /** The person switched it on and may not be looking at the app: that it stopped for good stays until they saw it. The row in Settings says why. */
     private Notification stopped() {
-        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("This phone as a PC").setContentText("Stopped – Settings › Devices says why")
+        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("Agents on this phone").setContentText("Stopped – Settings › Devices says why")
             .setContentIntent(open()).setAutoCancel(true).build();
     }
     /** It starts again, or was switched off. */
@@ -114,7 +114,7 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
 
     private Notification notice(String text) {
         PendingIntent stop = PendingIntent.getService(this, 0, new Intent(this, PhonePcService.class).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("This phone as a PC").setContentText(text)
+        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("Agents on this phone").setContentText(text)
             .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(null, "Stop", stop).build()).build();
     }

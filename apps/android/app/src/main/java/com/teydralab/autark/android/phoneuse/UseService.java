@@ -63,6 +63,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
 
@@ -185,6 +186,25 @@ public final class UseService extends AccessibilityService {
         if (service != null) service.startButton();
         Runnable listener = changed;
         if (listener != null) listener.run();
+        AgentsHere.tell();
+    }
+
+    /** The person's own switch for agents went off (AgentsHere): what one does here ends – its question, recording and bubble too.
+     *  The service stays on for the person's own to-do button. */
+    public static void halt() {
+        UseService service = current;
+        if (service == null) return;
+        Runnable recording = service.endRecording;
+        if (recording != null) recording.run();
+        Consumer<String> open = service.asking;
+        Notices kept = service.notices;
+        synchronized (service.state) {
+            service.state.halt(AgentsHere.refusal(service));
+            if (service.bubble != null) service.bubble.close();
+            if (service.awake != null) service.awake.done();
+        }
+        if (open != null) open.accept("none");
+        if (kept != null) kept.clear();
     }
 
     /** Switches the service off (the person said "Not now" to the disclosure). */
@@ -216,6 +236,7 @@ public final class UseService extends AccessibilityService {
         } else com.teydralab.autark.android.PhoneUseAsk.settle(this); // on and agreed: the standing request ("Let the AI use this phone") goes
         Runnable listener = changed;
         if (listener != null) listener.run();
+        AgentsHere.tell();
     }
 
     /** Main thread, both when already agreed and when the disclosure returns while connected. */
@@ -239,6 +260,7 @@ public final class UseService extends AccessibilityService {
         if (todo != null) { todo.close(); todo = null; }
         Runnable listener = changed;
         if (listener != null) listener.run();
+        AgentsHere.tell();
         return super.onUnbind(intent);
     }
 
@@ -256,7 +278,7 @@ public final class UseService extends AccessibilityService {
         // the background; the PC asks for it with phone.notifications and fires its actions with phone.notification_action.
         if (event != null && event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             Notices heard = notices;
-            if (heard == null || !UseConsent.agreed(this)) return;
+            if (heard == null || !UseConsent.agreed(this) || !AgentsHere.screen(this)) return;
             try { heard.heard(event); } catch (RuntimeException unreadable) { Log.w("autark", "notification not kept: " + unreadable.getClass().getSimpleName()); }
             return;
         }

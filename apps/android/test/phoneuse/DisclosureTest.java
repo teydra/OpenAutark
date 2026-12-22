@@ -51,6 +51,8 @@ public final class DisclosureTest {
             check(disclosure.contains("screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));") && disclosure.contains("screen.addView(buttons,")
                     && disclosure.contains("buttons.addView(agree,") && disclosure.contains("buttons.addView(decline,") && !disclosure.contains("column.addView(agree"));
             check(disclosure.contains("scroll.setScrollbarFadingEnabled(false);"));
+            // 2.1.101 (Android 16): the heading lay under the clock; the screen makes room for the bars itself
+            check(disclosure.contains("        clearOfBars(screen);") && disclosure.contains("view.setPadding(edge.left, edge.top, edge.right, edge.bottom);"));
             check(disclosure.contains("UseService.appFront(true);") && disclosure.contains("UseService.appFront(false);"));
             check(disclosure.contains("UseConsent.agree(this); UseService.notifyChanged(); if (UseService.current() == null) openSettings(); finish();"));
         } catch (java.io.IOException error) { throw new AssertionError(error); }

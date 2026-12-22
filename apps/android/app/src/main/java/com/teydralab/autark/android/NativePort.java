@@ -27,7 +27,9 @@
 // page's 'usage' {on, set:true} – the person's tap – changes it. A 0.3.71/0.3.72 page's {on:true, carried:true} is dropped unanswered (an answer would loop).
 // 16.12.2026 (task 2.1.29): 'hotword' {on?} sets the phone's "Hey Autark" switch (phoneuse/Hotword) and {t:'hotword', on,
 // available, title, text, always, alwaysTitle, alwaysText} goes to every new page ({always} the second switch, b1 G2), as the answer and when the app comes to the front (Settings › General).
-// 22.12.2026 (this phone as a PC, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
+// 22.12.2026 (AgentsHere, the website's full version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
+// phone" or "Use its screen and apps"; {t:'agentsHere', on, screen:'on'|'off'|'step'} goes to every new page and whenever it changes.
+// 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
 // {on:false}, {remove:true} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
 // answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged.
 // 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is
@@ -180,10 +182,11 @@ final class NativePort {
     private final ShareWait shareWait;
     private final Runnable shareEnds;
     /** The bubble's state to the page ('bubble.state'). */
-    private final Runnable phonePc = this::sendPhonePc;
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
     };
+    /** The phone's own switch for agents and its row for running them, to the page. */
+    private final Runnable phonePc = this::sendPhonePc, agents = this::sendAgents;
 
     NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener) {
         this.activity = activity;
@@ -221,6 +224,8 @@ final class NativePort {
         attachLink(mine);
         sendPhoneAudio();
         sendHotword();
+        sendAgents();
+        AgentsHere.listen(agents);
         sendPhonePc();
         PhonePc.listen(phonePc);
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
@@ -271,7 +276,13 @@ final class NativePort {
         } catch (JSONException ignored) { /* never for these values */ }
     }
 
-    /** 22.12.2026: "This phone as a PC" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
+    /** 22.12.2026: "Agents may work on this phone" as it stands, for its rows in Settings › Devices; an app without the switch says nothing. */
+    private void sendAgents() {
+        java.util.Map<String, Object> agentsHere = AgentsHere.state(activity);
+        if (agentsHere != null) send(new JSONObject(agentsHere));
+    }
+
+    /** 22.12.2026: "Run agents on this phone" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
     private void sendPhonePc() {
         java.util.Map<String, Object> pc = PhonePc.state(activity, listener.company());
         if (pc != null) send(new JSONObject(pc));
@@ -517,6 +528,7 @@ final class NativePort {
     void dispose() {
         BubblePull.unlisten(bubble);
         PhonePc.unlisten(phonePc);
+        AgentsHere.unlisten(agents);
         PhoneSignIn.pageGone(signIn);
         leave();
         speech.shutdown();
@@ -592,6 +604,11 @@ final class NativePort {
                 try { send(new JSONObject().put("t", "beta").put("on", UpdateCheck.beta(activity))); } catch (JSONException ignored) { /* never for a boolean */ }
                 break;
             case "hotword": if (in.has("always")) Hotword.setAlways(activity, in.optBoolean("always")); if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break; // always: b1 G2
+            case "agentsHere":
+                if (in.has("on")) AgentsHere.set(activity, in.optBoolean("on"));
+                else if (in.has("screen")) AgentsHere.setScreen(activity, in.optBoolean("screen"));
+                sendAgents();
+                break;
             case "phonePc":
                 if (in.optBoolean("remove")) PhonePc.remove(activity);
                 else if (in.optBoolean("licences")) PhonePc.licences(activity);
