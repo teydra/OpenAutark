@@ -29,7 +29,7 @@ import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { AddBody } from './AddPanel.tsx';
 import { BelongsTo } from './BelongsTo.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, insideGoes, insideHint, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 import { InviteRows } from './InviteRows.tsx';
@@ -67,7 +67,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
   };
   const remove = () => inline.ask({
     // each company keeps its own word on a PC of the person's account (remote/profile-pc.ts), so the text says where else it holds
-    title: `Remove ${device.name}?`, body: 'It leaves the company on every device at once; joining again needs a code and Accept. A PC of your account still gets new companies through your other companies on it – remove it there too.', yes: 'Remove',
+    title: `Remove ${device.name}?`, body: `${insideGoes(device, deviceList.items.value)}It leaves the company on every device at once; joining again needs a code and Accept. A PC of your account still gets new companies through your other companies on it – remove it there too.`, yes: 'Remove',
     run: () => rpc.call('devices.revoke', { id: device.id }),
   });
   // the runtime refuses while an agent has its home there – its words are the row's error
@@ -95,7 +95,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = device.name; event.currentTarget.blur(); } }} />
     : <><span class={`dot ${dot}`} aria-hidden="true" /> {device.n !== undefined && <span class="device-n" title={`Device ${device.n}`}>{device.n}</span>} {device.name}</>;
   const personName = (id: string) => people.value.find((person) => person.id === id)?.name;
-  const hint = [deviceHint(device, personName, listTime), commOnly ? COMM_ONLY : '', device.kind === 'pc' ? device.caps.version ?? '' : '', device.kind === 'pc' && device.security ? modeTitle(device.security.mode) : '', linkHint(device)]; // the mode: the same on every device (2.1.83)
+  const hint = [deviceHint(device, personName, listTime), insideHint(device, deviceList.items.value), commOnly ? COMM_ONLY : '', device.kind === 'pc' ? device.caps.version ?? '' : '', device.kind === 'pc' && device.security ? modeTitle(device.security.mode) : '', linkHint(device)]; // the mode: the same on every device (2.1.83)
   return (<>
     <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve menu={sections} inline={inline}>
       {sections()[0]!.items.length > 0 && (

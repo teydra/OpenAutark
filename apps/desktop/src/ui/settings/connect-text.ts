@@ -241,6 +241,19 @@ export function deviceHint(device: Device, personName: (id: string) => string | 
   return line('PC', whose, status, via, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '', device.status === 'online' ? behind : '');
 }
 
+type Named = Pick<Device, 'id' | 'name' | 'kind' | 'caps' | 'status'>;
+/** 22.12.2026: a PC inside a phone's Autark app (caps.onPhone) says which phone: the list shows the two as two devices. */
+export function insideHint(device: Pick<Device, 'caps'>, all: readonly Named[]): string {
+  if (!device.caps.onPhone) return '';
+  const phone = all.find((entry) => entry.id === device.caps.onPhone);
+  return `Linux inside the Autark app${phone ? ` on ${phone.name}` : ' of a phone'}, no screen or browser`;
+}
+/** What Remove says of the PC inside this phone: it goes with it (rpc/handlers/devices.ts). */
+export function insideGoes(device: Pick<Device, 'id' | 'kind'>, all: readonly Named[]): string {
+  const inside = device.kind === 'phone' ? all.find((entry) => entry.kind === 'pc' && entry.status !== 'revoked' && entry.caps.onPhone === device.id) : undefined;
+  return inside ? `${inside.name}, the Linux inside its Autark app, leaves with it. ` : '';
+}
+
 /** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
 export const COMM_ONLY = 'Agents off';
 export const COMM_ONLY_OFF = 'Let agents work here';

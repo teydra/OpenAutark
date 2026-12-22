@@ -89,6 +89,8 @@ export interface Host {
   idleSeconds(): Promise<number>;
   /** Keeps the system awake while long work runs; returns a release function. */
   keepAwake(reason: string): () => void;
+  /** 22.12.2026: a linked PC's call holds it too (devices/tools.ts) – a phone's runtime (cli.ts --attended), where the system stops the processor as soon as nobody holds it. */
+  guestsKeepAwake?: true;
   /** Tell the host UI something changed that only the host shows (e.g. tray badge). */
   setBadge?(count: number): void;
   /** Brings the app's window to the front (host op 'window.show'); missing headless. */

@@ -109,7 +109,8 @@ export async function runRemoteTool(services: RuntimeServices, params: unknown, 
   const call = parseCall(params);
   let from = 'a linked PC';
   try { from = services.devices.list().find((device) => device.id === fromDeviceId)?.name ?? from; } catch { /* unnamed */ }
-  return callAsGuest(services, call, { kind: 'pc', id: fromDeviceId, name: from }, signal);
+  const release = services.host.guestsKeepAwake ? services.host.keepAwake(`a call from ${from}`) : undefined;
+  try { return await callAsGuest(services, call, { kind: 'pc', id: fromDeviceId, name: from }, signal); } finally { release?.(); }
 }
 
 /** Registers the device peer handlers on the mesh once at startup. */
