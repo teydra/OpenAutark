@@ -192,7 +192,7 @@ function question(id: string, one: Held): ToolOutput {
   const now = Date.now();
   const started = one.started();
   if (started === undefined) return { structured: { held: id }, ...textResult([
-    `Not started yet: this PC is short of memory, and builds, tests and type checks run one after another until it is back. The command starts by itself, ${HEAVY_MAX_MS / 60_000} min after I gave it at the latest; its time limit begins then.`,
+    `Not started yet: this PC is short of memory, and builds, tests and type checks run one after another until it is back. The command starts by itself, about ${HEAVY_MAX_MS / 60_000} min after I gave it at the latest; its time limit begins then.`,
     `shell.exec {wait: "${id}"} waits on, {stop: "${id}"} takes it back. The end of my turn takes it back too; one given with background: true waits and runs without me.`,
   ].join('\n')) };
   const left = Math.max(0, Math.round((started + one.seconds * 1000 - now) / 1000));
