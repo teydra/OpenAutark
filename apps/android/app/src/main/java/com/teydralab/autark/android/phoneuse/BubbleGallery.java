@@ -67,7 +67,7 @@ final class BubbleGallery {
     }
 
     /** Google's picker can stand inside the panel (Android 14+ with its system update). */
-    private static boolean embedded() { return Build.VERSION.SDK_INT >= 34 && SdkExtensions.getExtensionVersion(34) >= 15; }
+    private static boolean embedded() { return Build.VERSION.SDK_INT >= 34 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 15; }
 
     static boolean granted(Context context, String permission) {
         return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
