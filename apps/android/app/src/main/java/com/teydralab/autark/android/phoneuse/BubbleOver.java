@@ -59,14 +59,15 @@ final class BubbleOver extends ScrollView {
         return true;
     }
 
-    /** The bubble's window for the panel: `place` is the panel's, in the room's measure; a touch beside it is told too. */
+    /** The bubble's window for the panel: `place` is the panel's, in the room's measure; a touch beside it is told too, and its
+     *  chats stay out of screen pictures and recordings, as in its app window (BubbleTyping). */
     WindowManager.LayoutParams at(WindowManager.LayoutParams place, int width) {
         WindowManager.LayoutParams at = new WindowManager.LayoutParams();
         at.copyFrom(place);
         at.x += corner[0];
         at.y += corner[1];
         at.width = width;
-        at.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+        at.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH | WindowManager.LayoutParams.FLAG_SECURE;
         return at;
     }
 
