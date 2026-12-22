@@ -19,7 +19,7 @@ function tidied(device: Device): number {
   return before - count();
 }
 
-test('off for five weeks while the others changed, deleted and tidied their list: every edit of both sides is there afterwards', async (t) => {
+test('apart while both sides changed and deleted, and the list was tidied as after five weeks: every edit of both sides is there afterwards', async (t) => {
   const { net, all: [a, b, c] } = mesh(t, 'a', 'b', 'c');
   a.write('stays.md', 's').write('theirs.md', 'one').write('mine.md', 'one').write('both.md', 'one').write('gone.md', 'one').write('gone but changed.md', 'one');
   const id = await a.folders.set({ name: 'Notes', places: places(a, b, c) });

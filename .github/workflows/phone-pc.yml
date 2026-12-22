@@ -85,12 +85,25 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,ui && node scripts/runtime-tarball.mjs
           ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
+      # Maven Central answered 429 and the build was red without a fault of its own (22.12.2026): what was fetched once stays, and a
+      # refused fetch gets a second and a third try. For this check only; no cache feeds a release (android-release.yml).
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: phonepc-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle') }}
+          restore-keys: phonepc-gradle-
       - name: The APK
         run: |
           bash apps/android/native/pack.sh "$RUNNER_TEMP/proot" apps/desktop/dist/autark-runtime-linux-x64.tar.gz --test
           cd apps/android
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc
+          for wait in 30 90 0; do # again only when something could not be fetched: a fault in the code shows at once
+            sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc 2>&1 | tee "$RUNNER_TEMP/gradle.log" && break
+            [ "$wait" != 0 ] && grep -qE "Could not (GET|HEAD|download)|status code (429|5[0-9][0-9])|response code: (429|5[0-9][0-9])|(Connection|Read|connect) (reset|timed out)|Premature end" "$RUNNER_TEMP/gradle.log" || exit 1
+            echo "a download failed, once more in $wait s"; sleep "$wait"
+          done
           apk="$(find app/build/outputs/apk -name '*.apk')"
           out="$RUNNER_TEMP/out"; mkdir -p "$out"; cp "$apk" "$out/phonepc.apk"
           cp -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/classes" ../desktop/dist/autark-runtime-linux-x64.tar.gz "$out/"

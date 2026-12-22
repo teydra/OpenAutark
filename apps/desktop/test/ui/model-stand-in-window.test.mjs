@@ -182,11 +182,13 @@ test('the chosen model has no plan: another one answers at once, the chat says s
   assert.equal(planC.asked.length, 0, 'switching it off and on without the person opens nothing');
   await open('#/settings/models');
   const yes = page.getByRole('button', { name: 'Let agents use it' });
+  /** The page replaces its rows once after loading: an element found just before may be gone, so it is looked up again. */
+  const show = () => until('the button in view', async () => { try { await yes.scrollIntoViewIfNeeded({ timeout: 2000 }); return true; } catch { return false; } });
   await yes.waitFor({ timeout: 15_000 });
-  await yes.scrollIntoViewIfNeeded();
+  await show();
   await shot('6-key-waits');
   await size(420, 860);
-  await yes.scrollIntoViewIfNeeded();
+  await show();
   await shot('7-key-waits-narrow');
   await size(1180, 820);
   const paid = await turn(() => yes.click());

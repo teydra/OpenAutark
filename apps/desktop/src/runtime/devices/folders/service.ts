@@ -338,7 +338,7 @@ export class FolderSync {
       const why = this.refusal(member, folder);
       if (why) { store.say({ hold: why, problems: 0 }); continue; }
       this.engines.set(key, new Engine({
-        id: folder, store, source: member.device === me ? diskSource(member.path) : phoneSource(member.path, this.phone(member.device)),
+        id: folder, store, source: member.device === me ? diskSource(member.path) : phoneSource(member.path, this.phone(member.device), this.pieces.way(member.device)),
         fetch: (from, sha, offset, size) => this.pieces.take({ folder, member: from, sha, offset, size }),
         nearest: (members) => this.pieces.nearest(folder, members),
         ...(member.device === me ? {} : { room: (size: number) => this.pieces.allowance.why(member.device, size) }),
