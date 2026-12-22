@@ -35,7 +35,7 @@ const STUBS: Record<string, string> = {
   'calls/CallSheet.tsx': 'export const SheetFrame = (props) => props.children;',
   'calls/call-live-store.ts': 'export const liveInChat = () => undefined;',
   'chat/call/CallHeader.tsx': 'export const inCallHere = () => true; export const hangUp = () => {};',
-  'chat/call/media-relay.ts': 'export const keepMediaRelay = () => {}; export const mediaRelayServers = () => [];',
+  'chat/call/media-relay.ts': 'export const keepMediaRelay = () => {}; export const mediaRelayServers = () => []; export const guestRelays = async () => undefined;',
   'chat/call/people-call.ts': `export const onMemberLines = () => {}; export const peopleCalls = (calls) => calls;
     export const peopleCircle = () => ({ audio: { update() {}, receive() {} }, stop() {} });`,
   'chat/chat-actions.ts': `export const setGuests = async (chat, guests) => { lab.saved.push(guests); lab.chat.value = { ...chat, settings: { ...chat.settings, guests } }; };

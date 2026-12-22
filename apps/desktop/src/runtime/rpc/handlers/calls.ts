@@ -36,6 +36,7 @@ import { ownerPersonId } from '../../calls/call-row.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
+import { relayLogin } from '../../calls/relay/relay-wiring.ts';
 import { voiceOffer } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
@@ -370,9 +371,14 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
   });
-  table.add('calls.relay', { agent: 'person', secure: true, params: { type: 'object', description: 'A short login at the meeting server\'s relay, for call endpoints with no direct way to each other.', properties: {} } }, (_params, ctx) => {
-    requireCallSignalKey(ctx.scope);
-    return ctx.extras.relay.media();
+  table.add('calls.relay', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'The login at the relay of the call this device is in (a PC of the company, else the meeting server\'s), for devices with no direct way to each other.',
+    properties: { guests: { type: ['array', 'null'], maxItems: 8, items: { type: 'string', maxLength: 40 } } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const { guests } = input(params);
+    return relayLogin(ctx.services, requireCallSignalKey(ctx.scope), Array.isArray(guests) ? guests.map(String) : undefined, () => ctx.extras.relay.media());
   });
   table.add('calls.signal', { agent: 'person', secure: true, params: {
     type: 'object',
