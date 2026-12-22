@@ -4510,7 +4510,7 @@ final class TodoButton {
             }
             if (!round.refused.get(i).written()) continue; // a refused log entry never comes back into the panel
             if (round.refused.get(i).id.equals(awaiting)) { awaiting = null; dropSentPage(); }
-            String note = ("chat".equals(round.refused.get(i).kind) ? "Not sent to “" + Json.str(round.refused.get(i).fields, "name") + "”. " : "Not sent. ") + round.why.get(i);
+            String note = ("chat".equals(round.refused.get(i).kind) && !locked() ? "Not sent to “" + Json.str(round.refused.get(i).fields, "name") + "”. " : "Not sent. ") + round.why.get(i);
             holdToPanel(round.refused.get(i).text, note);
             backNote = note;
             recoverTakes(); // its recordings are back on the disk (Outbox)

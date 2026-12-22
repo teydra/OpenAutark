@@ -9,7 +9,9 @@
 // a model these still work, and all other words are kept as a request.
 // What the reading leads to is decided here, not by the model. What is not sure rings nobody: it is asked back, because the
 // wrong phone would ring. Names that sound alike are asked back however sure the model is: the words come from a recognizer,
-// which writes "Tomas" for Thomas and knows no Maier from Meyer, so names are compared by sound (soundOf).
+// which writes "Tomas" for Thomas and knows no Maier from Meyer, so names are compared by sound (soundOf). The answer to that
+// question is held to the same: "Anna Meyer" still names both, "the second one" or "the one who does the taxes" names one. And a
+// name in it counts by itself only when nothing else was said: "not Thomas" has his name in it too (review of PR 977, 23.12.2026).
 // Something to pass on or to note, and a short thing to do, need no end word: the phone sends them once it stays quiet
 // (SpokenTurn.NOTE_MS). A longer request waits for the end word, and talk that was not meant for the phone is only kept there.
 // A task is never asked back by its title: a locked phone would show it to anybody. Unsure, it goes without a place, and the
@@ -22,8 +24,9 @@ import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { NameDeps } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
+import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
-import { spokenPlaces, type ReadSpoken } from './spoken-model.ts';
+import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, plain, soundOf, STOP_WORDS, stops, verb } from './spoken-words.ts';
 
@@ -46,7 +49,7 @@ const END_CHARS = 1_200;
 const ASK_NAMES = 3;
 /** Below this the model stood between two: asked back (as decision/service.ts SURE_CONFIDENCE). */
 const SURE = 0.55;
-/** Dropping the words, and making work out of a sentence said near the phone, need more. */
+/** Taking something back, a call out of a longer dictation, and making work out of a sentence said near the phone need more. */
 const VERY_SURE = 0.8;
 /** So long is something to do that needs no end word; a longer one is a dictation. */
 const TASK_WORDS = 30;
@@ -84,7 +87,18 @@ const act = (kind: 'call' | 'join', target: CallTarget, before = ''): SpokenComm
 const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id' | 'name'>[], about = ''): SpokenCommand =>
   ({ kind: 'ask', action, among: targets.slice(0, ASK_NAMES).map((target) => ({ conversationId: target.id, name: target.name })), ...(about ? { text: about } : {}) });
 const toOf = ({ kind, id, name, people }: Pick<SpokenPlace, 'kind' | 'id' | 'name' | 'people'>): SpokenTo => ({ kind, id, name, ...(people ? { people } : {}) });
+/** An answer to a question back: which one, yes, no, and the words around them that say nothing of their own. */
+const NTH = [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/];
+const YES = /^(ja|jo|yes|yeah|yep|genau|richtig|right|correct|sure|ok|okay)$/;
+const NO = /^(nein|ne|no|nope)$/;
+const AROUND = new Set(['one', 'number', 'nummer', 'nr', 'it', 's', 'is', 'es', 'ist', 'mean', 'meine', 'meinte']);
 const clipped = (words: string): string => (words.length <= START_CHARS + END_CHARS ? words : `${words.slice(0, START_CHARS)} … ${words.slice(-END_CHARS)}`);
+
+/** A task with everybody who reads its room: not only who it is for. What cannot be looked up counts as read by others, so a locked phone does not write there. */
+function readBy({ chats, tasks, db }: S, place: SpokenPlace): SpokenPlace {
+  if (place.kind !== 'task' || place.people || !tasks || !db) return place;
+  try { return othersRead({ chats, tasks, db }, place.id) ? { ...place, people: true } : place; } catch { return { ...place, people: true }; }
+}
 
 /** Those that `said` may mean as well as `picked`: a name that sounds the same, or the same first name when no more of it was said. */
 function alike(picked: Pick<SpokenPlace, 'id'>, all: readonly CallTarget[], said: readonly string[]): CallTarget[] {
@@ -105,8 +119,10 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
     const agents = chats.find((chat) => chat.id === chatId)?.members.filter((member) => member.kind === 'agent' && member.leftAt === undefined) ?? [];
     try { return agents.length === 1 ? s.org?.get(agents[0].memberId)?.role : undefined; } catch { return undefined; }
   };
+  const clock = () => s.clock?.now() ?? Date.now();
+  const by = clock() + TOTAL_MS; // the phone waits once, also when the words are read a second time
   const read: Reads = async (said, final, question) =>
-    model?.({ words: clipped(said), final, question, places: spokenPlaces(s, all, said, roleOf), now: s.clock?.now() ?? Date.now(), zone: dayZone(s) });
+    model?.({ words: clipped(said), final, question, places: spokenPlaces(s, all, said, roleOf), now: clock(), zone: dayZone(s), by });
   if (input.asked) return answered(input, input.asked, all, read);
 
   const sent = ended(words, all.map((target) => target.name));
@@ -126,7 +142,7 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   /** Words on their way, with the place and the time the model is sure of. */
   const placed = (kind: 'send' | 'note', text: string, reading?: SpokenReading): SpokenCommand => {
     const sure = input.places && reading && reading.sure >= SURE ? reading : undefined;
-    const to = sure?.place && (sure.want === 'tell' || sure.want === 'add') && !alike(sure.place, all, plain(text)).length ? toOf(sure.place) : undefined;
+    const to = sure?.place && (sure.want === 'tell' || sure.want === 'add') && !alike(sure.place, all, plain(text)).length ? toOf(readBy(s, sure.place)) : undefined;
     const at = sure?.want === 'task' || sure?.want === 'note' ? sure.at : undefined;
     return { kind, text, ...(to ? { to } : {}), ...(at !== undefined ? { at } : {}) };
   };
@@ -169,8 +185,8 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
     case 'call':
     case 'join': {
       const target = all.find((one) => one.id === reading.place?.id);
-      if (target && sure) return callOf(target, reading.want, words);
-      if (!short) return rest; // in a longer dictation a call that is not sure is a part of it
+      if (target && (short ? sure : reading.sure >= VERY_SURE)) return callOf(target, reading.want, words);
+      if (!short) return rest; // in a longer dictation a call that is not very sure is a part of it
       if (target) return ask(kindOf(target, reading.want), [target, ...(reading.second ? [reading.second] : [])]);
       return ask(reading.want, reading.want === 'join' ? (now.length ? now : meetings) : hits.map((hit) => hit.target)); // whom?
     }
@@ -185,8 +201,9 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
       return placed('note', words, reading);
     case 'task':
       return whole.length <= TASK_WORDS && reading.sure >= VERY_SURE ? placed('note', words, reading) : rest;
-    case 'stop':
-      return reading.sure >= VERY_SURE && (short || last.length <= STOP_WORDS) ? { kind: 'stop' } : rest;
+    case 'stop': // a longer dictation is not gone on the model's word: it goes back, and the phone keeps it as a draft
+      if (reading.sure < VERY_SURE || !(short || (input.places && last.length <= STOP_WORDS))) return rest;
+      return short ? { kind: 'stop' } : { kind: 'stop', text: words };
     case 'end': {
       const request = sure ? nearlyEnded(words) : undefined;
       return request ? placed('send', request, await read(request, true)) : rest;
@@ -196,28 +213,36 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   }
 }
 
-/** The answer to a question back: one of the names it said, "the first one", yes to a single one – else anyone of the company named now, else what the model hears in it. */
+/** The answer to a question back: one of the names it said, "the first one", yes to a single one – else anyone of the company named now, each with nothing else said; everything more is the model's to read. */
 async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly CallTarget[], read: Reads): Promise<SpokenCommand> {
   const about = asked.text ?? '';
   const { action } = asked;
   const done = (target: CallTarget): SpokenCommand => (action === 'tell' ? { kind: 'send', text: about, to: toOf({ ...target, kind: 'chat' }) } : act(action, target, about));
   const among = asked.among.map((id) => all.find((target) => target.id === id)).filter((target) => target !== undefined);
   const said = plain(input.words);
-  const nth = said.length <= 4 ? [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/].findIndex((which) => said.some((word) => which.test(word))) : -1;
-  if (nth >= 0 && among[nth]) return done(among[nth]);
-  if (among.length === 1 && said.length <= 4 && /^(ja|jo|yes|yeah|yep|genau|richtig|right|correct|sure|ok|okay)$/.test(said[0] ?? '')) return done(among[0]);
-  if (said.length === 1 && /^(nein|ne|no|nope)$/.test(said[0])) return { kind: 'stop' };
+  const wordsOf = (hits: ReturnType<typeof heardNames>) => hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count));
+  /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read. */
+  const only = (these: readonly string[], no: boolean) => said.every((word) => these.includes(word) || FILLER.has(word) || AROUND.has(word) || YES.test(word) || (no && NO.test(word)));
+  const named = wordsOf(heardNames(said, among)); // "Anna, the second one"
+  const nth = NTH.findIndex((which) => said.some((word) => which.test(word)));
+  if (nth >= 0 && among[nth] && only([...named, ...said.filter((word) => NTH[nth].test(word))], true)) return done(among[nth]);
+  if (among.length === 1 && YES.test(said[0] ?? '') && only(named, false)) return done(among[0]);
+  if (said.length === 1 && NO.test(said[0])) return { kind: 'stop' };
   for (const targets of [among, all]) {
     const hits = heardNames(said, targets);
+    if (!hits.length || !only(wordsOf(hits), !hits.some((hit) => among.includes(hit.target)))) continue;
     if (hits.length === 1) return done(hits[0].target);
-    if (hits.length && !among.length) return ask(action, hits.map((hit) => hit.target), about); // "Call whom?" – "Anna Meyer": one of two
+    if (!among.length) return ask(action, hits.map((hit) => hit.target), about); // "Call whom?" – "Anna Meyer": one of two
   }
   if (!said.length && !input.final) return { kind: 'more' };
   const question = `${{ call: 'Call', join: 'Join', tell: 'Send it to' }[action]} ${among.map((target) => target.name).join(' or ') || 'whom'}?`;
   const reading = said.length ? await read(input.words.trim(), !!input.final, question) : undefined;
   if (reading && reading.sure >= SURE) {
     const target = all.find((one) => one.id === reading.place?.id);
-    if (target && (among.includes(target) || !alike(target, all, said).length)) return done(target);
+    // of those it was asked about, the words must not name several still; anyone else as with a first wish
+    const others = !target ? [] : among.includes(target) ? heardNames(said, among).slice(1) : alike(target, all, said);
+    if (target && !others.length) return done(target);
+    if (target && !among.length) return ask(action, [target, ...others], about);
     if (reading.want === 'stop') return { kind: 'stop' };
   }
   return input.final ? { kind: 'request', text: [about, input.words.trim()].filter(Boolean).join(' ') } : { kind: 'more' };

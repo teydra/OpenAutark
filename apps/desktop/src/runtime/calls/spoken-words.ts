@@ -147,7 +147,8 @@ export function lastSentence(words: string): { before: string; last: string } {
 /**
  * The last thing said is a stop word and nothing else. One that only sounds like it ("Abwischen.") counts when it is all that was
  * said. Behind a comma it stops a command ("Call Thomas, stop"); in a longer dictation it belongs to its sentence ("… and if it
- * fails, stop"), and nothing dictated is dropped for it.
+ * fails, stop"), and nothing dictated is dropped for it. Only these words themselves drop a longer dictation: what the model takes
+ * for a stop there stays a draft on the phone.
  */
 export function stops(words: string): boolean {
   const said = words.replace(/[\s.!?…,;]+(bitte|please)[\s.!?…]*$/iu, '');

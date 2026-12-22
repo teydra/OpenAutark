@@ -124,7 +124,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             try {
                 reader.execute(() -> {
                     Object said = null;
-                    try { said = link.request("calls.said", params, READ_MS); }
+                    try { said = said(params); }
                     catch (UseLink.Refused refused) { android.util.Log.w("autark", "Hey Autark: the PC did not read the words" + (refused.late ? " in time" : "")); }
                     catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
                     catch (RuntimeException broken) { android.util.Log.w("autark", "Hey Autark: the words were not read", broken); } // no answer is one too
@@ -133,6 +133,16 @@ final class WakeTalk implements SpokenTurn.Phone {
                 });
             } catch (RuntimeException shutDown) { /* left meanwhile */ }
         });
+    }
+
+    /** The PC's reading. One from before `places` refuses the words for it, at once: it is asked without, and still calls and stops. */
+    private Object said(Map<String, Object> params) throws UseLink.Refused, InterruptedException {
+        try { return link.request("calls.said", params, READ_MS); }
+        catch (UseLink.Refused refused) {
+            if (!"bad_request".equals(refused.code)) throw refused;
+            params.remove("places");
+            return link.request("calls.said", params, READ_MS);
+        }
     }
 
     /** Only on the locked phone: on a lit one the glow already said it. A phone that does not ring vibrates instead. */
