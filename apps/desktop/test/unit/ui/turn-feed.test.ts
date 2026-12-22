@@ -25,7 +25,7 @@ class Stream {
 }
 (globalThis as { MediaStream?: unknown }).MediaStream = Stream;
 
-afterEach(() => { callMicrophone.value = undefined; setCallMuted(false); });
+afterEach(() => { callMicrophone.value = null; setCallMuted(false); });
 
 interface Sent { callId: string; beganMs: number; endedMs: number; whole: boolean; dataBase64: string }
 

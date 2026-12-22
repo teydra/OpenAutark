@@ -2788,7 +2788,17 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   sound) renames it on every line of the call. The voice brief has its own section `## Who is in this call`
   (`voice-context.ts` 'people'); a change of people comes as the inform 'participants'. Agents read such a line as
   `⟦@Name⟧ words` (`context/render.ts`, marks.ts `SPEAKER_OPEN`); a one-connection recording names its turns by the labels
-  (`calls/recording.ts` `said`). GPT-Live has no function tools or out-of-band responses: there only the section.
+  (`calls/recording.ts` `said`). GPT-Live has no function tools or out-of-band responses,
+  and its sound goes from the window straight to the provider: there the window that holds the call's microphone cuts a copy
+  of it into turns (`ui/chat/call/turn-feed.ts`, `calls.micTurn`; a turn over 5 s only with its first 3 and last 2 seconds,
+  muted none), a hearing model on the ChatGPT plan says whose each is and which words it holds (`shared/voice/voices.ts`,
+  `runtime/voice/plan-hear.ts` `planVoices`; never a paid key), and `shared/voice/turn-lines.ts` lays turns and transcript over
+  each other, words before time (`calls/live/turn-speakers.ts`, `mic-turns.ts`). What is unsure carries no label. One voice
+  alone changes nothing: no label, a question now and then, and after two of them the window sends nothing for two minutes.
+  GPT-Live may keep a talk among people open as one turn for as long as it lasts (measured 22.12.2026: 44 s, ten turns, no
+  end), so once two voices are known a line is stored as soon as its voice's turn is over (`meta.call.early`). Such a row makes
+  no agent act: the hub hears the text once, at its end, as before; a wait for the person's answer passes over it
+  (`waits/probes.ts` `replyProbe`) and the caption shows only what stands in no row yet.
 * **A call is one row in its chat** (B-075; `runtime/calls/call-log.ts`, `shared/model/call.ts`; owner 04.11.: a call
   log as a bubble): the PC of the device the person calls from writes one quiet status row per call whose `meta.call`
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,

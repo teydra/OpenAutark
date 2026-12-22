@@ -45,7 +45,8 @@ async function call(hears: boolean) {
   s.hub.onUtterance((_callId, text, source) => { heard.push([s.clock.now() - from, text, source]); });
   const waited: Array<{ at: number; line: string }> = [];
   const probe = replyProbe(s.services, 'ag_ava', new Set([s.call]));
-  void Promise.resolve(probe.until!(new AbortController().signal)).then((line) => { waited.push({ at: s.clock.now() - from, line: String(line) }); });
+  assert.ok('until' in probe);
+  void probe.until(new AbortController().signal, 3_600_000).then((line) => { waited.push({ at: s.clock.now() - from, line: String(line) }); });
   let text = '';
   let taken = 0;
   const say = async ([voice, said]: readonly [number, string]) => {
