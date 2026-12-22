@@ -55,6 +55,10 @@ public final class LinkRuleTest {
         check(behind.contains("if (current != null || forgetting != null) return;") && behind.indexOf("LinkRule.opens(") < behind.indexOf("CompanyLink.open("), "a screen and a Forget win, and the rule is asked first");
         check(behind.contains("if (link == null) {"), "a link that runs stays the one link");
         check(behind.contains("link.connection.front(false);"), "nobody is looking: the link pauses like one behind a closed app");
+        check(behind.contains("if (LinkRule.opens(rows, journal(app), leaving, deleting, false)) MAIN.postDelayed(AGAIN, pause + 1_000);") && main.contains("Runnable AGAIN = () -> linkBehind(app);"), "after a crash it comes back once the ten minutes are over");
+        check(part(main, "private void start(Bundle state) {", "\n    }\n").contains("app = getApplicationContext();"), "a link that outlives its screen keeps storing what it hears");
+        String forget = part(main, "private static void forgetNative(", "\n    }\n");
+        check(forget.contains("if (linked) linkBehind(app);") && forget.indexOf("endedWhen(") < forget.indexOf("linkBehind("), "after a Forget without a screen the next company takes the link, once the Forget ended");
         String events = part(main, "CompanyLink.Events EVENTS", "\n    };\n");
         for (String kept : new String[]{"rows.setPcs(company, pcs)", "rows.setCompany(company, paired)", "rows.addLater(one)"}) check(events.contains(kept), "kept without a screen too: " + kept);
         check(!events.contains("shown.companies"), "no company change hangs on a screen");

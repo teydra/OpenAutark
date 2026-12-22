@@ -82,7 +82,7 @@ import java.util.function.Consumer;
 public final class MainActivity extends Activity implements PhoneNavigation.Host, NativePort.Listener {
     /** The current company's live link for the whole process (it outlives a recreated activity). */
     private static CompanyLink link;
-    /** The app, once a link opened without a screen (linkBehind): what that link hears is stored through it. */
+    /** The app, once a screen started or a link opened without one (linkBehind): what the link hears with no screen there is stored through it. */
     private static android.content.Context app;
     /** The activity on screen: the process-wide link reports there. */
     private static volatile MainActivity current;
@@ -149,6 +149,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The app itself; until it ran (port == null) the lifecycle methods below leave everything alone. */
     private void start(Bundle state) {
         current = this;
+        app = getApplicationContext(); // the link outlives this screen (stored)
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
         optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
@@ -308,13 +309,22 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (link == null) {
             SharedPreferences pairing = app.getSharedPreferences("pairing", MODE_PRIVATE);
             Companies rows = CompanyLink.companies(app, pairing);
-            if (!LinkRule.opens(rows, journal(app), CompanyLink.wishes(app).unfinished(), deleting, CrashReport.recent(app))) return;
+            List<LeaveWishes.Wish> leaving = CompanyLink.wishes(app).unfinished();
+            long pause = CrashReport.pause(app);
+            if (!LinkRule.opens(rows, journal(app), leaving, deleting, pause > 0)) {
+                MAIN.removeCallbacks(AGAIN);
+                if (LinkRule.opens(rows, journal(app), leaving, deleting, false)) MAIN.postDelayed(AGAIN, pause + 1_000); // only the crash holds it
+                return;
+            }
             try { link = CompanyLink.open(app, rows.currentId(), rows.current(), rows.port(), CompanyLink.gate(pairing), EVENTS); }
             catch (IOException | IllegalArgumentException error) { Log.w("Autark", "no link without a screen: " + error.getClass().getName()); return; }
             link.connection.front(false);
         }
         optional(() -> KeepAlive.start(app));
     }
+
+    /** After a crash nothing else calls linkBehind once its pause is over: Android binds phone use only once. */
+    private static final Runnable AGAIN = () -> linkBehind(app);
 
     /** What the link heard about the companies is kept, with a screen or without one. */
     private static void stored(Consumer<Companies> change) {
@@ -683,6 +693,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (link == null) optional(() -> KeepAlive.stop(app));
         if (rows.size() == 0) pairing.edit().remove("gate").apply();
         LeaveJob.tell(app);
+        if (linked) linkBehind(app); // no screen: the company that is the current one now takes the link
     }
 
     /** What a Forget could not confirm, said once on this screen (it waits in the journal while none can show it). */
