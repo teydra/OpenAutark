@@ -231,7 +231,7 @@ export interface LiveVoiceConfig {
 /** What a session reports; the hub (runtime/calls/live/hub.ts) is the sink. */
 export interface LiveVoiceEvents {
   heardPartial(text: string, source: AudioSource): void;
-  heard(text: string, source: AudioSource): void;
+  heard(text: string, source: AudioSource, answered?: number): void; // answered: late words, of an utterance the n-th last begun answer had already taken up (1: the newest); left out: new words, or not known
   speaker?(label: string, heard: string, was?: string): void; // who spoke the turn heard (config.speakers); was: the placeholder it replaces
   /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – heard, never kept (voice/live-webrtc.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;

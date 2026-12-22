@@ -130,6 +130,14 @@ export class Bridge {
     void this.serial(entry.state.callId, agentId, async () => { await over; });
   }
 
+  /** The person stopped again: an agent that is stopped already stays so until they speak after line `heard`. */
+  stoppedAgain(entry: LiveEntry, heard: number): void {
+    for (const agent of entry.state.agents) {
+      const halt = this.halts.get(`${entry.state.callId} ${agent.agentId}`);
+      if (halt) halt.heard = Math.max(halt.heard, heard);
+    }
+  }
+
   /** A voice answer ended: what it said (and the person's lines before it) go to the running `in` turns now. */
   answered(entry: LiveEntry): void {
     this.deps.timers.clear(this.quietTimers.get(entry.state.callId));
@@ -336,9 +344,9 @@ export class Bridge {
   }
 }
 
-/** The person's own words after this line. */
+/** The person's own words after this line – not the rest of the utterance that stopped the work, transcribed late (`ofStop`). */
 function spokeAfter(entry: LiveEntry, seq: number): boolean {
-  return entry.lines.some((line) => line.seq > seq && line.who === 'person' && personSource(line.source));
+  return entry.lines.some((line) => line.seq > seq && line.who === 'person' && !line.ofStop && personSource(line.source));
 }
 
 /** What was heard last came from outside the person: a caller, or another app's audio. */

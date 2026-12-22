@@ -329,7 +329,7 @@ export class VoiceCalls {
     const to = <K extends keyof LiveVoiceEvents>(name: K) => ((...args: unknown[]) => {
       if (!live()) return undefined;
       if (name === 'answerStarted' || name === 'said') answered(held, this.timers);
-      if (name === 'heard' || name === 'heardPartial') args = [args[0], held.source]; // the leg knows where its audio came from
+      if (name === 'heard' || name === 'heardPartial') args = [args[0], held.source, ...args.slice(2)]; // the leg knows where its audio came from
       if (name === 'heard' || (name === 'said' && held.seat)) held.heard?.(); // in a meeting what it says itself counts too
       // what someone else on the line asks is no hand-over of the person's: said as theirs, and never "now"
       if (name === 'delegated' && !personSource(held.source)) args = [outsideRequest(held.source, ownerName(this.s), String(args[0])), 'next'];

@@ -4,7 +4,8 @@
 // has not started is taken back. With nothing running that is all: they only wanted quiet. A caller who is not the owner stops
 // only what runs in chats they read.
 // Nothing is on hold afterwards and nobody has to say "continue": the call keeps one line per stopped agent about what was
-// running, and the person's next words reach that agent by themselves, with this line before them (bridge.ts `stopped`).
+// running, and the person's next words reach that agent by themselves, with this line before them (bridge.ts `stopped`). The
+// rest of the stop's own sentence is none of them: its transcript can come after the voice's "Gestoppt." (hub.ts `ofStop`).
 // Owns: who works in a call, the order of the stop and its lines. Never: whether a stop was meant (spoken-stop.ts), the turn's
 // abort (dispatcher), when an agent hears of it (bridge.ts).
 
@@ -63,6 +64,7 @@ export class CallStops {
     const { callId, conversationId: callChat } = entry.state;
     hub.mouths.stop(entry); // every mouth closes, nothing that waited for its turn is said
     if (by !== 'voice') quiet(() => entry.voices.get(SHARED_VOICE)?.interrupt(), undefined); // its own "Stopped." is heard to the end
+    if (who.id === HUMAN_ID) bridge.stoppedAgain(entry, heard); // "Stopp" said twice wakes nobody the first one stopped
     const { runs, waiting } = this.working(entry, who.may && ((chat) => who.may!(chat)));
     const stopped = new Map<string, Stopped>();
     const turns: Array<Promise<unknown>> = [];

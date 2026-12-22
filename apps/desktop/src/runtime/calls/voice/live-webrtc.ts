@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
 import { LastWords, later, type Later } from './last-words.ts';
+import { LateWords } from './late-words.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
 import { SidebandLink, type Redialed } from './sideband-link.ts';
@@ -140,6 +141,7 @@ export class LiveSideband implements LiveVoiceSession {
   private instructions: string;
   private quiet: boolean;
   private readonly last = new LastWords();
+  private readonly late = new LateWords();
 
   constructor(options: SidebandOptions) {
     this.options = options;
@@ -150,7 +152,7 @@ export class LiveSideband implements LiveVoiceSession {
       message: (data) => this.feed(parseJson(String(data))),
       // given up only after the redials: the media alone has no ears for the agents
       lost: (why) => this.end(redactSecrets(`The call's control line was lost: ${why}`, options.route.secrets)),
-      back: options.back, later: options.later ?? later, now: options.now ?? Date.now,
+      back: (info) => { this.late.missed(); options.back?.(info); }, later: options.later ?? later, now: options.now ?? Date.now,
     });
   }
 
@@ -166,32 +168,33 @@ export class LiveSideband implements LiveVoiceSession {
         const text = deltaText(event);
         if (!text) return;
         if (!this.last.on) {
-          if (this.answering && !this.turns) this.finishAnswer(''); // no turn events (public dialect): the person talks, the answer is over
+          if (this.answering && !this.late.turns) this.finishAnswer(''); // no turn events (public dialect): the person talks, the answer is over
           this.uncut(); // the person talks: what the voice says next is an answer to them
         }
         this.asking.ask(); if (!this.heardText) { this.userFlushed = false; events.speechStarted(); }
         this.heardText += text;
+        this.late.words(text, event);
         events.heardPartial(this.heardText.trim(), 'person-mic');
         return;
       }
       case 'output_transcript.added': case 'output_transcript.delta': {
         const text = deltaText(event);
         if (!text) return;
-        this.flushHeard();
+        this.flushHeard(!this.answering);
         if (this.last.on) { this.last.end(); return; } // hung up: the person's turn is over and no one hears the answer
-        if (!this.answering) this.startAnswer();
+        if (!this.answering) this.startAnswer(event);
         this.saidText += text;
         events.answerDelta?.(this.saidText);
         return;
       }
       case 'turn.created': {
-        this.turns = true;
         const role = turnOf(event)?.role; if (role === 'user') this.asking.ask();
-        if (role === 'assistant') { this.flushHeard(); if (this.last.on) this.last.end(); else if (!this.answering) this.startAnswer(); }
+        this.late.turnBegan(role);
+        if (role === 'assistant') { this.flushHeard(!this.answering); if (this.last.on) this.last.end(); else if (!this.answering) this.startAnswer(event); }
         return;
       }
       case 'turn.done': {
-        this.turns = true;
+        this.late.turns = true;
         const turn = turnOf(event);
         const transcript = typeof turn?.transcript === 'string' ? turn.transcript.trim() : '';
         if (turn?.role === 'user') { this.asking.ask();
@@ -205,6 +208,7 @@ export class LiveSideband implements LiveVoiceSession {
             this.flushHeard();
             this.turnFlushed = false;
           }
+          this.late.turnDone(transcript);
           if (this.last.on) this.last.end();
           return;
         }
@@ -242,23 +246,24 @@ export class LiveSideband implements LiveVoiceSession {
   private userFlushed = false;
   /** A piece of the running user turn went out as a heard line (reset at that turn's turn.done). */
   private turnFlushed = false;
-  /** The provider reports turns (codex): an answer ends with its turn.done, not when the person starts talking. */
-  private turns = false;
 
-  private flushHeard(): void {
+  /** `starting`: the next answer begins with it. */
+  private flushHeard(starting = false): void {
     const text = this.heardText.trim();
+    const answered = this.late.answered(starting);
     this.heardText = '';
     if (!/[\p{L}\p{N}]/u.test(text)) return; // Live splits a user turn: a lone "." or "?" is no line of its own
     this.lastHeard = text;
     this.userFlushed = true;
     this.turnFlushed = true;
-    this.options.events.heard(text, 'person-mic');
+    this.options.events.heard(text, 'person-mic', answered);
   }
 
   /** A new answer: after a cut it is the voice's next words, so the leg plays again. */
-  private startAnswer(): void {
+  private startAnswer(event: Record<string, unknown>): void {
     if (this.cutAnswerOver) this.uncut();
     this.answering = true;
+    this.late.answerBegan(event);
     this.options.events.answerStarted();
   }
 

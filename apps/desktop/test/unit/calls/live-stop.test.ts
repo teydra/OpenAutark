@@ -39,9 +39,9 @@ function answers(sink: Sink, text: string): void {
   sink.answerDone?.();
 }
 
-/** The person says one sentence and is quiet for a moment. */
-async function says(s: Setup, sink: Sink, text: string): Promise<void> {
-  sink.heard(text, 'person-mic');
+/** The person says one sentence and is quiet for a moment. `answered`: it is transcribed late, the n-th last begun answer took it up already. */
+async function says(s: Setup, sink: Sink, text: string, answered?: number): Promise<void> {
+  sink.heard(text, 'person-mic', answered);
   s.timers.advance(UTTERANCE_QUIET_MS);
   await s.flush();
 }
@@ -122,6 +122,72 @@ test('after a stop the next sentence reaches the agent without any "continue", w
   assert.equal(next.request.conversationId, s.call, 'she answers where they talk');
   assert.match(notes(next), /Nimm lieber den Server/);
   assert.match(notes(next), new RegExp(`stopped .* work at .*task "Build the release" ${task.id.replace(/\./g, '\\.')} – paused until it is opened again`));
+});
+
+test('the stop sentence is transcribed after the voice said "Gestoppt.", whole or its rest: a line of the call that wakes nobody', async () => {
+  for (const before of ['', 'Stopp,']) {
+    const s = liveSetup();
+    s.startCall();
+    const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+    const { run } = await avaWorks(s);
+    if (before) sink.heard(before, 'person-mic');
+    answers(sink, 'Gestoppt.');
+    await s.flush();
+    assert.equal(run.done, true);
+    await says(s, sink, before ? 'hör auf damit' : 'Stopp, hör auf damit', 1);
+    s.timers.advance(60_000);
+    await s.flush();
+    assert.equal(s.executor.calls.length, 1, 'the stop sentence itself wakes nobody');
+    assert.ok(lines(s).some((text) => /hör auf damit/.test(text)), 'it stays in the call');
+    await says(s, sink, 'Nimm lieber den Server');
+    assert.equal(s.executor.calls.length, 2, 'the next one wakes her');
+    assert.match(notes(s.executor.last()), /hör auf damit[\s\S]*Nimm lieber den Server/, 'and she reads both');
+  }
+});
+
+test('a next sentence that is itself transcribed late wakes her: an answer after the stop had taken it up, not the stop', async () => {
+  const s = liveSetup();
+  s.startCall();
+  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+  await avaWorks(s);
+  answers(sink, 'Gestoppt.');
+  answers(sink, 'Mach ich.');
+  await says(s, sink, 'Stopp, hör auf damit', 2);
+  s.timers.advance(60_000);
+  await s.flush();
+  assert.equal(s.executor.calls.length, 1, 'two answers back is the stop');
+  await says(s, sink, 'Nimm lieber den Server', 1);
+  assert.equal(s.executor.calls.length, 2);
+});
+
+test('the next words overtake the late rest of the stop, in the same moment: they wake her', async () => {
+  const s = liveSetup();
+  s.startCall();
+  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+  await avaWorks(s);
+  sink.heard('Stopp,', 'person-mic');
+  answers(sink, 'Gestoppt.');
+  sink.heard('Nimm lieber den Server', 'person-mic');
+  await says(s, sink, 'hör auf damit', 1);
+  assert.equal(s.executor.calls.length, 2);
+  assert.match(notes(s.executor.last()), /Nimm lieber den Server/);
+});
+
+test('"Stopp" said twice stops once: the second one, answered again, wakes nobody the first one stopped', async () => {
+  const s = liveSetup();
+  s.startCall();
+  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+  await avaWorks(s);
+  sink.heard('Stopp', 'person-mic');
+  answers(sink, 'Gestoppt.');
+  await s.flush(); // her turn has ended: the second one finds nothing running
+  sink.heard('Stopp, hab ich gesagt', 'person-mic');
+  answers(sink, 'Gestoppt.');
+  s.timers.advance(60_000);
+  await s.flush();
+  assert.equal(s.executor.calls.length, 1);
+  await says(s, sink, 'Nimm lieber den Server');
+  assert.equal(s.executor.calls.length, 2);
 });
 
 test("work stopped in the call's own chat goes on as its task, also when they speak before the stopped turn has ended", async () => {
@@ -211,6 +277,19 @@ test('the Stop button cuts the voice, ends the turn at once and needs nobody to 
   assert.match(notes(s.executor.last()), /Und jetzt den Server/);
 });
 
+test('words transcribed after the Stop button was pressed wake her, late for an answer or not: no answer of the voice stopped her', async () => {
+  for (const answered of [undefined, 1]) {
+    const s = liveSetup();
+    const entry = s.startCall();
+    const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+    await avaWorks(s);
+    answers(sink, 'Ava baut gerade.');
+    await s.stops.stop(entry, 'button');
+    await says(s, sink, 'Nimm lieber den Server', answered);
+    assert.equal(s.executor.calls.length, 2);
+  }
+});
+
 test("the call ends right after a stop: nothing wakes the agent again, and the hand-over that waited is gone", async () => {
   const s = liveSetup();
   const entry = s.startCall();
@@ -239,6 +318,9 @@ test('a call without a voice of its own: a small model judges each sentence whil
   await s.flush();
   assert.equal(run.done, true, 'meant for the work: stopped');
   assert.ok(lines(s).some((text) => /stopped Ava's work/.test(text)));
+  s.timers.advance(60_000);
+  await s.flush();
+  assert.equal(s.executor.calls.length, 1, 'the judged sentence is before the stop: it wakes nobody');
 });
 
 test('the small model judges nobody else, and not beside a voice that judges itself – unless that voice is quiet', async () => {

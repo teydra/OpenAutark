@@ -9,6 +9,8 @@
 // A new response.create is sent only once no response is active (after response.done): a hand-over's
 // follow-up answer and a chat line to tell wait for it. The last answer item stays known until the next
 // answer starts, so the device's "heard up to n ms" truncates it even after server VAD already cut it.
+// The transcription runs beside the answer, so completed may come before or after any of its events (OpenAI's reference):
+// input_audio_buffer.committed names the utterance's item before both, and heard says when its answer has begun already.
 // While running: inform = a `system` item without response.create (the item sent before under the same key is deleted
 // first, so a status line replaces the old one); redirect = session.update with new instructions; setQuiet = turn_detection
 // create_response false plus "Speak only when addressed" (answers then come from addText respond); partial transcripts =
@@ -96,6 +98,8 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
   private informs = 0;
   private readonly informed = new Map<string, { id: string; text: string }>(); // key → its latest status item
   private readonly partials = new Map<string, string>(); // input item → what the person said in it so far
+  private answers = 0; // the voice's answers begun
+  private readonly committed = new Map<string, number>(); // input item without its transcript yet → the answer that took it up (0: none yet)
   // config.speakers: an out-of-band text response per heard turn names its speaker (Owner 20.12.2026, no other model)
   private speakers = false;
   private participants = ''; // who is in the call (config.participants; a 'participants' inform replaces it)
@@ -187,13 +191,18 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
         if (this.answering) this.vadCut = true; // interrupt_response: the server cancels it itself
         this.events.speechStarted();
         break;
+      case 'input_audio_buffer.committed': // the person's utterance is whole: its answer and its transcript follow, in any order
+        if (typeof event.item_id !== 'string') break;
+        this.committed.set(event.item_id, 0);
+        if (this.committed.size > 8) this.committed.delete(this.committed.keys().next().value as string); // one whose transcript never came
+        break;
       case 'conversation.item.input_audio_transcription.delta':
         this.partial(event);
         break;
       case 'conversation.item.input_audio_transcription.completed':
         if (typeof event.item_id === 'string') this.partials.delete(event.item_id);
         if (typeof event.transcript === 'string' && event.transcript.trim()) {
-          this.events.heard(event.transcript.trim());
+          this.events.heard(event.transcript.trim(), this.answered(event.item_id));
           if (typeof event.item_id === 'string') this.askSpeaker(event.item_id, event.transcript.trim());
         }
         break;
@@ -203,6 +212,8 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
         this.requested = false;
         this.vadCut = false;
         this.item = undefined; // a new answer: the earlier one is no longer truncated
+        this.answers++;
+        for (const [id, answer] of this.committed) if (!answer) this.committed.set(id, this.answers);
         this.events.answerStarted();
         break;
       case 'response.output_audio.delta':
@@ -240,6 +251,13 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
       default:
         break;
     }
+  }
+
+  /** How many answers back this utterance was taken up (1: by the newest); undefined while none has, or it is not known. */
+  private answered(item: unknown): number | undefined {
+    const answer = typeof item === 'string' ? this.committed.get(item) : undefined;
+    this.committed.delete(String(item));
+    return answer ? this.answers - answer + 1 : undefined;
   }
 
   /** The person's words so far in an utterance still running (the deltas of one input item, summed). */

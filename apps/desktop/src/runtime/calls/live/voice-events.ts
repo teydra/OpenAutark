@@ -78,9 +78,11 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   let refused = false;
   const speaking = () => startedAs ?? speaker();
   let stopped = false; // this answer was a stop already
+  let sinceStop = 0; // the answers begun since the last stop, the one that said it included; 0: none said it yet
   const spokenStop = (text: string, whole = false) => {
     if (stopped || !hears() || !saysStopped(text, whole) || !stopMeant(entry)) return;
     stopped = true;
+    sinceStop = 1;
     hub.parts?.stop(entry);
   };
   const answer = (agentId: string, phase: 'start' | 'delta' | 'done' | 'end') => {
@@ -88,10 +90,11 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   };
   return {
     heardPartial: (text, source) => { if (hears() && text.trim()) hub.heardPartial(entry, text.trim(), source); },
-    heard: (text, source) => {
+    heard: (text, source, answered) => {
       if (!hears() || !text.trim() || onlyAccountName(hub.services(), text)) return;
       storeHeard(hub, entry, text.trim(), source); // before the hub acts on it: the chat shows the line, then what followed
-      hub.heard(entry, text.trim(), source);
+      // a transcript can come after the "Gestoppt." it caused: its utterance was taken up by that answer, so it wakes nobody
+      hub.heard(entry, text.trim(), source, undefined, answered !== undefined && sinceStop > 0 && answered >= sinceStop);
     },
     said: (text, heard) => {
       if (!live() || !text.trim()) return;
@@ -111,6 +114,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     answerStarted: () => {
       if (!live()) return;
       stopped = false;
+      if (sinceStop) sinceStop++;
       refused = !hub.mouths.admit(entry, key);
       if (refused) return;
       const agentId = (startedAs = speaker());
