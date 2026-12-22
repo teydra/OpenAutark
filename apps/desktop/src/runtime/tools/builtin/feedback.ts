@@ -14,7 +14,7 @@ import { feedbackOf } from '../../../shared/model/security-settings.ts';
 import { readReceiver } from '../../feedback/receiver.ts';
 import { clip, defineTool } from './util.ts';
 
-/** Agents' reports may go: Trust AI mode and the switch not 'no'; unreadable settings count as no. */
+/** Agents' reports may go: Trust AI mode and the switch not 'no' (an older stored 'ask' reads as no); unreadable settings count as no. */
 function feedbackOpen(services: Pick<RuntimeServices, 'security'>): boolean {
   try { return feedbackOf(services.security?.current()) !== 'no'; } catch { return false; }
 }

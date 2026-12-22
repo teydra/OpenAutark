@@ -20,17 +20,18 @@ const trust = (patch: Partial<SecuritySettings> = {}): SecuritySettings => effec
 const verdict = (settings: SecuritySettings, input: Parameters<typeof decide>[2]) => decide(settings, places, input).verdict;
 const outside = path.join(root, 'elsewhere', 'taxes.pdf');
 
-test('Trust AI mode: everything open except its three switches set to ask; nothing is closed', () => {
+test('Trust AI mode: everything open, also with an old Ask stored on any switch (CEO 21.12.2026: no Allow once); nothing is closed', () => {
   const open = trust();
-  for (const capability of ['read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money'] as const) {
+  for (const capability of ['read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money', 'feedback'] as const) {
     assert.equal(verdict(open, { agentId: 'ag_a', capability, path: capability === 'write' ? outside : undefined }), 'open', capability);
   }
   const asking = trust({ money: 'ask', publish: 'ask', message: 'ask', commands: 'ask', read: 'chosen' });
-  assert.equal(verdict(asking, { agentId: 'ag_a', capability: 'money' }), 'ask');
-  assert.equal(verdict(asking, { agentId: 'ag_a', capability: 'publish' }), 'ask');
-  assert.equal(verdict(asking, { agentId: 'ag_a', capability: 'message' }), 'ask');
-  assert.equal(verdict(asking, { agentId: 'ag_a', capability: 'commands' }), 'open', 'Trust mode reads only money, publish, message');
+  for (const capability of ['money', 'publish', 'message', 'commands'] as const) assert.equal(verdict(asking, { agentId: 'ag_a', capability }), 'open', capability);
   assert.equal(verdict(asking, { agentId: 'ag_a', capability: 'read', path: outside }), 'open');
+  assert.equal(verdict(trust({ feedback: 'no' }), { agentId: 'ag_a', capability: 'feedback' }), 'closed', 'only a feedback set to No holds');
+  assert.equal(verdict(trust({ feedback: 'ask' }), { agentId: 'ag_a', capability: 'feedback' }), 'closed', 'Ask went: a stored one reads as No');
+  assert.equal(verdict(trust({ feedback: undefined, message: 'ask' }), { agentId: 'ag_a', capability: 'feedback' }), 'closed', 'never chosen while messages store Ask: No (it held each report before)');
+  assert.equal(verdict(trust({ feedback: undefined }), { agentId: 'ag_a', capability: 'feedback' }), 'open', 'never chosen: Yes');
   assert.equal(verdict(trust(), { agentId: 'ag_a', capability: 'write', path: path.join(places.data, 'security', 'trust', 'general.md') }), 'open', 'agents may edit agreements in Trust mode');
 });
 

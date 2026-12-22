@@ -1,6 +1,6 @@
-// Owns: the security mode's live line (runtime/security/agreements.ts): Trust AI names only what the app holds, with the
-// limit of what it sees; Full Autark adds its own line; Secure says what is open, what asks first and what is closed, from
-// the switches as stored; wherever the app can hold a step, that a held or declined one has not happened;
+// Owns: the security mode's live line (runtime/security/agreements.ts): Trust AI says the app holds nothing (CEO 21.12.2026),
+// whatever its switches store, and whether reports to the maker are off; Full Autark adds its own line; Secure says what is
+// open, what asks first and what is closed, from the switches as stored, and that a held or declined step has not happened;
 // deterministic. Never: the gate itself (policy and service tests).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,24 +11,29 @@ const trust = (change: Partial<SecuritySettings> = {}): string => securityLine({
 const CODE = "A code sent to the CEO's phone or mail for a login I read there myself.";
 const secure = (change: Partial<SecuritySettings> = {}): string[] => securityLine({ security: { ...securityDefaults('secure'), ...change } }).split('\n');
 
-test('Trust AI, everything open: what I decide, what stays the CEO\'s, and that only a browser\'s pay button or fee box still asks', () => {
-  assert.equal(trust(), "Trust AI: I decide and act, also at the PC's own prompts (a Yes, a password, the lock screen). "
-    + "The CEO's alone: the security mode, its switches and the answers to the app's requests. In a browser the app still holds a pay or order button or a box that agrees to a fee or an amount until the CEO answers. " + CODE);
+const TRUST_HEAD = "Trust AI: I decide and act, also at the PC's own prompts (a Yes, a password, the lock screen). The app holds none of my steps for an answer, payments, posts and messages included; what the company wrote guides me. "
+  + "The CEO's alone: the security mode, its switches and the answers to the app's requests. ";
+
+test('Trust AI: what I decide, what stays the CEO\'s, and that the app holds none of my steps', () => {
+  assert.equal(trust(), TRUST_HEAD + CODE);
   assert.equal(trust(), trust(), 'deterministic');
 });
 
-test('Trust AI with switches on ask: exactly those are named, with what the app cannot see', () => {
-  const held = trust({ money: 'ask', publish: 'ask', message: 'ask' });
-  assert.match(held, /The app holds what it sees of these until the CEO answers: a payment, a public post, a message to someone outside the company, a report to Autark's maker\. One it cannot see \(in another app, on a phone, behind a button it does not recognise\) I bring to the CEO myself\. What was held or declined has not happened, and I say so\. A code sent /);
-  assert.ok(held.endsWith(CODE), held);
-  assert.match(trust({ money: 'ask' }), /until the CEO answers: a payment\. One it cannot see/);
-  assert.doesNotMatch(trust({ commands: 'ask', setup: 'ask' }), /of these until the CEO answers|has not happened/, 'the other switches hold nothing in this mode');
+test('Trust AI with an old Ask stored on any switch (CEO 21.12.2026: no Allow once in Trust AI): the same line, nothing is held', () => {
+  for (const change of [{ money: 'ask', publish: 'ask', message: 'ask', feedback: 'yes' }, { commands: 'ask', setup: 'ask' }, { feedback: 'yes' }] as const) {
+    assert.equal(trust(change), TRUST_HEAD + CODE, JSON.stringify(change));
+    assert.doesNotMatch(trust(change), /until the CEO answers|has not happened|still holds/);
+  }
 });
 
-test('Trust AI: a report to the maker is held, open or switched off as its own switch says', () => {
-  assert.match(trust({ feedback: 'ask' }), /until the CEO answers: a report to Autark's maker\. In a browser the app still holds a pay or order button or a box that agrees to a fee or an amount until the CEO answers\. What was held or declined has not happened, and I say so\. A code sent /, 'the app sees every one: no sentence about what it cannot see');
-  assert.match(trust({ feedback: 'no' }), /Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either\. A code sent /);
+test('Trust AI: reports to the maker go unless switched off; an old Ask reads as off', () => {
+  const off = /Reports to Autark's maker are switched off, so nothing goes there from here, by no other way either\. A code sent /;
+  assert.match(trust({ feedback: 'no' }), off);
+  assert.match(trust({ feedback: 'ask' }), off, 'Ask went 21.12.2026: a stored one is the cautious No');
   assert.doesNotMatch(trust({ message: 'ask', feedback: 'yes' }), /maker/);
+  assert.doesNotMatch(trust({ feedback: null } as never), /maker/, 'absent = yes');
+  // review of 3.1.17: a never-chosen feedback held each report while messages stored Ask – it stays off, never turns into Yes
+  assert.match(trust({ feedback: null, message: 'ask' } as never), off, 'absent with messages on Ask = no');
 });
 
 test('Full Autark adds its line and takes nothing away', () => {
@@ -41,7 +46,8 @@ test('Full Autark adds its line and takes nothing away', () => {
   assert.match(second!, /I work more on my own than in Trust AI, and everything my texts say about care still holds\./);
   assert.match(second!, /I think it through myself, step by step: what it changes and for whom, how it will land, what could go wrong/);
   assert.match(second!, /A step I have thought through like that I may take, and I take it without asking first/);
-  assert.match(second!, /What a switch set to Ask keeps for the CEO, seen by the app or not, a hold by the app, a person's no and how passwords travel stay as they are\./);
+  assert.match(second!, /What is the CEO's alone, a person's no and how passwords travel stay as they are\./);
+  assert.doesNotMatch(second!, /set to Ask|a hold by the app/, 'Trust AI holds nothing since 21.12.2026, so Full Autark names no hold either');
   assert.doesNotMatch(second!, /\b(you|your|must|NEVER)\b/, 'first person, no orders');
   assert.deepEqual(more, []);
   assert.deepEqual(securityLine({ security: securityDefaults('secure'), full: true }).split('\n'), secure(), 'never in Secure mode');

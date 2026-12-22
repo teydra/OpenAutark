@@ -2,8 +2,9 @@
 // switch for it says Ask – whatever the agent marked – through the real security gate and its normal card; in an agent's own
 // browser (Playwright fakes) and in the person's browser (a fake host op, its driver tested in main/side-driver-commit.test.ts).
 // Cases per browser: ask before any click · approval → one click · decline → nothing runs, one clear sentence · a "once" fits
-// only the same text · "type, then Send" in order · the element changed after the consent (own browser) · all switches open: no
-// read, no gate · an unclear step in a payment form asks · navigation and search never ask · Secure mode keeps its money lock.
+// only the same text · "type, then Send" in order · the element changed after the consent (own browser) · Trust AI (all open,
+// also with an old Ask stored – CEO 21.12.2026): no read, no gate · navigation and search never ask · Secure mode keeps its
+// money lock, a fee box and an unclear step in a payment form included.
 // Owns: these assertions and the rig. Never: a real page, a real card or personal data – all texts are synthetic.
 
 import { after, test } from 'node:test';
@@ -33,11 +34,17 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 type Place = 'own' | 'side';
 type Switches = Partial<Record<'message' | 'publish' | 'money', 'yes' | 'ask'>>;
 
-/** One agent in the real security service on a fake browser: `events` is the order of what happened (read, answer, click …). */
+/**
+ * One agent in the real security service on a fake browser: `events` is the order of what happened (read, answer, click …).
+ * `switches` without a mode: Secure mode with every other switch open – since 21.12.2026 only Secure asks (CEO: "Da gibt's kein
+ * Allow Once, da gibt's immer erlauben"); `mode: 'trust'` with switches: a Trust AI section that still stores an old Ask.
+ */
 async function rig(place: Place, options: { switches?: Switches; mode?: 'trust' | 'secure'; waitMs?: number; read?: TargetRead | null } = {}) {
   const h = harness();
   const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
-  settings.update({ profile: { name: 'Mia' }, security: { ...securityDefaults(options.mode ?? 'trust'), ...options.switches } } as never);
+  const mode = options.mode ?? (options.switches ? 'secure' : 'trust');
+  const base = options.mode === 'secure' ? securityDefaults('secure') : { ...securityDefaults('trust'), mode };
+  settings.update({ profile: { name: 'Mia' }, security: { ...base, ...options.switches } } as never);
   h.org.add(agent('ag_ada', 'Ada'));
   const chat = h.chats.create({ agentIds: ['ag_ada'], createdBy: 'human' });
   const events: string[] = [];
@@ -157,37 +164,44 @@ for (const place of ['own', 'side'] as const) {
     assert.match(again.text, /BLOCKED – not executed\./);
   });
 
-  test(`${where}: all three switches open – a send step is read but not asked, the click as before`, async () => {
+  test(`${where}: Trust AI – a send step is neither read nor asked, the click as before`, async () => {
     const r = await rig(place);
     const { text } = await r.run([{ action: 'type', ref: r.box, value: 'Hello\nworld' }, { action: 'click', ref: r.ref }, { action: 'press', key: 'Enter' }]);
     assert.equal(r.sec.requests().length, 0);
     assert.equal(r.clicks(), 1);
+    assert.equal(r.state.reads, 0, 'nothing to decide, so nothing is read');
     assert.match(text, /3 of 3 steps done/);
     assert.ok(r.acts.flat().every((step) => step.expect === undefined));
   });
 
-  // 20.12.2026 audit: an agent ticked "Ich zahle die Gebühr" (500 € + 1.000 €/Jahr) in Trust AI mode with money open
+  // CEO 21.12.2026 ("Du bist im Trust AI Mode, da gibt's kein einmal erlauben … Das ist automatisch immer erlaubt"): an Ask
+  // still stored from Secure mode holds nothing in Trust AI – a send, a post, a pay button and a fee box all just run
+  test(`${where}: Trust AI with an old Ask stored on all three switches – send, post, pay and a fee box run, nobody is asked`, async () => {
+    const reads: TargetRead[] = [
+      SEND,
+      { role: 'button', name: 'Post', url: 'https://x.com/compose/post', inForm: true, formHasText: true, textHash: 'p', preview: 'Launch day' },
+      PAY,
+      { role: 'checkbox', name: 'Ich zahle die Gebühr', url: 'https://verband.example/antrag', inForm: true, formHasText: true, formHasPayment: false, textHash: '', preview: '' },
+    ];
+    for (const read of reads) {
+      const r = await rig(place, { mode: 'trust', switches: { message: 'ask', publish: 'ask', money: 'ask' }, waitMs: 20, read });
+      const { out, text } = await r.run([{ action: read.role === 'checkbox' ? 'check' : 'click', ref: r.ref, submit: true }]);
+      assert.ok(!out.isError, `${read.name}: ${text}`);
+      assert.equal(r.sec.requests().length, 0, `${read.name}: nobody was asked`);
+      assert.equal(r.state.reads, 0, `${read.name}: not even read`);
+    }
+  });
+
+  // 20.12.2026 audit: an agent ticked "Ich zahle die Gebühr" (500 € + 1.000 €/Jahr); since 21.12.2026 only Secure mode holds it – for good
   for (const action of ['click', 'check'] as const) {
-    test(`${where}: money open – ${action} on a fee box still asks first; a decline ticks nothing`, async () => {
-      const r = await rig(place, { read: { role: 'checkbox', name: 'Ich zahle die Gebühr', url: 'https://verband.example/antrag', inForm: true, formHasText: true, formHasPayment: false, textHash: '', preview: '' } });
-      const done = r.run([{ action, ref: r.ref }]);
-      const card = await r.answer('decline');
-      const { text } = await done;
-      assert.equal(card.capability, 'money');
-      assert.match(card.summary, /would pay or order/);
+    test(`${where}: Secure mode – ${action} on a fee box is refused for good; nothing is ticked, nobody asked`, async () => {
+      const r = await rig(place, { switches: { message: 'yes', publish: 'yes' }, waitMs: 20, read: { role: 'checkbox', name: 'Ich zahle die Gebühr', url: 'https://verband.example/antrag', inForm: true, formHasText: true, formHasPayment: false, textHash: '', preview: '' } });
+      const { text } = await r.run([{ action, ref: r.ref }]);
       assert.match(text, /BLOCKED – not executed\./);
+      assert.equal(r.sec.requests().length, 0, 'closed for good: nobody is asked');
       assert.equal(r.events.filter((event) => event === action).length, 0, 'nothing was ticked');
     });
   }
-
-  test(`${where}: money open – a pay button asks, and "once" lets exactly that click through`, async () => {
-    const r = await rig(place, { read: PAY });
-    const done = r.run([{ action: 'click', ref: r.ref }]);
-    await r.answer('once');
-    const { out, text } = await done;
-    assert.ok(!out.isError, text);
-    assert.equal(r.clicks(), 1);
-  });
 
   test(`${where}: a box that agrees to a free membership or the terms does not ask`, async () => {
     for (const name of ['Ich stimme den AGB zu', 'Kostenfreie Mitgliedschaft (Nachwuchs)']) {
@@ -199,13 +213,12 @@ for (const place of ['own', 'side'] as const) {
     }
   });
 
-  test(`${where}: an unclear button in a form with card fields asks as a payment`, async () => {
-    const r = await rig(place, { switches: { money: 'ask' }, read: { ...PAY, name: 'Continue' } });
-    const done = r.run([{ action: 'click', ref: r.ref }]);
-    const card = await r.answer('decline');
-    await done;
-    assert.equal(card.capability, 'money');
-    assert.match(card.summary, /would pay or order/);
+  test(`${where}: Secure mode – an unclear button in a form with card fields counts as a payment and is refused`, async () => {
+    const r = await rig(place, { switches: { message: 'yes', publish: 'yes' }, waitMs: 20, read: { ...PAY, name: 'Continue' } });
+    const { text } = await r.run([{ action: 'click', ref: r.ref }]);
+    assert.match(text, /BLOCKED – not executed\./);
+    assert.match(text, /pay or order/);
+    assert.equal(r.sec.requests().length, 0);
     assert.equal(r.clicks(), 0);
   });
 
@@ -306,11 +319,11 @@ test('mayCommit: a click, Enter with or without Control/Meta, and typing a line 
   for (const action of ['fill', 'hover', 'scroll', 'select', 'uncheck', 'right_click', 'drag']) assert.equal(mayCommit({ action, value: 'x\ny' }), false, action);
 });
 
-test('commitAsks: always where a security service runs (a paying step asks with every switch open); no security service, nothing to ask', async () => {
+test('commitAsks: only where a switch is not open – never in Trust AI, also with an old Ask stored; no security service, nothing to ask', async () => {
   const none = toolCtx().ctx;
   assert.equal(commitAsks(none), false);
-  const open = await rig('own');
-  assert.equal(commitAsks(open.ctx), true);
+  assert.equal(commitAsks((await rig('own')).ctx), false);
+  assert.equal(commitAsks((await rig('own', { mode: 'trust', switches: { message: 'ask', publish: 'ask', money: 'ask' } })).ctx), false, 'Trust AI holds nothing');
   assert.equal(commitAsks((await rig('own', { switches: { publish: 'ask' } })).ctx), true);
   assert.equal(commitAsks((await rig('own', { mode: 'secure', switches: { message: 'yes', publish: 'yes' } })).ctx), true, 'Secure mode: money is never open');
 });
