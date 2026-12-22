@@ -25,6 +25,7 @@
 /* ---------------------------------------------------------------- the input line */
 .task-input { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 6px 8px 6px 4px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-composer); }
 .task-input:focus-within { border-color: var(--focus); }
+.task-input.drag-over { border-color: var(--focus); border-style: dashed; } /* files held over the field: a drop adds them to the line */
 .task-input-row { display: flex; align-items: flex-start; gap: 2px; }
 .task-input-plus { display: grid; place-items: center; flex: none; width: 32px; height: 32px; color: var(--muted); }
 .task-input-box { position: relative; flex: 1 1 auto; min-width: 0; }
