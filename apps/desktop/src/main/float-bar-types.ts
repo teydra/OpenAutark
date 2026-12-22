@@ -60,6 +60,8 @@ export interface FloatView {
   text: string;
   note?: string;
   done?: boolean;
+  /** The icon was clicked while it is out: pulse, so the person sees where it is. */
+  here?: boolean;
   /** The page's call (the pill; a folded tab shows it as its colour); `title` is "Calling…" until the page reports it. */
   call?: { title: string };
   quick?: QuickLine[]; // the panel's quick area, open: the phone's rows (float-quick.ts)

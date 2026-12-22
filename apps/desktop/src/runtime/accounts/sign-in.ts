@@ -23,9 +23,14 @@
 // `paste` – the code the page shows the person comes back through code(), written to the CLI's stdin. Away
 // sign-ins live up to AWAY_MS (device codes expire after 15 min), the others LOGIN_MS – counted from the person's last
 // call for the page (Sara's student test 08.12.2026: reopened 39 s before the end, the sign-in still stopped).
+// 2.1.110 (Stanislaus 22.12.2026: "ich will aber keinen Code eingeben"): with `returns` – the phone app can listen where the
+// page returns to – an away sign-in needs no code at all: the CLI is asked for the page that returns to its own listener
+// (sign-in-return.ts), the app takes the page's answer on the phone and returned() replays it here. A CLI that does not
+// know that way gets the code one at once. An away sign-in that still runs is handed back with its page also on a new click
+// (the phone opens the page itself), and pending() names it to the phone that started it, so a reloaded page shows it again.
 // Owns: running sign-in processes, their sign-in page while they run, and the open terminal sign-ins.
 // Never: reads tokens, files in the account home or what the person types in the terminal; never logs or
-// stores the sign-in URL, the one-time code or a pasted code (they only go back to the caller / into the CLI).
+// stores the sign-in URL, the one-time code, a pasted code or the page's answer (they only go back to the caller / into the CLI).
 
 import os from 'node:os';
 import * as path from 'node:path';
@@ -37,6 +42,9 @@ import type { Logger } from '../contracts.ts';
 import type { CliId, Executable, ExecutableFinder } from './executables.ts';
 import { openTerminal, type TerminalDeps } from './terminal-login.ts';
 import { watchSignInUrl } from './sign-in-url.ts';
+import { replay, RETURN_FLOWS, type ReturnFlow } from './sign-in-return.ts';
+import { returnPoint, returnsTo, type ReturnPoint } from '../../shared/model/sign-in-return.ts';
+import { letGo } from '../engines/shared.ts';
 import { checkReason } from './check-result.ts';
 import { childEnv } from '../engines/codex/server.ts';
 import { acpHomeEnv, acpProvider } from '../engines/acp/providers.ts';
@@ -48,6 +56,10 @@ import { WorkforceError } from '../../shared/errors.ts';
  */
 interface Flow { login: string[]; logout?: string[]; terminal?: true; agent?: true; away?: { args: string[]; paste?: true } }
 type Action = 'login' | 'logout';
+/** Where the person finishes a sign-in: at this PC, on another device with a code (B-091), or there by confirming alone (2.1.110). */
+type Way = 'here' | 'code' | 'returns';
+/** `returns`: the asking device can take the page's answer itself; `device`: who asks, for pending(). */
+export interface AwayAsk { returns?: boolean; device?: string }
 
 const FLOWS: Partial<Record<ProviderId, Flow>> = {
   codex: { login: ['login'], logout: ['logout'], away: { args: ['login', '--device-auth'] } },
@@ -62,21 +74,33 @@ export const LOGIN_MS = 5 * 60_000;
 export const AWAY_MS = 15 * 60_000;
 /** How long code() waits for the CLI to take the pasted code and end. */
 export const CODE_WAIT_MS = 60_000;
+/** How long a CLI that was told to end after its sign-in may take (it may still save it). */
+const END_MS = 10_000;
 const LOGOUT_MS = 15_000;
 export const RECHECK_MS = 30 * 60_000;
 /** How long login() waits for the sign-in page URL a headless sign-in prints (B-051 L4). */
 export const URL_WAIT_MS = 4_000;
+/** The same for an away sign-in: without its page the phone has nothing to open, and a cold CLI start on a loaded PC takes up to 30 s (engines/claude/status.ts). */
+export const AWAY_URL_WAIT_MS = 45_000;
+const NO_PAGE = 'no sign-in page came';
+const ENDED = 'The sign-in ended – start it again.';
 /** BROWSER for an away sign-in: a program that opens nothing (where.exe without arguments only prints an error). */
 const noBrowser = (env: NodeJS.ProcessEnv): string => process.platform === 'win32' ? path.win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe') : '/usr/bin/true';
 
 /**
  * A running sign-in or sign-out process; `url`/`printed`: a headless sign-in's page and when it printed it (or ended);
- * `away`/`code`/`paste` (B-091): a sign-in finished on another device, its one-time code, its page's code goes to stdin;
+ * `way`: how it runs, `asked`: how it was asked for (a CLI without `returns` runs with a code); `device`: who asked last;
+ * `code`/`paste` (B-091): an away sign-in's one-time code, its page's code goes to stdin; `point` (2.1.110): where its page
+ * returns to, `handed`: the page's answer went to the CLI – once –, `taken`: the CLI said whether it is signed in;
  * `ended`: the process ended and its account check is done; `wait`: starts a headless sign-in's stop timer over;
  * `stopped`: why this app ended it ('cancelled', or the stop timer's words).
  */
-interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; away?: boolean; code?: string; paste?: true; ended?: Promise<Account['state'] | undefined>; wait?: () => void; stopped?: string }
-export type SignInStart = { started: boolean; url?: string; code?: string; paste?: true };
+interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; way: Way; asked?: Way; device?: string; code?: string; paste?: true; point?: ReturnPoint; handed?: Promise<void>; taken?: boolean; ended?: Promise<Account['state'] | undefined>; wait?: () => void; stopped?: string }
+export type SignInStart = { started: boolean; url?: string; code?: string; paste?: true; returns?: true };
+type Shown = Omit<SignInStart, 'started' | 'url'> & { url: string };
+/** The running sign-in as its caller sees it (nothing before its page came). */
+const shownOf = ({ url, code, paste, way }: Running): Shown | undefined =>
+  (url ? { url, ...(code ? { code } : {}), ...(paste ? { paste } : {}), ...(way === 'returns' ? { returns: true as const } : {}) } : undefined);
 
 /** The variables that point a CLI at the account's own home (none for the default CLI home; Kimi Code's KIMI_CODE_HOME from the ACP table). */
 export function homeEnv(account: Pick<Account, 'provider' | 'home'>): Record<string, string> {
@@ -108,8 +132,10 @@ export interface SignInDeps {
   /** Below this folder (default the OS temp folder) each agent sign-in gets a new empty one; never `cwd`. */
   agentRoot?: string;
   mkdir?: (dir: string) => Promise<void>;
-  /** How long login() waits for a headless sign-in's page URL (default URL_WAIT_MS; tests 0). */
+  /** How long login() waits for a headless sign-in's page URL (default URL_WAIT_MS, away AWAY_URL_WAIT_MS; tests 0). */
   urlWaitMs?: number;
+  /** This app's version, for the CLI that asks who signs in (Codex's app server). */
+  version?: string;
 }
 
 /** Waits for `done`, at most `ms`; the timer never keeps the process alive. */
@@ -127,58 +153,87 @@ export class SignIns {
   private readonly open = new Map<string, { since: number; action: Action }>();
   /** Set by dispose(): the monitor is stopped and the database closes next, so nothing is checked or read. */
   private disposed = false;
+  /** An away sign-in whose page is still awaited: a second tap gets the same one. */
+  private readonly opening = new Map<string, { way: Way; start: Promise<SignInStart> }>();
+  /** The last sign-in per account that got its page's answer: a phone that lost the connection meanwhile asks again. */
+  private readonly answered = new Map<string, { point: ReturnPoint; ok: boolean }>();
 
   constructor(deps: SignInDeps) { this.deps = deps; }
 
   /**
    * `url` (with `page`): the sign-in page a headless sign-in printed within URL_WAIT_MS (also for one that already runs).
-   * `away` (B-091, Codex and Claude Code): the person finishes it on another device – with `code` or `paste` (see the header);
-   * a running sign-in of the other kind is replaced – only by the person's own call (`page`): an agent's never ends theirs.
-   * The person's call for a running sign-in's page starts its stop timer over; an agent's call leaves it.
+   * `away` (B-091, Codex and Claude Code): the person finishes it on another device – with `code` or `paste`, or with `ask.returns`
+   * by confirming alone (see the header); a running sign-in of another kind is replaced – only by the person's own call
+   * (`page`): an agent's never ends theirs. The person's call for a running sign-in's page starts its stop timer over; an
+   * agent's call leaves it.
    * `fresh` (with `page`, Stanislaus 20.12.2026 "wenn ich auf den Button klicke einfach ein neuer Browser aufgeht"): the
-   * person clicked a plan's sign-in button again – a running sign-in ends and a new one starts, whose CLI opens a new
-   * browser window (the old one may have been closed).
+   * person clicked a plan's sign-in button again – a sign-in running at this PC ends and a new one starts, whose CLI opens a
+   * new browser window (the old one may have been closed). An away one goes on: its device opens the page itself.
    */
-  async login(account: Account, page = true, away = false, fresh = false): Promise<SignInStart> {
+  async login(account: Account, page = true, away = false, fresh = false, ask: AwayAsk = {}): Promise<SignInStart> {
     const flow = FLOWS[account.provider];
     if (!flow) return { started: false };
-    const far = away && flow.away !== undefined;
+    const way: Way = !away || !flow.away ? 'here' : ask.returns && RETURN_FLOWS[account.provider] ? 'returns' : 'code';
+    const opening = this.opening.get(account.id);
+    if (opening && !page) return { started: true };
+    if (opening?.way === way) return opening.start;
     const running = this.running.get(account.id);
-    if (running?.action === 'login' && !(fresh && page) && (Boolean(running.away) === far || !page)) {
+    if (running?.action === 'login' && (!page || (running.asked === way && !(fresh && way === 'here')))) {
       if (!page) return { started: true };
       running.wait?.();
-      return this.started(account.id);
+      running.device = ask.device ?? running.device;
+      return this.started(account);
     }
+    const start = this.begin(account, flow, way, page, ask.device);
+    if (way === 'here') return start;
+    this.opening.set(account.id, { way, start });
+    try { return await start; } finally { if (this.opening.get(account.id)?.start === start) this.opening.delete(account.id); }
+  }
+
+  /** Starts a sign-in – with `returns` first the one without a code, and the one with a code when its CLI does not know that way. */
+  private async begin(account: Account, flow: Flow, asked: Way, page: boolean, device?: string): Promise<SignInStart> {
     const exe = await this.deps.finder.find(cliOf(account.provider));
     if (!exe) {
       this.note(account, 'failed', 'the program is not installed');
       throw new WorkforceError('unavailable', `${this.deps.label(account.provider)} is not installed.`);
     }
-    const lease = await this.start(account, flow, 'login', exe, far).catch((error: unknown) => {
-      this.note(account, 'failed', checkReason(String(error)));
-      throw error;
-    });
-    const entry = this.running.get(account.id);
-    if (!flow.terminal && entry?.lease === lease) {
-      const stop = far ? AWAY_MS : LOGIN_MS;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let clocked = false;
-      entry.wait = () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => { clocked = true; entry.stopped = signInStopped(stop); void lease.release(); }, stop);
-        timer.unref?.();
-      };
-      entry.wait();
-      void lease.exited.then(() => clearTimeout(timer));
-      // The one clock (Vera 08.12.2026): a sign-in that ended without the account working says why – the card waits for it.
-      void entry.ended?.then((state) => {
-        // shut down, ended by this app (a fresh sign-in or the account's removal), or a newer sign-in or sign-out took its place
-        if (this.disposed || entry.stopped === 'cancelled' || this.running.has(account.id)) return;
-        if (state !== 'needs_login') return; // never finished = still signed out; Free, off or a check error did finish (Vera)
-        this.deps.failed?.(account.id, clocked ? signInStopped(stop) : SIGN_IN_ENDED);
+    this.answered.delete(account.id);
+    for (let way = asked; ; way = 'code') {
+      const lease = await this.start(account, flow, 'login', exe, way).catch((error: unknown) => {
+        this.note(account, 'failed', checkReason(String(error)));
+        throw error;
       });
+      const entry = this.running.get(account.id);
+      if (entry?.lease === lease) {
+        Object.assign(entry, { asked, device });
+        if (!flow.terminal) this.clock(account, entry, way === 'here' ? LOGIN_MS : AWAY_MS);
+      }
+      if (!page) return { started: true };
+      const started = await this.started(account, way !== 'returns');
+      if (started.url || way !== 'returns') return started;
+      if (this.disposed || entry?.stopped === 'cancelled') throw new WorkforceError('not_found', ENDED); // removed, or another way was asked for meanwhile
     }
-    return page ? this.started(account.id) : { started: true };
+  }
+
+  /** The stop timer of a headless sign-in, and why it ended when it did without the account working. */
+  private clock(account: Account, entry: Running, stop: number): void {
+    const { lease } = entry;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let clocked = false;
+    entry.wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { clocked = true; entry.stopped = signInStopped(stop); void lease.release(); }, stop);
+      timer.unref?.();
+    };
+    entry.wait();
+    void lease.exited.then(() => clearTimeout(timer));
+    // The one clock (Vera 08.12.2026): a sign-in that ended without the account working says why – the card waits for it.
+    void entry.ended?.then((state) => {
+      // shut down, ended by this app (a fresh sign-in or the account's removal), its own call said why, or a newer sign-in or sign-out took its place
+      if (this.disposed || entry.stopped === 'cancelled' || entry.stopped === NO_PAGE || this.running.has(account.id)) return;
+      if (state !== 'needs_login') return; // never finished = still signed out; Free, off or a check error did finish (Vera)
+      this.deps.failed?.(account.id, clocked ? signInStopped(stop) : SIGN_IN_ENDED);
+    });
   }
 
   /**
@@ -188,22 +243,62 @@ export class SignIns {
   async code(id: string, code: string): Promise<{ ok: boolean }> {
     const entry = this.running.get(id);
     const stdin = entry?.paste ? entry.lease.child.stdin : null;
-    if (!entry?.ended || !stdin) throw new WorkforceError('not_found', 'The sign-in ended – start it again.');
+    if (!entry?.ended || !stdin) throw new WorkforceError('not_found', ENDED);
     stdin.write(`${code.trim()}\n`);
     await atMost(entry.ended, CODE_WAIT_MS);
-    const state = this.deps.state(id);
-    return { ok: state === 'ok' || state === 'cooling' };
+    return { ok: this.works(id) };
   }
 
-  /** The running sign-in's page, waiting at most urlWaitMs for it to be printed (none once the process ended). */
-  private async started(id: string): Promise<SignInStart> {
+  /**
+   * 2.1.110: the answer the sign-in page sent the phone's browser back with (its query), replayed to the CLI's own listener;
+   * resolves like code(). Only the running sign-in's own answer goes on, and only once: asked again (the phone lost
+   * the connection meanwhile), it waits for the same end, or says how that sign-in ended. The query is never kept.
+   */
+  async returned(id: string, query: string): Promise<{ ok: boolean }> {
     const entry = this.running.get(id);
-    const wait = this.deps.urlWaitMs ?? URL_WAIT_MS;
-    const missing = () => entry?.url === undefined || (entry.away === true && !entry.paste && entry.code === undefined);
+    const last = this.answered.get(id);
+    if (!entry?.point && last && returnsTo(last.point, query)) return { ok: last.ok || this.works(id) };
+    if (!entry?.ended || !entry.point) throw new WorkforceError('not_found', ENDED);
+    if (!returnsTo(entry.point, query)) throw new WorkforceError('bad_request', 'This answer belongs to another sign-in.');
+    entry.handed ??= this.hand(entry, entry.point, query);
+    await Promise.all([entry.handed, atMost(entry.ended, CODE_WAIT_MS)]);
+    return { ok: this.works(id) || entry.taken === true }; // taken: signed in, its account check may still run
+  }
+
+  /** The CLI took the page's answer or it did not: a code works once, so a sign-in that did not take it ends. */
+  private async hand(entry: Running, point: ReturnPoint, query: string): Promise<void> {
+    const given = await replay(point, query, CODE_WAIT_MS).then(() => !new URLSearchParams(query).has('error'), () => false);
+    if (given && entry.ended) await atMost(entry.ended, CODE_WAIT_MS);
+    if (entry.taken !== true) await entry.lease.release();
+  }
+
+  /** The away sign-in this device started that still waits for the person, for its page after a reload (2.1.110). */
+  pending(device: string): (Shown & { id: string }) | undefined {
+    for (const [id, entry] of this.running) {
+      const shown = entry.device === device && entry.way !== 'here' && !entry.handed ? shownOf(entry) : undefined;
+      if (shown) return { id, ...shown };
+    }
+    return undefined;
+  }
+
+  private works(id: string): boolean {
+    const state = this.deps.state(id);
+    return state === 'ok' || state === 'cooling';
+  }
+
+  /** The running sign-in's page, waiting at most urlWaitMs for it to be printed (none once the process ended). `last`: an away one without it ends, and says so. */
+  private async started({ id, provider }: Account, last = true): Promise<SignInStart> {
+    const entry = this.running.get(id);
+    const far = entry !== undefined && entry.way !== 'here';
+    const wait = this.deps.urlWaitMs ?? (far ? AWAY_URL_WAIT_MS : URL_WAIT_MS);
+    const missing = () => entry?.url === undefined || (entry.way === 'code' && !entry.paste && entry.code === undefined);
     if (entry?.printed && missing() && wait > 0) await atMost(entry.printed, wait);
-    const url = this.running.get(id) === entry ? entry?.url : undefined;
-    if (!url) return { started: true };
-    return { started: true, url, ...(entry?.code ? { code: entry.code } : {}), ...(entry?.paste ? { paste: true as const } : {}) };
+    const shown = entry && this.running.get(id) === entry ? shownOf(entry) : undefined;
+    if (shown || !far || !last || wait <= 0) return { started: true, ...shown };
+    if (entry.stopped) throw new WorkforceError('not_found', ENDED); // replaced or removed meanwhile
+    entry.stopped = NO_PAGE;
+    await entry.lease.release();
+    throw new WorkforceError('unavailable', `${this.deps.label(provider)} did not open its sign-in page. Try again.`);
   }
 
   /** 'window': a sign-out that continues in a terminal (checked like a sign-in); 'done': signed out or no CLI. */
@@ -239,41 +334,48 @@ export class SignIns {
     const leases = [...this.running.values()].map((entry) => entry.lease);
     this.running.clear();
     this.open.clear();
+    this.answered.clear();
     await Promise.all(leases.map((lease) => lease.release()));
   }
 
-  private async start(account: Account, flow: Flow, action: Action, exe: Executable, away = false): Promise<Lease> {
+  private async start(account: Account, flow: Flow, action: Action, exe: Executable, way: Way = 'here'): Promise<Lease> {
     const earlier = this.running.get(account.id);
     if (earlier) earlier.stopped = 'cancelled';
     await earlier?.lease.release(); // a sign-in replaces an open sign-out window and vice versa
     const extra = homeEnv(account);
-    const paste = away ? flow.away?.paste : undefined;
+    const back = way === 'returns' ? RETURN_FLOWS[account.provider] : undefined;
+    const far = way === 'code' ? flow.away : undefined;
+    const paste = far?.paste;
     const base = this.deps.env ?? process.env;
-    const env = childEnv(base, paste ? { ...extra, BROWSER: noBrowser(base) } : extra);
+    const env = childEnv(base, paste || back ? { ...extra, ...back?.env, BROWSER: noBrowser(base) } : extra);
     const owner = `${action}:${account.id}`;
     const title = `${this.deps.label(account.provider)} ${action === 'login' ? 'sign-in' : 'sign-out'}`;
     const cwd = flow.agent ? await this.agentFolder() : this.deps.cwd ?? os.tmpdir();
-    const args = (away ? flow.away?.args : undefined) ?? flow[action] ?? [];
+    const args = back?.args ?? far?.args ?? flow[action] ?? [];
     const page = action === 'login' && !flow.terminal; // B-051 L4: a headless sign-in prints its page
     const lease = flow.terminal
       ? await openTerminal({ supervisor: this.deps.supervisor, ...this.deps.terminal }, { exe, args, env, extra, title, cwd }, owner)
-      : this.deps.supervisor.spawn({ command: exe.command, args: [...exe.prefixArgs, ...args], owner, kind: 'light', cwd, env, stdio: page ? [paste ? 'pipe' : 'ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'ignore'] });
+      : this.deps.supervisor.spawn({ command: exe.command, args: [...exe.prefixArgs, ...args], owner, kind: 'light', cwd, env, stdio: page ? [paste || back ? 'pipe' : 'ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'ignore'] });
     lease.mayOpenBrowser(); // cancel, timeout and quit end the CLI and its window, never a browser it started
-    if (paste) lease.child.stdin?.on('error', () => undefined); // a code written after the CLI closed its stdin (EPIPE)
-    const entry: Running = { lease, action, ...(away ? { away } : {}), ...(paste ? { paste } : {}) };
+    if (paste || back) lease.child.stdin?.on('error', () => undefined); // a code written after the CLI closed its stdin (EPIPE)
+    const entry: Running = { lease, action, way, ...(paste ? { paste } : {}) };
     if (page) {
       let printed: () => void = () => {};
       entry.printed = new Promise<void>((resolve) => { printed = resolve; });
-      const wantCode = away && !paste; // Codex device sign-in: the page and its one-time code
+      const wantCode = way === 'code' && !paste; // Codex device sign-in: the page and its one-time code
       const shown = () => { if (entry.url && (!wantCode || entry.code)) printed(); };
-      watchSignInUrl([lease.child.stdout, lease.child.stderr], (url) => { entry.url = url; shown(); }, wantCode ? (code) => { entry.code = code; shown(); } : undefined);
+      if (back) this.ask(entry, back, printed);
+      else watchSignInUrl([lease.child.stdout, lease.child.stderr], (url) => { entry.url = url; shown(); }, wantCode ? (code) => { entry.code = code; shown(); } : undefined);
       void lease.exited.then(() => { entry.url = undefined; entry.code = undefined; printed(); }); // gone with the process
     }
     this.running.set(account.id, entry);
-    if (action === 'login') this.deps.log?.info('sign-in started', { account: account.id, provider: account.provider });
+    if (action === 'login') this.deps.log?.info('sign-in started', { account: account.id, provider: account.provider, ...(way === 'here' ? {} : { away: way }) });
     if (flow.terminal) this.open.set(account.id, { since: this.deps.now(), action });
     entry.ended = lease.exited.then(async (exit) => {
-      if (this.running.get(account.id)?.lease === lease) this.running.delete(account.id);
+      if (this.running.get(account.id)?.lease === lease) {
+        this.running.delete(account.id);
+        if (entry.point && entry.handed) this.answered.set(account.id, { point: entry.point, ok: entry.taken === true });
+      }
       const state = !this.disposed && (action === 'login' || flow.terminal) ? await this.settle(account.id) : undefined;
       if (action === 'login' && !this.disposed) {
         if (state === 'ok' || state === 'cooling') this.note(account, 'ok');
@@ -284,6 +386,17 @@ export class SignIns {
       return state;
     });
     return lease;
+  }
+
+  /** 2.1.110: asks the started CLI for the page that returns to it, and ends it once it says how the sign-in went. */
+  private ask(entry: Running, flow: ReturnFlow, printed: () => void): void {
+    const { lease } = entry;
+    lease.child.stderr?.resume(); // drained, never read
+    void flow.open(lease.child, this.deps.version ?? '0').then(({ url, done }) => {
+      entry.point = returnPoint(url);
+      if (entry.point) entry.url = url; // a page that returns nowhere here is none: the way with a code follows
+      void done.then((ok) => { entry.taken = ok; void letGo(lease, END_MS); });
+    }).catch(() => undefined).then(printed); // refused: the CLI does not know this way, or it ended
   }
 
   private note(account: Account, result: 'ok' | 'cancelled' | 'failed', reason?: string): void {

@@ -23,8 +23,7 @@
 // whose text stays the plain service's gets one info line in runtime.log: its id and why (unheard / untaken), no words.
 // 2.1.114 (owner 20.12.2026: the hearing model's text everywhere he speaks): one hearing per recording, whoever asks first – a
 // take ended with Stop in the field (best), the takes of a partly typed line (spoken-takes.ts), a voice message, a file.
-// Owns: whether a voice message or recording is heard again and the write of the tagged text (its prompt: shared/voice/retake-prompt.ts). Never: bills a
-// pay-per-use key, hears a recording twice, overwrites words someone changed meanwhile, or logs a transcript.
+// Owns: whether a recording is heard again and the write of its text (prompt: shared/voice/retake-prompt.ts). Never: bills a pay-per-use key, hears twice, overwrites changed words, logs a transcript.
 
 import { existsSync } from 'node:fs';
 import type { Message } from '../../shared/model/chat.ts';

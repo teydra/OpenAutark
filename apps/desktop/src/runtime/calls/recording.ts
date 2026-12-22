@@ -371,9 +371,8 @@ export class Recordings {
   private async better(rec: Recording, turn: Turn, fileId: string, fast: string): Promise<void> {
     if (fast.split(/\s+/).length < BETTER_WORDS || rec.missedInARow >= DEAF_AFTER || this.stopped) return;
     const heard = await retakeOf(this.s)?.best(fileId, { fast, conversationId: rec.start.conversationId, what: 'turn of one person in a recorded meeting' });
-    if (!heard) return;
-    rec.missedInARow = heard.missed ? rec.missedInARow + 1 : 0;
-    const text = heard.better ? flat(heard.better.text, 20_000) : '';
+    rec.missedInARow = heard?.missed ? rec.missedInARow + 1 : 0;
+    const text = heard?.better ? flat(heard.better.text, 20_000) : '';
     if (text && !this.stopped && this.all.get(rec.start.id) === rec) await this.jot(rec, { heard: turn.turn, text });
   }
 
