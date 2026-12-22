@@ -47,7 +47,8 @@ test('a model call gets only redacted text: prompt, input and every tool output'
     runId: 'run_1', agentId: 'ag_1', account: { id: 'acc_1' } as never, model: 'm', effort: 'medium', cwd: 'C:/w', tools: [],
     system: { stable: `rules ${VALUE}`, volatile: `now ${VALUE}` },
     earlier: [{ role: 'user', text: `it was ${VALUE}` }, { role: 'assistant', text: 'noted' }],
-    input: [{ type: 'text', text: `the key is ${VALUE}, my pw ${SHORT}` }, { type: 'image', path: `C:/img/${VALUE}.png`, mime: 'image/png' }, { type: 'file', path: 'C:/f.txt', name: 'f.txt', mime: 'text/plain', text: VALUE }],
+    input: [{ type: 'text', text: `the key is ${VALUE}, my pw ${SHORT}` }, { type: 'image', path: `C:/img/${VALUE}.png`, mime: 'image/png' }, { type: 'file', path: 'C:/f.txt', name: 'f.txt', mime: 'text/plain', text: VALUE },
+      { type: 'audio', path: 'C:/take.wav', name: 'take.wav', mime: 'audio/wav', text: '(recording 1)', instead: `the code is ${VALUE}` }],
     callTool: async () => ({ content: [{ type: 'text', text: `file says ${VALUE}` }, { type: 'image', mime: 'image/png', dataBase64: 'AAAA' }], structured: { value: VALUE } }),
     onEvent: () => undefined, signal: new AbortController().signal,
   });
@@ -58,6 +59,7 @@ test('a model call gets only redacted text: prompt, input and every tool output'
   assert.deepEqual(run.input[0], { type: 'text', text: `the key is secret://sec_1, my pw ${SHORT}` }, 'a value under 8 characters stays in running text');
   assert.equal((run.input[1] as { path: string }).path, `C:/img/${VALUE}.png`, 'an image item is not text');
   assert.equal((run.input[2] as { text: string }).text, 'secret://sec_1');
+  assert.deepEqual(run.input[3], { type: 'audio', path: 'C:/take.wav', name: 'take.wav', mime: 'audio/wav', text: '(recording 1)', instead: 'the code is secret://sec_1' }, '2.1.84: a recording\'s words for where its sound does not go');
   assert.deepEqual(seen.tool, { content: [{ type: 'text', text: 'file says secret://sec_1' }, { type: 'image', mime: 'image/png', dataBase64: 'AAAA' }], structured: { value: 'secret://sec_1' } });
   assert.equal(run.account.id, 'acc_1');
   assert.equal(run.cwd, 'C:/w');

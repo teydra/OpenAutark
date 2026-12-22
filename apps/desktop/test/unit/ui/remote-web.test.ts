@@ -112,7 +112,7 @@ test('the remote tab: no keyboard grab on a picture appearing, the address row\'
   const tab = source('RemoteWebTab.tsx');
   const surface = source('BrowserSurface.tsx');
   assert.match(tab, /<BrowserSurface [^]*?autoFocus=\{false\} appKeys /, 'the picture appearing (a tab switch on the other PC, a recovery) never takes the keyboard');
-  assert.match(surface, /if \(props\.autoFocus !== false\) surface\.current\?\.focus/, 'only a takeover that asks for it focuses on mount');
+  assert.match(surface, /if \(props\.autoFocus !== false[^\n]*?\) surface\.current\?\.focus/, 'only a takeover that asks for it focuses on mount');
   assert.match(surface, /onMouseDown=\{\(event\) => \{\s*surface\.current\?\.focus/, 'a click on the picture brings the keyboard');
   assert.match(source('pane-shortcuts.ts'), /closest\('\.browser-touch:not\(\[data-app-keys\]\)'\)/, 'the pane\'s tab shortcuts stay the app\'s in a remote picture');
   const toolbar = /<div class="browser-live-toolbar">([^]*?)\n {6}<\/div>/.exec(tab)?.[1] ?? '';

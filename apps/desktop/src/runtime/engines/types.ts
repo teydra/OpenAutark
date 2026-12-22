@@ -41,8 +41,10 @@ export type TurnInputItem =
   | { type: 'file'; path: string; name: string; mime: string; text?: string }
   // MM10: a recording for the model to hear (media.listen). Only the compatible chat adapter
   // sends it (input_audio, WAV/MP3 ≤ 10 MB); every other engine renders it as a note (its name, and
-  // the path for engines with their own tools), plus `text` when given.
-  | { type: 'audio'; path: string; name: string; mime: string; text?: string };
+  // the path for engines with their own tools), plus `text` when given. 2.1.84: `instead` – the words a model reads in place
+  // of `text` wherever the sound does not reach it (not heard, too large, not readable): the recording's line then shows only
+  // its ends (context/heard-line.ts), so the words are the floor and the sound the extra (shared.ts unheardText).
+  | { type: 'audio'; path: string; name: string; mime: string; text?: string; instead?: string };
 
 /**
  * The cached part of the input as the engine reports it, next to `inputTokens`, which stays the total of all input: Codex's

@@ -62,7 +62,7 @@ import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
 import { ClaudeStatus } from './status.ts';
 import type { ClaudeStreamParser } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
-import { ERR, HUB_SERVER, contextText, earlierText, fileLine, sameFolder, declinedError, standingText } from '../shared.ts';
+import { ERR, HUB_SERVER, contextText, earlierText, fileLine, sameFolder, declinedError, standingText, unheardLine } from '../shared.ts';
 import { ClaudeForks } from './forks.ts';
 import { claudeHistory } from './history.ts';
 import { purgeHistories } from './purge.ts';
@@ -382,7 +382,7 @@ export class ClaudeEngine implements Engine {
           const data = Buffer.from(await this.files.readFile(item.path)).toString('base64');
           out.push({ type: 'image', source: { type: 'base64', media_type: item.mime, data } });
         } catch { out.push({ type: 'text', text: `[image unavailable: ${path.basename(item.path)}]` }); }
-      } else out.push({ type: 'text', text: fileLine(item) });
+      } else out.push({ type: 'text', text: item.type === 'audio' ? unheardLine(item) : fileLine(item) }); // 2.1.84: a recording with its words
     }
     if (!out.length) out.push({ type: 'text', text: '(continue)' });
     return out;

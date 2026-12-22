@@ -165,7 +165,7 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   await entered('xyz-defg-hij');
   await allWays('another link');
 
-  for (const [code, says] of [['rob-otro-bot', /checks whether a person is joining, and Autark does not answer such a check/], ['den-iedd-den', /did not let Autark in/]]) {
+  for (const [code, says] of [['rob-otro-bot', /checks whether a person is joining, and Autark's meeting seat cannot pass such a check/], ['den-iedd-den', /did not let Autark in/]]) {
     await link(code);
     await until(`${code} is told`, lines, (all) => all.some((line) => says.test(line)));
     await until(`${code} is on the stage`, () => stage.allInnerTexts(), (all) => all.length === 1 && says.test(all[0]));

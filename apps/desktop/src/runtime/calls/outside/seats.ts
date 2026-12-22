@@ -59,7 +59,7 @@ export function seatText(service: string, phase: MeetingPhase, words?: string): 
     case 'in': return `In the ${service} meeting.`;
     case 'signin': return `${service} lets only signed-in accounts into this meeting; I join as a guest. The host can allow guests.${said}`;
     case 'passcode': return `${service} asks for this meeting's passcode: I need the full link with the passcode in it.${said}`;
-    case 'robot': return `${service} checks whether a person is joining. I do not answer such a check, so I cannot join this meeting.${said}`;
+    case 'robot': return `${service} checks whether a person is joining, and the meeting seat cannot pass such a check, so I cannot join this meeting.${said}`;
     case 'refused': return `${service} did not let me in.${said}`;
     case 'ended': return `The ${service} meeting is over for me.${said}`;
   }

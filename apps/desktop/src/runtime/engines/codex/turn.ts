@@ -28,7 +28,7 @@ import { APPROVAL_METHODS, approvalResponse, declineUserInput, type CodexSecure 
 import { gateNote } from './native-gate.ts'; // the note a refusal or a wait comes as
 import { addAppNote } from '../../agents/app-notes.ts';
 import { turnPermissions, type TurnAccess } from './isolation.ts';
-import { ERR, ToolNames, contextText, fileLine, isRecord, nearestEffort, num, outputImages, outputText, safeCall, standingText, str, tryJson, declinedError } from '../shared.ts';
+import { ERR, ToolNames, contextText, fileLine, isRecord, nearestEffort, num, outputImages, outputText, safeCall, standingText, str, tryJson, declinedError, unheardLine } from '../shared.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
@@ -82,7 +82,7 @@ export const codexInput = (input: EngineTurnInput['input'], hears = false): Arra
   if (item.type === 'text') return [{ type: 'text', text: item.text, text_elements: [] }];
   if (item.type === 'image') return [{ type: 'localImage', path: item.path }];
   if (item.type === 'audio' && hears) return [{ type: 'localAudio', path: item.path }, ...(item.text ? [{ type: 'text', text: item.text, text_elements: [] }] : [])];
-  return [{ type: 'text', text: fileLine(item), text_elements: [] }];
+  return [{ type: 'text', text: item.type === 'audio' ? unheardLine(item) : fileLine(item), text_elements: [] }]; // 2.1.84: an unheard recording with its words
 });
 
 /** A running turn's handles for steer and (B-080) setTurnModel: its thread, its turn once started, its events; B-080: its signal (engine.ts tell). */

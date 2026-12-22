@@ -89,16 +89,18 @@ test('the shipped Trust texts act with a line of report; an irreversible guess i
   } finally { h.done(); }
 });
 
-// Owner 24.11.2026 (task_nkrfq0dt): the bot-check text reads word for word as he wrote it, in both modes – KI-Texte
-// 02.12.2026: with the other human checks named; every topic a mode shows has its default, short (at most three
-// sentences), and the hard limits stay in it.
+// Owner 24.11.2026 (task_nkrfq0dt): the bot-check text reads word for word as he wrote it – KI-Texte 02.12.2026: with the
+// other human checks named; owner 22.12.2026 (1.1.2 #371, #376): in Trust AI (and so in Full Autark) "I do" in place of
+// "I don't", the check passed the way a person would and the work goes on; Secure keeps his first words. Every topic a
+// mode shows has its default, short (at most three sentences), and the hard limits stay in it.
 test('the shipped texts: the bot check word for word, every shown topic present and short, the hard limits kept', () => {
   const h = rig();
   try {
     const topics = h.make();
-    const BOT = 'I don\'t solve checks like "I\'m not a robot", picture puzzles or sliders to drag – anything that tests whether I am human.';
-    assert.equal(topics.text('trust', 'captcha'), BOT);
-    assert.equal(topics.text('secure', 'captcha'), BOT);
+    const SECURE_BOT = 'I don\'t solve checks like "I\'m not a robot", picture puzzles or sliders to drag – anything that tests whether I am human.';
+    const TRUST_BOT = 'I do solve checks like "I\'m not a robot", picture puzzles or sliders to drag – anything that tests whether I am human: I pass them myself, the way a person would, and then go on as usual.';
+    assert.equal(topics.text('trust', 'captcha'), TRUST_BOT);
+    assert.equal(topics.text('secure', 'captcha'), SECURE_BOT);
     for (const mode of ['trust', 'secure'] as const) {
       const shown = mode === 'trust' ? TRUST_TOPICS : [...SECURE_EXTRA_TOPICS, ...CRITICAL_TOPICS.secure];
       for (const topic of shown) {
@@ -115,6 +117,22 @@ test('the shipped texts: the bot check word for word, every shown topic present 
     assert.match(topics.text('trust', 'accounts'), /Passwords and codes stay out of chats, files and logs\./, 'accounts: no values in texts');
     assert.match(topics.text('secure', 'accounts'), /Passwords and codes stay out of chats, files and logs\./);
     assert.match(topics.text('secure', 'money'), /^Spending money is closed in this company/);
+  } finally { h.done(); }
+});
+
+// 22.12.2026: only the default changed – a bot-check text the company wrote stays its own, the old words included.
+test('a bot-check text the company wrote stays as written when the default changes', () => {
+  const h = rig();
+  try {
+    h.write('trust', 'captcha', 'Bot checks go to Ada.\n');
+    h.write('secure', 'captcha', 'I pass a bot check myself.\n');
+    const topics = h.make();
+    assert.equal(topics.text('trust', 'captcha'), 'Bot checks go to Ada.');
+    assert.equal(topics.list('trust').find((entry) => entry.topic === 'captcha')?.isDefault, false);
+    assert.equal(topics.text('secure', 'captcha'), 'I pass a bot check myself.');
+    topics.save('trust', 'captcha', 'I don\'t solve checks like "I\'m not a robot", picture puzzles or sliders to drag – anything that tests whether I am human.', PERSON);
+    assert.ok(existsSync(h.file('trust', 'captcha')), 'the old words saved are a text of the company\'s own');
+    assert.match(topics.text('trust', 'captcha'), /^I don't solve checks/);
   } finally { h.done(); }
 });
 
