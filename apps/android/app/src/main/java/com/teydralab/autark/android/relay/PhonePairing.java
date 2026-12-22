@@ -40,6 +40,8 @@ final class PhonePairing {
                     if (pairing.cancelled && !"remoteCancel".equals(body.get("kind"))) throw new IOException("Cancelled.");
                     return over.request(device, Json.map("op", "pair", "body", body), timeoutMs);
                 }, seed, deviceId, name);
+                exchange.have = pairing.have;
+                exchange.mark = pairing.mark;
                 pairing.exchange = exchange;
                 RemotePair.Asked asked;
                 try { asked = exchange.ask(code, Crypto.b64url(device.publicKey), device.cert.company, account, pairing.fresh); }
