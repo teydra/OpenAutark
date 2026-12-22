@@ -21,6 +21,7 @@ import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { PART_STANDS, ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
 import { NOTHING_BACK, turnEndedEarly } from '../../../src/runtime/agents/split-turn.ts';
 import { applyFold } from '../../../src/runtime/agents/compact.ts';
+import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
 import { FROM_HANDOVER } from '../../../src/runtime/splits/ended.ts';
 import { DID_LEAD, TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import { SplitServiceImpl } from '../../../src/runtime/splits/service.ts';
@@ -175,7 +176,7 @@ test('the volatile split section is there; the agent\'s own turn has none', asyn
   const volatile = h.inputs[0].system.volatile;
   // B-083: design/principle.md "Ultra PART" with the piece and the whole filled in – no bans.
   assert.match(volatile, /## My part #2 of 3\nThis turn is a part of me that owns .?Middle section.? \(the whole: Cut the launch video\); my origin and my other parts carry the rest\./);
-  assert.match(volatile, /I tell them as soon as I see it \(`agents\.split_tell`\)\. My last words go back to my origin on their own: finished, with what shows it, or not finished, with what is missing\. What a chat should see now I post there myself\./);
+  assert.match(volatile, /I tell them as soon as I see it \(`agents\.split_tell`\)\. My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing\. My last step is `agents\.split_tell` \{to: "origin", end, text\}: .* What a chat should see now I post there myself\./);
   assert.match(volatile, /My other parts: #1 Intro; #3 Outro\./);
   assert.doesNotMatch(volatile, /I post nothing in chats|main self|Splitting again/);
   assert.match(volatile, /so I keep to the files of my part/);
@@ -392,8 +393,25 @@ test('a part whose words say it did not finish fails with them; one that compact
   };
   await h.runSplit('run_compacted');
   assert.deepEqual(h.calls.ends.map((entry) => entry.end), [
-    { runId: 'run_open', status: 'failed', error: 'Not finished: the cut list is missing.' },
+    { runId: 'run_open', status: 'failed', unfinished: true, error: 'Not finished: the cut list is missing.' },
     { runId: 'run_compacted', status: 'failed', retryable: true, goesOn: true, error: FROM_HANDOVER },
+  ]);
+});
+
+test('a part that ended itself is done, whatever becomes of its turn after that; only a person\'s Stop stops it', async () => {
+  const h = setup();
+  const engine = h.s.engines.get('claude') as Engine;
+  const run = engine.run.bind(engine);
+  engine.run = async (input: EngineTurnInput) => ({ ...await run(input), ...(h.state.stop === 'error' ? { error: { code: 'internal' as const, message: 'The connection broke.' } } : {}) });
+  h.state.stop = 'error';
+  let runId = '';
+  h.state.onRun = async () => { journalAnswer(h.s, runId, 'The middle section is 40 seconds long.', 'internal', undefined, { id: 'call_1', wake: false }); };
+  await h.runSplit(runId = 'run_broke');
+  h.state.stop = 'interrupted';
+  await h.runSplit(runId = 'run_stopped', h.splitTurn(), { lastSeq: 0, steeredSeq: 0, stopKind: 'human' });
+  turnEndedEarly(h.s, 'run_broke', h.splitTurn(), 'crashed');
+  assert.deepEqual(h.calls.ends.map(({ end }) => [end.runId, end.status, end.retryable]), [
+    ['run_broke', 'done', undefined], ['run_stopped', 'stopped', undefined], ['run_broke', 'done', undefined],
   ]);
 });
 
