@@ -50,7 +50,8 @@ grep -q "started directly: refused.*error=13" "$out/prepare.log" || { say "a pro
 run speed 300 'cd /tmp && rm -rf speed && mkdir speed && cd speed && t() { s=$(date +%s%N); "$@" >/dev/null 2>&1; echo "$(( ($(date +%s%N) - s) / 1000000 )) ms  $*"; }; t node -e 0; t node -e "let x=0; for (let i=0;i<3e8;i++) x+=i"; t sh -c "i=0; while [ \$i -lt 200 ]; do /bin/true; i=\$((i+1)); done"; t git init -q .; t sh -c "i=0; while [ \$i -lt 1000 ]; do echo \$i > f\$i; i=\$((i+1)); done"; t git add .; t git -c user.name=a -c user.email=a@example.invalid commit -qm all; t git status; t rg -c 7 .'
 watch=turn; run turn 600 'cd /opt/phonepc && rm -rf /root/work-1 && node turn.mjs /opt/autark-runtime /root/work-1' || failed=1
 watch=turns3; run turns3 900 'cd /opt/phonepc && rm -rf /root/work-3 && node turn.mjs /opt/autark-runtime /root/work-3 3' || failed=1
-grep -h 'PASS' "$out/turn.log" "$out/turns3.log" | sed 's/^/    /' | tee -a "$out/summary.txt"
+watch=clis; run clis 1200 'cd /opt/phonepc && rm -rf /root/clis && node clis.mjs /root/clis' || failed=1
+grep -h 'PASS' "$out/turn.log" "$out/turns3.log" "$out/clis.log" | sed 's/^/    /' | tee -a "$out/summary.txt"
 grep -q 'PASS' "$out/turn.log" || failed=1
 adb logcat -d >"$out/logcat.txt"
 say "SELinux denials for the app: $(grep -c "avc:.*denied.*$app" "$out/logcat.txt")"; grep -o 'avc:.*denied.*{[^}]*}.*' "$out/logcat.txt" | grep "$app" | sed -E 's/(pid|ino|dev)=[^ ]+//g; s/^.*denied/denied/' | sort | uniq -c | sort -rn | head -12

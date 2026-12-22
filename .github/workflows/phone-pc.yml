@@ -63,7 +63,7 @@ jobs:
           cp -r "$RUNNER_TEMP"/proot/arm64-v8a "$RUNNER_TEMP"/proot/x86_64 $to/jniLibs/
           cp "$RUNNER_TEMP"/proot/NOTICE.txt "$RUNNER_TEMP"/proot/COPYING.proot $to/assets/phonepc/
           cp apps/desktop/dist/autark-runtime-linux-x64.tar.gz $to/assets/phonepc/autark-runtime.tgz
-          cp apps/android/tools/phonepc/turn.mjs $to/assets/phonepc/tools/
+          cp apps/android/tools/phonepc/turn.mjs apps/android/tools/phonepc/clis.mjs $to/assets/phonepc/tools/
           cd apps/android
           export JAVA_HOME="$JAVA_HOME_17_X64"
           sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc
@@ -153,7 +153,8 @@ jobs:
           read -r url hash packages < <("$java" -cp "$classes" $test_class image $abi)
           curl -fsSL "$url" -o "$home/base.tgz" && echo "$hash  $home/base.tgz" | sha256sum -c -
           tar -xzf "$home/base.tgz" -C "$home/root" --exclude='./dev/*' && cp /etc/resolv.conf "$home/root/etc/resolv.conf"
-          mkdir -p "$home/root/opt/phonepc" && cp -r "$RUNNER_TEMP/opt/autark-runtime" "$home/root/opt/" && cp apps/android/tools/phonepc/turn.mjs "$home/root/opt/phonepc/"
+          mkdir -p "$home/root/opt/phonepc" && cp -r "$RUNNER_TEMP/opt/autark-runtime" "$home/root/opt/" && cp apps/android/tools/phonepc/*.mjs "$home/root/opt/phonepc/"
           inside() { mapfile -d '' -t line < <("$java" -cp "$classes" $test_class command "$lib" "$home/root" "$home/tmp" "$1"); env -i PATH=/usr/bin PROOT_LOADER="$lib/libproot-loader.so" PROOT_TMP_DIR="$home/tmp" "${line[@]}"; }
           inside "/sbin/apk --no-cache --no-progress add ${packages//,/ }" | tail -3
           inside 'uname -srm; node --version; git --version; cd /opt/phonepc && node turn.mjs /opt/autark-runtime /root/work'
+          inside 'cd /opt/phonepc && node clis.mjs /root/clis'
