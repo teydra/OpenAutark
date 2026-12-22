@@ -1,5 +1,5 @@
 // Stanislaus 22.12.2026: a phone that has shown his picture, the company's and an agent's draws them at its next start with
-// no PC reachable, and the plans keep their readings (ui/pwa/kept-pictures.ts, device-copy.ts). A phone-width page of a
+// no PC reachable, and the plans and the people stay (ui/pwa/kept-pictures.ts, device-copy.ts). A phone-width page of a
 // test company: connected, the connection lost, started again without it; a removed picture does not come back.
 // The test engine has no plan logins, so the page's answers for usage.list and accounts.list are made up on the way.
 // Uses an installed Chrome or Edge through playwright-core (never downloads one), or AUTARK_TEST_CHROMIUM; skipped without.
@@ -90,10 +90,11 @@ test('pictures and plans stay on a phone that starts without its PC', { timeout:
     await menu.waitFor();
     await page.waitForTimeout(500);
     await shot(`${state}-2-menu`);
-    const seen = { chats, menu: (await faces(page)), rings: await menu.locator('.usage-ring-arc').count() };
+    const seen = { chats, menu: (await faces(page)), rings: await menu.locator('.usage-ring-arc').count(), team: [] };
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
     for (const [at, hash] of [[3, '#/settings/models'], [4, '#/tasks'], [5, '#/settings'], [6, '#/team']]) { await go(hash); await shot(`${state}-${at}-${hash.split('/').at(-1)}`); }
+    seen.team = (await faces(page)).filter((face) => face.name === 'Alex Example');
     return seen;
   };
   const hasPictures = (seen, state) => {
@@ -103,6 +104,8 @@ test('pictures and plans stay on a phone that starts without its PC', { timeout:
     }
     const agents = seen.chats.filter((face) => face.name === agent.name);
     assert.ok(agents.length > 0 && agents.every((face) => face.drawn), `${state}: ${agent.name} has its picture: ${JSON.stringify(seen.chats)}`);
+    // the top row's own button and the person's row in the team
+    assert.ok(seen.team.length >= 2 && seen.team.every((face) => face.drawn), `${state}: the person stands in the team: ${JSON.stringify(seen.team)}`);
     assert.equal(seen.rings, PLANS.length, `${state}: every plan shows its reading`);
   };
 

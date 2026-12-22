@@ -17,7 +17,7 @@
 // everything and writes nothing.
 // phone-local 02.12.2026 – one store in a phone app: there the chats, their lines, the tasks, the agents and the people are the
 // units of its window (pwa/units.ts), which the page reads (pwa/local-page.ts) – so this copy keeps only what no unit carries
-// (the session, settings, the PC's system info, accounts, usage, drafts, the calendar window): no chat list, no agents, no tasks and no
+// (the session, settings, the PC's system info, accounts, usage, drafts, the calendar window, and the people where it holds none: a member's phone): no chat list, no agents, no tasks and no
 // chat lines are written there, the restore at start reads the units into the page (and the rest from the snapshot), and the
 // 4403 handler forgets the units with everything else. A browser outside a phone app keeps its copy as before.
 // Owns: the copy's shapes and their check on reading, applying them to the signals and keeping them current. Never: holds tokens
@@ -29,11 +29,13 @@ import { batch, effect } from '@preact/signals';
 import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { Attachment, ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import type { Person } from '../../shared/model/people.ts';
 import type { Account, UsageSummary } from '../../shared/model/providers.ts';
 import type { Settings, SystemInfo } from '../../shared/model/system.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { calendarWindow } from '../lib/day-store.ts';
 import type { CalendarWindow } from '../lib/day-store.ts';
+import { people, peopleToKeep, restorePeople } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { session } from '../lib/session.ts';
 import {
@@ -73,6 +75,8 @@ export interface AppCopy {
   accounts: Account[];
   /** The plans' last readings (shell/QuotaRail.tsx): without them every plan vanished at a start without a PC. */
   usage: UsageSummary[];
+  /** The people of the company as last loaded (lib/people.ts); none where a phone app's local store holds them. */
+  people: Person[];
   /** The chats' drafts as their fields held them (composer/draft.ts heldDrafts), in ui.state's shape. */
   drafts: Record<string, string>;
   secretDrafts: Record<string, string[]>;
@@ -94,7 +98,7 @@ export function currentCopy(at: number): AppCopy {
     v: COPY_VERSION, at,
     session: session.peek(), settings: settings.peek(), systemInfo: systemInfo.peek(),
     conversations: local ? [] : conversations.peek(), agents: local ? [] : allAgents.peek(),
-    tasks: local ? [] : heldTasks(TASKS_KEEP), accounts: accounts.peek(), usage: usage.peek(),
+    tasks: local ? [] : heldTasks(TASKS_KEEP), accounts: accounts.peek(), usage: usage.peek(), people: peopleToKeep(),
     ...heldDrafts(), calendarWindow: calendarWindow.peek(),
   };
 }
@@ -127,6 +131,7 @@ export function readAppCopy(value: unknown): AppCopy | null {
     tasks: list<TaskView>(value.tasks).filter((task) => isObject(task) && typeof task.id === 'string' && typeof task.rev === 'number'),
     accounts: list(value.accounts),
     usage: list<UsageSummary>(value.usage).filter((entry) => isObject(entry) && typeof entry.accountId === 'string' && typeof entry.label === 'string'),
+    people: list<Person>(value.people).filter((person) => isObject(person) && typeof person.id === 'string' && typeof person.name === 'string' && isObject(person.avatar)),
     drafts: record(value.drafts), secretDrafts: record(value.secretDrafts), draftFiles: record(value.draftFiles),
     calendarWindow: readWindow(value.calendarWindow),
   };
@@ -158,6 +163,7 @@ export function applyCopy(copy: AppCopy): boolean {
     }
     accounts.value = copy.accounts;
     usage.value = copy.usage;
+    restorePeople(copy.people);
     seedDrafts(copy); // a draft changed on this page meanwhile stays
     calendarWindow.value = copy.calendarWindow;
     cachedAt.value = copy.at;
@@ -255,7 +261,7 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   };
 
   const stopData = effect(() => {
-    void [session.value, settings.value, systemInfo.value, accounts.value, usage.value, heldDrafts(), calendarWindow.value, loaded.value, cachedAt.value, rpc.status.value];
+    void [session.value, settings.value, systemInfo.value, accounts.value, usage.value, people.value, heldDrafts(), calendarWindow.value, loaded.value, cachedAt.value, rpc.status.value];
     if (!local) void [conversations.value, allAgents.value, taskRows.value];
     if (fromPc() && rpc.status.peek() === 'open') changed = true;
     else saveApp(); // the connection went: the PC's last data is kept now – a phone put away after that has nothing new to write

@@ -15,6 +15,7 @@ import {
   APP_KEY, CHAT_PREFIX, COPY_VERSION, applyCopy, currentCopy, keepDeviceCopy, readAppCopy, readChatCopy, restoreDeviceCopy,
 } from '../../../src/ui/pwa/device-copy.ts';
 import type { AppCopy, ChatCopy, CopyStore } from '../../../src/ui/pwa/device-copy.ts';
+import { people } from '../../../src/ui/lib/people.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { can, session } from '../../../src/ui/lib/session.ts';
 import { calendarWindow } from '../../../src/ui/lib/day-store.ts';
@@ -79,6 +80,19 @@ test('the plans stay at a start without a PC: their last readings are in the cop
   assert.deepEqual(usage.value, [plan]);
   assert.deepEqual(readAppCopy(stored())!.usage, [], 'a copy from before has none and still reads');
   usage.value = [];
+  reset();
+});
+
+test('the people stay at a start without a PC: the own row and the colleagues are in the copy', () => {
+  reset();
+  const team = [{ id: 'human', name: 'Alex', avatar: { kind: 'initials', value: '' } }, { id: 'per_abcdefgh1', name: 'Kim', avatar: { kind: 'image', value: 'a1' } }] as unknown as typeof people.value;
+  people.value = team;
+  const copy = readAppCopy(JSON.parse(JSON.stringify(currentCopy(5))))!;
+  people.value = [];
+  assert.equal(applyCopy(copy), true);
+  assert.deepEqual(people.value, team);
+  assert.deepEqual(readAppCopy(stored({ people: [{ id: 'per_x' }, 3] }))!.people, [], 'an unusable row is left out');
+  people.value = [];
   reset();
 });
 
