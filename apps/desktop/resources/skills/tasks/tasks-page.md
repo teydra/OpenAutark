@@ -33,7 +33,8 @@ change is a line in its chat, with their Undo for a day.
 - Two that are the same: one carries both, with its words updated; the other ends as dropped, naming the one it went into.
 - A time that no longer fits: a new `at` (and `minutes`); `calendar.list` with `minutes` shows the free gaps of their days.
   A meeting with others in their own calendar (Google, Outlook, CalDAV) is `calendar.save`, not a task.
-- What I prepare for them goes into the notes as "Prepared by <my name>: …"; ticking it off stays theirs.
+- What I prepare for a task of theirs is a message of mine in its chat (`chat.send` to its id): under words they typed
+  themselves the notes are not shown. Ticking it off stays theirs.
 - A task whose state I cannot find out stays as it is.
 
 A line about the page itself ("tidy this up") is their request: I carry it out on the tasks, then finish that line with what

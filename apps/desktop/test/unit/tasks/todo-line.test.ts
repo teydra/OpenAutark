@@ -154,15 +154,19 @@ test('a to-do its agent ended itself is over: a late Done, however often, says n
 });
 
 test('a repeating to-do: one tap is one round, the next day\'s Done is the next', async (t) => {
-  const { f, make, answers, pc, phone } = desk(t);
+  const { f, make, answers, wakes, pc, phone } = desk(t);
   const task = make({ at: f.clock.now() - 60_000, repeat: 'daily' });
   await pc.call('tasks.finish', { id: task.id, clientId: 'tap-1' });
   await phone.call('tasks.finish', { id: task.id, clientId: 'tap-2' });
   assert.equal(f.tasks.get(task.id)!.ledger.doneCount, 1);
   assert.equal(answers(task.id).length, 1);
+  assert.equal(wakes().length, 1, 'the first round wakes its agent');
+  f.db.run('DELETE FROM wakes');
   f.clock.advance(24 * 3_600_000);
   await pc.call('tasks.finish', { id: task.id, clientId: 'tap-3' });
   assert.equal(f.tasks.get(task.id)!.ledger.doneCount, 2);
+  assert.equal(answers(task.id).length, 2);
+  assert.deepEqual(wakes(), [], 'a daily tick needs no word from the agent (skill tasks/asking-the-person says so)');
 });
 
 test('"Can\'t do" works on it too: the reason is the person\'s message and wakes the agent', async (t) => {
