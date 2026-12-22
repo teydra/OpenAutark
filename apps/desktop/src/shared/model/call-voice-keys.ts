@@ -15,6 +15,15 @@ export const VOICE_RENEW = 'autark.voice_renew';
  * never reaches the provider. A mouth is never cut: one that must stop is closed (MOUTH open: false).
  */
 export const OUTPUT_CUT = 'autark.output_cut';
+/** A cut ends when the person talks or the voice's next answer begins; at the latest after this. */
+export const CUT_MAX_MS = 15_000;
+/**
+ * calls.voiceEvents from the media leg of the shared voice: its sound no longer comes out on the device (`still: true`), or
+ * it plays again (`still: false`). The voice's transcripts go on either way, so only the device can say so.
+ */
+export const PLAYBACK = 'autark.playback';
+/** The shape of the PLAYBACK event, inside calls.voiceEvents: `ms` it stood still, `by` what brought it back (for the log). */
+export interface PlaybackEvent { type: typeof PLAYBACK; still: boolean; ms?: number; by?: string }
 /**
  * calls.voiceControl event for a device's WebRTC media leg (F3): open (`open: true`) an own voice session – a "mouth" –
  * for `agentId`, deaf (a disabled mic track), offered through calls.voiceOffer {agentId}; `open: false` closes its peer.

@@ -10,7 +10,9 @@
 
 import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
+import { CUT_MAX_MS, PLAYBACK } from '../../../shared/model/call-voice-keys.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
+import { HeardMark } from './heard-mark.ts';
 import { LastWords, later, type Later } from './last-words.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
@@ -119,9 +121,6 @@ export interface SidebandOptions {
   later?: Later;
 }
 
-/** A cut ends when the person talks or the voice's next answer begins; at the latest after this. */
-export const CUT_MAX_MS = 15_000;
-
 /**
  * The runtime's side of one Live call (transport webrtc): the sideband socket, the event mapping to
  * LiveVoiceEvents and the controls. Audio never passes here – it runs on the media leg.
@@ -140,6 +139,7 @@ export class LiveSideband implements LiveVoiceSession {
   private instructions: string;
   private quiet: boolean;
   private readonly last = new LastWords();
+  private readonly mark = new HeardMark();
 
   constructor(options: SidebandOptions) {
     this.options = options;
@@ -233,6 +233,11 @@ export class LiveSideband implements LiveVoiceSession {
         events.error(redactSecrets(String(error?.message ?? event.message ?? 'The voice service reported an error.'), this.options.route.secrets));
         return;
       }
+      case PLAYBACK: {
+        const lost = this.mark.playback(event.still === true);
+        if (lost) this.tell(`The sound on the person's device had failed; it plays again now. They heard nothing of this: "${lost}". I say in a few words that my sound was gone and give them the point of it again, short.`);
+        return;
+      }
       case 'session.closed': case 'session.ended': case 'call.ended': this.end(String(event.reason ?? '') || undefined); return;
       default: return;
     }
@@ -282,7 +287,8 @@ export class LiveSideband implements LiveVoiceSession {
     const was = this.answering;
     this.saidText = '';
     this.answering = false;
-    if (text) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...this.asking.mark() });
+    const heard = this.mark.take(text);
+    if (text) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...heard, ...this.asking.mark() });
     if (was || text) this.options.events.answerDone();
   }
 
@@ -307,10 +313,9 @@ export class LiveSideband implements LiveVoiceSession {
   interrupt(): void {
     if (this.closed) return;
     this.cutAnswerOver = !this.answering;
-    if (!this.cutting) {
-      this.cutting = true;
-      try { this.options.cut?.(true); } catch { /* the leg's own */ }
-    }
+    if (this.answering) this.mark.cut(this.saidText.length);
+    this.cutting = true;
+    try { this.options.cut?.(true); } catch { /* the leg's own */ } // each time: the leg counts CUT_MAX_MS too
     this.cutTimer?.stop();
     this.cutTimer = (this.options.later ?? later)(CUT_MAX_MS, () => { this.cutTimer = null; this.uncut(); });
   }

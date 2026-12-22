@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
 import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
-import { MOUTH, OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, MOUTH, OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
@@ -142,6 +142,21 @@ test('media leg: a stop mutes the voice here and never reaches the provider; oth
   assert.equal(h.listeners.has('calls.voiceControl'), false);
 });
 
+test('media leg: a cut whose end never reaches this device ends here by itself, and a renewed cut counts anew', async () => {
+  const h = harness();
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  const cut = () => h.listeners.get('calls.voiceControl')!({ callId: CALL, event: { type: OUTPUT_CUT, on: true } });
+  const pass = (ms: number) => { h.clock.now += ms; h.tick(); };
+  cut();
+  pass(CUT_MAX_MS - 1_000);
+  cut(); // stopped again: the runtime's own limit starts anew
+  pass(CUT_MAX_MS);
+  assert.equal(h.audio.muted, true, 'the runtime ends its cut first');
+  pass(5_000);
+  assert.equal(h.audio.muted, false, 'the link dropped its word: the call must not stay silent for that');
+  leg.stop();
+});
 test('media leg: the runtime says the live voice ended – the leg ends with that reason and nothing goes to the provider', async () => {
   const h = harness();
   const e = events();

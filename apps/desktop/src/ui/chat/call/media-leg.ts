@@ -14,7 +14,7 @@
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
-import { MOUTH, OUTPUT_CUT } from '../../../shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, MOUTH, OUTPUT_CUT } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import type { rpc } from '../../lib/rpc.ts';
@@ -32,6 +32,8 @@ export const GATHER_MS = 1_000;
 const QUIET_MS = 600;
 /** A call that left calls.live for this long has ended (one missed list is no end). */
 const GONE_MS = 2_500;
+/** The runtime ends a cut after CUT_MAX_MS; this much later its word was lost on the way and the voice plays again. */
+const CUT_LOST_MS = 2_000;
 
 /** The part of RTCPeerConnection the leg uses (the browser's, or a test's fake). */
 export interface LegPeer {
@@ -93,6 +95,7 @@ export class MediaLeg {
   private stream: MediaStream | null = null;
   private audio: LegAudio | null = null;
   private cut = false;
+  private cutAt = 0;
   private connected = false;
   private closed = false;
   /** Hung up: the connection lingers for the last words (hangUp), nothing else happens on it. */
@@ -243,9 +246,7 @@ export class MediaLeg {
     if (this.closed || this.hung) return;
     this.hung = true;
     for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = false;
-    this.cut = true;
-    if (this.audio) this.audio.muted = true;
-    this.tap?.mute(true);
+    this.mute(true);
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } } // the mute effect would enable the track again
     this.mouths.closeAll(); // they heard nothing: no last words to wait for
     micMeter.clear();
@@ -287,9 +288,7 @@ export class MediaLeg {
     const agentId = typeof one.agentId === 'string' ? one.agentId : '';
     if (one.type === MOUTH) { if (agentId) this.mouths.turn(agentId, one.open === true, this.stream); return; }
     if (one.type === OUTPUT_CUT) {
-      this.cut = one.on === true;
-      if (this.audio) this.audio.muted = this.cut;
-      this.tap?.mute(this.cut);
+      this.mute(one.on === true);
       if (this.cut) { playMeter.clear(); this.speak(false); }
       return;
     }
@@ -298,6 +297,13 @@ export class MediaLeg {
     // the runtime found the shared voice mute: offer again (a mouth is never renewed – the runtime closes it)
     if (one.type === VOICE_RENEW) { if (!agentId) void this.renew(); return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
+  }
+
+  private mute(on: boolean): void {
+    this.cut = on;
+    this.cutAt = this.deps.now();
+    if (this.audio) this.audio.muted = on;
+    this.tap?.mute(on);
   }
 
   private state(state: string): void {
@@ -327,6 +333,7 @@ export class MediaLeg {
     if (this.closed) return;
     const now = this.deps.now();
     if (this.goneAt) this.watch();
+    if (this.cut && now - this.cutAt >= CUT_MAX_MS + CUT_LOST_MS) this.mute(false);
     const mic = callMuted.peek() ? 0 : (this.micLevel?.() ?? 0);
     micMeter.push(mic, now);
     // the loudest voice playing: the shared one or a mouth
