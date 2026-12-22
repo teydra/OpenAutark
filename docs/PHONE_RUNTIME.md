@@ -179,7 +179,7 @@ anywhere else in the Linux.
 - starts Android 11 and 16 (API 30 and 36) and lets the installed app do everything itself (`apps/android/tools/phonepc/emulator.sh`):
   install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
-  installation, healed, rebuilt around people's work, removed – and then the same turn in it.
+  installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
 It runs for changes to the phone's own part and to what decides the runtime's archive and its start, and every night on main for the rest.
 
