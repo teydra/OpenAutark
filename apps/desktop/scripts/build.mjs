@@ -127,6 +127,8 @@ const targets = {
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   // 19.12.2026: the page that carries a call's sound into an outside meeting (main/bridge-window.ts reads it as wf-file://meeting-bridge/page.js).
   meetingbridge: () => build({ ...common, entryPoints: ['src/ui/meeting/bridge-page.ts'], outfile: 'app/meeting-bridge-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
+  // 22.12.2026: the page that sends what an agent shows in a call (main/picture-window.ts reads it as wf-file://call-picture/page.js).
+  callpicture: () => build({ ...common, entryPoints: ['src/ui/meeting/picture-page.ts'], outfile: 'app/call-picture-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
 };
 
 const names = only ? only.split(',') : Object.keys(targets);

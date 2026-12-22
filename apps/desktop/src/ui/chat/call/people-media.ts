@@ -23,7 +23,8 @@ export interface SlotPeer {
 /** What this window sends beside its microphone, the same to every peer. */
 export interface Outgoing {
   voice: MediaStreamTrack | null;
-  video: { kind: CallShareKind; track: MediaStreamTrack } | null;
+  /** `size`, `cap`: of a track that does not know its size, or that needs other caps than its kind's (an agent's picture). */
+  video: { kind: CallShareKind; track: MediaStreamTrack; size?: { width: number; height: number }; cap?: VideoCap } | null;
 }
 
 /** What one peer sends beside its microphone. `voiced`: it carries the agents' live voice now. */
@@ -36,14 +37,17 @@ export interface PeerMedia {
 }
 
 /** The most each person is sent: the picture's size (it is scaled down to fit), its rate and bits per second. */
-export const VIDEO_CAPS: Record<CallShareKind, { width: number; height: number; fps: number; bitrate: number }> = {
+export interface VideoCap { width: number; height: number; fps: number; bitrate: number }
+export const VIDEO_CAPS: Record<CallShareKind, VideoCap> = {
   camera: { width: 640, height: 360, fps: 15, bitrate: 600_000 },
   screen: { width: 1280, height: Infinity, fps: 8, bitrate: 1_500_000 },
 };
 
+/** VP8 alone (with its retransmission): the SDP stays small enough for a signal. */
+export const vp8Codecs = (): unknown[] => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [];
+
 /** How far a `kind` picture of this size is scaled down before it is sent (1: as it is). A phone's upright camera gets the same cap, turned. */
-export function scaleDown(kind: CallShareKind, size: { width?: number; height?: number }): number {
-  const cap = VIDEO_CAPS[kind];
+export function scaleDown(kind: CallShareKind, size: { width?: number; height?: number }, cap = VIDEO_CAPS[kind]): number {
   const { width = 0, height = 0 } = size;
   const upright = kind === 'camera' && height > width;
   return Math.max(1, (upright ? height : width) / cap.width, (upright ? width : height) / cap.height);
@@ -124,11 +128,11 @@ export class PeerSlots {
     const sender = video ? this[video.kind]?.sender : undefined;
     const parameters = video ? sender?.getParameters?.() : undefined;
     if (!video || !parameters?.encodings?.length || !sender?.setParameters) return;
-    const cap = VIDEO_CAPS[video.kind];
-    const scaleResolutionDownBy = scaleDown(video.kind, video.track.getSettings?.() ?? {});
+    const cap = video.cap ?? VIDEO_CAPS[video.kind];
+    const scaleResolutionDownBy = scaleDown(video.kind, video.size ?? video.track.getSettings?.() ?? {}, cap);
     await sender.setParameters({
       ...parameters,
-      degradationPreference: video.kind === 'screen' ? 'maintain-resolution' : 'balanced',
+      degradationPreference: video.kind === 'screen' && !video.cap ? 'maintain-resolution' : 'balanced',
       encodings: parameters.encodings.map((encoding) => ({ ...encoding, maxBitrate: cap.bitrate, maxFramerate: cap.fps, scaleResolutionDownBy })),
     });
   }

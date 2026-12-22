@@ -82,6 +82,8 @@ export interface Host {
   printPdf?(html: string): Promise<Uint8Array>;
   /** 19.12.2026: an agent's hidden window in a meeting of another service (host op 'meeting'). Missing headless. */
   meeting?(ask: HostOps['meeting']['args']): Promise<HostOps['meeting']['result']>;
+  /** 22.12.2026: what an agent shows of itself in a call (host op 'picture'). Missing headless. */
+  picture?(ask: HostOps['picture']['args']): Promise<HostOps['picture']['result']>;
   /**
    * 10.12.2026 (files.delete): one file or folder into this PC's Recycle Bin or Trash (host op 'trash'); rejects when it cannot
    * go there, and it is never deleted for good instead. Missing headless – files.delete says so there.

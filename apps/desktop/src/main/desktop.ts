@@ -29,7 +29,7 @@ import { MediaAnalyzer } from './media-analyzer.ts';
 import { electronAnalyzerWindows } from './media-analyzer-window.ts';
 import { MediaPreview } from './media-preview.ts';
 import { PREVIEW_ORIGIN } from './media-preview-routes.ts';
-import { MeetingWindows } from './meeting-window.ts';
+import { callWindows } from './call-windows.ts';
 import { PdfPrinter, PRINT_ORIGIN } from './print-pdf.ts';
 import { HostServices } from './host-services.ts';
 import { installQuietShell } from './quiet-shell.ts';
@@ -138,7 +138,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     fromBitmap: (data, size) => nativeImage.createFromBitmap(Buffer.from(data.buffer, data.byteOffset, data.byteLength), size),
   });
 
-  const meetings = new MeetingWindows({ ...hiddenElectron, preload: paths.meetingPreload, bridgeScript: () => readFileSync(paths.bridgePage, 'utf8'), platform: process.platform, screens: () => capture.screens(), getSources: sourceOptions => desktopCapturer.getSources(sourceOptions) }); // 19.12.2026
+  const inCalls = callWindows({ ...hiddenElectron, screens: () => capture.screens(), getSources: sourceOptions => desktopCapturer.getSources(sourceOptions) }, paths); // 19.12.2026
 
   // ---------------------------------------------------------------- tray, host services, runtime
   const tray = new AppTray({
@@ -220,7 +220,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request),
       image: (request) => mediaAnalyzer.image(request), preview: (request) => mediaPreview.preview(request), // 17.11.2026
     }, pdf: (html) => pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
-    meeting: ask => meetings.ask(ask),
+    ...inCalls.asks,
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
     memory: { read: () => memoryTrail.read(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
@@ -415,7 +415,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- graceful quit
   const stop = desktopStop({
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
-    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); meetings.dispose(); }, () => workspaceBrowser?.dispose()],
+    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),

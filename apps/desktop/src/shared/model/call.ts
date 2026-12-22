@@ -278,6 +278,8 @@ export interface LiveCall {
   state: 'ringing' | 'running';
   /** Ringing: the ring as its 'notify' event said it – the Android app rebuilds a ring it missed from this (original `until`). */
   phoneRing?: PhoneRing;
+  /** Running: the agents that show something now (runtime/calls/pictures.ts), by id. */
+  pictures?: string[];
   /** Running: who is in – one entry per leg (each device of a person, each agent in), display only; person ids never go here. */
   members?: CallMember[];
   /** 3.1.182, running: the device the holder's sound is on (its other devices in the call are quiet legs), display only. */

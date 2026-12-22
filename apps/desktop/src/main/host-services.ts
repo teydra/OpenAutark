@@ -68,6 +68,7 @@ export interface HostServicesDeps extends TimerHooks {
   /** 08.12.2026: HTML → PDF in a hidden window (main/print-pdf.ts); missing = 'unavailable'. */
   pdf?(html: string): Promise<Uint8Array>;
   meeting?(ask: Args<'meeting'>): Promise<Result<'meeting'>>; // 19.12.2026: main/meeting-window.ts
+  picture?(ask: Args<'picture'>): Promise<Result<'picture'>>; // 22.12.2026: main/picture-window.ts
   /** B-055: agents in the person's side browser (main/side-driver); missing = 'unavailable'. */
   sideBrowser?: (call: SideBrowserCall) => Promise<SideBrowserResult>;
   /** B-076: a side tab watched from another PC or a phone (main/side-driver/caster.ts checks every field); missing = 'unavailable'. */
@@ -182,6 +183,9 @@ export class HostServices {
       case 'meeting':
         if (!this.deps.meeting) throw new WorkforceError('unavailable', 'Meetings of other services need the desktop app.');
         return this.deps.meeting(args as unknown as Args<'meeting'>);
+      case 'picture':
+        if (!this.deps.picture) throw new WorkforceError('unavailable', 'Showing something in a call needs the desktop app.');
+        return this.deps.picture(args as unknown as Args<'picture'>);
       case 'sideBrowser': // B-055: main/side-driver answers when wired
         if (!this.deps.sideBrowser) throw new WorkforceError('unavailable', 'The side browser is not available in this window.');
         return this.deps.sideBrowser(args as unknown as Args<'sideBrowser'>); // main/side-driver checks every field
