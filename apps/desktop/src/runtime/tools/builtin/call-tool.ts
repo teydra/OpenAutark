@@ -26,8 +26,8 @@ export const ringingNote = (devices: readonly RingDevice[], feel: RingFeel = {})
   const how = (one: RingDevice) => one.alert === 'sound' ? ['sound', ...(feel.volume !== undefined ? [`volume ${feel.volume}`] : []), ...(feel.vibrate === false ? ['no vibration'] : [])].join(', ') : 'display only';
   return `${CALL_NOTE} Ringing: ${devices.map((one) => `${one.name} (${how(one)})`).join(', ')}.`;
 };
-export const RINGING_NOTE = 'My call already rings in this chat; when they pick up, my live voice opens with my first sentence. What I write there in a <chat> block now they read in the chat.';
-export const ALREADY_NOTE = 'A call already runs in this chat: what I write there in a <chat> block is read aloud to them.';
+export const RINGING_NOTE = 'My call already rings in this chat; when they pick up, my live voice opens with my first sentence. What I send there now they read in the chat.';
+export const ALREADY_NOTE = 'A call already runs in this chat: what I send there is read aloud to them.';
 
 /** The agent's volume (rounded, kept in 0–100) and vibrate choice; what it left out stays out, so an older phone and a default ring behave as before. */
 function ringFeel(args: { volume?: unknown; vibrate?: unknown }): RingFeel {

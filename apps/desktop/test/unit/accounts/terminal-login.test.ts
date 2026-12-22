@@ -1,9 +1,14 @@
 // The sign-in window on Windows: the CLI gets one quoted command line and is started as a .NET process – Windows
 // PowerShell 5.1 switches colour codes off for a program started with `&`, and `grok login` showed them as text.
+// A window whose last lines are kept (a cloud machine's session id) writes them to its file and closes by itself only then.
 // Owns: nothing in production. Never opens a window.
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { terminalLaunch } from '../../../src/runtime/accounts/terminal-login.ts';
 
 const script = (encoded: string) => Buffer.from(encoded, 'base64').toString('utf16le');
@@ -19,3 +24,35 @@ test('windows: the window starts the CLI with its console mode, its arguments as
   assert.match(window, /Diagnostics\.Process\]::Start\(\$cli\)\.WaitForExit\(\)/);
   assert.doesNotMatch(window, /& \$env:WORKFORCE_TERMINAL_EXE/);
 });
+
+const KEPT = { exe: { command: '/opt/claude', prefixArgs: [], path: '/opt/claude' }, args: ['--cloud', "it's one"], extra: { CLAUDE_CONFIG_DIR: '/logins/one' }, title: 'cloud machine', keep: { file: '/tmp/a b/window.txt', done: 'session_[A-Za-z0-9]{16,}' } };
+
+test('windows: what the program showed last goes to the file asked for, and only then', () => {
+  const kept = terminalLaunch('win32', { ...KEPT, env: {} });
+  assert.deepEqual([kept.env.WORKFORCE_TERMINAL_KEEP, kept.env.WORKFORCE_TERMINAL_DONE], [KEPT.keep.file, KEPT.keep.done]);
+  assert.equal('WORKFORCE_TERMINAL_KEEP' in terminalLaunch('win32', { ...KEPT, keep: undefined, env: {} }).env, false);
+});
+
+/** Runs the kept command in a real sh: `script` is a stand-in that writes what the program said to its log, like the real ones. */
+function keptRun(t: TestContext, platform: 'darwin' | 'linux', says: string): { code: number | null; kept: string; asked: string } {
+  const root = mkdtempSync(path.join(tmpdir(), 'autark-window-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'win dow.txt');
+  const cli = path.join(root, 'cli.sh'); writeFileSync(cli, `#!/bin/sh\nprintf '%s|' "$CLAUDE_CONFIG_DIR" "$@" > '${root}/args'\necho '${says}'\n`, { mode: 0o755 });
+  const fake = platform === 'darwin' ? 'shift; log=$1; shift; "$@" | tee "$log"' : 'shift 2; sh -c "$1" | tee "$2"';
+  writeFileSync(path.join(root, 'script'), `#!/bin/sh\n${fake}\n`, { mode: 0o755 });
+  const launch = terminalLaunch(platform, { ...KEPT, exe: { command: cli, prefixArgs: [], path: cli }, keep: { ...KEPT.keep, file }, env: {}, cwd: root }, '/usr/bin/xterm');
+  const options = { encoding: 'utf8' as const, input: '', env: { ...process.env, PATH: `${root}:${process.env.PATH}` } };
+  const run = platform === 'darwin' ? spawnSync('sh', ['-c', launch.args.at(-1)!], options) : spawnSync(launch.args[launch.args.indexOf('sh')], launch.args.slice(launch.args.indexOf('sh') + 1), options);
+  assert.equal(readFileSync(path.join(root, 'args'), 'utf8'), "/logins/one|--cloud|it's one|");
+  return { code: run.status, kept: readFileSync(file, 'utf8'), asked: run.stdout };
+}
+
+for (const platform of ['darwin', 'linux'] as const) {
+  test(`${platform}: the window closes by itself once the program said what was wanted, else it waits for Enter`, { skip: process.platform === 'win32' ? 'needs a POSIX sh' : false }, (t) => {
+    const found = keptRun(t, platform, 'View session_01TestTestTestTestTestTest');
+    assert.match(found.kept, /session_01TestTestTestTestTestTest/);
+    assert.deepEqual([found.code, /Press Enter/.test(found.asked)], [0, false]);
+    assert.match(keptRun(t, platform, 'not started').asked, /Press Enter/);
+  });
+}

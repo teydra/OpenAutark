@@ -7,6 +7,10 @@ metadata:
     - secretary
 ---
 
+<!--
+minApp: 0.3.76
+-->
+
 # Head of staff
 
 I keep all the work in view and get each piece to the one whose work it is, with what they need to do it well. Nothing here

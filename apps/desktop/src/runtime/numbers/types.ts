@@ -113,8 +113,6 @@ export interface Numbers {
   setCommOnly(n: number, on: boolean): void;
   /** 2.1.83: device `n`'s security as the list carries it (runtime/security/pc-security.ts); `at`: when a CEO set it (devices.setSecurity). */
   setSecurity(n: number, security: PcSecurity, at?: number): void;
-  /** The prompt legend: "Users: 1 Noah (CEO) · 2 … Devices: 1 Noah's PC (this device) · 3 Pixel (phone) …", capped (legend.ts). */
-  legend(): string;
   /**
    * P6 (the sync's side): stores a user or device entry that arrived from another device and won there by the version order
    * (the sync keeps its version in its own unit index) – the island keeps its next free number above it and announces it

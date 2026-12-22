@@ -84,7 +84,7 @@ const openChat = defineTool<OpenArgs>({
   name: 'chat.open',
   replaces: { 'chat.direct': true, 'chat.create': fromCreate },
   oldFields: { topic: 'title', members: 'with' },
-  description: 'Opens a chat with one or several others and returns its id. With one name it is my 1:1 with them, the same one each time unless a title asks for a new chat of us two. With a list it is a group that I lead: "human" brings the person in, and without them it is a room of us agents that the person can look into. The id is what a <chat to="…"> block takes.',
+  description: 'Opens a chat with one or several others and returns its id. With one name it is my 1:1 with them, the same one each time unless a title asks for a new chat of us two. With a list it is a group that I lead: "human" brings the person in, and without them it is a room of us agents that the person can look into. A line reaches it by that id.',
   inputSchema: {
     type: 'object',
     properties: {
