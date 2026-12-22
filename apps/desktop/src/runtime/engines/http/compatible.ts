@@ -15,7 +15,7 @@
 import type { Account, Effort, EngineId, ProviderId } from '../../../shared/model/providers.ts';
 import type { EngineEvent, EngineModel, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
-import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
+import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError, unheardText } from '../shared.ts';
 import { AUDIO_INPUT_BYTES, HttpEngine, audioFormat, splitInput, type AudioPart, type LoopStep, type StepUsage } from './base.ts';
 import { contextError, localServer } from './context-error.ts';
 import { HttpEngineError, endpointFor, postJson, readSse } from './common.ts';
@@ -111,17 +111,21 @@ export class CompatibleEngine extends HttpEngine {
     return { ...super.listedModel(raw, account), efforts: profile.efforts, ...(profile.defaultEffort ? { defaultEffort: profile.defaultEffort } : {}) };
   }
 
-  /** MM10: the chat completions parts of a recording (then its `text`), or a note why it is not sent. */
+  /**
+   * MM10: the chat completions parts of a recording (then its `text`), or a note why it is not sent – 2.1.84: with the
+   * recording's words in place of its note (unheardText), as its line shows only its ends; also when the file cannot be read.
+   */
   private async inputAudio(part: AudioPart, base: string): Promise<Array<Record<string, unknown>>> {
     const format = audioFormat(part.mime, part.name);
-    const data = format ? await this.audio(part.path) : undefined;
+    const data = format ? await this.audio(part.path).catch(() => null) : undefined;
     // Vercel AI Gateway refuses input_audio (HTTP 400, live 07.11.2026) and takes a recording as a file part (its docs).
     const sound = /ai-gateway\.vercel\.sh/i.test(base)
       ? { type: 'file', file: { filename: part.name, file_data: `data:${format === 'mp3' ? 'audio/mpeg' : 'audio/wav'};base64,${data}` } }
       : { type: 'input_audio', input_audio: { data, format } };
     if (format && data) return [sound, ...(part.text ? [{ type: 'text', text: part.text }] : [])];
-    const why = format ? `larger than ${AUDIO_INPUT_BYTES / 1024 / 1024} MB` : 'only WAV and MP3 can be sent';
-    return [{ type: 'text', text: `[audio: ${part.name} (${part.mime}) – not sent: ${why}]${part.text ? `\n${part.text}` : ''}` }];
+    const why = !format ? 'only WAV and MP3 can be sent' : data === null ? 'the file could not be read' : `larger than ${AUDIO_INPUT_BYTES / 1024 / 1024} MB`;
+    const text = unheardText(part);
+    return [{ type: 'text', text: `[audio: ${part.name} (${part.mime}) – not sent: ${why}]${text ? `\n${text}` : ''}` }];
   }
 
   protected async startConversation(input: EngineTurnInput, names: ToolNames, base: string) {

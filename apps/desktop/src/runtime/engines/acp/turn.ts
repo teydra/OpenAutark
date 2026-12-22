@@ -15,7 +15,7 @@ import type { AcpProcess, LiveSession, SessionTurn } from './process.ts';
 import { AcpRpcError, isAuthError, isLimitError, noticeKind } from './protocol.ts';
 import { nextConfigRequest } from './config.ts';
 import { applyUpdate, hubToolOf, isHubPermission, newTurnState, permissionOutcome, promptUsage, stopFor, pathsOf } from './updates.ts';
-import { ERR, fromWireName, isRecord, str } from '../shared.ts';
+import { ERR, fromWireName, isRecord, str, unheardText } from '../shared.ts';
 import { billingError } from '../billing.ts';
 import { limitFromText } from '../quota-wait.ts';
 import { acpDown, providerDownMessage } from '../provider-outage.ts';
@@ -68,13 +68,18 @@ export async function promptBlocks(input: EngineTurnInput['input'], images: bool
       const size = await stat(item.path).then((info) => info.size, () => undefined);
       let bytes: Uint8Array | undefined;
       if (size === undefined || size <= AUDIO_BLOCK_MAX) { try { bytes = await readFile(item.path); } catch { bytes = undefined; } }
+      const sent = bytes !== undefined && bytes.byteLength <= AUDIO_BLOCK_MAX;
       if (size !== undefined && size > AUDIO_BLOCK_MAX) out.push(link);
       else if (!bytes) out.push({ type: 'text', text: `[audio unavailable: ${item.name}]` });
       else if (bytes.byteLength > AUDIO_BLOCK_MAX) out.push(link);
       else out.push({ type: 'audio', mimeType: item.mime, data: Buffer.from(bytes).toString('base64') });
-      if (item.text) out.push({ type: 'text', text: item.text });
-    } else if (item.text) out.push({ type: 'text', text: `[file: ${item.name} (${item.mime}) at ${item.path}]\n${item.text}` });
-    else out.push({ type: 'resource_link', uri: pathToFileURL(item.path).href, name: item.name, mimeType: item.mime });
+      const text = sent ? item.text : unheardText(item); // 2.1.84: a link or nothing is no sound – its words go instead
+      if (text) out.push({ type: 'text', text });
+    } else {
+      const text = item.type === 'audio' ? unheardText(item) : item.text; // 2.1.84: a recording not sent as sound, with its words
+      if (text) out.push({ type: 'text', text: `[file: ${item.name} (${item.mime}) at ${item.path}]\n${text}` });
+      else out.push({ type: 'resource_link', uri: pathToFileURL(item.path).href, name: item.name, mimeType: item.mime });
+    }
   }
   if (!out.length) out.push({ type: 'text', text: '(continue)' });
   return out;

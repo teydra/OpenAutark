@@ -60,6 +60,12 @@ test('CodexAudio: an extensionless recording is copied once to a .wav for the tu
     assert.match(path.basename(upper), /^codex-audio-[0-9a-f-]{36}\.wav$/, 'an upper-case extension is copied to a lower-case one too');
     const missing = await audio.named([{ type: 'audio', path: path.join(dir, 'gone'), name: 'gone.wav', mime: 'audio/wav' }], true);
     assert.equal((missing[0] as { path: string }).path, path.join(dir, 'gone'), 'a copy that fails keeps the path');
+    // 2.1.84 review: a recording whose line shows only its ends goes as its words when Codex cannot get its sound
+    const instead = '(recording 1, #4: its sound did not come along – what was said:)\nRuf bitte den Vermieter an';
+    const lost = await audio.named([{ type: 'audio', path: path.join(dir, 'gone'), name: 'gone.wav', mime: 'audio/wav', text: '(recording 1)', instead }], true);
+    assert.deepEqual(lost, [{ type: 'text', text: `[file: gone.wav (audio/wav) at ${path.join(dir, 'gone')}]\n${instead}` }], 'a failed copy: its words');
+    const flac = await audio.named([{ type: 'audio', path: path.join(dir, 'a'), name: 'a.flac', mime: 'audio/flac', text: '(recording 1)', instead }], true);
+    assert.equal((flac[0] as { text: string }).text, `[file: a.flac (audio/flac) at ${path.join(dir, 'a')}]\n${instead}`, 'a format Codex cannot read: its words');
     await audio.release();
     assert.equal(existsSync(copy), false, 'removed when the turn ends');
     assert.equal(existsSync(upper), false);
