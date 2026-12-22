@@ -33,7 +33,7 @@
 // {t:'phoneAudio', on, available, title, text} goes to every new page and as the answer (Settings › General); the page's
 // dictation with the switch on sends 'mix.start' {id} – Android's question for the take (PhoneAudioAsk), then the
 // microphone with other apps' sound (MixedMic) as 16 kHz mono PCM16, base64 little-endian, in 'mix.pcm' {id, data}
-// blocks, after 'mix.started' {id, phone, problem?} ('mix.failed' {id, problem} when the microphone did not open: the
+// blocks, after 'mix.started' {id, phone, problem?, mic?} ('mix.failed' {id, problem} when the microphone did not open: the
 // page records itself), 'mix.alone' {id, problem} when the phone's sound stops, 'mix.lost' {id} when the microphone does;
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
 // 19.12.2026 (the phone's screen in a call): 'screen.start' {id} – Android's question, then 'screen.started' {id} or 'screen.failed'
@@ -328,6 +328,7 @@ final class NativePort {
                 JSONObject started = new JSONObject().put("t", "mix.started").put("id", id).put("phone", source.phoneOn());
                 String line = PhoneAudioText.line(why);
                 if (line != null) started.put("problem", line);
+                if (source.name() != null) started.put("mic", source.name()); // told to the model that hears the take
                 send(started);
             } catch (JSONException ignored) { /* never for these values */ }
         };

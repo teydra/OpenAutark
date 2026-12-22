@@ -46,6 +46,15 @@ test('PCM16 little-endian in base64 becomes samples in -1..1', () => {
   assert.deepEqual([...samples], [0, 0.5, -0.5, 32767 / 32768, -1]);
 });
 
+test('2.1.114: the microphone the app names is told with the take', async () => {
+  const app = fakePort();
+  const opening = openPhoneMix(() => undefined, undefined, app.port);
+  app.deliver({ t: 'mix.started', id: app.sent[0]!.id, phone: false, mic: 'Bluetooth headset (Buds2)' });
+  (await opening).close();
+  assert.equal(spokenFrom('field').mic, 'Bluetooth headset (Buds2)');
+  noteMicrophone(undefined);
+});
+
 test('a take asks with its id, hears its blocks after mix.started at 16 kHz, and close() stops just that take', async () => {
   const app = fakePort();
   const heard: Array<{ samples: number[]; rate: number }> = [];
