@@ -183,9 +183,8 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
     db.close();
     return token;
   };
-  const token = pairedPhone('dev_ownswitch00001', 'Pixel');
-  pairedPhone('dev_olderapp000001', 'Old phone');
-  const phone = await connect(info.port, token, 'pwa');
+  const phone = await connect(info.port, pairedPhone('dev_ownswitch00001', 'Pixel'), 'pwa');
+  const older = await connect(info.port, pairedPhone('dev_olderapp000001', 'Old phone'), 'pwa'); // the page's list learns of it as it connects
   const menuOf = async (name) => {
     await linked.locator('.device-row', { hasText: name }).locator('.device-more').click();
     const menu = page.locator('.menu[aria-label="Context menu"]');
@@ -203,7 +202,7 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
     assert.ok(!/Agents off|Let agents work here/.test(await menuOf('Pixel')), 'no second switch in its menu');
   }
   assert.match(await menuOf('Old phone'), /Agents off/, 'an app without the switch keeps the one in the menu');
-  phone.close();
+  phone.close(); older.close();
 
   // 640×480 and phone width: nothing scrolls sideways.
   for (const [width, height, label] of [[640, 480, 'devices-06-640x480'], [420, 860, 'devices-07-phone']]) {
