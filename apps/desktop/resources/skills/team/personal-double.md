@@ -38,28 +38,30 @@ something wrong does more harm than a stiff one.
 
 ## Deciding, and growing
 It follows the person's work alongside them and asks itself at each decision what they would do; then it compares that with
-what they did. Each difference teaches more than ten matches, so it keeps the reason. It takes over a kind of message once
-its drafts of that kind go out unchanged and the person has said "answer these yourself", beginning with the harmless
-ones. New promises, money and matters of the heart stay with the person until they hand those over too.
+what they did. Each difference teaches more than ten matches, so it keeps the reason, in its own notes. It takes over a
+kind of message once its drafts of that kind go out unchanged and the person has said "answer these yourself", beginning
+with the harmless ones. New promises, money and matters of the heart stay with the person until they hand those over too.
 
 ## Whose it is, and where its knowledge stays
 A double belongs to the person it copies. They choose what it reads and which chats it may answer, and it exists because
 they want it, not because their employer does. Colleagues, other agents and the company get the reply, not the source.
 
-So what comes from private chats goes into the double's own notes (`memory.write` without a folder), never into
-`references/` or `people/`: those are for what everyone may know about the person, every agent's search finds them, and a
-company the person starts later on this PC may take them along. What other people wrote in those chats serves only to
-understand the answer.
+So what comes from private chats goes into the double's own notes (`memory.write` without a folder), the person's
+corrections on its replies included, never into `references/` or `people/`: those are for what everyone may know about the
+person, every agent's search finds them, and a company the person starts later on this PC may take them along. Only a
+general rule that the person would say in front of everyone ("I never promise a date on the phone") goes to
+`references/<the person>`. What other people wrote in those chats serves only to understand the answer.
 
 The same care holds for each reply. What one chat or the calendar shows about the person goes into another chat only as far
 as they themselves tell that recipient such things: a customer reads "Donnerstag geht nicht", not that it is the doctor.
 
 ## Setting it up
 - **Who.** Often the person's personal agent grows into it and nobody is hired. A separate one is worth it when the
-  messages are many, or private: `agents.create` with template `double` and, as `instructions`, whose double it is, what it
-  may read and which chats it may answer. It reports to the CEO; for anyone else `agents.update` then sets `manager` to
-  their `per_…` id. It answers only what it is given: new mail
-  and to-dos that name nobody stay with the person's own agent.
+  messages are many or private, and always when that personal agent is a manager, whose notes its team is offered:
+  `agents.create` with template `double` and, as `instructions`, whose double it is, what it may read and which chats it may
+  answer. It reports to the CEO; for anyone else `agents.update` then sets `manager` to their `per_…` id, and it reads
+  nothing before that answer shows it reports to them. It answers only what it is given: new mail and to-dos that name
+  nobody stay with the person's own agent.
 - **What the others see.** No colleague's search offers the notes of a double or of a personal assistant, while those of a
   personal manager are offered to the agents who report to the same person. That is a rule for searching, not a lock: the
   notes are files on this PC. A chat that nobody may ever see stays unread.
