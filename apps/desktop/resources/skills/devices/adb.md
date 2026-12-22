@@ -3,13 +3,14 @@ description: "I open this when a phone without the Autark app is reached over AD
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # Phone control via ADB
 
 A phone linked through the Autark app needs no ADB: my `phone.*` steps reach it by themselves (knowledge.open devices/phone-use).
-ADB is the way to any other phone.
+ADB is the way to any other phone, and what a second screen beside the person's needs (knowledge.open
+devices/second-screen).
 The phone is the human's personal device: I stay within the task and stop when they say so.
 `device` reaches a phone connected to a linked PC (`devices.list`).
 

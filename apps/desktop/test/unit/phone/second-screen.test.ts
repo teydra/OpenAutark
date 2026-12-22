@@ -1,0 +1,367 @@
+// An agent's own second screen on an Android phone (2.1.98): where a step goes, what happens when that screen ends, and how the
+// helper is sent and started. The helper on the phone is a fake process here that speaks its lines; what Android does with the real
+// one was proven on emulators (docs/PHONE_SECOND_SCREEN.md).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
+import { parseAdbState, parseFrontApp } from '../../../src/runtime/phone/adb-state.ts';
+import type { PhoneDriver, PhoneOpenTarget, PhoneState, PhoneStepOptions } from '../../../src/runtime/phone/driver.ts';
+import type { PhoneAdbLink } from '../../../src/runtime/phone/drivers.ts';
+import { KEEP_OUT, secondScreens } from '../../../src/runtime/phone/second-screen.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import { MemoryLogger } from '../fakes.ts';
+import { fakeSpawn, testSupervisor, tick, type FakeChild } from '../engines/fakes.ts';
+import { DEVICES, fakeAdb, out } from './fakes.ts';
+
+const RESOURCES = new URL('../../../resources/phone-display/', import.meta.url);
+const JAR = fileURLToPath(new URL('autark-display.jar', RESOURCES));
+const PIXEL = '192.168.1.20:37099';
+const CLARA: PhoneStepOptions = { screen: 'ag_clara:c1', job: 'run_1', by: 'Clara' };
+const NODE = (text: string) => `<hierarchy><node text="${text}" class="android.widget.Button" package="com.maps" clickable="true" enabled="true" bounds="[0,100][1080,300]"></node></hierarchy>`;
+
+type Told = Record<string, unknown>;
+
+/** The layer over a pretend phone: `person` collects what reached the screen the person holds, `helpers` the pretend helper processes. */
+function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: string, request: Told) => Told | undefined; state?: Partial<PhoneState>; pkg?: string } = {}) {
+  const person: string[] = [];
+  const helpers: FakeChild[] = [];
+  const waits: Array<{ fn: () => void; ms: number }> = [];
+  const listeners: Array<(run: { id: string; status: string }) => void> = [];
+  const at = { now: 0 };
+  let starts = 0;
+  const note = (what: string) => { person.push(what); };
+  const phones = {
+    adbLink: async () => (options.link ?? (() => ({ adb: PIXEL, shown: 'phone_1' })))(),
+    open: async (_serial: string | undefined, target: PhoneOpenTarget) => { note(`open ${target.package ?? target.app ?? target.url}`); return target.package ?? 'com.front'; },
+    screenshot: async () => { note('screenshot'); return { serial: PIXEL, data: Buffer.alloc(1), mime: 'image/png', width: 1, height: 1, scale: 1, screen: { width: 1, height: 1 } }; },
+    uiTree: async () => { note('tree'); return { serial: PIXEL, text: 'the person\'s screen', count: 1, truncated: false }; },
+    state: async (_serial?: string, _step?: unknown, aside?: boolean) => { if (!aside) note('state'); return { serial: PIXEL, interactive: true, locked: false, biometric: false, ...options.state }; },
+    appFor: async (_serial: string | undefined, target?: { app?: string; package?: string }) => target?.package ? { pkg: target.package, name: 'Maps' }
+      : { pkg: target?.app ? options.pkg ?? `name:${target.app}` : 'com.front' },
+    tap: async () => note('tap'), swipe: async () => note('swipe'), type: async () => note('type'),
+    key: async (_serial: string | undefined, name: string) => { note(`key ${name}`); return name; },
+  } as unknown as PhoneDriver & { adbLink(serial?: string): Promise<PhoneAdbLink> };
+  const { spawn } = fakeSpawn(({ child }) => {
+    helpers.push(child);
+    child.stdin.on('end', () => child.exit(0)); // the end of its input ends the helper
+    child.onLine = (request: Told) => {
+      const usual: Record<string, Told> = {
+        start: { display: 7, width: 1080, height: 2400 }, open: { opened: request.package ?? 'com.browser', activity: 'Main' },
+        tree: { windows: 1, xml: NODE('Search') }, shot: { width: 720, height: 1600, scale: 2 / 3, jpeg: 'AAAA' }, state: { package: 'com.maps', activity: 'Main' },
+      };
+      const told = options.answer?.(String(request.op), request) ?? usual[String(request.op)] ?? {};
+      if (told.silent) return;
+      child.send({ id: request.id, ...(told.error ? {} : { ok: true }), ...told });
+    };
+  });
+  const supervisor = testSupervisor(spawn);
+  const screens = secondScreens({
+    phones, jar: JAR, log: new MemoryLogger(), now: () => at.now,
+    adb: { startDisplay: async () => {
+      starts++;
+      const sdk = options.sdk ?? 34;
+      return sdk < 34 ? { sdk } : { sdk, lease: supervisor.spawn({ command: 'adb', args: [], owner: 'adb', kind: 'light', stdio: ['pipe', 'pipe', 'pipe'] }) };
+    } },
+    bus: { on: (_event: string, listener: never) => { listeners.push(listener); return () => undefined; } } as never,
+    timers: { set: (fn, ms) => { const wait = { fn, ms }; waits.push(wait); return wait; }, clear: (handle) => { const i = waits.indexOf(handle as never); if (i >= 0) waits.splice(i, 1); } },
+  });
+  const asked = (helper = helpers.at(-1)!) => (helper.lines as Told[]).map((line) => String(line.op));
+  return {
+    phone: screens.phone, stop: screens.stop, person, helpers, asked, at,
+    starts: () => starts,
+    idle: () => { const wait = waits.find((item) => item.ms === 10 * 60_000); assert.ok(wait, 'an open second screen waits for its idle end'); wait.fn(); },
+    run: (id: string, status: string) => { for (const listener of listeners) listener({ id, status }); },
+  };
+}
+
+const refused = (code: string, words: RegExp) => (error: unknown) => {
+  assert.ok(error instanceof WorkforceError, String(error));
+  assert.equal(error.code, code, error.message);
+  assert.match(error.message, words);
+  return true;
+};
+
+test('an app opens on the agent\'s own screen, and every later step goes there: nothing reaches the person\'s', async () => {
+  const h = rig();
+  assert.deepEqual(await h.phone.open(undefined, { package: 'com.maps' }, CLARA), { opened: 'com.maps', screen: 'second' });
+  await h.phone.tap(PIXEL, 540, 200, CLARA);
+  await h.phone.swipe('phone_1', { x: 500, y: 1500 }, { x: 500, y: 500 }, undefined, CLARA); // the phone by its other name
+  await h.phone.type(undefined, 'Grüße 😀', CLARA);
+  assert.equal(await h.phone.key(undefined, 'back', CLARA), 'KEYCODE_BACK');
+  const tree = await h.phone.uiTree(undefined, CLARA);
+  assert.match(tree.text, /Search/);
+  assert.match(tree.where!, /second screen/);
+  const shot = await h.phone.screenshot(undefined, CLARA);
+  assert.deepEqual([shot.width, shot.height, shot.scale, shot.screen], [720, 1600, 1.5, { width: 1080, height: 2400 }]);
+  assert.deepEqual(await h.phone.appFor!(undefined, undefined, CLARA), { pkg: 'com.maps', name: 'Maps' }, 'the app it acts on is the one on its own screen');
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), true);
+  assert.deepEqual(h.person, []);
+  assert.deepEqual(h.asked(), ['start', 'open', 'tap', 'swipe', 'type', 'key', 'tree', 'shot', 'state']);
+  const [start, , tap, , type, key] = h.helpers[0].lines as Told[];
+  assert.deepEqual(start.keepOut, KEEP_OUT);
+  assert.match((start.notice as { title: string }).title, /^Clara works on a second screen$/);
+  assert.deepEqual([tap.x, tap.y, type.text, key.code], [540, 200, 'Grüße 😀', 4]);
+});
+
+test('only that agent in that chat is there: another agent, and a step for the person, stay on the person\'s screen', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  await h.phone.tap(undefined, 1, 1, { ...CLARA, screen: 'ag_max:c1' });
+  await h.phone.tap(undefined, 1, 1, { ...CLARA, screen: undefined });
+  await h.phone.uiTree(undefined, { ...CLARA, bubble: true });
+  assert.deepEqual(h.person, ['tap', 'tap', 'tree']);
+  assert.deepEqual(await h.phone.open(undefined, { package: 'com.maps' }, { ...CLARA, screen: 'ag_max:c1' }), { opened: 'com.maps', screen: 'second' });
+  assert.equal(h.helpers.length, 2, 'each has a screen of its own');
+});
+
+test('how the phone itself is (its lock) is told for the phone, also while the agent works beside it', async () => {
+  const h = rig({ state: { locked: true, interactive: false } });
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  assert.equal((await h.phone.state(undefined, CLARA, true)).locked, true);
+  const own = await h.phone.state(undefined, CLARA);
+  assert.deepEqual([own.locked, own.interactive, own.front], [false, true, { pkg: 'com.maps' }], 'the lock of the person\'s screen does not hold up the steps on the second one');
+});
+
+test('a phone that cannot do it opens the app in front of the person and says why; Android 13 is asked once', async () => {
+  const h = rig({ sdk: 33 });
+  const opened = await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  assert.ok(typeof opened === 'object');
+  assert.equal(opened.screen, 'main');
+  assert.match(opened.why!, /needs Android 14 .*this phone has 33/);
+  h.at.now = 24 * 3600_000;
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  assert.equal(h.starts(), 1);
+  await h.phone.tap(undefined, 1, 1, CLARA);
+  assert.deepEqual(h.person, ['open com.maps', 'open com.maps', 'tap']);
+
+  const noAdb = rig({ link: () => ({ shown: 'phone_1' }) });
+  const beside = await noAdb.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  assert.match((beside as { why: string }).why, /no certain ADB link/);
+  assert.equal(noAdb.starts(), 0);
+});
+
+test('a helper that does not start is left alone for five minutes, then tried again', async () => {
+  let broken = true;
+  const h = rig({ answer: (op) => op === 'start' && broken ? { error: 'no display for you', code: 'failed' } : undefined });
+  assert.match((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { why: string }).why, /did not start \(no display for you\)/);
+  broken = false;
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'main');
+  h.at.now = 5 * 60_000 + 1;
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'second');
+});
+
+test('the cable comes out: the next step that acts is refused instead of landing in front of the person', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  h.helpers[0].exit(1);
+  await tick(); await tick();
+  for (let i = 0; i < 2; i++) await assert.rejects(h.phone.tap(undefined, 1, 1, CLARA), refused('conflict', /has ended.*Nothing was sent\. phone\.open/));
+  await assert.rejects(h.phone.uiTree(undefined, CLARA), refused('conflict', /has ended.*Until then my steps go to the person's own screen/));
+  assert.deepEqual(h.person, [], 'nothing went over by itself');
+  await h.phone.uiTree(undefined, CLARA); // told once: now it knows whose screen it reads
+  assert.deepEqual(h.person, ['tree']);
+  assert.deepEqual(await h.phone.open(undefined, { package: 'com.maps' }, CLARA), { opened: 'com.maps', screen: 'second' });
+});
+
+test('it ends under a step: nobody claims that the step did nothing', async () => {
+  const h = rig({ answer: (op) => op === 'type' ? { silent: true } : undefined });
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  const typing = h.phone.type(undefined, 'hello', CLARA);
+  await tick(); await tick();
+  h.helpers[0].exit(1);
+  await assert.rejects(typing, refused('unknown_effect', /not known/));
+  assert.deepEqual(h.person, []);
+});
+
+test('the person ends it from its notification: this run keeps off the phone, the next one may ask again', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  h.helpers[0].send({ event: 'dismissed' });
+  await tick(); await tick();
+  for (const step of [() => h.phone.tap(undefined, 1, 1, CLARA), () => h.phone.uiTree(undefined, CLARA),
+    () => h.phone.open(undefined, { package: 'com.maps' }, CLARA), () => h.phone.open(undefined, { package: 'com.maps', screen: 'main' }, CLARA)]) {
+    await assert.rejects(step(), refused('forbidden', /person ended the second screen/));
+  }
+  assert.deepEqual(h.person, []);
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, { ...CLARA, job: 'run_2' }) as { screen: string }).screen, 'second');
+});
+
+test('a stopped run takes its second screen with it; a finished one leaves the app for the next message, until ten idle minutes', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  h.run('run_1', 'completed');
+  h.run('run_other', 'interrupted');
+  await h.phone.tap(undefined, 1, 1, { ...CLARA, job: 'run_2' });
+  h.run('run_2', 'interrupted');
+  await assert.rejects(h.phone.tap(undefined, 1, 1, { ...CLARA, job: 'run_3' }), refused('conflict', /closed when my last turn was stopped/));
+  await h.phone.uiTree(undefined, { ...CLARA, job: 'run_3' });
+  assert.deepEqual(h.person, ['tree'], 'a new turn that only reads starts on the person\'s screen');
+
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  h.idle();
+  await assert.rejects(h.phone.key(undefined, 'back', CLARA), refused('conflict', /10 minutes/));
+});
+
+test('the person\'s switches hold there too: a phone whose use is off takes no step on the second screen', async () => {
+  let off = false;
+  const h = rig({ link: () => { if (off) throw new WorkforceError('forbidden', 'Phone use is off for this phone.'); return { adb: PIXEL, shown: 'phone_1' }; } });
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  off = true;
+  await assert.rejects(h.phone.tap(undefined, 1, 1, CLARA), refused('forbidden', /use is off/));
+  await assert.rejects(h.phone.uiTree(undefined, CLARA), refused('forbidden', /use is off/));
+  assert.deepEqual(h.asked(), ['start', 'open']);
+});
+
+test('Autark\'s own app and a call stay on the screen the person holds', async () => {
+  const h = rig();
+  for (const target of [{ package: KEEP_OUT[0] }, { url: 'tel:123' }]) assert.equal((await h.phone.open(undefined, target, CLARA) as { screen: string }).screen, 'main');
+  assert.equal(h.starts(), 0);
+  // The package says itself which app it is; the phone refuses the same once more (keepOut in its start).
+  const pkg = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { build: { asarUnpack: string[] } };
+  assert.ok(pkg.build.asarUnpack.includes('resources/phone-display/*.jar'), 'adb reads the helper as a file of its own');
+});
+
+test('screen "main" is the person\'s screen until the next open on the second one; idle there ends nothing the steps need', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  await h.phone.open(undefined, { package: 'com.bank', screen: 'main' }, CLARA);
+  await h.phone.tap(undefined, 1, 1, CLARA);
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), false);
+  h.idle();
+  await h.phone.tap(undefined, 1, 1, CLARA);
+  assert.deepEqual(h.person, ['open com.bank', 'tap', 'tap']);
+});
+
+test('an app the person has open stays theirs, and a screen made for it goes again', async () => {
+  const h = rig({ answer: (op) => op === 'open' ? { busy: 'com.maps' } : undefined });
+  await assert.rejects(h.phone.open(undefined, { package: 'com.maps' }, CLARA), refused('conflict', /com\.maps is open in front of the person/));
+  assert.equal(h.helpers[0].stdin.writableEnded, true);
+  await h.phone.uiTree(undefined, CLARA);
+  assert.deepEqual(h.person, ['tree'], 'there is nothing left to be told about');
+
+  const away = rig({ answer: (op) => op === 'open' ? { elsewhere: 'com.maps' } : undefined });
+  assert.equal((await away.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'main');
+  await away.phone.tap(undefined, 1, 1, CLARA);
+  assert.deepEqual(away.person, ['tap'], 'the steps follow the app');
+});
+
+test('a name the phone cannot place: in front of the person when they look, and never on a locked phone', async () => {
+  const h = rig();
+  const opened = await h.phone.open(undefined, { app: 'Maps' }, CLARA) as { screen: string; why: string };
+  assert.deepEqual([opened.screen, h.person], ['main', ['open Maps']]);
+  assert.match(opened.why, /phone\.apps/);
+  const locked = rig({ state: { locked: true } });
+  await assert.rejects(locked.phone.open(undefined, { app: 'Maps' }, CLARA), refused('conflict', /locked or dark.*phone\.apps/));
+  assert.deepEqual(locked.person, []);
+  assert.deepEqual(await rig({ pkg: 'com.maps' }).phone.open(undefined, { app: 'Maps' }, CLARA), { opened: 'com.maps', screen: 'second' });
+});
+
+test('keys that act on the whole phone and points outside the second screen are refused before anything is sent', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  await assert.rejects(h.phone.key(undefined, 'home', CLARA), refused('bad_request', /own screen/));
+  await assert.rejects(h.phone.tap(undefined, 1080, 10, CLARA), refused('bad_request', /1080×2400/));
+  assert.deepEqual([h.asked(), h.person], [['start', 'open'], []]);
+});
+
+test('a protected app is black there: the picture says so instead of showing nothing', async () => {
+  const h = rig({ answer: (op) => op === 'shot' ? { protected: true } : undefined });
+  await h.phone.open(undefined, { package: 'com.bank' }, CLARA);
+  await assert.rejects(h.phone.screenshot(undefined, CLARA), refused('unavailable', /protected.*phone\.ui_tree still reads it/));
+});
+
+test('a step called beside its phone.open waits for that screen, and two opens share it', async () => {
+  let ready: (() => void) | undefined;
+  const h = rig({ answer: (op, request) => {
+    if (op !== 'start') return undefined;
+    ready = () => h.helpers[0].send({ id: request.id, ok: true, display: 7, width: 1080, height: 2400 });
+    return { silent: true };
+  } });
+  const steps = [h.phone.open(undefined, { package: 'com.maps' }, CLARA), h.phone.open(undefined, { package: 'com.mail' }, CLARA)];
+  while (!ready) await tick();
+  steps.push(h.phone.tap(undefined, 5, 5, CLARA) as never);
+  await tick();
+  ready();
+  await Promise.all(steps);
+  assert.deepEqual([h.starts(), h.person, h.asked().sort()], [1, [], ['open', 'open', 'start', 'tap']]);
+});
+
+test('the runtime ends: every second screen ends with it', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  h.stop();
+  assert.equal(h.helpers[0].stdin.writableEnded, true);
+});
+
+// ------------------------------------------------------------------ the helper's file and start
+
+test('the helper in the app is built from the source beside it', () => {
+  const file = (name: string) => readFileSync(new URL(name, RESOURCES));
+  const sha = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
+  const built = file('build.sha256').toString('utf8').trim().split(/\s+/);
+  assert.equal(sha(file('PhoneDisplay.java').toString('utf8').replaceAll('\r\n', '\n')), built[0], 'PhoneDisplay.java changed: run resources/phone-display/build.ps1');
+  assert.equal(sha(file('autark-display.jar')), built[2], 'autark-display.jar is not the one build.ps1 made');
+});
+
+function adbWithHelper(sdk: number, there: () => number) {
+  const calls: string[] = [];
+  const fake = fakeSpawn();
+  const exec = async (_command: string, args: string[]): Promise<ExecResult> => {
+    calls.push(args.join(' '));
+    if (args[0] === 'devices') return { code: 0, stdout: Buffer.from(DEVICES), stderr: '' };
+    if (args.some((arg) => arg.includes('ro.build.version.sdk'))) return { code: 0, ...out(`${sdk}\n${there() || ''}\n`), stderr: '' } as ExecResult;
+    return { code: 0, stdout: new Uint8Array(), stderr: '' };
+  };
+  const phone = new AdbPhone({ supervisor: testSupervisor(fake.spawn), exec, log: new MemoryLogger(), finder: { find: async () => ({ command: 'adb', prefixArgs: [], path: 'adb' }) } });
+  return { phone, spawned: fake.calls, sent: () => calls.filter((call) => !call.startsWith('devices')) };
+}
+
+test('the helper goes to the phone once, whole, and runs as adb\'s own process there', async () => {
+  let there = 0;
+  const h = adbWithHelper(34, () => there);
+  const jar = { file: '/app/autark-display.jar', name: 'autark-display-abc.jar', bytes: 32 };
+  const { sdk, lease } = await h.phone.startDisplay(PIXEL, jar, 34);
+  assert.equal(sdk, 34);
+  assert.ok(lease);
+  const [, push, place] = h.sent();
+  assert.match(push, new RegExp(`^-s ${PIXEL} push /app/autark-display\\.jar /data/local/tmp/autark-display-[0-9a-f]{8}\\.part$`));
+  assert.match(place, /chmod 444 (\S+\.part) && mv -f \1 \/data\/local\/tmp\/autark-display-abc\.jar/);
+  assert.deepEqual(h.spawned[0].args, ['-s', PIXEL, 'shell', '-T', 'CLASSPATH=/data/local/tmp/autark-display-abc.jar exec app_process / com.teydra.autark.display.PhoneDisplay']);
+  there = 32;
+  await h.phone.startDisplay(PIXEL, jar, 34);
+  assert.equal(h.sent().filter((call) => call.includes(' push ')).length, 1);
+  assert.equal(h.spawned.length, 2);
+});
+
+test('an older Android gets nothing: no file, no process', async () => {
+  const h = adbWithHelper(33, () => 0);
+  assert.deepEqual(await h.phone.startDisplay(PIXEL, { file: 'x', name: 'y', bytes: 1 }, 34), { sdk: 33 });
+  assert.deepEqual([h.sent().length, h.spawned.length], [1, 0]);
+});
+
+// ------------------------------------------------------------------ what adb says of the person's screen, with a second one beside it
+
+const focus = (display: number, pkg: string) => `  Display: mDisplayId=${display} (organized)\n  mCurrentFocus=Window{1a2b u0 ${pkg}/.Main}\n`;
+
+test('the app in front of the person is the one on display 0, also when the second screen stands first', () => {
+  assert.deepEqual(parseFrontApp(focus(7, 'com.maps') + focus(0, 'com.whatsapp')), { pkg: 'com.whatsapp' });
+  assert.deepEqual(parseFrontApp(focus(0, 'com.whatsapp') + focus(7, 'com.maps')), { pkg: 'com.whatsapp' });
+});
+
+test('a dark phone stays dark while the agent works beside it, though Android then calls itself awake', () => {
+  const dump = (state: string, displays: string) => `mWakefulness=Awake\n  KeyguardServiceDelegate\n    showing=true\n    interactiveState=${state}\nAutarkWindowFocus:\n${displays}`;
+  const beside = focus(7, 'com.maps') + focus(0, 'com.whatsapp');
+  const dark = parseAdbState(PIXEL, dump('INTERACTIVE_STATE_SLEEP', beside))!;
+  assert.deepEqual([dark.interactive, dark.locked, dark.front], [false, true, { pkg: 'com.whatsapp' }]);
+  assert.equal(parseAdbState(PIXEL, dump('INTERACTIVE_STATE_AWAKE', beside))!.interactive, true);
+});
+
+test('phone.appFor asks for each display\'s focus line', async () => {
+  const { phone, calls } = fakeAdb([(args) => args.some((arg) => arg.includes('mCurrentFocus')) ? out(focus(7, 'com.maps') + focus(0, 'com.whatsapp')) : undefined]);
+  assert.equal((await phone.appFor(PIXEL))?.pkg, 'com.whatsapp');
+  assert.ok(calls.some((args) => args.some((arg) => arg.includes('mDisplayId='))));
+});

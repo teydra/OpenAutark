@@ -1,0 +1,767 @@
+// The agents' own screen on an Android phone (2.1.98, 22.12.2026). Stanislaus: "ein Handy kann direkt einen virtuellen
+// Bildschirm daneben aufmachen. Somit könnte die KI auf dem Handy arbeiten, ohne den User zu nerven."
+// Runs on the phone as the shell user, started by src/runtime/phone/second-screen.ts through adb:
+//   CLASSPATH=/data/local/tmp/autark-display-<hash>.jar exec app_process / com.teydra.autark.display.PhoneDisplay
+// It makes one virtual display, opens apps there and works in them; the person's screen gets no touch, no key, no keyboard
+// and no light from it. One JSON request per line on stdin, one JSON answer per line on stdout. No port, no socket and no
+// file: when stdin ends (job over, Autark closed, cable out) the process ends, Android removes the display, and with
+// DESTROY_CONTENT_ON_REMOVAL the apps on it end there and never come up in front of the person.
+//
+// Why the shell user: an ordinary app may neither start other apps on its display nor have it trusted. The shell holds
+// ADD_TRUSTED_DISPLAY and ADD_ALWAYS_UNLOCKED_DISPLAY since Android 13 (AOSP packages/Shell/AndroidManifest.xml).
+// Why Android 14 at least (second-screen.ts asks before it starts this): only since 14 can a display have a focus of its
+// own and leave the phone's top focus where it is (OWN_FOCUS, STEAL_TOP_FOCUS_DISABLED). On 13 the first tap here took the
+// focus, and what the person typed next landed in the agent's field (seen on the emulator, 22.12.2026).
+// The lock stays the person's: it follows their own screen group, also while this screen is awake (14 to 17, emulator).
+// `missing()` proves after the start that the display got each protection, and it is given back at once when one is missing.
+//
+// Build: build.ps1 beside this file. Hidden Android calls go through reflection; each is one that scrcpy or the phone's
+// own am, input and uiautomator commands use as well.
+
+package com.teydra.autark.display;
+
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.ActivityManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.UiAutomation;
+import android.content.AttributionSource;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.Icon;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.hardware.input.InputManager;
+import android.media.Image;
+import android.media.ImageReader;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.os.UserManager;
+import android.service.notification.StatusBarNotification;
+import android.util.Base64;
+import android.util.DisplayMetrics;
+import android.util.SparseArray;
+import android.view.Display;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.KeyCharacterMap;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.regex.Pattern;
+
+public final class PhoneDisplay {
+    private static final String SHELL = "com.android.shell";
+    private static final String CHANNEL = "autark-second-screen";
+    /** A notice nobody renews (cable out) leaves by itself after this. */
+    private static final long NOTICE_MS = 90_000;
+
+    // android.hardware.display.DisplayManager; the hidden ones are the same numbers in Android 13 to 17.
+    private static final int PUBLIC = 1, OWN_CONTENT_ONLY = 1 << 3, SUPPORTS_TOUCH = 1 << 6, ROTATES_WITH_CONTENT = 1 << 7,
+            DESTROY_CONTENT_ON_REMOVAL = 1 << 8, TRUSTED = 1 << 10, OWN_DISPLAY_GROUP = 1 << 11, ALWAYS_UNLOCKED = 1 << 12,
+            TOUCH_FEEDBACK_DISABLED = 1 << 13, OWN_FOCUS = 1 << 14, STEAL_TOP_FOCUS_DISABLED = 1 << 16;
+    // android.view.Display: what the finished display says about itself.
+    private static final int SHOWS_TRUSTED = 1 << 7, SHOWS_ALWAYS_UNLOCKED = 1 << 9, SHOWS_OWN_FOCUS = 1 << 11,
+            SHOWS_STEAL_TOP_FOCUS_DISABLED = 1 << 12;
+
+    private final Context system;
+    private final Context shell;
+    private final HandlerThread worker = new HandlerThread("autark-display");
+    private final Handler handler;
+    private PrintStream out;
+
+    private ImageReader reader;
+    private Image frame;
+    private VirtualDisplay display;
+    private PowerManager.WakeLock awake;
+    private int id = -1;
+    private int width;
+    private int height;
+    private int dpi;
+    private JSONObject notice;
+    private boolean noticeSeen;
+
+    public static void main(String[] args) {
+        PrintStream lines = System.out;
+        System.setOut(System.err); // whatever a system class prints stays out of the answers
+        try {
+            Looper.prepareMainLooper();
+            Class<?> activityThread = Class.forName("android.app.ActivityThread");
+            Object thread = activityThread.getMethod("systemMain").invoke(null);
+            Context system = (Context) activityThread.getMethod("getSystemContext").invoke(thread);
+            PhoneDisplay self = new PhoneDisplay(system, lines);
+            Thread requests = new Thread(self::serve, "autark-requests");
+            requests.start();
+            Looper.loop();
+        } catch (Throwable error) {
+            lines.println("{\"error\":" + JSONObject.quote(message(error)) + ",\"code\":\"start\"}");
+            lines.flush();
+            System.exit(1);
+        }
+    }
+
+    private PhoneDisplay(Context system, PrintStream out) {
+        this.system = system;
+        this.shell = new ShellContext(system);
+        this.out = out;
+        worker.start();
+        handler = new Handler(worker.getLooper());
+    }
+
+    /** The shell's name on every call: the system checks that the package belongs to the calling user. */
+    private static final class ShellContext extends ContextWrapper {
+        ShellContext(Context base) { super(base); }
+        @Override public String getPackageName() { return SHELL; }
+        @Override public String getOpPackageName() { return SHELL; }
+        @Override public Context getApplicationContext() { return this; }
+        @Override public AttributionSource getAttributionSource() {
+            return new AttributionSource.Builder(android.os.Process.myUid()).setPackageName(SHELL).build();
+        }
+    }
+
+    // ------------------------------------------------------------------ requests
+
+    private void serve() {
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+            for (String line = in.readLine(); line != null; line = in.readLine()) {
+                if (line.trim().isEmpty()) continue;
+                JSONObject request = null;
+                JSONObject answer;
+                try {
+                    request = new JSONObject(line);
+                    answer = run(request);
+                } catch (Refusal refusal) {
+                    answer = new JSONObject().put("error", refusal.getMessage()).put("code", refusal.code);
+                } catch (Throwable error) {
+                    answer = new JSONObject().put("error", message(error)).put("code", "failed");
+                }
+                if (request != null) answer.put("id", request.opt("id"));
+                say(answer);
+                if (request != null && "stop".equals(request.optString("op"))) break;
+            }
+        } catch (Throwable ended) {
+            // stdin is gone: the same as its end
+        }
+        close();
+        System.exit(0);
+    }
+
+    private synchronized void say(JSONObject answer) {
+        out.println(answer.toString());
+        out.flush();
+    }
+
+    private JSONObject run(JSONObject request) throws Exception {
+        String op = request.optString("op");
+        if (op.equals("start")) return start(request);
+        if (op.equals("stop")) return new JSONObject().put("ok", true);
+        if (display == null) throw new Refusal("closed", "The second screen is not open.");
+        renewNotice();
+        switch (op) {
+            case "open": return open(request);
+            case "shot": return shot(request);
+            case "tree": return tree();
+            case "tap": keepOut(null); return tap((float) request.getDouble("x"), (float) request.getDouble("y"));
+            case "swipe": keepOut(null); return swipe(request.getJSONArray("points"), request.optInt("ms", 400));
+            case "type": keepOut(null); return type(request.getString("text"));
+            case "key": keepOut(null); return key(request.getInt("code"));
+            case "state": return state();
+            default: throw new Refusal("bad_request", "Unknown request " + op + ".");
+        }
+    }
+
+    // ------------------------------------------------------------------ the display
+
+    private JSONObject start(JSONObject request) throws Exception {
+        if (display != null) throw new Refusal("conflict", "The second screen is already open.");
+        JSONArray closed = request.optJSONArray("keepOut");
+        for (int i = 0; closed != null && i < closed.length(); i++) keptOut.add(closed.getString(i));
+        size();
+        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
+        reader.setOnImageAvailableListener(this::newFrame, handler);
+        // PUBLIC, because up to Android 16 the windows of a private virtual display cannot be read
+        // (AccessibilityManagerService.isValidDisplay leaves them out). Not PRESENTATION: no app takes it for a TV to show
+        // itself on. No system decorations: no second launcher, no second navigation bar.
+        // STEAL_TOP_FOCUS_DISABLED: neither an app that starts here nor a touch takes the phone's top focus, so the person's
+        // field keeps its keyboard (DisplayWindowSettings sets mDontMoveToTop from it).
+        int flags = PUBLIC | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | ROTATES_WITH_CONTENT | DESTROY_CONTENT_ON_REMOVAL | TRUSTED
+                | OWN_DISPLAY_GROUP | ALWAYS_UNLOCKED | TOUCH_FEEDBACK_DISABLED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED;
+        DisplayManager displays = DisplayManager.class.getConstructor(Context.class).newInstance(shell);
+        display = displays.createVirtualDisplay("Autark", width, height, dpi, reader.getSurface(), flags);
+        if (display == null) throw new Refusal("unsupported", "Android made no second screen.");
+        id = display.getDisplay().getDisplayId();
+        List<String> missing = missing(display.getDisplay());
+        if (!missing.isEmpty()) {
+            close();
+            throw new Refusal("unsupported", "This phone gives a second screen without " + String.join(", ", missing) + ".");
+        }
+        // Its own screen group falls asleep by itself like the person's; this lock keeps only this group awake.
+        PowerManager power = service(Context.POWER_SERVICE);
+        awake = (PowerManager.WakeLock) PowerManager.class.getMethod("newWakeLock", int.class, String.class, int.class)
+                .invoke(power, PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "autark:second-screen", id);
+        awake.setReferenceCounted(false);
+        awake.acquire();
+        notice = request.optJSONObject("notice");
+        renewNotice();
+        handler.postDelayed(this::watch, 2_000);
+        return new JSONObject().put("ok", true).put("display", id).put("width", width).put("height", height);
+    }
+
+    /** The shape of the person's screen, upright and at most 1080 wide: apps look as they do there, pictures stay small. */
+    @SuppressWarnings("deprecation")
+    private void size() {
+        DisplayMetrics own = new DisplayMetrics();
+        system.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(own);
+        int wide = Math.min(own.widthPixels, own.heightPixels);
+        double scale = Math.min(1, 1080d / wide);
+        width = (int) Math.round(wide * scale) & ~1;
+        height = (int) Math.round(Math.max(own.widthPixels, own.heightPixels) * scale) & ~1;
+        dpi = (int) Math.round(own.densityDpi * scale);
+    }
+
+    /** What the finished display lacks of what keeps the person's screen, keyboard and lock apart from it. */
+    private static List<String> missing(Display made) throws Exception {
+        List<String> missing = new ArrayList<>();
+        int has = made.getFlags();
+        if ((has & SHOWS_TRUSTED) == 0) missing.add("trust");
+        if ((has & SHOWS_ALWAYS_UNLOCKED) == 0) missing.add("a lock of its own");
+        if ((has & SHOWS_OWN_FOCUS) == 0 || (has & SHOWS_STEAL_TOP_FOCUS_DISABLED) == 0) missing.add("a focus of its own");
+        Class<?> type = Class.forName("android.view.DisplayInfo");
+        Object info = type.getConstructor().newInstance();
+        Display.class.getMethod("getDisplayInfo", type).invoke(made, info);
+        if (type.getField("displayGroupId").getInt(info) == 0) missing.add("a screen group of its own");
+        return missing;
+    }
+
+    private synchronized void newFrame(ImageReader from) {
+        Image next = from.acquireLatestImage();
+        if (next == null) return;
+        if (frame != null) frame.close();
+        frame = next; // a still screen sends no further frame, so the last one is kept for the next picture
+    }
+
+    private synchronized void close() {
+        try { if (notice != null) notices().cancel(CHANNEL, id); } catch (Throwable ignored) { /* it times out */ }
+        notice = null;
+        if (display != null) display.release();
+        display = null;
+        if (awake != null && awake.isHeld()) awake.release();
+        if (frame != null) frame.close();
+        frame = null;
+        if (reader != null) reader.close();
+    }
+
+    // ------------------------------------------------------------------ the person sees it and can end it
+
+    private NotificationManager notices() throws Exception { return service(Context.NOTIFICATION_SERVICE); }
+
+    /** A quiet line in the phone's notifications while the second screen is open; it is renewed, or it leaves by itself. */
+    private synchronized void renewNotice() throws Exception {
+        if (notice == null || noticeSeen && !noticeThere()) return;
+        NotificationManager manager = notices();
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL, notice.optString("channel", "Autark"), NotificationManager.IMPORTANCE_LOW));
+        Bundle name = new Bundle();
+        name.putString("android.substName", "Autark"); // else the line stands under "Shell"
+        manager.notify(CHANNEL, id, new Notification.Builder(shell, CHANNEL)
+                .setSmallIcon(Icon.createWithResource("android", android.R.drawable.ic_menu_slideshow))
+                .setContentTitle(notice.optString("title")).setContentText(notice.optString("text"))
+                .setStyle(new Notification.BigTextStyle().bigText(notice.optString("text")))
+                .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true).setOngoing(true)
+                // A tap takes it away like a swipe does (watch() then ends all): Android itself removes a tapped notice that
+                // has somewhere to go, and this goes nowhere. Ongoing, so that "Clear all" does not end it by accident.
+                .setAutoCancel(true).setContentIntent(PendingIntent.getBroadcast(shell, 0, new Intent(CHANNEL).setPackage("com.android.shell"), PendingIntent.FLAG_IMMUTABLE))
+                .setTimeoutAfter(NOTICE_MS).addExtras(name).build());
+    }
+
+    private boolean noticeThere() throws Exception {
+        for (StatusBarNotification shown : notices().getActiveNotifications()) if (CHANNEL.equals(shown.getTag()) && shown.getId() == id) return true;
+        return false;
+    }
+
+    /** Every two seconds: a notice the person swiped away ends the second screen at once. */
+    private void watch() {
+        try {
+            synchronized (this) {
+                if (display == null || notice == null) return;
+                boolean there = noticeThere();
+                if (there) noticeSeen = true;
+                else if (noticeSeen) {
+                    say(new JSONObject().put("event", "dismissed"));
+                    close();
+                    System.exit(0);
+                }
+            }
+            if (++beats % 15 == 0) renewNotice();
+        } catch (Throwable ignored) { /* no notice on this phone: the job's own stop remains */ }
+        handler.postDelayed(this::watch, 2_000);
+    }
+    private int beats;
+
+    // ------------------------------------------------------------------ apps
+
+    /** Autark's own app: the person confirms the AI's requests in it, and it can tell the AI's taps only when they come through
+     *  its own phone use. Input from the shell looks like a finger, so none of it may reach that app from here. */
+    private final Set<String> keptOut = new HashSet<>();
+
+    /** Refuses `pkg`, or with null the app in front here, when it is kept out. */
+    private void keepOut(String pkg) throws Exception {
+        if (pkg == null) {
+            Task here = top(tasks(), id);
+            if (here == null) return;
+            pkg = here.pkg;
+        }
+        if (keptOut.contains(pkg)) throw new Refusal("forbidden", "Autark's own app is not used on the second screen.");
+    }
+
+    private JSONObject open(JSONObject request) throws Exception {
+        Intent intent;
+        String url = request.optString("url");
+        String pkg = request.optString("package");
+        if (!system.getSystemService(UserManager.class).isUserUnlocked()) {
+            throw new Refusal("locked", "The phone was not unlocked since it was switched on; until then its apps and their data stay encrypted.");
+        }
+        if (!url.isEmpty()) {
+            intent = new Intent(url.startsWith("tel:") ? Intent.ACTION_DIAL : Intent.ACTION_VIEW, Uri.parse(url)); // never CALL
+        } else {
+            intent = system.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (intent == null) throw new Refusal("not_found", "The app " + pkg + " is not installed or has no launcher screen.");
+        }
+        ResolveInfo found = system.getPackageManager().resolveActivity(intent, 0);
+        if (found == null || found.activityInfo == null) throw new Refusal("not_found", "No app on this phone opens that.");
+        ActivityInfo target = found.activityInfo;
+        keepOut(target.packageName);
+        List<Task> before = tasks();
+        // A browser hands a link on to its one main window. The person's tab came over here with it and ended with this
+        // display (Chrome on Android 14 and 16, 22.12.2026). As a page of its own, a Custom Tab, their tabs stay theirs.
+        boolean page = url.startsWith("http") && system.getPackageManager().resolveService(new Intent(CUSTOM_TABS).setPackage(target.packageName), 0) != null;
+        // Such an app exists once: opening it here would take it off the person's screen while they use it.
+        boolean single = !page && once(target);
+        boolean here = false;
+        for (Task task : before) {
+            if (!task.pkg.equals(target.packageName)) continue;
+            if (task.display == id) here = true;
+            else if (single && task.visible) return new JSONObject().put("ok", true).put("busy", target.packageName);
+        }
+        List<String> command = new ArrayList<>(Arrays.asList("/system/bin/cmd", "activity", "start-activity", "--display", String.valueOf(id)));
+        // An app that may exist twice gets its own copy here, so the one behind the person's screen stays where it is; the
+        // copy stays out of their list of recent apps.
+        int flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                | (here && !page || single ? 0 : Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        Task first = top(before, id);
+        command.addAll(Arrays.asList("-f", String.valueOf(flags), "-a", intent.getAction()));
+        if (url.isEmpty()) command.addAll(Arrays.asList("-c", Intent.CATEGORY_LAUNCHER, "-n", intent.getComponent().flattenToString()));
+        else command.addAll(Arrays.asList("-d", url));
+        if (page) command.addAll(Arrays.asList("--esn", "android.support.customtabs.extra.SESSION"));
+        String said = command(command);
+        if (said.contains("Error") || said.contains("Exception")) throw new Refusal("unavailable", "The app was not opened: " + said.replaceAll("\\s+", " ").trim());
+        Task last = null;
+        for (int i = 0; i < 40; i++) {
+            List<Task> now = tasks();
+            Task top = top(now, id);
+            // Whatever the app does inside: a window the person was looking at goes back to where it stood, in front of them.
+            for (Task task : now) {
+                if (task.display != id || !seenElsewhere(before, task.id)) continue;
+                command(Arrays.asList("/system/bin/cmd", "activity", "display", "move-stack", String.valueOf(task.id), String.valueOf(Display.DEFAULT_DISPLAY)));
+                return new JSONObject().put("ok", true).put("busy", target.packageName);
+            }
+            // A link may first bring Android's own choice of apps, and an app without an account its sign-in page: both are
+            // another package. For an app that counts only after a second, so the app itself has the time to come
+            // (Calendar went on to Google's sign-in and was reported as not opened, 22.12.2026).
+            boolean other = top != null && (first == null || top.id != first.id || !top.activity.equals(first.activity));
+            boolean came = top != null && (top.pkg.equals(target.packageName) || other && (!url.isEmpty() || i >= 10));
+            // seen twice: a first activity may only hand over to the next, in a window elsewhere
+            if (came && last != null && last.id == top.id && last.activity.equals(top.activity)) {
+                return new JSONObject().put("ok", true).put("opened", top.pkg).put("activity", top.activity);
+            }
+            last = came ? top : null;
+            if (!came) for (Task task : now) {
+                if (task.display == id || !task.visible || !task.pkg.equals(target.packageName) || seenElsewhere(before, task.id)) continue;
+                return new JSONObject().put("ok", true).put("elsewhere", task.pkg);
+            }
+            SystemClock.sleep(came ? 250 : 100);
+        }
+        if (last != null) return new JSONObject().put("ok", true).put("opened", last.pkg).put("activity", last.activity); // it keeps changing
+        for (Task task : tasks()) { // it went on inside the window the person has open
+            if (task.display != id && task.visible && task.pkg.equals(target.packageName)) return new JSONObject().put("ok", true).put("busy", task.pkg);
+        }
+        return new JSONObject().put("ok", true).put("nothing", target.packageName);
+    }
+    private static final String CUSTOM_TABS = "android.support.customtabs.action.CustomTabsService";
+
+    private static boolean once(ActivityInfo activity) {
+        return activity.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || activity.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE;
+    }
+
+    private boolean seenElsewhere(List<Task> before, int task) {
+        for (Task old : before) if (old.id == task && old.visible && old.display != id) return true;
+        return false;
+    }
+
+    private static final class Task { int id; int display; boolean visible; String pkg = ""; String activity = ""; }
+
+    /** The tasks in front-to-back order (the shell sees all of them). */
+    @SuppressWarnings("deprecation")
+    private List<Task> tasks() throws Exception {
+        List<Task> all = new ArrayList<>();
+        ActivityManager manager = system.getSystemService(ActivityManager.class);
+        for (ActivityManager.RunningTaskInfo info : manager.getRunningTasks(200)) {
+            Task task = new Task();
+            task.id = info.taskId;
+            task.display = (int) field(info, "displayId");
+            task.visible = (boolean) field(info, "isVisible");
+            ComponentName top = info.topActivity != null ? info.topActivity : info.baseActivity;
+            if (top != null) { task.pkg = top.getPackageName(); task.activity = top.getClassName(); }
+            all.add(task);
+        }
+        return all;
+    }
+
+    private static Task top(List<Task> all, int display) {
+        for (Task task : all) if (task.display == display && task.visible) return task;
+        return null;
+    }
+
+    private JSONObject state() throws Exception {
+        Task here = top(tasks(), id);
+        JSONObject answer = new JSONObject().put("ok", true);
+        if (here != null) answer.put("package", here.pkg).put("activity", here.activity);
+        return answer;
+    }
+
+    // ------------------------------------------------------------------ reading
+
+    private JSONObject shot(JSONObject request) throws Exception {
+        for (int i = 0; i < 20 && frame == null; i++) SystemClock.sleep(50);
+        Bitmap picture;
+        synchronized (this) {
+            if (frame == null) return new JSONObject().put("ok", true).put("blank", true);
+            Image.Plane plane = frame.getPlanes()[0];
+            int stride = plane.getRowStride() / plane.getPixelStride();
+            Bitmap whole = Bitmap.createBitmap(stride, frame.getHeight(), Bitmap.Config.ARGB_8888);
+            plane.getBuffer().rewind();
+            whole.copyPixelsFromBuffer(plane.getBuffer());
+            picture = Bitmap.createBitmap(whole, 0, 0, frame.getWidth(), frame.getHeight());
+        }
+        boolean blank = true;
+        for (int x = 0; blank && x < 40; x++) for (int y = 0; blank && y < 80; y++) {
+            blank = (picture.getPixel(x * picture.getWidth() / 40, y * picture.getHeight() / 80) & 0xffffff) == 0;
+        }
+        if (blank && guarded()) return new JSONObject().put("ok", true).put("protected", true);
+        int edge = Math.max(picture.getWidth(), picture.getHeight());
+        double scale = Math.min(1, request.optInt("edge", edge) / (double) edge);
+        Bitmap small = scale == 1 ? picture : Bitmap.createScaledBitmap(picture, (int) Math.round(picture.getWidth() * scale), (int) Math.round(picture.getHeight() * scale), true);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        small.compress(Bitmap.CompressFormat.JPEG, 85, bytes);
+        return new JSONObject().put("ok", true).put("blank", blank).put("width", small.getWidth()).put("height", small.getHeight())
+                .put("scale", scale).put("jpeg", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP));
+    }
+
+    /**
+     * Whether a window here is protected (FLAG_SECURE). Android draws it black on a screen without the secure mark and drops
+     * every touch and key for it (SurfaceFlinger, LayerSnapshotBuilder::updateInput, DROP_INPUT). Asked only when a black
+     * picture or a refused key points to it.
+     */
+    private boolean guarded() throws Exception {
+        for (String window : command(Arrays.asList("/system/bin/dumpsys", "window", "windows")).split("\n +Window #")) {
+            if (window.contains("mDisplayId=" + id + " ") && window.contains("isVisible=true") && SECURE.matcher(window).find()) return true;
+        }
+        return false;
+    }
+    private static final Pattern SECURE = Pattern.compile("\\bfl=[^\\n]*\\bSECURE\\b");
+
+    private static Refusal guardedApp() {
+        return new Refusal("protected", "This app is protected: on the second screen Android shows it black and lets no touch or key into it.");
+    }
+
+    private synchronized boolean blackAt(float x, float y) {
+        if (frame == null || x < 0 || y < 0 || x >= frame.getWidth() || y >= frame.getHeight()) return false;
+        Image.Plane plane = frame.getPlanes()[0];
+        int at = (int) y * plane.getRowStride() + (int) x * plane.getPixelStride();
+        return plane.getBuffer().get(at) == 0 && plane.getBuffer().get(at + 1) == 0 && plane.getBuffer().get(at + 2) == 0;
+    }
+
+    private interface WithWindows<T> { T use(UiAutomation automation, List<AccessibilityWindowInfo> windows) throws Exception; }
+
+    /**
+     * The windows of this display only: what stands on the person's screen is not read. Connected for this one look, because
+     * Android has one such seat (phone.ui_tree of the person's screen takes it too), and without silencing the person's own
+     * accessibility services.
+     */
+    private <T> T windows(WithWindows<T> use) throws Exception {
+        Class<?> connectionType = Class.forName("android.app.IUiAutomationConnection");
+        Object connection = Class.forName("android.app.UiAutomationConnection").getConstructor().newInstance();
+        UiAutomation automation = UiAutomation.class.getConstructor(Looper.class, connectionType).newInstance(worker.getLooper(), connection);
+        UiAutomation.class.getMethod("connect", int.class).invoke(automation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+        try {
+            AccessibilityServiceInfo info = automation.getServiceInfo();
+            info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+            automation.setServiceInfo(info);
+            List<AccessibilityWindowInfo> mine = null;
+            for (int i = 0; i < 30; i++) {
+                SparseArray<List<AccessibilityWindowInfo>> all = automation.getWindowsOnAllDisplays();
+                mine = all.get(id);
+                if (mine != null && !mine.isEmpty() && mine.get(0).getRoot() != null) break;
+                SystemClock.sleep(100);
+            }
+            return use.use(automation, mine == null ? new ArrayList<>() : mine);
+        } finally {
+            UiAutomation.class.getMethod("disconnect").invoke(automation);
+        }
+    }
+
+    private JSONObject tree() throws Exception {
+        return windows((automation, windows) -> {
+            StringBuilder xml = new StringBuilder();
+            int[] count = {0};
+            // Right after typing a window may name its bare frame for a moment (Android 17), or all but one of its fields
+            // (Android 14, both 22.12.2026). So it is read until two looks in a row find the same number of nodes.
+            for (int i = 0, before = -1; i < 7 && (count[0] <= windows.size() || count[0] != before); i++) {
+                if (i > 0) {
+                    SystemClock.sleep(100);
+                    automation.clearCache();
+                }
+                before = count[0];
+                count[0] = 0;
+                xml.setLength(0);
+                xml.append("<hierarchy>");
+                for (AccessibilityWindowInfo window : windows) write(xml, window.getRoot(), count, 0);
+            }
+            return new JSONObject().put("ok", true).put("windows", windows.size()).put("xml", xml.append("</hierarchy>").toString());
+        });
+    }
+
+    /** The attributes of uiautomator's dump, so that uiautomator.ts reads both. */
+    private void write(StringBuilder xml, AccessibilityNodeInfo node, int[] count, int depth) {
+        if (node == null || !node.isVisibleToUser() || count[0]++ > 4_000 || depth > 100) return;
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        if (!bounds.intersect(0, 0, width, height)) return;
+        xml.append("<node");
+        attribute(xml, "text", node.getText());
+        attribute(xml, "resource-id", node.getViewIdResourceName());
+        attribute(xml, "class", node.getClassName());
+        attribute(xml, "package", node.getPackageName());
+        attribute(xml, "content-desc", node.getContentDescription());
+        attribute(xml, "hint", node.getHintText());
+        flag(xml, "checkable", node.isCheckable());
+        flag(xml, "checked", node.isChecked());
+        flag(xml, "clickable", node.isClickable());
+        flag(xml, "enabled", node.isEnabled());
+        flag(xml, "focused", node.isFocused());
+        flag(xml, "scrollable", node.isScrollable());
+        flag(xml, "long-clickable", node.isLongClickable());
+        flag(xml, "password", node.isPassword());
+        flag(xml, "selected", node.isSelected());
+        attribute(xml, "bounds", "[" + bounds.left + "," + bounds.top + "][" + bounds.right + "," + bounds.bottom + "]");
+        xml.append('>');
+        for (int i = 0; i < node.getChildCount(); i++) write(xml, node.getChild(i), count, depth + 1);
+        xml.append("</node>");
+    }
+
+    private static void flag(StringBuilder xml, String name, boolean value) { xml.append(' ').append(name).append(value ? "=\"true\"" : "=\"false\""); }
+
+    private static void attribute(StringBuilder xml, String name, CharSequence value) {
+        xml.append(' ').append(name).append("=\"");
+        for (int i = 0; value != null && i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '&') xml.append("&amp;");
+            else if (c == '<') xml.append("&lt;");
+            else if (c == '>') xml.append("&gt;");
+            else if (c == '"') xml.append("&quot;");
+            else if (c == '\n') xml.append("&#10;");
+            else if (c >= ' ' && c != 0xfffe && c != 0xffff) xml.append(c);
+        }
+        xml.append('"');
+    }
+
+    // ------------------------------------------------------------------ acting
+
+    private void send(InputEvent event) throws Exception { send(event, 1); }
+
+    private void send(InputEvent event, int tries) throws Exception {
+        InputEvent.class.getMethod("setDisplayId", int.class).invoke(event, id); // without it an event goes to the person's screen
+        InputManager input = system.getSystemService(InputManager.class);
+        for (int i = 1; ; i++) {
+            long at = SystemClock.uptimeMillis();
+            if ((boolean) InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class).invoke(input, event, 2 /* wait for finish */)) return;
+            boolean dropped = SystemClock.uptimeMillis() - at < 1_000; // at Android's own time limit it may have arrived: never twice
+            if (guarded()) throw guardedApp();
+            if (!dropped || i >= tries) throw new Refusal("unavailable", "Android did not take the input on the second screen.");
+            SystemClock.sleep(100);
+        }
+    }
+
+    /**
+     * A key goes to the app in focus, and one that has just opened gets the focus a moment later. Until then Android drops the
+     * key at once (Settings, Android 17, 22.12.2026), so the first event of a key step is offered for about two seconds.
+     */
+    private static final int KEY_TRIES = 10;
+
+    private void touch(long down, int action, float x, float y) throws Exception {
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, action == MotionEvent.ACTION_UP ? 0 : 1, 1, 0, 1, 1, 0, 0);
+        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try { send(event); } finally { event.recycle(); }
+    }
+
+    private JSONObject tap(float x, float y) throws Exception {
+        if (blackAt(x, y) && guarded()) throw guardedApp(); // Android would report such a touch as taken
+        long down = SystemClock.uptimeMillis();
+        touch(down, MotionEvent.ACTION_DOWN, x, y);
+        SystemClock.sleep(50);
+        touch(down, MotionEvent.ACTION_UP, x, y);
+        return new JSONObject().put("ok", true);
+    }
+
+    private JSONObject swipe(JSONArray points, int ms) throws Exception {
+        int legs = points.length() - 1;
+        long down = SystemClock.uptimeMillis();
+        float x = (float) points.getJSONArray(0).getDouble(0);
+        float y = (float) points.getJSONArray(0).getDouble(1);
+        touch(down, MotionEvent.ACTION_DOWN, x, y);
+        for (long now = SystemClock.uptimeMillis(); now < down + ms; now = SystemClock.uptimeMillis()) {
+            double at = Math.min(0.9999, (now - down) / (double) ms) * legs;
+            int leg = (int) at;
+            JSONArray from = points.getJSONArray(leg);
+            JSONArray to = points.getJSONArray(leg + 1);
+            x = (float) (from.getDouble(0) + (to.getDouble(0) - from.getDouble(0)) * (at - leg));
+            y = (float) (from.getDouble(1) + (to.getDouble(1) - from.getDouble(1)) * (at - leg));
+            touch(down, MotionEvent.ACTION_MOVE, x, y);
+            SystemClock.sleep(8);
+        }
+        x = (float) points.getJSONArray(legs).getDouble(0);
+        y = (float) points.getJSONArray(legs).getDouble(1);
+        touch(down, MotionEvent.ACTION_MOVE, x, y);
+        touch(down, MotionEvent.ACTION_UP, x, y);
+        return new JSONObject().put("ok", true);
+    }
+
+    private void press(int code) throws Exception {
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+            send(new KeyEvent(now, SystemClock.uptimeMillis(), action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD),
+                    action == KeyEvent.ACTION_DOWN ? KEY_TRIES : 1);
+        }
+    }
+
+    private JSONObject key(int code) throws Exception {
+        press(code);
+        return new JSONObject().put("ok", true);
+    }
+
+    /**
+     * As from a hardware keyboard: this display never gets the on-screen keyboard, which stays with the person. Letters that
+     * such a keyboard lacks (ä, €, emoji) are put into the focused field; the person's clipboard is never used for it.
+     */
+    private JSONObject type(String text) throws Exception {
+        KeyCharacterMap keys = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
+        KeyEvent[] events = text.matches("[\\x20-\\x7e\\n]*") ? keys.getEvents(text.toCharArray()) : null;
+        if (events != null) {
+            for (int i = 0; i < events.length; i++) send(events[i], i == 0 ? KEY_TRIES : 1);
+            return new JSONObject().put("ok", true);
+        }
+        return windows((automation, windows) -> {
+            AccessibilityNodeInfo field = null;
+            for (AccessibilityWindowInfo window : windows) {
+                AccessibilityNodeInfo root = window.getRoot();
+                if (field == null && root != null) field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            }
+            if (field == null || !field.isEditable()) throw new Refusal("conflict", "No text field on the second screen has the cursor. Tap one first.");
+            if (field.isPassword()) throw new Refusal("bad_request", "A password field takes plain ASCII here.");
+            String old = field.isShowingHintText() || field.getText() == null ? "" : field.getText().toString();
+            int from = field.getTextSelectionStart();
+            int to = field.getTextSelectionEnd();
+            if (from < 0 || to < 0 || from > old.length() || to > old.length()) from = to = old.length();
+            String next = old.substring(0, Math.min(from, to)) + text + old.substring(Math.max(from, to));
+            Bundle value = new Bundle();
+            value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next);
+            if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value)) throw new Refusal("unavailable", "This field takes no text that a plain keyboard lacks.");
+            Bundle cursor = new Bundle();
+            int at = Math.min(from, to) + text.length();
+            cursor.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, at);
+            cursor.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, at);
+            field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, cursor);
+            return new JSONObject().put("ok", true);
+        });
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static final class Refusal extends Exception {
+        final String code;
+        Refusal(String code, String message) { super(message); this.code = code; }
+    }
+
+    /** A system service that names the shell as its caller: made by the system context, it would say "android". */
+    @SuppressWarnings("unchecked")
+    private <T> T service(String name) throws Exception {
+        Object service = system.getSystemService(name);
+        for (Class<?> type = service.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (!field.getName().equals("mContext")) continue;
+                field.setAccessible(true);
+                field.set(service, shell);
+            }
+        }
+        return (T) service;
+    }
+
+    private static Object field(Object of, String name) throws Exception {
+        for (Class<?> type = of.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                Field field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                return field.get(of);
+            } catch (NoSuchFieldException next) { /* in a parent class */ }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    private static String command(List<String> command) throws Exception {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        process.getOutputStream().close();
+        ByteArrayOutputStream said = new ByteArrayOutputStream();
+        try (InputStream in = process.getInputStream()) {
+            byte[] buffer = new byte[4096];
+            for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) said.write(buffer, 0, n);
+        }
+        process.waitFor();
+        return said.toString("UTF-8");
+    }
+
+    private static String message(Throwable error) {
+        Throwable cause = error;
+        while (cause instanceof java.lang.reflect.InvocationTargetException && cause.getCause() != null) cause = cause.getCause();
+        return cause.getClass().getSimpleName() + (cause.getMessage() == null ? "" : ": " + cause.getMessage());
+    }
+}

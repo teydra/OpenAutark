@@ -459,9 +459,9 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 1,
-   "sha256": "25becb08840fe77f057bf7facc84c3680fd02273a9df0c1f7965660bd2fbfeb2",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "386511fdbbf6e3e6acf44f2cec4c4dbd9fc9ed821ce0636dfd6bbab256319e48",
+   "minApp": "0.3.76",
    "uses": [
     "devices.decide",
     "devices.list",
@@ -473,9 +473,9 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 1,
-   "sha256": "e1bb3c6a0b769c7614238dfe21eafb318bce5425f4241ba981709fd61a6a97b4",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "70e6053d22a69704c6743ce809d087eca0028580e070627d56b333e4b8553102",
+   "minApp": "0.3.76",
    "uses": [
     "devices.list",
     "knowledge.open",
@@ -545,9 +545,9 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 1,
-   "sha256": "d96fc45c3e6835db616ca4d6ef629b30945336cdbaaf3a71762d6ac5298399f9",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "d519de560e793eea6fa2e9128d0eb8fdff3e55ddc373bc06f60b0a8b0f6f4d0c",
+   "minApp": "0.3.76",
    "uses": [
     "knowledge.open",
     "phone.act",
@@ -562,6 +562,16 @@
     "phone.status",
     "phone.ui_tree",
     "tasks.save"
+   ]
+  },
+  "skills/devices/second-screen.md": {
+   "v": 1,
+   "sha256": "60830f1b03b5ea007908a1b7fa5a65cd9e509be2baf03e22eb42bf76e5641e56",
+   "minApp": "0.3.76",
+   "uses": [
+    "knowledge.open",
+    "phone.open",
+    "phone.ui_tree"
    ]
   },
   "skills/devices/shared-files.md": {
