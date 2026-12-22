@@ -5,7 +5,7 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { GRACE_MS, RunawayGuard, WARNING_MS } from '../../../src/runtime/agents/runaway.ts';
+import { GRACE_MS, RunawayGuard, SPENT_BYTES, spentMemory, WARNING_MS } from '../../../src/runtime/agents/runaway.ts';
 import { heavyFrom } from '../../../src/runtime/system/pc-memory.ts';
 import { commandsOf, type HeavyCommand, type UsageRow } from '../../../src/runtime/system/pc-usage.ts';
 
@@ -23,13 +23,14 @@ const COMMAND: UsageRow[] = [row(777, 50, 'pwsh.exe', 60), row(778, 777, 'node.e
 const APP: UsageRow[] = [row(60, 11, 'cmd.exe', 5), row(61, 60, 'node.exe', 60), row(62, 61, 'cmd.exe', 5), row(63, 62, 'node.exe', 5000)];
 
 function guarded(processes: UsageRow[] = [...BASE, ...COMMAND]) {
-  const state = { critical: true, now: 1_000_000, processes: processes as UsageRow[] | undefined, shells: new Set<number>(), ends: (count: number) => count, listed: () => {} };
+  const state = { critical: true, spent: false, now: 1_000_000, processes: processes as UsageRow[] | undefined, shells: new Set<number>(), ends: (count: number) => count, listed: () => {} };
   const told: Array<{ runId: string; text: string }> = [];
   const ended: number[][] = [];
   const guard = new RunawayGuard({
     now: () => state.now,
     runtime: RUNTIME,
     critical: () => state.critical,
+    spent: () => state.spent,
     leases: () => [{ pid: 50, owner: 'claude:run_a', turn: true }, { pid: 51, owner: 'claude:run_b', turn: true }, { pid: 60, owner: 'app', turn: false }, { pid: 65, owner: 'app' }],
     shells: () => state.shells,
     runs: () => [{ agentId: '1.1.1', runId: 'run_a' }, { agentId: '1.1.2', runId: 'run_b' }, { agentId: '1.1.3', runId: 'run_waiting', queued: 'memory' }],
@@ -66,6 +67,24 @@ test('22.12.2026, 12:19: a pwsh that read a 180 MB file as text held 2.5 GB whil
   await build.later(0);
   await build.later(GRACE_MS);
   assert.deepEqual([build.told, build.ended], [[], []], 'a type check of 1.3 GB goes on');
+});
+
+test('Windows\' commit is nearly gone: the command ends at the first measurement, and its turn hears it then; a fresh list still decides', async () => {
+  const f = guarded([...BASE, row(777, 50, 'pwsh.exe', 2560), row(790, 51, 'pwsh.exe', 1600)]);
+  f.state.spent = true;
+  f.state.processes = BASE; // it ended by itself meanwhile
+  await f.later(0);
+  assert.deepEqual([f.ended, f.told], [[], []]);
+  f.state.processes = [...BASE, row(777, 50, 'pwsh.exe', 2560), row(790, 51, 'pwsh.exe', 1600)];
+  await f.later(10_000);
+  assert.deepEqual(f.ended, [[777]], 'the biggest first');
+  assert.deepEqual(f.told.map((line) => [line.runId, /^Autark ended a command/.test(line.text)]), [['run_a', true]]);
+  const warned = guarded();
+  await warned.later(0);
+  warned.state.spent = true;
+  await warned.later(5000);
+  assert.deepEqual(warned.ended, [[777, 778]], 'a grace that runs ends too');
+  assert.deepEqual([spentMemory({ commit: () => SPENT_BYTES - 1 }), spentMemory({ commit: () => SPENT_BYTES }), spentMemory({ commit: () => undefined })], [true, false, false]);
 });
 
 test('the grace never shrinks: a measurement sooner than that, by this company or another, ends nothing and does not start it again', async () => {

@@ -153,7 +153,7 @@ test('a start asks at once only the account that has no stored list, and everyon
 
   const first = setup();
   first.accounts.upsert(account('acc_claude', 'claude'), false);
-  first.engine('claude').lists.set('claude', [{ model: 'claude-opus-5-5', name: 'Claude Opus 5.5' }]);
+  first.engine('claude').lists.set('claude', [{ model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: [] }]);
   await first.catalog.refresh({ startup: true });
   assert.deepEqual(first.engine('claude').calls, ['acc_claude']);
 });

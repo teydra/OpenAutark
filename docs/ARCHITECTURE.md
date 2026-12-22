@@ -324,13 +324,13 @@ watcher's ring and morning-pass timers §4.3).
   company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
   one company asks for, every company gives.
   All of Autark has one memory budget per PC: half of the RAM, 3 GB at least; it is automatic, there is no setting for it.
-  Over it, and only while memory is low too (below twice those marks), further splits nobody waits for are held, ten minutes
+  Over it, and only while memory is low too (RAM below twice its mark, commit below 4 GiB: room for one heavy command), further splits nobody waits for are held, ten minutes
   at most; a person's turn, an agent's own turn and an awaited split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
-  trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute, and only while turns work and the PC uses more
+  trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute (every 10 s while memory is critical), and only while turns work and the PC uses more
   than the budget. No engine, no turn and no App's server is stopped for memory. Only a command that a turn's engine started in a
   shell, or the shell tool's own, goes when it holds a quarter of the budget (`heavyFrom`) while memory is critical: its turn
-  hears it first, and 30 s to 2 min later it is ended if a fresh process list still shows it that big below this runtime; an older warning is given anew
-  (`agents/runaway.ts`). Low disk space is information in the agent's
+  hears it first, and 30 s to 2 min later it is ended if a fresh process list still shows it that big below this runtime; an older warning is given anew;
+  below 512 MiB of commit (`SPENT_BYTES`) it ends at the first measurement, without that grace (`agents/runaway.ts`). Low disk space is information in the agent's
   volatile environment (`context/environment.ts`, below 2 GB), so it can keep working and make room. Actual write
   failures follow the normal error paths. An agent homed on another linked CEO PC runs its turns there: `pump()`/`idle()` skip it
   here, and its due wakes are handed to that PC (`devices/sync/home.ts`, §8).

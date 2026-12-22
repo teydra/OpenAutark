@@ -120,7 +120,7 @@ test('after a restart: a start counts until its engine is up, so the next parts 
 });
 
 test('over its budget Autark leaves the last stretch to the person\'s programs: a part waits, an own turn starts', async () => {
-  for (const [readings, low] of [[{ free: 4000, commit: 2000 }, true], [{ free: 1000, commit: 9000 }, true], [{ free: 1100, commit: 2100 }, false], [{ free: 2000 }, true], [{ free: 2100 }, false]] as const) {
+  for (const [readings, low] of [[{ free: 4000, commit: 4000 }, true], [{ free: 1000, commit: 9000 }, true], [{ free: 1100, commit: 4200 }, false], [{ free: 2000 }, true], [{ free: 2100 }, false]] as const) {
     const f = await gateAt({ ...readings, used: 7000 });
     await f.parts(1);
     assert.deepEqual([f.started, f.notes.map((note) => note.short)], low ? [[], ['budget']] : [['p1'], []], JSON.stringify(readings));

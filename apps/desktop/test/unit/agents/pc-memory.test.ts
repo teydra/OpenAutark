@@ -31,7 +31,7 @@ interface Turn { person?: boolean; parent?: string }
 function pc(t: TestContext, options: { folder?: boolean } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'pc-memory-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const state = { now: 1_000_000, free: 8 * GIB, inUse: undefined as number | undefined, dead: new Set<number>(), usage: undefined as PcUsage | undefined, listing: undefined as Promise<void> | undefined, measured: 0, awaited: new Set<string>() };
+  const state = { now: 1_000_000, free: 8 * GIB, inUse: undefined as number | undefined, critical: false, dead: new Set<number>(), usage: undefined as PcUsage | undefined, listing: undefined as Promise<void> | undefined, measured: 0, awaited: new Set<string>() };
   const checks = new Set<() => void>();
   let pids = 100;
   const company = (id: string) => {
@@ -42,7 +42,7 @@ function pc(t: TestContext, options: { folder?: boolean } = {}) {
     let relieved = 0;
     const memory = new PcMemory({
       ...(options.folder === false ? {} : { dir }), id, pid, now: () => state.now, alive: (other) => !state.dead.has(other), total: TOTAL,
-      relieve: async () => { relieved += 1; }, inUse: () => state.inUse,
+      relieve: async () => { relieved += 1; }, inUse: () => state.inUse, critical: () => state.critical,
       measure: async () => { state.measured += 1; await state.listing; return state.usage; }, onHeavy: (found) => heavy.push(found),
     });
     const gate = new TurnMemoryGate({
@@ -303,6 +303,22 @@ test('what may be a heavy command goes to the company it runs below, once per me
   assert.deepEqual([a.heavy, b.heavy], [[[]], [[command]]], 'less than a quarter of the budget is not worth a word');
   await f.pass(2 * BEAT_MS);
   assert.equal(b.heavy.length, 1);
+});
+
+test('while memory is critical the PC is measured at every beat, and who measured looks at it at once', async (t) => {
+  const f = pc(t);
+  const a = f.company('first');
+  f.state.usage = { bytes: 7 * GIB, heavy: [{ runtime: a.pid, root: 776, pid: 777, created: 5, name: 'pwsh', bytes: 2.5 * GIB }] };
+  await a.run('a1');
+  await f.pass(6 * BEAT_MS);
+  const calm = f.state.measured;
+  assert.ok(calm <= 3, 'every half a minute over the budget');
+  f.state.critical = true;
+  const heard = a.heavy.length;
+  await f.pass(BEAT_MS);
+  assert.deepEqual([f.state.measured - calm, a.heavy.length - heard, a.heavy.at(-1)?.[0]?.pid], [1, 1, 777]);
+  await f.pass(3 * BEAT_MS);
+  assert.equal(f.state.measured - calm, 4);
 });
 
 test('one company lists the processes at a time; one that hangs or dies holds the others only until its listing is given up', async (t) => {
