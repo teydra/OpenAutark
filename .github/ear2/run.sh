@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The stages of the second ear (throwaway, ci/hey-autark-ear2-*): run.sh <stage> [arguments], one job each. What a stage makes
-# for others goes to $W/out and becomes the artifact named after it, spaces as "-"; a file "done" in it says it is whole.
+# for others goes to $W/out and becomes the artifact named after it, spaces as "-", or as its last word as:<name> says; a file
+# "done" in it says it is whole.
 set -euo pipefail
+case "${!#}" in as:*) set -- "${@:1:$#-1}" ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); HOT=$REPO/apps/android/hotword
 mkdir -p "$W"/{out,down}; cd "$W"
 HF=https://huggingface.co; export HOT W

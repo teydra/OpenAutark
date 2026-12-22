@@ -1,5 +1,4 @@
 # at once: 1
-talk choose 2 10
-others supertonic de
-others supertonic en
-pocket 0 40
+talk train 3 10
+train 4000 128 1,2,4,8,4,2 2 talk-train-3-10 talk-choose-2-10 voices-de-60 voices-en-1 others-supertonic-de as:net0
+measure choose de 60 3 net0 - others-supertonic-de as:measure0
