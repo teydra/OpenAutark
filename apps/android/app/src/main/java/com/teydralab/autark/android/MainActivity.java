@@ -212,9 +212,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 runOnUiThread(() -> { if (!isDestroyed()) voiceLive(on, on ? "call" : null, connected); });
             }
             @android.webkit.JavascriptInterface public void log(String line) { Log.i("silent", line); }
+            @android.webkit.JavascriptInterface public void mend(String why) { runOnUiThread(() -> CallSound.mend(why, true)); }
         }, "T");
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
         web.loadUrl("https://probe.local/");
+        CallSound.listen(state -> Log.i("silent", "sound " + state));
         pageUp = true;
         registerReceiver(new android.content.BroadcastReceiver() {
             @Override public void onReceive(android.content.Context context, Intent intent) { if (web != null) web.evaluateJavascript(intent.getStringExtra("js"), null); }

@@ -4,7 +4,7 @@ import { startMedia, type LegAudio, type LegPeer, type MediaLeg, type MediaLegDe
 import { analyserMeter } from '../apps/desktop/src/ui/chat/call/speaking.ts';
 import { openVoiceOut } from '../apps/desktop/src/ui/chat/call/voice-out.ts';
 
-declare const T: { voice(on: boolean, connected: boolean): void; log(line: string): void };
+declare const T: { voice(on: boolean, connected: boolean): void; log(line: string): void; mend?(why: string): void };
 const say = (line: string) => T.log(line);
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const peers: RTCPeerConnection[] = [];
@@ -61,7 +61,9 @@ const deps = (): MediaLegDeps => ({
   now: () => performance.now(),
   every: (ms, fn) => { const timer = setInterval(fn, ms); return () => clearInterval(timer); },
   wait,
-});
+  // the repaired app alone has it: its CallSound, which logs what it says by itself
+  ...(T.mend ? { phone: { watch: () => () => undefined, mend: (why: string) => { say('mend ' + why); T.mend!(why); } } } : {}),
+} as MediaLegDeps);
 
 async function facts(): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = { vis: document.visibilityState, ctx: output?.state, tone: toneContext?.state };
@@ -107,6 +109,7 @@ const rig = {
     audio.srcObject = stream;
     void audio.play().then(() => say('replay ok'), (error) => say('replay failed ' + error));
   },
+  pause() { audio?.pause(); },
   play() { void audio?.play().then(() => say('play ok'), (error) => say('play failed ' + error)); },
   control(event: unknown) { for (const fn of listeners) fn({ callId: 'call_rig', event }); },
   renew() { rig.control({ type: 'autark.voice_renew' }); },
