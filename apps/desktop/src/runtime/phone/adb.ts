@@ -13,10 +13,11 @@
 // or accepts raw commands from an agent (fixed maintenance: maintenance.ts, SDK: sdk-tools.ts).
 
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import type { Logger } from '../contracts.ts';
 import type { CliId, Executable } from '../accounts/executables.ts';
-import type { Supervisor } from '../system/supervisor.ts';
+import type { Lease, Supervisor } from '../system/supervisor.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { NearbyPhone } from '../../shared/model/phone.ts';
 import { finite } from '../computer/geometry.ts';
@@ -57,6 +58,8 @@ export interface AdbDeps {
 const DUMP_PATH = '/data/local/tmp/workforce-ui.xml';
 /** Over ADB an app opens by its package; the name under its icon works through the Autark app. */
 const OPEN_BY_NAME_ADB = 'Over ADB I open an app by its package (phone.apps lists them); the name under its icon works on a phone with the Autark app.';
+/** The one folder adb's own user may write and start from; no app on the phone can. */
+const DISPLAY_DIR = '/data/local/tmp';
 const MAX_EDGE = 1600;
 const REUSE_MS = 1000;
 
@@ -160,7 +163,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     if (open) return open.package ? { pkg: open.package.trim() } : undefined;
     const device = await this.pick(serial);
     this.admit(step);
-    const { stdout } = await this.run(['-s', device, 'shell', 'dumpsys -t 2 window displays | grep -m1 "mCurrentFocus=Window"; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME'], { timeoutMs: 7_000, allowFailure: true });
+    const { stdout } = await this.run(['-s', device, 'shell', 'dumpsys -t 2 window displays | grep -E "Display: mDisplayId=|mCurrentFocus="; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME'], { timeoutMs: 7_000, allowFailure: true });
     return parseFrontApp(text(stdout));
   }
 
@@ -263,6 +266,31 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   }
 
   emulator(args: EmulatorArgs, signal: AbortSignal): Promise<unknown> { return this.sdk.emulator(args, signal); }
+
+  /** Starts the second screen's helper on this phone (2.1.98; its lines: second-screen-helper.ts) as adb's own user, whose rights a screen
+   *  of its own takes. Its file stays there under its content's name and is sent once. `sdk` alone: this Android is older than `minSdk`,
+   *  nothing was sent or started. The helper ends with its adb process: cable out, Autark gone, lease released. */
+  async startDisplay(serial: string, jar: { file: string; name: string; bytes: number }, minSdk: number, step?: PhoneStepOptions): Promise<{ sdk: number; lease?: Lease }> {
+    const { supervisor } = this.deps;
+    if (!supervisor) throw new WorkforceError('unavailable', 'Phone control is not set up in this runtime.');
+    const device = await this.pick(serial);
+    const remote = `${DISPLAY_DIR}/${jar.name}`;
+    this.admit(step);
+    const [sdk, bytes] = text((await this.shell(device, [`getprop ro.build.version.sdk; stat -c %s ${remote} 2>/dev/null; true`])).stdout).trim().split(/\s+/).map(Number);
+    if (!(sdk >= minSdk)) return { sdk: sdk || 0 };
+    if (bytes !== jar.bytes) {
+      // Sent beside and then renamed: a second agent that starts meanwhile finds the whole file or none.
+      const part = `${DISPLAY_DIR}/autark-display-${randomBytes(4).toString('hex')}.part`;
+      await this.run(['-s', device, 'push', jar.file, part], { timeoutMs: 60_000 });
+      await this.shell(device, [`rm -f ${DISPLAY_DIR}/autark-display-*.jar; chmod 444 ${part} && mv -f ${part} ${remote}`]);
+    }
+    const adb = await this.locate();
+    if (!adb) throw new WorkforceError('unavailable', 'adb is not on this PC any more.');
+    this.admit(step);
+    // No terminal (-T): its lines come through unchanged. exec: the helper itself hears it when adb hangs up.
+    const command = `CLASSPATH=${remote} exec app_process / com.teydra.autark.display.PhoneDisplay`;
+    return { sdk, lease: supervisor.spawn({ command: adb, args: ['-s', device, 'shell', '-T', command], owner: 'adb', kind: 'light', stdio: ['pipe', 'pipe', 'pipe'] }) };
+  }
 
   // ------------------------------------------------------------------ internals
 
