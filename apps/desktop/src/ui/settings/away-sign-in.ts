@@ -90,10 +90,8 @@ export const besideAwaySignIn = (id: string): void => { closed.add(id); };
 export function signedIn(id: string): void {
   const sheet = awaySignIn.peek();
   if (!closed.delete(id) && sheet?.id !== id) return;
-  if (sheet?.id === id) {
-    awaySignIn.value = null;
-    sendNative({ t: 'signin.done', id });
-  }
+  if (sheet?.id === id) awaySignIn.value = null;
+  sendNative({ t: 'signin.done', id }); // also for a closed sheet: its page may still lie over the app
   pushToast({ title: `${accounts.peek().find((account) => account.id === id)?.label ?? 'Account'} signed in` });
 }
 
