@@ -11,7 +11,7 @@
 //   the tasks/todos methods – it ends with the person's answer (REVIEW-2 11);
 // - every other method that changes something passes the switch it declares (a tool call of its kind passes the same):
 //   an agent's `wf` through the same gate (open, or the approval request and its wait, or closed); a session without an
-//   agent's name has nobody to ask for, so only what is open passes. In Trust AI mode the gate opens all but its three switches.
+//   agent's name has nobody to ask for, so only what is open passes. In Trust AI mode the gate opens everything but a feedback set to no.
 // 02.12.2026 (task_52zcqqxn): while a running turn of the calling agent works on a task someone else ended or gave away
 // (tasks/taken.ts), its `wf` makes no change that is not open – the same stop as the tool registry's (tools/task-taken.ts):
 // in Demo Workshop the key went into the vault and the account was added by `wf call` after the to-do was dropped.

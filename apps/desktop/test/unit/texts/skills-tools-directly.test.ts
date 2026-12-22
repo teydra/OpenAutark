@@ -11,18 +11,23 @@ const NO_TOOL = new Set([
   'models.list', // only for {"refresh":true}: the tool has no refresh
   'agents.get', 'rpc.methods',
   'voice.localModels', 'voice.pullLocal',
-  'agents.voices', // a tool now; stays only while agent-portrait still says `wf call` (#527 / #541 change that line)
+  'agents.voices', // a tool now; stays only while team/portrait (was agent-portrait) still says `wf call` (#527 / #541 change that line)
 ]);
 
-test('shipped skills call a tool directly, not through `wf call`', () => {
+test('shipped skills and their pages call a tool directly, not through `wf call`', () => {
   const skills = path.join(RESOURCES, 'skills');
   const found: string[] = [];
+  let pages = 0;
   for (const name of readdirSync(skills)) {
-    const file = path.join(skills, name, 'SKILL.md');
-    if (!existsSync(file)) continue;
-    for (const [, method] of readFileSync(file, 'utf8').matchAll(/wf call ([a-z]+\.[A-Za-z_]+)/g)) {
-      if (!NO_TOOL.has(method!)) found.push(`${name}: wf call ${method}`);
+    if (!existsSync(path.join(skills, name, 'SKILL.md'))) continue;
+    // 2.1.89: a page (a top-level .md beside SKILL.md, knowledge.open <skill>/<page>) is read the same way.
+    for (const page of readdirSync(path.join(skills, name)).filter((file) => file.endsWith('.md'))) {
+      if (page !== 'SKILL.md') pages++;
+      for (const [, method] of readFileSync(path.join(skills, name, page), 'utf8').matchAll(/wf call ([a-z]+\.[A-Za-z_]+)/g)) {
+        if (!NO_TOOL.has(method!)) found.push(`${name}/${page}: wf call ${method}`);
+      }
     }
   }
+  assert.ok(pages > 20, `${pages} pages read`);
   assert.deepEqual(found, []);
 });

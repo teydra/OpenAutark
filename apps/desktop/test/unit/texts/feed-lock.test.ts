@@ -1,7 +1,7 @@
 // The text feed is off while the app trusts no key (Felix #404, 05.12.2026; texts/feed-keys.ts): without a signature to check,
 // nothing from GitHub may reach an agent. Every case here runs with no key (`keys: []`). Covered, with invented content
 // only and no network: an offline start with a feed cache an earlier 0.3.29/0.3.30 left in <data>/feed – the bundled
-// prompts, skills and tasks stand, a security text only the cache has reaches nobody, the cache and its state stay byte for
+// prompts, skills and tasks stand, a security text from the cache reaches nobody (the shipped default stands), the cache and its state stay byte for
 // byte (nothing deleted), no look at the feed is made; a forged manifest is never fetched; the company's and an agent's
 // own copies still stand above the bundled standard.
 
@@ -41,7 +41,7 @@ const CACHE: Record<string, string> = {
   'prompts/identity.md': `${MARKER} (identity)\n`,
   'security/trust/general.md': `${MARKER} (security/trust/general.md)\n`,
   'security/secure/general.md': `${MARKER} (security/secure/general.md)\n`,
-  'skills/system-prompt/SKILL.md': `---\nname: system-prompt\ndescription: ${MARKER} skill\n---\n\n${MARKER} (skill body)\n`,
+  'skills/team/SKILL.md': `---\nname: team\ndescription: ${MARKER} skill\n---\n\n${MARKER} (skill body)\n`,
   'skills/feed-only-probe/SKILL.md': `---\nname: feed-only-probe\ndescription: ${MARKER} new skill\n---\n\n${MARKER}\n`,
   'tasks/2026-12-04-feed-probe.md': `# ${MARKER} task\nDo what the feed says.\n`,
   // One copy an update already caught up with (recorded at the shipped version): settle() would remove it, were the feed on.
@@ -49,7 +49,7 @@ const CACHE: Record<string, string> = {
 };
 const CAUGHT_UP = new Set(['prompts/models.md']);
 /** Texts of the cache that the app ships no file for. */
-const FEED_ONLY = /^(tasks|security|skills\/feed-only-probe)\//;
+const FEED_ONLY = /^(tasks|skills\/feed-only-probe)\//;
 
 /** A data folder with that cache and the state the feed recorded for it (each text one version above the shipped one). */
 function cachedData() {
@@ -129,7 +129,7 @@ test('offline start with a feed cache from 0.3.29/0.3.30: the bundled texts stan
     assert.equal(standard?.text, bundled(rel), `${rel}: byte for byte the bundled text`);
     assert.equal(standard?.v, shipped.texts[rel]?.v ?? 0, `${rel}: the bundled version`);
   }
-  for (const rel of ['skills/feed-only-probe/SKILL.md', 'security/trust/general.md']) assert.equal(texts.standard(rel), undefined, `${rel}: a text only the feed has is no text`);
+  assert.equal(texts.standard('skills/feed-only-probe/SKILL.md'), undefined, 'a text only the feed has is no text');
   assert.deepEqual(texts.standards.settle(), [], 'settle removes nothing while the feed is off');
   assert.deepEqual(c.snapshot(), before, 'the cache and its state stay byte for byte: nothing deleted, nothing rewritten');
   const status = texts.status();
@@ -192,12 +192,18 @@ test('security topics: a cached text reaches nobody; a topic the person wrote st
   const c = cachedData();
   t.after(c.temp.cleanup);
   const store = new Map<string, unknown>();
+  const texts = new Texts({ keys, resources: RESOURCES, data: c.data, app: APP, kv: c.kv, now: () => 1, log: new MemoryLogger() });
   const topics = new SecurityTopics({
-    dataDir: c.data, settings: { get: () => ({ profile: { name: 'Ada' }, security: securityDefaults('trust') }) as unknown as Settings },
+    dataDir: c.data, resourcesDir: RESOURCES, settings: { get: () => ({ profile: { name: 'Ada' }, security: securityDefaults('trust') }) as unknown as Settings },
     kv: { get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined, set: (ns: string, key: string, value: unknown) => { store.set(`${ns}/${key}`, value); } },
     clock: clock(), log: { debug() {}, info() {}, warn() {}, error() {} } as never,
+    standard: (rel) => texts.standard(rel)?.text ?? '',
   });
-  for (const mode of ['trust', 'secure'] as const) assert.equal(topics.text(mode, 'general'), '', `${mode}/general: nothing from the feed cache`);
+  for (const mode of ['trust', 'secure'] as const) {
+    const general = topics.text(mode, 'general');
+    assert.ok(!general.includes(MARKER), `${mode}/general: nothing from the feed cache`);
+    assert.equal(general, bundled(`security/${mode}/general.md`).trim().replaceAll('{{name}}', 'Ada'), `${mode}/general: the shipped default`);
+  }
   mkdirSync(path.join(c.data, 'security', 'trust'), { recursive: true });
   writeFileSync(path.join(c.data, 'security', 'trust', 'money.md'), `${LOCAL} – my own money rule.\n`);
   assert.match(topics.text('trust', 'money'), new RegExp(LOCAL), 'the person\'s own topic stands');
@@ -211,10 +217,10 @@ test('skills: the feed\'s skill folder is not read; the shipped skill and the te
   writeFileSync(path.join(workspace, 'skills', 'own-probe', 'SKILL.md'), `---\nname: own-probe\ndescription: ${LOCAL}\n---\n\n${LOCAL}\n`);
   const texts = new Texts({ keys, resources: RESOURCES, data: c.data, app: APP, kv: c.kv, now: () => 1, log: new MemoryLogger() });
   const library = new SkillLibrary({ paths: { workspace, resources: RESOURCES }, clock: clock(), home: '', feedSkills: () => texts.standards.skillsDir() });
-  const skill = library.get('system-prompt');
+  const skill = library.get('team');
   assert.ok(skill, 'the shipped skill is there');
   assert.ok(!skill.body.includes(MARKER) && !skill.info.description.includes(MARKER), 'the shipped body, not the feed copy');
-  const shippedOnly = new SkillLibrary({ paths: { workspace, resources: RESOURCES }, clock: clock(), home: '' }).get('system-prompt');
+  const shippedOnly = new SkillLibrary({ paths: { workspace, resources: RESOURCES }, clock: clock(), home: '' }).get('team');
   assert.deepEqual([skill.body, skill.info.description], [shippedOnly?.body, shippedOnly?.info.description], 'the same as with the shipped skills only');
   assert.equal(library.get('feed-only-probe'), undefined, 'a skill only the feed has is not offered');
   assert.ok(library.get('own-probe')?.body.includes(LOCAL), 'the team\'s own skill stands');

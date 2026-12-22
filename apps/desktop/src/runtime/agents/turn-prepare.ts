@@ -27,7 +27,7 @@
 // advances cursors (turn-finish does that).
 
 import type { PromptParts, RuntimeServices, RouteRequest } from '../contracts.ts';
-import type { ModeInfo } from '../../shared/model/knowledge.ts';
+import type { ModeInfo, RecallPiece } from '../../shared/model/knowledge.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
@@ -216,6 +216,31 @@ function previousAttempt(services: RuntimeServices, plan: TurnPlan, request: Tur
   }
 }
 
+/** How long a turn waits for recall at most: one queued behind a first read of all notes or other agents' searches must not hold
+ *  the turn back – the plain search stands in, and the read it waited for serves the next turn. */
+export const RECALL_WAIT = 3000;
+
+/** What a turn without a session starts with from before beside its history: recall's pieces for its focus (knowledge/recall.ts);
+ *  undefined when there is no recall here, it failed or took too long – then a plain search of my chats stands in (context/fresh-start.ts). */
+export async function recallFor(services: RuntimeServices, plan: Pick<TurnPlan, 'focus' | 'agent' | 'conversationId'>): Promise<RecallPiece[] | undefined> {
+  const focus = plan.focus?.trim();
+  const knowledge = services.knowledge as RuntimeServices['knowledge'] | undefined; // a bare runtime (tests, a call bridge) has none
+  if (!focus || !knowledge?.recall) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), RECALL_WAIT); });
+  try {
+    const pieces = await Promise.race([knowledge.recall(focus, { agentId: plan.agent.id, ...(plan.conversationId ? { conversationId: plan.conversationId } : {}) }), late]);
+    if (pieces !== 'late') return pieces;
+    services.log.warn('recall took too long; the turn starts with a plain search', { agentId: plan.agent.id, waitedMs: RECALL_WAIT });
+    return undefined;
+  } catch (error) {
+    services.log.warn('recall failed; the turn starts with a plain search', { agentId: plan.agent.id, error: String(error) });
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The prompt for a turn on a new session: its live sections without the old session's context size, `volatile` joined again. */
 function freshPrompt(prompt: PromptParts): PromptParts {
   const sections = withoutContextLine(prompt.sections ?? []);
@@ -292,7 +317,9 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // After a compaction not yet taken up the record opens with the handover's own header (after-compaction.md), else with the
   // history one (projection.ts); neither says how the session began.
   const head = foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
+  const recalled = session || prefix ? undefined : await recallFor(services, plan);
   const before = session || prefix ? [] : freshStart(services, {
+    ...(recalled ? { recalled } : {}),
     agentId: plan.agent.id, thread: plan.thread, head, focus: plan.focus, given: delta.shown, asText: !engine.caps.history, ...(lane ? { orders: open ?? null } : {}),
     ...(plan.conversationId ? { unseen: { conversationId: plan.conversationId, after: plan.memberCursor } } : {}),
     // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).

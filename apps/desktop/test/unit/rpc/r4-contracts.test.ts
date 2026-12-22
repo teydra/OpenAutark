@@ -56,7 +56,7 @@ test('media for every phone; backups over a secure transport only (Einfach-Runde
     assert.ok(allowedScope(table.get(method)!.rule, { kind: 'owner' }), `${method} open to the owner`);
   }
   for (const method of ['media.list', 'media.describe']) assert.ok(allowedScope(table.get(method)!.rule, device(false)), `${method} for every phone`);
-  assert.equal(table.get('agents.derive'), undefined, 'Duplicate is the skill agent-duplicate, not a method');
+  assert.equal(table.get('agents.derive'), undefined, 'Duplicate is the skill page team/duplicate, not a method');
   for (const method of ['system.backup', 'system.restore']) {
     assert.ok(allowedScope(table.get(method)!.rule, device(true)), `${method}: a secure phone`);
     assert.ok(!allowedScope(table.get(method)!.rule, device(false)), `${method}: never over plain LAN http`);

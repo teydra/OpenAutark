@@ -1,5 +1,5 @@
 // The security decision (owner 19.11.2026, Sicher-Runde): from the company's security settings (effective(), so Trust AI
-// mode reads only its three switches) and one request – a switch, maybe a path or an app – whether the step is open, asks
+// mode reads only the feedback switch and asks for nothing, CEO 21.12.2026) and one request – a switch, maybe a path or an app – whether the step is open, asks
 // the person first, or is closed for good. Pure but for the file system resolving real paths (realPath): no settings store, no clock.
 // The company's own folders (open in every mode): the workspace, the agent's home <data>/agents/<id>, <data>/memory, the
 // temp folders; reading also the shipped resources and the data folder's documented parts (FX1 19.11.2026: never
@@ -144,8 +144,8 @@ function isSetup(places: Places, agentId: string, target: string): boolean {
 const allow = (value: 'yes' | 'ask'): Verdict => (value === 'yes' ? 'open' : 'ask');
 
 /**
- * The decision for one request under `settings` – pass effective(securityOf(settings)), so Trust AI mode reads only its
- * switches. A relative path counts from the workspace.
+ * The decision for one request under `settings` – pass effective(securityOf(settings)), so Trust AI mode is open but for
+ * a feedback set to no. A relative path counts from the workspace.
  */
 export function decide(settings: SecuritySettings, places: Places, input: CheckInput): Decision {
   const secure = settings.mode === 'secure';

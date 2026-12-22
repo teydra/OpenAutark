@@ -229,7 +229,7 @@ const MAIL = /\b(e-?mails?|mail|mailbox|smtp|imap|inbox|bounces?|postfach)\b/i;
 
 /** The mail line – only for a mail query and only while no app.<id>.send is usable here, so it never reads as a setup step (G1). */
 const mailHint = (query: string, usable: readonly ToolSpec[]): string => MAIL.test(query) && !usable.some((spec) => /^app\.[^.]+\.send$/.test(spec.name))
-  ? 'My mail tools (app.<name>.send, reply, search, read) come from a mailbox in <data>/connectors/mail.json – address plus password as secret://<id>, skill connect-apps; it connects within a second, and its Sent folder then holds every mail I send.'
+  ? 'My mail tools (app.<name>.send, reply, search, read) come from a mailbox in <data>/connectors/mail.json – address plus password as secret://<id>, knowledge.open autark/connected-apps; it connects within a second, and its Sent folder then holds every mail I send.'
   : '';
 
 /** A query about a phone (17.11.2026: an agent asked the person for an SMS code while no phone was linked). */

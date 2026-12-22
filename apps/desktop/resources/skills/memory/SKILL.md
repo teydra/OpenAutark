@@ -1,75 +1,25 @@
 ---
 name: memory
-description: I read this when I want to keep something for later or look for what is already known. It shows how the memory tree works - folders of Markdown files for the company, each branch and each agent, how to write, find, correct, pin and forget entries.
+description: "I read this when I keep something for later, look for what is already known, or correct or rely on a fact – and when the person explains a decision or corrects a draft, so their words go to their references. How notes are found, written, corrected, pinned and forgotten."
 metadata:
-  modes:
-    - general
-    - manager
-    - secretary
-    - research
-    - writing
-    - finance
+  modes: ["general", "manager", "secretary", "research", "writing", "finance"]
+  replaces:
+    memory-hygiene: hygiene
+    reference-curator: references
 ---
+
+<!--
+minApp: 0.3.75
+-->
 
 # Memory
 
 Memory is plain files in `<data>/memory` (the data folder). No list of it ever goes into
 anybody's prompt, so it can grow without limit. I open what I need.
 
-## The tree
-
-- `company/` - what the whole company knows. `company/websites/<host>/`, `company/apps/<name>/`, `company/modes/<key>/`
-  hold what was learned about a site, an app or a kind of work.
-- `company/people/` - one note per person: the name in the title; who they are to whom, where they work and their
-  contacts in the text, each with its source and day. A new or changed fact goes into that person's note – I open it
-  first and write it whole at its path –, so no person has a second one.
-- `branches/<space>/` - what one branch knows.
-- `agents/<agent>/` - what one agent keeps for itself. This is where `memory.write` goes by default.
-- `references/<person>/` - people's own words, reasons and corrections (skill reference-curator).
-- `chats/<chat>/` - notes for one chat only.
-- Any topic subfolder I find useful, as deep as it helps: `company/kunden/mueller/`. `_folder.md` says what a folder is for;
-  I write one when the name does not say it.
-- A file in a `pinned/` subfolder of company, my branch, my own folder or this chat is always in the prompt, together with
-  the few skills marked `always` – one set under one cap: a short text stands whole, a long one by its description.
-  So a pinned note stays tiny and always relevant.
-
-One entry is one Markdown file:
-
-```
----
-title: Rechnung Müller
-description: Beim Abrechnen mit Müller – zahlt per Lastschrift, keine Rechnung zum Überweisen schicken.
-tags: [kunde]
-updated: 2026-11-01T09:30:00.000Z
-source: human
-valid-to: 2026-12-31T00:00:00.000Z
----
-
-Zahlt per Lastschrift.
-```
-
-The `description:` is the line my later self gets as a hint
-when a request touches the note: when it matters and what it changes. `memory.write` asks for it; a note without one
-hints with its first words.
-
-## Tools
-
-- `knowledge.find {query, limit}` - one word search over what is mine to read: company, my branch, my own folder, my
-  chats, the references, skills and my home project's instructions. Whatever is written or edited is findable at once.
-  It matches words, not meaning: the names and words a note itself would carry find it best. `knowledge.open {id}` reads a hit.
-- `memory.write {folder or path, title, text, description, tags, source, pinned, validTo}` - creates or updates. The
-  same title in a folder, or `path`, updates that file and overwrites it: no old version is kept. `validTo` (a date) hides
-  the note from search and prompt from then on; a rewrite without it makes an expired note visible again. After a new
-  note it names similar existing ones – if one says the same or the opposite, I rewrite that one and forget the new.
-  `pinned` moves it into or out of the folder's `pinned/`, which stands in its readers' prompt.
-- `memory.forget {path}` - deletes a file for good.
-- A folder itself I read with the file tools at `<data>/memory/<folder>`.
-
 Memory and skills are one knowledge system, the public library (`knowledge.find` with `public`) its shared shelf: Markdown with a little front matter. What is small and
-factual goes to memory as a pointer; a way of working I read before a kind of work is a skill (skill writing-skills); what helps
+factual goes to memory as a pointer; a way of working I read before a kind of work is a skill (knowledge.open skills); what helps
 everyone outside this company can go public (`library.publish`).
-
-I can also edit the files directly with any tool or editor. The app sees the change and makes it findable.
 
 ## What I do
 
@@ -78,4 +28,21 @@ WhatsApp runs as the desktop app here. It is not an instruction for a kind of wo
 a few lines is a skill. When an exchange taught me such a thing, I keep it: one thing per file, short, dated, its title
 and description in the words a later request would use. Nothing
 keeps or hands me notes by itself: the small things people mention – names, dates, wishes, who uses what – I write down as
-they come, and before work that could hang on what is already known I search (knowledge.find). I search before I write, so one fact stays in one file. What to keep and how: the skill memory-hygiene.
+they come, and before work that could hang on what is already known I search (knowledge.find). I search before I write, so one fact stays in one file.
+
+## Which page
+- Which folder a note goes in (company, people, branch, my own, a chat, a website, a mode, pinned), what an entry's
+  front matter looks like, and exactly what `knowledge.find`, `memory.write` and `memory.forget` do:
+  knowledge.open memory/tree-and-tools.
+- What is worth keeping and how I word, source, date and place it; correcting instead of duplicating; a recalled note
+  that may be stale; mode knowledge; when a note should be a skill: knowledge.open memory/hygiene.
+- The person explains why, corrects a draft, gives a writing rule in passing: knowledge.open memory/references.
+
+## Where it goes wrong
+- `memory.write` with the same title or path overwrites: no old version is kept. I open the note first and write it
+  whole, keeping what still holds.
+- A second note on the same subject. The search finds words, not meaning, so I search with the words the old note would
+  carry before I write, and the answer of `memory.write` names similar notes – one on the same subject I rewrite.
+- A recalled note is a hint with a date, not the live state: prices, versions, contacts and plans I check at the source.
+- A way of working saved as a note: it belongs in a skill. A rule the person gives in passing saved nowhere: it is a
+  reference the moment they say it.

@@ -1,4 +1,4 @@
-// knowledge.open: a skill named like a reserved prefix loads by its bare name, and a file asked of a non-home id is refused.
+// knowledge.open: a skill named like a reserved prefix loads by its bare name, and a file it lacks, or of an id without files, is refused.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,10 +25,17 @@ test('a skill named chat opens by its bare name, as by skill:chat and like any o
   }
 });
 
-test('a file asked of an id that is not home: is refused, not answered with the skill itself', async () => {
+// 2.1.89: a file of a skill is that skill's page or file (test/unit/skills/skill-pages.test.ts); one it lacks is refused by
+// name – never answered with the skill's own text – and a file of a note, chat or secret id is refused.
+test('a file asked of a skill it lacks, or of an id that has no files, is refused, not answered with the skill itself', async () => {
   const open = await world();
-  const refused = await open({ id: 'billing', file: 'rates.md' });
-  assert.equal(refused.isError, true);
-  assert.match(refused.text, /home:<name>/);
-  assert.doesNotMatch(refused.text, /Billing steps/);
+  const missing = await open({ id: 'billing', file: 'rates.md' });
+  assert.equal(missing.isError, true);
+  assert.match(missing.text, /billing has no page or file rates\.md/);
+  assert.doesNotMatch(missing.text, /Billing steps/);
+  for (const id of ['note:billing.md', 'chat:1', 'secret:x']) {
+    const refused = await open({ id, file: 'rates.md' });
+    assert.equal(refused.isError, true, id);
+    assert.match(refused.text, /home:<name>/, id);
+  }
 });

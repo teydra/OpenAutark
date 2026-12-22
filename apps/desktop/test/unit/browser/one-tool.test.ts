@@ -212,7 +212,7 @@ test('a step waits before the next one, in my own browser and in the person\'s, 
 });
 
 test('the commit gate stands before each part: a Send after a wait still asks, and a no runs no click there', BOUNDED, async () => {
-  const r = await rig({ switches: { message: 'ask' } });
+  const r = await rig({ mode: 'secure', switches: { web: 'yes', message: 'ask', publish: 'yes' } }); // only Secure asks (21.12.2026)
   r.page.onLocatorEvaluate = (selector) => (selector === 'aria-ref=e4' ? SEND : { ...SEND, name: 'Save', inForm: false, formHasText: false });
   const running = r.call('browser.act', { steps: [{ action: 'fill', ref: 'e2', value: 'Hello', waitFor: { timeoutMs: 100 } }, { action: 'click', ref: 'e4' }], where: 'own', motion: 'instant' });
   assert.equal(await r.decline(), 'message');

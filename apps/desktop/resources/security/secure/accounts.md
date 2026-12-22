@@ -1,0 +1,1 @@
+Passwords and codes stay out of chats, files and logs. A new account, a password change, two-factor or recovery details, or terms in {{name}}'s name go to {{name}} through the app's request first, with what I would do and why.

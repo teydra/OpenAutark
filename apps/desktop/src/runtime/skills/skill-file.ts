@@ -32,6 +32,41 @@ export function skillAlways(data: Record<string, unknown>): boolean {
   return data.always === true || metadataOf(data).always === true;
 }
 
+/**
+ * 2.1.89 `metadata.replaces`: the old skills a merged one took in, each old name → the page it became ('' = the skill itself).
+ * A map (`app-settings: settings`) or a list (`app-guide`, `app-settings: settings`). Malformed names are left out.
+ */
+export function skillReplaces(data: Record<string, unknown>): Record<string, string> {
+  const raw = metadataOf(data).replaces ?? data.replaces;
+  const pairs: Array<[string, unknown]> = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? Object.entries(raw as Record<string, unknown>)
+    : stringList(raw).map((item): [string, string] => { const [old, page = ''] = item.split(/\s*:\s*/, 2); return [old, page]; });
+  const replaces: Record<string, string> = {};
+  for (const [old, page] of pairs) {
+    const name = old.trim().toLowerCase();
+    const target = typeof page === 'string' ? page.trim() : '';
+    if (MODE_KEY.test(name) && (target === '' || PAGE_NAME.test(target))) replaces[name] = target;
+  }
+  return replaces;
+}
+
+/** A skill text without the text feed's window comment ("<!-- minApp: 0.3.75 -->") it may start with: that is for the app, not the reader. */
+export function withoutWindow(body: string): string {
+  const comment = /^\s*<!--([\s\S]*?)-->[ \t]*(?:\r?\n)*/.exec(body);
+  return comment && /^\s*(?:minApp|maxApp):/m.test(comment[1]!) ? body.slice(comment[0].length) : body;
+}
+
+/** A page's name: its file name beside SKILL.md without `.md` (2.1.89). */
+export const PAGE_NAME =/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** A page file: a top-level Markdown file of a skill folder, not SKILL.md or README.md. */
+export const isPageFile = (file: string): boolean => /\.md$/i.test(file) && !/^(skill|readme)\.md$/i.test(file) && PAGE_NAME.test(file.slice(0, -3));
+
+/** A page's text as written: front matter with its description line when there is one, then the text word for word. */
+export function pageText(text: string, description: string): string {
+  const body = text.replace(/\r\n/g, '\n').replace(/\s+$/, '');
+  return description ? `---\ndescription: ${JSON.stringify(oneLine(description))}\n---\n\n${body}\n` : `${body}\n`;
+}
+
 /** Whitespace folded, control characters dropped (the description is one front matter line). */
 export function oneLine(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();

@@ -1,5 +1,5 @@
 // RPC handlers: the installation's backup/restore (a copy of the data folder, put back at the next start).
-// Duplicating an agent is the skill agent-duplicate, not a method.
+// Duplicating an agent is the skill page team/duplicate, not a method.
 // Owns: param checks. Backup/restore take paths on this PC
 // (absolute so they never resolve against the runtime's cwd) – the owner and, since 16.11.2026, the owner's own phone on
 // a secure transport ('settings': Settings › About on the phone; its pane reads the same paths, files-path.ts).

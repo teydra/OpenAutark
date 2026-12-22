@@ -24,6 +24,7 @@ import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloTe
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
+import { proxied } from '../../http/env-proxy.ts';
 import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, socketError, today } from './relay-wire.ts';
 
 export type { RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
@@ -38,7 +39,8 @@ export interface RelayClientDeps {
   now?: () => number;
 }
 
-const openSocket = (url: string) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, followRedirects: false });
+/** 2.1.87: through the environment's HTTP CONNECT proxy (HTTPS_PROXY, NO_PROXY – a cloud VM's only way out); none: direct as before. */
+const openSocket = (url: string, log?: Logger) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, followRedirects: false, ...proxied(url, (line, fields) => log?.warn(line, fields)) });
 const unavailable = (message: string) => new WorkforceError('unavailable', message);
 
 interface Pending { expect: string; resolve(frame: Record<string, unknown>): void; reject(error: Error): void; handle: unknown }
@@ -55,6 +57,7 @@ export class RelayClient {
   private ready = false;
   private status: RelayStatus = 'off';
   private error?: string;
+  private logged?: string; // the last failure reason logged: one line per new reason, not one per retry
   /** 18.11.2026: the server refused or closed a tunnel today – its daily byte budget is used up ('quota') or tunnels are
    * switched off ('off', the emergency stop). Only the fallback is gone; meeting and direct links go on. */
   private held?: { why: 'quota' | 'off'; day: string };
@@ -193,7 +196,7 @@ export class RelayClient {
     const url = this.url;
     if (!url || this.ws || this.stopped) return;
     let ws: WebSocket;
-    try { ws = (this.deps.socket ?? openSocket)(url); } catch (error) { this.failed(socketError(error)); return; }
+    try { ws = this.deps.socket ? this.deps.socket(url) : openSocket(url, this.deps.log); } catch (error) { this.failed(socketError(error)); return; }
     this.ws = ws;
     this.armWatchdog();
     ws.on('message', (data: Buffer, isBinary: boolean) => {
@@ -229,7 +232,7 @@ export class RelayClient {
         return;
       }
       case 'ready':
-        this.ready = true; this.attempt = 0; this.error = undefined;
+        this.ready = true; this.attempt = 0; this.error = undefined; this.logged = undefined;
         this.announce(); // pinned or revoked while 'hello' was on its way
         this.setStatus('connected');
         for (const entry of Array.isArray(frame.online) ? frame.online as Array<Record<string, unknown>> : []) await this.seen(entry);
@@ -412,6 +415,7 @@ export class RelayClient {
 
   private failed(error: string): void {
     this.error = error;
+    if (error !== this.logged && this.url && !this.stopped) { this.logged = error; this.deps.log[error.includes(': proxy ') ? 'warn' : 'info']('meeting server not reachable', { error }); }
     if (!this.url || this.stopped) { this.setStatus('off'); return; }
     this.setStatus('error');
     if (this.retry !== undefined) return;

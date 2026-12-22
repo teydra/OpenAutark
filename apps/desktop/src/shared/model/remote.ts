@@ -106,6 +106,8 @@ export interface RemoteOutgoing {
   myName?: string;
   /** A Company ID join: the company's people this device may join as (plain names ≤ 80). */
   people?: string[];
+  /** A join code's request (devices.invite): the code names whom it joins as, and nothing is compared or accepted. */
+  invite?: boolean;
   deviceId: string;
   name: string;
   fingerprint: string;
@@ -127,6 +129,16 @@ export interface RemoteState {
 
 /** A code with its QR, as the Devices page shows it. */
 export interface CodeQr { code: string; url: string; qrDataUrl: string }
+
+/** A join code's role (2.1.87): worker – a member person of its own (a CEO's device makes it); own – one more device of the maker's person. */
+export type InviteRole = 'worker' | 'own';
+export type InviteStatus = 'open' | 'used' | 'expired' | 'revoked';
+/** A join code made here, as lists show it – never the code. `wrongTries`: proofs that did not match it. */
+export interface InviteView { id: string; name: string; role: InviteRole; status: InviteStatus; createdAt: number; expiresAt: number; usedAt?: number; revokedAt?: number; wrongTries?: number }
+
+/** How a cloud PC installs the runtime and joins with a join code (scripts/install-runtime.sh): devices.invite and Settings › Devices › Join code. */
+export const INSTALL_URL = 'https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh';
+export const joinCommand = (code: string) => `curl -fsSL ${INSTALL_URL} -o install-runtime.sh && AUTARK_JOIN=${code} AUTARK_START=1 sh install-runtime.sh`;
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -156,6 +168,12 @@ declare module '../api/methods.ts' {
     'remote.qr': { params: void; result: { companyId?: CodeQr; myId?: CodeQr } };
     /** Owner on a CEO's device: a new Company ID (for someone who left on bad terms) – every device takes the new key. */
     'remote.newCompanyId': { params: void; result: { companyId: string } };
+    /** Owner: a single-use join code (30 minutes) for a PC with nobody at it (2.1.87) – the code is in this answer only. */
+    'remote.invite': { params: { name?: string; role?: InviteRole }; result: { code: string; invite: InviteView } };
+    /** Owner: the join codes made here – open, used, expired or revoked in the last day. */
+    'remote.invites': { params: void; result: InviteView[] };
+    /** Owner: takes a join code back (its id), or every open one ("all"). */
+    'remote.revokeInvite': { params: { id: string }; result: { revoked: number } };
   }
 }
 

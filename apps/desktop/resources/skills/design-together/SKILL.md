@@ -7,6 +7,10 @@ metadata:
     - browser
 ---
 
+<!--
+minApp: 0.3.75
+-->
+
 # Designing together
 
 A look is right when the person says so. So the work is a loop: they show me the exact spot on the live page, I
@@ -18,7 +22,7 @@ one line; their yes starts it.
 I open the page in this chat's area with `browser.show` (`where: 'chat'`) and the dev server's address. Everyone in the chat finds it
 there, the tab is live on each of the person's PCs and their phone, and what they click or type in it from any device
 is their own input. The dev server's hot reload puts each saved change on the page (skill web-dev-workflow starts the
-server). This app's own look is `theme.css` (skill app-look); a project's look is its source.
+server). This app's own look is `theme.css` (skill autark/look); a project's look is its source.
 
 ## What they point at is exact
 - On the PC a tab runs on, its address row has a Pin button ("Pin an element"; Esc ends). While it is on, an outline
@@ -57,4 +61,4 @@ question.
 
 ## Closing
 What we kept is committed, dropped variants are gone, and one line says where it lives, with a screenshot (a `media`
-block). Taste I learned goes into their references (skill reference-curator), so the next look starts closer.
+block). Taste I learned goes into their references (skill memory/references), so the next look starts closer.

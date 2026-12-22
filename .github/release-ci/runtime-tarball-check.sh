@@ -1,0 +1,61 @@
+#!/bin/bash
+# Checks dist/autark-runtime-linux-x64.tar.gz (scripts/runtime-tarball.mjs) the way a cloud VM gets it: from the tarball
+# alone, under the oldest Node it accepts (22.16.0, downloaded from nodejs.org and checked against SHASUMS256), in throwaway
+# folders – the runtime starts with --fake and answers RPC; install-runtime.sh installs, starts, restarts and refuses a wrong
+# hash; a join code given in AUTARK_JOIN reaches the process and nowhere else.
+# Run in apps/desktop: bash ../../.github/release-ci/runtime-tarball-check.sh   (NODE22_BIN=<dir with node> skips the download)
+# Never: installs anything outside its temporary folder, uses a real engine or a real join code.
+set -euo pipefail
+dist=$PWD/dist
+asset=autark-runtime-linux-x64.tar.gz
+work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/runtime-tarball.XXXXXX")
+pids=()
+cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; rm -rf "$work"; }
+trap cleanup EXIT
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+if [ -z "${NODE22_BIN:-}" ]; then
+  v=${NODE22_VERSION:-22.16.0}
+  (cd "$work" && curl -fsSLO "https://nodejs.org/dist/v$v/SHASUMS256.txt" && curl -fsSLO "https://nodejs.org/dist/v$v/node-v$v-linux-x64.tar.xz" \
+    && grep " node-v$v-linux-x64.tar.xz\$" SHASUMS256.txt | sha256sum -c - && tar -xJf "node-v$v-linux-x64.tar.xz" && rm "node-v$v-linux-x64.tar.xz")
+  NODE22_BIN=$work/node-v$v-linux-x64/bin
+fi
+export PATH="$NODE22_BIN:/usr/local/bin:/usr/bin:/bin"
+echo "== node $(node --version); $asset $(stat -c %s "$dist/$asset") bytes"
+cp "$dist/$asset" "$dist/$asset.sha256" "$work/"
+cd "$work"
+sha256sum -c "$asset.sha256"
+json() { node -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))[process.argv[2]]" "$1" "$2"; }
+rpc() { curl -s -o /dev/null -w '%{http_code}' -X POST ${2:+-H "authorization: Bearer $2"} --data '{"id":1,"method":"chats.list"}' "http://127.0.0.1:$1/rpc"; }
+wait_for() { for _ in $(seq 120); do [ -s "$1" ] && return 0; sleep 0.5; done; return 1; }
+
+echo '== the tarball alone: node app/runtime-cli.mjs --fake'
+mkdir plain && tar -xzf "$asset" -C plain
+[ ! -e plain/autark-runtime/app/ui ] || fail 'app/ui is in the tarball'
+(cd plain/autark-runtime && exec node app/runtime-cli.mjs --data "$work/d1" --peer off --fake > "$work/o1" 2> "$work/e1") & pids+=($!)
+wait_for "$work/o1" || { cat "$work/e1"; fail 'no {port, token} line'; }
+port=$(json "$work/o1" port); token=$(json "$work/o1" token)
+[ "$(rpc "$port")" = 401 ] || fail 'RPC without a token was not refused'
+[ "$(rpc "$port" "$token")" = 200 ] || fail 'RPC with the person token failed'
+node --input-type=module -e "const p=await import(process.argv[1]); if (typeof p.getDocument !== 'function') process.exit(1)" \
+  "$work/plain/autark-runtime/node_modules/pdfjs-dist/legacy/build/pdf.mjs" || fail 'pdf.js does not load'
+echo "ok: port $port, RPC 401 without and 200 with the token, pdf.js loads"
+
+echo '== install-runtime.sh: install, start with a join code, restart, refuse a wrong hash'
+export HOME=$work/home; mkdir -p "$HOME"
+secret=check-join-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+AUTARK_JOIN=$secret AUTARK_START=1 AUTARK_TARBALL=$work/$asset sh plain/autark-runtime/install-runtime.sh --fake > "$work/i1" 2>&1 \
+  || { cat "$work/i1"; fail 'install and start failed'; }
+cat "$work/i1"
+data=$HOME/.autark-runtime-data; pid=$(cat "$data/runtime-cli.pid"); pids+=("$pid")
+tr '\0' '\n' < "/proc/$pid/environ" | grep -qx "AUTARK_JOIN=$secret" || fail 'AUTARK_JOIN did not reach the runtime'
+! grep -q "$secret" "$work/i1" || fail 'the join code was printed'
+[ -z "$(grep -rl "$secret" "$HOME" 2>/dev/null || true)" ] || fail 'the join code was written to a file'
+! grep -q '"token"' "$data/runtime-cli.log" || fail 'the person token reached the log'
+[ "$(rpc "$(json "$data/runtime.json" port)" "$(json "$data/runtime.json" token)")" = 200 ] || fail 'RPC with the launch token failed'
+AUTARK_START=1 AUTARK_TARBALL=$work/$asset sh plain/autark-runtime/install-runtime.sh --fake || fail 'rerun failed'
+! kill -0 "$pid" 2>/dev/null || fail 'the rerun left the old runtime running'
+pids+=("$(cat "$data/runtime-cli.pid")")
+[ "$(rpc "$(json "$data/runtime.json" port)" "$(json "$data/runtime.json" token)")" = 200 ] || fail 'the restarted runtime does not answer'
+if AUTARK_SHA256=0 AUTARK_TARBALL=$work/$asset sh plain/autark-runtime/install-runtime.sh 2>/dev/null; then fail 'a wrong hash was accepted'; fi
+echo 'ok: installed, started, restarted, wrong hash refused, join code only in the process environment'

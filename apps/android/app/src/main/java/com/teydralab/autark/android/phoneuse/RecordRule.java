@@ -41,6 +41,36 @@ public final class RecordRule {
     static final String UNLOCKED_OTHERWISE = "The phone unlocked, but not right after the recorded pattern (a fingerprint or the face, perhaps), so that pattern may have been a wrong try. Record it again and unlock with the pattern alone.";
     /** A pattern that unlocks the phone has the lock screen gone within this long of its end (ms). */
     static final long UNLOCK_MS = 2_000;
+    /** The pad's replay did not reach the lock screen whole (review of PR 910, F1): what the take held goes. */
+    static final String REPLAY_CUT = "The replay of your pattern was interrupted, so the recording holds no try that unlocked the phone. Draw the pattern again over the dots, or tap ✕.";
+    /** The pad is off for the rest of the recording (review of PR 910, F4). */
+    static final String PAD_OFF = "Your pattern could not be read from your finger, so the pad over the dots is off now. Unlock as usual, or tap ✕.";
+    /** After this many pad tries that did not unlock the phone, the pad stays off (each one may cost a failed unlock attempt). */
+    static final int PAD_TRIES = 2;
+
+    /** What the pad's replayed try does to the take (review of PR 910, F1). */
+    enum PadTry { NOTHING, KEEP, DROP }
+
+    /**
+     * A try of fewer than MIN_DOTS dots the keyguard refuses without counting it: nothing. A replay that ended whole
+     * (onCompleted) is kept, to be proven by the unlock (unlockedBy). One that was cancelled – a real finger came down, and
+     * then that finger drew on the view, not the pad – or never sent was not what the keyguard checked: on the lock screen
+     * the take loses what it held, so neither this try nor an older one can look verified by an unlock that follows.
+     */
+    static PadTry padTry(boolean whole, int dots, boolean locked) {
+        if (dots < PatternDots.MIN_DOTS) return PadTry.NOTHING;
+        if (whole) return PadTry.KEEP;
+        return locked ? PadTry.DROP : PadTry.NOTHING;
+    }
+
+    /**
+     * Whether the pad is spent (F4): PAD_TRIES tries went to the lock screen (`tries`, the last ending at `lastNs`) and the
+     * phone is still locked UNLOCK_MS after the last – each such try may have cost a failed unlock attempt, so the pad
+     * stays off and he unlocks as usual. All on System.nanoTime's clock.
+     */
+    static boolean padSpent(int tries, long lastNs, long nowNs) {
+        return tries >= PAD_TRIES && nowNs - lastNs > UNLOCK_MS * 1_000_000L;
+    }
 
     private RecordRule() {}
 
