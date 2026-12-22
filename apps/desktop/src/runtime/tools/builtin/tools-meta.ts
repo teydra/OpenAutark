@@ -43,6 +43,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'memory.': 'memory remember note fact preference pin pinned forget',
   'skills.': 'skill procedure instructions how-to save write',
   'media.': 'image picture photo video audio sound music speech voice transcribe generate draw clip',
+  'media.speak': 'send message voicemail sprachnachricht read aloud tts', // 2.1.122: "send a voice message" found the agents' voices
   'browser.': 'browser website page site click form login sign-in tab download',
   'computer.': 'screen desktop window mouse keyboard click app gui',
   'phone.': 'phone android mobile adb smartphone', // 17.11.2026: phone questions found mail tools
