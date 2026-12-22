@@ -221,7 +221,7 @@ test('16.11.2026 companies.remove / export / import: secure; remove names the co
   assert.equal(await call('companies.import', { path: path.join(tmp, 'no-export') }), 'unavailable', 'no openCompany on this host');
 });
 
-test('20.11.2026 companies.remove of the company open here: it says the goodbye "left" to its links first; another one or the only one does not', async () => {
+test('20.11.2026 companies.remove of the company open here: it says the goodbye "left" to its links first, also as the only one; another one does it itself', async () => {
   const table = createHandlerTable();
   const steps: string[] = [];
   const host = { app: { dataDir: first, companies: { first, dir } }, removeCompany: async (input: { id: unknown }) => { steps.push(`remove ${String(input.id)}`); return { ok: true }; } };
@@ -237,7 +237,7 @@ test('20.11.2026 companies.remove of the company open here: it says the goodbye 
   const alone = path.join(tmp, 'Alone');
   settingsIn(alone, '{ "profile": { "company": "Solo" } }');
   await call({ id: null }, { ...host, app: { dataDir: alone, companies: { first: alone, dir: path.join(tmp, 'Alone Companies') } } });
-  assert.deepEqual(steps, ['remove null'], 'the only company stays (main refuses): no goodbye that would cut its links');
+  assert.deepEqual(steps, ['bye left', 'remove null'], '2.1.118: the only company goes like any other');
   steps.length = 0;
   // Review fix: Leave on another running company – main writes the removal mark, then asks that company over loopback;
   // its own runtime no longer lists itself, yet it is the one asked (its folder is its data folder) and says goodbye.
@@ -248,6 +248,36 @@ test('20.11.2026 companies.remove of the company open here: it says the goodbye 
     await call({ id: 'company-7' }, { ...host, app: { dataDir: other, companies: { first, dir } } });
     assert.deepEqual(steps, ['bye left', 'remove company-7'], 'the marked company itself says the goodbye before it quits');
   } finally { rmSync(other, { recursive: true, force: true }); }
+});
+
+test('2.1.118 companies.leave: the one open here leaves by its runtime, also as the only one; one that does not run is started without a window for it', async () => {
+  const table = createHandlerTable();
+  const steps: string[] = [];
+  const asleep = path.join(dir, 'company-8');
+  settingsIn(asleep, '{ "profile": { "company": "Asleep" } }');
+  const server = createServer((req, res) => { req.resume(); req.on('end', () => { steps.push(`${req.method} ${req.url}`); res.end('{"id":1,"result":{"ok":true}}'); }); });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const host = {
+    app: { dataDir: first, companies: { first, dir } }, removeCompany: async () => ({ ok: true }),
+    openCompany: async (input: unknown) => {
+      steps.push(`open ${JSON.stringify(input)}`);
+      writeFileSync(path.join(asleep, RUNTIME_FILE), JSON.stringify({ port: (server.address() as { port: number }).port, token: 't', pid: process.pid }));
+      return { ok: true, id: 'company-8' };
+    },
+  };
+  const company = { leaveAll: async () => { steps.push('leaveAll'); } };
+  const ctx = (h: unknown) => ({ scope: { kind: 'owner', person: true }, services: { host: h }, extras: { company }, topics: new Set(), signal: new AbortController().signal }) as never;
+  const call = (params: unknown, h: unknown = host) => table.get('companies.leave')!.handler(params as never, ctx(h));
+  try {
+    await call({ id: null });
+    const alone = path.join(tmp, 'Alone 2');
+    settingsIn(alone, '{ "profile": { "company": "Solo" } }');
+    await call({ id: null }, { ...host, app: { dataDir: alone, companies: { first: alone, dir: path.join(tmp, 'Alone 2 Companies') } } });
+    assert.deepEqual(steps, ['leaveAll', 'leaveAll']);
+    steps.length = 0;
+    assert.deepEqual(await call({ id: 'company-8' }), { ok: true });
+    assert.deepEqual(steps, ['open {"id":"company-8","background":true}', 'POST /rpc']);
+  } finally { server.close(); rmSync(asleep, { recursive: true, force: true }); }
 });
 
 test('CEO 17.12.2026: each company with its own logo (profile.logoFileId, its own blobs) as a data URL; none while missing or unreadable', () => {

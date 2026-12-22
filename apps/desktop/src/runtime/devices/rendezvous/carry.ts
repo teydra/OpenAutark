@@ -1,0 +1,44 @@
+// A leave carried to a PC of its person through the meeting server (22.12.2026, 2.1.118): the frame a courier sends (courier.ts:
+// {t:'left', left, rows, told} as the first and only one of a tunnel, sealed to this PC's box key like every tunnel text) and
+// this PC's answer {t:'leftHeard'}, sent once it keeps the leave. Who brings it does not count: the leave is signed by a
+// device of its person and names the devices it means (runtime/company/leave.ts).
+// Owns: this frame, its answer and hearing one. Never: decides whether a leave is trusted, or acts on it.
+
+import type { Leave, SignedRow } from '../../../shared/company/index.ts';
+import type { SocketLike } from '../channel.ts';
+
+export const LEFT_HEARD = 'leftHeard';
+/** A leave of 64 devices with its rows and who has it stays below this. */
+const MAX_FRAME = 15 * 1024;
+/** The courier closes the tunnel once it has the answer; one that does not is closed after this long. */
+const CLOSE_MS = 10_000;
+
+export interface Carried { left: unknown; rows?: unknown; told?: unknown }
+
+/** The frame that brings `leave`; `rows` are left out where they do not fit (they help only a PC that does not know the signer). */
+export function carryFrame(leave: Leave, rows: readonly SignedRow[], told: readonly string[]): string {
+  const frame = JSON.stringify({ t: 'left', left: leave, rows, told });
+  return frame.length <= MAX_FRAME ? frame : JSON.stringify({ t: 'left', left: leave });
+}
+
+/** What a tunnel's first frame carries, when it is a leave. */
+export function carriedIn(data: Uint8Array, isText: boolean): Carried | undefined {
+  if (!isText || data.length > MAX_FRAME) return undefined;
+  try {
+    const frame = JSON.parse(Buffer.from(data).toString('utf8')) as { t?: unknown } & Carried;
+    return frame?.t === 'left' && frame.left !== undefined ? { left: frame.left, rows: frame.rows, told: frame.told } : undefined;
+  } catch { return undefined; }
+}
+
+/** Hands a carried leave to `take` and answers when it is kept here; a leave that is not taken gets no answer. */
+export async function hearCarried(tunnel: SocketLike, carried: Carried, take: (carried: Carried) => Promise<boolean>): Promise<void> {
+  if (!await take(carried).catch(() => false)) { tunnel.close(); return; }
+  tunnel.send(JSON.stringify({ t: LEFT_HEARD }));
+  setTimeout(() => tunnel.close(), CLOSE_MS).unref?.();
+}
+
+/** Whether a tunnel's text frame is the answer. */
+export function isHeard(data: Uint8Array, isText: boolean): boolean {
+  if (!isText || data.length > 1024) return false;
+  try { return (JSON.parse(Buffer.from(data).toString('utf8')) as { t?: unknown } | null)?.t === LEFT_HEARD; } catch { return false; }
+}
