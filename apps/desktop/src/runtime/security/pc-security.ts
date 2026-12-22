@@ -13,7 +13,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { securityOf, type SettingsPatch } from '../../shared/model/system.ts';
 import { pcSecurityOf, sameSecurity, type PcSecurity, type SecuritySettings } from '../../shared/model/security-settings.ts';
 import type { Bus } from '../bus.ts';
-import type { Logger, SettingsService } from '../contracts.ts';
+import type { Clock, Logger, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { memberHere } from '../numbers/entries.ts';
 import type { Numbers } from '../numbers/types.ts';
@@ -78,9 +78,10 @@ export const notSaidText = (pc: string): string =>
 
 /**
  * devices.setSecurity (2.1.83): a CEO sets a member's PC's mode and switches on its row of the devices list, from where
- * that PC takes them (sharePcSecurity). A CEO's PC keeps its own (changed there); `pcUse` stays each PC's own.
+ * that PC takes them (sharePcSecurity). A CEO's PC keeps its own (changed there); `pcUse` stays each PC's own. The row
+ * says when, always later than what it replaces: of two CEO's PCs the one set last stays (devices/sync/kinds/numbers.ts).
  */
-export function setMemberPcSecurity(s: { db: Db; numbers?: Pick<Numbers, 'self' | 'devices' | 'user' | 'setSecurity'> }, ref: string, value: unknown): PcSecurity {
+export function setMemberPcSecurity(s: { db: Db; clock: Pick<Clock, 'now'>; numbers?: Pick<Numbers, 'self' | 'devices' | 'user' | 'setSecurity'> }, ref: string, value: unknown): PcSecurity {
   const numbers = s.numbers;
   if (!numbers?.self()) throw new WorkforceError('unavailable', 'This device has no numbers yet.');
   if (memberHere(s.db)) throw new WorkforceError('forbidden', CEO_SETS_TEXT);
@@ -92,7 +93,7 @@ export function setMemberPcSecurity(s: { db: Db; numbers?: Pick<Numbers, 'self' 
   // PC before migration 151 never takes it: refused, as the page shows it (ui/settings/security-model.ts NOT_SAID).
   if (device.security === undefined) throw new WorkforceError('conflict', notSaidText(device.name));
   const section = travelling(sectionOf(value));
-  numbers.setSecurity(device.n, section);
+  numbers.setSecurity(device.n, section, Math.max(s.clock.now(), (device.securityAt ?? 0) + 1));
   return section;
 }
 

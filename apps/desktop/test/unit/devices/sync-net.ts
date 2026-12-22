@@ -60,10 +60,10 @@ export class FakeNumbers implements Numbers {
     this.deviceList.set(n, { ...device, commOnly: on });
     this.bus.emit('numbers.changed', { list: 'devices', n });
   }
-  setSecurity(n: number, security: PcSecurity): void {
+  setSecurity(n: number, security: PcSecurity, at?: number): void {
     const device = this.deviceList.get(n);
     if (!device || JSON.stringify(device.security) === JSON.stringify(security)) return;
-    this.deviceList.set(n, { ...device, security });
+    this.deviceList.set(n, { ...device, security, ...(at !== undefined ? { securityAt: at } : {}) });
     this.bus.emit('numbers.changed', { list: 'devices', n });
   }
   legend() { return ''; }

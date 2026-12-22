@@ -3,7 +3,8 @@
 // announced only through the numbers door (runtime/numbers/types.ts: user, device, put, 'numbers.changed') – the island
 // keeps the lists and their next free number; the sync keeps only their versions. Whose a device is and a user's role are no
 // part of these two: an entry brings them only when it is new here, after that their own kind decides (assigned.ts). A
-// PC's security held here changes only by a CEO user's device: against a member's row it stays and goes back (2.1.83).
+// PC's security held here changes only by a CEO user's device: against a member's row it stays and goes back (2.1.83), and
+// between two CEO's PCs the one set last on a member's PC's row stays (`securityAt`, 3.1.25 follow-up).
 // Owns: the two kinds. Never: hands out numbers or decides who may change an entry (access.ts).
 
 import { pcSecurityOf, sameSecurity } from '../../../../shared/model/security-settings.ts';
@@ -30,7 +31,8 @@ function deviceOf(key: string, state: State): DeviceEntry {
   const n = number(key);
   const ok = n !== undefined && state.n === n && Number.isSafeInteger(state.user) && (state.kind === 'pc' || state.kind === 'phone' || state.kind === 'web')
     && typeof state.name === 'string' && typeof state.key === 'string' && typeof state.commOnly === 'boolean' && typeof state.addedAt === 'number'
-    && (state.security === undefined || pcSecurityOf(state.security) !== undefined); // 2.1.83: a PC's security (security/pc-security.ts)
+    && (state.security === undefined || pcSecurityOf(state.security) !== undefined) // 2.1.83: a PC's security (security/pc-security.ts)
+    && (state.securityAt === undefined || (Number.isFinite(state.securityAt) && Number(state.securityAt) >= 0));
   if (!ok) throw new Error('not a device entry');
   return state as unknown as DeviceEntry;
 }
@@ -54,21 +56,39 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
     emit: () => {}, // the island announces its own change (numbers.changed)
     listen: listen('users'),
   };
+  const ceo = (user: number | undefined): boolean => user !== undefined && numbers.user(user)?.role === 'ceo';
   const devices: Kind = {
     name: 'devices',
-    read: (key) => { const n = number(key); return n === undefined ? undefined : plain(numbers.device(n)); },
+    // When a CEO set the security goes from a CEO's PC only: 0 where it is not known, no field from an app before 152. A
+    // member's PC never sends it – a CEO's PC before 152 refuses the row of a member's PC for a field it does not know.
+    read: (key) => {
+      const n = number(key);
+      const entry = n === undefined ? undefined : numbers.device(n);
+      if (!entry) return undefined;
+      const { securityAt = 0, ...rest } = entry;
+      return plain(entry.security && ceo(numbers.self()?.user) ? { ...rest, securityAt } : rest);
+    },
     has: (key) => { const n = number(key); return n !== undefined && Boolean(numbers.device(n)); },
     keys: () => numbers.devices({ withRemoved: true }).map((device) => String(device.n)),
-    compared: ({ user: _user, ...rest }) => rest,
+    compared: ({ user: _user, securityAt: _at, ...rest }) => rest,
     write: (key, state, ctx) => {
-      const entry = deviceOf(key, state);
+      const { securityAt: came, ...entry } = deviceOf(key, state);
       const here = entry.key ? numbers.deviceByKey(entry.key) : undefined;
       // 2.1.83: a security held here changes by a CEO user's device only. A member's PC's row that access.ts took with
       // another one (its rename or agents switch made before the CEO's word reached it) keeps it, and 'kept' sends it back
       // as this device's newer change – that PC takes the CEO's word from it, and the next round finds both the same.
+      // 3.1.25 follow-up: another CEO's PC can bring an older security under a newer version too – it took the member's
+      // change of the row before it heard of the one set here. So of two the one set later stays, by its own time; only a
+      // strictly later one, so two CEO's PCs never answer each other forever. Not known when (an app before 152): the
+      // version decides, as for a CEO's own PC, whose security is that PC's word.
       const held = here?.security;
-      const kept = held !== undefined && entry.security !== undefined && ctx.from.user.role !== 'ceo' && !sameSecurity(entry.security, held);
-      numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}) } });
+      const ceoHere = ceo(numbers.self()?.user);
+      const heldAt = ceoHere && here && !ceo(here.user) ? here.securityAt ?? 0 : 0;
+      const fromCeo = ctx.from.user.role === 'ceo';
+      const at = fromCeo ? came ?? heldAt : heldAt;
+      const kept = held !== undefined && entry.security !== undefined && (!fromCeo || at < heldAt) && !sameSecurity(entry.security, held);
+      const securityAt = ceoHere ? Math.max(at, heldAt) : 0;
+      numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}), ...(securityAt ? { securityAt } : {}) } });
       return kept ? 'kept' : undefined;
     },
     drop: () => {}, // a device is never deleted: removedAt says it left

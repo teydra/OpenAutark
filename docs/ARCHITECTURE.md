@@ -1923,6 +1923,12 @@ from an agent (`devices/receive-file.ts`), remote paths (`devices/sync/paths.ts 
 Its texts name the device ("Agents may not work on this device, Tower (2): … Nothing ran here."). An approval answer
 given on another PC reaches the PC that holds the request (`client_id` of an app-made `apr:` to-do travels, soft;
 `security/answer-relay.ts`, peer `security.answer`, CEO links only, first answer wins).
+**A member's PC's security** is on the same row (`devices.security`, migration 151; `security/pc-security.ts`): that PC says its
+section there once, after that a CEO sets it (`devices.setSecurity`) and that PC takes it. The row also says when a CEO set it
+(`security_at`, migration 152), known on CEO users' PCs only: a member's PC neither keeps nor sends it. Of two CEO users' PCs the
+one set last stays (`devices/sync/kinds/numbers.ts`), also when that PC was away and a member's change of the row, newer by
+logical time, reached the other one first; where neither has a time, or the row comes from an app before 152, its newer version
+decides.
 * **Trust AI** (`mode:'trust'`) is the open system of before: the app holds no step for an answer, payments, posts and
   messages included (CEO 21.12.2026: "Da gibt's kein Allow Once … Das ist automatisch immer erlaubt"). Only `feedback`
   (Yes/No, default Yes) still counts there; an Ask stored on `money`, `publish` or `message` from earlier is not read
@@ -2193,7 +2199,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   waiting wakes (`service.ts afterLinkUp`, engine `onSteady`); an agent's browser sign-ins and home projects are units
   since 02.12.2026 (below). Each
   kind's merge rule is in its write (`kinds/*`; one that keeps something here answers 'kept' and what is here goes back as
-  this device's change, to the sender too). **Live work** (16.11.2026,
+  this device's change, to the sender too). A pull goes on from its saved position (`pull.ts`, kv `sync.pos`); what an older
+  app left out behind it is asked for by its key: since the agents switch of a member's PC is taken (up to 0.3.75 a CEO's PC
+  left that row out) each PC asks a member's PC for its own devices row once (`position.ts` `ownRow`). **Live work** (16.11.2026,
   `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
   running runs – the one source of who is working (§4.2), each with its step and chats – as numbered change commands with the
   run's ID (start = the run's entry, change = only the changed fields, end at once; counter `s` +1 per change), a pulse
