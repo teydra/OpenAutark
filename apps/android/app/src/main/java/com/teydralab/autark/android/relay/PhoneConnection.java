@@ -634,7 +634,7 @@ public final class PhoneConnection {
         if (next.peerProtocol() < PeerChannel.PROTOCOL) { next.close(); floor = PhoneFloor.pcOld(fp, nameOf(fp)); throw new IOException(floor.text()); } // P8: no frames there
         adopt(fp, next);
         if (next.isClosed()) pageLink.channelClosed(next);
-        else enrol.opened(next, paired.company != null);
+        else enrol.opened(next, paired.company != null || enrolled == null); // nobody to store the answer (LeaveTeller): the company's own link asks
         askForMore(fp);
     }
 

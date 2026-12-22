@@ -412,6 +412,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 for (PhoneConnection.Paired extra : running[0].companies) companies.add(extra, true);
                 String added = companies.add(paired);
                 if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
+                optional(() -> LeaveJob.tell(this)); // a wish this pairing withdrew leaves no job behind
                 if (parked && companies.setCurrent(shown)) { // feedback is being written on the shown company's page: it stays
                     joined = added;
                     sendCompanies();

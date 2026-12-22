@@ -193,7 +193,8 @@ public final class LeaveTest {
         // 2.1.118: when the kept wish is told, and what a process that ended in between still does.
         String unfinished = between(main, "for (LeaveWishes.Wish wish : CompanyLink.wishes(this).unfinished())", "List<String> live = new ArrayList<>();");
         check(unfinished.contains("if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told, !wish.told);"), "a start deletes what a process that ended left standing, before its company opens");
-        check(count(main, "LeaveJob.tell(") == 2 && between(main, "private void forgetCurrent(", "private void reopen()").contains("LeaveJob.tell(this);") && between(main, "private static void forgetNative(", "private void forgetNote()").contains("LeaveJob.tell(app);"), "told as soon as the company is off this phone");
+        check(count(main, "LeaveJob.tell(") == 3 && between(main, "private void forgetCurrent(", "private void reopen()").contains("LeaveJob.tell(this);") && between(main, "private static void forgetNative(", "private void forgetNote()").contains("LeaveJob.tell(app);"), "told as soon as the company is off this phone");
+        check(between(main, "String added = companies.add(paired);", "if (parked && companies.setCurrent(shown))").contains("LeaveJob.tell(this)"), "a pairing that withdraws a wish leaves no job behind");
         check(count(main, "LeaveJob.front(this, true)") == 1 && count(main, "LeaveJob.front(this, false)") == 1, "and whenever the app comes to the front");
         String job = source("LeaveJob.java"), teller = source("relay/LeaveTeller.java");
         String manifest = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android", "."), "app/src/main/AndroidManifest.xml")), StandardCharsets.UTF_8);
