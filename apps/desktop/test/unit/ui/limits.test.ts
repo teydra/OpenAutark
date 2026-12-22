@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  countdown, leftOf, limitSlots, nextCredit, otherWindows, PLAN_SLOTS, resetButtonLabel, resetClock, resetConfirmText, resetOutcomeText,
+  countdown, leftOf, limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetOutcomeText,
   resetExpiryText, resetsAvailableText, windowLabel, windowText, shortWait, fiveHourOf,
 } from '../../../src/ui/lib/limits.ts';
 import { relative, resetTime, time } from '../../../src/ui/lib/format.ts';
@@ -49,7 +49,6 @@ test('resetClock and windowText: "64% left · resets in 2 h 14 min (14:27)"; the
 });
 
 test('limitSlots: the 5-hour and the weekly slot, "–" while missing; no 5-hour slot for a plan without one (#28); other windows only for the tooltip', () => {
-  assert.deepEqual(PLAN_SLOTS, ['5h', 'weekly']);
   const empty = limitSlots(undefined, NOW);
   assert.deepEqual(empty, [{ name: '5h', label: '5-hour limit', line: '5-hour limit · –' }, { name: 'weekly', label: 'Weekly', line: 'Weekly · –' }]);
   const limits: AccountLimits = { readAt: NOW, windows: [
@@ -63,6 +62,16 @@ test('limitSlots: the 5-hour and the weekly slot, "–" while missing; no 5-hour
   const both = limitSlots({ readAt: NOW, windows: [{ name: '5h', windowMinutes: 300, usedPercent: 99, resetsAt: NOW - 1 }, { name: 'weekly', windowMinutes: 10080, usedPercent: 25 }] }, NOW);
   assert.deepEqual(both.map((slot) => [slot.name, slot.line]), [['5h', '5-hour limit · –'], ['weekly', 'Weekly · 75% left']], 'a plan with a 5-hour window keeps its slot, "–" once its reset passed');
   assert.deepEqual(otherWindows(limits, NOW), ['Weekly · Opus · 80% left']);
+});
+
+test('2.1.118: a plan that counts by the month alone shows the month in the place of the week; beside a week it is a further window', () => {
+  const month = { name: 'monthly', windowMinutes: 43_200, usedPercent: 40 };
+  const alone: AccountLimits = { readAt: NOW, windows: [month] };
+  assert.deepEqual(limitSlots(alone, NOW).map((slot) => [slot.name, slot.line]), [['monthly', 'Monthly · 60% left']]);
+  assert.deepEqual(otherWindows(alone, NOW), [], 'named once');
+  const both: AccountLimits = { readAt: NOW, windows: [month, { name: 'weekly', windowMinutes: 10080, usedPercent: 25 }] };
+  assert.deepEqual(limitSlots(both, NOW).map((slot) => slot.name), ['weekly']);
+  assert.deepEqual(otherWindows(both, NOW), ['Monthly · 60% left']);
 });
 
 test('Codex reset texts: the button keeps its slot, the confirm says count, expiry and that it is final; the outcome toast', () => {

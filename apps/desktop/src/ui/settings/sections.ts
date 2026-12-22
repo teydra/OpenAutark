@@ -45,7 +45,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio', 'hey autark', 'wake word'] },
   // The PC
   { id: 'pc', icon: 'app-window', requires: ['settings.update'], keywords: [
-    'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker',
+    'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
     'lock screen', 'while an agent uses this pc', 'your pc', 'watch', 'audio port', 'connect other apps', 'speech models', 'remove model', 'parakeet', 'canary', 'fastconformer',
   ] },
   // Owner 19.11.2026: the security mode – Trust AI or Secure – its switches and agreements, calls from other PCs, who uses this PC.
@@ -59,7 +59,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   { id: 'devices', icon: 'monitor', requires: [], keywords: [
     'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
     'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
-    'device name', 'add a colleague', 'this phone as a pc', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
+    'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'use its screen and apps', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },
   // This user
   { id: 'profile', icon: 'user', requires: ['settings.update'], keywords: [

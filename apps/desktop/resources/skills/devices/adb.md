@@ -3,7 +3,7 @@ description: "I open this when a phone without the Autark app is reached over AD
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77
 -->
 
 # Phone control via ADB
@@ -75,7 +75,7 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 ## Wait without touching the phone
 
 - If `phone.wait` is offered, I use `phone.wait {for: "unlocked", timeoutS: 60}` after asking in the chat. It does not wake the phone. For `for: "app"`, give the package name as `value`.
-- `phone.open` does not restart the foreground app, and does not launch when it can see a lock or authentication prompt. If the screen state is unknown, I look before taking another step. The person handles their own lock or authentication prompt.
+- `phone.open` does not restart the foreground app, and does not launch when it can see an authentication prompt. On a locked phone the app starts behind the lock screen and shows once the phone is unlocked. If the screen state is unknown, I look before taking another step. The person handles their own lock or authentication prompt, unless they recorded their pattern for me (devices/input-recordings).
 
 
 ## Maintenance
@@ -85,7 +85,7 @@ ADB, no cable, mobile data is enough. Status gives battery, charging, screen, ne
 versions; logcat gives Autark's own log only (redacted, no `package`), not the whole phone's.
 Every other maintenance tool works over ADB: I pass the ADB `serial` from `phone.status` (and `device`
 for a linked PC). On an app-only phone it says so and sends nothing. If the matching phone is also linked
-through the app and Phone use is off, the person turns on Phone use in the app on that phone first.
+through the app and Phone use is off, the person turns it on in the app on that phone first (Settings › Devices).
 
 - `phone.status` over ADB checks the connection; `waitS` waits for ADB without waking the screen. The reported
   display state comes from Android; it does not independently verify the physical panel.

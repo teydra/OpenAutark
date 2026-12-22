@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   mergeLimits, normalizeClaudeUsage, normalizeCodexLimits, normalizeCodexResets, parseClaudeRateLimitEvent,
 } from '../../../src/runtime/accounts/limits.ts';
-import { weeklyWindow, windowApplies, windowScope } from '../../../src/shared/model/plan-quota.ts';
+import { longWindow, weeklyWindow, windowApplies, windowScope } from '../../../src/shared/model/plan-quota.ts';
 
 const NOW = Date.UTC(2026, 9, 21, 9, 0, 0);
 const SEC = Math.floor(NOW / 1000);
@@ -170,4 +170,14 @@ test('21.11.2026 mergeLimits: a whole reading without a 5-hour window drops the 
   assert.equal(Object.hasOwn(mergeLimits(undefined, event), 'partial'), false);
   const codexWeeklyOnly = normalizeCodexLimits({ rateLimits: { primary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: SEC + 9 }, secondary: null } }, NOW + 3)!;
   assert.deepEqual(mergeLimits(previous, codexWeeklyOnly).windows.map((w) => w.name).sort(), ['weekly', 'weekly-opus']);
+});
+
+test('2.1.118 longWindow: the week, on a plan that counts by the month alone the month; a passed reset is unknown', () => {
+  const month = { name: 'monthly', windowMinutes: 43_200, usedPercent: 40, resetsAt: NOW + 1000 }, week = { name: 'weekly', windowMinutes: 10080, usedPercent: 30, resetsAt: NOW + 1000 };
+  assert.equal(longWindow({ windows: [month], readAt: NOW }, NOW), month);
+  assert.equal(longWindow({ windows: [month], readAt: NOW }, NOW + 2000), undefined);
+  assert.equal(longWindow({ windows: [month, week], readAt: NOW }, NOW), week);
+  assert.equal(longWindow({ windows: [month, { ...week, resetsAt: NOW - 1 }], readAt: NOW }, NOW), undefined, 'the month never stands in for a week');
+  assert.equal(longWindow(undefined, NOW), undefined);
+  assert.equal(windowApplies('monthly', 'any-model'), true, 'it binds the whole plan');
 });

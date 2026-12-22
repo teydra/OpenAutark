@@ -203,7 +203,7 @@ final class SpokenTurn {
         // anyone may be speaking, and the note for a locked phone's words is only read by agents (BubbleLock): one of them gets
         // these, with the name when it was the answer to a question and stands nowhere in them
         if (locked && people) return new Request(action == null ? text : text + " (" + name + ")", null, at);
-        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people), at);
+        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false), at);
     }
 
     private void send(Request request) {

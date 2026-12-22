@@ -29,6 +29,8 @@ class Phone {
   /** What every step ends with instead. */
   refuses: Error | undefined;
   readonly steps: string[] = [];
+  /** The folders whose lists were asked for, page by page; the sync's own ones are left out. */
+  readonly listed: string[] = [];
   /** Called as a step arrives. */
   onStep: ((what: string) => void) | undefined;
 
@@ -69,6 +71,7 @@ class Phone {
   private async step(args: Record<string, any>): Promise<unknown> {
     assert.equal(args.action, 'folder');
     this.steps.push(args.do);
+    if (args.do === 'list') this.listed.push(...args.dirs.filter((dir: string) => !dir.startsWith(OWN)));
     this.onStep?.(args.do);
     if (this.refuses) throw this.refuses;
     const root = path.join(this.storage, args.path), disk = diskSource(root);
@@ -204,7 +207,7 @@ test('a phone that is away, says no, has an older app or lost the folder never c
 });
 
 test('a name that never travels does not reach the phone', async () => {
-  const source = phoneSource('Notes', async () => assert.fail('no step'));
+  const source = phoneSource('Notes', async () => assert.fail('no step'), { room: () => true, carried: () => {} });
   for (const rel of ['../up.txt', '.git/config', `${OWN}/mark`, 'sub/a:b', '']) {
     assert.deepEqual(await source.put(rel, { expect: '', sha: 'x', at: 1, aside: '' }), { problem: WHY.name }, rel);
   }
@@ -297,6 +300,38 @@ test('over the meeting server a phone\'s folder leaves the day to the chats: sma
 
   by(a, 'direct');
   await until(() => JSON.stringify([a.tree(), b.tree()]) === JSON.stringify([phone.tree(), phone.tree()]) && Object.keys(phone.tree()).length === 4, 'all of it once the phone is in the same network');
+});
+
+test('over the meeting server the lists of a phone\'s folder count too: without room for the next one its changes wait and it says so, what goes there still arrives, and nothing placed since counts as deleted', async (t) => {
+  const { a, b, phone } = withPhone(t);
+  a.write('plan.md', 'one');
+  for (let n = 0; n < 40; n += 1) a.write(`note ${n}.md`, `${n}`);
+  await a.folders.set({ name: 'Notes', places: [...places(a, b), onPhone()] });
+  await calm(a, b);
+  const { allowance } = a.folders['pieces'];
+  const used = () => allowance['used'];
+  by(a, 'relay');
+  const before = used();
+  phone.write('small.txt', 's');
+  await calm(a, b);
+  assert.equal(b.read('small.txt'), 's');
+  assert.ok(used() - before > 41 * 50, `a changed file costs the whole list: ${used() - before}`);
+
+  spend(a, 1000); // room for a small file, not for the list
+  phone.write('later.txt', 'l');
+  phone.listed.length = 0;
+  await calm(a, b);
+  a.write('to the phone.md', 'here');
+  await calm(a, b);
+  await calm(a, b);
+  assert.deepEqual(phone.listed, [], 'no list of the folder goes');
+  assert.deepEqual([phone.read('to the phone.md'), b.read('to the phone.md'), b.read('later.txt')], ['here', 'here', undefined]);
+  assert.equal(shown(a).hold, SAID.lists);
+
+  by(a, 'direct');
+  await until(() => b.read('later.txt') === 'l', 'the change once the phone is in the same network');
+  await calm(a, b);
+  assert.deepEqual([shown(a).hold, phone.read('to the phone.md'), b.read('to the phone.md'), a.conflicts()], [undefined, 'here', 'here', []]);
 });
 
 test('a file that was begun over the meeting server and broke off goes on with its rest: that much was left for it', async (t) => {

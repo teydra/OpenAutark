@@ -37,6 +37,7 @@ public final class BubbleNowTest {
 
     public static void main(String[] args) throws Exception {
         rows();
+        matters();
         words();
         lines();
         plain();
@@ -46,7 +47,32 @@ public final class BubbleNowTest {
     }
 
     private static BubbleNow.Row todo(String title, String words, long at, boolean late, int unread, boolean important) {
-        return new BubbleNow.Row(true, "ta_1", title, words, at, late, unread, important, true, false);
+        return new BubbleNow.Row(true, "ta_1", title, words, at, late, unread, important, true, false, false);
+    }
+
+    /** Stanislaus, 20.12.2026: the first look shows only what matters; every to-do and every chat, read ones too, is one tap further. */
+    private static void matters() {
+        List<BubbleNow.Row> rows = BubbleNow.rows(Json.object("{\"rows\":["
+                + "{\"kind\":\"task\",\"id\":\"ta_1\",\"title\":\"Pay\"},{\"kind\":\"chat\",\"id\":\"ch_1\",\"title\":\"Mia\",\"unread\":1},"
+                + "{\"kind\":\"chat\",\"id\":\"ch_2\",\"title\":\"News\",\"unread\":4,\"later\":true},{\"kind\":\"task\",\"id\":\"ta_2\",\"title\":\"Idea\",\"unread\":2,\"later\":true}]}"));
+        List<BubbleNow.Row> up = BubbleNow.up(rows), todos = BubbleNow.todos(rows);
+        check(up.size() == 2 && "ta_1".equals(up.get(0).id) && "ch_1".equals(up.get(1).id), "what can wait is not in the first look");
+        check(todos.size() == 2 && "ta_2".equals(todos.get(1).id), "its to-dos are all there");
+        equal("Chats · 4 new", BubbleNow.chatsWord(rows), "what was left out in the chats");
+        equal("Chats", BubbleNow.chatsWord(up), "nothing left out");
+        Object list = Json.map("list", Json.object("{\"list\":["
+                + "{\"id\":\"ch_old\",\"displayTitle\":\"Bruno\",\"lastMessageAt\":5,\"unread\":0,\"members\":[{\"kind\":\"agent\",\"memberId\":\"ag_1\"}],\"last\":{\"id\":\"m1\",\"body\":\"**Done** with it\",\"authorId\":\"ag_1\"}},"
+                + "{\"id\":\"ch_team\",\"title\":\"Team\",\"lastMessageAt\":9,\"unread\":3,\"importantUnread\":true,\"members\":[{\"kind\":\"person\",\"memberId\":\"per_a\"}]},"
+                + "{\"id\":\"ch_gone\",\"title\":\"Gone\",\"archivedAt\":4},{\"id\":\"ta_3\",\"title\":\"Room\",\"task\":true},{\"id\":\"ch_sys\",\"title\":\"S\",\"settings\":{\"system\":true}},\"x\"]}")).get("list");
+        List<BubbleNow.Row> chats = BubbleNow.chats(((java.util.Map<?, ?>) list).get("list"));
+        check(chats.size() == 2 && "ch_team".equals(chats.get(0).id) && "ch_old".equals(chats.get(1).id), "every chat, the newest first, also read ones");
+        check(chats.get(0).people && chats.get(0).important && chats.get(0).unread == 3 && !chats.get(1).people && !chats.get(1).important, "who reads there and what is new");
+        equal("Bruno|Done with it", chats.get(1).title + "|" + BubbleNow.body(chats.get(1)), "its name and its newest words");
+        check(BubbleNow.chats(null).isEmpty(), "no answer, no chats");
+        ZoneId zone = ZoneId.of("Europe/Vienna");
+        equal("", BubbleNow.topInList(todo("Idea", "", 0, false, 0, false), 0, zone), "among to-dos \"To-do\" says nothing");
+        equal("2 new", BubbleNow.topInList(todo("Idea", "", 0, false, 2, false), 0, zone), "what is new stays");
+        equal("Overdue", BubbleNow.topInList(todo("Idea", "", 5, true, 0, false), 9, zone), "and when it was due");
     }
 
     private static void rows() {
@@ -136,6 +162,9 @@ public final class BubbleNowTest {
         String load = method(button, "private void loadQuick()");
         check(load.indexOf("if (readable && openRow != null) { loadLines(); return; }") < load.indexOf("closeRow();") && load.contains("boolean readable = BubbleLock.readable(locked());"), "a locked phone closes the row");
         check(method(button, "private void loadRows()").contains("readable ? rows : new ArrayList<>()"), "a locked phone keeps no words of the rows");
+        check(load.contains("listing = NOW;") && load.contains("allRows = null;") && method(button, "private void showAll(int which)").contains("!BubbleLock.readable(locked())) return;")
+                && method(button, "private void renderNow()").contains("if (!quickReadable || up == null) return;"), "nor the way to all of them");
+        check(method(button, "private void loadAll()").contains("if (round != quickRound || closed) return;") && method(button, "private static List<BubbleNow.Row> allTodos(").contains("if (refused.late) throw refused;"), "a late list changes nothing; an older PC gives the to-dos that are up");
         check(method(button, "private void enter(").contains("!BubbleLock.readable(locked())) return;") && method(button, "private void finish(").contains("!BubbleLock.readable(locked())) return;")
                 && method(button, "private void markSeen(").contains("!BubbleLock.readable(locked())) return;"), "opened, done and read only unlocked");
         String sync = method(button, "private void sync()");
@@ -162,7 +191,7 @@ public final class BubbleNowTest {
         // the AI's order: only over a list that stands untouched at its top, and no tap right after it moved
         String rank = method(button, "private void rankRows(");
         check(rank.contains("Json.map(\"rank\", true)") && rank.contains("round != quickRound || !quickReadable || showingSettings || openRow != null || !BubbleNow.ranked(answer)) return;")
-                && rank.contains("listScroll.touched || listScroll.place() != 0) return;") && rank.contains("movedAt = SystemClock.elapsedRealtime();"), "the order never changes under a finger");
+                && rank.contains("if (listScroll != null && (listScroll.touched || listScroll.place() != 0)) return;") && rank.contains("movedAt = SystemClock.elapsedRealtime();"), "the order never changes under a finger");
         check(method(button, "private void enter(").contains("!settled()") && method(button, "private void finish(").contains("!settled()"), "a list that just moved takes no tap");
         check(method(button, "private void loadRows()").contains("if (refused.late || !BubbleNow.older(refused.code)) throw refused;"), "only an older PC or a colleague's phone gets the way from before");
         // the open row: its lines again and again while it is open, only its own, and what the PC did not answer leaves them standing
@@ -171,6 +200,8 @@ public final class BubbleNowTest {
         check(lines.split("if \\(!BubbleLock.readable\\(locked\\(\\)\\)\\) \\{ loadQuick\\(\\); return; }", -1).length == 3, "locked before it asks or before the answer is there: it closes");
         check(lines.contains("round != openRound || openRow == null) return;") && lines.contains("main.postDelayed(linesAgain, LINES_MS);")
                 && lines.contains("if (found != null) openLines = found;") && lines.contains("if (!same) renderQuick();"), "the open row stays current");
+        check(button.contains("row.task || (openLines != null && !lines && !BubbleNow.body(row).isEmpty())"),
+                "an empty chat does not show its name again as if it were a line");
         check(method(button, "private void dropRow()").contains("main.removeCallbacks(linesAgain);") && method(button, "private void dropRow()").contains("openRound++;"), "a closed one asks nothing more");
         check(lines.contains("if (row.task && \"not_found\".equals(refused.code)) lines = new ArrayList<>();"), "a to-do without a room yet is no error");
         check(method(button, "private void markSeen(").contains("\"chats.markRead\""), "read here is read everywhere");
@@ -180,6 +211,6 @@ public final class BubbleNowTest {
         String sent = method(button, "private void lineSent(");
         check(sent.contains("loadLines();") && !sent.contains("fold()") && sent.contains("if (!here || look != Look.PANEL || openRow == null) {"), "it stands in the row at once, the panel stays");
         // the list: its own scroll box of limited height that keeps its place
-        check(button.contains("listScroll == null ? 0 : listScroll.place()") && button.contains("Math.min(dp(240), screen()[1] * 3 / 10)") && button.contains("MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST)"), "further ones by scrolling");
+        check(button.contains("before == null ? 0 : before.place()") && button.contains("nowRow(up.get(i), now), listScroll)") && button.contains("Math.min(dp(240), screen()[1] * 3 / 10)") && button.contains("MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST)"), "further ones by scrolling");
     }
 }

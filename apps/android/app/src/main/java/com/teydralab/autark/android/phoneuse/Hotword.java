@@ -132,7 +132,7 @@ public final class Hotword {
     }
 
     /** The bubble's gear strip (R27, a service, not in front): the switch flipped and kept. True when it is now on but the
-     *  microphone is not allowed – the caller opens the app, which asks for it and follows on resume. Android 14+ may refuse
+     *  microphone is not allowed – the caller has Android ask for it (BubblePick) and follows then. Android 14+ may refuse
      *  the microphone type from the background: the listener then waits for the app's next resume. */
     public static boolean toggle(Context context) {
         boolean on = !ready(context);

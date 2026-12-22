@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { phoneInputTools } from '../../../src/runtime/phone/input-tools.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
@@ -53,9 +54,9 @@ export function recording(): RawRecording {
   };
 }
 
-export interface Screen { app: string; locked: boolean; w: number; h: number; nodes: PhoneNode[]; interactive: boolean }
+export interface Screen { app: string; locked: boolean; w: number; h: number; nodes: PhoneNode[]; interactive: boolean; biometric?: boolean }
 
-export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean; onWake?: (screen: Screen) => void; onSwipe?: (screen: Screen) => void; onTree?: (screen: Screen) => void } = {}) {
+export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean; noCover?: boolean; data?: string; onWake?: (screen: Screen) => void; onSwipe?: (screen: Screen) => void; onTree?: (screen: Screen) => void } = {}) {
   const db = new Db(':memory:');
   migrate(db);
   const vault = new SecretVault({ db, host, clock: new ManualClock() });
@@ -67,11 +68,17 @@ export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; an
   const aborted = new AbortController();
   const phone = {
     devices: async () => [{ serial: SERIAL, state: 'device', transport: 'autark-app', model: 'Galaxy S9' }],
-    state: async () => ({ serial: SERIAL, interactive: screen.interactive, locked: screen.locked, biometric: false, front: { pkg: screen.app } }),
+    state: async () => ({ serial: SERIAL, interactive: screen.interactive, locked: screen.locked, biometric: screen.biometric === true, front: { pkg: screen.app } }),
     uiTree: async () => (options.onTree?.(screen), { serial: SERIAL, text: '(tree text)', count: screen.nodes.length, truncated: false, nodes: screen.nodes, screen: { width: screen.w, height: screen.h } }),
     say: async (_serial: unknown, line: string) => { asked.push(line); return { serial: SERIAL, answer: options.answer ?? 'yes' }; },
     type: async (_serial: unknown, value: string) => { typed.push(value); },
-    key: async (_serial: unknown, name: string) => { calls.push(`key:${name}`); options.onWake?.(screen); return name; },
+    key: async (_serial: unknown, name: string) => {
+      calls.push(`key:${name}`);
+      // An Autark app before 2.1.98 does not know the wake under the cover.
+      if (name === 'wake' && options.noCover) throw new WorkforceError('bad_request', 'Through the Autark app the keys are wakeup, back, home, recents, notifications, quick_settings and enter.');
+      options.onWake?.(screen);
+      return name;
+    },
     swipe: async () => { calls.push('swipe'); options.onSwipe?.(screen); },
     ...(options.adbOnly ? {} : {
       record: async () => ({ serial: SERIAL, ...(options.record ?? recording)() }),
@@ -79,11 +86,11 @@ export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; an
         gestures.push({ strokes, expect });
         calls.push('gesture');
         // A working entry moves on; on the lock screen it unlocks the phone too.
-        if ((options.works ?? (() => true))(strokes)) { screen.app = 'com.example.home'; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; if (expect.locked) screen.locked = false; }
+        if ((options.works ?? (() => true))(strokes)) { screen.app = 'com.example.home'; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; screen.locked = false; screen.biometric = false; }
       },
     }),
   };
-  const services = { db, secrets: vault, devices: { self: () => ({ id: 'dev_pc', name: 'Desk' }), list: () => [] } } as unknown as RuntimeServices;
+  const services = { db, secrets: vault, paths: { data: options.data }, devices: { self: () => ({ id: 'dev_pc', name: 'Desk' }), list: () => [] } } as unknown as RuntimeServices;
   const ctx = { agent: { id: 'ag_konrad', name: 'Konrad' }, runId: 'run_1', mode: 'computer', services, signal: aborted.signal, status() {} } as unknown as ToolContext;
   const tools = new Map([...phoneInputTools(phone as never), ...phoneTools(phone as never)].map((tool) => [tool.name, tool]));
   const run = (name: string, args: Record<string, unknown>) => tools.get(name)!.run(args as never, ctx);

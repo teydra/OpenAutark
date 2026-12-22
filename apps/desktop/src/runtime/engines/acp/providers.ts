@@ -55,6 +55,7 @@ import type { CliId, Executable, ExecutableFinder } from '../../accounts/executa
 import { runCli } from '../../accounts/cli.ts';
 import { childEnv } from '../codex/server.ts';
 import { AcpProcess, type AcpLaunch } from './process.ts';
+import { quotaReader, type QuotaMemory } from './quota.ts';
 import { isAuthError, type AuthMethod } from './protocol.ts';
 import { HUB_SERVER, isRecord, str } from '../shared.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -211,6 +212,7 @@ export interface AcpLaunchDeps {
   promptDir?: string;
   /** Writes such a file, creating its folder (the disk, mode 0600, when not given). */
   writeFile?: (file: string, text: string) => Promise<void>;
+  now?: () => number;
 }
 
 const writeOwnFile = async (file: string, text: string) => {
@@ -226,6 +228,7 @@ export class AcpLaunches {
   private readonly deps: AcpLaunchDeps;
   private readonly args = new Map<string, Promise<string[]>>();
   private readonly prompts = new Map<string, Promise<Record<string, string>>>(); // B-049 F3: provider → its prompt variable
+  private readonly quotas = new Map<string, QuotaMemory>(); // 2.1.118: provider and home → when its plan was asked last
 
   constructor(deps: AcpLaunchDeps) { this.deps = deps; }
 
@@ -242,6 +245,11 @@ export class AcpLaunches {
     const prompt = await this.systemPrompt(spec);
     if (spec.env || Object.keys(home).length || Object.keys(prompt).length) launch.env = { ...spec.env, ...prompt, ...home };
     if (spec.silentAuth) launch.silentAuth = spec.silentAuth;
+    const login = `${spec.provider}\n${Object.values(home).join('\n')}`;
+    const memory = this.quotas.get(login) ?? {};
+    this.quotas.set(login, memory);
+    const quota = quotaReader(spec.provider, exe, { supervisor: this.deps.supervisor, cwd: this.deps.cwd, env: childEnv(this.deps.env ?? process.env, launch.env ?? {}), now: this.deps.now }, memory);
+    if (quota) launch.quota = quota;
     return launch;
   }
 

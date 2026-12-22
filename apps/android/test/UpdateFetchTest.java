@@ -62,8 +62,7 @@ public final class UpdateFetchTest {
         refused("the server answered 206", new Run(Again.PAGE, cut(206, 100_000), (exchange, from) -> send(exchange, 206, 50_000, FILE.length)), 2);
         refused("the file is larger than the release says", new Run(Again.SEND, (exchange, from) -> {
             exchange.sendResponseHeaders(200, FILE.length + 1);
-            exchange.getResponseBody().write(FILE);
-            exchange.getResponseBody().write(1);
+            exchange.getResponseBody().write(Arrays.copyOf(FILE, FILE.length + 1)); // in one piece: a read that ended exactly at the file's size would be a whole file
             exchange.close();
         }), 1);
         OutputStream full = new OutputStream() {

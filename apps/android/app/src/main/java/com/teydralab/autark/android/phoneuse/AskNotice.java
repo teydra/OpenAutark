@@ -13,7 +13,6 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import com.teydralab.autark.android.AppNotices;
@@ -31,9 +30,7 @@ public final class AskNotice extends BroadcastReceiver {
     /** The question is asked: one vibration, and the notification when the bubble alone could go unseen. */
     static void show(Context context, String question, List<String> buttons) {
         buzz(context);
-        PowerManager power = context.getSystemService(PowerManager.class);
-        boolean screenOn = power == null || power.isInteractive();
-        if (screenOn && AppNotices.onScreen()) return;
+        if (PhoneReport.lit(context) && AppNotices.onScreen()) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Phone questions", NotificationManager.IMPORTANCE_HIGH);

@@ -183,8 +183,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Enters planned strokes (window-relative) once in `window`: brings it to the front, checks it is still at `rect`, then per
  * stroke the helper's 'path' drag – a short way to the first point, press, the recorded way spread over its duration,
  * release. The person moving the mouse before the first press, a window over the target, or input that would reach
- * Autark's window ends it with "Nothing was touched."; a stop after the first press may have pressed (the replay marks it
- * check needed). Every error leaves here in fixed words (strokeFailure), never with the helper's own message.
+ * Autark's window ends it with "Nothing was touched."; a stop after the first press may have pressed (the
+ * answer says so). Every error leaves here in fixed words (strokeFailure), never with the helper's own message.
  */
 export async function enterStrokes(deps: ComputerInputDeps, input: { window: WindowInfo; strokes: PlannedStroke[]; caller?: ComputerCaller; signal?: AbortSignal }): Promise<void> {
   if (deps.platform !== 'win32') throw new WorkforceError('unavailable', 'Entering an input recording on a PC works on Windows for now. Nothing was touched.');

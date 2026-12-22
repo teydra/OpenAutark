@@ -19,6 +19,7 @@ import { localGone, watchNetwork } from './net-change.ts';
 import { cutSockets } from '../http/keepalive.ts';
 import { createCompany, createLeaving } from '../company/compose.ts';
 import type { Leaving } from '../company/leaving.ts';
+import { parcelsDir, parcelsFor, phoneHeard } from '../company/parcels.ts';
 import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
 import { grantFor } from '../remote/accept.ts';
@@ -54,11 +55,15 @@ import type { DeviceMesh } from './mesh.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
+import { Courier } from './rendezvous/courier.ts';
 import { PhoneLinks, phoneScope } from './phones/index.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
+import { takeLists } from './sync/lists.ts';
+import { running } from './sync/pull.ts';
 import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
+import { PersonTerms } from '../people/terms.ts';
 import { modeOf } from '../security/policy.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { followAccount, servePcAccount, startPcAccount } from '../remote/profile-pc.ts';
@@ -217,8 +222,8 @@ export function createDevices(input: DevicesInput): Devices {
     addPhone: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
-    joinedCompany: (name, person) => joinedCompany(s, name, person),
-    rejoined: (key) => { if (s.host.app.companies) forgetRemoved(s.host.app, key); }, // a company removed here and joined again follows again
+    joinedCompany: (name, person) => joinedCompany(s, name, person), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
+    rejoined: (key) => { if (s.host.app.companies) forgetRemoved(s.host.app, key); courier.withdrawOf(key); }, // a company removed here and joined again follows again
     joinedPc: (personId, device) => {
       try { s.people?.joinedWith(personId, device); }
       catch (error) { s.log.warn('accepted PC: its person is not marked as joined', { error: String(error) }); }
@@ -279,9 +284,16 @@ export function createDevices(input: DevicesInput): Devices {
       return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId);
     },
     companies: (deviceId, have) => laterCompanies({ app: s.host.app, numbers: s.numbers, scope: (key) => scopeOf(s.db, key) }, devicesRepo.get(deviceId), have),
-    left: (key) => company.leaves.namesKey(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
+    left: (key) => company.leaves.naming(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
+    carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now()) : []; }, // 22.12.2026: and other companies of this PC
+    carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });
-  const leaving = createLeaving({ s, company, mesh, tellPhones: (ids) => bridge.tellLeft(ids) });
+  const relayUrl = () => meetingAddress(input.relay ?? s.settings.get().devices.relay);
+  const lists = async (id: string) => { const sync = running.get(s); if (!sync) throw new Error('the sync does not run'); await takeLists(sync, id); };
+  const leaving = createLeaving({ s, company, mesh, lists, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });
+  // 22.12.2026: whoever was off when a company was left here hears it from any company of this PC (rendezvous/courier.ts)
+  const courier = new Courier({ dir: parcelsDir(s.host.app), log: s.log, now: () => s.clock.now() });
+  courier.start();
   const listener = new PeerServer({
     pairing: http, mesh, phones: bridge, log: () => s.log, bus: s.bus, remember: rememberedPeerPort(() => s),
     config: () => ({ mode: peerMode(), port: s.settings.get().devices.peerPort }),
@@ -297,7 +309,8 @@ export function createDevices(input: DevicesInput): Devices {
   const meet = new Meeting({
     db: s.db, bus: s.bus, log: s.log, clock: s.clock, identity, mesh,
     remote: { handle: (body, from) => remote.handle(body, from), wellKnown: () => remote.wellKnown(), kinds: REMOTE_KINDS },
-    relayUrl: () => meetingAddress(input.relay ?? s.settings.get().devices.relay),
+    relayUrl,
+    carried: ({ left, rows, told }, answered) => company.takeCarried(left, rows, told, answered),
     findable,
     port: () => listener.port(),
     phones: bridge,
@@ -307,7 +320,7 @@ export function createDevices(input: DevicesInput): Devices {
   meeting = meet;
   listener.onChange((state) => { mesh.updateSelf({ addresses: state.addresses }); remote.refresh(); meet.portChanged(); });
   const offSettings = s.bus.on('settings.updated', () => remote.refresh());
-  const offPower = s.host.onPower((event) => { if (nudgesMeeting(event)) meet.nudge(); });
+  const offPower = s.host.onPower((event) => { if (nudgesMeeting(event)) { meet.nudge(); courier.nudge(); } });
   // identity-sync P1 (30.11.2026): a new address (Wi-Fi → cable) without an offline phase – the mesh marks its live links
   // first (a close now gets its retry on either side), then the sockets on an address that left end, the meeting-server
   // connection is cut or probed, and the linked PCs hear the new addresses.
@@ -315,6 +328,7 @@ export function createDevices(input: DevicesInput): Devices {
     mesh.reconnect();
     const cut = cutSockets(localGone);
     meet.networkChanged();
+    courier.nudge();
     void listener.refresh().then(() => { mesh.updateSelf({ addresses: listener.state().addresses }); });
     s.log.info('network addresses changed', { cut });
   });
@@ -327,7 +341,7 @@ export function createDevices(input: DevicesInput): Devices {
   const appPhones = new AppPhones({ bus: s.bus, devices: () => s.devices.list(), lines: lineDeps(() => s) });
   // The ADB phones attached here changed (seen whenever adb runs – no tracking of its own): my other PCs hear it.
   const adbChanged = () => { void announceCaps().catch(() => undefined); };
-  const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged });
+  const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged, bus: s.bus });
   // 2.1.98: an agent works on a second screen of the phone where that is possible (phone/second-screen.ts).
   const screens = secondScreens({ phones: mergedPhones(adbPhone, appPhones), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus });
   const { phone } = screens;
@@ -341,11 +355,11 @@ export function createDevices(input: DevicesInput): Devices {
   const offPhones = s.bus.on('phoneUse.attached', () => { void announceCaps().catch(() => undefined); });
   // One look at start (adb only where it is installed): whether adb is here (phone.* can work then), and a phone on the
   // cable since before the start is named in the prompt.
-  void phone.devices().then(() => announceCaps()).catch(() => undefined);
+  void adbPhone.firstLook().then(() => announceCaps()).catch(() => undefined);
 
   return {
     pwa, push, company, leaving, remote, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offAccount(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); appPhones.stop(); bridge.closeAll(); offScopes(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offAccount(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offScopes(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

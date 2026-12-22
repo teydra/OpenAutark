@@ -47,13 +47,15 @@ public final class UseLinkThreadTest {
         StepThread busy = new StepThread(said::add);
         CountDownLatch running = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch ended = new CountDownLatch(1);
         List<String> after = new CopyOnWriteArrayList<>();
-        check(busy.post(() -> { running.countDown(); try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException stop) { after.add("interrupted"); } }));
+        check(busy.post(() -> { running.countDown(); try { release.await(20, TimeUnit.SECONDS); } catch (InterruptedException stop) { after.add("interrupted"); } ended.countDown(); }));
         check(busy.post(() -> after.add("pending")));
         check(running.await(5, TimeUnit.SECONDS));
         long before = System.nanoTime();
         busy.stop();
-        check(System.nanoTime() - before < TimeUnit.SECONDS.toNanos(1));
+        check(System.nanoTime() - before < TimeUnit.SECONDS.toNanos(10)); // far below the 20 s the step would take: a busy machine may pause this thread for a second
+        check(ended.await(20, TimeUnit.SECONDS));
         release.countDown();
         Thread.sleep(100);
         check(!after.contains("pending") && after.contains("interrupted"));

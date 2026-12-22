@@ -20,6 +20,8 @@ final class BubbleNow {
 
     /** At most this many rows are drawn; the PC has the most pressing first. */
     static final int MAX = 60;
+    /** All to-dos and all chats, behind the two words under the list; drawn as the finger comes to them. */
+    static final int ALL = 500;
     /** An opened row's newest lines. */
     static final int LINES = 12;
     /** How many messages are asked for it: silent and status lines among them are left out. */
@@ -39,7 +41,9 @@ final class BubbleNow {
         final boolean important;
         final boolean tick;
         final boolean people;
-        Row(boolean task, String id, String title, String words, long at, boolean late, int unread, boolean important, boolean tick, boolean people) {
+        /** It can wait (the PC's word): the first look leaves it out. */
+        final boolean later;
+        Row(boolean task, String id, String title, String words, long at, boolean late, int unread, boolean important, boolean tick, boolean people, boolean later) {
             this.task = task;
             this.id = id;
             this.title = title;
@@ -50,11 +54,12 @@ final class BubbleNow {
             this.important = important;
             this.tick = tick;
             this.people = people;
+            this.later = later;
         }
 
         /** A chat known only from chats.list: who reads there is not known, so `people` holds. */
         static Row chat(String id, String title, String words, int unread) {
-            return new Row(false, id, title, words, 0, false, unread, true, false, true);
+            return new Row(false, id, title, words, 0, false, unread, true, false, true, false);
         }
     }
 
@@ -67,19 +72,61 @@ final class BubbleNow {
     }
 
     /** tasks.now's answer as rows, in its order; an entry without an id is left out. */
-    static List<Row> rows(Object answer) {
+    static List<Row> rows(Object answer) { return rows(answer, MAX); }
+
+    static List<Row> rows(Object answer, int most) {
         List<Row> found = new ArrayList<>();
         Object list = answer instanceof Map ? ((Map<?, ?>) answer).get("rows") : null;
         if (!(list instanceof List)) return found;
         for (Object entry : (List<?>) list) {
-            if (!(entry instanceof Map) || found.size() >= MAX) continue;
+            if (!(entry instanceof Map) || found.size() >= most) continue;
             Map<?, ?> row = (Map<?, ?>) entry;
             String id = text(row.get("id"));
             if (id.isEmpty()) continue;
             found.add(new Row("task".equals(row.get("kind")), id, text(row.get("title")), text(row.get("words")), number(row.get("at")), yes(row.get("late")),
-                    (int) number(row.get("unread")), yes(row.get("important")), yes(row.get("tick")), yes(row.get("people"))));
+                    (int) number(row.get("unread")), yes(row.get("important")), yes(row.get("tick")), yes(row.get("people")), yes(row.get("later"))));
         }
         return found;
+    }
+
+    /** What the first look shows: only what matters now (Stanislaus, 20.12.2026: "einfach nur wichtige Dinge"). */
+    static List<Row> up(List<Row> rows) {
+        List<Row> found = new ArrayList<>();
+        for (Row row : rows) if (!row.later) found.add(row);
+        return found;
+    }
+
+    /** The to-dos among `rows`, in their order. */
+    static List<Row> todos(List<Row> rows) {
+        List<Row> found = new ArrayList<>();
+        for (Row row : rows) if (row.task) found.add(row);
+        return found;
+    }
+
+    /** The word under the list that opens all chats, with how many new lines the first look left out there. */
+    static String chatsWord(List<Row> rows) {
+        int fresh = 0;
+        for (Row row : rows) if (row.later && !row.task) fresh += row.unread;
+        return fresh == 0 ? "Chats" : "Chats · " + fresh + " new";
+    }
+
+    /** chats.list as rows, the newest first, those already read too: no archived one, no to-do's room, none of Autark's own. */
+    static List<Row> chats(Object list) {
+        List<Map<?, ?>> found = new ArrayList<>();
+        if (list instanceof List) for (Object entry : (List<?>) list) {
+            if (entry instanceof Map && BubbleTarget.shown((Map<?, ?>) entry)) found.add((Map<?, ?>) entry);
+        }
+        found.sort((a, b) -> Long.compare(BubbleTarget.newest(b), BubbleTarget.newest(a)));
+        List<Row> rows = new ArrayList<>();
+        for (Map<?, ?> chat : found) {
+            if (rows.size() >= ALL) break;
+            String name = BubbleTarget.name(chat);
+            Object last = chat.get("last");
+            List<Line> words = last instanceof Map ? lines(java.util.Collections.singletonList(last)) : java.util.Collections.emptyList();
+            rows.add(new Row(false, text(chat.get("id")), name == null ? "" : name, words.isEmpty() ? "" : words.get(0).text, 0, false,
+                    (int) number(chat.get("unread")), yes(chat.get("importantUnread")), false, BubbleTarget.peopleIn(chat), false));
+        }
+        return rows;
     }
 
     /** Whether the AI chose the order. */
@@ -108,6 +155,12 @@ final class BubbleNow {
     static String body(Row row) {
         if (!row.task) return row.words;
         return row.words.isEmpty() ? row.title : row.title + "\n" + row.words;
+    }
+
+    /** The small line above a row in its own list: "To-do" says nothing among to-dos. */
+    static String topInList(Row row, long now, ZoneId zone) {
+        String line = top(row, now, zone);
+        return !row.task ? line : line.equals("To-do") ? "" : line.startsWith("To-do · ") ? line.substring("To-do · ".length()) : line;
     }
 
     /** The lock screen's line: how many things are up (no words). */

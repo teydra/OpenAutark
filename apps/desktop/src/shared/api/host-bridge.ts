@@ -21,6 +21,7 @@ import type { CompanyStart } from '../model/companies.ts'; // B-078
 import type { VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
 import type { SandboxOff } from '../model/system.ts';
 import type { MeetingAsk, MeetingTell } from '../model/outside-meeting.ts'; // 19.12.2026
+import type { MacRight } from '../model/mac-rights.ts'; // 22.12.2026
 
 export const HOST_BRIDGE_PROTOCOL = 1;
 
@@ -116,6 +117,8 @@ export interface HostOps {
   trash: { args: { path: string }; result: { ok: true } };
   /** 19.12.2026: an agent's hidden window in a Google Meet, Teams or Zoom meeting (main/meeting-window.ts). */
   meeting: { args: MeetingAsk; result: MeetingTell };
+  /** 22.12.2026, macOS: an agent's step needs a right macOS has not given – Autark's own window for them (main/mac-rights/rights.ts). */
+  'mac.rights': { args: { need: MacRight }; result: { ok: true } };
 }
 
 /** 08.12.2026: limits of `pdf.print` – the page's characters (files.write's own bound), one job's time, jobs waiting behind it, the PDF's bytes that may cross the bridge (09.12.2026). */
@@ -175,6 +178,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'pdf.print', // 08.12.2026
   'trash', // 10.12.2026
   'meeting', // 19.12.2026
+  'mac.rights', // 22.12.2026
 ];
 
 export interface AppInfo {

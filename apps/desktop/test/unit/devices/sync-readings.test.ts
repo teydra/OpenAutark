@@ -106,3 +106,13 @@ test('review 22.11.2026: a clock behind never loses – an arriving reading coun
   for (let i = 0; i < 3; i++) await settle();
   assert.equal(used(a, 'acc_cy'), 20, 'C\'s newer reading wins although its clock is behind');
 });
+
+test('2.1.118: a Kimi plan\'s reading goes to my other PC too; Gemini CLI has none to share', async () => {
+  const net = new Net();
+  const now = Date.UTC(2026, 9, 17, 9, 0, 0);
+  const both = (read: boolean) => [plan('acc_kimi', { provider: 'kimi-cli', ...(read ? { limits: limits(35, now - 1_000) } : {}) }), plan('acc_gem', { provider: 'gemini-cli', ...(read ? { limits: limits(35, now - 1_000) } : {}) })];
+  const a = withPlans(net, 'dev_a', both(true)), b = withPlans(net, 'dev_b', both(false));
+  link(a, b);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.deepEqual([used(b, 'acc_kimi'), used(b, 'acc_gem')], [35, undefined]);
+});
