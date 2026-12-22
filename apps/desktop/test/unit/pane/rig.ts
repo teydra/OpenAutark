@@ -52,7 +52,7 @@ export function paneRig(options: { self?: string; pcs?: Array<[string, Partial<D
   const page = { url: () => own ?? '', title: async () => '' };
   const browser = {
     onChange: () => () => undefined,
-    takeovers: { onEnd: () => undefined, state: () => undefined },
+    takeovers: { onEnd: () => undefined, state: () => undefined, active: () => false },
     viewOf: () => (own === null ? undefined : { tabs: [{ page, tab: 't1' }], active: page, context: {} }),
   };
   startBrowserView(() => services, browser as never);

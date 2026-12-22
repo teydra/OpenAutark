@@ -2,9 +2,13 @@
 // 1280 px on either side, every frame acknowledged at once) runs only while someone watches and follows the agent's
 // active tab; at most one frame per 500 ms is passed on, the newest. The person steers (view-steer.ts), types and
 // clicks into the shown tab (view-input.ts) and takes the browser over – any input or Show window turns the
-// takeover flag on (takeover.ts); Hand back ends it and wakes the agent. A click or Enter first keeps the password
-// fields' values for the vault (the owner's 29.10.2026 wish). Addresses and titles pass the vault's redaction.
-// startBrowserView binds this runtime's view to its services (rpc/handlers/browser.ts finds it with browserViewOf).
+// takeover flag on (takeover.ts); Hand back ends it and wakes the agent. A takeover no client shows – no watch held
+// (a desktop view's browser.subscribe, a phone's or another PC's pulls) and the real window not on the screen – goes
+// back to the agent after UNWATCHED_MS (takeovers.lapse): a stray click no longer keeps the agent waiting until the
+// idle close, while a view that comes back within that time (a tab switch in the middle of a sign-in) keeps it.
+// A click or Enter first keeps the password fields' values for the vault (the owner's 29.10.2026 wish). Addresses and
+// titles pass the vault's redaction. startBrowserView binds this runtime's view to its services
+// (rpc/handlers/browser.ts finds it with browserViewOf).
 // Owns: per-agent watches, the screencast, throttling, the input path, the view state and the takeover's end.
 // Never: keeps a screencast without a watcher, logs or keeps typed input, or lets watching count as use.
 
@@ -17,7 +21,7 @@ import type { BrowserChange, BrowserService, ViewSession } from './service.ts';
 import { hostOf, passwordValues, titleWithin, type CdpSessionLike, type PageLike } from './page.ts';
 import { NO_LIVE, steerBrowser } from './view-steer.ts';
 import { frameMeta, sendInput, type FrameMeta } from './view-input.ts';
-import { keepPasswords, wakeAfterTakeover } from './takeover.ts';
+import { keepPasswords, UNWATCHED_MS, wakeAfterTakeover } from './takeover.ts';
 
 /** At most one frame per this many ms reaches the watchers (2 per second). */
 export const FRAME_GAP_MS = 500;
@@ -62,11 +66,14 @@ export class BrowserView {
   private readonly deps: BrowserViewDeps;
   private readonly timers: Timers;
   private readonly watches = new Map<string, Watch>();
+  /** agentId → the timer of a takeover that no client shows (UNWATCHED_MS). */
+  private readonly unseen = new Map<string, unknown>();
 
   constructor(deps: BrowserViewDeps) {
     this.deps = deps;
     this.timers = hooked(deps, realTimers);
     deps.browser.onChange((agentId, why) => this.changed(agentId, why));
+    deps.browser.takeovers.onEnd((event) => this.looked(event.agentId));
   }
 
   /** The open agent browsers here (the active tab's address and title, redacted). */
@@ -88,11 +95,13 @@ export class BrowserView {
     const own = watch;
     own.leases++;
     this.sync(own);
+    this.looked(agentId);
     let released = false;
     return () => {
       if (released) return;
       released = true;
       if (--own.leases === 0) this.sync(own);
+      this.looked(agentId);
     };
   }
 
@@ -114,6 +123,7 @@ export class BrowserView {
     } finally {
       const watch = this.watches.get(agentId);
       if (watch) this.sync(watch);
+      this.looked(agentId); // Show window stops the clock, Hide starts it when no view is open
     }
     return (await this.current(agentId)).state;
   }
@@ -128,7 +138,7 @@ export class BrowserView {
     if (!watch || !cdp || !page) throw new WorkforceError('unavailable', 'The live view of this browser is not running. Open it again.');
     if (watch.tab !== tab || page !== view.active) throw new WorkforceError('conflict', 'The browser shows another tab now. Look again, then click or type.');
     const takeovers = this.deps.browser.takeovers;
-    if (takeovers.start(agentId)) this.sync(watch);
+    if (takeovers.start(agentId)) { this.sync(watch); this.looked(agentId); }
     if (sendsForm(input)) takeovers.keep(agentId, hostOf(page.url()), await passwordValues(page)); // before the field empties
     view.steer(page);
     const meta = watch.meta;
@@ -151,13 +161,42 @@ export class BrowserView {
     }
     const watch = this.watches.get(agentId);
     if (watch) this.sync(watch);
+    this.looked(agentId); // a takeover asked for before its view opens (a to-do's Open browser) starts the clock too
     return (await this.current(agentId)).state;
   }
 
   // ------------------------------------------------------------------ internals
 
+  /**
+   * Starts the UNWATCHED_MS clock of a takeover that no client shows (no watch held, the real window not on the
+   * screen) and stops it for anything else; when it runs out with nothing changed, the takeover lapses.
+   */
+  private looked(agentId: string): void {
+    const timer = this.unseen.get(agentId);
+    if (!this.alone(agentId)) {
+      if (timer !== undefined) { this.timers.clear(timer); this.unseen.delete(agentId); }
+      return;
+    }
+    if (timer !== undefined) return;
+    this.unseen.set(agentId, this.timers.set(() => {
+      this.unseen.delete(agentId);
+      if (!this.alone(agentId) || !this.deps.browser.takeovers.lapse(agentId)) return;
+      this.log()?.info('browser takeover ended: nobody had it on screen', { agentId, minutes: UNWATCHED_MS / 60_000 });
+      const watch = this.watches.get(agentId);
+      if (watch) this.sync(watch);
+    }, UNWATCHED_MS));
+  }
+
+  /** The person has the agent's browser and no client shows it: no watch held, the real window not on the screen. */
+  private alone(agentId: string): boolean {
+    if (!this.deps.browser.takeovers.active(agentId)) return false;
+    if ((this.watches.get(agentId)?.leases ?? 0) > 0) return false;
+    return this.deps.browser.viewOf(agentId)?.shown !== true;
+  }
+
   private changed(agentId: string, why: BrowserChange): void {
     if (why === 'open' || why === 'close') this.deps.services().bus.emit('browser.sessions', { open: this.deps.browser.agents() });
+    if (why === 'close') this.looked(agentId);
     const watch = this.watches.get(agentId);
     if (!watch) return;
     watch.failed = undefined; // a failed start is tried again after the agent's next step, never in a loop

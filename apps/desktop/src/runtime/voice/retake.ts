@@ -430,9 +430,9 @@ export class VoiceRetake {
     const body = text.length > LINE_TEXT_MAX ? `${text.slice(0, LINE_TEXT_MAX)}…` : text;
     const kept = marks ? cleanMarks(body, marks) : undefined;
     const { marks: _fast, dictation, ...meta } = message.meta ?? {};
+    // whom the new words name, else the agent it replies to (as send and edit decide); a name only the plain text had goes
+    if (body !== message.body) message.mentions = s.chats.addressedBy(message, body);
     message.body = body;
-    const named = s.chats.mentionsOf(message.conversationId, message.authorId, body);
-    if (named.length) message.mentions = named;
     message.meta = { ...meta, dictation: { ...(dictation as object), retake: true }, ...(kept ? { marks: kept } : {}) };
     repo.update(message);
     s.bus.emit('message.updated', message);

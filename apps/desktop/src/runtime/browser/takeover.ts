@@ -1,7 +1,7 @@
 // The person's takeover of an agent's own browser: one flag per agent. While it is on (Take over, the person's input
-// in the live view, Show window) every browser step of the agent answers PERSON_USING. Hand back – or the browser
-// closing while the agent waited – ends it, and the agent is woken in the chat and task of its last browser call
-// (wired in view.ts). Owner 29.10.2026 ("immer, wenn möglich, auch das Passwort noch zwischenspeichern"): password field
+// in the live view, Show window) every browser step of the agent answers PERSON_USING. Hand back ends it, and so do
+// the browser closing and UNWATCHED_MS with no view showing it (lapse, timed in view.ts); the agent is woken in the
+// chat and task of its last browser call (wired in view.ts) – after a close or a lapse only if it waited. Owner 29.10.2026 ("immer, wenn möglich, auch das Passwort noch zwischenspeichern"): password field
 // values the person sent a form with meanwhile are kept in memory and go to the vault when the takeover ends
 // (keepPasswords) – a value already in the vault is skipped.
 // Owns: the flags, the last use per agent and those passwords. Never: logs or returns a value, or wakes by itself.
@@ -12,13 +12,20 @@ import type { RuntimeServices } from '../contracts.ts';
 import { registrableDomain } from '../secrets/service.ts';
 
 export const PERSON_USING = 'The person has taken over my browser. I do other work meanwhile; I am woken when they hand it back.';
+/**
+ * A takeover that no view shows for this long goes back to the agent (view.ts; PR 918 review, finding 3: a stray click
+ * took the browser and kept it after the view closed). 5 min: a detour in the middle of a sign-in – a code from the mail
+ * or the phone, another tab of the app – takes 1–3 min, and it ends the takeover well before the 10-minute idle close,
+ * so the agent gets its browser back open, not closed.
+ */
+export const UNWATCHED_MS = 5 * 60_000;
 const MAX_KEPT = 5;
 
 /** The chat and task of the agent's last browser call (a wake goes there). */
 export interface UseContext { conversationId?: string; taskId?: string }
 export interface SeenPassword { host: string; value: string }
-/** `wake`: a hand back that wakes the agent, or a close while the agent was refused. */
-export interface TakeoverEnded { agentId: string; reason: 'hand_back' | 'closed'; wake: boolean; context?: UseContext; passwords: SeenPassword[] }
+/** `wake`: a hand back that wakes the agent, or a close or lapse while the agent was refused. */
+export interface TakeoverEnded { agentId: string; reason: 'hand_back' | 'closed' | 'unwatched'; wake: boolean; context?: UseContext; passwords: SeenPassword[] }
 
 export class Takeovers {
   private readonly taken = new Map<string, BrowserTakeover>();
@@ -72,6 +79,15 @@ export class Takeovers {
     return true;
   }
 
+  /** Nobody had the browser on screen for UNWATCHED_MS (view.ts): it goes back to the agent, woken if it waited; false when it was not on. */
+  lapse(agentId: string): boolean {
+    const on = this.taken.get(agentId);
+    if (!on) return false;
+    this.taken.delete(agentId);
+    this.emit({ agentId, reason: 'unwatched', wake: on.waiting, context: this.uses.get(agentId), passwords: this.take(agentId) });
+    return true;
+  }
+
   /** The browser closed: a waiting agent is woken; at shutdown nothing happens. */
   forget(agentId: string, reason: 'closed' | 'shutdown'): void {
     const on = this.taken.get(agentId);
@@ -121,7 +137,9 @@ export function wakeAfterTakeover(services: Pick<RuntimeServices, 'wakes' | 'log
   if (!event.wake || (!conversationId && !taskId)) return;
   const note = event.reason === 'hand_back'
     ? 'The person handed my browser back. I take a new browser.snapshot before I go on.'
-    : 'My browser closed while the person had it. I open the page again with browser.open, then go on.';
+    : event.reason === 'unwatched'
+      ? `The person left my browser without handing it back, and nobody has had it on screen for ${UNWATCHED_MS / 60_000} minutes, so it is mine again. I take a new browser.snapshot before I go on.`
+      : 'My browser closed while the person had it. I open the page again with browser.open, then go on.';
   try {
     services.wakes.wake({
       agentId: event.agentId, reason: taskId ? 'task' : 'message', conversationId, taskId, coalesceKey: `browser-takeover:${event.agentId}`,
