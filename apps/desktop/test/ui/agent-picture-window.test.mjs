@@ -215,6 +215,11 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
     for (const [who, window] of eyes) t.diagnostic(`${prefix}: ${who} hears the video's tone at ${await until(`${prefix}: ${who} hears the video`, () => toneIn(window), (level) => level > -60)} dB`);
     assert.equal(await senders(), 1, 'one source at a time, one window');
   };
+  /** Beside a picture the call can still be hung up without scrolling. */
+  const inReach = async (window, where) => {
+    const at = await window.locator('.in-call .call-control.hang-up').evaluate((button) => { const box = button.getBoundingClientRect(); return { box: box.toJSON(), hit: button.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 4)) }; });
+    assert.ok(at.hit, `${where}: End is in reach (${JSON.stringify(at.box)})`);
+  };
   /** Nobody gets a picture any more and nothing captures. */
   const over = async (when, eyes) => {
     for (const [who, window, selector] of eyes) await until(`${when}: ${who} sees the look again`, () => window.locator(selector).count(), (count) => count === 0);
@@ -284,6 +289,7 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   const callEyes = [['app', page, '.in-call-picture video']];
   await page.screenshot({ path: path.join(shots, 'call-app-look.png') });
   await everySource(chat, 'call', callEyes);
+  await inReach(page, 'the panel');
   await show(chat, { area: boards.blue });
   await until('the area is there', () => seen(page, callEyes[0][2], MIDDLE), (value) => value !== null && near(value.colours[0], COLOURS.blue));
   for (const [name, width, height, theme] of [['phone-light', 420, 860, 'light'], ['phone-dark', 420, 860, 'dark'], ['small', 640, 480, 'light'], ['wide-dark', 1180, 760, 'dark']]) {
@@ -294,6 +300,7 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
     await until(`${name}: the picture plays`, () => seen(page, callEyes[0][2], MIDDLE), (value) => value !== null && near(value.colours[0], COLOURS.blue));
     const box = await page.locator('.in-call-picture').boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${name}: the picture lies inside the window (${JSON.stringify(box)})`);
+    await inReach(page, name);
     await page.screenshot({ path: path.join(shots, `call-${name}.png`) });
   }
   await page.getByRole('button', { name: `Stop what ${manager.name} shows` }).click();
@@ -331,6 +338,15 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
       await until('the call is open on the phone', () => phone.locator('.in-call').count(), (count) => count > 0);
       await phone.screenshot({ path: path.join(shots, 'phone-look.png') });
       await everySource(talk, 'own', phoneEyes);
+      await inReach(phone, 'the phone');
+      await phone.getByRole('button', { name: 'Show it large' }).tap();
+      const large = await phone.locator('.in-call-picture').boundingBox();
+      assert.deepEqual([large.x, large.y, large.width, large.height], [0, 0, 390, 844], 'a tap fills the phone with it');
+      await phone.setViewportSize({ width: 844, height: 390 });
+      await phone.waitForTimeout(600);
+      await phone.screenshot({ path: path.join(shots, 'own-phone-large.png') });
+      await phone.setViewportSize({ width: 390, height: 844 });
+      await phone.getByRole('button', { name: 'Show it small' }).tap();
       await phone.getByRole('button', { name: `Stop what ${manager.name} shows` }).tap();
       await over('Stop on the phone', phoneEyes);
       await show(talk, boards.named ? { window: 'Green board' } : { screen: 0 }); // the first thing its new leg shows, and nothing moves in it
