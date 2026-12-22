@@ -262,7 +262,7 @@ export class EmulatorPhone {
 
   /** Claude Code onto this phone, by the person's taps: the question with the size first, then every step on its row until it is there. */
   async programs() {
-    if (!this.withPage) return;
+    if (!this.withPage) { this.fact("not tried here: the emulator's browser is too old for the app's page; the newer Android taps it, and plans.mjs fetches both here"); return; }
     await this.openSettings('Not on this phone yet');
     await this.picture('programs-missing');
     const before = await this.received(), began = Date.now(), seen = [];
