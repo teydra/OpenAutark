@@ -51,6 +51,9 @@ jobs:
           sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, store#' apps/ios/Tools/e2e-pc.mjs
           sed -i 's#25 \* 60_000#80 * 60_000#' apps/ios/Tools/e2e-pc.mjs
           grep -q '80 \* 60_000' apps/ios/Tools/e2e-pc.mjs
+          F=apps/desktop/src/runtime/engines/fake.ts
+          sed -i 's#for (const match of source.matchAll(TOOL)) {#for (const match of source.matchAll(TOOL)) { if (input.signal.aborted) return;#; s#^    await tools(fresh);#    await tools(fresh); if (input.signal.aborted) return stopped();#' $F
+          test "$(grep -c 'input.signal.aborted) return;\|await tools(fresh); if' $F)" = 2
           grep -q 'runtimeToken' apps/ios/Tools/e2e-pc.mjs && grep -q '127.0.0.1:18080' $A/ConnectionAddress.java
       - name: The PC
         run: |

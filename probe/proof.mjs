@@ -25,8 +25,9 @@ const until = async (read, ms, step = 300) => { const end = Date.now() + ms; for
 
 // ---- how the phone is, read past Autark
 const locked = () => /deviceLocked=1/.test(sh('dumpsys trust'));
-const awake = () => /mWakefulness=Awake/.test(sh('dumpsys power | grep mWakefulness='));
 const panel = () => /mScreenState=(\w+)|mGlobalDisplayState=(\w+)/.exec(sh('dumpsys display'))?.slice(1).find(Boolean) ?? '?';
+/** The person's own display. Android calls the phone awake as long as a second screen is open. */
+const awake = () => panel() === 'ON';
 const front = () => /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(sh('dumpsys activity activities'))?.[1] ?? '';
 let shots = 0;
 /** What an eye sees: the share of pixels that are not black in Android's own picture of the display, and that picture. */
@@ -40,7 +41,7 @@ function eye(name) {
   return Math.round(1000 * some / all) / 10;
 }
 function now(name) {
-  const it = { locked: locked(), awake: awake(), panel: panel() };
+  const light = panel(); const it = { locked: locked(), awake: light === 'ON', panel: light };
   it.eye = it.awake ? eye(name) : 0;
   it.text = `${it.locked ? 'locked' : 'OPEN'}, display ${it.awake ? 'on' : 'off'} (${it.panel}), an eye sees ${it.eye}%`;
   return it;
@@ -85,15 +86,18 @@ const dataDir = (() => { const args = readFileSync(`/proc/${runtimePid()}/cmdlin
 const tool = (name, args = {}) => `[[tool:${name} ${JSON.stringify(args)}]]`;
 const act = (args) => tool('phone.act', args);
 const press = (key) => act({ action: 'press', key });
-const pause = (s) => tool('shell.exec', { command: `sleep ${s}`, timeoutSeconds: 115 });
+const pause = (s) => `pause:${s}`;
 const tree = tool('phone.ui_tree'), picture = tool('phone.screenshot');
 const up = act({ action: 'swipe', x: W >> 1, y: Math.round(H * 0.8), toX: W >> 1, toY: Math.round(H * 0.25), durationMs: 300 });
-const seenRuns = new Set();
+const twice = [up, pause(1.2), up];
+const seenRuns = new Set(), going = new Set();
 let count = 0;
 /** Starts a run. A step 'gate:<name>' waits there until go(<name>). */
 async function start(label, steps) {
   const id = `${++count}`, file = (gate) => path.join(GATES, `${id}-${gate}`);
-  const body = steps.map((step) => (step.startsWith('gate:') ? tool('shell.exec', { command: `touch ${file(step.slice(5))}.at; until test -e ${file(step.slice(5))}; do sleep 0.3; done`, timeoutSeconds: 115 }) : step)).join('\n');
+  const wait = (command) => tool('shell.exec', { command, timeoutSeconds: 115 }), over = file('stop');
+  const body = steps.map((step) => (step.startsWith('gate:') ? wait(`touch ${file(step.slice(5))}.at; until test -e ${file(step.slice(5))} || test -e ${over}; do sleep 0.3; done`)
+    : step.startsWith('pause:') ? wait(`for i in $(seq ${Math.round(step.slice(6) * 4)}); do test -e ${over} && break; sleep 0.25; done`) : step)).join('\n');
   await owner.call('messages.send', { conversationId: pc.chatId, body });
   const upserts = () => owner.events.filter((frame) => frame.event === 'run.upserted').map((frame) => frame.data);
   const run = await until(() => upserts().find((one) => !seenRuns.has(one.id) && one.agentId === agent.id && (one.conversationId === undefined || one.conversationId === pc.chatId)), 30_000, 100);
@@ -101,12 +105,13 @@ async function start(label, steps) {
   seenRuns.add(run.id);
   const last = () => upserts().filter((one) => one.id === run.id).at(-1)?.status;
   const items = async () => (await owner.call('runs.items', { runId: run.id })).filter((item) => item.kind === 'tool_result' && item.name?.startsWith('phone.'));
-  return {
+  const it = {
     id: run.id, status: last,
     at: (gate, ms = 100_000) => until(() => existsSync(`${file(gate)}.at`), ms, 150),
     go: (gate) => writeFileSync(file(gate), ''),
-    ended: (ms = 100_000) => until(() => ['done', 'failed', 'interrupted'].includes(last()) && last(), ms, 100),
-    stop: () => owner.call('messages.stop', { conversationId: pc.chatId }),
+    ended: async (ms = 100_000) => { const end = await until(() => ['done', 'failed', 'interrupted'].includes(last()) && last(), ms, 100); if (end) going.delete(it); return end; },
+    /** As a real engine ends at once, whatever its command still does. */
+    stop: async () => { try { await owner.call('messages.stop', { conversationId: pc.chatId }); } finally { writeFileSync(over, ''); } },
     /** What the nth phone tool of the run answered, on one line. */
     async said(n, length = 260) {
       const item = await until(async () => (await items())[n], 5000); if (!item) return '(no answer)';
@@ -116,13 +121,15 @@ async function start(label, steps) {
     },
     async all(length = 160) { const list = await items(); const words = []; for (let i = 0; i < list.length; i += 1) words.push(`${list[i].name}: ${await this.said(i, length)}`); return words.join(' || '); },
   };
+  going.add(it); return it;
 }
 const step = async (name, work) => {
   if (ONLY && !new RegExp(ONLY).test(name)) return;
   say(`--- ${name}`);
   try { await work(); } catch (error) { failures += 1; say('FAIL', name, 'broke:', String(error?.stack ?? error).replace(/\s+/g, ' ').slice(0, 400)); }
   // whatever broke: no run goes into the next step
-  await owner.call('messages.stop', { conversationId: pc.chatId }).catch(() => undefined); await sleep(1500);
+  for (const run of [...going]) { await run.stop().catch(() => undefined); if (!(await run.ended(30_000))) { say('a run is still going:', run.id, run.status()); going.delete(run); } }
+  await sleep(1500);
 };
 
 // ===== the phone: a PIN, the keys' places
@@ -131,9 +138,15 @@ await step('0 the phone', async () => {
   sh('settings put system screen_off_timeout 1800000; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global stay_on_while_plugged_in 0');
   sh('settings put secure lock_screen_lock_after_timeout 0');
   say('Android', sh('getprop ro.build.version.release'), sh('getprop ro.build.version.sdk'), sh('getprop ro.build.fingerprint'), 'lock:', sh(`locksettings set-pin ${PIN}`), 'root:', sh('id -u') === '0');
-  sh('input keyevent 223'); await sleep(3000); sh('input keyevent 224'); await sleep(1500); swipeUp(); await sleep(2000);
-  const all = nodes(); const byKey = (key, text) => { const node = all.find((one) => new RegExp(`resource-id="[^"]*[:/]${key}"`).test(one)) ?? (text && all.find((one) => one.includes(` text="${text}"`))); return node && middle(node); };
-  KEYS = Object.fromEntries([...'0123456789'].map((d) => [d, byKey(`key${d}`, d)])); KEYS.enter = byKey('key_enter');
+  sh('input keyevent 223'); await sleep(3000); sh('input keyevent 224'); await sleep(1500);
+  let all = []; const byKey = (key, text) => { const node = all.find((one) => new RegExp(`resource-id="[^"]*[:/]${key}"`).test(one)) ?? (text && all.find((one) => one.includes(` text="${text}"`))); return node && middle(node); };
+  for (let i = 0; i < 8 && !(KEYS?.enter && [...PIN].every((d) => KEYS[d])); i += 1) {
+    if (!awake()) { sh('input keyevent 224'); await sleep(1500); }
+    if (i % 2) sh('wm dismiss-keyguard'); else swipeUp();
+    await sleep(2000); all = nodes();
+    KEYS = Object.fromEntries([...'0123456789'].map((d) => [d, byKey(`key${d}`, d)])); KEYS.enter = byKey('key_enter');
+    say('the pad, try', i + 1, i % 2 ? '(asked for)' : '(swiped)', all.length, 'elements', !!KEYS.enter);
+  }
   check([...PIN].every((d) => KEYS[d]) && KEYS.enter, `the PIN pad's keys are found (${all.length} elements)`);
   eye('pin-pad');
   check(await byHand(), 'the person can unlock it by hand');
@@ -168,7 +181,7 @@ const cell = async (state, name, steps, wait = 1500) => {
     if (!(await be(state)) && state !== 'open') say('not locked before', name);
     const from = relockLines().length;
     const run = await start(`${state}-${name}`, [...steps, 'gate:g']);
-    if (!(await run.at('g'))) say('the run did not come to its gate:', run.status());
+    if (!(await run.at('g'))) say('the run did not come to its gate:', run.status(), await run.all(200));
     await sleep(wait);
     const there = now(`${state}-${name}`);
     const seenFront = state === 'open' || name.startsWith('open') ? ` · in front ${front()}` : '';
@@ -176,11 +189,17 @@ const cell = async (state, name, steps, wait = 1500) => {
     say(`CELL | ${MODE} | ${state} | ${name} | ${await run.all(230)} | ${there.text}${seenFront}`);
     const after = await until(() => { const at = locked(); return state === 'open' ? !at : at; }, 6000);
     if (!/lock/.test(name) && !after) check(false, `after ${name} in ${state} the phone is ${locked() ? 'locked' : 'OPEN'}; ${since(from)}`);
+    if (MODE !== 'app' && name === 'open') await noSecond();
     sh(`am force-stop ${SETTINGS}`);
   } catch (error) { failures += 1; say('FAIL cell', state, name, String(error.message).slice(0, 200)); }
 };
+/** The steps go to the person's screen again, and the second one is closed. */
+async function noSecond() {
+  const back = await start('back-to-main', [tool('phone.open', { package: SETTINGS, screen: 'main' })]); await back.ended();
+  sh('pkill -f autark-display'); sh(`am force-stop ${SETTINGS}`); await sleep(1000);
+}
 const ACTIONS = [
-  ['ui_tree', [tree]], ['screenshot', [picture]], ['tap', [act({ action: 'tap', x: W >> 1, y: Math.round(H * 0.55) })]], ['swipe up', [up, pause(1), tree]],
+  ['ui_tree', [tree]], ['screenshot', [picture]], ['tap', [act({ action: 'tap', x: W >> 1, y: Math.round(H * 0.55) })]], ['swipe up', [...twice, pause(1), tree]],
   ['type', [act({ action: 'type', value: 'hello' })]], ['key back', [press('back')]], ['key home', [press('home')]], ['key recents', [press('recents'), pause(1), tree]],
   ['key notifications', [press('notifications'), pause(1), tree]], ['open', [tool('phone.open', { package: SETTINGS }), pause(2), tree], 1000],
   ['key wake', [press('wake'), tree]], ['key wakeup', [press('wakeup')]], ['key lock', [press('lock')]], ['status', [tool('phone.status')]],
@@ -211,11 +230,13 @@ await step('1 table: kept dark (screen_dark)', async () => {
 
 // ===== the ends. In each: found locked and dark, the agent wakes it, opens it with the PIN, works; then the end comes
 const pin = () => act({ steps: [...[...PIN].map((d) => ({ action: 'tap', ...KEYS[d] })), { action: 'tap', ...KEYS.enter }] });
+/** Phone steps in `opened` before its tail. */
+const HEAD = 7;
 /** Opens the locked, dark phone by the agent; the run stands at gate 'open' then. */
 async function opened(label, tail = []) {
   await be('off'); const from = relockLines().length;
-  const run = await start(label, [press('wake'), pause(1), tree, up, pause(1.5), tree, pin(), pause(2), tree, 'gate:open', ...tail]);
-  if (!(await run.at('open'))) throw new Error(`the run did not come to its gate: ${run.status()}`);
+  const run = await start(label, [press('wake'), pause(1), tree, ...twice, pause(1.5), tree, pin(), pause(2), tree, 'gate:open', ...tail]);
+  if (!(await run.at('open'))) throw new Error(`the run did not come to its gate: ${run.status()} ${await run.all(200)}`);
   const there = now(`${label}-open`);
   const good = check(!there.locked && there.awake, `${label}: the agent opened the locked phone with the PIN: ${there.text}`);
   if (WITH_APP) check(there.eye === 0, `${label}: nobody beside it sees that (${there.eye}%)`);
@@ -268,7 +289,7 @@ await step('2 the person unlocks it while the agent works', async () => {
     sh('input keyevent 26'); await sleep(2500); const lit = now('person-power');
     check(lit.locked && lit.awake && lit.eye > 3, `power key on the dark phone: locked and lit for the person · ${lit.text} · ${since(from)}`);
     check(await byHand(), 'the person unlocks it'); const there = now('person-open'); check(!there.locked && there.eye > 3, `the person sees their phone · ${there.text}`);
-    run.go('open'); await run.at('end'); say('the agent then:', await run.said(5)); run.go('end'); await run.ended();
+    run.go('open'); await run.at('end'); say('the agent then:', await run.said(HEAD)); run.go('end'); await run.ended();
     await sleep(12_000); const after = now('person-after'); check(!after.locked && after.awake && after.eye > 3, `it stays open for the person after the run · ${after.text} · ${since(from)}`);
   } else {
     await be('off'); const run = await start('person', [press('wake'), tree, 'gate:g']); await run.at('g'); await sleep(12_000);
@@ -279,7 +300,7 @@ await step('2 the person unlocks it while the agent works', async () => {
 if (WITH_APP) {
   await step('2 a finger on the dark phone', async () => {
     const { run, from } = await opened('finger', [tree, 'gate:end']); sh(`input tap ${W >> 1} ${H >> 1}`);
-    await lockedWithin('finger', 4000, from); run.go('open'); await run.at('end'); say('the agent then:', await run.said(5)); run.go('end'); await run.ended();
+    await lockedWithin('finger', 4000, from); run.go('open'); await run.at('end'); say('the agent then:', await run.said(HEAD)); run.go('end'); await run.ended();
   });
   await step('2 a call comes in', async () => {
     const { run, from } = await opened('call'); say('call:', adb('emu', 'gsm', 'call', '5559876')); await sleep(6000);
@@ -317,8 +338,17 @@ if (MODE === 'both') await step('3 the second screen of a locked, dark phone', a
   }
   await run.ended(); say('steps said:', await run.all(260)); await sleep(4000); const after = now('second-after'); check(after.locked && !after.awake, `second screen, afterwards: ${after.text} · ${since(from)}`);
 });
+if (MODE !== 'app') await step('3 wake leads from an empty second screen to the lock screen', async () => {
+  await be('off'); const from = relockLines().length;
+  const run = await start('from-second', [tool('phone.open', { package: SETTINGS }), pause(2), 'gate:a', tree, press('wake'), pause(1), ...twice, pause(1.5), tree, pin(), pause(2), tree, 'gate:b', tool('phone.open', { package: SETTINGS }), pause(1), tree, 'gate:c']);
+  if (!(await run.at('a'))) { check(false, `from second: no gate a: ${run.status()} ${await run.all(200)}`); return; }
+  sh(`am force-stop ${SETTINGS}`); await sleep(1000); run.go('a');
+  if (await run.at('b')) { const there = now('from-second-open'); check(!there.locked && (!WITH_APP || there.eye === 0), `from the empty second screen the agent opens the locked phone with the PIN: ${there.text}`); run.go('b'); }
+  if (await run.at('c')) { say('steps said:', await run.all(260)); run.go('c'); }
+  await run.ended(); await lockedWithin('from-second', WITH_APP ? 8000 : 20_000, from); await noSecond();
+});
 await step('4 nothing of the PIN stands in a log', async () => {
-  const at = [...PIN].map((d) => KEYS[d]); const wanted = at.flatMap(({ x, y }) => [`${x},${y}`, `${x} ${y}`, `x":${x}`, `x=${x}`, `(${x}.0`]);
+  const at = [...PIN].map((d) => KEYS[d]).filter(Boolean); const wanted = at.flatMap(({ x, y }) => [`${x},${y}`, `${x} ${y}`, `x":${x}`, `x=${x}`, `(${x}.0`]);
   const logs = path.join(dataDir, 'logs'); let hits = 0, lines = 0;
   for (const name of existsSync(logs) ? readdirSync(logs) : []) for (const line of readFileSync(path.join(logs, name), 'utf8').split('\n')) { lines += 1; if (wanted.some((one) => line.includes(one))) { hits += 1; say('in the PC log:', name, line.slice(0, 60)); } }
   const pids = new Set(sh(`pidof ${APP}`).split(/\s+/)); const phone = adb('logcat', '-d', '-v', 'brief').split('\n').filter((line) => /autark/i.test(line) || [...pids].some((pid) => pid && line.includes(`(${pid.padStart(5)})`)));
