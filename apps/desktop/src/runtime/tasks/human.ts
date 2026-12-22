@@ -76,7 +76,8 @@ function askBody(task: Task): string | undefined {
 export function renewAsk(s: Pick<RuntimeServices, 'chats'>, before: Task, task: Task, by: string): void {
   if ((before.title === task.title && before.notes === task.notes) || isHumanActor(by) || !task.messageId || isFinished(task.status)) return;
   const line = s.chats.message(task.messageId);
-  const body = line?.taskId === task.id ? askBody(task) : undefined; // a block in an agent's own message keeps that message's words
+  // a line the agent wrote itself keeps its words, also one that asks again in the to-do's room: only chat.send's lines name their level (agents/chat-line.ts)
+  const body = line?.taskId === task.id && line.meta.level === undefined ? askBody(task) : undefined;
   if (line && body) s.chats.edit(line.id, body, line.authorId);
 }
 
@@ -101,6 +102,7 @@ export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: stri
     const room = threadOf(s, task.id, by).id;
     const message = s.chats.send({ // a plain to-do's line is silent: tellGiven rings for it
       conversationId: room, body, authorId: by, authorKind: 'agent', taskId: task.id, priority: 'normal', silent: !task.widget || options.quiet === true, ...(runId ? { runId } : {}),
+      ...(options.quiet ? { deliver: false } : {}), // 22.12.2026: the repair writes every old to-do's line at once – an @name in old notes rings nobody and wakes no agent
     });
     // Only the message is kept: it names its room (the task's own or its quest's – roomOf). The row's chat stays unset – a
     // task never lives in a chat (create.ts), and one whose chat were its own room would name itself without end.
@@ -231,6 +233,7 @@ export class HumanTodos {
       releaseAppFiles(s, block, []); // a mini-app's stored takes go to the clean-up
       return cancelled;
     }
+    if (task && isFinished(task.status)) return this.t.views([task])[0]; // 22.12.2026: its agent ended it itself – no late "Done" line, no wake; the tap gets what stands
     // A block without a to-do ("todo": false) is read from its message, so its line says what was picked too.
     const asked = block ?? (message && input.blockIndex !== undefined ? uiBlocksOf(message.body).find((item) => item.index === input.blockIndex)?.block : undefined);
     const files = answerFiles(s, input.answer, asked); // stored files only: attached to the person's line

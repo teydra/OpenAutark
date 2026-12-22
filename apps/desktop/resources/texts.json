@@ -829,11 +829,13 @@
    ]
   },
   "skills/tasks/asking-the-person.md": {
-   "v": 2,
-   "sha256": "829667461980c371d6e502c87cf892c70a10a843a930832c0d4968389316f7b1",
+   "v": 3,
+   "sha256": "8468414d0fe985f2c633ed9f952b359c4da982fd4848d47c5aea3ce91e5e76f2",
    "minApp": "0.3.76",
    "uses": [
+    "chat.send",
     "secrets.import",
+    "tasks.list",
     "tasks.save"
    ]
   },
@@ -855,12 +857,13 @@
    ]
   },
   "skills/tasks/tasks-page.md": {
-   "v": 2,
-   "sha256": "7e67d4d8c50eb232b90094c28d6a07b62093e24025dc4c763b2d9992274ffb36",
+   "v": 3,
+   "sha256": "a6da3a51dfb4211a082a5a3265e7eabac7c06cbadb37b3617f1f4639c8f8ab82",
    "minApp": "0.3.76",
    "uses": [
     "calendar.list",
     "calendar.save",
+    "chat.send",
     "tasks.list",
     "tasks.save"
    ]

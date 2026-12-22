@@ -10,6 +10,7 @@ import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { blockTodo } from '../../../src/runtime/tasks/block-todo.ts';
+import { postLine } from '../../../src/runtime/agents/chat-line.ts';
 import { postAsk } from '../../../src/runtime/tasks/human.ts';
 import { TaskOwnership } from '../../../src/runtime/tasks/ownership.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -102,6 +103,20 @@ test('an agent\'s new words for it stand in its line too, over the same buttons;
   assert.equal(body(plain.id), '**Call the printer**\n\nThey answer until 5 pm.');
 });
 
+test('a line an agent wrote itself keeps its words, also when it asks again with the block of the to-do and changes the notes later', async () => {
+  const h = tool();
+  const ask = await h.make({ title: 'Which paper?', ask: { type: 'choice', question: 'Which paper?', options: ['Matt', 'Gloss'] } });
+  const first = ask.messageId!;
+  const block = h.chats.message(first)!.body.slice(h.chats.message(first)!.body.indexOf('```ui'));
+  const words = `I asked the printer: gloss costs 40 € more and takes until Friday.\n\n${block}`;
+  const { message } = await postLine(h.s, { agentId: 'ag_tom', runId: 'run_tom', to: ask.id, target: { conversationId: ask.id, taskRoom: true }, level: 'normal', body: words, files: [] });
+  assert.equal(h.tasks.get(ask.id)!.messageId, message.id, 'the to-do is asked in the newer line');
+  const out = await h.call('ag_tom', 'tasks.save', { id: ask.id, title: 'Which paper for the bags?', notes: 'They answer until 5 pm.' });
+  assert.equal(out.error, false, out.text);
+  assert.equal(h.chats.message(message.id)!.body, words);
+  assert.equal(h.chats.message(message.id)!.editedAt, undefined);
+});
+
 test('Done is the person\'s message in the chat and wakes the agent as one; a double tap and a second device change nothing', async (t) => {
   const { f, make, answers, wakes, pc, phone } = desk(t);
   const task = make();
@@ -118,16 +133,40 @@ test('Done is the person\'s message in the chat and wakes the agent as one; a do
   assert.deepEqual(wakes().map((wake) => [wake.reason, wake.conversation_id]), [['message', task.id]], 'one wake, as for a typed line');
 });
 
+test('a to-do its agent ended itself is over: a late Done, however often, says nothing in the chat and wakes nobody', async (t) => {
+  const { f, make, answers, wakes, pc, phone } = desk(t);
+  const choice = { type: 'choice', question: 'Which paper?', options: ['Matt', 'Gloss'] };
+  for (const [extra, status] of [[{}, 'done'], [{}, 'dropped'], [{ widget: choice }, 'done']] as const) {
+    const task = make(extra);
+    f.tasks.finish(task.id, { status, summary: 'I reached them myself' }, 'ag_ava');
+    f.db.run('DELETE FROM wakes');
+    const lines = f.chats.messages(task.id).length;
+    for (const [client, clientId] of [[pc, 'late-1'], [pc, 'late-2'], [phone, 'late-3']] as const) {
+      const view = await client.call<TaskView>('tasks.finish', { id: task.id, clientId: `${task.id}-${clientId}`, ...(task.widget ? { answer: { choice: 'Matt' } } : {}) });
+      assert.equal(view.status, status);
+      assert.match(view.result!.summary, /I reached them myself$/, 'the tap gets what stands');
+    }
+    if (task.widget) await pc.call('blocks.answer', { messageId: task.messageId!, blockIndex: 0, answer: { choice: 'Gloss' }, clientId: `${task.id}-late-4` });
+    assert.equal(answers(task.id).length, 0, `${status}: no line of the person`);
+    assert.equal(f.chats.messages(task.id).length, lines);
+    assert.deepEqual(wakes(), []);
+  }
+});
+
 test('a repeating to-do: one tap is one round, the next day\'s Done is the next', async (t) => {
-  const { f, make, answers, pc, phone } = desk(t);
+  const { f, make, answers, wakes, pc, phone } = desk(t);
   const task = make({ at: f.clock.now() - 60_000, repeat: 'daily' });
   await pc.call('tasks.finish', { id: task.id, clientId: 'tap-1' });
   await phone.call('tasks.finish', { id: task.id, clientId: 'tap-2' });
   assert.equal(f.tasks.get(task.id)!.ledger.doneCount, 1);
   assert.equal(answers(task.id).length, 1);
+  assert.equal(wakes().length, 1, 'the first round wakes its agent');
+  f.db.run('DELETE FROM wakes');
   f.clock.advance(24 * 3_600_000);
   await pc.call('tasks.finish', { id: task.id, clientId: 'tap-3' });
   assert.equal(f.tasks.get(task.id)!.ledger.doneCount, 2);
+  assert.equal(answers(task.id).length, 2);
+  assert.deepEqual(wakes(), [], 'a daily tick needs no word from the agent (skill tasks/asking-the-person says so)');
 });
 
 test('"Can\'t do" works on it too: the reason is the person\'s message and wakes the agent', async (t) => {
@@ -137,6 +176,32 @@ test('"Can\'t do" works on it too: the reason is the person\'s message and wakes
   assert.equal(view.status, 'dropped');
   assert.deepEqual(answers(task.id).map((line) => line.body), ["I can't do this: They closed for Christmas"]);
   assert.equal(wakes().length, 1);
+});
+
+test('a colleague\'s part for the person ends: the quest\'s owner hears it beside the asker – one agent that is both hears it once', async (t) => {
+  const { f, make, pc } = desk(t);
+  f.org.add(agent('ag_mia', 'Mia'));
+  const woken = () => f.wakeRows().map((wake) => [wake.agent_id, wake.reason]).sort();
+  const part = (owner: string) => {
+    const quest = f.tasks.create({ title: 'Bags for the shop', assigneeKind: 'agent', assigneeId: owner, createdBy: HUMAN_ID } as never);
+    f.tasks.create({ title: 'Compare the prices', parentId: quest.id, assigneeKind: 'agent', assigneeId: owner, createdBy: owner } as never);
+    return { quest, todo: make({ parentId: quest.id }) };
+  };
+  const done = part('ag_mia');
+  await pc.call('tasks.finish', { id: done.todo.id, clientId: 'tap-1' });
+  assert.deepEqual(woken(), [['ag_ava', 'message'], ['ag_mia', 'child']]);
+  const heard = f.wakeRows().find((wake) => wake.agent_id === 'ag_mia')!;
+  assert.equal(heard.task_id, done.quest.id);
+  assert.match(String(heard.note), /"Call the printer", a to-do of my quest "Bags for the shop"\.[\s\S]*Still open: "Compare the prices"/);
+
+  const declined = part('ag_mia');
+  await pc.call('todos.decline', { id: declined.todo.id, reason: 'They closed for Christmas' });
+  assert.deepEqual(woken(), [['ag_ava', 'message'], ['ag_mia', 'child']]);
+  assert.match(String(f.wakeRows().find((wake) => wake.agent_id === 'ag_mia')!.note), /They closed for Christmas/);
+
+  const own = part('ag_ava');
+  await pc.call('tasks.finish', { id: own.todo.id, clientId: 'tap-2' });
+  assert.deepEqual(woken(), [['ag_ava', 'message']], 'its owner asked itself: the person\'s line is the one word');
 });
 
 test('the person\'s own to-do ends as before: no message, nobody woken', async (t) => {
@@ -161,4 +226,23 @@ test('at start an open plain to-do from before gets its line, silent and once; a
   assert.equal(line.silent, true);
   assert.equal(h.chats.messages(open.id).filter((row) => row.authorId === 'ag_tom').length, 1);
   assert.equal(h.tasks.get(over.id)!.messageId, undefined);
+});
+
+test('at start the line an old to-do gets rings nobody and reaches no agent, whatever names its words hold', () => {
+  const h = tool();
+  const quest = h.tasks.create({ title: 'Paper bags', assigneeKind: 'agent', assigneeId: 'ag_lea', createdBy: 'ag_tom' });
+  const old = { assigneeKind: 'human', createdBy: 'ag_tom', parentId: quest.id } as const;
+  const plain = h.tasks.create({ ...old, title: 'Call @Lea', notes: '@You please: @Lea has the number.' });
+  const ask = h.tasks.create({ ...old, title: 'Which paper?', notes: '@CEO, @Lea waits for it.', widget: { type: 'choice', question: 'Which paper?', options: ['Matt', 'Gloss'] } } as never);
+  h.db.run('DELETE FROM wakes');
+  h.notified.length = 0;
+  new TaskOwnership(h.s).recover();
+  for (const { id } of [plain, ask]) {
+    const line = h.chats.message(h.tasks.get(id)!.messageId!)!;
+    assert.equal(line.conversationId, quest.id);
+    assert.equal(line.silent, true, line.body);
+  }
+  assert.deepEqual(h.notified, []);
+  assert.deepEqual(h.wakeRows().filter((wake) => wake.reason === 'message'), []);
+  assert.equal(h.db.all('SELECT * FROM pending_deliveries').length, 0, 'nothing left to deliver at the next start');
 });

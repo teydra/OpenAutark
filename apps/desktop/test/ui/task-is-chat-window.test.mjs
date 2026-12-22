@@ -2,7 +2,8 @@
 // overview") with the fake engine in an isolated profile, at PC and at phone width:
 //   * the list shows each task's title and its overview – the first paragraph of the agent's message – and not the rest;
 //   * a click on a task shows its chat at the agent's message, whole, with no details view over or beside it – also for a
-//     to-do from before that has no message of its own yet;
+//     to-do from before that has no message of its own yet, and for one the person made themselves, which never gets one;
+//   * the message an older to-do gets at the first start with this version rings nobody and starts no agent its words name;
 //   * the person's button – a choice, a form, a plain Done tapped twice – is one message of theirs in that chat, the agent
 //     answers it like a typed one, and the task leaves the list.
 // Run: npm run build && node --test test/ui/task-is-chat-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
@@ -52,6 +53,7 @@ test('a task is a chat: its overview in the list, one tap to its chat, its butto
   // ---- the agent asks: a choice, a form and a plain to-do in one quest; an older to-do there has no message of its own
   await start();
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
+  const ava = await rpc.call('agents.create', { name: 'Ava', role: 'Researcher', managerId: manager.id });
   const chat = await rpc.call('chats.create', { title: 'Bakery', agentIds: [manager.id] });
   const save = async (args) => {
     await rpc.call('messages.send', { conversationId: chat.id, body: `Please [[tool:tasks.save ${JSON.stringify(args)}]]` });
@@ -66,12 +68,16 @@ test('a task is a chat: its overview in the list, one tap to its chat, its butto
   const plain = await ask('Call the printer about the paper bags', 'The bags run out on Thursday.\n\nThe number is on the old invoice.');
   await stop();
   const old = { id: 'task_oldone01', title: 'Check the imprint with the tax adviser' };
+  const own = { id: 'task_oldown01', title: 'Measure the shop window' }; // the person's own part of the agent's quest
   const db = new DatabaseSync(path.join(profile, 'workforce.db'), { timeout: 5000 });
   const at = Date.now() - 20 * 86_400_000;
-  db.prepare(`INSERT INTO tasks (id, parent_id, kind, title, notes, status, assignee_kind, created_by, created_at, updated_at) VALUES (?, ?, 'todo', ?, ?, 'open', 'human', ?, ?, ?)`)
-    .run(old.id, quest.id, old.title, 'The imprint needs the right tax number.\n\nMs Berger answers calls in the morning.', manager.id, at, at);
-  db.close();
+  const insert = db.prepare(`INSERT INTO tasks (id, parent_id, kind, title, notes, status, assignee_kind, created_by, created_at, updated_at) VALUES (?, ?, 'todo', ?, ?, 'open', 'human', ?, ?, ?)`);
+  insert.run(old.id, quest.id, old.title, 'The imprint needs the right tax number.\n\nMs Berger answers calls in the morning, @Ava has her number.', manager.id, at, at);
+  insert.run(own.id, quest.id, own.title, 'The foil is cut to size.\n\nThe ladder stands in the cellar.', 'human', at, at);
+  const runs = () => db.prepare('SELECT COUNT(*) AS n FROM runs WHERE agent_id = ?').get(ava.id).n;
+  const before = runs();
   await start();
+  t.after(() => db.close());
 
   const width = (w, h) => app.evaluate(({ BrowserWindow }, [x, y]) => {
     const [win] = BrowserWindow.getAllWindows(); win.setMinimumSize(320, 480); win.setContentSize(x, y);
@@ -101,16 +107,25 @@ test('a task is a chat: its overview in the list, one tap to its chat, its butto
     await row(task).waitFor({ state: 'detached', timeout: 20_000 });
   };
 
-  // ---- PC width: the list, a choice, the older to-do
+  const room = () => rpc.call('messages.list', { conversationId: quest.id, limit: 100 });
+  const oldLine = await until('the older to-do\'s message', async () => (await room()).find((line) => line.taskId === old.id));
+  assert.equal(oldLine.authorId, manager.id);
+  assert.equal(oldLine.silent, true, 'written at the start: it rings nobody');
+
+  // ---- PC width: the list, a choice, the older to-dos
   await width(1280, 860);
   await list();
-  for (const [task, first, rest] of [[choice, 'I build the header', '1987'], [form, 'on the start page', 'Last year'], [plain, 'run out on Thursday', 'old invoice'], [old, 'right tax number', 'Ms Berger']]) {
+  for (const [task, first, rest] of [[choice, 'I build the header', '1987'], [form, 'on the start page', 'Last year'], [plain, 'run out on Thursday', 'old invoice'], [old, 'right tax number', 'Ms Berger'], [own, 'cut to size', 'ladder']]) {
     const text = await row(task).innerText();
     assert.ok(text.includes(task.title) && text.includes(first), `the list shows the overview: ${text}`);
     assert.ok(!text.includes(rest), `the rest stands only in the chat: ${text}`);
   }
   await page.screenshot({ path: path.join(shots, '01-pc-list.png') });
   await open(old, 'Ms Berger answers calls');
+  await list();
+  await open(own, 'The ladder stands in the cellar');
+  await page.screenshot({ path: path.join(shots, '02-pc-own.png') });
+  assert.equal(runs(), before, 'Ava, named in the older to-do, was not started');
   await list();
   await open(choice, 'known in town since 1987');
   await page.screenshot({ path: path.join(shots, '02-pc-choice.png') });
@@ -133,4 +148,12 @@ test('a task is a chat: its overview in the list, one tap to its chat, its butto
   await page.locator('.chat-view .w-form button[type="submit"]').click();
   await answered(form, '8 to 13');
   await page.screenshot({ path: path.join(shots, '05-phone-list-after.png') });
+  await open(old, 'Ms Berger answers calls');
+  await list();
+  await open(own, 'The ladder stands in the cellar'); // the person's own part: its text, and its Done under it
+  await page.screenshot({ path: path.join(shots, '06-phone-own.png') });
+  await page.locator(`.task-start-tool [data-task-id="${own.id}"]`).getByRole('button', { name: 'Done' }).dblclick();
+  await until('the own part done', async () => (await rpc.call('tasks.get', { id: own.id })).status === 'done');
+  await list();
+  await row(own).waitFor({ state: 'detached', timeout: 20_000 });
 });

@@ -16,6 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { peopleListsSection } from '../../../src/runtime/context/people-lists.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { todaysCall } from '../../../src/runtime/tools/old-names.ts';
@@ -230,9 +231,22 @@ test('tasks.list: my quests; one quest whole with its to-dos and thread; the ope
   assert.match(whole, /Thread \(<chat to="task_\S+"> writes there\):\n(?:.*\n)*\[task_\S+ [^\n]*\] Certum is active now\./);
   const found = (await h.run('tasks.list', { search: 'Signierung des Windows-Installers' }, h.ctx(undefined, 'ag_jonas'))).text;
   assert.ok(found.includes(`Windows signing · ${quest.id}`), found);
-  assert.match((await h.run('tasks.list', { who: 'person' })).text, /Windows signing/);
+  assert.match((await h.run('tasks.list', { who: 'person' })).text, new RegExp(`- ${sign.id} · the person · .* · Sign on the phone · in ${quest.id}`));
   await h.run('tasks.update', { id: sign.id, status: 'done', result: 'Signed' });
   assert.match((await h.run('tasks.list', { done: true, who: 'all' })).text, /Sign on the phone · in task_\S+ – Signed/);
+});
+
+test('tasks.list for a person is the list their section in the context counts the rest to: every to-do on its own line, a quest\'s too, and what waits for their answer', async () => {
+  const h = setup();
+  const quest = h.tasks.create({ kind: 'quest', title: 'Windows signing', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const theirs = Array.from({ length: 34 }, (_, i) => h.tasks.create({ title: `Sign file ${i}`, ...(i % 2 ? { parentId: quest.id } : {}), assigneeKind: 'human', createdBy: 'ag_ida' }).id);
+  const offer = h.tasks.create({ title: 'Send the offer', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
+  h.tasks.update(offer.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'the price' } }, 'ag_jonas');
+  const other = h.tasks.create({ title: 'Ask the bank', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
+  const hint = /\(\+25 more – tasks\.list \{who: "([^"]+)"\}\)/.exec(peopleListsSection(h.services as RuntimeServices, 'ag_ida', 'UTC'));
+  const list = (await h.run('tasks.list', { who: hint![1] })).text;
+  for (const id of [...theirs, offer.id]) assert.ok(list.includes(`- ${id} · `), `${id} stands there\n${list}`);
+  assert.ok(!list.includes(other.id) && !/more\)/.test(list), list);
 });
 
 test('tasks.list: every view shows the quest\'s next time, whoever set it – who=all, search, the id view and my own list', async () => {
