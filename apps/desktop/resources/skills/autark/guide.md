@@ -3,7 +3,7 @@ description: "I open this for the whole map of the app: the idea of the AI compa
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # How this app works

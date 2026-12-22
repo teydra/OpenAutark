@@ -9,7 +9,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # Writing skills, memories and briefs
