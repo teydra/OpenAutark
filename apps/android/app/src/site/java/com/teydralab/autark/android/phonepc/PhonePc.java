@@ -31,7 +31,7 @@ public final class PhonePc {
     /** Inside the phone's Linux; outside it is LinuxHome.home, beside `root`, so a new Linux leaves it alone. */
     static final String DATA = LinuxCommand.HOME + "/.autark";
     /** What the first switching on needs, for the question before it (measured, docs/PHONE_RUNTIME.md). */
-    private static final int FETCH_MB = 45, KEEP_MB = 120;
+    private static final int FETCH_MB = 45, KEEP_MB = 125;
 
     private static final String PREFS = "phonePc", ON = "on", COMPANY = "company", PHONE = "phone", JOINED = "joined", REMOVING = "removing";
     /** One after another: a run, its end, a removal, the next run. */

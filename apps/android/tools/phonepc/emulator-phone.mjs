@@ -189,7 +189,7 @@ export class EmulatorPhone {
       this.fact(`the row says: ${await this.row()}`);
       await this.tap('button', `More for ${TITLE}`); await this.tap('menuitem', 'Licences');
       const shown = await this.until(() => shell('dumpsys activity activities | grep -E "ResumedActivity" | head -1'), (text) => text.includes('LicencesActivity'), 'the licences on the screen', 20_000).catch((error) => { throw new Error(`Licences: ${error.message}`); });
-      await this.picture('licences'); this.log(shown);
+      await sleep(1500); await this.picture('licences'); this.log(shown);
       await shell('input keyevent BACK');
       this.fact('Licences opens before anything is downloaded');
     }
@@ -226,6 +226,9 @@ export class EmulatorPhone {
     const size = (await shell(`du -sm ${PRIVATE} ${PRIVATE}/* ${PRIVATE}/root/* ${PRIVATE}/home/.autark/* | sort -rn | head -16`)).replaceAll(`${PRIVATE}/`, '').split('\n').map((line) => line.split(/\s+/).reverse().join(' ')).slice(1);
     const got = await this.received();
     this.fact(`from the tap to "on" ${Math.round((Date.now() - began) / 1000)} s; the app received ${((got.app - before.app) / 1e6).toFixed(1)} MB meanwhile (the whole device ${((got.device - before.device) / 1e6).toFixed(1)}); on the phone's disk ${await shell(`du -sm ${PRIVATE} | cut -f1`)} MB: ${size.join(', ')}`);
+    // the public library's catalogue is fetched by the first search for it, not by the switch (runtime/main.ts)
+    const catalogue = await look(`ls ${PRIVATE}/home/.autark/library 2>/dev/null`);
+    if (catalogue) throw new Error(`the start fetched the library's catalogue: ${catalogue}`);
     this.fact(`on the way the row said: ${seen.map((line) => line.replace(TITLE, '').trim()).join(' | ')}`);
     await sleep(1500); await this.picture('on');
     this.fact(`Android's notice: ${await this.notice()}`);
@@ -273,14 +276,13 @@ export class EmulatorPhone {
   }
   readFile(name) { return String(execFileSync('adb', ['exec-out', `cat ${PRIVATE}/home/autark-proof/${name}`])); }
 
-  /** The company's only other PC is off: the page finds the company in the phone's own PC. */
+  /** The company's only other PC is off: what Devices shows then. Whether the page still gets through is told by `shows`, with a
+   *  message that was written meanwhile. */
   async withPcOff() {
     if (!this.withPage) return;
-    const began = Date.now();
-    await this.page.go('#/settings/devices');
-    const text = await this.until(() => this.page.text(), (shown) => shown?.includes?.('Office PC') && !/not reachable/.test(shown), 'the page to reach the phone’s own PC', 180_000).catch((error) => { this.fact(`with the PC off the page does not get through: ${error.message}`); return ''; });
+    await this.page.go('#/settings/devices'); await sleep(5000);
     await this.picture('pc-off-devices');
-    if (text) this.fact(`with the PC off the app's page is connected (through the phone's own PC) after ${Math.round((Date.now() - began) / 1000)} s; Devices shows: ${clip(text.replace(/\s+/g, ' '), 600)}`);
+    this.fact(`with the PC off for a few seconds the app's page shows under Devices: ${clip((await this.page.text().catch((error) => error.message)).replace(/\s+/g, ' '), 600)}`);
   }
   /** What a person sees in that chat; it is told, not judged. */
   async shows(chat, text, name) {
@@ -319,9 +321,17 @@ export class EmulatorPhone {
       ['Stop in the notice', async () => {
         await shell('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar expand-notifications'); await sleep(2500);
         await this.picture('notice');
-        const find = async () => { const seen = await shell('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml'); const at = /text="Stop"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/i.exec(seen); return at && at.slice(1).map(Number); };
-        const at = await this.until(find, Boolean, 'the notice’s Stop', 20_000);
-        await shell(`input tap ${(at[0] + at[2]) / 2} ${(at[1] + at[3]) / 2}`);
+        // among several notices Android shows ours folded, its Stop behind the arrow (22.12.2026, Android 11)
+        const middles = (seen, what) => [...seen.matchAll(new RegExp(`${what}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'gi'))].map(([, ...edges]) => { const [left, top, right, bottom] = edges.map(Number); return { x: (left + right) / 2, y: (top + bottom) / 2 }; });
+        const press = (at) => shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`);
+        const find = async () => {
+          const seen = await shell('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml');
+          const [stop] = middles(seen, 'text="Stop"'); if (stop) return stop;
+          const [title] = middles(seen, `text="${TITLE}"`); const away = (at) => Math.abs(at.y - title.y);
+          const [arrow] = title ? middles(seen, 'resource-id="android:id/expand_button"').sort((a, b) => away(a) - away(b)) : [];
+          if (arrow) { await press(arrow); await sleep(1500); }
+        };
+        await press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
         await this.whileOff(); await this.quiet(); await offline('the PC to see it stopped', 60_000);
         await shell('cmd statusbar collapse');
         this.fact('Stop in Android’s notice turns it off: its processes and service end, the PC sees it offline');

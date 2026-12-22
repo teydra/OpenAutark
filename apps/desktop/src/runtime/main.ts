@@ -192,7 +192,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   core.catalog.start();
   // 04.12.2026: the public library's catalogue opens now and, when a day old, syncs in the background (library/catalog.ts) –
   // so an agent's first find already sees public skills; not in the offline demo
-  if (!options.fakeEngine) warmCatalog(s);
+  // 22.12.2026: not on a phone – 5 MB every day, also over mobile data, and 60 MB of its storage; there the first public search
+  // fetches it (catalogReady).
+  if (!options.fakeEngine && !options.host.noScreen) warmCatalog(s);
   void network.announceCaps().catch((error: unknown) => log.warn('device caps not announced', { error: String(error) }));
   // Detection runs CLI status commands – in the background, then the model catalog follows.
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.
