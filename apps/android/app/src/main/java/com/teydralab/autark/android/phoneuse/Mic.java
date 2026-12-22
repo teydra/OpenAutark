@@ -8,6 +8,7 @@ package com.teydralab.autark.android.phoneuse;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -21,6 +22,7 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
     };
     private final Context context;
     private final MicRun run;
+    private volatile String name;
 
     Mic(Context context) { this(context, false); }
 
@@ -44,6 +46,21 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
 
     @Override public String why() { return run.why(); }
 
+    @Override public String name() { return name; }
+
+    /** The recorder's microphone: what it is, and an outside one's own name. */
+    private static String nameOf(AudioDeviceInfo device) {
+        if (device == null) return null;
+        String own = device.getProductName() == null ? "" : device.getProductName().toString().trim();
+        switch (device.getType()) {
+            case AudioDeviceInfo.TYPE_BUILTIN_MIC: return "the phone's own microphone";
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET: return "wired headset";
+            case AudioDeviceInfo.TYPE_BLUETOOTH_SCO: case AudioDeviceInfo.TYPE_BLE_HEADSET: return own.isEmpty() ? "Bluetooth headset" : "Bluetooth headset (" + own + ")";
+            case AudioDeviceInfo.TYPE_USB_DEVICE: case AudioDeviceInfo.TYPE_USB_HEADSET: return own.isEmpty() ? "USB microphone" : "USB microphone (" + own + ")";
+            default: return own.isEmpty() ? null : own;
+        }
+    }
+
     private LiveMic.Recorder openAgain() {
         Log.w("autark", "the microphone gave no sound: opened again");
         return open();
@@ -61,6 +78,7 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
             if (record.getState() != AudioRecord.STATE_INITIALIZED) { record.release(); return null; }
             record.startRecording();
             if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { record.release(); return null; } // another app holds it
+            name = nameOf(record.getRoutedDevice());
         } catch (RuntimeException error) { // SecurityException included: the right went meanwhile
             if (record != null) record.release();
             return null;

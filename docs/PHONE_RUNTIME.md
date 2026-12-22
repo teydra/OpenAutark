@@ -13,8 +13,8 @@ source is named; what nobody has measured yet says so.
 | **Android** | **Yes, all of it** | Autark's own runtime – the same one that runs on worker PCs – runs inside the app, in a small Linux the app brings along. Agents have files, a shell and git there; Claude Code runs there too. |
 | **iPhone** | **Not on the phone itself** | Apple allows neither child processes nor fetched programs, so no shell, no git program, no Claude Code, no Codex. What stays possible: the company lives in a cloud session and the iPhone is its screen, or a smaller agent inside the app that only talks to models and edits its own files. |
 
-The first stage is in the repository and proven: the Android app installs its Linux and runs whole agent turns in an emulator, without a
-PC, in the app's own user and SELinux domain. It is a build type of its own (`phonepc`); no released app contains any of it.
+The first stage is built: the app from the website has a switch, off by default, that makes the phone one of the person's PCs ("The
+switch" below). Before it is touched the app fetches nothing and starts nothing. The Play version contains none of it.
 
 ## How it works on Android
 
@@ -25,6 +25,7 @@ Autark app (its own process, foreground service PhonePcService)
          └─ /              no_backup/phonepc/root: Alpine Linux 3.25.1 (musl), in the app's private folder
              ├─ node 26, git, bash, curl, ripgrep …   (Alpine packages, signed by Alpine)
              ├─ /opt/autark-runtime                   the headless runtime from the APK (app/runtime-cli.mjs --data …)
+             ├─ /root                                 no_backup/phonepc/home: people's work, beside the Linux, not in it
              └─ claude, codex …                       fetched from npm by the phone, when the person wants them
 ```
 
@@ -37,8 +38,75 @@ Autark app (its own process, foreground service PhonePcService)
 - **Why Alpine.** The base is 4 MB, its Node is current (the runtime needs 22.16 or newer), and Claude Code has an official musl build.
 - **What is pinned.** proot 5.1.107.105 and talloc 2.6.0 are built from hashed sources with the Android NDK (`apps/android/native/proot`),
   Alpine's base by hash (`LinuxImage.java`); its packages are checked by Alpine's own signatures. No binary lies in the repository.
-- **Licences.** proot is GPL-2.0 and talloc LGPL-3.0-or-later. They are separate programs beside ours; the APK carries the notice, the
-  licence text and the addresses of the unchanged sources.
+- **Where people's work lies.** `/root` inside – the home of the one user there – is a folder of its own beside `root`. The Linux can be
+  built again or taken away (`LinuxHome.removeLinux`) and the work stays; only `removeWork` takes that.
+- **Licences.** proot's files say GPL-2.0 or any later version, talloc's LGPL-3.0 or any later version. Linked into one program they are
+  passed on under GPL-3.0. It is a program of its own that Autark starts, so Autark itself stays Apache-2.0 (GPL-3.0, section 5,
+  "aggregate"). `native/proot/build.sh` makes what the licences ask for together with the programs: the texts and an exact notice for
+  the APK (`assets/phonepc/licenses`), and the complete source as one archive, `autark-android-proot-source.tar.gz` – the upstream
+  archives, our three small files and the script. **Whoever offers the APK offers that archive beside it** (section 6 d). The proof
+  builds the programs again from the archive alone and compares every byte.
+- **Alpine's packages are not our distribution.** The APK holds an address and a hash, no file of Alpine. The person's phone fetches the
+  base and the packages from Alpine's servers or their mirrors, when the person switches this on; no copy passes through us or lies with
+  us. To convey is "any kind of propagation that enables other parties to make or receive copies" (GPL-3.0, section 0), and the one who does
+  that here is Alpine, who also offers the sources; to receive and run a copy the person needs no licence (section 9). This ends the
+  moment a Linux comes inside the APK or from a server of ours, as the Play version would need (stage 7): then busybox, git, bash and
+  every other package need their notices and their source from us. This is our reading of the texts, not a lawyer's.
+
+## The switch: this phone as one of your PCs
+
+**What the person sees.** In Settings › Devices stands "This phone as a PC", off. Turning it on says how much the phone fetches and keeps
+and asks; then the row shows each step, and in the end "On as … (Linux)". The phone's PC is a device of its own beside the phone, with
+shell, files and git, without a screen and without a browser. While it is on Android shows a notice with Stop. Off stops the runtime and
+keeps everything; on again needs no download and no code. "Remove" in the row's menu says goodbye to the company, then takes the Linux,
+the company's keys and the agents' files off the phone. "Licences" in the same menu opens the notices that lie in the APK.
+
+**Who does what.**
+
+```
+Settings page ──remote.invite──▶ the person's PC (the one the phone is connected to)
+     │  one-time code, 30 minutes, only for this company
+     ▼  the app's own message port (NativePort 'phonePc')
+PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cli --attended   (joins, then answers over the peer link like any PC)
+```
+
+- `PhonePc` holds the switch and the one company it belongs to, `PhonePcService` the notice, the wake lock and the network,
+  `PcRun` the process: it starts the runtime, sees it end, and starts it again after 2 s, 10 s, 30 s, 2 min and 10 min. One that
+  still ends within ten minutes of its start then stays off, and a notice says so; without a connection it goes on waiting. What only
+  the person can solve (no room, wrong processor, a refused code) stops at once with the reason and what helps.
+- The other end of the lines is `apps/desktop/src/runtime/remote/attended.ts`. The end of stdin means stop, so the runtime never
+  outlives the app.
+- The processor is kept awake while the Linux is set up and while an agent works, not otherwise.
+- After a restart of the phone, or when Android ended the app, it is back when the person opens Autark (stage 4 changes that).
+
+**Why no second person and no typed code.** The code is what "Add a PC" makes: 30 minutes, once, answered only by the PC that made it,
+role `own` – the new device belongs to the person who asked. The page asks for it as the person, and in
+Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothing a paired phone could not do before.
+
+- **How the code travels.** Page, app memory, the child's stdin. Never an argument, an environment variable, an intent, a file or a log:
+  an agent's shell beside the runtime can read the arguments and the environment of every process there. If the app ends before the code
+  was used it is gone, and the person taps once more.
+- **An employee's phone** joins as that member's device and gets what a member's PC gets: the member's own things, no stored secrets of
+  the company. The CEO's phone PC is a PC of the CEO and gets what those get, stored model keys among them.
+- **No open port.** The runtime runs with `--peer off`: it calls out to the company's PCs, listens only on the phone itself, and nobody
+  can join the company through it.
+- **Where the keys lie.** In a file of the runtime (`home/.autark/runtime.key`), in the app's private folder that no other app can read,
+  outside Android's backup, encrypted by Android until the first unlock. proot is no wall: an agent's shell there runs as the same
+  Android user and could read it, as an agent's shell on a PC can. The app's own company keys lie at the same level today. Android's
+  Keystore comes with stage 2, when the phone is the only holder.
+- **Phone lost:** remove the phone and its PC on another device of the CEO; both are refused from then on, for good. **App
+  uninstalled:** Android deletes the folder with the keys and the agents' files; the entry stays in the list until someone removes it.
+  **The phone leaves the company, or is removed from it:** its PC goes with it.
+
+**When your PC is off.** Agents that work on the phone – the person moved them there under "Works on" – go on, as long as their model can
+be reached from the phone: with an API key, yes; Claude Code and Codex are not on the phone before stage 3. Agents of the PC wait, and the
+chat says so: "… works on Office PC, and that PC can't be reached right now. Your message waits and goes to … as soon as the PC is back."
+The person can move them to the phone meanwhile. Nothing moves by itself.
+
+**The phone's screen.** The Linux has none, but the phone does. Where the person allowed phone use in the app, an agent uses the
+phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
+so not for several agents side by side. The second screen, where an agent works beside the person, needs an ADB link that the phone's
+Linux does not have; without a PC it is missing.
 
 ## What was measured
 
@@ -58,10 +126,24 @@ memory on a server with x86_64 processors, so times on a phone will differ; size
 
 | Size | |
 | --- | --- |
-| Added to the APK | 3.6 MB (runtime 2.9 MB, proot for two processors 0.7 MB) |
-| Alpine with Node, git, bash, curl and ripgrep | 118 MB on the phone |
+| The website's APK, for everyone | 10.5 MB instead of 6.7 MB (the runtime 2.9 MB, proot for two processors 0.7 MB, licence texts) |
+| Turning the switch on: Alpine with Node, git, bash, curl and ripgrep, then the runtime | 45 MB to fetch, 123 MB on the phone |
 | Claude Code, on request | 153 MB to fetch, 302 MB on the phone (arm64: 157 and 326 MB) |
 | Codex, on request | 154 MB to fetch, 413 MB on the phone |
+
+The switch, from the join proof (run 51071610563, 22 Dec 2026; in other runs that day Android 16 took 24 to 44 s to join):
+
+| | Android 11 | Android 16 |
+| --- | --- | --- |
+| From the tap to a PC of the company | 11 s | 53 s |
+| PC off: an agent on the phone opens Android's settings on the phone's screen and reads them | 3 s | 5 s |
+| Off, then on again: back under Devices | 1 s | 4 s |
+| App in the background with a dark screen for 90 s, then a minute of deep sleep | stays online, agents answer | stays online, agents answer |
+| App ended by force, then opened | back after 4 s | back after 9 s |
+| Network gone: the PC's list says offline | after 75 s; back 1 s after the network | after 75 s; back 1 s after the network |
+| Phone restarted, Autark opened once | back after 4 s | back after 22 s |
+| Turns started in all of this, by 8 messages and 2 tasks of Autark's own | one each | one each |
+| Removed | no file of it left | no file of it left |
 
 What proot costs, in milliseconds (`speed.mjs`; the first two columns are one server in one run, without and with it; the app's are two
 runs):
@@ -85,7 +167,8 @@ into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9
 - **Google Play.** "an app may not download executable code (such as dex, JAR, .so files) from a source other than Google Play"
   ([Device and Network Abuse][play]). The way above downloads Alpine and the CLIs, so it can ship in the APK from the website, **not in
   the Play version as built**. For Play the Linux would have to come inside the bundle, and what agents then install themselves stays
-  a question only a review answers. The `phonepc` build therefore exists for the website variant only.
+  a question only a review answers. The code (`src/site/…/phonepc`) and the files (`src/site/assets/phonepc`, the native programs) are in
+  the website variant only; in the Play variant the class of the same name is empty (`src/play`).
 - **Background.** A foreground service of type `dataSync` may run 6 hours in 24 ([timeouts][fgs-timeout]); the page names no such limit
   for `specialUse`, which asks for a described use and, on Play, a review ([types][fgs-types]). The service uses `specialUse`.
 - **Number of processes.** Since Android 12 the system ends child processes of apps beyond 32 in total, and ones that use much processor
@@ -111,6 +194,47 @@ into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9
 | Android's own Linux Terminal (a real virtual machine) | Only for apps that come with the phone: "@SystemApi and require the restricted … permission, so they are not available to third party apps" ([AVF][avf]). It also exists on few phones: Pixels, some Samsung Exynos models, one Snapdragon phone so far ([overview][terminal]). |
 | An older target version (28), where direct starts are still allowed | The app would lose what newer versions give it and could not be on Play; a step back for everyone. |
 | nodejs-mobile (Node as a library) | Its newest release is Node 18, which ended in April 2025; the runtime needs 22.16. And still no shell or git. |
+
+## Apps that already do this
+
+Looked at on 22 Dec 2026, from their own pages and code; nothing of theirs was installed or run here. Two of them stand on the same
+ground as Autark (proot and Alpine inside the app, no Termux, no root), which is a good sign for the way chosen.
+
+| App | What it is | What it showed on a real phone |
+| --- | --- | --- |
+| [Horus][horus] (MIT) | Claude Code, Codex and OpenCode in terminals; pinned versions with a way back; idle sessions are put to sleep | On a Galaxy S23 Ultra with Android 16, Claude Code, Codex, OpenCode and Gemini CLI installed, started offline and started again; 14 device tests passed ([its report][horus-arm64], Oct 2026). Signing in and real agent turns were **not** tested there. |
+| [Buddy][buddy] (Apache-2.0) | Claude Code, Codex, OpenCode, Copilot, Hermes and others, several at once, each on a hidden screen of its own | By its own account tested most on a OnePlus 12 with Android 16; it calls itself early |
+| [Agent Workspace][agentws] (Apache-2.0) | An agent of its own with cloud models, a model on a PC in the network or one on the phone; Linux is an extra | Nothing found |
+
+**Ollama** is another kind of thing: it runs the *model*, not the agent. Its releases have files for macOS, Linux and Windows, none for
+Android ([v0.40.25][ollama]); Termux builds its own. Claude Code, Codex and agents with an API key do not need it. Autark on a PC already
+knows Ollama as a local server, so an agent on the phone could use the one on a PC in the same network (not tried).
+
+What follows for the stages below:
+
+- **Codex' sandbox (stage 3).** Both apps run Codex with its own sandbox off (`--sandbox danger-full-access`) because it does not work
+  under proot; Horus' probe failed on the S23 Ultra as ours did in the emulator. Horus keeps Codex' approval questions on. Buddy does it
+  only in its developer mode; otherwise Codex gets a read-only sandbox and no shell at all.
+- **Signing in (stage 3).** In Buddy the browser opens, the person approves, and the app comes back by itself; for Claude it takes the
+  one-time code from the confirmation page. That is the bar: no code to copy by hand.
+- **Processes ended by Android (stage 4).** Buddy's guide names the sign, "exit 137" or "signal 9", and the remedy: Developer options →
+  "Disable child process restrictions". Autark should recognise the sign and say so in plain words, and put idle sessions to sleep before
+  it comes to that. Horus also found that ending proot does not reliably end its children, so each has to be ended by itself.
+- **Several agents on screens of their own, without a PC.** The piece missing under "The phone's screen" above exists in Buddy: its Linux
+  pairs with the phone's own Wireless debugging, on the phone itself, and starts a helper that gives each agent a hidden screen, also
+  while the phone is locked. It needs Developer options and Wi-Fi once for the set-up, a tap to connect again after a restart, and on
+  some phones (a Pixel 6a) the hidden screen sleeps when the phone's own does. Autark's runtime already speaks Wireless debugging from a
+  PC (`runtime/phone/connect.ts`), so the phone's Linux needs adb and this pairing. Not tried yet; it belongs to stage 4.
+- **Battery (stage 4).** Horus asks for the exemption from battery saving; Buddy has the person set its battery use to "Unrestricted"
+  during the set-up.
+- **Old kernels.** Buddy names a few custom systems (kernel 4.14.357 "openela") on which proot hangs. The switch needs a time limit and a
+  sentence for that case.
+- **Google Play (stage 7).** Buddy says Play turned it down because it carries out tasks through accessibility. Autark's phone use rests on
+  accessibility too, so the Play version may fail on that and not only on the Linux.
+- **A model on the phone itself, later.** [LiteRT-LM][litert] from Google runs small models inside Android and iPhone apps, tool calls
+  included. Google gives 47–52 tokens a second for Gemma 4 E2B (2.6 GB) on a Galaxy S26 Ultra and 25–56 on an iPhone 17 Pro; Buddy
+  reached about 24 on a OnePlus 12 and calls such models "not reliable for long tasks". So it is an extra for short questions without a
+  network, and the one of these ways that also works on an iPhone – without a shell or git there.
 
 ## iPhone, plainly
 
@@ -141,11 +265,11 @@ tested on an arm64 Linux machine with the same proot, not inside Android. Nobody
 ## Next stages
 
 Each is one pull request, and each gives the person something. One rule for all of them: `LinuxHome` rebuilds `root` from nothing when
-the app brings a new runtime or another Alpine, so companies, repositories and installed CLIs belong in a folder beside it that is shown
-inside (proot can bind one), never in `root` itself. Today only the test's own work lies there.
+the app brings another Alpine, so companies, repositories and installed CLIs belong in `home` beside it, which is `/root` inside, never
+anywhere else in the Linux.
 
-1. **This phone as one of your PCs.** The runtime starts with `--join`, behind a switch in the website app (off). *The phone appears
-   under Devices, and agents work on it while the PC is off.*
+1. **This phone as one of your PCs.** Built, see "The switch". *The phone appears under Devices as a PC; agents that work on it go on
+   while the PC is off.*
 2. **A company that lives only on the phone.** The app shows the page of the runtime on the phone instead of a PC's; the first screen
    offers "Start without a PC", then an API key. Keys go behind Android's Keystore (the headless runtime keeps its key in a file
    today). *No PC needed any more.*
@@ -153,7 +277,7 @@ inside (proot can bind one), never in `root` itself. Today only the test's own w
    the phone's browser. Claude Code already works in the app, so this is the installer, the sign-in and the question of Codex' sandbox.
    *Your own plan works on the phone.*
 4. **It keeps going.** Restart after the system ended it, the question about battery saving, a cap on CLIs at once that respects
-   Android's limit, a notification with Stop. *Tasks go on with the screen off.*
+   Android's limit. *It is back by itself after a restart.*
 5. **Your code on the phone.** Clone, commit and push with the stored GitHub sign-in, folders reachable from the phone's Files app.
    *Work on a repository from the train.*
 6. **iPhone without a PC.** The iPhone app starts the company in a cloud session and connects to it. *The same company, on an iPhone.*
@@ -161,15 +285,23 @@ inside (proot can bind one), never in `root` itself. Today only the test's own w
 
 ## The proof, and how to run it
 
-`.github/workflows/phone-pc.yml` builds proot, the runtime and the app, then
+`.github/workflows/phone-pc.yml` builds proot (twice: the second time from its own source archive), the runtime and the app, then
 
 - starts Android 11 and 16 (API 30 and 36) and lets the installed app do everything itself (`apps/android/tools/phonepc/emulator.sh`):
   install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code;
-- runs the same turns through the same proot on an x86_64 and an arm64 Linux machine.
+- on the same two, the join (`join.mjs`): the runtime on the runner is "Office PC" with a throwaway company, the app is paired with it,
+  the switch goes on, the phone's PC joins, and an agent of the PC writes a file there, commits it and reads it back. Then the PC goes
+  off, an agent on the phone works on there and on the phone's screen, the PC comes back, the switch goes off and on, the app is
+  killed, the network goes, the phone restarts, and the PC is removed;
+- runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
+  installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
+
+It runs for changes to the phone's own part and to what decides the runtime's archive and its start, and every night on main for the rest.
 
 `turn.mjs` drives the turns. The model is a stand-in on the phone that asks for real steps – write a script, `git init` and commit, run
 it, read the result – and answers only with what the steps gave; each step is then checked on disk. No key and no account takes part,
-so the proof shows the engine, not a model's cleverness. The logs of each run are its artifacts (`phonepc-logs-api30`, `-api36`).
+so the proof shows the engine, not a model's cleverness. The logs of each run are its artifacts (`phonepc-logs-turns-api30`, `phonepc-logs-join-api30`, the same for 36).
+`join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place.
 
 [sepolicy]: https://android.googlesource.com/platform/system/sepolicy/+/refs/tags/android-16.0.0_r4/private/app_neverallows.te
 [play]: https://support.google.com/googleplay/android-developer/answer/16559646?hl=en
@@ -186,3 +318,9 @@ so the proof shows the engine, not a model's cleverness. The logs of each run ar
 [ish]: https://ish.app/blog/ish-jit-and-eu
 [ish2020]: https://mjtsai.com/blog/2020/11/09/ish-and-a-shell-vs-the-app-store/
 [ccandroid]: https://github.com/ferrumclaudepilgrim/claude-code-android
+[horus]: https://github.com/scarif-labs/horus
+[horus-arm64]: https://github.com/scarif-labs/horus/blob/main/docs/testing/android-arm64-validation.md
+[buddy]: https://github.com/ghorbelhamdi/buddy-android
+[agentws]: https://github.com/WhitePepperLambSoup/agent-workspace-android
+[ollama]: https://github.com/ollama/ollama/releases/tag/v0.40.25
+[litert]: https://github.com/google-ai-edge/LiteRT-LM

@@ -14,7 +14,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { isFinished, isPaused, pausedWait, type Task } from '../../shared/model/tasks.ts';
-import { isAssistant, isManager } from '../../shared/model/agent-kind.ts';
+import { DOUBLE_TEMPLATE, forUnnamedWork, isAssistant, isManager } from '../../shared/model/agent-kind.ts';
 import { byId, depthOf } from '../../shared/model/org-chain.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
@@ -44,7 +44,7 @@ export function successorFor(org: OrgView, agentId: string): Agent | undefined {
 /**
  * Who picks up work nobody could be picked for: in a space, the manager the successor ranking prefers there; without one
  * (or none for that space) the person's personal manager (shared/text/manager-chat.ts managerAgent), else an assistant,
- * else the oldest top-level agent, else any active agent. Undefined only when there is no agent at all.
+ * else the oldest top-level agent, else any active agent – a double only when it is the last one. Undefined only when there is no agent at all.
  */
 export function responsibleManager(org: OrgView, spaceId?: string): Agent | undefined {
   const all = org.list();
@@ -52,8 +52,7 @@ export function responsibleManager(org: OrgView, spaceId?: string): Agent | unde
   if (manager) return manager;
   const map = byId(all);
   const rank = (agent: Agent) => (isAssistant(agent) ? 0 : 1) * 2 + (depthOf(map, agent) ? 1 : 0);
-  return all
-    .filter(agent => !agent.archivedAt)
+  return [...forUnnamedWork(all.filter(agent => !agent.archivedAt))]
     .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
 }
 
@@ -62,7 +61,7 @@ function rankedManagers(org: OrgView, space: string | undefined, exclude?: strin
   const all = org.list();
   const map = byId(all);
   return all
-    .filter(agent => agent.id !== exclude && !agent.archivedAt && isManager(agent, all))
+    .filter(agent => agent.id !== exclude && !agent.archivedAt && agent.template !== DOUBLE_TEMPLATE && isManager(agent, all))
     .map(agent => {
       const depth = depthOf(map, agent);
       const rank = space && agent.spaceId === space ? 0 : !agent.spaceId ? 1 : depth === 0 ? 2 : 3;

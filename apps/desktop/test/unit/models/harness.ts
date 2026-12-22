@@ -52,6 +52,9 @@ export function account(id: string, provider: ProviderId, patch: Partial<Account
   };
 }
 
+/** A key the person entered here themselves (2.1.112, shared/model/charge.ts enteredKey): agents run on it while paid use is off. */
+export const entered = (id: string, provider: ProviderId, patch: Partial<Account> = {}): Account => account(id, provider, { secretId: `sec_${id}`, personKey: `sec_${id}`, ...patch });
+
 export function agent(id: string, patch: Partial<Agent> = {}): Agent {
   return {
     id, name: id, role: '', avatar: { kind: 'initials', value: id.slice(0, 2) }, mode: 'general', skills: [],

@@ -11,8 +11,10 @@
 // - a beat every BEAT_MS on the newest channel while nothing else went, so the page notices silence (it sees no pings).
 // A frame too large for the link (B-087) is answered as an error naming it; the connection and every other call stay.
 // When the last channel of a phone ends, its connection ends (the RPC server aborts what it ran for it – phoneUse.attach
-// says "detached"), and its calls waiting here end with LINK_DROPPED. A connection the RPC server closes (a removed
-// device, a person whose rights changed) ends every channel of that phone: it links again with its new scope or is refused.
+// says "detached"), and its calls waiting here end with LINK_DROPPED. While that phone is proving itself on another way
+// (`expect`) its connection waits for the outcome: an app that changes its way closes the old one as soon as it has sent the
+// proof, and signs on to nothing again (2.1.121). A connection the RPC server closes (a removed device, a person whose
+// rights changed) ends every channel of that phone: it links again with its new scope or is refused.
 // Owns: the phones' links, their connections, calls to them and the beat. Never: decides trust (the handshake did) or a
 // scope's rights (scope.ts, the RPC server), or retries a call (an effect must not run twice).
 
@@ -32,6 +34,8 @@ import { RECORD_WAIT_MS } from '../../secrets/input-sequence.ts';
 export const BEAT_MS = 15_000;
 /** A call to a phone waits at most this long (phone use has its own, shorter deadlines in its driver). */
 const CALL_MS = 120_000;
+/** Frames kept for a phone between two ways (a moment, at most one handshake's time limit). */
+const KEPT = 500;
 
 export interface PhoneLinksDeps {
   rpc: RpcAttach;
@@ -54,6 +58,11 @@ class PhoneLink {
   private readonly listeners: Array<(data: unknown) => void> = [];
   private readonly closers: Array<() => void> = [];
   private ended = false;
+  /** Handshakes of this phone that are under way, and what was said to it while it had no other channel. */
+  private expected = 0;
+  /** Its rights changed or the PC stops: it waits for nothing and takes no channel any more. */
+  private ending = false;
+  private readonly kept: unknown[] = [];
   detach: (() => void) | undefined;
   /** The scope its connection was attached with (rescope compares). */
   scope: string | undefined;
@@ -77,7 +86,10 @@ class PhoneLink {
   }
 
   /** Sends one frame on the newest channel; a frame too large for the link is answered as an error naming it (B-087). */
-  send(frame: unknown): boolean { return this.sendOn(frame) !== undefined; }
+  send(frame: unknown): boolean {
+    if (this.expected && !this.over && !this.current() && this.kept.length < KEPT) { this.kept.push(frame); return true; }
+    return this.sendOn(frame) !== undefined;
+  }
 
   /** send, naming the channel the frame went out on (undefined: it went nowhere) – a call of this PC belongs to that channel. */
   sendOn(frame: unknown, preferDirect = false): SecureChannel | undefined {
@@ -100,7 +112,7 @@ class PhoneLink {
   connection(): RpcConnection {
     return {
       send: (frame) => { this.send(frame); },
-      close: () => { for (const channel of [...this.channels]) channel.close(); }, // removed or new rights: it links again or is refused
+      close: () => { this.end(); }, // removed or new rights: it links again or is refused
       onMessage: (listener) => { this.listeners.push(listener); },
       onClose: (listener) => { if (this.ended) listener(); else this.closers.push(listener); },
     };
@@ -112,6 +124,21 @@ class PhoneLink {
     channel.onMessage((message) => this.receive(channel, message));
     channel.onClose((_code, why) => this.drop(channel, why?.error === 'relay daily limit'));
     if (channel.closed) this.drop(channel);
+    for (const frame of this.kept.splice(0)) this.send(frame);
+  }
+
+  /** Every channel ends, and with the last one the connection. */
+  end(): void {
+    this.ending = true;
+    for (const channel of [...this.channels]) channel.close();
+    this.settle();
+  }
+
+  /** This phone proves itself on another way now; the returned function says that this is over, however it went. */
+  expect(): () => void {
+    this.expected++;
+    let over = false;
+    return () => { if (!over) { over = true; this.expected--; this.settle(); } };
   }
 
   private receive(channel: SecureChannel, message: unknown): void {
@@ -128,7 +155,12 @@ class PhoneLink {
     // deadline) – the other channels' calls stay, and nothing is sent again (an effect must not run twice).
     if (quota) this.calls.close(new WorkforceError('rate_limited', 'The meeting server reached its daily transfer limit.'), (meta) => meta.channel === channel && meta.files === true);
     this.calls.close(new WorkforceError('unavailable', LINK_DROPPED), (meta) => meta.channel === channel);
-    if (this.current() || this.ended) return;
+    this.settle();
+  }
+
+  /** Without a channel, and none on its way, the phone's connection ends. */
+  private settle(): void {
+    if (this.current() || this.ended || (this.expected && !this.ending)) return;
     this.ended = true;
     this.calls.close(new WorkforceError('unavailable', LINK_DROPPED));
     for (const closer of this.closers.splice(0)) { try { closer(); } catch { /* the others still run */ } }
@@ -137,6 +169,7 @@ class PhoneLink {
   }
 
   get live(): boolean { return !this.ended && this.current() !== undefined; }
+  get over(): boolean { return this.ended || this.ending; }
 }
 
 export class PhoneLinks {
@@ -158,8 +191,8 @@ export class PhoneLinks {
     const scope = this.deps.scope(deviceId);
     if (!scope) { channel.close(); return false; }
     let link = this.links.get(deviceId);
-    const fresh = !link?.live;
-    if (!link || !link.live) {
+    const fresh = !link || link.over;
+    if (!link || link.over) {
       link = new PhoneLink(deviceId, this.timers, (gone) => this.closed(gone));
       this.links.set(deviceId, link);
     }
@@ -174,6 +207,9 @@ export class PhoneLinks {
     return true;
   }
 
+  /** A phone linked here proves itself on another way now (its hello was accepted): its connection stays until the returned function is called. */
+  expect(deviceId: string): () => void { return this.links.get(deviceId)?.expect() ?? (() => {}); }
+
   /** Whether the phone's row gives it a scope here – asked in its handshake, so a phone without one (removed, or its person revoked) is refused there. */
   may(deviceId: string): boolean { return this.deps.scope(deviceId) !== undefined; }
 
@@ -181,7 +217,7 @@ export class PhoneLinks {
    *  channels – it links again with the new one or is refused. */
   rescope(): void {
     for (const link of [...this.links.values()]) {
-      if (link.live && JSON.stringify(this.deps.scope(link.deviceId)) !== link.scope) for (const channel of [...link.channels]) channel.close();
+      if (!link.over && JSON.stringify(this.deps.scope(link.deviceId)) !== link.scope) link.end();
     }
   }
 
@@ -212,7 +248,7 @@ export class PhoneLinks {
   /** Every phone's channels end (shutdown). */
   closeAll(): void {
     for (const off of this.offs.splice(0)) off();
-    for (const link of [...this.links.values()]) for (const channel of [...link.channels]) channel.close();
+    for (const link of [...this.links.values()]) link.end();
     if (this.beat !== undefined) this.timers.clear(this.beat);
     this.beat = undefined;
   }

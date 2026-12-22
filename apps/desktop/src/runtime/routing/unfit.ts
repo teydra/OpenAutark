@@ -8,12 +8,14 @@ import type { AccountService } from '../contracts/models.ts';
 import { keyRefused, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { engineFor } from '../accounts/candidates.ts';
-import { holdOf } from '../accounts/plan-hold.ts';
+import { cleanLabel, holdOf } from '../accounts/plan-hold.ts';
 import { LIMIT_COOLDOWN_MS } from '../accounts/failure.ts';
 import { includedAgainAt } from '../accounts/paid-lock.ts';
 import { profileZone, stampText } from '../context/time.ts';
 
 export const NO_MODEL_MESSAGE = 'No model is connected. Add an account in Settings → Models.';
+/** Models are connected, but the company excludes them all (policies.ts excludes). */
+export const EXCLUDED_MESSAGE = 'Every connected model is excluded for this company. Add another account in Settings → Models.';
 /** Models fit, but every account that could run them is limited: an outage that heals itself. */
 export const LIMITED_MESSAGE = 'Every account that can run a suitable model is limited right now.';
 /** D8 (B-080): every fitting account only cools for a few minutes after a provider error - no used-up window. */
@@ -58,17 +60,19 @@ const STATE_GROUPS = ['key refused', 'signed out', 'failing', 'not running', 'sw
 /**
  * Why nothing runs, from the accounts - soonest first: the enabled accounts of the fitting `models` that wait, then every
  * account with a chat engine that is signed out, failing its check or switched off. An account free for one of the models
- * (left out in this turn) explains nothing. Undefined when no account explains it.
+ * (left out in this turn) explains nothing. Undefined when no account explains it. `own`: only the accounts that serve
+ * these models - why this one cannot run, not what else is off.
  */
-export function accountsReason(s: AccountList & Pick<RuntimeServices, 'settings'>, models: readonly ModelInfo[], now: number): string | undefined {
+export function accountsReason(s: AccountList & Pick<RuntimeServices, 'settings'>, models: readonly ModelInfo[], now: number, own = false): string | undefined {
   let accounts: Account[] = [];
-  try { accounts = s.accounts.list(); } catch { return undefined; }
+  try { accounts = s.accounts.list().filter((account) => !own || models.some((model) => account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id)))); } catch { return undefined; }
   const zone = profileZone(s);
   const timed = new Map<string, { at: number; labels: string[] }>();
   const states = new Map<string, { rank: number; labels: string[] }>();
   for (const account of accounts) {
     if (!engineFor(account.provider)) continue; // media-only accounts run no turn
-    const label = excerpt(account.label?.trim() || account.provider, 32);
+    const clean = cleanLabel(account.label ?? '', account.email); // read in chats too: never an e-mail address
+    const label = excerpt(clean === 'unnamed' ? account.provider : clean, 32);
     const state = !account.enabled || account.state === 'disabled' ? 'switched off' : keyRefused(account) ? 'key refused' : account.state === 'needs_login' ? 'signed out' : account.state === 'error' ? 'failing' : account.state === 'unreachable' ? 'not running' : undefined;
     if (state) {
       const why = state === 'failing' ? account.checkMessage?.replace(/\.$/, '') : undefined;

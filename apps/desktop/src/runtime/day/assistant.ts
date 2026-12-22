@@ -6,7 +6,7 @@
 // Owns: who the assistant is. Never: writes or places a task, or picks a colleague's agent for the owner.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { DOUBLE_TEMPLATE, isManager } from '../../shared/model/agent-kind.ts';
+import { isManager } from '../../shared/model/agent-kind.ts';
 import { ownAssistant } from '../../shared/model/assistant.ts';
 import { byId, memberOf } from '../../shared/model/org-chain.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
@@ -26,9 +26,8 @@ export function personalAssistant(s: Pick<RuntimeServices, 'org'>, ownerId: stri
     privateSpace = s.org.spaces().filter((space) => space.kind === 'private' && space.archivedAt === undefined)
       .sort((a, b) => a.sort - b.sort || a.createdAt - b.createdAt)[0]?.id;
   } catch { privateSpace = undefined; }
-  // A manager of the private space first, else the person's personal manager – one of the owner's own, never a colleague's,
-  // and never a double, which a helper of its own makes a manager too: it answers only what it was given.
+  // A manager of the private space first, else the person's personal manager – one of the owner's own, never a colleague's.
   const map = byId(all);
-  const mine = active.filter((agent) => memberOf(map, agent) === HUMAN_ID && agent.template !== DOUBLE_TEMPLATE && isManager(agent, active));
+  const mine = active.filter((agent) => memberOf(map, agent) === HUMAN_ID && isManager(agent, active));
   return managerAgent(mine.filter((agent) => privateSpace !== undefined && agent.spaceId === privateSpace)) ?? managerAgent(mine);
 }

@@ -34,6 +34,7 @@ public final class BubbleSoundTest {
             pack();
             noRoom();
             recover();
+            wholeTake();
         } finally { deleteAll(temp); }
         System.out.println("BubbleSoundTest: " + assertions + " assertions passed");
     }
@@ -42,6 +43,49 @@ public final class BubbleSoundTest {
         File[] files = file.listFiles();
         if (files != null) for (File child : files) deleteAll(child);
         file.delete();
+    }
+
+    /** 2.1.114: a take whose words were all heard gives its whole sound as one recording – no recording of the draft, gone with a start. */
+    private static void wholeTake() throws Exception {
+        BubbleSound sound = new BubbleSound(new File(temp, "whole"));
+        File takes = new File(temp, "whole-takes");
+        HeldAudio take = HeldAudio.take(takes, 1);
+        take.add(wav(1000, 1));
+        take.hear((bytes, before) -> "schreib dem", "");
+        take.add(wav(500, 2));
+        check(sound.whole(take) == null, "a piece still waits: it becomes a recording of the draft, as before");
+        boolean[] works = { false };
+        take.hear((bytes, before) -> { if (!works[0]) throw new HeldAudio.Unheard("no link"); return "Tomasz"; }, take.words());
+        check(sound.whole(take) == null, "nor while nobody heard it");
+        works[0] = true;
+        take.hear((bytes, before) -> "Tomasz", take.words());
+        BubbleSound.Kept spoken = sound.whole(take);
+        check(spoken != null && spoken.ms == 1500 && spoken.dictated && "audio/wav".equals(spoken.mime()), "both pieces, one recording");
+        check(Arrays.equals(Files.readAllBytes(spoken.file.toPath()), whole(tone(1000, 1), tone(500, 2))), "their sound in the order it was spoken");
+        check(sound.list().isEmpty(), "the draft shows no recording: its words stand there");
+        take.taken();
+        check(!new File(takes, "t1").exists(), "the take leaves nothing behind once its owner has the words");
+        sound.clean();
+        check(!spoken.file.exists(), "a start clears one whose words never went out");
+
+        // a crash between two pieces: the words are found again, the heard sound is no piece that waits
+        HeldAudio cut = HeldAudio.take(takes, 2);
+        cut.add(wav(1000, 1));
+        cut.hear((bytes, before) -> "halb", "");
+        cut.leave();
+        List<HeldAudio> left = HeldAudio.left(takes);
+        check(left.size() == 1 && "halb".equals(left.get(0).words()) && left.get(0).isEmpty() && left.get(0).heard().isEmpty(), "its words, once");
+        left.get(0).taken();
+
+        // longer than one recording: the words go without it
+        HeldAudio hours = HeldAudio.take(takes, 3);
+        byte[] minutes = wav(BubbleSound.PART_MS / 2 + 1000, 3);
+        for (int i = 0; i < 3; i++) { hours.add(minutes); hours.hear((bytes, before) -> "wort", hours.words()); }
+        check(sound.whole(hours) == null && hours.words().contains("wort"), "too long for one: words alone");
+        File[] stay = new File(takes, "t3").listFiles((dir, name) -> name.startsWith("h"));
+        check(stay != null && stay.length == 0, "and its sound does not fill the phone");
+        hours.taken();
+        check(sound.whole(new HeldAudio()) == null, "a take without a folder keeps none");
     }
 
     /** `ms` of sound whose samples all say `value`. */
@@ -151,7 +195,10 @@ public final class BubbleSoundTest {
         List<BubbleSound.Kept> made = sound.pack(take, 50);
         check(made.size() == 1 && made.get(0).dictated && made.get(0).ms == 340, "what nobody heard is one recording");
         check(Arrays.equals(Files.readAllBytes(made.get(0).file.toPath()), whole(tone(250, 22), tone(90, 33))), "a right WAV with the sound in order, without what was heard");
-        check(take.isEmpty() && Arrays.equals(new File(takes, "t1").list(), new String[] { "words.txt" }), "its pieces are gone, the words are not");
+        String[] stays = new File(takes, "t1").list();
+        Arrays.sort(stays);
+        check(take.isEmpty() && Arrays.equals(stays, new String[] { "h000001.wav", "words.txt" }), "its pieces are gone, the words and their sound are not");
+        check(sound.whole(take).ms == 400, "2.1.114: the heard words' sound goes with them, beside the recording of the rest");
         check(sound.list().size() == 1 && sound.list().get(0).file.equals(made.get(0).file), "it is in the draft");
         check(sound.pack(take, 51).isEmpty(), "packing again makes nothing twice");
         take.taken();

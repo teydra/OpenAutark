@@ -36,7 +36,7 @@ test('validTo hides a note from that day; a rewrite without it brings it back; a
   await run('memory.write', { title: 'Price', text: '10 EUR.', description: 'Quoting the price.', validTo: '2026-10-20' });
   assert.match(textOf(await run('knowledge.find', { query: 'price' })), /Price/);
   clock.advance(5 * 86_400_000);
-  assert.equal(textOf(await run('knowledge.find', { query: 'price' })), 'Nothing fits. Other words may.');
+  assert.equal(textOf(await run('knowledge.find', { query: 'price' })), 'Nothing fits. Other words may; public: true asks how others do such work.');
   await run('memory.write', { title: 'Price', text: '12 EUR.', description: 'Quoting the price.' });
   assert.match(textOf(await run('knowledge.find', { query: 'price' })), /Price/);
 });
@@ -75,7 +75,7 @@ test('a note is written, found, opened and forgotten', async (t) => {
   assert.match(textOf(await run('knowledge.open', { id: 'note:agents:ag_tom:export-setting.md' })), /tags: video[\s\S]*Always H\.265\./);
   assert.equal(textOf(await run('knowledge.find', {})), 'No skills for this mode.');
   assert.equal((await run('memory.forget', { path: 'agents/ag_tom/export-setting.md' })).isError, undefined);
-  assert.equal(textOf(await run('knowledge.find', { query: 'video export' })), 'Nothing fits. Other words may.');
+  assert.equal(textOf(await run('knowledge.find', { query: 'video export' })), 'Nothing fits. Other words may; public: true asks how others do such work.');
   assert.equal((await run('memory.forget', { path: 'agents/ag_tom/export-setting.md' })).isError, true);
 });
 

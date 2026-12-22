@@ -5,7 +5,8 @@
 // turns (shared/voice/turns.ts – who spoke is known from the connection). Both are on the disk the moment they arrive, in
 // <data>/recordings/<id>/ with a log of what is known so far, so a crash, a full disk or a closed window costs the last
 // moments only – and the message says so. The turns are heard one after another while the meeting runs (voice/hear-file.ts:
-// the person's own choice of model).
+// the person's own choice of model); beside that a model that hears writes each turn's better words (2.1.114, voice/retake.ts),
+// which take the plain ones' place until the message is written.
 // At the end one quiet line of the person who recorded goes into the call's chat, with the sound and the transcript attached
 // and the summary added when it is written (recording-summary.ts). Everything that reads it – people, agents, a later delete – follows that chat's
 // rights; the transcript is also what an agent gets when it opens the sound. Both also get the media tags and a copy in the
@@ -28,12 +29,13 @@ import { reclaimerOf } from '../files/cleanup.ts';
 import type { Timers } from '../flow/timers.ts';
 import { toAttachment } from '../media/outputs.ts';
 import { HEAR_TRIES, hearAgainIn, mayPass, storeHearing } from '../voice/hear-file.ts';
+import { awaitRetakes, retakeOf } from '../voice/retake.ts';
 import type { CallLog } from './call-log.ts';
 import { unseen } from './call-row.ts';
 import { writeWithDuration } from './recording-duration.ts';
 import { keepRecording } from './recording-media.ts';
 import { PENDING, summarise, type Said } from './recording-summary.ts';
-import { BROKE_OFF, clock, day, ended, lasted, mustShow, naming, plain, two, whose, type Why } from './recording-text.ts';
+import { BROKE_OFF, clock, day, ended, lasted, mustShow, naming, plain, transcriptHead, two, whose, type Why } from './recording-text.ts';
 import { flat } from './voice-text.ts';
 
 /** No recording starts, and a running one ends, with less free than this: what is there can still be stored and sent. */
@@ -46,6 +48,8 @@ const SIGN_WAIT_MS = 10_000;
 const SIGN_LOOK_MS = 100;
 /** So many turns lost one after another: nothing here can hear, so the rest is not tried. */
 const DEAF_AFTER = 3;
+/** A turn of fewer words is not heard once more (better). */
+const BETTER_WORDS = 4;
 /** A recording that could not be brought into its chat so many times is left where it is, sound and all. */
 const FINISH_TRIES = 5;
 const LOG = 'log.jsonl';
@@ -67,6 +71,8 @@ interface Recording {
   /** Bytes of sound, and when the last of it came. */
   bytes: number; lastAt: number;
   writes: Promise<void>; hearing: Promise<void>; idle?: unknown; lostInARow: number;
+  /** The turns a model that hears is hearing once more just now, and how many in a row it could not (better). */
+  again: Set<Promise<void>>; missedInARow: number;
 }
 
 export interface RecordingPart { turn: number; name: string; at: number; data: Uint8Array; done: boolean }
@@ -197,7 +203,7 @@ export class Recordings {
   async settled(): Promise<void> { while (this.ending.size) await Promise.all(this.ending); }
 
   private blank(start: Start, dir: string): Recording {
-    return { start, dir, turns: new Map(), failed: 0, bytes: 0, lastAt: start.startedAt, writes: Promise.resolve(), hearing: Promise.resolve(), lostInARow: 0 };
+    return { start, dir, turns: new Map(), failed: 0, bytes: 0, lastAt: start.startedAt, writes: Promise.resolve(), hearing: Promise.resolve(), lostInARow: 0, again: new Set(), missedInARow: 0 };
   }
 
   private running(id: string, deviceKey: string): Recording {
@@ -307,6 +313,7 @@ export class Recordings {
       await rec.writes;
       for (const turn of rec.turns.values()) if (!turn.done) { await this.jot(rec, { done: turn.turn }); this.hearSoon(rec, turn.turn); }
       await rec.hearing;
+      await awaitRetakes([...rec.again]);
       if (this.stopped) return;
       const said = this.said(rec);
       if (this.s.chats.get(conversationId) && (rec.bytes || rec.turns.size || BROKE_OFF[rec.end!.why])) {
@@ -345,9 +352,28 @@ export class Recordings {
 
   private async words(rec: Recording, turn: Turn, pcm: Uint8Array): Promise<string> {
     const file = await this.s.files.put(pcm16Wav([pcm], RATE), `${rec.start.id}-${turn.turn}.wav`, 'audio/wav');
-    try { return flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId: rec.start.conversationId, wordsOnly: true })).text, 20_000); } finally {
-      if (!await reclaimerOf(this.s.files)?.remove(file.id).catch(() => false)) queueReclaim(this.s.files, [file.id]); // in use just now: the clean-up takes it
+    let text = '';
+    try {
+      text = flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId: rec.start.conversationId, wordsOnly: true })).text, 20_000);
+      return text;
+    } finally {
+      const again = this.better(rec, turn, file.id, text).catch(() => undefined).then(async () => {
+        if (!await reclaimerOf(this.s.files)?.remove(file.id).catch(() => false)) queueReclaim(this.s.files, [file.id]); // in use just now: the clean-up takes it
+      }).finally(() => { rec.again.delete(again); });
+      rec.again.add(again);
     }
+  }
+
+  /**
+   * 2.1.114: the turn's words from a model that hears, in the plain ones' place – beside the hearing of the next turns. Who
+   * spoke is known from the connection. Where no plan hears now, the recording soon stops asking.
+   */
+  private async better(rec: Recording, turn: Turn, fileId: string, fast: string): Promise<void> {
+    if (fast.split(/\s+/).length < BETTER_WORDS || rec.missedInARow >= DEAF_AFTER || this.stopped) return;
+    const heard = await retakeOf(this.s)?.best(fileId, { fast, conversationId: rec.start.conversationId, what: 'turn of one person in a recorded meeting' });
+    rec.missedInARow = heard?.missed ? rec.missedInARow + 1 : 0;
+    const text = heard?.better ? flat(heard.better.text, 20_000) : '';
+    if (text && !this.stopped && this.all.get(rec.start.id) === rec) await this.jot(rec, { heard: turn.turn, text });
   }
 
   /**
@@ -386,7 +412,7 @@ export class Recordings {
     const names = [...new Set(said.map((line) => line.name))];
     const lost = [...rec.turns.values()].filter((turn) => turn.lost).length;
     const words = said.length > lost;
-    const transcript = [`# ${title}: transcript`, `${day(startedAt)}, ${lasted(long)}. Spoke: ${names.join(', ')}.`, ...said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`)].join('\n\n') + '\n'; // Markdown joins single lines: each is a paragraph, here and in the message
+    const transcript = [transcriptHead(title), `${day(startedAt)}, ${lasted(long)}. Spoke: ${names.join(', ')}.`, ...said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`)].join('\n\n') + '\n'; // Markdown joins single lines: each is a paragraph, here and in the message
     const attachments: Attachment[] = [];
     const named = path.join(rec.dir, `${name}.webm`);
     if (rec.bytes) {

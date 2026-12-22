@@ -15,6 +15,7 @@ import type { AppInfo, ConnectMessage, HostRequest, MainToRuntime } from '../sha
 import { HOST_BRIDGE_PROTOCOL, parseRuntimeMessage } from '../shared/api/host-bridge.ts';
 import { toErrorData } from '../shared/errors.ts';
 import { PACE, againIn } from '../shared/flow/again.ts';
+import { exitWords } from './runtime-exit.ts';
 import { timersOf, type TimerHooks, type Timers } from './timers.ts';
 
 /** The subset of Electron's UtilityProcess the supervisor uses. */
@@ -48,6 +49,8 @@ export interface RuntimeHostDeps<P> extends TimerHooks {
   onStatus(status: RuntimeStatus): void;
   log?: Writable | null;
   logLine?(message: string): void;
+  /** This PC's memory in words, for the line about an exit nobody asked for (runtime-exit.ts MemoryTrail). */
+  memoryWords?(): string;
   now?(): number;
   quitting?(): boolean; // desktop mark: even while drafts are saving, never start another child
   bootTimeoutMs?: number; // default 90 s, then 2x and 3x after a start in a row that missed it (18.11.2026: BOOT_TIMEOUT_MS)
@@ -256,7 +259,9 @@ export class RuntimeHost<P> {
     this.draining?.resolve();
     this.draining = undefined;
     if (this.target !== 'run') { this.deps.onStatus(this.target === 'restart' ? { state: 'restarting', inMs: 0 } : { state: 'stopped' }); return; }
-    this.deps.logLine?.(`runtime exited with code ${code}`);
+    let memory = '';
+    try { memory = this.deps.memoryWords?.() ?? ''; } catch { /* the line goes out without it */ }
+    this.deps.logLine?.(`runtime exited with code ${exitWords(code)}${memory && `; ${memory}`}`);
     this.scheduleRestart();
   }
 

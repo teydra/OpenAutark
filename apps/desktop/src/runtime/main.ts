@@ -32,6 +32,7 @@ import { givePictureTask } from './org/picture-task.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
 import { giveFeedTasks } from './texts/tasks.ts';
+import { endSecondOnes } from './tasks/once.ts';
 import { startDataTasks } from './db/quarantine-task.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
@@ -151,6 +152,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   s.texts?.start(); // the text feed: what it brought is settled now, then a look 30 s after the start, every 6 h and before each session
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
+  endSecondOnes(s); // 22.12.2026: a once-only task that came twice with a move is one again, before any is given or taken up
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
   // D2 (20.12.2026): data a start kept aside goes to the Manager as a task, and an update from older data gets one
   // cleanup suggestion (db/quarantine-task.ts) – no question from the app.
@@ -192,7 +194,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   core.catalog.start();
   // 04.12.2026: the public library's catalogue opens now and, when a day old, syncs in the background (library/catalog.ts) –
   // so an agent's first find already sees public skills; not in the offline demo
-  if (!options.fakeEngine) warmCatalog(s);
+  // 22.12.2026: not on a phone – 5 MB every day, also over mobile data, and 60 MB of its storage; there the first public search
+  // fetches it (catalogReady).
+  if (!options.fakeEngine && !options.host.noScreen) warmCatalog(s);
   void network.announceCaps().catch((error: unknown) => log.warn('device caps not announced', { error: String(error) }));
   // Detection runs CLI status commands – in the background, then the model catalog follows.
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.

@@ -112,7 +112,7 @@ test('a cloud provider that does not answer NO_ANSWERS_TO_COOL times in a row co
   const account = { ...cloud(), id: 'acc_down' };
   for (let n = 1; n < NO_ANSWERS_TO_COOL; n++) assert.deepEqual(bookings(account, noAnswer).calls, [], `no-answer ${n}: no cooling`);
   assert.deepEqual(bookings(account, noAnswer).calls, ['markLimited'], 'the third in a row: the short cooling, so helper calls skip it and the banner says why');
-  assert.deepEqual(bookings(account, noAnswer).calls, [], 'after the cooling the count starts again');
+  assert.deepEqual(bookings(account, noAnswer).calls, ['markLimited'], 'still no answer after it: the outage goes on, so another model stands in (2.1.112)');
   const flaky = { ...cloud(), id: 'acc_flaky' };
   for (let round = 0; round < 3; round++) {
     for (let n = 1; n < NO_ANSWERS_TO_COOL; n++) assert.deepEqual(bookings(flaky, noAnswer).calls, []);

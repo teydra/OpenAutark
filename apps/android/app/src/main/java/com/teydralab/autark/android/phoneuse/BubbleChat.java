@@ -17,6 +17,7 @@
 // bubble while an agent uses the phone is no chat line either: it is one phoneUse.line for the run that holds the phone.
 package com.teydralab.autark.android.phoneuse;
 
+import com.teydralab.autark.android.relay.Json;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -115,12 +116,16 @@ final class BubbleChat {
     static final String HOLD_LINE = "phoneUse.line";
 
     /** tasks.addLine's params: the person's words (whole), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
-    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) {
+    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) { return addLine(text, clientId, attachments, null); }
+
+    /** `spoken`: as chatLine's; the to-do's title follows the better words, too. */
+    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments, Object spoken) {
         Map<String, Object> params = new LinkedHashMap<>();
         String words = text == null ? "" : text;
         params.put("text", words);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
         putFiles(params, attachments);
+        putSpoken(params, attachments, spoken);
         params.put("from", FROM);
         return params;
     }
@@ -138,14 +143,37 @@ final class BubbleChat {
 
     /** messages.send's params: the person's words written into an opened row of the quick area (BubbleNow), for the chat they
      *  stand in; the PC answers a repeat of the client id with the first message, `via` tells the agent they came from the phone. */
-    static Map<String, Object> chatLine(String chat, String text, String clientId, List<String[]> attachments) {
+    static Map<String, Object> chatLine(String chat, String text, String clientId, List<String[]> attachments) { return chatLine(chat, text, clientId, attachments, null); }
+
+    /** `spoken` (2.1.114, spokenAt): which of the words were spoken with which attached recording – the PC's hearing model writes them anew. */
+    static Map<String, Object> chatLine(String chat, String text, String clientId, List<String[]> attachments, Object spoken) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("conversationId", chat);
         params.put("body", text == null ? "" : text);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
         putFiles(params, attachments);
+        putSpoken(params, attachments, spoken);
         params.put("via", FROM);
         return params;
+    }
+
+    /** The spoken words with the ids their recordings got. */
+    private static void putSpoken(Map<String, Object> params, List<String[]> attachments, Object spoken) {
+        List<Object> takes = new ArrayList<>();
+        for (Object one : spoken instanceof List ? (List<?>) spoken : new ArrayList<>()) {
+            if (!(one instanceof Map)) continue;
+            Map<?, ?> take = (Map<?, ?>) one;
+            for (String[] file : attachments) {
+                if (file[1] != null && file[1].equals(take.get("name"))) takes.add(Json.map("start", take.get("start"), "end", take.get("end"), "file", file[0]));
+            }
+        }
+        if (!takes.isEmpty()) params.put("marks", Json.map("dictated", takes));
+    }
+
+    /** Where the words of the recording `name` stand in the line, for chatLine and addLine; null: they do not. */
+    static Map<String, Object> spokenAt(String line, String words, String name) {
+        int start = line == null ? -1 : line.indexOf(words);
+        return start < 0 ? null : Json.map("name", name, "start", (long) start, "end", (long) (start + words.length()));
     }
 
     /** What the PC takes with one line (desktop shared/model/task-center.ts LINE_TEXT_MAX; tasks.addLine's attachments). */

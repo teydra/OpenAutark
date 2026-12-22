@@ -9,9 +9,10 @@
 // every flavour and build type has it; nothing of it is committed.
 // 02.12.2026 (identity-sync §6 answer 4): no WebRTC on the phone any more – the libwebrtc build (F25, 16.11.2026), its ABI
 // filter and its compressed native packaging went with it; the APK carries no native library.
-// 22.12.2026 (docs/PHONE_RUNTIME.md): the build type phonepc is the exception – the phone as a PC of its own, first stage. Its code,
-// its two native programs and its assets exist in that build type alone (src/phonepc, build/generated/phonepc), so every other APK
-// and bundle stays what it was; no release builds it.
+// 22.12.2026 (docs/PHONE_RUNTIME.md): the flavour site is the exception – the phone as a PC of its own, behind a switch that is off. Its
+// code (src/site …/phonepc), its two native programs and its assets (build/generated/phonepc, filled by native/pack.sh) are in the
+// website's APKs and in no bundle for Play, which forbids programs an app fetches. The build type phonepc is that same app with the
+// emulator test's way in; no release builds it.
 // Owner 25.11.2026 (anonymous usage count, README › What Autark counts): copyUsageReceiver puts the feedback receiver's file (project and
 // public web key of the Firestore counter, public by design – no secret) into assets/usage/receiver.json, so the phone's count reaches
 // the same counter as the PCs' (usage/UsageCount).
@@ -39,8 +40,8 @@ android {
         // 21.11.: 0.3.18 – the phone hears dictation itself at the person's ChatGPT plan (page and bubble; the PC's way
         // when that gives nothing).
         // 24.11.: 0.3.19 – the Tasks page's day line, month and Tasks/Calendar switch (page), sign-in work to an agent.
-        versionCode = 81
-        versionName = '0.3.76-beta.1'
+        versionCode = 82
+        versionName = '0.3.76-beta.2'
     }
     sourceSets { main { assets.srcDir('build/generated/ui'); assets.srcDir('build/generated/usage') } } // the interface (build.ps1); the usage counter's address
     flavorDimensions = ['store']
@@ -80,17 +81,18 @@ android {
             matchingFallbacks = ['release']
             applicationIdSuffix = '.phonepc'
             signingConfig = signingConfigs.debug
-            ndk { abiFilters 'arm64-v8a', 'x86_64' }
         }
     }
-    sourceSets { phonepc { assets.srcDir('build/generated/phonepc/assets'); jniLibs.srcDir('build/generated/phonepc/jniLibs') } } // .github/workflows/phone-pc.yml fills both
+    // The phone as a PC (native/pack.sh fills both). lib/ also holds an empty library for each 32-bit processor: with 64-bit ones alone
+    // Android would refuse this APK, an update too, on the 32-bit phones that run the app today. There the switch says it needs 64 bits.
+    sourceSets { site { assets.srcDir('build/generated/phonepc/assets'); jniLibs.srcDir('build/generated/phonepc/jniLibs') } }
     packaging {
         resources { excludes += ['META-INF/versions/9/OSGI-INF/MANIFEST.MF'] }
     }
 }
 androidComponents {
     beforeVariants(selector().withBuildType('phonepc')) { variant -> if (variant.flavorName == 'play') variant.enable = false }
-    onVariants(selector().withBuildType('phonepc')) { variant ->
+    onVariants(selector().withFlavor('store', 'site')) { variant ->
         // Android runs a program from the APK only as a file of its own, so these are unpacked at the install and kept as built.
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
         variant.packaging.jniLibs.keepDebugSymbols.add('**/*.so')

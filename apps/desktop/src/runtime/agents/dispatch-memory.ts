@@ -65,10 +65,11 @@ export const CRITICAL_BYTES = 1024 * MIB;
  */
 export const CRITICAL_RAM_BESIDE_COMMIT = 512 * MIB;
 /**
- * Memory is low, not critical, below these: from there on a part has to fit into the budget. RAM: this many times its mark. Commit:
- * the mark and room for one heavy command – twice on 22.12.2026 one took 2.4–3.2 GiB within seconds, with 2.8 and 3.1 GiB free.
+ * Memory is low, not critical, below these: from there on a part has to fit into the budget. RAM: at 1 GiB beside a known commit,
+ * 72 parts of three companies on a 12 GB PC took the free RAM down to 371 MiB (22.12.2026, twelve at once each). Commit: the mark
+ * and room for one heavy command – twice that day one took 2.4–3.2 GiB within seconds, with 2.8 and 3.1 GiB free.
  */
-const LOW_RAM = 2;
+const LOW_RAM = 2048 * MIB;
 const LOW_COMMIT = 4096 * MIB;
 
 /** While memory is critical Autark frees its own (agents/memory-relief.ts) at most this often. */
@@ -289,7 +290,7 @@ export class TurnMemoryGate {
    */
   private short(reading: Reading, recent: number, low = false): MemoryShort | undefined {
     if (reading.commit !== undefined && reading.commit - recent * START_COMMIT < (low ? LOW_COMMIT : CRITICAL_BYTES)) return 'commit';
-    if (reading.free - recent * START_RAM < (low ? LOW_RAM : 1) * ramMark(reading)) return 'ram';
+    if (reading.free - recent * START_RAM < (low ? LOW_RAM : ramMark(reading))) return 'ram';
     return reading.pressured ? 'pressure' : undefined;
   }
 

@@ -9,9 +9,10 @@
 // not given and not marked, and looked at again at the next start, feed change or settings change. Only a task that names
 // `feedback` among its needs asks for the outcome in one report (feedback.report adds the task's path itself) – every other
 // task closes without one (10.12.2026: the star question's outcome reports, one per install, buried the person's own). The task is made on the PC the Manager is
-// at home on (B-080: another PC of the company makes nothing), with the client id `feed:<path>`.
+// at home on (B-080: another PC of the company makes nothing), with the client id `feed:<path>`; on the Manager's next PC the title tells
+// that it was given, so a new task gets a title of its own.
 // State: kv 'texts-feed' / 'given' – path → when it was given.
-// Owns: which tasks are due and the task they become. Never: runs anything itself, or gives a task twice on one PC.
+// Owns: which tasks are due and the task they become. Never: runs anything itself, or gives a task twice – also not after the Manager moved to another PC.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -24,6 +25,7 @@ import { fitsApp, sha256, type TaskEntry, type TaskNeed } from './manifest.ts';
 import { feedbackOf } from '../../shared/model/security-settings.ts';
 import { decode, FEED_NS } from './standard.ts';
 import { firstAnswered } from '../onboarding/first-answer.ts';
+import { TaskRepo } from '../tasks/repo.ts';
 import '../contracts/texts.ts';
 
 const GIVEN_KEY = 'given';
@@ -103,13 +105,15 @@ export function giveFeedTasks(s: Services): void {
         if (sha256(bytes) !== entry.sha256) throw new Error('its bytes do not match the manifest');
         const { title, brief } = taskParts(decode(bytes));
         if (!title) throw new Error('it has no title');
-        s.tasks.create({
+        // Given on the PC the Manager lived on before: the task came here with it, that PC's record and the key did not – the title tells it.
+        const known = new TaskRepo(s.db).onceOnly(FEED_ORIGIN, SYSTEM_ID).some((task) => task.title === title);
+        if (!known) s.tasks.create({
           title, notes: [FEED_FRAME, brief, entry.needs?.includes('feedback') ? FEED_REPORT : ''].filter(Boolean).join('\n\n'), assigneeKind: 'agent', assigneeId: manager.id,
           createdBy: SYSTEM_ID, origin: FEED_ORIGIN,
         }, { clientId: `feed:${rel}` });
         given[rel] = s.clock.now();
         kv.set(FEED_NS, GIVEN_KEY, given, s.clock.now());
-        s.log.info('task from Autark given', { task: rel, to: manager.id });
+        if (!known) s.log.info('task from Autark given', { task: rel, to: manager.id });
       } catch (error) {
         s.log.warn('task from Autark not given', { task: rel, error: error instanceof Error ? error.message : String(error) });
       }

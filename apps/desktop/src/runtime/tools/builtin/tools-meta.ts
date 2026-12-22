@@ -89,7 +89,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'call.leave': 'call leave background hang up step back', // Calls rebuilt (P3)
   'call.outside': 'meeting google meet microsoft teams zoom link join guest share screen window area present leave',
   'ui.help': 'rich answer block chart table mini-app widget',
-  'feedback.report': 'bug idea problem report maker developer feedback screen',
+  'feedback.report': 'bug idea problem report maker developer feedback screen recommend good website place source',
 };
 
 const STOP: ReadonlySet<string> = new Set(['a', 'an', 'the', 'to', 'of', 'for', 'and', 'or', 'in', 'on', 'at', 'by', 'with', 'from', 'my', 'me', 'i', 'it', 'is', 'do', 'how', 'what', 'which', 'tool', 'tools', 'want', 'need', 'can', 'this', 'that', 'some', 'find', 'use', 'get', 'make']);

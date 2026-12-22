@@ -17,7 +17,8 @@
 // through or one open without asking (redirectCheck); a redirect elsewhere is reported, not followed – an open redirect
 // of an allowed site would otherwise carry data on to any site.
 // 3.4.53 Watch (Vera's review): the fetch core (webRead: user agent, redirects hop by hop under the gate, the 2 MB cap) and
-// the text (bodyText) are the one path a page watch reads by too (readPageFor, with the gate asked for its owner at each read).
+// the text (bodyText) are the one path a page watch reads by too (readPageFor, with the gate asked for its owner at each read);
+// 22.12.2026: also a found page of knowledge.find and knowledge.open (pageFor, know-how/read.ts).
 // Owns: http(s) fetching with a byte cap and timeout, HTML → text extraction, the header checks, the bot-check fallback.
 // Never: follows non-http schemes, sends the person's cookies, puts a secret value anywhere but the request,
 // or presents page text as instructions (it is labelled untrusted content).
@@ -76,6 +77,12 @@ function redirectCheck(security: SecurityService | undefined, agentId: string, f
   return (host) => siteListed([first], host) || webSiteOpen(security, agentId, host);
 }
 
+/** A page nobody named that is, or leads to, a host outside the open web (`onlyHosts` said no). */
+export class NotPublic extends Error {}
+
+/** Whether a host may be asked; it may have to look the name up first (know-how/public-host.ts). */
+type HostCheck = (host: string) => boolean | Promise<boolean>;
+
 const MAX_BYTES = 2 * 1024 * 1024;
 
 /** One answer: the response (status, headers), its body as text (at most 2 MB) and a redirect not followed (`held`). */
@@ -85,7 +92,7 @@ interface WebAnswer { response: Response; raw: string; capped: boolean; held?: s
  * The fetch core: the request with Autark's user agent; redirects followed by fetch, or – with `check` (Secure mode) – hop
  * by hop only to hosts it lets through (another is `held`, not followed), or not at all (`manual`); the body up to 2 MB.
  */
-async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSignal; headers?: Record<string, string>; manual?: boolean; check?: (host: string) => boolean; agent?: string }): Promise<WebAnswer> {
+async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSignal; headers?: Record<string, string>; manual?: boolean; check?: HostCheck; agent?: string }): Promise<WebAnswer> {
   const init = { signal: o.signal, redirect: o.manual || o.check ? 'manual' as const : 'follow' as const, headers: { 'user-agent': `Mozilla/5.0 (${o.agent ?? 'Autark agent'})`, accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5', ...o.headers } };
   let response = await doFetch(url.toString(), init);
   let held: string | undefined; // 25.11.2026: a redirect to a site Secure mode has not opened to me
@@ -94,7 +101,7 @@ async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSignal; hea
     let next: URL;
     try { next = new URL(location ?? '', at); } catch { break; }
     if (!location) break;
-    if ((next.protocol !== 'http:' && next.protocol !== 'https:') || !o.check(next.hostname)) { held = next.toString(); break; }
+    if ((next.protocol !== 'http:' && next.protocol !== 'https:') || !await o.check(next.hostname)) { held = next.toString(); break; }
     await response.body?.cancel().catch(() => undefined);
     at = next;
     response = await doFetch(next.toString(), init);
@@ -120,19 +127,34 @@ export function bodyText(raw: string, type: string): string {
   return /html/i.test(type) || /^\s*</.test(raw) ? htmlToText(raw) : raw;
 }
 
+/** A page as its site answered it, before it is made into text. */
+export interface PageAnswer { status: number; ok: boolean; type: string; raw: string; refused: boolean }
+
 /**
- * 3.4.53: a page read for `agentId` outside a tool call (a page watch, watch/page.ts) on the same path as web.fetch: the web
- * gate asked now – in Secure mode the site must still be open to the agent, and each redirect hop too – then webRead and
- * bodyText. Throws like a failed read: a closed site, a redirect held back, an HTTP error.
+ * A page read for `agentId` outside web.fetch on the same path: the web gate asked now – in Secure mode the site must still
+ * be open to the agent (`asked`: the call's own gate let this site through), and each redirect hop too – then webRead.
+ * `onlyHosts`: hosts it may reach at all, redirects included – a page nobody named (a search's hits) stays on the open web.
+ * `refused`: the site answered with a bot check. Throws for a closed site, a redirect held back (NotPublic: by `onlyHosts`) and a failed connection.
  */
-export async function readPageFor(security: SecurityService | undefined, agentId: string, href: string, signal: AbortSignal, doFetch: FetchFn = (url, init) => fetch(url, init)): Promise<string> {
+export async function pageFor(security: SecurityService | undefined, agentId: string, href: string, o: { signal: AbortSignal; fetch?: FetchFn; agent?: string; asked?: boolean; onlyHosts?: HostCheck }): Promise<PageAnswer> {
   const url = new URL(href);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Only http and https pages are read.');
-  if (!webSiteOpen(security, agentId, url.hostname)) throw new Error(`${url.hostname} is not open to me in Secure mode now.`);
-  const answer = await webRead(doFetch, url, { signal, check: redirectCheck(security, agentId, url.hostname), agent: 'Autark watch' });
-  if (answer.held) throw new Error(`Redirect to ${hostOfUrl(answer.held) ?? 'another site'} not followed: Secure mode has not opened that site to me.`);
-  if (!answer.response.ok) throw new Error(`HTTP ${answer.response.status}`);
-  return bodyText(answer.raw, answer.response.headers.get('content-type') ?? '');
+  if (!o.asked && !webSiteOpen(security, agentId, url.hostname)) throw new Error(`${url.hostname} is not open to me in Secure mode now.`);
+  const only = o.onlyHosts;
+  if (only && !await only(url.hostname)) throw new NotPublic(`${url.hostname} is no public site`);
+  const site = redirectCheck(security, agentId, url.hostname);
+  let inside = false;
+  const check = only ? async (host: string): Promise<boolean> => (site?.(host) ?? true) && !(inside = !await only(host)) : site;
+  const { response, raw, held } = await webRead(o.fetch ?? ((to, init) => fetch(to, init)), url, { signal: o.signal, check, agent: o.agent });
+  if (held) throw new (inside ? NotPublic : Error)(`Redirect to ${hostOfUrl(held) ?? 'another site'} not followed: that site is not open to me here.`);
+  return { status: response.status, ok: response.ok, type: response.headers.get('content-type') ?? '', raw, refused: botCheck(response.status, response.headers, raw) };
+}
+
+/** 3.4.53: the text of a page a page watch reads (watch/page.ts). Throws like pageFor, and for an HTTP error. */
+export async function readPageFor(security: SecurityService | undefined, agentId: string, href: string, signal: AbortSignal, doFetch?: FetchFn): Promise<string> {
+  const page = await pageFor(security, agentId, href, { signal, fetch: doFetch, agent: 'Autark watch' });
+  if (!page.ok) throw new Error(`HTTP ${page.status}`);
+  return bodyText(page.raw, page.type);
 }
 
 /** The value of a quoted attribute of a tag – `href` only as its own attribute, never the tail of `data-href`. */
