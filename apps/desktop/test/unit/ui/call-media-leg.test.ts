@@ -11,9 +11,10 @@ import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
 import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
-import { CUT_MAX_MS, MOUTH, OUTPUT_CUT, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import type { PhoneSound } from '../../../src/ui/chat/call/phone-sound.ts';
 import { LOOK_MS } from '../../../src/ui/chat/call/playback.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { LiveFailed, legConnecting, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -63,7 +64,7 @@ class FakePeer implements LegPeer {
 }
 class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; muted = false; autoplay = false; played = 0; paused = false; error: unknown = null; sink?: string; async play() { this.played++; this.paused = false; } pause() { this.paused = true; } async setSinkId(id: string) { this.sink = id; } }
 
-function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket' } = {}) {
+function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket'; phone?: PhoneSound } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const listeners = new Map<string, (data: unknown) => void>();
   const peer = new FakePeer();
@@ -85,6 +86,7 @@ function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?:
     peer: () => peer,
     mic: async (constraints) => { const stream = new FakeStream(); mics.push({ constraints, stream }); return stream as unknown as MediaStream; },
     audio: () => audio,
+    phone: options.phone,
     meter: (stream) => () => (mics.some((one) => (one.stream as unknown) === stream) ? levels.mic : levels.voice),
     calls: () => live.calls,
     watchCalls: (fn) => { watcher = fn; return () => { watcher = undefined; }; },
@@ -633,8 +635,8 @@ test('Meetings v2: the voice that plays here is also sent on – mouths too; a s
 // ------------------------------------------------------------------ sound that no longer comes out here (playback.ts)
 
 /** A connected leg whose output takes samples (`plays`: per look) – and one look later. */
-async function withSound() {
-  const m = await withMouths();
+async function withSound(phone?: PhoneSound) {
+  const m = await withMouths({ phone });
   const voice = m.voiceOn(0);
   m.h.peer.samples = 0;
   m.h.peer.state('connected');
@@ -704,6 +706,22 @@ test('playback: a quiet voice, a page that slept, a stop and a browser without t
   assert.deepEqual(s.told(), []);
   assert.equal(s.audios[0].played, 1);
   s.leg.stop();
+});
+
+test('playback: on a phone its app takes the sound back when the voice connected and when it stands still, and what it says goes to the PC', async () => {
+  const asked: string[] = [];
+  let say: ((state: Record<string, unknown>) => void) | undefined;
+  const s = await withSound({ watch: (fn) => { say = fn; return () => { say = undefined; }; }, mend: (why) => { asked.push(why); } });
+  assert.deepEqual(asked, ['connected']);
+  say?.({ why: 'focus', focus: 'lost', type: 'session.closed' });
+  assert.deepEqual(s.told(), [{ why: 'focus', focus: 'lost', type: PHONE_SOUND }]);
+  await s.look(false);
+  await s.look(false);
+  assert.deepEqual(asked, ['connected', 'still']);
+  await s.look(true);
+  assert.deepEqual(asked, ['connected', 'still'], 'heard again: nothing to take back');
+  s.leg.stop();
+  assert.equal(say, undefined);
 });
 
 test('playback: a mouth nobody hears goes, and the runtime lets the shared voice speak for its agent', async () => {

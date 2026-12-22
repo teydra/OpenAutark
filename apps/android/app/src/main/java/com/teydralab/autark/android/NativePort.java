@@ -47,7 +47,8 @@
 // clipboard's picture then and answers 'clip' {id, name, mime, data} or {id, problem}; 'status' says clip:true.
 // 07.12.2026 (calls rebuild P3): the page's 'call.audioRoutes' is answered {t:'call.audioRoutes', routes:['earpiece'|'speaker'|'bluetooth'…],
 // current, error?} and its 'call.audioRoute' {route} switches and is answered with the same message (CallAudioRoute); the same message
-// goes to the page again when a headset comes or goes; 'status' says audioRoute:true so the page knows. An accepted ring's call:
+// goes to the page again when a headset comes or goes; 'status' says audioRoute:true so the page knows. 22.12.2026: a running call's
+// {t:'call.sound', …} says how the phone's sound stands, and the page's own 'call.sound' has the app take it back (CallSound). An accepted ring's call:
 // 'voice.live' also tells CallSession (MainActivity.voiceLive) – the Accept's route, #/chat/<id>?answer=<call>&autoAudio=1, is the page's cue.
 // The page takes that cue only after asking {t:'call.accepted'}, answered {t:'call.accepted', callId} with the ring whose Accept was
 // tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026). App → page
@@ -181,6 +182,7 @@ final class NativePort {
     private final Runnable shareEnds;
     /** The bubble's state to the page ('bubble.state'). */
     private final Runnable phonePc = this::sendPhonePc;
+    private final Consumer<JSONObject> callSound = this::send;
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
     };
@@ -227,6 +229,7 @@ final class NativePort {
         sendCrash();
         sendFeedbackOpen();
         PhoneSignIn.page(own, signIn);
+        CallSound.listen(callSound);
         routeWatch = CallAudioRoute.watch(activity, main, () -> send(CallAudioRoute.message(activity, null))); // a headset comes or goes: the page's audio picker hears
     }
 
@@ -535,6 +538,7 @@ final class NativePort {
         sink = null;
         ridden = null;
         if (voice) voice(false, null, false);
+        CallSound.unlisten(callSound);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
         screen.stop(null);
@@ -583,6 +587,7 @@ final class NativePort {
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
+            case "call.sound": CallSound.mend(text(in, "why"), true); break;
             case "call.accepted": sendAccepted(); break;
             case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
