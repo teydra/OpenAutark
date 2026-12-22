@@ -37,6 +37,7 @@ test('an employee\'s PC gets no device of the owner\'s line, keeps its own, and 
   const server = makePc(net, 'dev_a');
   const theirs = makePc(net, 'dev_e');
   link(server, theirs, LENA);
+  server.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)`, [LENA]);
   server.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
   const chat = server.h.chats.create({ title: 'Launch', agentIds: ['ag_mara'], people: [LENA], createdBy: 'human' });
   const mine = server.h.chats.send({ conversationId: chat.id, authorId: 'human', authorKind: 'human', body: 'From the owner', readOn: 'dev_a' });

@@ -50,7 +50,7 @@ const nameIn = (line: string) => line.slice(1, line.indexOf(']')).split(' · ').
 test('a typed, a dictated and a photo message store the device of the connection they came in on, and the agent reads its numbers', async (t) => {
   const f = fixture();
   t.after(() => f.cleanup());
-  const photo = await f.services.files.put(Buffer.from('not really a picture'), 'screen.txt', 'text/plain');
+  const photo = await f.services.files.put(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'), 'screen.png', 'image/png');
   for (const [scope, key, numbers] of [[OWNER, PC_KEY, '1.1'], [PHONE, PHONE_KEY, '1.6']] as const) {
     const typed = await f.send(scope, { body: 'The badge is wrong' });
     const dictated = await f.send(scope, { body: 'The badge is wrong', speech: { source: 'endpoint' } });
