@@ -30,6 +30,10 @@ fetch() { # fetch <artifact> <folder>: the newest whole one that my own branches
 voice() { # voice <name> <address>
   mkdir -p "down/voices/$1"; get "$2.onnx" -o "down/voices/$1/v.onnx"; get "$2.onnx.json" -o "down/voices/$1/v.onnx.json"
 }
+model() { # model <address without .tar.bz2> <sha256> <to>: a folder of sherpa-onnx, only if it is the one that was looked at
+  mkdir -p down/m; get "$1.tar.bz2" -o down/m.tar.bz2; echo "$2  down/m.tar.bz2" | sha256sum -c -
+  tar -xjf down/m.tar.bz2 -C down/m; mv "down/m/$(basename "$1")" "$3"; rm -r down/m down/m.tar.bz2; ls "$3"
+}
 say() { venv say 'piper-tts[alignment]' numpy scipy onnxruntime; }
 
 case "$1" in
@@ -78,6 +82,51 @@ turn) # turn <lang> <which part of Common Voice's train people> <people> <clips 
   xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _ < jobs; lap spoken
   awk '{ print $2 }' jobs | xargs -P 4 -I{} bash -c 'set -e; go turn speak.py turn "$W/down/turn" "$W/people" "$W/dry" {} 9 "$W/out/train" '"$6"
   mkdir -p out/hear; cp people/high-0000.wav people/low-0000.wav out/hear/; lap turned; du -sh out/* ;;
+others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>]: the test's voices, and what a recognizer reads in their clips
+  space; K=$2; L=$3; venv ear sherpa-onnx numpy scipy soundfile
+  S=https://github.com/k2-fsa/sherpa-onnx/releases/download
+  model $S/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  case $K in
+  supertonic) model $S/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11 82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427 engine ;;
+  kokoro) model $S/tts-models/kokoro-multi-lang-v1_0 60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4 engine ;;
+  chatterbox)
+    sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg libsndfile1 > /dev/null
+    venv box --extra-index-url https://download.pytorch.org/whl/cpu chatterbox-tts soundfile scipy 'setuptools<81'
+    C=$HF/datasets/fsicoli/common_voice_17_0/resolve/main; mkdir -p down/cv
+    get "$C/transcript/$L/test.tsv" -o down/cv/t.tsv; get "$C/audio/$L/test/${L}_test_0.tar" -o down/cv/a.tar
+    go ear speak.py people "$W/down/cv/t.tsv" "$W/down/cv/a.tar" "$W/people" "$4"; rm down/cv/a.tar ;;
+  esac; lap engine there
+  if [ $K = chatterbox ]; then go box others.py chatterbox "$W/people" "$L" "$W/out" "$5"; else go ear others.py $K "$W/engine" "$L" "$W/out"; fi; lap spoken
+  go ear others.py read "$W/parakeet" "$W/out"; lap read; ls -la out ;;
+measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hours of each archive> <artifact of train> <artifact with the limits, or -> <artifact of others>...
+  space; PART=$2; L=$3; MOST=$4; H=$5; NEW=$6; LIMITS=$7; shift 7; [ "$L" != both ] || L='de|en'
+  venv ear sherpa-onnx numpy scipy soundfile pyarrow
+  model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  fetch base sound; fetch "$NEW" trained; mkdir -p said hours nets work/{scores/old,scores/new,hits}; for a in "$@"; do fetch "$a" said; done; lap fetched
+  javac -encoding UTF-8 -d classes -sourcepath "$REPO/apps/android/app/src/main/java" "$HOT/Ear.java"
+  ear() { java -Xmx1g -cp "$W/classes" com.teydralab.autark.android.phoneuse.Ear "$@"; }; export -f ear
+  BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$REPO/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java" | tr -d _); export BACK
+  cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" nets/old.bin; cp trained/hey_autark.bin nets/new.bin
+  one() { d=$(mktemp -d "$W/down/t.XXXX"); f=$d/$(basename "$2"); get "$2" -o "$f"; go ear measure.py hours "$f" "$W/hours/$1.raw" "$3"; rm "$f"; }; export -f one
+  go ear split.py talk "$PART" | grep -E -- "-($L)-" | awk -v h="$H" '{ print $0, h }' | xargs -P 3 -L 1 bash -c 'set -e; one "$@"' _
+  for f in hours/*.raw; do ln -s "$W/$f" "sound/talk-$(basename "$f" .raw).pcm"; done
+  case $L in en) ;; *) ln -s "$W/sound/music-$PART.pcm" "hours/$PART-music.raw" ;; esac; lap hours there
+  go ear measure.py calls "$W/said" "$W/sound" "$PART" "$W/work" "$MOST"; lap calls made
+  for n in old new; do for i in 1 2 3; do echo "cpu $n $(ear cpu nets/$n.bin "$(ls hours/*.raw | head -1)")"; done; done | tee out/cpu.txt
+  if [ "$LIMITS" = - ]; then
+    for n in old new; do for f in hours/*.raw; do echo "$n $(basename "$f" .raw)"; done; done | xargs -P 4 -L 1 bash -c 'set -e; ear scores "$W/nets/$0.bin" "$W/hours/$1.raw" 0.2 > "$W/work/scores/$0/set-$1.tsv"'
+    go ear measure.py limits "$W/work" 0.85 0.70 | tee out/limits.txt; lap limits chosen
+  else fetch "$LIMITS" before; cp before/limits.tsv work/; fi
+  cp work/limits.tsv out/
+  while read -r n name value; do
+    go ear measure.py limit "$W/nets/$n.bin" "$W/nets/$n@$name-$value.bin" "$value"; mkdir -p "work/hits/$n@$name-$value"
+    echo "$n@$name-$value clips"; for f in hours/*.raw; do echo "$n@$name-$value $(basename "$f" .raw)"; done
+  done < work/limits.tsv | xargs -P 4 -L 1 bash -c 'set -e; h=$W/work/hits/$0
+    if [ "$1" = clips ]; then ear clips "$W/nets/$0.bin" "$BACK" "$W/work/clips" "$W/takes/$0/clips" > "$h/clips.tsv"
+    else ear stream "$W/nets/$0.bin" "$BACK" 2500 "$W/hours/$1.raw" "$W/takes/$0/$1" > "$h/set-$1.tsv"; fi'; lap listened
+  go ear measure.py read "$W/parakeet" "$W/work"; ear words < work/texts.tsv > work/judged.tsv
+  awk -F'\t' '!was[$7]++ { print $7 "\t" $8 }' work/clips.tsv | ear words > work/clear.tsv; lap read
+  go ear measure.py count "$W/work" "$W/out"; cp work/{texts,clear,clips}.tsv out/; cp -r work/hits out/ ;;
 train) # train <steps> <wide> <back> <copies> <artifact>...: rooms and noise over the clips, then the training
   space; STEPS=$2; WIDE=$3; BACK=$4; COPIES=$5; shift 5
   venv net --extra-index-url https://download.pytorch.org/whl/cpu torch numpy scipy soundfile
