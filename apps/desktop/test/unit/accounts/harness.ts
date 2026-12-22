@@ -57,6 +57,8 @@ export interface HarnessOptions {
   log?: import('../../../src/runtime/contracts.ts').Logger;
   demo?: boolean;
   testProfile?: boolean;
+  /** The real settings store and the real vault on this harness's database and bus. */
+  real?: (at: { db: Db; bus: Bus; clock: ManualClock }) => Pick<ConstructorParameters<typeof AccountServiceImpl>[0], 'settings' | 'secrets'>;
 }
 
 export function harness(options: HarnessOptions = {}) {
@@ -105,14 +107,15 @@ export function harness(options: HarnessOptions = {}) {
     dispose: async () => {},
   });
   const made: string[] = [];
+  const real = options.real?.({ db, bus, clock });
   const offline = async (): Promise<Response> => { throw new Error('offline'); };
   service = new AccountServiceImpl({
-    db, bus, clock, app: options.app, paths: { accounts: options.accounts ?? ACCOUNTS, ...(options.data ? { data: options.data } : {}) }, env, homeDir: options.homeDir ?? path.resolve('data', 'home'), finder: options.finder ?? fakeFinder(clis), supervisor, secrets, signInUrlMs: options.signInUrlMs ?? 0,
+    db, bus, clock, app: options.app, paths: { accounts: options.accounts ?? ACCOUNTS, ...(options.data ? { data: options.data } : {}) }, env, homeDir: options.homeDir ?? path.resolve('data', 'home'), finder: options.finder ?? fakeFinder(clis), supervisor, secrets: real?.secrets ?? secrets, signInUrlMs: options.signInUrlMs ?? 0,
     engines: () => ({ get: (id: EngineId) => options.realEngine?.(id) ?? engine(id), all: () => [] }),
     log: options.log, demo: options.demo, testProfile: options.testProfile ?? false,
     mkdir: options.realMkdir ? undefined : async (dir) => { made.push(dir); },
     detectDeps: { fetch: options.fetch ?? offline, probeTimeoutMs: 1 },
-    settings: options.settings,
+    settings: real?.settings ?? options.settings,
     terminal: { platform: 'win32' }, // the spawn is fake; a Linux runner without a terminal app must not decide the test
   });
   const upserts: Account[] = [];

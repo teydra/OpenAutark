@@ -41,6 +41,19 @@ const DAY = 86_400_000;
 const LONG_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const LIVE: readonly CallState[] = ['running', 'ringing'];
 
+/** The call rings or runs. */
+export const isLive = (state: CallState): boolean => LIVE.includes(state);
+
+/** The question for one entry. No number: the list holds the newest calls only, and the older ones of the chat go too. */
+export function deleteWords(entry: Pick<CallEntry, 'count' | 'state'>, title: string): { title: string; body: string } {
+  const many = entry.count > 1;
+  const said = many || entry.state === 'ended'; // nobody spoke in a missed or declined one
+  return {
+    title: many ? 'Delete the calls of this chat?' : 'Delete this call?',
+    body: `${many ? 'They leave' : 'It leaves'} this list on all your devices. The chat “${title}” ${said ? `and what was said in the ${many ? 'calls' : 'call'} stay` : 'stays'}.`,
+  };
+}
+
 /** A section's title: "Today", "Yesterday", the weekday within the last week ("Monday"), else the date ("28 Nov"). */
 export function dayTitle(at: number, now: number): string {
   const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY);
@@ -114,11 +127,11 @@ export function callSections(calls: readonly RecentCall[], chatOf: (id: string) 
       line: itemLine(record, now), incoming: !!record.ring, unseen: list.some((call) => unseenMissed(call, callState(recordOf(call), now), options.seenAt)),
     });
   }
-  const live = entries.filter((entry) => LIVE.includes(entry.state));
-  const rest = entries.filter((entry) => !LIVE.includes(entry.state));
+  const live = entries.filter((entry) => isLive(entry.state));
+  const rest = entries.filter((entry) => !isLive(entry.state));
   const sections: CallSection[] = [];
   for (const entry of [...live, ...rest]) {
-    const title = LIVE.includes(entry.state) ? 'Today' : dayTitle(entry.last.startedAt, now);
+    const title = isLive(entry.state) ? 'Today' : dayTitle(entry.last.startedAt, now);
     const section = sections.at(-1);
     if (section?.title === title) section.entries.push(entry);
     else sections.push({ title, entries: [entry] });

@@ -28,6 +28,8 @@ export interface GateRequest {
   /** Same tool + same arguments → same fingerprint ("once" lets one later identical call through). */
   fingerprint: string;
   noLateGrant?: boolean;
+  /** Only the person's click opens it, in every mode – no switch, no Trust AI (person-click.ts). 'paid': paid use is switched on. */
+  click?: 'paid';
   chatId?: string;
   /** The agent's task, when the call belongs to one (the wake after a late answer goes there). */
   taskId?: string;

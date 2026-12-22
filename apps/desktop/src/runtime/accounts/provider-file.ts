@@ -15,6 +15,7 @@ import type { SettingsPatch } from '../../shared/model/system.ts';
 import { DEFAULT_BASE } from '../engines/http/common.ts';
 import { KvRepo } from '../store/kv.ts';
 import { handleId, type Connection } from './connect.ts';
+import { UNMARKED } from './new-key.ts';
 import type { AccountRepo } from './repo.ts';
 
 export type ProviderSettings = Pick<SettingsService, 'get' | 'update' | 'notice'>;
@@ -85,7 +86,7 @@ export class ProviderFile {
       const moved = row.provider !== want.provider || row.baseUrl !== want.baseUrl || row.secretId !== want.secretId || row.auth !== want.auth;
       if (!moved && row.label === want.label) continue;
       const next: Account = { ...row, ...want, ...(want.secretId ? {} : { secretId: undefined }), ...(want.baseUrl ? {} : { baseUrl: undefined }) };
-      save(moved ? { ...next, state: row.enabled ? 'unknown' : 'disabled', limits: undefined, coolingUntil: undefined } : next);
+      save(moved ? { ...next, state: row.enabled ? 'unknown' : 'disabled', limits: undefined, coolingUntil: undefined, ...UNMARKED } : next); // another key or address: a credits mark was for the old one
       if (moved && row.enabled) check(id);
     }
     if (this.unapplied()) { this.last = undefined; return; } // says nothing about what is gone; the next sync looks again

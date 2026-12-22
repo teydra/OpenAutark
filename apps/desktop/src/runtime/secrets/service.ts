@@ -73,8 +73,10 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => { const time
 
 export type SecretSaveInput = Parameters<SecretService['save']>[0];
 
-/** B-044: hears the id of a single secret, a group or a grouped field whose metadata changed or went (files.ts). */
-export type SecretObserver = (id: string) => void;
+/** B-044: hears the id of a single secret, a group or a grouped field whose metadata changed or went (files.ts). `swapped`:
+ *  that id now holds another value than before, whoever on this PC wrote it – never the value (accounts/new-key.ts keySwapped).
+ *  A value the device sync brought (`synced`) is no swap: what it means for an account travels with that account's own row. */
+export type SecretObserver = (id: string, swapped?: boolean) => void;
 
 export class SecretVault implements SecretService {
   private options: SecretServiceOptions;
@@ -94,12 +96,19 @@ export class SecretVault implements SecretService {
     return () => { this.observers.delete(listener); };
   }
 
-  private changed(...ids: string[]): void {
+  private changed(ids: readonly string[], swapped?: ReadonlySet<string>): void {
     for (const listener of [...this.observers]) {
       for (const id of ids) {
-        try { listener(id); } catch (error) { this.options.log?.warn('secret observer failed', { id, error: String(error) }); }
+        try { listener(id, swapped?.has(id) === true); } catch (error) { this.options.log?.warn('secret observer failed', { id, error: String(error) }); }
       }
     }
+  }
+
+  /** Whether `stored` is another value than the one this id holds; an entry that is new, or holds one nobody can read, says yes. */
+  private async differs(id: string, stored: string): Promise<boolean> {
+    const cipher = this.options.db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [id])?.cipher;
+    if (!cipher) return true;
+    try { return await this.options.host.decrypt(cipher) !== stored; } catch { return true; }
   }
 
   /** Decrypts every stored value once into the in-memory redaction matcher (call at startup); a text field's older hint becomes the text. */
@@ -140,7 +149,7 @@ export class SecretVault implements SecretService {
   }
 
   /** X05: a grouped row (or `groupId` + `field`) is saved through its group – route and tags go to the GROUP. */
-  async save(input: SecretSaveInput, options?: { updateOnly: true }): Promise<SecretInfo> {
+  async save(input: SecretSaveInput, options?: { updateOnly?: true; synced?: boolean }): Promise<SecretInfo> {
     const label = input.label.trim();
     if (!label) throw new WorkforceError('bad_request', 'A secret needs a label.');
     if (label.length > 120) throw new WorkforceError('bad_request', 'A secret name may have at most 120 characters.');
@@ -156,11 +165,12 @@ export class SecretVault implements SecretService {
     const groupId = existing?.group_id ?? input.groupId;
     if (groupId) {
       const field = { id: existing?.id ?? input.id, field: existing?.field ?? input.field ?? '', kind: input.kind, value: input.value };
-      const saved = await this.saveGroup({ id: groupId, route: input.route, tags: input.tags, ...(input.source ? { source: input.source } : {}), fields: [field] });
+      const saved = await this.saveGroup({ id: groupId, route: input.route, tags: input.tags, ...(input.source ? { source: input.source } : {}), fields: [field] }, { synced: options?.synced });
       return saved.fields.find((info) => info.field === field.field)!;
     }
     const id = existing?.id ?? input.id ?? newEntryId(this.list(), this.groups(), label); // owner 29.10.2026: generated from the name
     const form = input.value ? storedForm(input.kind, input.value) : undefined;
+    const swapped = form && !options?.synced && await this.differs(id, form.stored) ? new Set([id]) : undefined;
     const cipher = form ? await this.options.host.encrypt(form.stored) : existing?.cipher ?? null;
     if (input.createOnly) claimId(db, id); // taken while this one encrypted
     const hint = input.hint ?? form?.hint ?? existing?.hint ?? null;
@@ -178,7 +188,7 @@ export class SecretVault implements SecretService {
         [id, safe(label), input.kind, cipher, hint, this.options.clock.now(), safe(description), input.conversationId ?? null, input.createdBy ?? null, source, route, toJson(tags.map(safe))]);
     }
     if (form) this.teach(id, input.kind, form.stored);
-    this.changed(id);
+    this.changed([id], swapped);
     return this.info(db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [id])!);
   }
 
@@ -188,7 +198,7 @@ export class SecretVault implements SecretService {
   }
 
   /** X05: creates or edits a group and its fields – every field is checked before anything is encrypted or written (groups.ts); a known value in the name or purpose is stored as its handle, like save(). `createdBy`: the agent creating it. */
-  async saveGroup(input: SecretGroupInput, options: { createdBy?: string; createOnly?: boolean } = {}): Promise<SecretGroupSaved> {
+  async saveGroup(input: SecretGroupInput, options: { createdBy?: string; createOnly?: boolean; synced?: boolean } = {}): Promise<SecretGroupSaved> {
     const now = this.options.clock.now();
     const text = {
       ...(input.label !== undefined ? { label: this.redact(input.label) } : {}), ...(input.description !== undefined ? { description: this.redact(input.description) } : {}),
@@ -196,27 +206,32 @@ export class SecretVault implements SecretService {
     };
     const plan = planGroup(this.options.db, { ...input, ...text }, now, options.createdBy);
     const ciphers = new Map<string, Uint8Array>();
-    for (const field of plan.fields) if (field.stored !== undefined) ciphers.set(field.id, await this.options.host.encrypt(field.stored));
+    const swapped = new Set<string>();
+    for (const field of plan.fields) {
+      if (field.stored === undefined) continue;
+      if (!options.synced && await this.differs(field.id, field.stored)) swapped.add(field.id);
+      ciphers.set(field.id, await this.options.host.encrypt(field.stored));
+    }
     if (options.createOnly) claimId(this.options.db, input.id); // another import wrote it while this one encrypted (no await from here to the write)
     writeGroup(this.options.db, plan, ciphers, now);
     for (const id of plan.remove) this.forget(id);
     for (const field of plan.fields) if (field.stored !== undefined) this.teach(field.id, field.kind, field.stored);
     this.options.log?.info('secret group saved', { id: plan.id, fields: plan.fields.length, removed: plan.remove.length }); // never a value
     const group = groupRow(this.options.db, plan.id)!;
-    this.changed(plan.id, ...plan.fields.map((field) => field.id)); // a single secret moved in loses its own file
+    this.changed([plan.id, ...plan.fields.map((field) => field.id)], swapped); // a single secret moved in loses its own file
     return { group: toGroup(group), fields: fieldRows(this.options.db, plan.id).map((row) => this.info(row, group)) };
   }
 
   /** X05: deletes a group, its fields and their redaction. */
   removeGroup(id: string): void {
     for (const field of deleteGroup(this.options.db, id)) this.forget(field);
-    this.changed(id);
+    this.changed([id]);
   }
 
   remove(id: string): void {
     this.options.db.run('DELETE FROM secrets WHERE id = ?', [id]);
     this.forget(id);
-    this.changed(id);
+    this.changed([id]);
   }
 
   /** The device sync: an entry this PC cannot read makes room for the other device's under its id and stays as it is stored, under a new one (returned). */
@@ -226,7 +241,7 @@ export class SecretVault implements SecretService {
     const copy = newEntryId(this.list(), this.groups(), label);
     for (const old of moveEntry(db, id, copy, this.options.clock.now())) this.forget(old);
     for (const moved of groupRow(db, copy) ? fieldRows(db, copy) : [{ id: copy }]) this.markUnreadable(moved.id);
-    this.changed(copy);
+    this.changed([copy]);
     return copy;
   }
 
@@ -260,7 +275,7 @@ export class SecretVault implements SecretService {
     if (group) this.options.db.run('UPDATE secret_groups SET last_used_at = ?, uses = uses + 1 WHERE id = ?', [now, group.id]);
     const back = this.unreadable.has(id);
     this.teach(id, row.kind, value);
-    if (back) this.changed(id); // it reads again: the sync sends it, the views show its hint
+    if (back) this.changed([id]); // it reads again: the sync sends it, the views show its hint
     this.options.log?.info('secret used', { id, agentId, domain }); // never the value (nor a code)
     return row.kind === 'totp' ? this.code(value, now) : value;
   }

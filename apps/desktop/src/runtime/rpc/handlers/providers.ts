@@ -25,6 +25,8 @@
 // 22.12.2026 (2.1.112): a key runs agents without paid use on only when the person entered it: their own accounts.add, new key or
 // switching on says so (keyByPerson), their switching off ends it. An agent may connect or switch a key in every mode; it
 // never becomes that yes, in Trust AI neither.
+// 22.12.2026 (3.1.44): `credits: true` takes a key out of the lock on paid use (accounts/paid-lock.ts). While paid use is off that is the
+// person's alone, in Trust AI mode too; the refusal names the switch and what an agent can prepare. Taking the mark off, and paid use on: as before.
 // Never: business logic, and never echoes or logs API keys –
 // `accounts.add` hands the key straight to the account service, which stores it encrypted (an
 // environment key arrives as its variable's name only).
@@ -43,6 +45,7 @@ import { personName } from '../../agents/publishing.ts';
 import { askModel, withdrawAsk } from '../../agents/model-ask.ts';
 import { homeElsewhere } from '../../devices/sync/home.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { paidAllowed } from '../../accounts/paid-lock.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
 import { modelUses } from '../../models/uses.ts';
@@ -156,6 +159,14 @@ function personOnly(ctx: HandlerContext, what: string): void {
   throw new WorkforceError('forbidden', `${what} is the person's own click${ctx.scope.kind === 'owner' ? ' – in Secure mode an agent or a script cannot do it for them' : ', in Autark\'s window or on their phone'}.`);
 }
 
+/** While paid use is off, only the person marks a key as holding credits: the mark lets work run on it. A key that has the mark keeps it. */
+function creditsByPerson(ctx: HandlerContext, accountId: string, swapped: boolean): void {
+  if (isPersonScope(ctx.scope) || paidAllowed(ctx.services.settings)) return;
+  if (!swapped && ctx.services.accounts.list().some((account) => account.id === accountId && account.credits)) return;
+  const name = personName(ctx.services, HUMAN_ID) ?? 'the person';
+  throw new WorkforceError('forbidden', `Paid use is off, and this mark lets agents work on the key all the same, so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
+}
+
 /** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
 function mayRefresh(params: unknown): boolean {
   return optBool(input(params), 'refresh') ?? false;
@@ -229,6 +240,7 @@ export function register(table: HandlerTable): void {
     const enabled = optBool(o, 'enabled');
     if (enabled !== undefined) patch.enabled = enabled;
     const credits = optBool(o, 'credits'); // B-083: the key holds a plan's monthly API credits (shared/model/charge.ts)
+    if (credits === true) creditsByPerson(ctx, id(o), apiKey !== undefined);
     if (credits !== undefined) patch.credits = credits;
     const extraUsage = optBool(o, 'extraUsage'); // 17.11.2026: the plan goes on past its limit on the provider's extra usage (billed by the provider)
     if (extraUsage === true) personOnly(ctx, 'Allowing a plan\'s extra usage');

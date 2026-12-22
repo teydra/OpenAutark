@@ -224,6 +224,12 @@
 .calls-scroll { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: 4px 0 16px; }
 .calls-note { margin: 12px 16px; }
 .calls-day { margin: 12px 16px 4px; color: var(--secondary); font-size: calc(12.5px * var(--ui-text, 1)); font-weight: 500; }
+.calls-head { display: flex; align-items: baseline; padding-right: 16px; } /* the first day carries Edit, in New meeting's place and look */
+.calls-head > .calls-day { flex: 1; }
+.calls-edit { position: relative; flex: none; padding: 2px 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: calc(12.5px * var(--ui-text, 1)); font-weight: 600; cursor: pointer; }
+.calls-edit::before { content: ''; position: absolute; inset: -12px 0 -4px; } /* a finger's height, mostly upwards: below stands Join or Call again */
+.calls-edit:hover { background: var(--hover); }
+.calls-edit.clear, .calls-again.calls-delete { color: var(--danger); }
 .calls-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .calls-entry { display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 0 12px 0 0; }
 .calls-entry.bar { min-height: 68px; margin: 4px 10px; padding-right: 10px; border-radius: 14px; background: var(--hover); }
