@@ -134,7 +134,7 @@ public final class Hotword {
 
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words). */
     static WakeWord listener(Context context, boolean locked) {
-        WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context)); // b1 G2: any voice, else the words
+        WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
         return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS));
     }
 

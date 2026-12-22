@@ -34,6 +34,23 @@ it 10 instead of 14 on `test`, and 0.95 5, for 4 and 13 of 100 words fewer heard
 
 Weak: American English, and English words close to it.
 
+## The limit, and the text check after it
+
+Measured again on 22 December 2026 with `WordEar` and `WakeWord` as they are in the app: 11 hours of speech (German and English,
+read and in parliament) and 4 hours of music without the words in it, and 1,800 sentences "Hey Autark, <a command>" in the
+three Piper voices that were only used for tests, quiet, in a room, and with music 10 and 5 dB below the voice. "Kept" is
+what the text check (`WakeWord.heard`, on the text of the PC's own local model, Parakeet) let through. The commands follow the words without a pause here, which is harder than
+the table above.
+
+| Limit | calls heard | calls heard and kept | quiet: heard and kept | wrong reactions per hour of speech | of music | wrong ones kept |
+|---|---|---|---|---|---|---|
+| 0.85, the file's: the lit phone | 60 % | 45 % | 52 % | 3.8 | 3.5 | 0 |
+| 0.7, `WordEar.LOCKED`: the locked phone | 69 % | 56 % | 63 % | 7.6 | 6.7 | 0 |
+| 0.5 | 80 % | 63 % | 71 % | 15.3 | 13.4 | 0 |
+
+None kept in 15 hours means fewer than one in four hours, with 95 % certainty. The locked phone takes the lower limit because a
+wrong reaction there shows and says nothing; it still sends four seconds of the room to the hearing, so not the lowest one. A miss is still common:
+the net knows few voices, and only a larger one, trained on more of them, changes that.
 ## Made from
 
 | What | Used for | Licence |
