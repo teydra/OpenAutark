@@ -45,8 +45,7 @@ import { openMainLog } from './main-log.ts';
 import { ProtocolHandlers, registerProtocolHandlers } from './protocols/handlers.ts';
 import { RendererLink } from './renderer-link.ts';
 import { MemoryTrail } from './runtime-exit.ts';
-import { RuntimeHost } from './runtime-host.ts';
-import type { RuntimeChild } from './runtime-host.ts';
+import { RuntimeHost, type RuntimeChild } from './runtime-host.ts';
 import { personTokenOf, RuntimeLink, runtimeEnv } from './runtime-link.ts';
 import { MediaArm } from './security.ts';
 import { watchSessionEnd } from './session-end.ts';
@@ -262,9 +261,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     handle: request => host.handle(request),
     quitting: () => !!runMarks.by,
     onStatus: status => link.handleStatus(status),
-    log: log.sink,
-    logLine: line => log.line(line),
-    memoryWords: () => memoryTrail.words(),
+    log: log.sink, logLine: line => log.line(line), memoryWords: () => memoryTrail.words(),
   });
   link.bind(runtimeHost);
   const runtimeUp = new Promise<void>(resolve => {

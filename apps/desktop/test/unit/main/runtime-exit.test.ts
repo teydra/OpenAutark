@@ -35,6 +35,9 @@ test('runtime exit: readings older than the trail and those ahead of a clock set
   assert.equal(trail.words('win32'), 'free now: 2000 MB of 12012 MB RAM, 9000 MB of 28351 MB commit');
   at = 10;
   assert.equal(trail.words('win32'), 'free now: 2000 MB of 12012 MB RAM, 9000 MB of 28351 MB commit');
+  at = 5010; trail.read();
+  at = 4010; // set back by a second: the reading at 10 is the last that counts
+  assert.match(trail.words('win32'), /; lowest of 1 readings before it: .* the last one 4 s ago$/);
 });
 
 test('runtime exit: swap is no commit limit outside Windows, so only RAM is named there', () => {
@@ -42,4 +45,10 @@ test('runtime exit: swap is no commit limit outside Windows, so only RAM is name
   const trail = new MemoryTrail(() => pc(500, 100), () => at);
   trail.read(); at = 2000;
   assert.equal(trail.words('linux'), 'free now: 500 MB of 12012 MB RAM; lowest of 1 readings before it: 500 MB RAM, the last one 2 s ago');
+});
+
+test('runtime exit: what the cache holds counts as free on Linux and macOS, else a healthy PC reads as a full one', () => {
+  const words = (more: Partial<MemoryNow>, platform: NodeJS.Platform) => new MemoryTrail(() => ({ ...pc(200), ...more })).words(platform);
+  assert.equal(words({ available: 7000 * KIB_PER_MB }, 'linux'), 'free now: 7000 MB of 12012 MB RAM');
+  assert.equal(words({ fileBacked: 5000 * KIB_PER_MB, purgeable: 300 * KIB_PER_MB }, 'darwin'), 'free now: 5500 MB of 12012 MB RAM');
 });

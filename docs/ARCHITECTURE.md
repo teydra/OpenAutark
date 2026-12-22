@@ -324,8 +324,8 @@ watcher's ring and morning-pass timers §4.3).
   company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
   one company asks for, every company gives.
   All of Autark has one memory budget per PC: half of the RAM, 3 GB at least; it is automatic, there is no setting for it.
-  Over it, and only while memory is low too (RAM below 2 GiB, commit below 4 GiB: room for one heavy command), further splits nobody waits for are held, ten minutes
-  at most; a person's turn, an agent's own turn and an awaited split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
+  Over it, and only while memory is low too (RAM below 2 GiB, commit below 4 GiB: room for one heavy command), further splits nobody waits for are held, for ten
+  minutes, then one a minute starts; a person's turn, an agent's own turn and an awaited split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
   trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute (every 10 s while memory is critical), and only while turns work and the PC uses more
   than the budget. No engine, no turn and no App's server is stopped for memory. Only a command that a turn's engine started in a
   shell, or the shell tool's own, goes when it holds a quarter of the budget (`heavyFrom`) while memory is critical: its turn
