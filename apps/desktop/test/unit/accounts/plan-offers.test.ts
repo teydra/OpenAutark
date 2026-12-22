@@ -1,0 +1,245 @@
+// The plans of a person's other PCs, offered with "Use" (remote/plan-offers.ts, accounts/adoption.ts), on two PCs of one person
+// and one of a colleague that share the company Team; the first PC also holds the person's company Studio, where the plan was
+// signed in. Offered to the person once they said the asking PC is theirs, never to the colleague, not even when an entry in the
+// devices list calls the colleague's PC theirs; used with one click, whereupon the row and the login arrive by the real sync;
+// a PC that is off is named; a plan declined before stays under "Not used here" and still works; both PCs renew the same
+// login and neither is signed out.
+// Owns: these assertions only. Never: a real CLI, account, login or network; every login here is invented.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { claimHome } from '../../../src/runtime/accounts/home-access.ts';
+import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
+import { heardFrom, PlanOffers } from '../../../src/runtime/remote/plan-offers.ts';
+import { keepPcScope } from '../../../src/runtime/remote/profile-pc.ts';
+import { profileLogins } from '../../../src/runtime/root/profiles.ts';
+import { LOCAL_PROFILE_FILE } from '../../../src/shared/model/companies.ts';
+import type { Device } from '../../../src/shared/model/devices.ts';
+import type { FoundLogin } from '../../../src/shared/model/providers.ts';
+import { link, makePc, Net, quietWatch, settle } from '../devices/sync-net.ts';
+import { until } from '../devices/sync-kinds-rig.ts';
+import { harness } from './harness.ts';
+
+const MAX = 'per_max00000001';
+const EMAIL = 'lena@example.com';
+const claudeLogin = (refresh: string, expiresAt: number) => JSON.stringify({ claudeAiOauth: { accessToken: `a-${refresh}`, refreshToken: refresh, expiresAt, scopes: [], subscriptionType: 'max' } });
+const T1 = 1_793_800_000_000;
+const HOUR = 3_600_000;
+const code = (value: string) => (error: unknown) => (error as { code?: string }).code === value;
+
+/** A PC that runs Team, and Studio beside it when `studio`: real account service, real plan sync, invented logins. */
+function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { user = 1, studio = false } = {}) {
+  const root = mkdtempSync(path.join(os.tmpdir(), `plan-offers-${id}-`));
+  const companies = { dir: root, first: path.join(root, 'first') };
+  const homeDir = path.join(root, 'user');
+  mkdirSync(homeDir);
+  for (const [folder, company] of studio ? [['first', 'Team'], ['company-2', 'Studio']] : [['first', 'Team']]) {
+    mkdirSync(path.join(root, folder));
+    writeFileSync(path.join(root, folder, 'settings.json'), JSON.stringify({ profile: { name: 'Lena', company } }));
+    writeFileSync(path.join(root, folder, LOCAL_PROFILE_FILE), '{"id":"legacy"}');
+  }
+  const app = { dataDir: companies.first, companies };
+  const logins = profileLogins(app)!;
+  const pc = makePc(net, id, { user });
+  const accounts = harness({ app, db: pc.h.db, bus: pc.h.bus, accounts: logins, homeDir, realMkdir: true });
+  accounts.login.codex = false;
+  Object.assign(pc.h.services.host, { app });
+  Object.assign(pc.h.services, { accounts: accounts.service, paths: { data: app.dataDir, workspace: path.join(root, 'workspace'), accounts: logins, blobs: path.join(root, 'blobs'), resources: root } });
+  const watchers = new Map<string, (event: string, name: string) => void>();
+  pc.restart({ logins: { platform: 'win32', env: {}, homeDir, watch: (dir, listener) => { watchers.set(dir, listener as never); return quietWatch(); } } });
+  accounts.service.setOtherPcs(new PlanOffers({
+    here: () => ({ app, db: pc.h.db, numbers: pc.numbers }),
+    device: (device) => pc.repo.get(device),
+    mesh: {
+      list: () => pc.repo.list() as unknown as Device[],
+      online: (device) => pc.h.services.devices.online(device),
+      call: (device, method, params) => pc.h.services.devices.call(device, method, params),
+      register: (method, handler) => { pc.handlers.set(method, async (params, from) => handler(params, from, new AbortController().signal)); },
+    },
+    own: () => accounts.service.ownOffers(),
+    use: (key) => accounts.service.useFound(key),
+    now: () => 1,
+  }));
+  t.after(() => { pc.detach(); pc.h.db.close(); rmSync(root, { recursive: true, force: true }); });
+  const file = (plan: string) => path.join(accounts.repo.get(plan)?.home ?? path.join(logins, 'claude', plan), '.credentials.json');
+  return Object.assign(pc, {
+    accounts, service: accounts.service, homeDir, file,
+    /** A plan signed in to in Studio on this PC. */
+    studioPlan: (plan: string, refresh: string, signer: 'own' | 'other' = 'own', email = EMAIL) => {
+      const home = claimHome({ dataDir: path.join(root, 'company-2'), companies }, logins, 'claude', plan, false);
+      mkdirSync(home, { recursive: true });
+      writeFileSync(path.join(home, '.credentials.json'), claudeLogin(refresh, T1));
+      writeNote(home, { email, signer });
+    },
+    login: (plan: string) => { try { return readFileSync(file(plan), 'utf8'); } catch { return undefined; } },
+    /** The CLI on this PC renewed the login: its home's watch fires. */
+    renew: (plan: string, text: string, at = file(plan)) => { writeFileSync(at, text); watchers.get(path.dirname(at))?.('rename', '.credentials.json'); },
+    others: async (): Promise<FoundLogin[]> => ((await accounts.service.detect()).found ?? []).filter((found) => found.where === 'other-device'),
+    words: async () => (await accounts.service.detect()).planPcs,
+  });
+}
+
+/** Lena's laptop (Team and Studio) and desk (Team), linked; with `max`, his PC in Team, linked to both. */
+function world(t: { after(fn: () => void): void }, { max = false } = {}) {
+  const net = new Net();
+  const laptop = plansPc(t, net, 'laptop', { studio: true });
+  const desk = plansPc(t, net, 'desk');
+  link(laptop, desk);
+  const colleague = max ? plansPc(t, net, 'max-pc') : undefined;
+  if (colleague) { link(laptop, colleague, MAX); link(desk, colleague, MAX); }
+  return { net, laptop, desk, colleague };
+}
+const KEY = 'device:laptop:claude:plan-1';
+
+test('a plan signed in to in the other company on the other PC is offered once the person said there that this PC is theirs, and one click brings it', async (t) => {
+  const { laptop, desk, colleague } = world(t, { max: true });
+  laptop.studioPlan('plan-1', 'r1');
+  assert.deepEqual(await desk.others(), [], 'the word is missing: nothing is told');
+  assert.deepEqual(await desk.words(), { asks: [], waits: ['laptop'] });
+  assert.deepEqual(await laptop.words(), { asks: [{ device: 'desk', name: 'desk' }], waits: ['desk'] });
+
+  laptop.service.planPc('desk', true);
+  assert.deepEqual(await desk.others(), [{ key: KEY, provider: 'claude', where: 'other-device', device: 'laptop', company: 'Studio', email: EMAIL }]);
+  assert.equal((await laptop.words())?.asks.length, 0);
+  assert.equal(desk.accounts.repo.get('plan-1'), undefined, 'offered, not adopted');
+  assert.deepEqual(await colleague!.others(), [], 'the colleague in the same company sees nothing');
+
+  const used = await desk.service.useFound(KEY);
+  assert.equal(used.id, 'plan-1');
+  await until(() => desk.login('plan-1') !== undefined);
+  assert.equal(desk.login('plan-1'), claudeLogin('r1', T1), 'the login came over the plan sync');
+  assert.equal(readNote(path.dirname(desk.file('plan-1'))).signer, 'own', 'still known as hers here');
+  assert.deepEqual(await desk.others(), [], 'in use: not offered any more');
+  assert.equal((await desk.service.useFound(KEY)).id, 'plan-1', 'the same click twice');
+  assert.equal(desk.accounts.repo.list().length, 1);
+  await settle();
+  assert.equal(colleague!.accounts.repo.get('plan-1'), undefined, 'only her own PCs got it');
+});
+
+test('no other user\'s PC gets a plan: not by asking, not with an entry in the devices list that calls it the person\'s, not after its removal', async (t) => {
+  const { laptop, desk, colleague } = world(t, { max: true });
+  laptop.studioPlan('plan-1', 'r1');
+  laptop.studioPlan('plan-2', 'r2', 'other', 'someone@example.com');
+  const ask = (from: string) => laptop.handlers.get('plans.offers')!({}, from);
+  const use = (from: string, key = 'claude:plan-1') => laptop.handlers.get('plans.use')!({ key }, from);
+  await assert.rejects(ask('max-pc'), code('forbidden'));
+  await assert.rejects(use('max-pc'), code('forbidden'));
+  await assert.rejects(ask('unknown'), code('forbidden'));
+
+  laptop.numbers.deviceList.set(colleague!.device.n, { ...colleague!.device, user: 1 }); // a list entry his PC could have written
+  assert.deepEqual(await ask('max-pc'), { plans: [], ask: true }, 'the list alone opens nothing');
+  await assert.rejects(use('max-pc'), code('forbidden'));
+  laptop.service.planPc('max-pc', false);
+  assert.deepEqual(await ask('max-pc'), { plans: [] }, '"Not mine" ends the question');
+  await assert.rejects(use('max-pc'), code('forbidden'));
+
+  laptop.service.planPc('desk', true);
+  assert.deepEqual((await desk.others()).map((found) => found.key), [KEY], 'a plan somebody else signed in to is not among them');
+  laptop.numbers.deviceList.set(desk.device.n, { ...desk.device, removedAt: 5 });
+  await assert.rejects(ask('desk'), code('forbidden'));
+  await assert.rejects(use('desk'), code('forbidden'));
+  assert.equal(laptop.accounts.repo.get('plan-1'), undefined, 'and nothing was made here');
+});
+
+test('a PC accepted for the account needs no further word; a company left out there stays out, "Not mine" wins', async (t) => {
+  const { laptop, desk } = world(t);
+  laptop.studioPlan('plan-1', 'r1');
+  keepPcScope(laptop.h.db, 'key_desk', [], 1);
+  assert.deepEqual((await desk.others()).map((found) => found.key), [KEY]);
+  keepPcScope(laptop.h.db, 'key_desk', ['company-2'], 2);
+  assert.deepEqual(await desk.others(), [], 'Studio was left out for this PC');
+  await assert.rejects(async () => laptop.handlers.get('plans.use')!({ key: 'claude:plan-1' }, 'desk'), code('forbidden'));
+  keepPcScope(laptop.h.db, 'key_desk', [], 3);
+  laptop.service.planPc('desk', false);
+  assert.deepEqual(await desk.others(), []);
+});
+
+test('a PC that is off is named and its plan cannot be used; the same login on a PC that is on is offered instead', async (t) => {
+  const { net, laptop, desk } = world(t);
+  laptop.studioPlan('plan-1', 'r1');
+  laptop.service.planPc('desk', true);
+  assert.equal((await desk.others()).length, 1);
+  net.part(laptop, desk);
+  assert.deepEqual(await desk.others(), [{ key: KEY, provider: 'claude', where: 'other-device', device: 'laptop', company: 'Studio', email: EMAIL, off: true }]);
+  await assert.rejects(desk.service.useFound(KEY), (error: Error) => /laptop is off/.test(error.message));
+
+  const mini = plansPc(t, net, 'mini', { studio: true });
+  link(mini, desk);
+  mini.studioPlan('plan-1', 'r1');
+  mini.service.planPc('desk', true);
+  const [offer, ...rest] = await desk.others();
+  assert.deepEqual([offer.device, offer.off, rest.length], ['mini', undefined, 0]);
+});
+
+test('a plan declined before stays visible as not used here, and Use still brings it', async (t) => {
+  const { laptop, desk } = world(t);
+  laptop.studioPlan('plan-1', 'r1');
+  laptop.service.planPc('desk', true);
+  await desk.others();
+  await desk.service.declineFound(KEY);
+  assert.deepEqual((await desk.others()).map(({ key, declined }) => [key, declined]), [[KEY, true]]);
+  await desk.service.useFound(KEY);
+  await until(() => desk.login('plan-1') !== undefined);
+  assert.equal(desk.login('plan-1'), claudeLogin('r1', T1));
+});
+
+test('a PC from before this offers nothing and breaks nothing', async (t) => {
+  const { laptop, desk } = world(t);
+  laptop.studioPlan('plan-1', 'r1');
+  for (const method of ['plans.offers', 'plans.use']) laptop.handlers.delete(method);
+  assert.deepEqual(await desk.others(), []);
+  assert.equal(await desk.words(), undefined);
+});
+
+test('both PCs renew the login they share: the newest reaches the other, an older one never comes back, nobody is signed out', async (t) => {
+  const { laptop, desk } = world(t);
+  laptop.studioPlan('plan-1', 'r1');
+  laptop.service.planPc('desk', true);
+  await desk.others();
+  await desk.service.useFound(KEY);
+  await until(() => desk.login('plan-1') !== undefined);
+
+  const second = claudeLogin('r2', T1 + HOUR);
+  desk.renew('plan-1', second);
+  await until(() => laptop.login('plan-1') === second);
+  assert.equal(laptop.login('plan-1'), second, 'one home at the laptop, so Studio runs on the renewed login too');
+  const third = claudeLogin('r3', T1 + 2 * HOUR);
+  laptop.renew('plan-1', third);
+  await until(() => desk.login('plan-1') === third);
+  assert.equal(desk.login('plan-1'), third);
+  laptop.renew('plan-1', second); // the spent one appears again
+  await until(() => laptop.login('plan-1') === third);
+  assert.deepEqual([laptop.login('plan-1'), desk.login('plan-1')], [third, third]);
+  for (const pc of [laptop, desk]) assert.notEqual(pc.accounts.repo.get('plan-1')?.state, 'needs_login');
+});
+
+test('a plan in the other PC\'s own Claude Code sign-in is used the same way, and renews in both places', async (t) => {
+  const { laptop, desk } = world(t);
+  laptop.accounts.login.claude = true;
+  const own = path.join(laptop.homeDir, '.claude', '.credentials.json');
+  mkdirSync(path.dirname(own));
+  writeFileSync(own, claudeLogin('r1', T1));
+  laptop.service.planPc('desk', true);
+  const [offer] = await desk.others();
+  assert.deepEqual([offer?.key, offer?.device, offer?.company], ['device:laptop:claude:default', 'laptop', undefined]);
+  const { id } = await desk.service.useFound(offer.key);
+  await until(() => desk.login(id) !== undefined);
+  assert.equal(desk.login(id), claudeLogin('r1', T1));
+  const second = claudeLogin('r2', T1 + HOUR);
+  desk.renew(id, second);
+  await until(() => readFileSync(own, 'utf8') === second);
+  assert.equal(readFileSync(own, 'utf8'), second);
+  assert.equal((await desk.service.useFound(offer.key)).id, id, 'the same click twice');
+});
+
+test('what another PC answers is taken only as known providers, their own keys and short plain texts', () => {
+  assert.deepEqual(heardFrom(undefined), { plans: [] });
+  assert.deepEqual(heardFrom({ plans: 'x', ask: 'yes' }), { plans: [] });
+  assert.deepEqual(heardFrom({ ask: true, plans: [null, { provider: '__proto__', key: '__proto__:a' }, { provider: 'claude', key: 'codex:a' }, { provider: 'claude', key: `claude:${'a'.repeat(300)}` },
+    { provider: 'claude', key: 'claude:a', where: 'elsewhere', email: 7, company: 'Studio', token: 'never', declined: 'no' }] }),
+  { plans: [{ key: 'claude:a', provider: 'claude', where: 'other-company', company: 'Studio' }], ask: true });
+  assert.equal(heardFrom({ plans: Array.from({ length: 80 }, (_, i) => ({ provider: 'claude', key: `claude:${i}` })) }).plans.length, 50);
+});

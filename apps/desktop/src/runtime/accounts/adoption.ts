@@ -89,6 +89,8 @@ export class Adoption {
   private readonly deps: AdoptionDeps;
   private report: DetectionReport | undefined;
   private detecting: Promise<DetectionReport> | undefined;
+  /** Offers of other PCs used from here, and the account each became. */
+  private readonly brought = new Map<string, string>();
 
   constructor(deps: AdoptionDeps) { this.deps = deps; }
 
@@ -235,6 +237,8 @@ export class Adoption {
     const item = await this.find(key);
     if (item?.from) return this.takeFrom(item, item.from);
     if (!item) {
+      const brought = this.deps.repo.get(this.brought.get(key) ?? '');
+      if (brought) return brought;
       const existing = this.deps.repo.list().find((a) => a.provider === key.split(':')[0] && (key.endsWith(':default') ? foundHere(a) : a.home !== undefined && path.basename(a.home) === key.slice(key.indexOf(':') + 1)));
       if (existing) return existing; // the same click came twice
       throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
@@ -261,7 +265,7 @@ export class Adoption {
     if (from.email) this.deps.dismissed.deleteLogin(from.provider, from.email, item.who);
     for (let left = Math.ceil((this.deps.arriveMs ?? ARRIVE_MS) / LOOK_MS); ; left--) {
       const row = this.deps.repo.get(id);
-      if (row) return row;
+      if (row) { this.brought.set(item.offer.key, id); return row; }
       if (left <= 0) throw new WorkforceError('unavailable', `The plan is on its way from ${from.name}. It appears here in a moment.`);
       await new Promise<void>((resolve) => { setTimeout(resolve, LOOK_MS); });
     }

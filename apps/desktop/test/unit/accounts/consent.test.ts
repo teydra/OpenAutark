@@ -143,6 +143,7 @@ function handlers(mode?: 'trust' | 'secure') {
     accounts: {
       useFound: async (key: string) => { log.push(`use ${key}`); return { id: 'acc_x' }; },
       declineFound: async (key: string) => { log.push(`decline ${key}`); },
+      planPc: (device: string, mine: boolean) => { log.push(`planPc ${device} ${mine}`); },
       add: async (input: { provider: string }) => { log.push(`add ${input.provider}`); return { id: 'acc_x' }; },
       update: (id: string, patch: object) => { log.push(`update ${id} ${JSON.stringify(patch)}`); return { id }; },
     },
@@ -307,4 +308,15 @@ test('Trust AI mode: a session that names no agent – another company\'s agent\
   await forbidden(handlers().call('accounts.useFound', { key: 'codex:default' }, OWNER)); // no settings to read a mode from: nothing is opened
   assert.equal(inTrustMode({ services: { settings: { get: () => { throw new Error('settings.json unreadable'); } } } as unknown as RuntimeServices }), false, 'settings that cannot be read open nothing');
   assert.deepEqual(secure.log, []);
+});
+
+test('"It is mine" about another PC opens this PC''s plans to it: only the person says it, in the window or on the phone, and no agent in any mode (22.12.2026)', async () => {
+  for (const mode of ['trust', 'secure'] as const) {
+    const { call, log } = handlers(mode);
+    assert.deepEqual(await call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, WINDOW), { ok: true });
+    assert.deepEqual(await call('accounts.planPc', { device: 'dev_desk00000001', mine: false }, PHONE), { ok: true });
+    for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN]) await forbidden(call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, scope));
+    assert.deepEqual(log, ['planPc dev_desk00000001 true', 'planPc dev_desk00000001 false'], mode);
+    await assert.rejects(call('accounts.planPc', { device: 'dev_desk00000001' }, WINDOW), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
+  }
 });
