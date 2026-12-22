@@ -190,7 +190,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
 
   async function start(seat: Seat, step: PhoneStepOptions | undefined): Promise<PhoneDisplay> {
     const { sdk, lease } = await deps.adb.startDisplay(seat.adb, await jar(), MIN_SDK, step);
-    if (!lease) throw new WorkforceError('unavailable', `A second screen beside the person's needs Android 14 (API level ${MIN_SDK}); this phone ${sdk ? `has ${sdk}` : 'did not say which it has'}.`, { details: { unsupported: true } });
+    if (!lease) throw new WorkforceError('unavailable', `A second screen beside the person's needs Android 14 (API level ${MIN_SDK}); this phone ${sdk ? `has ${sdk}` : 'did not say which it has'}.`, { details: { unsupported: true, ...(sdk ? { sdk } : {}) } });
     let display: PhoneDisplay | undefined;
     display = await PhoneDisplay.open({
       lease, log, timers,
@@ -209,7 +209,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     seat.over = undefined;
     seat.main = false;
     seat.idle.touch();
-    log.info('second screen open', { phone: seat.adb, sdk, width: display.width, height: display.height });
+    log.info('second screen open', { phone: seat.adb, sdk, width: display.width, height: display.height, facts: display.facts });
     return display;
   }
 
@@ -266,9 +266,10 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       } catch (error) {
         if (!seat.over && !seat.display) drop(seat);
         if (step.signal?.aborted || stopped) throw error;
-        const unsupported = error instanceof WorkforceError && (error.details as { unsupported?: unknown } | undefined)?.unsupported === true;
+        const { unsupported, sdk } = (error instanceof WorkforceError && error.details as { unsupported?: boolean; sdk?: number } | undefined) || {};
         const why = unsupported ? (error as Error).message : `The second screen did not start (${error instanceof Error ? error.message : 'no reason given'}).`;
-        refused.set(adb, { why, until: unsupported ? Infinity : now() + REST_MS });
+        // Its Android stays too old; everything else may be different in a while.
+        refused.set(adb, { why, until: sdk ? Infinity : now() + REST_MS });
         return onMain(why);
       }
     }
