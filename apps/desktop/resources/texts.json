@@ -95,9 +95,9 @@
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 8,
-   "sha256": "27618543d0ae649126723900683047cf09c294e134cf09f80f6886ac7b48b00f",
-   "minApp": "0.3.75"
+   "v": 9,
+   "sha256": "f32f58329aba97120bf2de0c6a51082664b82ed8ddfee1246b2f4bfaa4f797f3",
+   "minApp": "0.3.76"
   },
   "prompts/work.md": {
    "v": 1,
