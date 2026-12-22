@@ -57,7 +57,7 @@ const PART_SCHEMA = {
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
     temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
     after: { type: 'array', items: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall - 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'The parts it waits for, by their place in this list, counted from 1.' },
-    notify: { type: 'boolean', description: 'true: I need its result first. The part sees that, and its end wakes me, or ends my wait, while the others work, unless it chooses "quiet".' },
+    notify: { type: 'boolean', description: 'true: I need its result first, so its end wakes me, or ends my wait, while the others work.' },
     worktree: { type: 'boolean', description: 'true: its own git worktree for file changes; agents.split_merge brings them in.' },
     chat: { type: 'string', minLength: 1, maxLength: 80, description: 'The chat its work is for.' },
   },
@@ -67,8 +67,8 @@ const PART_SCHEMA = {
 const DESCRIPTION = 'Splits my work into parts of me that run side by side and come back into me. '
   + 'A part starts fresh and knows only its brief, so the brief carries my understanding: the goal and its reason, what is settled, an example, how the part checks its own result. '
   + 'Every piece that can move without the others is its own part: twelve pieces are twelve parts, not three with four each. '
-  + 'The parts start when my turn ends, so I end it. Each comes back on its own when it is done: it wakes me or is there at my next step or turn, and I hand on at once what it opens up, while the others work. '
-  + 'A note from one wakes me for a whole turn, and wait: true starts them now and answers in this call. '
+  + 'The parts start when my turn ends, so I end it. Each comes back on its own when done: it wakes me or is there at my next step, and I hand on at once what it opens up. '
+  + 'A note from one wakes me, and wait: true starts them now and answers in this call. '
   + 'A part runs on my model unless I name one. '
   + `Up to ${SPLIT_LIMITS.partsPerCall} parts per call; up to ${PARTS_AT_ONCE} of mine run at a time across my groups – more wait for a free place, and a worktree part also while the disk is short of room.`;
 

@@ -73,7 +73,7 @@ test('a part on a local model still learns how it comes back: its own "## My par
   // Konrad 11.12.2026: a part may run on a model on this PC (agents.split model "same" takes its origin's, or a local model by
   // name); hiding Doing my part must not cost it its way back. The return line lives in the part's section (context/split-section.ts).
   const view: SplitView = { id: 'spl_1', groupId: 'sgr_1', agentId: 'ag_1', idx: 1, of: 2, title: 'Alpha', brief: 'b', context: 'brief', after: [], worktree: false, status: 'running', attempts: 1, createdAt: 1, runs: 1 };
-  assert.match(splitSection({ split: view }), /My last words go back to my origin on their own/);
+  assert.match(splitSection({ split: view }), /My result goes back to my origin the moment I end/);
   const f = withAccounts();
   const section = (modelId?: string) => {
     const text = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: modelId ? on('acc_ollama', modelId) : route(), thread: 'split:spl_lean' }).volatile;
