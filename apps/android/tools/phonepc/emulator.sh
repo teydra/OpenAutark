@@ -47,7 +47,7 @@ say "on disk: $(adb shell "du -sm /data/data/$app/no_backup/phonepc/root" | tr -
 # shows that the way through proot is needed and used.
 grep -q "started directly: refused.*error=13" "$out/prepare.log" || { say "a program from the app's folder started without proot, which Android should forbid"; failed=1; }
 
-run speed 300 'cd /tmp && rm -rf speed && mkdir speed && cd speed && t() { s=$(date +%s%N); "$@" >/dev/null 2>&1; echo "$(( ($(date +%s%N) - s) / 1000000 )) ms  $*"; }; t node -e 0; t node -e "let x=0; for (let i=0;i<3e8;i++) x+=i"; t sh -c "i=0; while [ \$i -lt 200 ]; do /bin/true; i=\$((i+1)); done"; t git init -q .; t sh -c "i=0; while [ \$i -lt 1000 ]; do echo \$i > f\$i; i=\$((i+1)); done"; t git add .; t git -c user.name=a -c user.email=a@example.invalid commit -qm all; t git status; t rg -c 7 .'
+run speed 300 'sh /opt/phonepc/speed.sh'
 watch=turn; run turn 600 'cd /opt/phonepc && rm -rf /root/work-1 && node turn.mjs /opt/autark-runtime /root/work-1' || failed=1
 watch=turns3; run turns3 900 'cd /opt/phonepc && rm -rf /root/work-3 && node turn.mjs /opt/autark-runtime /root/work-3 3' || failed=1
 watch=clis; run clis 1200 'cd /opt/phonepc && rm -rf /root/clis && node clis.mjs /root/clis' || failed=1
