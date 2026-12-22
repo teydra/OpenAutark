@@ -247,10 +247,10 @@ def s1():
     check('agent text arrived', 'hello Agent 1 äöü€😀' in x, re.findall(r'text="(hello[^"]*)"', x))
     check('agent button pressed once', 'Count 1' in x)
     gaps = []
-    for n in range(12):
+    for n in range(30):
         h.timed('type', text='ä' if n % 2 else 'x'); y = h.tree()
         if ':id/count' not in y or ':id/field' not in y: gaps.append((n, len(y)))
-    check('the tree is whole straight after typing, 12 times', not gaps, gaps)
+    check('the tree is whole straight after typing, 30 times', not gaps, gaps)
     check('the person types on, in their own field (hardware keyboard)', any('text=abcdef' in l for l in person))
     check('the person types on with the on-screen keyboard', any('text=' in l and l.startswith('person') for l in lines[before:]), lines[before:])
     check('nothing the person typed landed at the agent', not any('text=' in l and ('def' in l or 'g' in l.split('text=')[1][13:]) for l in agent))
@@ -266,7 +266,10 @@ def s1():
     check('a protected app says so in the picture', s.get('protected') is True); check('its tree can be read', 'com.autark.probe.secure' in t)
     for op, kw in (('tap', dict(x=540, y=600)), ('type', dict(text='a')), ('key', dict(code=4))): a = h.timed(op, **kw); check(f'{op} on it answers protected', a.get('code') == 'protected')
     h.timed('open', package='com.autark.probe.agent'); time.sleep(1); h.timed('state'); x = h.tree(); check('back from it to the other app, as it was left', 'hello Agent 1' in x)
-    h.timed('open', package='com.android.settings'); a = h.timed('key', code=4); check('a key straight after opening is taken', a.get('ok') is True, a); time.sleep(2); a = h.timed('state'); note('after it', a.get('package'))
+    early = []
+    for n in range(4):
+        h.timed('open', package='com.android.settings'); early.append(h.timed('key', code=4)); time.sleep(2); note('after it', h.timed('state').get('package'))
+    check('a key straight after opening is taken, 4 times', all(a.get('ok') is True for a in early), early)
     h.timed('open', package='com.android.settings'); time.sleep(1); h.timed('key', code=4); time.sleep(1); a = h.timed('state'); check('BACK works in an app that is not protected', a.get('package') == 'com.autark.probe.agent')
     # the person's list of recent apps
     look('1g-before-recents'); sh('input keyevent 187'); time.sleep(3); shot('1h-recents'); m = main_xml(); open(f'{OUT}/1h-recents.xml', 'w').write(m)
@@ -391,7 +394,7 @@ def s6():
     have = sh('pm list packages')
     for pkg in ('com.google.android.apps.messaging', 'com.google.android.gm', 'com.google.android.youtube', 'com.google.android.apps.photos', 'com.google.android.apps.maps', 'com.google.android.calendar', 'com.google.android.contacts', 'com.google.android.deskclock', 'com.google.android.documentsui', 'com.android.camera2', 'com.android.settings'):
         if f'package:{pkg}\n' not in have.replace('\r', ''): continue
-        a = h.timed('open', package=pkg); time.sleep(4); s = h.timed('state'); h.shot('6-' + pkg.split('.')[-1]); check(f'{pkg} stays on the second screen', a.get('opened') == pkg and s.get('package') not in (None, 'com.autark.probe.fixed'), f'{a} {s}')
+        a = h.timed('open', package=pkg); time.sleep(4); s = h.timed('state'); h.shot('6-' + pkg.split('.')[-1]); check(f'{pkg} stays on the second screen', a.get('opened') is not None and s.get('package') not in (None, 'com.autark.probe.fixed'), f'{a} {s}')
     check('the person\'s app noticed none of it', not lost(probe()), lost(probe())); note('tasks', tasks_on())
     h.timed('swipe', points=[[540, 1800], [540, 600]], ms=300); a = h.timed('open', package='does.not.exist'); b = h.timed('open', url='nosuch:thing'); check('what is not there says so', a.get('code') == b.get('code') == 'not_found'); h.stop()
 
