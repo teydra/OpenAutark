@@ -10,7 +10,7 @@ concurrency:
 jobs:
   proof:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -47,9 +47,9 @@ jobs:
           A=apps/android/app/src/main/java/com/teydralab/autark/android; E=apps/ios/Tools/e2e-pc.mjs
           sed -i 's#wss://telecoding-relay.onrender.com/autark#ws://10.0.2.2:18080#' $A/ConnectionAddress.java
           sed -i 's#setWebContentsDebuggingEnabled(false)#setWebContentsDebuggingEnabled(true)#' $A/PhoneWeb.java
-          sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, store#; s#25 \* 60_000#80 * 60_000#' $E
+          sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, store#; s#25 \* 60_000#100 * 60_000#' $E
           sed -i "s#new WebSocketServer({ host: '127.0.0.1', port: 0 })#new WebSocketServer({ host: '0.0.0.0', port: 18080 })#; s#const relayUrl = .*#const relayUrl = 'ws://10.0.2.2:18080';#" $E
-          test "$(grep -c "runtimeToken\|80 \* 60_000\|port: 18080\|relayUrl = 'ws://10.0.2.2:18080'" $E)" = 4
+          test "$(grep -c "runtimeToken\|100 \* 60_000\|port: 18080\|relayUrl = 'ws://10.0.2.2:18080'" $E)" = 4
           grep -q '10.0.2.2:18080' $A/ConnectionAddress.java; grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java
           # A test profile takes a meeting server on 127.* only; here it stands on this machine's 10.0.2.2.
           M=apps/desktop/src/runtime/devices/meeting-address.ts; sed -i "s#hostname.startsWith('127.')#(hostname.startsWith('127.') || hostname === '10.0.2.2')#" $M; grep -q "10.0.2.2" $M
@@ -73,12 +73,12 @@ jobs:
           bash probe/build.sh
           cd apps/android && sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug
       - name: Proof
-        timeout-minutes: 45
+        timeout-minutes: 65
         run: |
           timeout 400 adb wait-for-device
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
           sleep 15; adb logcat -G 8M
-          adb install -r -g apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
+          adb install -r apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
           for app in person agent; do adb install -r probe/out/$app.apk | tail -1; done
           node probe/shell-proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof
       - if: always()

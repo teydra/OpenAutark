@@ -12,7 +12,8 @@ for app in person agent extra; do
   "$bt/aapt2" link -I "$jar" --manifest out/$app/AndroidManifest.xml --rename-manifest-package com.autark.probe.$app --java out/$app/gen -o out/$app/u.apk out/res.zip
   javac -nowarn --release 11 -cp "$jar" -d out/$app/classes Main.java $(find out/$app/gen -name R.java)
   "$bt/d8" --min-api 31 --lib "$jar" --output out/$app $(find out/$app/classes -name '*.class')
-  (cd out/$app && zip -q u.apk classes.dex)
+  if [ $app = extra ]; then mkdir -p out/$app/assets; head -c 3000000 /dev/urandom > out/$app/assets/big.bin; fi
+  (cd out/$app && zip -q -r u.apk classes.dex $(ls -d assets 2>/dev/null))
   "$bt/zipalign" -f 4 out/$app/u.apk out/$app/a.apk
   "$bt/apksigner" sign --ks out/k.jks --ks-pass pass:probeprobe --out out/$app.apk out/$app/a.apk
 done
