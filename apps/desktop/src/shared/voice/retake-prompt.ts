@@ -1,12 +1,24 @@
 // What a hearing again is told and how its answer is checked (split from retake.ts, 2.1.114): the rules of the marks, the
 // context that helps – the chat, its people, the learned words, and on what and how it was recorded – and the two checks
-// that keep a wrong answer out: a mark that says nothing, an answer that is the chat's own line.
-// Owns: those words and checks. Never: hears, stores or decides whether a recording is heard again (retake.ts).
+// that keep a wrong answer out: a mark that says nothing, an answer that is the chat's own line. Shared: the PC asks with it
+// (runtime/voice/retake.ts), and so does the person's phone when it hears a take without the PC (ui/lib/best-direct.ts).
+// Owns: those words and checks, and the rules of the hidden stamps. Never: hears, stores or decides whether a recording is heard again (retake.ts).
 
-import { MARK_CLOSE, SPEAKER_OPEN } from '../../shared/voice/marks.ts';
-import { fromLine, type SpokenFrom } from '../../shared/voice/spoken-from.ts';
-import { CONTEXT_CHARS, NO_SPEECH, STAMP_RULES } from './listen-transcribe.ts';
-import { saysTheSame } from './not-transcript.ts';
+import { HEARD_STAMPS, MARK_CLOSE, SPEAKER_OPEN, spansFromInline, STAMP_OPEN, type MarkedText } from './marks.ts';
+import { NO_SPEECH, saysTheSame, spokenText } from './not-transcript.ts';
+import { fromLine, type SpokenFrom } from './spoken-from.ts';
+
+/** The most context a dictation sends along (the chat's last agent message, the learned words). */
+export const CONTEXT_CHARS = 1_500;
+
+/**
+ * C30: what a model that hears may say about the sound, as a stamp the person never sees (marks.ts; everything outside
+ * the list is dropped). Pauses are not asked for: long ones are shortened before the audio goes up, the page measures them.
+ */
+export const STAMP_RULES = [
+  `Where the sound itself plainly carries something the written words do not, I put one hidden stamp right before those words, for example ${STAMP_OPEN}laughs${MARK_CLOSE}. The only stamps there are: ${HEARD_STAMPS.map((say) => `${STAMP_OPEN}${say}${MARK_CLOSE}`).join(' ')}.`,
+  'I stamp what I hear in the voice or the room, never what the words alone suggest, and nothing I am unsure of: most dictations get no stamp.',
+].join(' ');
 
 /** A mark at least this sure with no other reading tells the reader nothing: its words stay plain (sureMarksOff). */
 export const SURE_MARK = 95;
@@ -65,4 +77,14 @@ export function retakePrompt(context: RetakeContext): string {
   ].filter(Boolean);
   const ask = `Transcribe this ${context.what ?? 'voice message'}.`;
   return `Context to recognize names and topics – do not transcribe it, do not answer it:\n${parts.join('\n')}\n\n${ask}`;
+}
+
+/**
+ * The hearing model's answer as the better text of a take, with its marks: the same checks wherever it was heard (retake.ts
+ * makes them one by one, because it may ask a second account in between). Undefined: the plain words stay.
+ */
+export function betterText(answer: string, context: Pick<RetakeContext, 'fast' | 'lines'>): MarkedText | undefined {
+  let heard: string;
+  try { heard = sureMarksOff(spokenText(answer, context.fast)); } catch { return undefined; }
+  return !heard || echoesContext(spansFromInline(heard).text, context.lines, context.fast) ? undefined : spansFromInline(heard);
 }

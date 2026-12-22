@@ -13,7 +13,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { retakeAvoid, retakeOf } from '../../../src/runtime/voice/retake.ts';
-import { RETAKE_SYSTEM, retakePrompt, sureMarksOff } from '../../../src/runtime/voice/retake-prompt.ts';
+import { RETAKE_SYSTEM, retakePrompt, sureMarksOff } from '../../../src/shared/voice/retake-prompt.ts';
 import { agent } from '../chat/harness.ts';
 import { acc, FAST, FILE, KEY, LOCAL, MAX, models, PLUS, setup, tick, VOICE } from './retake-harness.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';

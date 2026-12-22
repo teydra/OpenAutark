@@ -21,7 +21,7 @@ const openEnd = (words: string, before: string, after: string): string =>
 
 /**
  * `text` with `piece` in place of its [span.start, span.end), and every mark where its words now are; the take's own span
- * stays one dictated span and keeps the recording it names (`span.file`).
+ * stays one dictated span and keeps the recording it names (`span.file`, and `span.best`: whose words these are).
  */
 export function putSpan(text: string, marks: TextMarks | undefined, span: DictatedSpan, piece: MarkedText): MarkedText {
   const before = text.slice(span.start, span.end);
@@ -39,7 +39,7 @@ export function putSpan(text: string, marks: TextMarks | undefined, span: Dictat
   const at = span.start;
   const result = cleanMarks(next, {
     uncertain: [...outside(marks?.uncertain), ...(own?.uncertain ?? []).map((one) => ({ ...one, start: one.start + at, end: one.end + at }))],
-    dictated: [...outside(marks?.dictated), { start: at, end: at + words.length, ...(span.file ? { file: span.file } : {}) }],
+    dictated: [...outside(marks?.dictated), { start: at, end: at + words.length, ...(span.file ? { file: span.file } : {}), ...(span.best ? { best: true } : {}) }],
     stamps: [...beside(marks?.stamps), ...(own?.stamps ?? []).map((one) => ({ ...one, at: one.at + at }))],
     speakers: [...beside(marks?.speakers), ...(own?.speakers ?? []).map((one) => ({ ...one, at: one.at + at }))],
   });

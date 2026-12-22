@@ -173,7 +173,7 @@ export interface SendMessageInput {
 /** A dictated or spoken message (meta.speech, with meta.via 'voice'); the transcription runs on an endpoint (a row from before 0.3.x may still say 'windows'; nothing reads it). */
 export interface SpeechMeta {
   source: 'endpoint';
-  /** 2.1.114: where, how and with which microphone it was spoken; the hearing model reads it (runtime/voice/retake-prompt.ts). */
+  /** 2.1.114: where, how and with which microphone it was spoken; the hearing model reads it (voice/retake-prompt.ts). */
   from?: SpokenFrom;
   /** On the way in only (messages.send): the line's file that holds these words said – a voice message; stored as meta.dictation. */
   recording?: string;

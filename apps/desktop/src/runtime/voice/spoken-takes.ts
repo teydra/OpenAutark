@@ -10,7 +10,8 @@ export interface Spoken { body: string; whole: boolean; takes: Take[] }
 
 /**
  * What a person spoke of this line: a voice message whole (meta.dictation, not failed, no retake), or (2.1.114) the takes of a
- * partly typed one – each dictated span that names its recording (meta.marks.dictated[].file). Undefined: nothing to hear.
+ * partly typed one – each dictated span that names its recording (meta.marks.dictated[].file) and does not hold the hearing
+ * model's words already (`best`: the person's phone asked it). Undefined: nothing to hear.
  */
 export function spokenOf(message: Message): Spoken | undefined {
   if (message.authorKind !== 'human' || message.kind !== 'text' || message.state !== 'final' || message.silent || !message.body.trim()) return undefined;
@@ -21,7 +22,7 @@ export function spokenOf(message: Message): Spoken | undefined {
     if (typeof dictation.fileId !== 'string' || dictation.failed || dictation.retake || !audio(dictation.fileId)) return undefined;
     return { body, whole: true, takes: [{ fileId: dictation.fileId, start: 0, end: body.length, words: body }] };
   }
-  const takes = (message.meta?.marks?.dictated ?? []).flatMap(({ start, end, file }) => (file && audio(file) ? [{ fileId: file, start, end, words: body.slice(start, end) }] : []));
+  const takes = (message.meta?.marks?.dictated ?? []).flatMap(({ start, end, file, best }) => (file && !best && audio(file) ? [{ fileId: file, start, end, words: body.slice(start, end) }] : []));
   return takes.length ? { body, whole: false, takes } : undefined;
 }
 

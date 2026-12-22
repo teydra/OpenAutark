@@ -15,6 +15,7 @@ import { MicCell } from '../lib/field/MicCell.tsx';
 import { agentName, isMobile, todoClock } from '../lib/store.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { addLineFiles, FileChips, LinePlus } from './LineExtras.tsx';
+import { dropLineTakes, lineSounds } from './line-takes.ts';
 import { sendLine } from './page-actions.ts';
 import { isMine } from '../../shared/model/person-lists.ts';
 import { clearLine, lineOf, micKey, type PageScope } from './page-state.ts';
@@ -71,8 +72,9 @@ export function TaskInput(props: { scope: PageScope }) {
     if (!line.text.peek().trim() && !line.files.peek().length) return false;
     setBusy(true);
     const [given0, files0] = [line.text.peek(), line.files.peek()];
-    const sent = await sendLine(given0, line.choice.peek(), files0);
+    const sent = await sendLine(given0, line.choice.peek(), [...files0, ...await lineSounds(given0)]);
     if (sent) {
+      if (!sent.keepFiles) dropLineTakes(given0);
       const others = sent.tasks.filter((task) => !isMine(task));
       setGiven(others.map((task) => `${task.title} → ${task.assigneeId ? agentName(task.assigneeId) : 'the team'}`).join(' · '));
       const [typed, files, choice] = [line.text.peek(), line.files.peek(), line.choice.peek()]; // a view switch may have let a new draft start meanwhile

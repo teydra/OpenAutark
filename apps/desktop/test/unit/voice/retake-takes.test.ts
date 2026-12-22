@@ -10,7 +10,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { TextMarks } from '../../../src/shared/voice/marks.ts';
 import { putSpan } from '../../../src/shared/voice/span-text.ts';
 import { dictated } from '../../../src/runtime/media/dictation.ts';
-import { retakePrompt } from '../../../src/runtime/voice/retake-prompt.ts';
+import { retakePrompt } from '../../../src/shared/voice/retake-prompt.ts';
 import { LOCAL, setup, tick, VOICE } from './retake-harness.ts';
 
 const ONE = 'a'.repeat(64);
@@ -62,7 +62,7 @@ test('a take in a draft: heard once with the typed words beside it; the sent lin
   assert.match(h.heard[0].prompt, /Freilassing/);
   assert.match(h.heard[0].prompt, /Tom/, 'the people of the chat');
   await h.settle();
-  const best = await first;
+  const best = (await first).better;
   assert.equal(best?.text, 'Schreib dem Tomasz');
   assert.equal(best?.marks?.uncertain?.length, 1);
   const body = 'schreib dem Tomasz, Freilassing';
@@ -82,7 +82,7 @@ test('sent while the draft\'s take is still being heard: the line waits for that
   assert.deepEqual(h.woken(), []);
   await h.settle();
   assert.equal(h.heard.length, 1);
-  assert.equal((await draft)?.text, 'und sag ihm Bescheid, Tomasz');
+  assert.equal((await draft).better?.text, 'und sag ihm Bescheid, Tomasz');
   assert.match(h.row(message.id).body, /^schreib dem Thomas Freilassing, Hauptstraße und sag ihm Bescheid, Tomasz$/);
   assert.deepEqual(h.woken(), ['ag_tom']);
 });
@@ -90,7 +90,7 @@ test('sent while the draft\'s take is still being heard: the line waits for that
 test('a draft\'s hearing that broke off gets its second try with the sent line; without one the plain words stay', async () => {
   const h = setup({ answer: new Error('no network') });
   await h.settle();
-  assert.equal(await h.retake.best(TWO, { fast: 'und sag ihm Bescheid' }), undefined, 'the plain words stay in the field');
+  assert.deepEqual(await h.retake.best(TWO, { fast: 'und sag ihm Bescheid' }), { missed: true }, 'the plain words stay in the field; the phone may ask by itself');
   h.setAnswer('und sag ihm Bescheid, Tomasz');
   const message = mixed(h, [at('und sag ihm Bescheid', TWO)]);
   await tick();
@@ -98,7 +98,7 @@ test('a draft\'s hearing that broke off gets its second try with the sent line; 
   assert.equal(h.heard.length, 2);
   assert.match(h.row(message.id).body, /Tomasz$/);
   const off = setup({ voice: { retake: 'off' } });
-  assert.equal(await off.retake.best(ONE, { fast: 'schreib' }), undefined, 'off: never');
+  assert.deepEqual(await off.retake.best(ONE, { fast: 'schreib' }), {}, 'off: never, on the phone neither');
   assert.equal(off.heard.length, 0);
 });
 

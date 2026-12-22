@@ -43,8 +43,9 @@ export interface Stamp { at: number; say: string }
 /** Who speaks from the character `at` on. */
 export interface Speaker { at: number; name: string }
 /** Words spoken into a text that holds others too: one take. `file` (2.1.114) names its recording – in a sent line one of its
- *  files, in a draft the take (ui/chat/composer/draft-takes.ts); a line from before it has none. */
-export interface DictatedSpan { start: number; end: number; file?: string }
+ *  files, in a draft the take (ui/chat/composer/draft-takes.ts); a line from before it has none. `best`: the words are the
+ *  hearing model's already (the person's phone asked it, ui/lib/best-direct.ts), so no PC hears that recording again for them. */
+export interface DictatedSpan { start: number; end: number; file?: string; best?: true }
 export interface TextMarks { uncertain?: SpanMark[]; dictated?: DictatedSpan[]; stamps?: Stamp[]; speakers?: Speaker[] }
 export interface MarkedText { text: string; marks?: TextMarks }
 
@@ -189,7 +190,7 @@ export function cleanMarks(text: string, marks: unknown): TextMarks | undefined 
     return [{ start: span.start, end: span.end, pct: sure, alts, ...(note ? { note } : {}) }];
   }), text);
   const dictated = inOrder(list(given.dictated).flatMap((span): DictatedSpan[] => (int(span.start) && int(span.end)
-    ? [{ start: span.start, end: span.end, ...(typeof span.file === 'string' && RECORDING.test(span.file) ? { file: span.file } : {}) }] : [])), text);
+    ? [{ start: span.start, end: span.end, ...(typeof span.file === 'string' && RECORDING.test(span.file) ? { file: span.file } : {}), ...(span.best === true ? { best: true } : {}) }] : [])), text);
   const stamps = list(given.stamps).flatMap((stamp): Stamp[] => {
     const say = stampSay(stamp.say);
     return say && int(stamp.at) && stamp.at >= 0 && stamp.at <= text.length && !splits(text, stamp.at) ? [{ at: stamp.at, say }] : [];

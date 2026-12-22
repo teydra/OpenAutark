@@ -17,7 +17,7 @@ const TYPED_MAX = 2_000;
 export function register(table: HandlerTable): void {
   table.add('voice.best', { agent: 'open', params: {
     type: 'object',
-    description: 'The hearing model\'s words for an uploaded take whose plain transcript (`text`) stands in a text field, with its marks as spans; an empty answer: the plain text stays. `typed`: what the person typed around the take (≤ 2000 chars); `from`: where and with what it was recorded.',
+    description: 'The hearing model\'s words for an uploaded take whose plain transcript (`text`) stands in a text field, with its marks as spans; an empty answer: the plain text stays (`missed`: it could not be heard here now). `typed`: what the person typed around the take (≤ 2000 chars); `from`: where and with what it was recorded.',
     properties: {
       fileId: { type: ['string', 'null'], maxLength: 128 },
       text: { type: ['string', 'null'], maxLength: TEXT_MAX },
@@ -36,6 +36,7 @@ export function register(table: HandlerTable): void {
     const best = await retakeOf(ctx.services)?.best(file, {
       fast, ...(conversationId ? { conversationId } : {}), ...(typed ? { typed } : {}), ...(from ? { from } : {}),
     });
-    return best ? { text: best.text, ...(best.marks ? { marks: best.marks } : {}) } : {};
+    if (!best?.better) return best?.missed ? { missed: true } : {};
+    return { text: best.better.text, ...(best.better.marks ? { marks: best.better.marks } : {}) };
   });
 }

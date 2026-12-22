@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { account, setup } from '../models/harness.ts';
 import { createListener, listenOptions } from '../../../src/runtime/decision/listener.ts';
 import { retakeAvoid } from '../../../src/runtime/voice/retake.ts';
-import { RETAKE_SYSTEM } from '../../../src/runtime/voice/retake-prompt.ts';
+import { RETAKE_SYSTEM } from '../../../src/shared/voice/retake-prompt.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { EngineRegistry } from '../../../src/runtime/contracts.ts';

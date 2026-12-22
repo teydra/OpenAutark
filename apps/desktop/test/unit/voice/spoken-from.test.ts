@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { register } from '../../../src/runtime/rpc/handlers/voice-best.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { speechMeta } from '../../../src/runtime/chat/speech-meta.ts';
-import { retakePrompt } from '../../../src/runtime/voice/retake-prompt.ts';
+import { retakePrompt } from '../../../src/shared/voice/retake-prompt.ts';
 import { cleanFrom, fromLine } from '../../../src/shared/voice/spoken-from.ts';
 import { FILE, setup, tick } from './retake-harness.ts';
 

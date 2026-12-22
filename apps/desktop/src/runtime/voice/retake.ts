@@ -23,13 +23,15 @@
 // whose text stays the plain service's gets one info line in runtime.log: its id and why (unheard / untaken), no words.
 // 2.1.114 (owner 20.12.2026: the hearing model's text everywhere he speaks): one hearing per recording, whoever asks first – a
 // take ended with Stop in the field (best), the takes of a partly typed line (spoken-takes.ts), a voice message, a file.
-// Owns: whether a voice message or recording is heard again and the write of the tagged text (its prompt: retake-prompt.ts). Never: bills a
+// Owns: whether a voice message or recording is heard again and the write of the tagged text (its prompt: shared/voice/retake-prompt.ts). Never: bills a
 // pay-per-use key, hears a recording twice, overwrites words someone changed meanwhile, or logs a transcript.
 
 import { existsSync } from 'node:fs';
 import type { Message } from '../../shared/model/chat.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { cleanMarks, spansFromInline, type MarkedText } from '../../shared/voice/marks.ts';
+import { doubtedWords, isNotTranscript } from '../../shared/voice/not-transcript.ts';
+import { echoesContext, RETAKE_SYSTEM, retakePrompt, sureMarksOff, type RetakeContext } from '../../shared/voice/retake-prompt.ts';
 import { putSpan } from '../../shared/voice/span-text.ts';
 import type { SpokenFrom } from '../../shared/voice/spoken-from.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -43,8 +45,6 @@ import { createListener, hearsInTurn, listenOptions, type Listener } from '../de
 import { dictated } from '../media/dictation.ts';
 import { storedForAgent, storeHearing } from './hear-file.ts';
 import { LISTEN_TIMEOUT_MS, listenSkip, listenWords } from './listen-transcribe.ts';
-import { doubtedWords, isNotTranscript } from './not-transcript.ts';
-import { echoesContext, RETAKE_SYSTEM, retakePrompt, sureMarksOff, type RetakeContext } from './retake-prompt.ts';
 import { sameWords, spokenOf, typedOf, type Spoken, type Take } from './spoken-takes.ts';
 
 /** A message older than this is not heard again (rows a linked PC brings later, old edits). */
@@ -56,7 +56,7 @@ export type RetakeChoice = 'auto' | 'off';
 
 type Retakes = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<RuntimeServices, 'clock'>>;
 
-function choice(s: Pick<RuntimeServices, 'settings'>): RetakeChoice {
+export function retakeChoice(s: Pick<RuntimeServices, 'settings'>): RetakeChoice {
   try { return s.settings.get().voice?.retake === 'off' ? 'off' : 'auto'; } catch { return 'auto'; }
 }
 
@@ -65,7 +65,7 @@ function choice(s: Pick<RuntimeServices, 'settings'>): RetakeChoice {
  * pay-per-use keys always, everything under 'off'.
  */
 export function retakeAvoid(s: Retakes): string[] | undefined {
-  if (choice(s) === 'off') return undefined;
+  if (retakeChoice(s) === 'off') return undefined;
   let options: ReturnType<typeof listenOptions>;
   try { options = listenOptions(s, 'stt'); } catch { return undefined; }
   const paid = new Set(options.paid.map((account) => account.id));
@@ -104,6 +104,9 @@ export function unreadPlans(s: Retakes & Partial<Pick<RuntimeServices, 'clock'>>
 
 /** The reason logged for a hearing that broke off (no network, a limit): the only one tried again (once). */
 const FAILED = 'the hearing failed';
+
+/** The reason logged for a recording without words. */
+const SILENT = 'the hearing model heard no speech';
 
 /** The reason logged for an answer echoesContext caught. */
 const ECHOED = 'the hearing model wrote an earlier line of the chat, not this recording (the plain text stays)';
@@ -189,7 +192,7 @@ export class VoiceRetake {
     const job = this.jobs.get(fileId);
     if (job && !job.failed) return undefined;
     try {
-      if (choice(s) === 'off') return 'hearing again is off (Settings › Voice)';
+      if (retakeChoice(s) === 'off') return 'hearing again is off (Settings › Voice)';
       const file = s.files.get(fileId);
       // only the PC the recording was made on hears it again: its bytes are here
       if (!file || !existsSync(s.files.path(fileId))) return 'the recording is not on this PC';
@@ -285,26 +288,28 @@ export class VoiceRetake {
   async file(fileId: string, conversationId?: string): Promise<boolean> {
     if (!this.wantsFile(fileId)) return false;
     const s = this.services();
-    return (await this.worded(s, fileId, { fast: storedForAgent(s.db, fileId) ?? '', conversationId, what: 'recording' })) !== undefined;
+    return (await this.worded(s, fileId, { fast: storedForAgent(s.db, fileId) ?? '', conversationId, what: 'recording' })).inline !== undefined;
   }
 
   /**
    * 2.1.114 (owner 20.12.2026: a take ended with Stop gets the hearing model's words in the text field too): the better words
-   * of a take that stands in a draft or a task's line, with their marks; undefined: the plain ones stay. The line sent with
-   * it later finds the same hearing (jobs) and never asks again.
+   * of a take that stands in a draft or a task's line, with their marks; no `better`: the plain ones stay. The line sent with
+   * it later finds the same hearing (jobs) and never asks again. `missed`: nothing here could hear it now (no plan free, no
+   * network) – the person's phone may still ask by itself; not when the model heard no speech or hearing again is off.
    */
-  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from'>): Promise<MarkedText | undefined> {
+  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from'>): Promise<{ better?: MarkedText; missed?: true }> {
     const s = this.services();
     if (this.skip(s, fileId) === QUOTA_UNREAD) await this.quota(s);
-    const inline = await this.worded(s, fileId, ask);
-    return inline === undefined ? undefined : spansFromInline(inline);
+    const { inline, reason } = await this.worded(s, fileId, ask);
+    if (inline !== undefined) return { better: spansFromInline(inline) };
+    return reason === SILENT || retakeChoice(s) === 'off' ? {} : { missed: true };
   }
 
-  /** The recording's text; none is one log line with the reason, never words. */
-  private async worded(s: RuntimeServices, fileId: string, ask: Ask): Promise<string | undefined> {
+  /** The recording's hearing; none is one log line with the reason, never words. */
+  private async worded(s: RuntimeServices, fileId: string, ask: Ask): Promise<Heard> {
     const heard = await this.once(s, fileId, ask);
     if (heard.inline === undefined) s.log.info('recording not heard again', { fileId, reason: heard.reason, ...heard.data });
-    return heard.inline;
+    return heard;
   }
 
   /**
@@ -380,7 +385,7 @@ export class VoiceRetake {
       inline = doubted;
     }
     const { text } = spansFromInline(inline);
-    if (!text.trim()) return { reason: 'the hearing model heard no speech' };
+    if (!text.trim()) return { reason: SILENT };
     // before it is stored: an echo of the chat is neither the line's words nor the file's (review n2)
     return echoesContext(text, context.lines, ask.fast) ? { reason: ECHOED } : { inline };
   }

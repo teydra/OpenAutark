@@ -202,6 +202,8 @@ export interface StopDictationOptions {
   attach?: boolean;
   /** The take goes out as a voice message: `recording` holds all of it, when every word was heard (`sound` otherwise). */
   voiceMessage?: boolean;
+  /** 2.1.114: the caller keeps the take's sound (`sound`) although it takes no attachment: the Tasks line. */
+  sound?: boolean;
 }
 
 /** Stops dictation: the transcript text, unheard pieces as audio chips, or a failure; {} when nothing was heard (and a toast says so). */
@@ -216,7 +218,7 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
   const { gone: cancelled, end } = waitFor(conversationId); // cancelled: failed, so Send leaves the draft alone
   try {
     if (kind === 'recording') return attach || keepOf(conversationId) ? await recordingOnly(cancelled) : dropRecording();
-    const heard = await dictation.finish(navigator.language, { chatId: conversationId, sound: options.voiceMessage || (attach && 'quiet') }); // the language: a hint
+    const heard = await dictation.finish(navigator.language, { chatId: conversationId, sound: options.voiceMessage || ((attach || options.sound === true) && 'quiet') }); // the language: a hint
     const recording = heard.sound && options.voiceMessage && !cancelled() ? await recordingChip(heard.sound, conversationId) : undefined;
     if (cancelled()) { dropChip(recording); return { failed: true }; }
     if (!heard.text.trim() && !heard.kept?.length && !heard.lost) sayNothingHeard(); // no speech, too short, only the login's name
