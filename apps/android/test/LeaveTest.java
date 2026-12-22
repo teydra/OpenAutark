@@ -175,6 +175,7 @@ public final class LeaveTest {
         check(start.indexOf("owed.begin(") < start.indexOf("if (!askPc) { pcAnswered(app, company, gone, true); return; }") && start.indexOf("if (!askPc)") < start.indexOf("forgetOnPc("), "the journal holds it first; no phone.forget after a leave (no \"remove it there too\")");
         check(main.contains("private void forgetConfirmed() { forgetConfirmed(true, null); }"), "the Forget menu still asks the PC");
         check(main.contains("if (deleting == null && !id.equals(companies.currentId())) switchTo(id);"), "no switch while a Delete… waits for its PC");
+        check(main.contains("String added = companies.add(paired);\n                if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); }"), "a company joined again while its Delete… waits for a PC stays");
 
         // 2.1.118: when the kept wish is told, and what a process that ended in between still does.
         String unfinished = between(main, "for (LeaveWishes.Wish wish : CompanyLink.wishes(this).unfinished())", "List<String> live = new ArrayList<>();");

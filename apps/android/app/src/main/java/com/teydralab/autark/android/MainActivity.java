@@ -410,6 +410,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 String shown = companies.currentId();
                 for (PhoneConnection.Paired extra : running[0].companies) companies.add(extra, true);
                 String added = companies.add(paired);
+                if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
                 if (parked && companies.setCurrent(shown)) { // feedback is being written on the shown company's page: it stays
                     joined = added;
                     sendCompanies();
@@ -503,7 +504,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** `askPc` false (Stanislaus 21.12.2026): the person left the company on all their devices and a PC kept that leave – the
      *  company's PCs refuse this phone already, so no phone.forget, and nothing is left to remove there (no "remove it there too").
-     *  `alone` (the company's name): "All my devices" that no PC carried – the journal keeps that, and the end says so. */
+     *  `alone` (the company's name): "All my devices" that no PC took yet – the journal keeps that, and the end says so. */
     private void forgetConfirmed(boolean askPc, String alone) {
         String company = companies.currentId();
         if (company == null || forgetting != null || companies.portOf(company) < 0) return;
