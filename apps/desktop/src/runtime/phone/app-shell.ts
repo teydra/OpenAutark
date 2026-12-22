@@ -198,6 +198,7 @@ export function appShell(deps: AppShellDeps): AppShell {
     door.idle.touch();
     door.opening = start(door).catch((error: Error & { code?: string }): ShellOpened => {
       // An app from before this way, and one whose person has not switched it on, are no failure.
+      if (error.code === 'off' && error.message.startsWith('The person ')) return { why: error.message.slice(0, 300) }; // agents off on the phone itself (2.1.101), in its words
       if (error.code === 'bad_request' || error.code === 'off') return {};
       log.warn('adb through the app did not open', { phone: deviceId, error: error.message });
       return { why: spent(deviceId) ?? `ADB through its Autark app did not start: ${error.message}` };

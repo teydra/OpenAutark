@@ -126,7 +126,7 @@ test('the PC panel says what the phone says: same head, same input, same panel w
   // The phone's list is what is up now, to-dos and chats (19.12.2026), its own empty line, not "Important". Since
   // Stanislaus 20.12.2026 (PR 864: no hint texts, never out of the bubble into the app) it has no heading, no
   // "Loading …", no "Tasks" link and no "… and N more in the chats"; the PC panel keeps those for now.
-  assert.match(todo, /private void renderNow\(\) \{\s*if \(quickProblem != null\) \{/);
+  assert.match(todo, /private void renderNow\(\) \{\s*List<BubbleNow\.Row> up = [^;]+;\s*if \(quickProblem != null\) \{/);
   for (const gone of ['quickHeading("Up now")', `quickHeading("${QUICK_WORDS.important}")`, `quickLink("${QUICK_WORDS.tasks}"`, `"${QUICK_WORDS.loading}"`, '" more in the chats"'])
     assert.ok(!todo.includes(gone), `the phone's list has no ${gone}`);
   assert.ok(now.includes('"Nothing is up right now."'), 'the phone says that nothing is up');

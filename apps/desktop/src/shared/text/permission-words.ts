@@ -11,8 +11,8 @@ import { SECURITY_LABELS, type ApprovalAnswer, type ApprovalPlace, type JobKind,
 
 /** What a step is about besides its switch: said by the tool or the engine that asks. */
 export interface AskAbout {
-  /** 'join' and 'share': a step in a meeting outside Autark (call.outside); 'link': a chat's meeting link, which every call there joins (runtime/security/rpc-needs.ts chatNeed). */
-  verb?: 'delete' | 'search' | 'join' | 'share' | 'link';
+  /** 'join' and 'share': a step in a meeting outside Autark (call.outside); 'link': a chat's meeting link, which every call there joins (runtime/security/rpc-needs.ts chatNeed); 'paid': paid use is switched on (settingsNeed there). */
+  verb?: 'delete' | 'search' | 'join' | 'share' | 'link' | 'paid';
   /** What the sentence names: the words searched for, the PC a call comes from, the meeting's service, what is shared there. */
   text?: string;
   /** Further files of the same step. */
@@ -83,7 +83,7 @@ const SAY: Readonly<Record<SecuritySwitch, Say>> = {
     : name ? `I want to send a message to someone on ${name}.` : 'I want to send a message to someone.',
   publish: (_s, name) => name ? `I want to publish something on ${name}.` : 'I want to publish something.',
   accounts: () => 'I want to use one of your sign-ins or passwords.',
-  setup: () => 'I want to change a setting of Autark.',
+  setup: (s) => s.verb === 'paid' ? 'I want to switch on paid use, so agents may also work where it costs money beyond your plans.' : 'I want to change a setting of Autark.',
   team: () => 'I want to add or change an agent in your team.',
   money: (_s, name) => name ? `I want to pay for something on ${name}.` : 'I want to pay for something.',
   feedback: () => 'I want to send a report to the maker of Autark.',
@@ -127,9 +127,9 @@ export function plainSentence(step: AskStep): string {
 export const MORE_WORD = 'More';
 
 /** An answer as its button says it, and as the to-do and the agent's wake quote it. */
-export function answerWords(request: { capability: SecuritySwitch; place?: ApprovalPlace; job?: JobKind }, answer: ApprovalAnswer, placeName?: string): string {
+export function answerWords(request: { capability: SecuritySwitch; place?: ApprovalPlace; job?: JobKind; click?: 'paid' }, answer: ApprovalAnswer, placeName?: string): string {
   switch (answer) {
-    case 'once': return request.job ? 'Allow for this job' : 'Allow once';
+    case 'once': return request.click ? 'Allow paid use' : request.job ? 'Allow for this job' : 'Allow once';
     case 'setting': return `Always: ${SECURITY_LABELS[request.capability]}`;
     case 'place': return `Always: ${placeName ?? request.place?.value ?? SECURITY_LABELS[request.capability]}`;
     case 'decline': return 'No';
@@ -148,6 +148,9 @@ export const secureWords = (pc: string | undefined): string => `Secure mode is o
 
 /** The to-do's reason when only a switch holds the step. */
 export const closedWords = (capability: SecuritySwitch, pc: string | undefined): string => `${SECURITY_LABELS[capability]} is closed on ${pcWords(pc)} until you answer.`;
+
+/** The to-do's reason when only the person's click switches paid use on: what the click means. */
+export const PAID_WORDS = 'Paid use is off. Once you allow it, it stays on for the whole team until someone switches it off, and API keys and extra usage may cost money.';
 
 /** Why a step did not run, in the chat line below. */
 export function blockedWhy(why: { declined: string } | { closed: SecuritySwitch; pc: string; secure: boolean }): string {

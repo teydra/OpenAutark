@@ -254,7 +254,7 @@ public final class PhoneDisplay {
             try {
                 Object devices = service("virtualdevice");
                 if (devices == null) throw new IllegalStateException("no virtual devices on this phone");
-                device = DeviceDisplay.open(companions, devices, service(Context.ROLE_SERVICE), "Autark", width, height, dpi, picture(), flags & ~OWN_DISPLAY_GROUP, handler::post);
+                device = DeviceDisplay.open(companions, devices, service(Context.ROLE_SERVICE), "Autark", width, height, dpi, this::picture, flags & ~OWN_DISPLAY_GROUP, handler::post);
                 display = device.display;
                 facts.put("role", device.role);
                 missing = proof(facts, "device");
@@ -449,6 +449,9 @@ public final class PhoneDisplay {
         if (found == null || found.activityInfo == null) throw new Refusal("not_found", "No app on this phone opens that.");
         ActivityInfo target = found.activityInfo;
         keepOut(target.packageName);
+        // On a virtual device's display Android keeps such an app off in any case, puts its notice there, and the app in use
+        // here ended with that (Android 17, 22.12.2026). So it is not even tried.
+        if (device != null && refuses(target)) throw new Refusal("unavailable", NOT_HERE);
         List<Task> before = tasks();
         // A browser hands a link on to its one main window. The person's tab came over here with it and ended with this
         // display (Chrome on Android 14 and 16, 22.12.2026). As a page of its own, a Custom Tab, their tabs stay theirs.
@@ -473,7 +476,10 @@ public final class PhoneDisplay {
         else command.addAll(Arrays.asList("-d", url));
         if (page) command.addAll(Arrays.asList("--esn", "android.support.customtabs.extra.SESSION"));
         String said = command(command);
-        if (said.contains("Error") || said.contains("Exception")) throw new Refusal("unavailable", "The app was not opened: " + said.replaceAll("\\s+", " ").trim());
+        if (said.contains("Error") || said.contains("Exception")) {
+            // 102: Android 17 dropped the start (ActivityManager.START_ABORTED). Any other error keeps its own words.
+            throw new Refusal("unavailable", said.contains("error code 102") && refuses(target) ? NOT_HERE : "The app was not opened: " + said.replaceAll("\\s+", " ").trim());
+        }
         Task last = null;
         for (int i = 0, unfocused = 0; i < 40; i++) {
             List<Task> now = tasks();
@@ -486,10 +492,11 @@ public final class PhoneDisplay {
                         + (gone ? "was taken away from there again" : "should have been taken away from there again, but it is still in front")
                         + "; it can be opened once the phone is unlocked.");
             }
-            // An app may refuse displays of a virtual device in its manifest; Android then puts a notice of its own here.
-            if (top != null && top.activity.endsWith(".BlockedAppStreamingActivity")) {
+            // What the app opens next may refuse this display too; Android then puts a notice of its own here. One that stood
+            // here before says nothing about this app.
+            if (top != null && top.activity.endsWith(".BlockedAppStreamingActivity") && (first == null || top.id != first.id)) {
                 key(KeyEvent.KEYCODE_BACK);
-                throw new Refusal("unavailable", "This app does not let itself be used on a second screen. phone.open with screen \"main\" opens it in front of the person.");
+                throw new Refusal("unavailable", NOT_HERE);
             }
             // Whatever the app does inside: a window the person was looking at goes back to where it stood, in front of them.
             for (Task task : now) {
@@ -518,9 +525,18 @@ public final class PhoneDisplay {
         for (Task task : tasks()) { // it went on inside the window the person has open
             if (task.display != id && task.visible && task.pkg.equals(target.packageName)) return new JSONObject().put("ok", true).put("busy", task.pkg);
         }
+        if (refuses(target)) throw new Refusal("unavailable", NOT_HERE);
         return new JSONObject().put("ok", true).put("nothing", target.packageName);
     }
+    private static final String NOT_HERE = "This app does not let itself be used on a second screen. phone.open with screen \"main\" opens it in front of the person.";
     private static final String CUSTOM_TABS = "android.support.customtabs.action.CustomTabsService";
+
+    /** An app may keep itself off the screens of other devices (android:canDisplayOnRemoteDevices, since Android 13). Android 14
+     *  still opens it on a plain second screen; 16 and later drop the start ("Abort to launch ... on display area"), 16 without
+     *  a word to the caller (emulator, 22.12.2026). So on a plain one it is asked only once the app did not come. */
+    private boolean refuses(ActivityInfo activity) {
+        return (Build.VERSION.SDK_INT >= 36 || device != null) && (activity.flags & 0x10000) == 0; // ActivityInfo.FLAG_CAN_DISPLAY_ON_REMOTE_DEVICES
+    }
 
     private static boolean once(ActivityInfo activity) {
         return activity.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || activity.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE;
@@ -961,7 +977,7 @@ public final class PhoneDisplay {
         return said.toString("UTF-8");
     }
 
-    private static String message(Throwable error) {
+    static String message(Throwable error) {
         Throwable cause = error;
         while (cause instanceof java.lang.reflect.InvocationTargetException && cause.getCause() != null) cause = cause.getCause();
         return cause.getClass().getSimpleName() + (cause.getMessage() == null ? "" : ": " + cause.getMessage());

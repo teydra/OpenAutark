@@ -4,7 +4,7 @@
 // notifications are left out, and a notification with nothing to read. There is no filter on codes: what Android shows
 // (its own redaction included) is what is kept. `key` is this buffer's own id – an accessibility event carries no
 // StatusBarNotification key; `at` is the arrival time in ms and rises strictly (also across clear()), so `since` never
-// repeats or skips one. `locked`: it came while the phone was locked, and Android kept its words back (Notices.heard); of such
+// repeats or skips one. `locked`: it came while the phone was locked, and Android kept all or most of its words back (Notices.heard); of such
 // entries without a word only the newest per app stays, so an app that posts again and again pushes no message out of the CAP.
 // Which action a label means and what an action may be given are decided here (pick), so the refusals
 // are the same for every messenger.
@@ -70,7 +70,7 @@ final class NoticeBuffer {
         return add(app, label, title, text, big, when, actions, nowMs, false);
     }
 
-    /** `locked`: Android kept its words back. It is kept without a word too, for that something came is worth knowing. */
+    /** `locked`: Android kept all or most of its words back. It is kept without a word too, for that something came is worth knowing. */
     synchronized Entry add(String app, String label, String title, String text, String big, long when, List<Action> actions, long nowMs, boolean locked) {
         if (app == null || app.isEmpty() || app.equals(own)) return null;
         boolean wordless = blank(title) && blank(text) && blank(big);

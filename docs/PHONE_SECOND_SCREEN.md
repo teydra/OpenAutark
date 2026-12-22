@@ -113,7 +113,7 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 | Recorded touches, the unlock and authenticator codes of a locked phone | Belong to the person's screen | `personStep` in `step.ts` |
 | Swiping the notice away ends the second screen on 16 and 17, not on 14 | A tap ends it on all of them, and the notice says so | tried on the emulator |
 | An app goes on in a window on the person's screen, wherever it is started | Unlocked: the steps follow it there, and the answer says so. Locked: that window is taken away again, what the person left in front stays in front, and the answer says that the phone is locked | tried on the emulator |
-| An app may forbid displays of a virtual device (`android:canDisplayOnRemoteDevices="false"`). It counts only on phones that need the second way | "does not let itself be used on a second screen"; `screen: "main"` opens it | [the attribute][remote-attr], tried on the emulator |
+| An app may forbid displays of a virtual device (`android:canDisplayOnRemoteDevices="false"`). On Android 14 it counts only on phones that need the second way, from 16 on for every second screen | "does not let itself be used on a second screen"; `screen: "main"` opens it | [the attribute][remote-attr], tried on the emulator |
 | Some apps crash or refuse other displays | "opened no window", or `screen: "main"` with the reason | [scrcpy, virtual displays][scrcpy], issues [4467](https://github.com/Genymobile/scrcpy/issues/4467), [6331](https://github.com/Genymobile/scrcpy/issues/6331) |
 
 ## What only a real phone can show
@@ -219,7 +219,7 @@ restart the helper is still there and renews the pairing itself.
 
 - Off until the person switches it on, on the phone, per company, with a strong biometric. An agent cannot do that: the page
   asks for the finger, gives no picture (`FLAG_SECURE`), and Autark's own app is closed to an agent's touches.
-- Every request asks again for this switch and for phone use. "Agents may work on this device" off, phone use off, or the
+- Every request asks again for this switch and for phone use. "Agents may work on this phone" off, phone use off, or the
   company gone ends at once what is open.
 - The helper answers one app: it checks the caller's uid on every call. The app's door (`ShellDoor`) lets in the user `shell`
   alone. No port is open on the phone; on the PC there is one on 127.0.0.1, for the length of one `adb connect`.

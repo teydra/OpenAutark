@@ -50,7 +50,7 @@ const SCREEN_PROPERTY = { type: 'integer', minimum: 1, description: 'A phone\'s 
 export function settingsTools(rpc: SettingsCalls): ToolDef[] {
   /** The calling agent's session; an agent that is not this company's own in its own turn is a guest. */
   const as = (ctx: ToolContext) => {
-    const scope: ClientScope = { kind: 'owner', agentId: ctx.agent.id, ...(localAgentId(ctx) ? {} : { guest: true }) };
+    const scope: ClientScope = { kind: 'owner', agentId: ctx.agent.id, ...(localAgentId(ctx) ? {} : { guest: true, agentName: ctx.agent.name }) };
     return <T>(method: string, params: unknown): Promise<T> => rpc.call(method, params, scope, ctx.signal) as Promise<T>;
   };
 

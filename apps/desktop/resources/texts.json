@@ -238,8 +238,8 @@
    ]
   },
   "skills/autark/SKILL.md": {
-   "v": 1,
-   "sha256": "2e86fe88ddcd2a3200314e700c951ac3793831abcd9ec7e0e0608fbe466038e8",
+   "v": 2,
+   "sha256": "1ee2ea28850c6561a32dadbb17af6c66058bb507ee9779041970b06cf9195f87",
    "minApp": "0.3.75",
    "uses": [
     "app.status",
@@ -290,8 +290,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 5,
-   "sha256": "31ebf3dcb3e5c209add7784b372bb1492329b5430655e81da2b683f675edf7c4",
+   "v": 6,
+   "sha256": "c11537d1549989a245671660a8e3a0624dbd771dbce7c092c5432a8d0cefb5cd",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -334,10 +334,11 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 4,
-   "sha256": "bbd570fd09c68c25d0085421590bde7d96a023c9c2fb1734987e4ffa40bdac59",
+   "v": 5,
+   "sha256": "3c7a9c52414f698b4884394d74bc3853937a626335f14142a1d62d812f807e49",
    "minApp": "0.3.76",
    "uses": [
+    "accounts.update",
     "app.status",
     "knowledge.find",
     "media.listen",
@@ -346,7 +347,8 @@
     "models.list",
     "models.set",
     "secrets.list",
-    "secrets.save"
+    "secrets.save",
+    "settings.change"
    ]
   },
   "skills/autark/settings.md": {
@@ -479,8 +481,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 6,
-   "sha256": "3d0410dbb5d0fda2ae945651e0ef8b1fdb466d3fd116a5ba31dccb1cb2fe8ef3",
+   "v": 5,
+   "sha256": "cf84c814107fac4d75f70c29627afe0627fea34886894e8f129c2d334a650dd3",
    "minApp": "0.3.77",
    "uses": [
     "devices.list",
@@ -561,8 +563,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 6,
-   "sha256": "e128a475c7e886e878d1c1dcfad1cd3891531c476c23034775882dc9d9d25ad2",
+   "v": 7,
+   "sha256": "c50bd1cc96551408479f7db4fc3209a5fd7e6570561ae888b4d2a56263a9a368",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",

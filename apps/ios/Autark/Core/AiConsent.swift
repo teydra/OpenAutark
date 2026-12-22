@@ -16,9 +16,9 @@ public final class AiConsent {
 
     /// What passes without consent, checked against the desktop's contract (src/shared/api). None of these hands new content to an agent.
     static let free: Set<String> = [
-        // the link, this phone's own row, notifications
-        "rpc.methods", "session.info", "events.subscribe", "events.unsubscribe", "feed.pull", "sync.receipts", "sync.seen",
-        "phone.forget", "phone.liveToken", "phoneUse.attach", "phoneUse.attached", "phoneUse.control",
+        // the link, the terms of use, this phone's own row, notifications
+        "rpc.methods", "session.info", "terms.state", "terms.accept", "events.subscribe", "events.unsubscribe", "feed.pull", "sync.receipts", "sync.seen",
+        "phone.forget", "phone.leave", "phone.liveToken", "phoneUse.attach", "phoneUse.attached", "phoneUse.control",
         "pwa.state", "pwa.pushConfig", "pwa.pushSubscribe", "pwa.pushUnsubscribe",
         "devices.list", "devices.bye", "devices.rename", "devices.revoke", "devices.wake", "devices.commOnly",
         "remote.state", "remote.relay", "remote.qr", "remote.decide", "remote.cancel",
@@ -35,7 +35,7 @@ public final class AiConsent {
         "usage.list", "work.state",
         // marks, stopping, hanging up, removing
         "chats.archive", "chats.delete", "chats.markRead", "chats.unarchive", "ui.opened", "tabs.set",
-        "calls.decline", "calls.end", "computer.stop", "messages.delete", "messages.stop", "runs.cancel", "splits.stop", "work.stop",
+        "calls.clear", "calls.decline", "calls.end", "computer.stop", "messages.delete", "messages.stop", "runs.cancel", "splits.stop", "work.stop",
         "browser.unsubscribe", "media.delete", "tasks.delete", "todos.remove", "todos.snooze", "todos.stopRepeating",
         "accounts.logout", "accounts.remove", "privacy.purgeProviderHistory",
     ]

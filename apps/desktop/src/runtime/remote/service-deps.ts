@@ -3,6 +3,7 @@
 // Owns: this type. Never: logic.
 
 import type { NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
+import type { TermsRecord } from '../../shared/model/terms.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { Bus } from '../bus.ts';
 import type { Clock, Logger } from '../contracts.ts';
@@ -64,5 +65,7 @@ export interface RemoteDeps {
   linked?(note: { title: string; body: string }): void;
   /** This device joined the company of `key` by a code the person entered: removed from this PC before, it may follow again (company-keys.ts forgetRemoved). */
   rejoined?(key: string): void;
+  /** Who accepted the terms (people/terms.ts): a person's record for the PC that joins as theirs, and the one my grant brought. */
+  terms?: { of(ref: string): TermsRecord | undefined; take(ref: string, record: TermsRecord): void };
   timers?: Timers;
 }

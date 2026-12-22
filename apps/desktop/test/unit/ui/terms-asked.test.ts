@@ -1,10 +1,11 @@
-// The terms card's watch (ui/onboarding/terms-asked.ts): one Accept serves every company window of the PC (Stanislaus
-// 22.12.2026: the terms are accepted once), so a window that still asks reads the state again when it comes to the front.
+// The terms card's watch (ui/onboarding/terms-asked.ts): one Accept serves every company window of the PC, so a
+// window that still asks reads the state again when it comes to the front; the setup's choice comes before the question.
 // Owns: these assertions only. Never: a DOM, the card or the stored answer (test/unit/security/terms.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { termsAsked, watchTerms, type TermsFront } from '../../../src/ui/onboarding/terms-asked.ts';
+import { signal } from '@preact/signals';
+import { termsAsked, termsReading, watchTerms, type TermsFront } from '../../../src/ui/onboarding/terms-asked.ts';
 
 function fakeFront(): TermsFront & { fire(): void; listening(): number } {
   const fns = new Set<() => void>();
@@ -62,4 +63,32 @@ test('a runtime that cannot say does not lock the person out', async () => {
   watchTerms(async () => { throw new Error('unknown method'); }, front);
   await settle();
   assert.equal(termsAsked.value, false);
+});
+
+test('while the setup is still a choice nobody is asked; the choice made, it reads again behind the empty card', async () => {
+  for (const joined of [true, false]) { // joining brought an earlier acceptance along, or not
+    termsAsked.value = false;
+    let accepted = false;
+    const choosing = signal(true);
+    const stop = watchTerms(async () => ({ accepted }), fakeFront(), choosing);
+    await settle();
+    assert.equal(termsAsked.value, false, 'the choice card stays');
+    accepted = joined;
+    choosing.value = false;
+    assert.deepEqual([termsAsked.value, termsReading.value], [true, true], 'nothing of the company before the answer');
+    await settle();
+    assert.deepEqual([termsAsked.value, termsReading.value], [!joined, false]);
+    stop();
+  }
+});
+
+test('a PC that accepted before sets up another company without a question or an empty card', async () => {
+  termsAsked.value = false;
+  const choosing = signal(true);
+  const front = fakeFront();
+  watchTerms(async () => ({ accepted: true }), front, choosing);
+  await settle();
+  choosing.value = false;
+  assert.deepEqual([termsAsked.value, termsReading.value], [false, false]);
+  assert.equal(front.listening(), 0);
 });

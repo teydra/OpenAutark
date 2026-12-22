@@ -41,6 +41,8 @@ export interface EventMap {
   'message.removed': { id: string; conversationId: string };
   /** B-081: the ringing and running calls changed (shared/model/call.ts LiveCall; topic 'chats': every device of the person). */
   'calls.live': { calls: LiveCall[] };
+  /** 1.1.33: the person took calls out of the Calls page's list, here or on another PC of theirs: read calls.recent again (topic 'chats'). */
+  'calls.cleared': Record<string, never>;
   // tasks
   'task.upserted': TaskView;
   'task.removed': { id: string; conversationId?: string }; // no conversationId: a chat-free task (B-054)
@@ -143,6 +145,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'conversation.upserted':
     case 'conversation.removed':
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
+    case 'calls.cleared':
     case 'calls.voiceControl': // calls rebuilt P4b: a live voice's stop reaches the device whose media leg holds the call (it checks the callId)
     case 'calls.look': // call.look: only the device it names answers (shared/model/call-share.ts)
       return 'chats';

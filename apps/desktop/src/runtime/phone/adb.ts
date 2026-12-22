@@ -27,7 +27,7 @@ import type { NearbyPhone } from '../../shared/model/phone.ts';
 import { finite } from '../computer/geometry.ts';
 import { isPng, pngSize, shrinkPng } from '../computer/png.ts';
 import { parseDevices, parseDump, parseWmSize, renderDump, screenOf, type PhoneDevice } from './uiautomator.ts';
-import { spawnAdb, type AdbExec, type ExecResult } from './adb-exec.ts';
+import { adbServerRuns, spawnAdb, type AdbExec, type ExecResult } from './adb-exec.ts';
 import { connectPhone, disconnectPhone, discoverPhones, pairPhone, type AdbRun } from './connect.ts';
 import { inputText, keycode, KEYS, sdkCandidates, shQuote } from './adb-args.ts';
 import { AdbRelock } from './adb-relock.ts';
@@ -53,6 +53,7 @@ export interface AdbDeps {
   finder?: { find(id: CliId, options?: { force?: boolean }): Promise<Executable | null> };
   log: Logger;
   exec?: AdbExec; // tests inject a fake
+  serverRuns?: () => Promise<boolean>; // adbServerRuns; tests inject a fake
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   exists?: (file: string) => boolean;
@@ -121,6 +122,15 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     this.recent = { at: this.now(), devices };
     this.attach(new Set(devices.filter((device) => device.state === 'device').map((device) => device.serial)));
     return devices;
+  }
+
+  /** The one look at Autark's start: is adb here, and is a phone on the cable already? On a Mac only a server that runs already
+   *  is asked. Starting one makes macOS ask whether Autark may find devices on the network, and that waits until a phone is used
+   *  (22.12.2026, seen on a runner at the very first start). */
+  async firstLook(): Promise<void> {
+    if (!(await this.available())) return;
+    if ((this.deps.platform ?? process.platform) === 'darwin' && !(await (this.deps.serverRuns ?? adbServerRuns)())) return;
+    await this.devices();
   }
 
   /** The phones attached to this PC over ADB right now, as this driver last saw them (phone/linked.ts names them). */

@@ -9,8 +9,10 @@
 // withinPlan) and again right before every external call or job start (assertChargeAllowed), which reads the setting that
 // holds now – a route, a stored session or a choice from before it was switched off is no way around it.
 // 14.12.2026 (the CEO: a plan at its limit goes on with the included API credit by itself): a key with plan credits whose
-// organisation has no payment method (Account.prepaidOnly – the person's or an agent's mark after checking the Console)
-// cannot spend beyond what it holds, so it is no paid key; routing takes it after the plans (account-order.ts).
+// organisation has no payment method (Account.prepaidOnly – the mark somebody sets after checking the Console) cannot spend
+// beyond what it holds, so it is no paid key; routing takes it after the plans (account-order.ts). Since 22.12.2026 (3.1.44)
+// only the person sets that mark while paid use is off, as only their click switches paid use on: the setting is their no to
+// spending, so no agent takes either way round it, in Trust AI mode too (rpc/handlers/providers.ts, security/person-click.ts).
 // A used-up balance cools it like every credits key (engines/http/common.ts creditError, a day). Paid use on: unchanged.
 // 22.12.2026 (2.1.112): a key a person entered here themselves pays for the agents' own work (turns, helper calls, the call
 // voice) without a second yes – entering it was the yes; plans still go first (routing/router.ts). "Off" is said at the key:

@@ -234,7 +234,7 @@ function rig() {
   const f = rpcFixture({ table });
   f.org.add(agent('ag_ava', 'Ava'));
   const vault = new SecretVault({ db: f.db, host, clock: f.clock });
-  Object.assign(f.services, { secrets: vault });
+  Object.assign(f.services, { secrets: vault, accounts: { list: () => [] } });
   const ask = (body = FORM) => {
     const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
     return f.chats.postAgentMessage(chat.id, 'ag_ava', 'run_1', { body, state: 'final' });

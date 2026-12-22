@@ -453,8 +453,8 @@ public final class TodoTest {
                 && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));
-        // chats.list only feeds the quick area (BubbleQuick), never a send or the call's chat
-        check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 3 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\"")
+        // chats.list only feeds what is shown – the quick area, the list of every chat (22.12.2026), the call's chooser –, never a send
+        check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 4 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\"")
                 && button.substring(button.indexOf("private void loadPick()"), button.indexOf("private void renderPick(")).contains("\"chats.list\"")); // and the call's chat chooser (task_244tjyzf)
         check(button.contains("String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1]);"));
         check(BubbleChat.destination().equals("To: Your tasks") && button.contains("String to = openRow == null ? BubbleChat.destination() : BubbleChat.destination(BubbleNow.name(openRow));") && button.contains("headLabel.setText(to);")); // the head names Tasks, or the row that is open
@@ -533,7 +533,9 @@ public final class TodoTest {
                 && !cut.contains("captureAtSend()") && !cut.contains("deliver(") && !cut.contains("submit("));
         // one receiver for the screen and the lock (BubbleLock's): the screen going off cuts the hold first, then the bubble follows the lock
         check(button.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && button.split("new BroadcastReceiver\\(\\)", -1).length == 2
-                && button.contains("if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft\n            BubbleTyping.lockChanged(off);\n            main.post(TodoButton.this::sync);")
+                && button.contains("if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft\n            BubbleTyping.lockChanged(off);\n"
+                        + "            if (over != null && access(off) == BubbleLock.Access.CLOSE) collapse(); // as BubbleTyping's window would\n"
+                        + "            settleSoon(); // unlocked: the panel leaves the lock screen's window\n            main.post(TodoButton.this::sync);")
                 && button.contains("if (hold.active() && !hold.released()) { holdCut(); return true; }") && button.contains("service.unregisterReceiver(lockChanged)"));
         // the lock or the person hiding the bubble finishes a running take instead of dropping it; its words land in the draft while the window is gone
         check(button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();")
@@ -623,7 +625,7 @@ public final class TodoTest {
             check(found > from && panel.indexOf(order[at], found + 1) < 0, "the panel's order: " + order[at]);
             from = found;
         }
-        check(panel.contains("shoot()") && panel.contains("takePhoto()"));
+        check(panel.contains("shoot()") && panel.contains("this::cameraTapped") && button.contains("        showMenu(false);\n        takePhoto();"));
         // 18.12.2026: on Android 10 the screenshot button stands there grey, and its tap says what is missing; "busy" never turns it bright again
         check(panel.contains("\n        input.addView(page);") && panel.contains("if (Build.VERSION.SDK_INT < 30) page.setImageAlpha("), "the screenshot button is there on every Android");
         String tap = button.substring(button.indexOf("private void shoot()"));
@@ -642,9 +644,12 @@ public final class TodoTest {
         String shoot = button.substring(button.indexOf("private void shoot()"), button.indexOf("private Bitmap shot("));
         check(shoot.contains("shotFailed(why); say(why.say());") && shoot.contains("catch (ShotFail error)") && button.contains("report(company, \"shot.failed\", Json.map(\"reason\", fail.log()"));
         check(!button.contains("No safe screenshot"));
-        String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private View menuItem("));
+        String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private ImageView menuItem("));
         check(!menu.contains("this::shoot") && !menu.contains("this::takePhoto")
-                && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("this::pastePicture"));
+                && menu.contains("recordAudio()") && menu.contains("this::showFiles") && menu.contains("this::pasteHere"));
+        // Stanislaus, 22.12.2026: pictures and files are chosen in the panel; Android's own picker only where the build may list no files
+        check(menu.contains("fillShelf(BubbleShelf.PICTURES)") && button.contains("if (BubbleMedia.SHEET.equals(BubbleFiles.access(service))) { showMenu(false); pickFiles(); }"));
+        check(button.contains("if (window == null || !window.hasWindowFocus()) { pastePicture(); return; }"));
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
         check(pasted.contains("pick(BubblePick::clipboard)") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
@@ -676,11 +681,12 @@ public final class TodoTest {
         // the photo and the files come through the invisible activity, which phone use passes over like the typing window
         check(button.contains("pick(BubblePick::photo)") && button.contains("pick(BubblePick::files)") && button.contains("picker.pick(service, dp(THUMB_DP), pickResult())"));
         check(pick.contains("at.width = SIZE;") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
-                && pick.contains("ask.add(Manifest.permission.CAMERA)") && pick.contains("requestPermissions(ask.toArray(new String[0]), ASK)") && pick.contains("TodoPost.FILE_MAX_BYTES"));
+                && pick.contains("ask.add(Manifest.permission.CAMERA)") && pick.contains("requestPermissions(rights, ASK)") && pick.contains("TodoPost.FILE_MAX_BYTES"));
         // Stanislaus 20.12.2026: the camera is the bubble's own preview, never the camera app; the mark records while it is open
         check(!pick.contains("ACTION_IMAGE_CAPTURE") && !button.contains("ACTION_IMAGE_CAPTURE") && button.contains("new BubbleCamera(service, windows, dp(THUMB_DP), cameraListener())"));
         String fold = button.substring(button.indexOf("private void fold() {"), button.indexOf("private void collapse()"));
-        check(fold.indexOf("camera.press();") >= 0 && fold.indexOf("camera.press();") < fold.indexOf("window.fold(closeIcon)"));
+        // Stanislaus, 22.12.2026: the camera button is the shutter now, so the mark closes the panel and the camera with it, a running video kept
+        check(!fold.contains("camera.press();") && fold.indexOf("closeCamera();") >= 0 && fold.indexOf("closeCamera();") < fold.indexOf("window.fold(closeIcon)"));
         check(button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say(")).contains("closeCamera();"));
         check(manifest.contains("android:name=\".phoneuse.BubblePick\" android:exported=\"false\"") && !manifest.contains("READ_EXTERNAL_STORAGE") && !manifest.contains("READ_MEDIA_"));
     }
@@ -771,6 +777,9 @@ public final class TodoTest {
         check(button.contains("BubbleLock.shows(lockChoiceNow(), locked)") && button.contains("Intent.ACTION_SCREEN_OFF") && button.contains("Intent.ACTION_USER_PRESENT")
                 && button.contains("keyguard.isKeyguardLocked()") && button.contains("!PhoneReport.lit(service)") && button.contains("registerOnSharedPreferenceChangeListener(lockChoice)")
                 && button.contains("unregisterReceiver(lockChanged)") && button.contains("unregisterOnSharedPreferenceChangeListener(lockChoice)"));
+        // "Unlocked" comes from Android's System UI, not from the system itself: a receiver that is not exported never hears it, and
+        // the bubble stayed away after every unlock on Android 13 and newer (emulators with 13 and 16, 22.12.2026).
+        check(button.contains("service.registerReceiver(lockChanged, filter, Context.RECEIVER_EXPORTED);") && !button.contains("lockChanged, filter, Context.RECEIVER_NOT_EXPORTED"));
         // the note: decided when the person sends (panel and hold), put into the body only through BubbleLock
         String put = button.substring(button.indexOf("private Outbox.Entry put("), button.indexOf("private void sendOutbox()"));
         check(put.contains("if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(") && put.contains("BubbleLock.body(whole ? BubbleChat.beginning(text) : text, BubbleLock.noted(choice, wasLocked))")
@@ -790,7 +799,7 @@ public final class TodoTest {
         String render = button.substring(button.indexOf("private void renderQuick()"), button.indexOf("private TextView quickHeading("));
         check(render.contains("if (showingSettings) renderSettings();") && render.indexOf("private void renderSettings()") < render.indexOf("this::cycleLock"));
         // Stanislaus, 20.12.2026: no way into the app from the list or an opened row – a tap opens it here to read and answer
-        check(render.contains("message(BubbleNow.top(row, now, ZoneId.systemDefault()), BubbleNow.body(row), ROW_LINES, () -> enter(row))") && !render.contains("PhoneRoutes.task(row.id)") && !render.contains("openRoute(\"#/tasks\")") && render.contains("this::cycleLock") && render.contains("!quickReadable"));
+        check(render.contains("BubbleNow.top(row, now, zone)") && render.contains("BubbleNow.body(row),") && render.contains("listing == NOW ? ROW_LINES : 2, () -> enter(row))") && !render.contains("PhoneRoutes.task(row.id)") && !render.contains("openRoute(\"#/tasks\")") && render.contains("this::cycleLock") && render.contains("!quickReadable"));
         // R27 (#83): the lock-screen row changes in place, no dialog; no Tasks link (PR 864)
         check(!render.contains("quickLink(\"Tasks\"") && render.contains("quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true)") && !render.contains("›"));
         String link = button.substring(button.indexOf("private LinearLayout quickLink("), button.indexOf("private void openRoute("));

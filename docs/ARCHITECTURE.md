@@ -128,9 +128,13 @@ first window runs the normal first run. **Delete from this device, export, impor
 the company is never listed, opened, woken or started; `--company=` of a removed or missing folder quits), a running
 company quits on a loopback request, and the sweep – after its runtime ended – takes its start at sign-in off and moves
 the folder to the recycle bin (never a hard delete; the first company's entries go via `<Autark Companies>/first –
-removed <time>`, and a plain start then opens the next company); the only company is refused, `~/Workforce` and
-`logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
-typed. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
+removed <time>`, and a plain start then opens the next company; after the only one an empty Autark opens); `~/Workforce`
+and `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
+typed. **On all my devices** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
+devices from before it and goes on by links and by parcels beside the companies (`parcels.ts`, `rendezvous/courier.ts`),
+so a PC that was off goes when it hears it. A PC the leave does not list acts only once a linked CEO's PC that has the
+leave gave it its lists (`devices/sync/lists.ts`): it may have been given to another person while it was off, whose
+company must stay. Without such a PC it keeps the company. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
 stages that backup's restore into the next free company folder (`portability/company.ts`). All companies of a PC
 share one updater (18.12.2026, `updates/update-share.ts` over the local socket of `updates/update-link.ts`): the first
 company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and
@@ -1573,7 +1577,16 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   (Claude Max/Ultra, ChatGPT Pro/Business) carries `Account.credits` (migration 095; the account row's "Plan credits"
   toggle, `accounts.update credits`): it counts as a plan (`shared/model/charge.ts`), candidates put paying accounts
   behind it (`accounts/candidates.ts`), and "credit balance is too low" / `insufficient_quota` cool it for 24 h
-  (`engines/http/common.ts`) – the next billing month may refill it. No balance call exists; the paid lock treats these keys as potentially spending beyond credits.
+  (`engines/http/common.ts`) – the next billing month may refill it. No balance call exists. On an API key the mark also says "no payment method there"
+  (`prepaidOnly`, `accounts/repo.ts`), which frees the key of the paid lock; so while paid use is off only the person sets it
+  (`rpc/handlers/providers.ts creditsByPerson`, 3.1.44, every mode), an agent only takes it off, and a key that already has it keeps it.
+  Another key behind the same account starts without it and without the person's yes (`accounts/new-key.ts`): by a new key at the
+  account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`). A value
+  the device sync brings takes nothing (`synced`): the account's own row carries what the change meant where it was made; only a
+  first sync that puts another value in the place of this PC's own one counts as a swap. Known limit: a key read from an environment
+  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. And between two PCs that are
+  apart: an agent changes the value on one while the person marks or edits that account on the other; the account row is taken
+  whole and the newer one wins, so mark and yes then stand on the agent's value (3.1.42: the yes names the value's version).
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -1696,7 +1709,8 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
   3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
   pay-per-use key (since 22.12.2026 except for agents' own work on a key the person entered, `workCause`), no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
-  Codex past a used-up or unverified window), no account of unknown billing; API keys marked as plan credits can still spend paid credit and are blocked. The accounts are
+  Codex past a used-up or unverified window), no account of unknown billing; an API key marked as plan credits runs (B-083 above). Who
+  may switch it on: §7.6 Approval requests, the person's click. The accounts are
   filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime,
   decisions, helpers) and checked again with the current setting right before every external request or job start; a
   supported local running turns are cancelled when the setting is switched off or the provider reports extra usage; a provider may already have billed a dispatched call. Helper runOnce does not subscribe to setting changes. With no allowed account the
@@ -2009,6 +2023,14 @@ decides.
   client id `apr:<id>`, origin `security`) – the Tasks page's For you and a push on PC and phone; Settings › Security lists
   them last. Answers: once (one identical call of that agent), always that setting, always that place (folder or app),
   decline. An answer after the call gave up wakes the agent in its chat or task.
+  **The person's click** (`security/person-click.ts`, 22.12.2026, 3.1.44): switching paid use on (`routing.allowPaidFallback`)
+  is theirs in every mode while it is off, for the off is their no to spending. An agent's `settings.update` with exactly that –
+  its `wf`, `settings.change` – becomes a request with "Allow paid use" and "No"; the click itself writes the setting, and no
+  "Always", no open switch and no Trust AI mode answers it. With anything else in the call, or from a session that names no
+  agent, it is refused with what to do instead. Switching it off is open to every agent. Known limits, without a guard: an agent
+  that edits `settings.json` as a file, or restores an old one with `system.restore` in Trust AI mode, still changes it; and the
+  switch travels with `routing` between the CEO's PCs, so on a linked PC with an app older than 0.3.76-beta.3 an agent can still
+  switch it on there, and it arrives here.
 * **Topic texts** – one file per text field, `<data>/security/<mode>/<topic>.md` (`security/topics.ts`): the agent's own
   copy, else the company's file, else Autark's default (`resources/security/<mode>/`, shown in full since 21.12.2026).
   They stand on the company page of every agent and part (`context/company-page.ts`), so `resources/prompts/work-undo.md`
@@ -2221,7 +2243,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   status change runs the task service's path, their line is delivered like one from their phone); a user or device entry
   from a member's device only when it is new or renames that device (§3.2). A chat a member joins sends its units once
   (`backfill.ts`, per device, chat and join). A phone keeps a window (recent lines, open tasks) and forwards only its own
-  entries (P8 builds its link). Wakes for an agent that runs elsewhere go in that device's queue after its link-up
+  entries (P8 builds its link). Who accepted the terms (2.1.118, `people/terms.ts`) goes between that person's PCs and the
+  CEOs' PCs, and with the grant to a PC that joins as theirs; a phone asks by call (`terms.state`), so nobody is asked
+  twice. Wakes for an agent that runs elsewhere go in that device's queue after its link-up
   (`wakes.ts`, as `{ wakes }` on `feed.changed`) – never ahead of the line they are for. A row written without its event (an import, a
   repair) is stamped at the next link-up. The sync runs while the numbers island knows this device and another one.
   **Lists first** (with P4): a link-up between devices of one company begins with both numbers lists (`sync.lists`,
@@ -2823,7 +2847,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   planned devices – the row's `ring.alert/devices/urgent`, the PC's notice silent for display, pushes per loudness, the
   `notify` event's `call.devices` for the Android app. Agent tools: `call.ring {devices?, alert?}` returns
   what rang where (`ChatCallResult`), `call.invite` brings agents in (or knocks), rings people, `call.leave` steps back.
-  The person's RPCs: `calls.role`, `calls.invite`, `calls.recent` (`rpc/handlers/calls-ring.ts`).
+  The person's RPCs: `calls.role`, `calls.invite`, `calls.recent`, `calls.clear` (`rpc/handlers/calls-ring.ts`). `calls.clear`
+  takes calls out of this person's list on the Meetings page and nowhere else (`calls/cleared.ts`): one moment per chat, the later
+  wins, synced between their own PCs (`sync/kinds/calls-cleared.ts`); the call's row in the chat stays as it is.
 * **Media** (`runtime/media`): a library row (+FTS over name, description, tags) for every stored file, one probe lane
   (size, duration, pages); `media.search/describe/uses/delete`. Generation of images, speech, music, sound effects
   and video through the function models (`generate.ts`: OpenAI-compatible, Gemini, ElevenLabs, fal.ai, images on the

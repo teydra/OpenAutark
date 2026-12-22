@@ -172,6 +172,37 @@ public final class ShotWaitTest {
         list.application(1, "page", 2, false, false, true);
         list.application(2, "editor", 1, true, true, false);
         check(list.page(true, 10, 20, 0) == null, "editor behind app");
+        together();
+    }
+
+    /** Stanislaus, 20.12.2026: the bubble stays during a screenshot – with two apps on the screen each window's picture is laid at its place. */
+    private static void together() {
+        BubbleCapture.Windows list = new BubbleCapture.Windows();
+        list.application(1, "upper", 3, true, false, false);
+        list.application(2, "lower", 2, false, false, false);
+        check(list.screen(false, 100, 200, 0) == null, "no place known yet");
+        list.place(1, 0, 0, 100, 95);
+        list.place(2, 0, 105, 100, 200);
+        BubbleCapture.Screen screen = list.screen(false, 100, 200, 0);
+        check(list.page(false, 100, 200, 0) == null && screen != null && screen.apps.size() == 2 && screen.apps.get(0).id == 2, "both apps, the lowest first; an agent still gets only one app's page");
+        check(screen.matches(list.screen(false, 100, 200, 0)) && !screen.matches(list.screen(false, 100, 200, 1)) && !screen.matches(null), "the same screen before and after");
+        list.place(1, 0, 0, 100, 150);
+        check(list.screen(false, 100, 200, 0).apps.get(1).bottom == 150 && list.screen(true, 100, 200, 0) == null, "no panel there");
+        check(screen.apps.get(0).shaped(100, 95) && screen.apps.get(0).shaped(200, 190) && !screen.apps.get(0).shaped(95, 100) && !screen.apps.get(0).shaped(0, 0), "a scaled window's picture fits, one of another shape does not");
+        list.application(9, "editor", 5, true, true, false);
+        check(list.screen(true, 100, 200, 0) == null, "two windows with the focus are not one moment");
+        list = new BubbleCapture.Windows();
+        list.application(1, "upper", 3, false, false, false);
+        list.application(2, "lower", 2, false, false, false);
+        list.application(9, "editor", 5, true, true, false);
+        list.place(1, 0, 0, 100, 95);
+        list.place(2, 0, 105, 100, 200);
+        check(list.screen(true, 100, 200, 0) != null, "under the open panel too");
+        list.application(4, "small", 8, false, false, false);
+        list.place(4, 60, 150, 95, 170);
+        check(list.screen(true, 100, 200, 0) != null && list.screen(true, 100, 200, 0).apps.get(2).id == 4, "a small window stands above the panel, and in the picture above the apps");
+        list.other(7, 2, false, false, "cover");
+        check(list.screen(true, 100, 200, 0) == null, "never past an unknown window over one of them");
     }
 
     private static void covers() {
@@ -336,14 +367,17 @@ public final class ShotWaitTest {
                 && capture2.contains("SIGNATURE_MATCH") && capture2.contains("display.contains(bounds)"), "identify cover exceptions");
         check(service.contains("checkedImage(full, width, height)") && capture2.contains("checkedImage(full, size[0], size[1])")
                 && capture2.contains("BubbleCapture.hasContent(width, height,"), "check the final agent and attachment images");
-        String alone = capture2.substring(capture2.indexOf("private BubbleCapture.Page alone("), capture2.indexOf("private BubbleCapture.Page capturePage("));
-        check(alone.contains("if (Build.VERSION.SDK_INT < 34) return null;") && alone.contains("catch (ShotFail notAlone) { return null; }")
-                && capture2.contains("route == BubbleCapture.Route.WINDOW ? capturePage(session) : windowFirst ? alone(session) : null;\n"
-                        + "            if (page != null) route = BubbleCapture.Route.WINDOW;")
-                && capture2.contains("new ShotHide(asSeen, windowFirst && page != null)")
+        String alone = capture2.substring(capture2.indexOf("private BubbleCapture.Screen apps("), capture2.indexOf("private BubbleCapture.Page capturePage("));
+        check(alone.contains("if (Build.VERSION.SDK_INT < 34) return null;") && alone.contains("catch (ShotFail | RuntimeException unclear) { return null; }")
+                && capture2.contains("BubbleCapture.Screen apps = windowFirst ? apps(session) : null;")
+                && capture2.contains("route == BubbleCapture.Route.WINDOW && apps == null ? capturePage(session) : null;\n"
+                        + "            if (apps != null) route = BubbleCapture.Route.WINDOW;")
+                && capture2.contains("new ShotHide(asSeen, windowFirst && (apps != null || page != null))")
                 && agent.contains("capture(session, Long.MAX_VALUE, false, asSeen, false, observation)")
                 && service.contains("capture(session, deadline, waitForKeyboard, false, true, null)"),
-                "20.12.2026: the person's picture is the app's window alone where it can be, and then the bubble stays; agents keep the display");
+                "20.12.2026: the person's picture is the apps' windows alone where it can be, and then the bubble stays; agents keep the display");
+        check(capture2.split("!apps\\.matches\\(apps\\(session\\)\\)", -1).length == 3 && alone.contains("new Rect(app.left, app.top, app.right, app.bottom)")
+                && alone.contains("if (!app.shaped("), "the same windows before and after, each picture at its window's place");
         check(capture2.contains("if (route == BubbleCapture.Route.DENY) throw session.denied(")
                 && !capture2.replace(alone, "").contains("return null;") && agent.contains("catch (ShotFail none) { android.util.Log.w(\"autark\", \"screenshot: \" + none.log()); missed = none; full = null; }")
                 && agent.contains(": missed != null ? missed.forAi() :")
@@ -367,7 +401,7 @@ public final class ShotWaitTest {
                 "a failed durable boot marker must prevent editor attachment");
         check(capture2.contains("ShotWait.keyboardWaitOver(") && capture2.contains("ShotWait.KEYBOARD_SETTLE_MS"), "UseService waits for the keyboard by ShotWait and lets the page settle");
         check(!capture2.contains("if (SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);\n                Thread.sleep(16);"), "the keyboard wait no longer ends in 'no screenshot'");
-        check(capture2.contains("new ShotHide(asSeen, windowFirst && page != null)") && capture2.contains("if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(")
+        check(capture2.contains("new ShotHide(asSeen, windowFirst && (apps != null || page != null))") && capture2.contains("if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(")
                 && capture2.indexOf("request.await(") < capture2.indexOf("takeScreenshot("), "both routes require confirmation before capture");
         check(capture2.contains("if (!request.ready()") && capture2.contains("if (!done.await(")
                 && capture2.contains("request.cancel();") && capture2.contains("hide.release();"), "reject late results and release observers");

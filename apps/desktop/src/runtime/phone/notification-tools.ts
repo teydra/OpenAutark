@@ -107,7 +107,7 @@ export function notificationTools(driver: NoticePhone): ToolDef[] {
         // end of the wait: which app it is says nothing about a code in it, and the code may still come whole.
         const over = Date.now() >= until || ctx.signal.aborted;
         const silent = found.notices.filter((n) => n.locked && !codeIn(n) && (n.when || n.at) >= fresh).map((n) => n.label || n.app);
-        if (over && silent.length) return failure(`No code to read${words.length ? ` matching "${args.from}"` : ''}: the phone was locked when notifications came from ${[...new Set(silent)].join(', ')}, and Android keeps their words back then. With the phone unlocked (the person's recorded unlock, or the person), I have the code sent again and call phone.code once more; so it stays hidden.`);
+        if (over && silent.length) return failure(`No code to read${words.length ? ` matching "${args.from}"` : ''}: the phone was locked when notifications came from ${[...new Set(silent)].join(', ')}, and Android keeps all or most of their words back then. With the phone unlocked (the person's recorded unlock, or the person), I have the code sent again and call phone.code once more; so it stays hidden.`);
         if (over) return failure(`No new one-time code${words.length ? ` matching "${args.from}"` : ''} on the phone within the last ${FRESH_MIN} minutes. Is phone use on, and was the code sent to this phone?`);
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       }

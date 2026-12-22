@@ -24,6 +24,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.phoneuse.UseConsent;
 import com.teydralab.autark.android.phoneuse.UseDisclosure;
 import com.teydralab.autark.android.phoneuse.UseLink;
@@ -103,13 +104,13 @@ public final class ShellSetup extends Activity {
     /** Drawn again only when something changed, so a button never goes from under a finger. */
     private void watch() {
         main.removeCallbacks(watch);
-        String now = ShellState.granted(this, device) + " " + phoneUse() + " " + ShellState.paired(this) + " " + ShellDoor.here() + " " + ShellReturn.why()
+        String now = ShellState.granted(this, device) + " " + phoneUse() + " " + AgentsHere.screen(this) + " " + ShellState.paired(this) + " " + ShellDoor.here() + " " + ShellReturn.why()
             + " " + ShellPairing.doing() + " " + ShellPairing.failed() + " " + connecting + " " + failed + " " + developer();
         if (!now.equals(shown)) { shown = now; render(); }
         main.postDelayed(watch, 1_000);
     }
 
-    private boolean phoneUse() { return UseService.current() != null && UseConsent.agreed(this); }
+    private boolean phoneUse() { return UseService.current() != null && UseConsent.agreed(this) && AgentsHere.screen(this); }
 
     /** From Android 17 on an app always reads 0 here; the step then only stands there without need. */
     private boolean developer() { return Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1; }
@@ -135,7 +136,11 @@ public final class ShellSetup extends Activity {
     private void granted() {
         ShellReturn.Why why = ShellReturn.why();
         String doing = connecting ? "Connecting…" : ShellPairing.doing(), wrong = failed != null && why != ShellReturn.Why.PAIR ? failed : ShellPairing.failed();
-        if (!phoneUse()) {
+        if (!AgentsHere.screen(this)) {
+            text("Agents may not use this phone's screen and apps.", 18);
+            text("Full access needs that. Turn it on under Settings, Devices, Agents on this phone.");
+            button("Back", this::finish);
+        } else if (!phoneUse()) {
             text("Phone use is off. Full access needs it.", 18);
             button("Turn on phone use", () -> startActivity(new Intent(this, UseDisclosure.class)));
         } else if (ShellDoor.here()) {

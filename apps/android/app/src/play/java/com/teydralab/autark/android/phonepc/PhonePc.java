@@ -16,6 +16,8 @@ public final class PhonePc {
     public static Map<String, Object> state(Context context, String company) { return null; }
     public static void on(Context context, String company, String phone, String joinCode) {}
     public static void off(Context context) {}
+    public static void halt(Context context) {}
+    public static boolean wanted(Context context) { return false; }
     public static void remove(Context context) {}
     public static void opened(Context context) {}
     public static void forget(Context context, String company) {}

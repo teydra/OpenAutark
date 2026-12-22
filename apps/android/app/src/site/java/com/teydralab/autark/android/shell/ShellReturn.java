@@ -23,6 +23,7 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
+import com.teydralab.autark.android.AgentsHere;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
@@ -144,6 +145,7 @@ final class ShellReturn {
             if (!ShellState.any(context)) return;
             long now = SystemClock.elapsedRealtime();
             if (ShellDoor.await(began + COMES_MS - now)) { care(); return; }
+            if (!AgentsHere.screen(context)) return; // agents may not use this phone: nothing is started for them
             if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return;
             if (cause == Cause.GONE && now - came < SHORT_LIFE_MS) { later(Cause.JOINED, LATER_MS); return; }
             if (!ShellState.known(context, wifi)) { why = Why.WIFI; return; }

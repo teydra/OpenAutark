@@ -71,6 +71,25 @@ public final class RelockRuleTest {
         rule.step("a", 1_000);
         locksUntilSeen(rule, 1_100, "cancelled in the middle, and one more step of the same run");
 
+        // ✕, Pause or the switch for agents (UseService.halt) in the middle of the unlocking step: nothing is held yet, and it still locks
+        rule = new RelockRule();
+        rule.step("a", 500);
+        rule.touches(true);
+        check(!rule.end() && rule.watching(600), "nothing to lock yet, but watched");
+        rule.touched(1_000);
+        check(rule.seen(false, 1_200) == RelockRule.Who.AI && rule.due(1_200), "what that step still opens is locked at once");
+        locksUntilSeen(rule, 1_300, "switched off in the middle");
+        // the same with something held: the end is due at once, and the step's own word of its touch, which comes after it, undoes nothing
+        rule = new RelockRule();
+        rule.step("a", 500);
+        rule.covered(true);
+        check(rule.end(), "lit under the cover: put out at once");
+        rule.touches(true);
+        rule.touched(1_000);
+        check(rule.seen(false, 1_200) == RelockRule.Who.AI && rule.due(1_200), "a touch told after the end still locks what it opened");
+        rule.covered(false);
+        locksUntilSeen(rule, 1_300, "a late word of the step");
+
         // the app was ended by Android and came back
         rule = new RelockRule();
         rule.left();

@@ -58,7 +58,7 @@ const oneOf = (s: RuntimeServices, id: string) => foldersOf(s).list().filter((vi
 export const folderTools: ToolDef[] = [
   defineTool<{ name?: string; folder?: string; places: Wanted[] }>({
     name: 'folders.sync',
-    description: "Keeps a folder the same on several devices – PCs and phones with the Autark app –, each at its own path: new, changed and deleted files follow everywhere. Folders that already hold files are joined, nothing in them is lost. A file changed on two devices while they were apart stays as it is on each and waits as a conflict (folders.list). With folder I add devices to a synced folder or give one another path. The devices must be online.",
+    description: "Keeps a folder the same on several devices – PCs and phones with the Autark app –, each at its own path: new, changed and deleted files follow everywhere (only a folder whose files are all gone at once fills up again). Folders that already hold files are joined, nothing in them is lost. A file changed on two devices while they were apart stays as it is on each and waits as a conflict (folders.list). With folder I add devices to a synced folder or give one another path. The devices must be online.",
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['places'],
       properties: {
