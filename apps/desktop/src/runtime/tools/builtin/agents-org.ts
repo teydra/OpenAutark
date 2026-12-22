@@ -14,7 +14,7 @@
 // the creator's `instructions` (B-078, D15). From then on the file is its own and it grows it (skill page team/system-md). The result
 // returns the SYSTEM.md path and its text with one line: how I start them and help them write the file. A hire from the `head` or `double` template stands beside me – it
 // reports to the person unless manager names someone.
-// `device` gives a hire its home PC by number (devices.list; default this PC) – like agents.update's device.
+// `device` gives a hire its PC by number (devices.list; default this PC) – like agents.update's device.
 // 17.11.2026 (measured 15.–17.11.: no hire could name a model, every new agent landed on the strongest one and its giver's
 // "strong" on the first task then raised its effort to max): `model` and `effort` settle a hire where its context starts –
 // the model as its start model with my name on it (ModelPolicy.pin / pinBy, like agents.update), described by the work the
@@ -66,7 +66,7 @@ const HIRE_PROPS = {
   instructions: { type: 'string', maxLength: 8000, description: 'Who the colleague is and for whom they work, in a few lines: it becomes their job under "# Me", and they grow it from there. Their first piece of work is a to-do of its own (tasks.save).' },
   mode: { type: 'string' }, manager: { type: 'string', description: 'Default me; "" is the person.' },
   space: { type: 'string', description: "Default the template's or its manager's space; a private one only from inside it." },
-  device: { type: 'integer', minimum: 1, description: "The number of its home PC, where its turns, terminal and screen work run; default this one. It stays there, also while that PC is off; agents.update moves it." },
+  device: { type: 'integer', minimum: 1, description: "The number of the PC it works on, with its turns, terminal and screen work; default this one. It stays there, also while that PC is off; agents.update moves it." },
   model: MODEL_PROPERTY, effort: EFFORT_PROPERTY,
 } as const;
 /** The same fields inside "agents", said once at the top level. */

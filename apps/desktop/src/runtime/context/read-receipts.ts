@@ -24,7 +24,7 @@ export const RECEIPT_LINES = 6;
 /** The told mark: key the agent's id, value { "<chat>/<member>": [the furthest seq told, when] }. */
 export const RECEIPTS_NS = 'read-receipts';
 export const RECEIPTS_HEADER = '## Read by';
-/** The form, once under the heading (the legend says what the numbers are). */
+/** The form, once under the heading (the prompt says once what the numbers are). */
 const FORM = 'read u.d = user u on device d';
 
 type Services = Pick<RuntimeServices, 'db' | 'settings' | 'clock'> & Partial<Pick<RuntimeServices, 'org' | 'people' | 'numbers'>>;

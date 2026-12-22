@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fixture, route } from './fixture.ts';
-import { aroundSection, devicesLine, foldersLine, osName, peopleLine, signInLine, whereSection, type SystemFacts } from '../../../src/runtime/context/environment.ts';
+import { aroundSection, devicesLine, foldersLine, numbersLine, osName, peopleLine, signInLine, whereSection, type SystemFacts } from '../../../src/runtime/context/environment.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import type { DeviceReading } from '../../../src/runtime/system/device-info.ts';
@@ -110,10 +110,20 @@ test('devices by kind, each with its number; none is the main one; removed ones 
 
 test('people and agents: role and whom each reports to, my lead first; I am not in my own list', () => {
   const f = setup();
-  assert.equal(peopleLine(f.services, f.manager), 'People: Alex, CEO, to whom I report. Agents: Vic, video editor, reports to me.');
-  assert.equal(peopleLine(f.services, f.vid), 'People: Alex, CEO. Agents: Mia, manager, to whom I report.');
+  assert.equal(peopleLine(f.services, f.manager), 'People: Alex (user 1), CEO, to whom I report. Agents: Vic (user 3), video editor, reports to me.');
+  assert.equal(peopleLine(f.services, f.vid), 'People: Alex (user 1), CEO. Agents: Mia (user 2), manager, to whom I report.');
   const many = setup({ users: [user(1, 'Alex', { kind: 'human', role: 'ceo', ref: 'human' }), user(2, 'Mia', { ref: 'ag_mia', manager: 1 }), ...Array.from({ length: 20 }, (_, i) => user(10 + i, `Agent ${i}`, { manager: 2 }))] });
-  assert.match(peopleLine(many.services, many.manager), /Agent 15, reports to me \+4 more \(agents\.list\)\.$/, 'a large company: capped, with the tool that lists the rest');
+  assert.match(peopleLine(many.services, many.manager), /Agent 15 \(user 25\), reports to me \+4 more \(agents\.list\)\.$/, 'a large company: capped, with the tool that lists the rest');
+});
+
+test('one id scheme, said once beside the numbers it is made of: mine, a person\'s, a device\'s; nothing while there are no numbers', () => {
+  const f = setup();
+  const line = 'I am user 3. An id is user.device.count: 1.3.58 is the 58th thing user 1 made on device 3, 1.3.58 #12 line 12 in it when it is a chat, and "read 1.3" names user 1 on device 3.';
+  assert.equal(numbersLine(f.services, f.vid), line);
+  assert.equal(aroundSection(f.services, { agent: f.vid }).split(line).length - 1, 1);
+  const bare = fixture();
+  assert.equal(numbersLine(bare.services, bare.vid), '');
+  assert.doesNotMatch(peopleLine(bare.services, bare.vid), /\(user \d/, 'no number is made up');
 });
 
 test('folders: the company data with what lies inside it, and the CEO\'s own files', () => {
