@@ -1,8 +1,8 @@
 package com.teydralab.autark.android.shell;
 
 // What the app remembers about full access, in its private storage (no backup: allowBackup is false).
-// Owns: which companies may use it, the Wi-Fi networks where wireless debugging was allowed, the last use, and
-// whether it was Autark that switched USB debugging on.
+// Owns: which companies may use it, the Wi-Fi networks where wireless debugging was allowed, the last use,
+// whether it was Autark that switched USB debugging on, and how the person had wireless debugging before the pairing.
 // Never: a key, a code or the name of a network the person did not allow there; what a PC did is kept as time and company only.
 
 import android.content.Context;
@@ -12,7 +12,7 @@ import java.util.Set;
 
 final class ShellState {
     private static final String FILE = "full_access", GRANT = "grant:", PRINTS = "networks", NAMES = "names", POINTS = "points",
-        USB = "usb_debugging_by_us", PAIRED = "paired", USED = "used", USER = "used_by";
+        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", PAIRED = "paired", USED = "used", USER = "used_by";
 
     private ShellState() { }
 
@@ -72,6 +72,14 @@ final class ShellState {
     static boolean switchedUsb(Context context) { return prefs(context).getBoolean(USB, false); }
 
     static void switchedUsb(Context context, boolean byUs) { prefs(context).edit().putBoolean(USB, byUs).commit(); }
+
+    /** How the person had wireless debugging before they came to pair, until that is done; null: no pairing goes on. */
+    static Boolean wirelessBefore(Context context) { return prefs(context).contains(WIRELESS) ? prefs(context).getBoolean(WIRELESS, false) : null; }
+
+    static void wirelessBefore(Context context, Boolean on) {
+        SharedPreferences.Editor edit = prefs(context).edit();
+        (on == null ? edit.remove(WIRELESS) : edit.putBoolean(WIRELESS, on)).commit();
+    }
 
     /** Android forgets a paired key a week after the pairing, however often it was used since. */
     static long paired(Context context) { return prefs(context).getLong(PAIRED, 0); }

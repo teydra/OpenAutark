@@ -122,7 +122,7 @@ public final class ShellSetup extends Activity {
         form.setPadding(px, px * 2, px, px);
         text("Full access", 24);
         text("Lets this company's AI agents on linked PCs work on this phone with the rights Android gives its own debugging: open apps on a second screen while you use yours, run commands, install apps and copy files. "
-            + "It works wherever the phone is, over Autark's own connection, and only while phone use is on. Turn it off here at any time.");
+            + "It works wherever the phone is, over Autark's own connection, and only while phone use is on. Turn it off here at any time: what agents still run then ends, what they installed or changed stays.");
         if (!ShellState.granted(this, device)) button("Turn on", this::approve);
         else {
             granted();

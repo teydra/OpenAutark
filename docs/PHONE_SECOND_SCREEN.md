@@ -221,12 +221,22 @@ restart the helper is still there and renews the pairing itself.
   asks for the finger, gives no picture (`FLAG_SECURE`), and Autark's own app is closed to an agent's touches.
 - Every request asks again for this switch and for phone use. "Agents may work on this phone" off, phone use off, or the
   company gone ends at once what is open.
+- What an agent put into the background (`nohup … &`) outlives its connection, as over a cable, but not the person's switch: every
+  command of an agent carries a mark in its environment, and the helper ends all that have it when full access, agents or phone use
+  is switched off, or when Autark is removed (`AgentProcesses`). Not found is what a command starts with an emptied environment
+  (`env -i`) or as another app (`run-as`). What was installed or changed stays, and the page says so.
+- Pairing the same company again with a code makes the phone a new device there: the old switch goes, and the person switches full
+  access on anew.
 - The helper answers one app: it checks the caller's uid on every call. The app's door (`ShellDoor`) lets in the user `shell`
   alone. No port is open on the phone; on the PC there is one on 127.0.0.1, for the length of one `adb connect`.
 - The key lies in the Android key store, not in a backup, a log or on the PC. Switching off takes it back from Android, gives
-  the settings right back, sets USB debugging as it was, and ends the helper.
+  the settings right back, sets USB debugging as it was, and ends the helper. When no helper runs at that moment (after a restart,
+  away from Wi-Fi), the app deletes its key, but the settings right and the entry "Autark" in Android's list of paired devices stay;
+  without the key nobody can use that entry.
+- Wireless debugging the person had on for themselves before the set-up stays on; what the set-up switched on goes off again.
 - On the PC an agent's shell runs `adb` only as `adb -s <serial> <step>`, with a serial `phone.connect` gave to that agent
-  (`runtime/files/shell-phone.ts`). Every other phone command from a shell is refused, as before.
+  (`runtime/files/shell-phone.ts`). Every other phone command from a shell is refused, as before. That rule reads the command as it
+  is written and keeps agents on the right phone; it is no wall against a program that starts `adb` by itself.
 - What it cannot keep apart: an agent with full access has the rights of `shell` on the whole phone, as over a cable. The page
   says so before the finger.
 

@@ -5,7 +5,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
-import { appShell } from '../../../src/runtime/phone/app-shell.ts';
+import { APP_TOO_OLD, appShell } from '../../../src/runtime/phone/app-shell.ts';
 import { connectTools } from '../../../src/runtime/phone/connect-tools.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import type { Maintenance } from '../../../src/runtime/phone/maintenance.ts';
@@ -88,8 +88,9 @@ test('the app\'s way comes first; this PC\'s own ADB is taken where the app has 
   h.phone.answer = says('off');
   assert.deepEqual(await h.merged.adbLink!(PIXEL, true), { shown: PIXEL, adb: CABLE.serial });
   h.phone.answer = () => ({ error: { code: 'bad_request', message: 'Unknown step shell.' } });
-  assert.deepEqual(await h.merged.adbLink!(PIXEL, true), { shown: PIXEL, adb: CABLE.serial }, 'an app from before it');
+  assert.deepEqual(await h.merged.adbLink!(PIXEL, true), { shown: PIXEL, adb: CABLE.serial, why: APP_TOO_OLD }, 'an app from before it');
   h.dial.others.length = 0;
+  await assert.rejects(h.merged.maintenance!(PIXEL, INSTALL, signal()), { code: 'unavailable', message: `phone.install needs ADB. ${APP_TOO_OLD}` });
   const why = 'The phone restarted; it waits for a Wi-Fi it knows.';
   h.phone.answer = says('waiting', why);
   assert.deepEqual(await h.merged.adbLink!(PIXEL, true), { shown: PIXEL, why });

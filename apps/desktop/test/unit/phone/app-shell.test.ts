@@ -5,7 +5,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { Duplex } from 'node:stream';
-import { appShell, RELAY_SPENT, SHELL_RELAY_BYTES } from '../../../src/runtime/phone/app-shell.ts';
+import { APP_TOO_OLD, appShell, CANNOT, RELAY_SPENT, SHELL_RELAY_BYTES } from '../../../src/runtime/phone/app-shell.ts';
 import { pipeShell, SHELL_CHUNK, SHELL_READS } from '../../../src/runtime/phone/app-shell-stream.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { recordingBus } from '../devices/fakes.ts';
@@ -44,8 +44,11 @@ test('the phone becomes a device of adb: one port on 127.0.0.1, taken once, its 
 test('an app without this way, a phone where it is off and one that is not used leave the way free for the PC\'s own ADB', async (t) => {
   const h = rig(t);
   h.phone.answer = () => ({ error: { code: 'bad_request', message: 'Unknown step shell.' } });
-  assert.deepEqual(await h.shell.open(PHONE), {});
-  for (const state of ['off', 'none']) { h.phone.answer = () => ({ result: { state } }); assert.deepEqual(await h.shell.open(PHONE), {}); }
+  assert.deepEqual(await h.shell.open(PHONE), { why: APP_TOO_OLD });
+  h.phone.answer = () => ({ result: { state: 'none' } });
+  assert.deepEqual(await h.shell.open(PHONE), { why: CANNOT }, 'nobody is sent to a switch that is not there');
+  h.phone.answer = () => ({ result: { state: 'off' } });
+  assert.deepEqual(await h.shell.open(PHONE), {}, 'only here the advice to switch it on is right');
   h.phone.answer = (args) => (args.do === 'open' ? { error: { code: 'off', message: 'Full access is off.' } } : undefined);
   assert.deepEqual(await h.shell.open(PHONE), {}, 'switched off in between');
   h.phone.answer = () => ({ result: { state: 'waiting', why: 'It starts again at a Wi-Fi it knows.' } });

@@ -250,7 +250,7 @@ public final class UseLink {
     /** Phone use turned on or off, the person agreed or changed what agents may do here (any thread, often the main one): attach again on the step thread. */
     private void changed() {
         if (stopped) return;
-        if (!ready(UseService.current())) FullAccess.end(deviceId);
+        if (!ready(UseService.current())) FullAccess.stopped(deviceId);
         steps.post(this::attach);
     }
 
