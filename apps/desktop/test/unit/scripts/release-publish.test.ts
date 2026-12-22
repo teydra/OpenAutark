@@ -1,9 +1,11 @@
-// scripts/release-publish.mjs: a release goes public only inside publish-release.yml on main, after Stanislaus approved that
-// run in the environment "release" (owner 17.12.2026 #271: no release without his word). Synthetic API answers; no network.
+// scripts/release-publish.mjs: a release goes public only inside publish-release.yml on main. An official version only after
+// Stanislaus approved that run in the environment "release" (owner 17.12.2026 #271: no release without his word); a beta
+// without it (owner 22.12.2026, task 2.1.108), with every other gate the same. Synthetic API answers; no network.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { publishRelease, ReleasePublishError } from '../../../scripts/release-publish.mjs';
 
@@ -15,6 +17,8 @@ const ACTIONS = {
 const RUN = { path: '.github/workflows/publish-release.yml', head_branch: 'main', status: 'in_progress' };
 const APPROVED = [{ state: 'approved', user: { login: 'teydra' }, environments: [{ name: 'release' }], comment: 'go' }];
 const DRAFT = [{ id: 7, tag_name: 'v0.3.71', draft: true, prerelease: false }];
+const BETA = 'v0.3.76-beta.1';
+const BETA_DRAFT = [{ id: 8, tag_name: BETA, draft: true, prerelease: true }];
 
 function github({ run = RUN, approvals = APPROVED, releases = DRAFT } = {}) {
   const calls: Array<{ method: string; url: string; body?: unknown }> = [];
@@ -92,8 +96,58 @@ test('approved: a dry run publishes nothing; the real run publishes the draft as
   assert.deepEqual(real.patches(), [{ method: 'PATCH', url: '/repos/teydra/OpenAutark/releases/7', body: { draft: false, prerelease: false, make_latest: 'true' } }]);
 });
 
-test('a beta is published as a prerelease and never becomes latest', async () => {
-  const gh = github({ releases: [{ id: 8, tag_name: 'v0.3.71-beta.1', draft: true, prerelease: true }] });
-  await publishRelease({ tag: 'v0.3.71-beta.1', env: ACTIONS, call: gh.call, sourceGate });
-  assert.deepEqual(gh.patches()[0].body, { draft: false, prerelease: true, make_latest: 'false' });
+test('an official version nobody approved is refused although all else fits, also as a dry run and with a beta draft beside it', async () => {
+  for (const dryRun of [false, true]) {
+    const gh = github({ approvals: [], releases: [...DRAFT, ...BETA_DRAFT] });
+    await assert.rejects(publishRelease({ tag: 'v0.3.71', env: ACTIONS, dryRun, call: gh.call, sourceGate }), /Nobody of teydra approved this run/);
+    assert.equal(gh.patches().length, 0);
+  }
+});
+
+test('a beta nobody approved is published as a prerelease and never becomes latest', async () => {
+  const dry = github({ approvals: [], releases: BETA_DRAFT });
+  assert.deepEqual(await publishRelease({ tag: BETA, env: ACTIONS, dryRun: true, call: dry.call, sourceGate }), { tag: BETA, approvedBy: null, published: false });
+  assert.equal(dry.patches().length, 0);
+  const gh = github({ approvals: [], releases: BETA_DRAFT });
+  assert.deepEqual(await publishRelease({ tag: BETA, env: ACTIONS, call: gh.call, sourceGate }), { tag: BETA, approvedBy: null, published: true });
+  assert.deepEqual(gh.patches(), [{ method: 'PATCH', url: '/repos/teydra/OpenAutark/releases/8', body: { draft: false, prerelease: true, make_latest: 'false' } }]);
+});
+
+test('every other gate holds for a beta too', async () => {
+  const locked = () => { throw new Error('Release locked by RELEASE_LOCK'); };
+  const cases: Array<[string, Parameters<typeof github>[0], Partial<typeof ACTIONS>, () => unknown, RegExp]> = [
+    ['RELEASE_LOCK or a commit off main', {}, {}, locked, /RELEASE_LOCK/],
+    ['a draft without the prerelease mark', { releases: [{ ...BETA_DRAFT[0], prerelease: false }] }, {}, sourceGate, /A beta is a prerelease/],
+    ['already published', { releases: [{ ...BETA_DRAFT[0], draft: false }] }, {}, sourceGate, /already published/],
+    ['no draft', { releases: DRAFT }, {}, sourceGate, /found 0/],
+    ['two drafts', { releases: [...BETA_DRAFT, { ...BETA_DRAFT[0], id: 9 }] }, {}, sourceGate, /found 2/],
+    ['another workflow by its API record', { run: { ...RUN, path: '.github/workflows/build.yml' } }, {}, sourceGate, /not a running publish-release/],
+    ['another branch', {}, { GITHUB_REF: 'refs/heads/x' }, sourceGate, /from main only/],
+    ['a PC', {}, { GITHUB_ACTIONS: '' }, sourceGate, /not from a PC/],
+  ];
+  for (const [name, answers, env, gate, reason] of cases) {
+    const gh = github({ approvals: [], releases: BETA_DRAFT, ...answers });
+    await assert.rejects(publishRelease({ tag: BETA, env: { ...ACTIONS, ...env }, call: gh.call, sourceGate: gate }), reason, name);
+    assert.equal(gh.patches().length, 0, name);
+  }
+});
+
+test('a tag that only looks like a beta is no release tag', async () => {
+  for (const tag of ['v0.3.76-beta', 'v0.3.76-beta.', 'v0.3.76-beta.1.2', 'v0.3.76-beta.x', 'v0.3.76-rc.1', 'v0.3.76 -beta.1', `${BETA}\n`]) {
+    const gh = github({ approvals: [], releases: [{ ...BETA_DRAFT[0], tag_name: tag }] });
+    await assert.rejects(publishRelease({ tag, env: ACTIONS, call: gh.call, sourceGate }), /Release tag must look like/, JSON.stringify(tag));
+    assert.equal(gh.calls.length, 0);
+  }
+});
+
+test('the workflow: an official version waits in the environment "release", only a beta runs without it', () => {
+  const text = readFileSync(new URL('../../../../../.github/workflows/publish-release.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const jobs = Object.fromEntries(text.slice(text.indexOf('\njobs:\n') + 7).split(/^ {2}(?=\w+:)/m).slice(1).map((job) => [job.slice(0, job.indexOf(':')), job]));
+  assert.deepEqual(Object.keys(jobs), ['publish', 'beta']);
+  const onMain = "if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && ";
+  assert.ok(jobs.publish.includes(`${onMain}!contains(inputs.tag, '-beta.')\n`));
+  assert.match(jobs.publish, /^ {4}environment: release\b/m);
+  assert.ok(jobs.beta.includes(`${onMain}contains(inputs.tag, '-beta.')\n`));
+  assert.doesNotMatch(jobs.beta, /^ {4}environment:/m);
+  for (const job of Object.values(jobs)) assert.match(job, /node apps\/desktop\/scripts\/release-publish\.mjs --tag "\$RELEASE_TAG" \$dry/);
 });
