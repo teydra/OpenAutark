@@ -194,6 +194,12 @@ async function pairing(label) {
   await sleep(6000);
 }
 
+/** Android 12 asks after every restart: the page's Connect, then Android's Allow. */
+async function byConnect() {
+  await openFullAccess(); shot('waiting'); await tapText(/^Connect$/); await sleep(3000); shot('android-asks'); await tapText(/^Allow$/, 20_000);
+  const back = await until(() => helper() !== '', 40_000, 1000); await sleep(3000); shot('connected-again'); return !!back;
+}
+
 // =====
 await step('0 the phone', async () => {
   sh('settings put system screen_off_timeout 1800000; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global stay_on_while_plugged_in 0; settings put secure lock_screen_lock_after_timeout 0');
@@ -328,7 +334,7 @@ await step('9 the phone restarts beside its Wi-Fi', async () => {
   await wifi(true); await sleep(8000); say(net()); await reboot(); say('after the start:', net(), '| helper:', helper() || 'none'); check(await byHand(), 'the person unlocks it');
   if (SDK >= 33) { const from = Date.now(); check(await until(() => helper() !== '', 120_000, 1500), `the helper is back by itself, ${((Date.now() - from) / 1000).toFixed(0)} s after the unlocking, with no tap and Autark not opened`); }
   check(await appAgain(), 'the opened app is linked again');
-  if (SDK < 33) { const row = await phoneRow(); const asked = await doing('asks', [tool('phone.connect', { phone: row.n })]); say(await asked.said(0, 400)); sh('cmd statusbar expand-notifications'); await sleep(1500); shot('waiting-notice'); sh('cmd statusbar collapse'); await openFullAccess(); shot('waiting'); await tapText(/^Connect$/); await sleep(3000); shot('android-asks'); await tapText(/^Allow$/, 20_000); await until(() => helper() !== '', 40_000, 1000); await sleep(3000); shot('connected-again'); }
+  if (SDK < 33) { const row = await phoneRow(); const asked = await doing('asks', [tool('phone.connect', { phone: row.n })]); say(await asked.said(0, 400)); sh('cmd statusbar expand-notifications'); await sleep(1500); shot('waiting-notice'); sh('cmd statusbar collapse'); check(await byConnect(), 'after Connect and Allow the helper is back'); }
   await sleep(6000); check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again'); await wifi(false); check(await online(90_000), 'online over mobile data'); const it = await works('after-restart'); check(it.ok, `it works without Wi-Fi after the restart: ${it.said}`);
 });
 
@@ -337,9 +343,11 @@ await step('10 the phone restarts away from any Wi-Fi', async () => {
   const run = await doing('no-wifi', [tool('phone.connect', { phone: row.n }), tool('phone.open', { package: AGENT })]); say('phone.connect:', await run.said(0, 500)); say('phone.open:', await run.said(1, 500));
   check(/Wi-Fi/.test(await run.said(0, 500)), 'the agent hears what it waits for'); sh(`am force-stop ${AGENT}`); sh('input keyevent 3');
   if (SDK >= 33) { await wifi(true); const from = Date.now(); check(await until(() => helper() !== '', 90_000, 1000), `on the known Wi-Fi it comes back by itself after ${((Date.now() - from) / 1000).toFixed(0)} s`); await sleep(6000); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`); }
+  else { await wifi(true); check(await byConnect(), 'on Wi-Fi again, Connect and Allow bring it back'); }
 });
 
 await step('10b more than a week away, then a restart', async () => {
+  if (SDK < 33) { say('not on Android 12: it asks the person after every restart anyway'); return; }
   await wifi(true); await online(90_000); sh('settings put global adb_allowed_connection_time 60000'); await sleep(65_000); await reboot(); check(await byHand(), 'the person unlocks it'); await sleep(45_000);
   say('notices:', sh('dumpsys notification --noredact | grep -o "Android has forgotten Autark[^)]*" | sort -u') || 'none', '| helper:', helper() || 'none'); check(/forgotten/.test(sh('dumpsys notification --noredact')), 'the phone says that Android has forgotten Autark');
   sh('cmd statusbar expand-notifications'); await sleep(1500); shot('forgotten-notice'); sh('cmd statusbar collapse'); check(await appAgain(), 'linked again');
