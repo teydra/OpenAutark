@@ -1,5 +1,6 @@
 """Takes debugging away from an emulator step by step and prints what still answers. Everything goes to out-proof/report.txt."""
 import os, re, subprocess, sys, time
+from xml.etree import ElementTree
 
 OUT = 'out-proof'; os.makedirs(OUT, exist_ok=True)
 PKG = 'com.autark.shellprobe'; LOG = f'/sdcard/Android/data/{PKG}/files/log.txt'
@@ -66,17 +67,18 @@ def picture(name):
 
 
 def tap(pattern):
-    sh('uiautomator dump /sdcard/ui.xml')
-    xml = sh('cat /sdcard/ui.xml')
-    for node in re.findall(r'<node [^>]*>', xml):
-        text = re.search(r' text="([^"]*)"', node).group(1)
-        if re.fullmatch(pattern, text, re.I):
-            x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
-            sh(f'input tap {(x1 + x2) // 2} {(y1 + y2) // 2}'); return text
-    texts = [t for t in re.findall(r' text="([^"]+)"', xml)]
-    say(f'  nothing to tap for {pattern}; on screen: {texts[:20]}')
+    # A real parser: Android puts a text that holds " into single quotes.
+    sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml')
+    try:
+        nodes = list(ElementTree.fromstring(sh('cat /sdcard/ui.xml').encode()).iter('node'))
+    except ElementTree.ParseError as e:
+        say(f'  no window dump: {e}'); return None
+    for node in nodes:
+        if re.fullmatch(pattern, node.get('text', ''), re.I):
+            x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
+            sh(f'input tap {(x1 + x2) // 2} {(y1 + y2) // 2}'); return node.get('text')
+    say(f"  nothing to tap for {pattern}; on screen: {[n.get('text') for n in nodes if n.get('text')][:20]}")
     return None
-
 
 def back():
     """Waits until the harness has its own adb again and the phone is up."""
@@ -105,7 +107,11 @@ work('streams', 'A streams', 60)
 say('\n## wireless debugging on, the first time on this Wi-Fi')
 show('wifi', "cmd wifi status | head -5")
 sh('settings put global adb_wifi_enabled 1'); time.sleep(4); picture('trust-dialog')
-say('tapped: ' + str(tap('.*always allow.*'))); time.sleep(1); say('tapped: ' + str(tap('allow'))); time.sleep(5)
+say('tapped: ' + str(tap('cancel'))); time.sleep(3)
+work('look', 'B the dialog was cancelled')
+work('trust', 'B the helper trusts this Wi-Fi itself'); picture('helper-trust')
+work('wifi-on', 'B the app switches wireless debugging on'); picture('after-helper-trust')
+show('what adb keeps', "dumpsys adb | grep -iE 'wifi|bssid|trusted|keystore|connected' | head -20")
 work('look', 'B wireless debugging on')
 work('find', 'B find the port', 60)
 show('listening', "cat /proc/net/tcp /proc/net/tcp6 | awk '$4==\"0A\"'")

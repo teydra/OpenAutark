@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['31', '34', '36', 'newest']
+        api: ['30', '31', '34', '36', '37.0']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -37,9 +37,10 @@ jobs:
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           yes | sdkmanager --install "$image" emulator platform-tools "platforms;android-36" "build-tools;36.0.0" >/dev/null
           echo no | avdmanager create avd -n proof -k "$image" -d pixel_6 --force
+          cat ~/.android/avd/proof.avd/config.ini | grep -iE 'image|abi'
           printf 'hw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/proof.avd/config.ini
           nohup emulator -avd proof -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 4096 -cores 4 > emulator.log 2>&1 &
-          timeout 300 adb wait-for-device
+          timeout 600 adb wait-for-device || { tail -60 emulator.log; exit 1; }
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
           sleep 20; adb shell getprop ro.build.fingerprint
       - name: Probe app

@@ -61,6 +61,7 @@ public final class Work extends Service {
   private void act(String todo, String label) throws Exception {
     if (todo.equals("look")) look(label);
     else if (todo.equals("streams")) streams(label);
+    else if (todo.equals("trust")) { say(this, "[" + label + "] " + ask(Helper.TRUST, null)); Thread.sleep(3000); look(label); put("adb_wifi_enabled", 0); Thread.sleep(2000); }
     else if (todo.equals("wifi-on")) { put("adb_wifi_enabled", 1); Thread.sleep(6000); look(label); }
     else if (todo.equals("wifi-off")) { put("adb_wifi_enabled", 0); Thread.sleep(4000); look(label); }
     else if (todo.equals("usb-off-on")) { put("adb_enabled", 0); Thread.sleep(8000); look(label + " (USB debugging off)"); put("adb_enabled", 1); Thread.sleep(8000); look(label + " (USB debugging on again)"); }

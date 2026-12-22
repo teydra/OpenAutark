@@ -17,7 +17,7 @@ import java.lang.reflect.Method;
 /** Runs as `shell` through app_process, hands its Binder to the app and answers only the app. */
 public final class Helper extends Binder {
   static final String AUTHORITY = "com.autark.shellprobe.door";
-  static final int HELLO = 1, EXEC = 2, PIPE_HERE = 3, PAIR_HERE = 4, PAIR_THERE = 5, EXIT = 6;
+  static final int HELLO = 1, EXEC = 2, PIPE_HERE = 3, PAIR_HERE = 4, PAIR_THERE = 5, EXIT = 6, TRUST = 7;
   static int app;
 
   public static void main(String[] args) throws Exception {
@@ -90,6 +90,22 @@ public final class Helper extends Binder {
     return out.toString("UTF-8").trim();
   }
 
+  /** Trusts the access point the phone is on, without Android's dialog; 17 also takes the network's name. */
+  static String trust() throws Exception {
+    String status = exec("cmd wifi status");
+    java.util.regex.Matcher b = java.util.regex.Pattern.compile("BSSID: ([0-9a-fA-F:]{17})").matcher(status), s = java.util.regex.Pattern.compile("connected to \"([^\"]*)\"").matcher(status);
+    if (!b.find()) return "no BSSID in: " + status;
+    String ssid = s.find() ? s.group(1) : "";
+    IBinder adb = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "adb");
+    Object manager = Class.forName("android.debug.IAdbManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, adb);
+    for (Method m : Class.forName("android.debug.IAdbManager").getMethods()) {
+      if (!m.getName().equals("allowWirelessDebugging")) continue;
+      if (m.getParameterTypes().length == 2) m.invoke(manager, true, b.group(1)); else m.invoke(manager, true, b.group(1), ssid);
+      return "allowWirelessDebugging with " + m.getParameterTypes().length + " arguments for " + b.group(1) + " " + ssid;
+    }
+    return "no allowWirelessDebugging";
+  }
+
   static void echo(FileDescriptor fd) {
     new Thread(() -> {
       byte[] b = new byte[65536];
@@ -122,6 +138,7 @@ public final class Helper extends Binder {
           return true;
         }
         case PAIR_THERE: echo(ParcelFileDescriptor.CREATOR.createFromParcel(in).getFileDescriptor()); keep.add(in); return true;
+        case TRUST: out.writeString(trust()); return true;
         case EXIT: new Thread(() -> { try { Thread.sleep(200); } catch (InterruptedException ignored) { } System.exit(0); }).start(); return true;
         default: return super.onTransact(code, in, out, flags);
       }
