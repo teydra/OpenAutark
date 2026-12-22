@@ -53,7 +53,7 @@ const read = (page) => page.evaluate(() => [...document.querySelectorAll('#setti
   name: person.querySelector('h4')?.textContent ?? '', you: Boolean(person.querySelector('.device-you')), face: Boolean(person.querySelector('.device-person-head .avatar')),
   rows: [...person.querySelectorAll('.device-row')].map((row) => ({
     name: row.querySelector('.device-name')?.textContent, here: row.querySelector('.device-here')?.textContent, under: row.classList.contains('under'),
-    state: row.querySelector('.device-state')?.textContent, facts: row.querySelector('.device-facts')?.textContent,
+    state: row.querySelector('.device-state > span:last-child')?.textContent, facts: row.querySelector('.device-facts')?.textContent,
     beside: (() => { const more = row.querySelector('.device-more'); return !more || more.getBoundingClientRect().top < row.querySelector('.set-row-hint').getBoundingClientRect().bottom; })(),
   })),
 })));
@@ -132,6 +132,7 @@ test('Settings › Devices lists each person with their devices, the phone in th
     assert.equal(rows.length, 12, 'every device once');
     assert.deepEqual(rows.filter((row) => row.here).map((row) => row.name), [MODEL], 'one mark');
     assert.deepEqual([rows[0].here, rows[0].state, rows[1].name, rows[1].under], ['This phone', 'Connected now', 'Linux on Galaxy', true], 'the phone in the hand first, its PC under it');
+    assert.ok(await many.page.evaluate(() => document.querySelector('#settings-devices').compareDocumentPosition(document.querySelector('#settings-add-device')) & Node.DOCUMENT_POSITION_FOLLOWING), 'the devices before the codes for new ones');
     const twins = rows.filter((row) => row.name === MODEL);
     assert.ok(twins.length === 2 && twins.every((row) => /Added /.test(row.facts)) && twins[0].facts !== twins[1].facts, 'two of one model differ');
     assert.match(twins[1].state, /^Last seen /, 'a stored "online" of a phone is not believed');

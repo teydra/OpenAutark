@@ -265,7 +265,7 @@ export const hereMark = (kind: Device['kind']): string => (kind === 'phone' ? 'T
 /** Above the devices nobody is known for, once a person stands above others. */
 export const NOBODYS_DEVICES = 'Other devices';
 /** What the PC inside the phone it stands under is. */
-export const INSIDE_THIS = 'Linux inside this phone’s Autark app, no screen or browser';
+export const INSIDE_THIS = 's’s Autark app, no screen or browser';
 
 type Named = Pick<Device, 'id' | 'name' | 'kind' | 'caps' | 'status'>;
 /** 22.12.2026: a PC inside a phone's Autark app (caps.onPhone) says which phone: the list shows the two as two devices. */

@@ -2,15 +2,15 @@
 // "Agents on this phone" (the full Android app only): the phone's own switch for agents (PhoneAgentsGroup.tsx).
 // "This phone" (a phone or browser only): install, notifications, forget; where the app has no such switch also shared files and
 // "Run agents on this phone" (PhonePcRow.tsx).
-// "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
-// with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
-// others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
-// Last, "Join code" (InviteRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
 // "Devices" (2.1.163): each person with their picture, the one using this page first, and below them their devices
 // (device-people.ts), this one first and marked; a PC inside a phone's app stands under its phone. A row says whether the device
 // is connected now, else when it was last seen, and below that what it is. Its "…" / right-click menu: Rename, Agents off
 // (COMM_ONLY), Belongs to (BelongsTo.tsx), Wake, Remove; a PC's row names its security mode, the same on every device, and a
 // member's PC's has Security… on a CEO's device (2.1.83).
+// "Add a device" (above the devices while one asks to join): those asking, then the Company ID (new people) and My ID (more devices of the same person), each
+// with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
+// others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
+// Last, "Join code" (InviteRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
 // "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
 // "Cloud machine" (CloudMachineRows.tsx, 2.1.107) last: it is no device, so it has a group of its own.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
@@ -76,6 +76,9 @@ function useDevices() {
   return { data: keeps && data && !(open && answered) ? unreachableView(data) : data, error: data ? null : deviceList.error.value };
 }
 
+/** "14:02", "Yesterday", "Mon"; older than that the month as a word, as in "Added Dec 14": 12/03 reads as two different days. */
+const seenTime = (at: number): string => (Date.now() - at < 6 * 86_400_000 ? listTime(at) : dayMonth(at));
+
 const deviceIcon = (device: Device): IconName => (device.kind === 'phone' ? 'device-mobile' : device.kind === 'browser' ? 'globe' : device.caps.onPhone ? 'terminal-window' : 'monitor');
 
 /** One device, and below a phone the PC inside its app (`under`: it is that PC). */
@@ -121,8 +124,8 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; wakes: boolean; unde
     ? <input ref={field} class="set-input" aria-label="Device name" maxLength={60} defaultValue={device.name}
       onBlur={(event) => finish(event.currentTarget.value)}
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = device.name; event.currentTarget.blur(); } }} />
-    : <><Icon name={deviceIcon(device)} size={20} class="device-icon" /> {device.n !== undefined && <span class="device-n" title={`Device ${device.n}`}>{device.n}</span>} <span class="device-name">{device.name}</span> {here && <span class="device-here">{hereMark(device.kind)}</span>}</>;
-  const state = deviceState(device, listTime, { here, open: rpc.status.value === 'open' });
+    : <><Icon name={deviceIcon(device)} size={20} class="device-icon" /> {device.n !== undefined && <span class="device-n" title={`Device ${device.n}`}>{device.n}</span>} <span class="device-name">{device.name}</span></>;
+  const state = deviceState(device, seenTime, { here, open: rpc.status.value === 'open' });
   // "Agents off" counts now, so it stands with the state; the rest is quiet
   const off = !commOnly ? '' : !onPhone ? COMM_ONLY : device.kind === 'phone' ? phoneSwitchHint(now) : '';
   const facts = [
@@ -133,8 +136,8 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; wakes: boolean; unde
   ].filter(Boolean).join(' · ');
   const hint = (
     <>
-      <span class="device-state"><span class={`dot ${state.dot}`} aria-hidden="true" /><span>{[state.text, off].filter(Boolean).join(' · ')}</span></span>
-      <span class="device-facts" title={facts}>{facts}</span>
+      <span class="device-state">{here && <span class="device-here">{hereMark(device.kind)}</span>}<span class={`dot ${state.dot}`} aria-hidden="true" /><span>{[state.text, off].filter(Boolean).join(' · ')}</span></span>
+      <span class="device-facts">{facts}</span>
     </>
   );
   return (<>
@@ -227,16 +230,20 @@ export function DevicesGroup() {
   const ceo = remote.data?.self.ceo === true;
   const persons = devicePeople(devices.data ?? [], { desktop: platform === 'desktop', session: session.value, people: people.value });
   const wakes = wakesFromHere(rpc.status.value === 'open', ownWay()); // a Wake pressed here has a way to go
+  // the devices come before the codes for new ones; one that asks to join right now waits for an answer, so it goes first
+  const asking = (remote.data?.incoming ?? []).length > 0;
+  const add = can('remote.state') && <AddRows key="add" remote={remote.data} relay={relay.data} />;
   return (
     <>
       {platform !== 'desktop' && <PhoneAgentsGroup ceo={ceo} />}
       {platform !== 'desktop' && <BrowserRows ceo={ceo} />}
-      {can('remote.state') && <AddRows remote={remote.data} relay={relay.data} />}
+      {asking && add}
       {can('devices.list') && (
         <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined}>
           {persons.map((person) => <PersonDevices key={person.key} person={person} named={persons.length > 1} ceo={ceo} wakes={wakes} />)}
         </Group>
       )}
+      {!asking && add}
       {can('folders.list') && <SyncedFolders />}
       {can('cloud.list') && <CloudMachineRows />}
     </>
