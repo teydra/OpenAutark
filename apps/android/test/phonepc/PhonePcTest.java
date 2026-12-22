@@ -14,7 +14,7 @@ import java.util.zip.GZIPOutputStream;
 
 /**
  * The parts of the phone's Linux that need no phone: the archive reader, the pinned images and proot's command line. Run by
- * .github/workflows/phone-pc.yml. "image <abi>" prints that image's address and hash, "command <libraries> <root> <temp> <line>" the exact
+ * .github/workflows/phone-pc.yml. "image <abi>" prints that image's address and hash, "command <libraries> <root> <home> <temp> <line>" the exact
  * command line, for the run of the arm64 build on a plain Linux.
  */
 public final class PhonePcTest {
@@ -22,8 +22,8 @@ public final class PhonePcTest {
 
     public static void main(String[] args) throws Exception {
         if (args.length == 2 && args[0].equals("image")) { LinuxImage image = LinuxImage.forAbis(args[1]); System.out.println(image.url() + " " + image.sha256 + " " + String.join(",", LinuxImage.PACKAGES)); return; }
-        if (args.length == 5 && args[0].equals("command")) {
-            for (String part : LinuxCommand.argv(new File(args[1]), new File(args[2]), new File(args[3]), Arrays.asList("/bin/sh", "-c", args[4]))) System.out.print(part + "\0");
+        if (args.length == 6 && args[0].equals("command")) {
+            for (String part : LinuxCommand.argv(new File(args[1]), new File(args[2]), new File(args[3]), new File(args[4]), Arrays.asList("/bin/sh", "-c", args[5]))) System.out.print(part + "\0");
             return;
         }
         archive();
@@ -93,10 +93,11 @@ public final class PhonePcTest {
 
     private static void commandLine() {
         File libraries = new File("/data/app/x/lib/arm64");
-        List<String> line = LinuxCommand.argv(libraries, new File("/data/root"), new File("/data/tmp"), Arrays.asList("/bin/sh", "-c", "echo $HOME; ls"));
+        List<String> line = LinuxCommand.argv(libraries, new File("/data/root"), new File("/data/home"), new File("/data/tmp"), Arrays.asList("/bin/sh", "-c", "echo $HOME; ls"));
         equal(new File(libraries, "libproot.so").getPath(), line.get(0));
         equal("echo $HOME; ls", line.get(line.size() - 1));
         equal(new File("/data/root").getPath(), line.get(line.indexOf("-r") + 1));
+        check(line.contains(new File("/data/home").getPath() + ":/root") && line.contains("HOME=/root"), "people's work is the home inside, beside the Linux");
         int env = line.indexOf("/usr/bin/env");
         equal("-i", line.get(env + 1));
         check(line.indexOf("/bin/sh") > env, "the command comes after the clean environment");

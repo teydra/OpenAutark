@@ -15,10 +15,13 @@ import java.util.Map;
  * environment on to what runs inside.
  */
 final class LinuxCommand {
+    /** Where the folder for people's work (LinuxHome.home) stands inside: the home of the one user there, so what an agent keeps in "~"
+     *  – sign-ins, git's settings, clones – stays when the Linux itself is rebuilt. ssh takes this path from /etc/passwd, not from $HOME. */
+    static final String HOME = "/root";
     static final String PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
     /** libproot.so … env -i … command. `nativeLibraries` is ApplicationInfo.nativeLibraryDir. */
-    static List<String> argv(File nativeLibraries, File root, File temp, List<String> command) {
+    static List<String> argv(File nativeLibraries, File root, File home, File temp, List<String> command) {
         List<String> line = new ArrayList<>();
         Collections.addAll(line, new File(nativeLibraries, "libproot.so").getPath(),
             "--kill-on-exit",   // an agent's background processes end with it, so none is left for Android to count
@@ -27,9 +30,9 @@ final class LinuxCommand {
             "-r", root.getPath(),
             "-b", "/dev", "-b", "/dev/urandom:/dev/random", "-b", "/proc", "-b", "/sys",
             "-b", "/proc/self/fd:/dev/fd", "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
-            "-b", temp.getPath() + ":/dev/shm",
-            "-w", "/root", "/usr/bin/env", "-i",
-            "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color", "TMPDIR=/tmp", "PATH=" + PATH);
+            "-b", temp.getPath() + ":/dev/shm", "-b", home.getPath() + ":" + HOME,
+            "-w", HOME, "/usr/bin/env", "-i",
+            "HOME=" + HOME, "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color", "TMPDIR=/tmp", "PATH=" + PATH);
         line.addAll(command);
         return line;
     }

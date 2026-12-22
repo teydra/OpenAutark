@@ -31,8 +31,8 @@ import java.util.List;
 /**
  * The phone's Linux on disk (docs/PHONE_RUNTIME.md): fetched once, checked, unpacked into the app's own folder outside backups,
  * filled with Node, git and the shell tools, and given this app version's Autark runtime.
- * Owns: <no_backup>/phonepc – root (the Linux), tmp, logs – and the stamp that marks it complete. A start that broke off begins
- * again from nothing, because a half unpacked Linux cannot be told from a whole one.
+ * Owns: <no_backup>/phonepc – root (the Linux), home (people's work, /root inside), tmp, logs – and the stamp that marks it complete. A
+ * start that broke off begins again from nothing, because a half unpacked Linux cannot be told from a whole one; home stays then.
  * Never: runs on the main thread, keeps a download with a wrong hash, or touches a file outside its folder.
  */
 final class LinuxHome {
@@ -43,6 +43,8 @@ final class LinuxHome {
     private static final String RUNTIME_ASSET = "phonepc/autark-runtime.tgz";
 
     final File root;
+    /** People's work: the runtime's data, workspaces, clones, sign-ins. Beside root, so no rebuild touches it; inside it is LinuxCommand.HOME. */
+    final File home;
     final File temp;
     final File logs;
     private final Context context;
@@ -53,11 +55,13 @@ final class LinuxHome {
         this.context = context.getApplicationContext();
         base = new File(this.context.getNoBackupFilesDir(), "phonepc");
         root = new File(base, "root");
+        home = new File(base, "home");
         temp = new File(base, "tmp");
         logs = new File(base, "logs");
         nativeLibraries = new File(this.context.getApplicationInfo().nativeLibraryDir);
         logs.mkdirs();
         temp.mkdirs();
+        home.mkdirs();
     }
 
     /** Everything in place, or an exception that says what is not. */
@@ -98,7 +102,7 @@ final class LinuxHome {
 
     /** Runs a command in the Linux and writes what it says into `log`; the answer is its exit code. */
     int run(List<String> command, File log) throws IOException, InterruptedException {
-        ProcessBuilder builder = new ProcessBuilder(LinuxCommand.argv(nativeLibraries, root, temp, command));
+        ProcessBuilder builder = new ProcessBuilder(LinuxCommand.argv(nativeLibraries, root, home, temp, command));
         builder.environment().clear();
         builder.environment().putAll(LinuxCommand.environment(nativeLibraries, temp));
         builder.directory(base).redirectErrorStream(true).redirectOutput(log);
