@@ -89,7 +89,7 @@ const STYLE = ':root{color-scheme:light dark;--line:color-mix(in srgb,CanvasText
   + 'body{font:13px -apple-system,system-ui,sans-serif;margin:0;padding:18px 20px;line-height:1.4;background:Canvas;color:CanvasText;overflow-wrap:anywhere;cursor:default;user-select:none}'
   + 'h1{font-size:15px;margin:0 0 6px}p{margin:0 0 10px}small,.quiet{color:var(--soft);font-size:12px}ul{list-style:none;margin:0 0 12px;padding:0;border:1px solid var(--line);border-radius:10px}'
   + 'li{padding:10px 12px}li+li{border-top:1px solid var(--line)}.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.row small{display:block}'
-  + 'button{font:inherit;padding:4px 14px;border-radius:6px;white-space:nowrap}button.main{background:#0a64d8;color:#fff;border:1px solid #0a64d8}'
+  + 'button{font:inherit;padding:4px 14px;border-radius:6px;white-space:nowrap;border:1px solid var(--line);background:color-mix(in srgb,CanvasText 7%,Canvas);color:inherit}button.main{background:#0a64d8;color:#fff;border-color:#0a64d8}'
   + '.tick{color:light-dark(#1a7f37,#4ac26b);font-weight:600;white-space:nowrap}.buttons{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:14px}'
   + '.guide{margin-top:10px}.guide p{margin:8px 0 0}.guide p button{padding:1px 8px}'
   + '.picture{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:color-mix(in srgb,CanvasText 4%,Canvas)}.picture .name{padding:6px 10px;font-weight:600;border-bottom:1px solid var(--line)}'
