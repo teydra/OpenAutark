@@ -361,6 +361,8 @@ export interface DetectionReport {
   envKeys: string[]; // names of provider env vars that are set (never values; ENV_KEY_PROVIDERS)
   found?: FoundLogin[]; // 17.11.2026: plan logins offered, not adopted (FoundLogin); absent in an old report
   tailscale?: { running: boolean; dnsName?: string };
+  /** Task 2.1.101: this runtime is Autark's Linux on a phone – of the plan programs only those in PHONE_CLI_DOWNLOADS run there. */
+  phone?: true;
   checkedAt: number;
 }
 

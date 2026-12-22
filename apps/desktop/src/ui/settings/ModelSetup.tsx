@@ -8,11 +8,13 @@
 // check-again line where the scan says so. Last the other keys and servers (Settings: account rows; first run:
 // ConnectionRow.tsx with Enter again / Remove) and the provider key variables set on this PC (Use).
 // 09.12.2026 (Sara's student run): on the first run a plan is named as the person knows it – "ChatGPT plan", not "Codex".
+// On a phone (task 2.1.101, report.phone) only the programs that run there have a tile, and a plan login that came by sync
+// gets its program from its row (`download`).
 // Owns: this layout, its PC scan (accounts.detect, again after a plan flow) and which form is open. Never: a flow's steps (plan-setup.ts).
 
 import { useEffect, useState } from 'preact/hooks';
 import { keyFitsPlan, PLAN_KEY_SERVICE } from '../../shared/model/providers-connect.ts';
-import { envKeyProvider, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
+import { envKeyProvider, PHONE_CLI_DOWNLOADS, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
@@ -32,6 +34,7 @@ import { ActionButton, Row, useBusy } from './controls.tsx';
 import type { FormKind } from './endpoint.ts';
 import { foundText } from './extra-usage.ts';
 import { awayAsk } from './away-sign-in.ts';
+import { watchCliInstalls } from './phone-clis.ts';
 import { detectedView, groupAccounts, needsSignIn, PC_CLIS, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
 
 type Cli = DetectionReport['clis'][number];
@@ -109,6 +112,7 @@ export function ModelSetup(props: { connections?: boolean }) {
   const declined = JSON.stringify(settings.value?.preferences.declinedLogins ?? []);
   const ids = accounts.value.map((account) => account.id).sort().join();
   useEffect(() => { void scan(); }, [declined, ids]);
+  useEffect(watchCliInstalls, []); // an install that already runs on the phone shows on its row
   usePlanRescan(() => void scan(true), () => report);
   const running = useAccountsRunning();
   const cliOf = (provider: string) => report?.clis.find((entry) => entry.provider === provider);
@@ -135,6 +139,7 @@ export function ModelSetup(props: { connections?: boolean }) {
 
   const flow = planFlow.value;
   const all = accounts.value;
+  const programs = report?.phone ? PC_CLIS.filter((provider) => PHONE_CLI_DOWNLOADS[provider]) : PC_CLIS;
   const plans = PC_CLIS.map((provider) => ({ provider, list: groupAccounts(all.filter((account) => account.provider === provider && account.auth === 'cli'))[0]?.accounts ?? [] }));
   const shown = new Map(plans.flatMap(({ list }) => list.map((account) => [account.id, account] as const)));
   const keys = all.filter((account) => account.auth !== 'cli' && providerGroup(account.provider) !== 'plans');
@@ -153,7 +158,7 @@ export function ModelSetup(props: { connections?: boolean }) {
     <ConnectionForm key={`${editor.kind} ${editor.plan?.accountId ?? ''} ${editor.again?.service ?? ''}`} kind={editor.kind} onDone={() => setEditor(null)}
       {...(editor.plan ? { plan: editor.plan } : editor.again ? { again: editor.again } : editor.kind === 'local' && server ? { found: server } : {})} />
   );
-  const tiles: Tile[] = [...PC_CLIS, 'api', 'local'];
+  const tiles: Tile[] = [...programs, 'api', 'local'];
   const status = flow.view?.text ?? note ?? '';
 
   const found = report?.found ?? [];
@@ -166,6 +171,7 @@ export function ModelSetup(props: { connections?: boolean }) {
     const cli = cliOf(provider);
     const rows = runningFirst(list, running).flatMap((account) => [
       <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} planNames={props.connections}
+        {...(cli?.download && !cli.path ? { download: cli.download, onInstalled: () => void scan(true) } : {})}
         onAddKey={() => setEditor({ kind: 'api', plan: { accountId: account.id, login: account.email ?? account.label, ...(PLAN_KEY_SERVICE[provider] ? { service: PLAN_KEY_SERVICE[provider] } : {}) } })} />,
       ...keys.filter((key) => parentOf(key)?.id === account.id).map((key) => <div key={`linked ${key.id}`} class="account-linked">{keyRow(key)}</div>),
       form(account.id),

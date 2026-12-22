@@ -77,6 +77,32 @@ test('ChatGPT plan with a missing CLI: one add call installs and signs in (no se
   assert.equal(h.focus.size, 0);
 });
 
+test('on a phone (2.1.101): the program is asked for and fetched before the add, a no or a failure starts no sign-in', async () => {
+  const size = { fetchMb: 155, keepMb: 415 };
+  const onPhone = { ...report([{ provider: 'codex', download: size }]), phone: true as const };
+  const order: unknown[] = [];
+  const h = harness({ report: onPhone });
+  h.env.fetch = async (provider, asked, tell) => { order.push([provider, asked, h.calls.length]); tell('Getting Codex: 5 of 155 MB'); return true; };
+  const deadlines: number[] = [];
+  h.env.deadline = (ms) => { deadlines.push(ms); return () => undefined; };
+  const flow = startPlanSetup('codex', h.env);
+  await until(() => h.waits() === 1, 'the sign-in waits for the browser');
+  assert.deepEqual([order, h.calls], [[['codex', size, 0]], [['add', 'codex']]]);
+  assert.ok(h.views.some((view) => view.step === 'install' && view.text === 'Getting Codex: 5 of 155 MB'));
+  assert.ok(!h.views.some((view) => view.text.startsWith('Installing')), 'it is there already when the add runs');
+  assert.deepEqual(deadlines, [START_WAIT_MS], 'the download has no deadline here');
+  flow.cancel();
+
+  const no = harness({ report: onPhone });
+  no.env.fetch = async () => false;
+  assert.deepEqual(await startPlanSetup('codex', no.env).done, { ok: false, reason: 'cancelled', message: '' });
+  const full = harness({ report: onPhone });
+  full.env.fetch = async () => { throw new Error('Not enough room on this phone.'); };
+  assert.deepEqual(await startPlanSetup('codex', full.env).done, { ok: false, reason: 'install', message: 'Not enough room on this phone.' });
+  assert.deepEqual([full.views.at(-1)!.text, full.views.at(-1)!.tone], ['Not enough room on this phone.', 'error']);
+  assert.deepEqual([no.calls, full.calls], [[], []]);
+});
+
 test('both plan buttons add a new account in every existing account state, then add another on the next click', async () => {
   const states: Account['state'][] = ['ok', 'needs_login', 'cooling', 'error', 'disabled', 'unknown'];
   for (const provider of ['claude', 'codex'] as const) {

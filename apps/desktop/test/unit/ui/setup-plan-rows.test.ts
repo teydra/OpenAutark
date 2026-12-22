@@ -21,7 +21,7 @@ const STUBS: Record<string, string> = {
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const accounts = signal([]); export const settings = signal({ preferences: {} }); export const signInFailures = signal({});
     export const forgetSignInFailure = () => {}; export const loadModels = async () => {};`,
-  'lib/rpc.ts': `export const rpc = { call: (method, params) => {
+  'lib/rpc.ts': `export const rpc = { on: (event, heard) => { listeners[event] = heard; return () => {}; }, call: (method, params) => {
       calls.push([method, params?.provider ?? params?.key, ...(params?.detected ? ['detected'] : []), ...(params?.force ? ['force'] : [])]);
       if (method === 'accounts.declineFound' || method === 'accounts.useFound') {
         const found = report.found.flatMap((f) => f.key !== params.key ? [f] : method === 'accounts.declineFound' ? [{ ...f, declined: true }] : []);
@@ -30,6 +30,7 @@ const STUBS: Record<string, string> = {
       }
       if (method === 'accounts.detect') return Promise.resolve({ ...report });
       if (method === 'accounts.list') return Promise.resolve(list);
+      if (method === 'accounts.install') return new Promise((resolve) => { listeners.installed = () => resolve({ ok: true }); });
       return new Promise(() => {}); // an install or a sign-in stays under way
     } };`,
   'lib/ui.tsx': `import { h } from 'preact';
@@ -39,7 +40,7 @@ const STUBS: Record<string, string> = {
     export const ActionButton = (p) => h('button', { onClick: p.onClick }, p.label);
     export const Row = (p) => h('div', { class: 'set-row' }, h('div', { class: 'set-row-label' }, p.label), h('div', { class: 'set-row-hint' }, p.hint), p.children);`,
   'settings/accounts-running.ts': 'export const useAccountsRunning = () => ({});',
-  'lib/dialog.tsx': empty('choose'),
+  'lib/dialog.tsx': `export const choose = () => null; export const confirm = async (question) => { calls.push(['confirm', question.title, question.body]); return answer.yes; };`,
   'lib/icons.tsx': empty('Icon', 'EngineIcon'),
   'lib/toasts.ts': empty('pushToast'),
   'lib/platform.ts': empty('openExternal'),
@@ -51,7 +52,7 @@ const STUBS: Record<string, string> = {
   'settings/account-forms.tsx': `import { h } from 'preact';
     export const ConnectionForm = (p) => h('div', { class: 'connection-form', 'data-form': [p.kind, p.plan?.accountId, p.again ? 'again' : undefined].filter(Boolean).join(' ') });`,
   'settings/AccountRow.tsx': `import { h } from 'preact';
-    export const AccountRow = (p) => h('div', { class: 'account-row' }, p.account.label, p.onAddKey && h('button', { class: 'add-key', onClick: p.onAddKey }, '+ API key'));`,
+    export const AccountRow = (p) => h('div', { class: 'account-row' }, p.account.label, p.download && h('i', { class: 'row-download' }, String(p.download.fetchMb)), p.onAddKey && h('button', { class: 'add-key', onClick: p.onAddKey }, '+ API key'));`,
   'settings/ConnectionRow.tsx': `import { h } from 'preact';
     export const ConnectionRow = (p) => h('div', { class: 'connection-row' }, p.account.label, h('button', { class: 'enter-again', onClick: () => p.onAgain({ kind: 'api', service: 'openai' }) }, 'Enter again'));`,
 };
@@ -113,14 +114,15 @@ async function until(check: () => boolean, label: string): Promise<void> {
 }
 
 /** By default the three plan programs missing from the PC; `found`: logins to offer, `clis`: the scan's programs, `list`: the accounts. */
-async function setup(props: object, more: { found?: object[]; clis?: object[]; list?: object[] } = {}) {
+async function setup(props: object, more: { found?: object[]; clis?: object[]; list?: object[]; phone?: true; yes?: boolean } = {}) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), { body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data) });
   const calls: unknown[] = [];
-  const report = { clis: more.clis ?? [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'antigravity' }], localServers: [], envKeys: [], found: more.found ?? [], checkedAt: 1 };
+  const report = { clis: more.clis ?? [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'antigravity' }], localServers: [], envKeys: [], found: more.found ?? [], checkedAt: 1, ...(more.phone ? { phone: true } : {}) };
+  const listeners: Record<string, (event?: unknown) => void> = {};
   /** The flow's six-minute install deadline must not keep the test process alive. */
   const timer = (run: () => void, ms?: number) => { const id = setTimeout(run, ms); (id as unknown as { unref?: () => void }).unref?.(); return id; };
-  const context: Record<string, any> = { document, console, calls, report, list: more.list ?? [], setTimeout: timer, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => timer(run, 0), cancelAnimationFrame: clearTimeout };
+  const context: Record<string, any> = { document, console, calls, report, listeners, answer: { yes: more.yes ?? true }, list: more.list ?? [], setTimeout: timer, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => timer(run, 0), cancelAnimationFrame: clearTimeout };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const root = body.appendChild(new Node('div'));
@@ -141,10 +143,47 @@ async function setup(props: object, more: { found?: object[]; clis?: object[]; l
   const button = (text: string) => buttonsIn(root).find((one) => one.textContent === text)!;
   await until(() => calls.some((call) => (call as string[])[0] === 'accounts.list'), 'the scan is in');
   await tick();
-  return { rows, tiles, names, tile, status, part, calls, forms, button, buttonsIn, withClass, root };
+  return { rows, tiles, names, tile, status, part, calls, forms, button, buttonsIn, withClass, root, listeners };
 }
 
 const shown = (rows: Array<{ label: string; hint: string; buttons: Node[] }>) => rows.map((row) => [row.label, row.hint, row.buttons.map((button) => button.textContent).join(', ')]);
+/** The scan of Autark's Linux on a phone, with neither program there. */
+const ON_PHONE = { phone: true as const, clis: [{ provider: 'claude', download: { fetchMb: 160, keepMb: 330 } }, { provider: 'codex', download: { fetchMb: 155, keepMb: 415 } }, { provider: 'antigravity' }] };
+
+test('on a phone (2.1.101): only what runs there has a tile, and Claude is fetched after a yes to its size, with its progress in the line', async () => {
+  const page = await setup({ connections: true }, ON_PHONE);
+  assert.deepEqual(page.names(), ['Claude plan', 'ChatGPT plan', 'API key', 'Local server']);
+  page.tile('Claude plan').click();
+  await until(() => Boolean(page.listeners.installed), 'the install was asked for');
+  const said = page.calls.slice(-2) as string[][];
+  assert.deepEqual(said[0], ['confirm', 'Get Claude Code?', 'It then runs on this phone. The download is about 160 MB, and it takes about 330 MB of storage. Wi-Fi is best.']);
+  assert.equal(said[1]![0], 'accounts.install');
+  page.listeners['account.installing']!({ provider: 'claude', state: 'downloading', done: 45_000_000, total: 160_000_000 });
+  await until(() => page.status() === 'Getting Claude Code: 45 of 160 MB', 'the line says how far it is');
+  page.listeners['account.installing']!({ provider: 'claude', state: 'unpacking', done: 160_000_000, total: 160_000_000 });
+  await until(() => page.status() === 'Unpacking Claude Code…', 'and that it unpacks');
+  assert.ok(!page.calls.some((call) => (call as string[])[0] === 'accounts.add'), 'no sign-in before the program is there');
+  page.listeners.installed!();
+  await until(() => page.calls.some((call) => (call as string[])[0] === 'accounts.add'), 'then it signs in');
+});
+
+test('on a phone: a no fetches nothing and the tile works again', async () => {
+  const page = await setup({}, { ...ON_PHONE, yes: false });
+  page.tile('Codex').click();
+  await until(() => page.calls.some((call) => (call as string[])[0] === 'confirm'), 'the person was asked');
+  await until(() => page.tile('Codex').attributes['aria-busy'] !== 'true', 'the tile is free again');
+  assert.ok(!page.calls.some((call) => ['accounts.install', 'accounts.add'].includes((call as string[])[0]!)));
+  assert.equal(page.status(), '');
+});
+
+test('on a phone: a plan that came by sync gets its program from its own row', async () => {
+  const list = [{ id: 'acc_1', provider: 'claude', auth: 'cli', label: 'Claude Max', enabled: true, state: 'error', priority: 0, detected: false, createdAt: 1 }];
+  const missing = await setup({}, { ...ON_PHONE, list });
+  assert.deepEqual(missing.withClass(missing.root, 'row-download').map((one) => one.textContent), ['160']);
+  const there = await setup({}, { phone: true, clis: [{ provider: 'claude', path: '/root/.autark/programs/claude' }], list });
+  assert.equal(there.withClass(there.root, 'row-download').length, 0);
+});
+
 const OTHERS = ['Grok Build', 'Kimi Code', 'Gemini CLI', 'Copilot CLI', 'API key', 'Local server'];
 
 test('the first run: nine tiles, a plan named as the person knows it, no row per missing plan', async () => {

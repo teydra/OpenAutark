@@ -81,6 +81,7 @@ export async function detect(deps: DetectDeps): Promise<DetectionReport> {
   return {
     clis, localServers, tailscale,
     envKeys: ENV_KEYS.filter((name) => Boolean(env[name]?.trim())),
+    ...(deps.phone ? { phone: true as const } : {}),
     checkedAt: (deps.now ?? Date.now)(),
   };
 }
