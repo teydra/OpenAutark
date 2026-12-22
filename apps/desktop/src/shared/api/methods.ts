@@ -24,6 +24,7 @@ import './methods-providers.ts';
 import './methods-security.ts';
 import './methods-security-mode.ts';
 import './methods-texts.ts';
+import './methods-cloud.ts';
 import './methods-devices.ts';
 import './methods-app.ts';
 import './methods-media.ts';

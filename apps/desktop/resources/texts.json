@@ -62,9 +62,9 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 4,
-   "sha256": "73754c94f1fd1c76fc6307b5f4b0fe7f2b6fbd5c6f5144e58aba5a2e2a58617b",
-   "minApp": "0.3.70"
+   "v": 7,
+   "sha256": "bf40bbc563d13a270b700d73b1262ce753c2416ec814b640052d5ec2651dd3b2",
+   "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
    "v": 1,
@@ -277,8 +277,8 @@
    ]
   },
   "skills/autark/doctor.md": {
-   "v": 1,
-   "sha256": "ba2cfc3f2d0f7b03b2efd9d4de39fc84cf5e57e8e389da3816712fe9c19e3c0e",
+   "v": 3,
+   "sha256": "8ac73fcbdb0821d68d77ec39bb548f7cbbd29eddbb11c3d4c9b5261f986c0ca0",
    "minApp": "0.3.75",
    "uses": [
     "accounts.sign_in",
@@ -401,8 +401,8 @@
    ]
   },
   "skills/chats/SKILL.md": {
-   "v": 13,
-   "sha256": "83f12e15427439a0966141a23d1e894cabc70fe5ecb6e686976fd27a6b347a70",
+   "v": 14,
+   "sha256": "993821a0cee58b4ad8e92ef21eccdf55c4990751758ca16c256e42f55d1bb10d",
    "minApp": "0.3.75",
    "uses": [
     "chat.read",
@@ -412,8 +412,8 @@
    ]
   },
   "skills/chats/team-chats.md": {
-   "v": 1,
-   "sha256": "1fa331a136147acf03f6225f63f7b54e402b9d0aa1473c63f39c31ce2912696d",
+   "v": 2,
+   "sha256": "53c239ac945f360556c30bdcb637b7d73c55e27d9cf178de92f84b8d0191b69d",
    "minApp": "0.3.75",
    "uses": [
     "agents.list",
@@ -430,8 +430,8 @@
    ]
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 7,
-   "sha256": "cf6a2549f4d6b03c2e5d1ecf52fe28bcb3c18f74a7e3085db6f9df1552807a6f",
+   "v": 8,
+   "sha256": "d59e61c2551c8d5242f13a1560dc90cf7e2ed91aee710a5d2ecea879305b6891",
    "uses": [
     "browser.open",
     "computer.act",
@@ -460,10 +460,11 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 2,
-   "sha256": "386511fdbbf6e3e6acf44f2cec4c4dbd9fc9ed821ce0636dfd6bbab256319e48",
-   "minApp": "0.3.76",
+   "v": 3,
+   "sha256": "0d5742e127914073e2fdb70d0e6ee080db2d44d941627f8cc29273b69c85a175",
+   "minApp": "0.3.77",
    "uses": [
+    "cloud.run",
     "devices.decide",
     "devices.list",
     "devices.requests",
@@ -493,6 +494,16 @@
     "phone.status",
     "phone.ui_tree",
     "phone.wait"
+   ]
+  },
+  "skills/devices/cloud-machine.md": {
+   "v": 2,
+   "sha256": "916710fd602490565c4621cc028ba94af830a48fd8363ff919cd4d5e522e639d",
+   "minApp": "0.3.77",
+   "uses": [
+    "cloud.job",
+    "cloud.run",
+    "devices.list"
    ]
   },
   "skills/devices/forwarding.md": {
@@ -610,8 +621,9 @@
    "minApp": "0.3.27"
   },
   "skills/head-of-staff/SKILL.md": {
-   "v": 9,
-   "sha256": "b19c0a49bdb448858971f4e8251a7845b9f35727fb7155d124563b9b41ae8af1",
+   "v": 10,
+   "sha256": "6d2d426a53f82d1e9a165e6b67ffb5c730a50ff91a5dacb9c868e26bb8b3f293",
+   "minApp": "0.3.76",
    "uses": [
     "agents.create",
     "agents.list",
@@ -722,8 +734,9 @@
    "minApp": "0.3.27"
   },
   "skills/representation/SKILL.md": {
-   "v": 5,
-   "sha256": "b4412c473253458c0586b965de4d409e11bfdd8fd6220e56beefeedd866f317f",
+   "v": 6,
+   "sha256": "fb670afbf99fa23a9067fd7e37ea26c3e5c5d3cba92b309423f939ce4183a099",
+   "minApp": "0.3.76",
    "uses": [
     "knowledge.find",
     "knowledge.open",
@@ -788,8 +801,8 @@
    ]
   },
   "skills/splitting/SKILL.md": {
-   "v": 7,
-   "sha256": "990018337f0f2126a36302c927d19fb3ad96fe9fd9986e13c67ce77f1c4c3422",
+   "v": 8,
+   "sha256": "3638c6021c4c7c81236e9b0a7ba902b9412ccaedae4653659a134e9115996838",
    "minApp": "0.3.75",
    "uses": [
     "agents.split",
@@ -819,8 +832,8 @@
    ]
   },
   "skills/tasks/SKILL.md": {
-   "v": 2,
-   "sha256": "26203bd44d8b910f393bc5d5986a64c0421e561ef47175300e2012cf7eee054f",
+   "v": 3,
+   "sha256": "1100e43ce0dc084ee6796e74ccbf7fd966e63a57be4c440bb13d3ef10b4d0f49",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.open",
@@ -874,8 +887,8 @@
    "minApp": "0.3.75"
   },
   "skills/team/SKILL.md": {
-   "v": 2,
-   "sha256": "616fdea5e25cec78030d574e2cc2553161e07e35e0c7df2dcecaf527c94ef8e0",
+   "v": 3,
+   "sha256": "caaa3d5a213af170ff66d0a3bb376890c30394b5bc7f8fbc4747025d60dad01f",
    "minApp": "0.3.76",
    "uses": [
     "agents.list",

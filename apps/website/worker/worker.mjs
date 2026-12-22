@@ -1,8 +1,8 @@
 // Owns: /get/<id> serves exactly the R2 object that release-map.mjs names for that id; everything else is the static site.
 // A release changes only release-map.mjs: uploading an object never changes what visitors get (no "newest file" and no
 // fallback by existence, as the 29.11. worker does for the Mac DMG). Never: page copy, versions in text, GitHub.
-// 08.12.2026: /model-priors.json – the daily model rating every Autark app reads (apps/desktop/src/runtime/models/priors-feed.ts)
-// – is the object FEED_KEY of the FEEDS bucket, which .github/workflows/model-priors.yml replaces once a day; served only
+// 08.12.2026: /model-priors.json – the model rating every Autark app reads (apps/desktop/src/runtime/models/priors-feed.ts)
+// – is the object FEED_KEY of the FEEDS bucket, which .github/workflows/model-priors.yml replaces every three hours; served only
 // when it is a dated model list the app takes, else the static site answers (404: the app keeps its stored or shipped copy).
 // 20.12.2026: /get/<id>/v<version> serves a pinned object of pinned-map.mjs (immutable; the Microsoft Store package URL).
 import MAP from './release-map.mjs';
