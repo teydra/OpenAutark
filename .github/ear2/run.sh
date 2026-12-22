@@ -60,7 +60,7 @@ talk) # talk <part> <copies> <hours of each archive>
   go plain split.py talk "$2" > list; head -2 list | awk -v h="$4" '{ print $0, 1, h }' | xargs -P 4 -L 1 bash -c 'set -e; one "$@"' _
   tail -n +3 list | awk -v c="$3" -v h="$4" '{ print $0, c, h }' | xargs -P 4 -L 1 bash -c 'set -e; one "$@"' _
   rm out/{rooms,music,noise}-*; ls -la out ;;
-voices) # voices <lang> <percent of the full count>: Piper's voices, for the training and for the choice
+voices) # voices <lang> <percent of the full count> [marvin]: Piper's voices, for the training and for the choice
   say; L=$2; : > jobs
   for part in train choose; do
     go say split.py piper $part "$L" > list
@@ -69,12 +69,12 @@ voices) # voices <lang> <percent of the full count>: Piper's voices, for the tra
       case $part-$name in
         choose-*) n=1500; pieces=1 ;; *-thorsten) n=5000; pieces=1 ;; *-mls) n=5000; pieces=4 ;; *-vctk) n=5000; pieces=2 ;; *-libritts) n=3000; pieces=4 ;; *) n=4000; pieces=1 ;;
       esac
-      for ((i = 1; i <= pieces; i++)); do echo "$((n * $3 / 100)) $W/down/voices/$name ${name}_$i $first $last $((n * $3 / 100)) $W/out/$part" >> jobs; done
+      for ((i = 1; i <= pieces; i++)); do echo "$((n * $3 / 100)) $W/down/voices/$name ${name}_$i $first $last $((n * $3 / 100)) $W/out/$part ${4:-autark}" >> jobs; done
     done < list
   done
   sort -rn jobs | cut -d' ' -f2- | xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _
   lap spoken; du -sh out/* ;;
-turn) # turn <lang> <which part of Common Voice's train people> <people> <clips of each voice> <seconds>: clips in real people's voices
+turn) # turn <lang> <which part of Common Voice's train people> <people> <clips of each voice> <seconds> [marvin]: clips in real people's voices
   L=$2; say
   venv turn --extra-index-url https://download.pytorch.org/whl/cpu torch librosa soundfile scipy numpy
   turn/bin/pip -q install --no-deps git+https://github.com/myshell-ai/OpenVoice@74a1d147b17a8c3092dd5430504bd83ef6c7eb23
@@ -85,11 +85,11 @@ turn) # turn <lang> <which part of Common Voice's train people> <people> <clips 
   go turn speak.py people "$W/down/cv/t.tsv" "$W/down/cv/a.tar" "$W/people" "$4"; rm down/cv/a.tar; lap people chosen
   go say split.py piper train "$L" > list; : > jobs
   case $L in de) these='de-mls de-mls de-thorsten de-emotional' ;; en) these='en-libritts en-libritts en-vctk en-vctk' ;; esac
-  i=0; for name in $these; do i=$((i + 1)); read -r _ url first last < <(grep "^$name " list); [ -d "down/voices/$name" ] || voice "$name" "$url"; echo "$W/down/voices/$name ${name}_t$3$i $first $last $5 $W/dry" >> jobs; done
+  i=0; for name in $these; do i=$((i + 1)); read -r _ url first last < <(grep "^$name " list); [ -d "down/voices/$name" ] || voice "$name" "$url"; echo "$W/down/voices/$name ${name}_t$3$i $first $last $5 $W/dry ${7:-autark}" >> jobs; done
   xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _ < jobs; lap spoken
   awk '{ print $2 }' jobs | xargs -P 4 -I{} bash -c 'set -e; go turn speak.py turn "$W/down/turn" "$W/people" "$W/dry" {} 9 "$W/out/train" '"$6"
   mkdir -p out/hear; cp people/high-0000.wav people/low-0000.wav out/hear/; lap turned; du -sh out/* ;;
-others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>]: the test's voices, and what a recognizer reads in their clips
+others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>] [marvin]: the test's voices, and what a recognizer reads in their clips
   space; K=$2; L=$3; venv ear sherpa-onnx numpy scipy soundfile
   S=https://github.com/k2-fsa/sherpa-onnx/releases/download
   model $S/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
@@ -103,8 +103,12 @@ others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>]: the
     get "$C/transcript/$L/test.tsv" -o down/cv/t.tsv; get "$C/audio/$L/test/${L}_test_0.tar" -o down/cv/a.tar
     go ear speak.py people "$W/down/cv/t.tsv" "$W/down/cv/a.tar" "$W/people" "$4"; rm down/cv/a.tar ;;
   esac; lap engine there
-  if [ $K = chatterbox ]; then go box others.py chatterbox "$W/people" "$L" "$W/out" "$5"; else go ear others.py $K "$W/engine" "$L" "$W/out"; fi; lap spoken
+  if [ $K = chatterbox ]; then go box others.py chatterbox "$W/people" "$L" "$W/out" "$5"; else go ear others.py $K "$W/engine" "$L" "$W/out" "${4:-autark}"; fi; lap spoken
   go ear others.py read "$W/parakeet" "$W/out"; ears; share out; lap read; ls -la out ;;
+real) # real: a word that real people recorded, one clip a person, from Speech Commands (CC BY 4.0)
+  space; venv ear numpy scipy soundfile; mkdir -p down/sc
+  get https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_v0.02.tar.gz -o down/sc/s.tar.gz
+  echo "6b74f3901214cb2c2934e98196829835  down/sc/s.tar.gz" | md5sum -c -; go ear others.py real "$W/down/sc/s.tar.gz" "$W/out"; ls -la out ;;
 reads) # reads <most of each set> <artifact of voices or turn>...: what the recognizer understands of training clips
   MOST=$2; shift 2; space; venv ear sherpa-onnx numpy scipy soundfile
   model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
@@ -135,7 +139,7 @@ measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hour
   done < work/limits.tsv | xargs -P 4 -L 1 bash -c 'set -e; h=$W/work/hits/$0
     if [ "$1" = clips ]; then ear clips "$W/nets/$0.bin" "$BACK" "$W/work/clips" "$W/takes/$0/clips" > "$h/clips.tsv"
     else ear stream "$W/nets/$0.bin" "$BACK" 2500 "$W/hours/$1.raw" "$W/takes/$0/$1" > "$h/set-$1.tsv"; fi'; lap listened
-  go ear measure.py read "$W/parakeet" "$W/work"; ear words < work/texts.tsv > work/judged.tsv
+  case $NEW in *marvin*) : > work/texts.tsv ;; *) go ear measure.py read "$W/parakeet" "$W/work" ;; esac; ear words < work/texts.tsv > work/judged.tsv
   awk -F'\t' '!was[$7]++ { print $7 "\t" $8 }' work/clips.tsv | ear words > work/clear.tsv; lap read
   go ear measure.py count "$W/work" "$W/out"; cp work/{texts,clear,clips}.tsv out/; cp -r work/hits out/ ;;
 train) # train <steps> <wide> <back> <copies> <artifact>...: rooms and noise over the clips, then the training

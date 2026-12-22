@@ -164,12 +164,12 @@ def count(work, out):
         for clip, hits, begin, cut, wav in lines(f"{work}/hits/{net}/clips.tsv"):
             _, name, who, kind, how, end, key, _ = about[clip]
             first = int(hits.split(",")[0]) if hits else None
-            kept = cut == "voice" and passed[wav]
+            kept = cut == "voice" and passed.get(wav, False)
             if kind == "near":
                 n = near[name, how].setdefault(net, [0, 0, 0])
                 n[0] += 1; n[1] += first is not None; n[2] += first is not None and kept
                 continue
-            heard = first is not None and -EARLY * RATE <= first - int(end) <= LATE * RATE
+            early = 1 if "-real" in name else EARLY  # a real microphone hisses on after the word, so where that ends is a guess there
             for which in ("all", "clear") if key in clear else ("all",):
                 n = voices[which, name, how].setdefault(net, [0, 0, 0])
                 n[0] += 1; n[1] += not heard; n[2] += not (heard and kept)
@@ -177,7 +177,7 @@ def count(work, out):
             rows = lines(path)
             much = next(int(r[1]) for r in rows if r[0] == "length") / RATE / 3600
             app = [r for r in rows if r[0] == "app"]
-            talk[os.path.basename(path)[4:-4]][net] = (much, len(app), sum(r[3] == "voice" and passed[r[4]] for r in app))
+            talk[os.path.basename(path)[4:-4]][net] = (much, len(app), sum(r[3] == "voice" and passed.get(r[4], False) for r in app))
     text = ["Missed of all calls: by the ear alone / after the text check.", "", "| Voices | Around them | Calls | " + " | ".join(nets) + " |", "|---" * (3 + len(nets)) + "|"]
     share = lambda n: f"{n[1]} = {100 * n[1] / n[0]:.1f}% / {n[2]} = {100 * n[2] / n[0]:.1f}%"
     for (which, name, how), by in sorted(voices.items(), key=lambda v: (v[0][0], v[0][1], list(NAMES).index(v[0][2]))):

@@ -3,7 +3,8 @@ Owns: the test's own sentences and look-alikes, which clips are usable, where th
 Never: a voice of the training (speak.py), rooms and noise (sounds.py), or the counting.
 
 others.py supertonic <model folder> <de|en> <out folder>
-others.py kokoro <model folder> en <out folder>
+others.py kokoro <model folder> en <out folder> [marvin]
+others.py real <Speech Commands .tar.gz> <out folder>       a word real people recorded
 others.py chatterbox <folder of speak.py people> <de|en> <out folder> <seconds of work>   real people's voices, cloned
 others.py read <recognizer folder> <out folder> [<most of each>]   <name>.txt beside each -yes and -near: clip number TAB what was understood
 
@@ -14,7 +15,7 @@ import numpy as np
 from scipy.signal import resample_poly
 from speak import Dry, RATE, clips
 
-WORDS = ["Hey Autark.", "Hey Autark!", "Hey, Autark!"]
+WORDS = dict(autark=["Hey Autark.", "Hey Autark!", "Hey, Autark!"], marvin=["Marvin.", "Marvin!", "Marvin?"])
 # None of these stands in words.py: the net must not be tested on a sentence it learned
 TELL = dict(
     de=["Wie viel Uhr ist es?", "Leg einen Termin für Freitag an.", "Lies mir die letzte Nachricht vor.", "Was hat Julia geschrieben?",
@@ -25,7 +26,8 @@ NEAR = dict(
     de=["Hey Artur, bist du da?", "Hey, auf dem Markt!", "Heute starten wir.", "Hey Auktion.", "Er ist autark geworden.", "Hey, auch stark!",
         "Hey Aufzug.", "Hallo Arthur.", "Hey, der Park!", "Hey August."],
     en=["Hey Archer, look here.", "Hey, out of the dark.", "Hey, what a lark.", "Hey Auckland.", "They sought a park.", "Hey, outdoor talk.",
-        "Hey Stark.", "Hey, autumn park.", "Hey, that's dark.", "Hello Arthur."])
+        "Hey Stark.", "Hey, autumn park.", "Hey, that's dark.", "Hello Arthur."],
+    marvin=["Marlon.", "Marching.", "Garvin.", "Marvellous.", "Mavis.", "Harding.", "Parking.", "Marcus.", "Mild wind.", "Darwin."])
 
 
 def even(sound, rate):
@@ -42,16 +44,16 @@ def spoken(x):
 
 
 class Voices:
-    def __init__(self, out, name):
+    def __init__(self, out, name, least=.35):
         self.yes, self.near, self.tell = (Dry(out, f"{name}-{k}") for k in ("yes", "near", "tell"))
-        self.dropped = 0
+        self.least, self.dropped = least, 0
 
     def words(self, x, who):
         if len(x) < RATE // 5:
             self.dropped += 1
             return
         first, last = spoken(x)
-        if .35 < (last - first) / RATE < 1.35:
+        if self.least < (last - first) / RATE < 1.35:
             self.yes.add(x[max(0, first - RATE // 20):last], last - max(0, first - RATE // 20), who)
         else:
             self.dropped += 1
@@ -62,7 +64,7 @@ class Voices:
         print("not usable, too short or too long:", self.dropped, flush=True)
 
 
-def ready(kind, folder, lang, out):
+def ready(kind, folder, lang, out, which="autark"):
     """The two engines of sherpa-onnx, with voices of their own."""
     import sherpa_onnx
     at = lambda name: f"{folder}/{name}"
@@ -88,12 +90,12 @@ def ready(kind, folder, lang, out):
             made = tts.generate(text, sid=who, speed=speed)
         return even(made.samples, made.sample_rate)
 
-    all_of = Voices(out, f"{lang}-{kind}")
+    all_of = Voices(out, f"{lang}-{kind}" + ("" if which == "autark" else "." + which), .35 if which == "autark" else .25)
     for who in people:
         for speed in (.85, 1., 1.15, 1.3):
-            for text in WORDS:
+            for text in WORDS[which]:
                 all_of.words(say(text, who, speed), who)
-        for text in NEAR[lang]:
+        for text in NEAR[lang if which == "autark" else which]:
             all_of.near.add(say(text, who, 1.), -1, who)
         for text in TELL[lang]:
             all_of.tell.add(say(text, who, 1.), -1, who)
@@ -113,13 +115,30 @@ def chatterbox(folder, lang, out, seconds):
         model.prepare_conditionals(path)
         say = lambda text: even(model.generate(text, language_id=lang)[0].numpy(), model.sr)
         for k in range(2):
-            all_of.words(say(WORDS[(who + k) % len(WORDS)]), who)
+            all_of.words(say(WORDS["autark"][(who + k) % 3]), who)
         all_of.near.add(say(NEAR[lang][who % len(NEAR[lang])]), -1, who)
         x, rate = soundfile.read(path, dtype="float32")
         x = even(x, rate)
         first, last = spoken(x)
         all_of.tell.add(x[first:last], -1, who)
         print("person", who, round(time.time() - began), "s", flush=True)
+    all_of.close()
+
+
+def real(tar, out):
+    """Marvin, said by real people into their own microphones: one clip a person, as it was recorded."""
+    import io, soundfile, tarfile
+    all_of, seen = Voices(out, "en-real.marvin", .25), {}
+    with tarfile.open(tar, "r:gz") as t:
+        for item in t:
+            folder, _, name = item.name.removeprefix("./").partition("/")
+            if folder != "marvin" or not name.endswith(".wav") or name.split("_")[0] in seen:
+                continue
+            seen[name.split("_")[0]] = len(seen)
+            x, rate = soundfile.read(io.BytesIO(t.extractfile(item).read()), dtype="float32")
+            all_of.yes.add(x, spoken(x)[1], len(seen))
+    for one in (all_of.near, all_of.tell):  # nothing of theirs but the word
+        one.add(np.ones(RATE, np.float32) * .01, -1, 0)
     all_of.close()
 
 
@@ -146,4 +165,4 @@ if __name__ == "__main__":
     if kind in ("supertonic", "kokoro"):
         ready(*sys.argv[1:])
     else:
-        dict(chatterbox=chatterbox, read=read)[kind](*sys.argv[2:])
+        dict(chatterbox=chatterbox, real=real, read=read)[kind](*sys.argv[2:])
