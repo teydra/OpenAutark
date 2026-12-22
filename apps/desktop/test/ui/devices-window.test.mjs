@@ -7,6 +7,8 @@
 //     Accept opens the small form with the device's name prefilled; Accept there makes Tower a device row – with its
 //     number before its name and its user's name in the line under it (identity-sync P4);
 //   * a device row's "…" menu: Rename (inline) saves devices.rename;
+//   * a phone with its own switch for agents: the row says how it stands and where it is changed, and its menu has no second one;
+//     a phone whose app has no such switch keeps the menu's "Agents off";
 //   * the Cloud machine group: without a signed-in Claude Code plan Start says the next step in its row and opens nothing; a
 //     machine that is there shows its state in one sentence, takes a new name and is removed after a question;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
@@ -16,6 +18,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -168,6 +171,39 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
   } else {
     t.diagnostic('no device row to rename');
   }
+
+  // Two paired phones, as a pairing leaves them. The first one's app has the switch for agents and says how it stands, the other's is older.
+  const pairedPhone = (deviceId, name) => {
+    const token = randomBytes(32).toString('base64url'), now = Date.now(), hash = (text) => createHash('sha256').update(text).digest('hex');
+    const db = new DatabaseSync(path.join(profile, 'workforce.db'), { timeout: 5000 });
+    db.prepare(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, addresses, caps, status, self, paired_at, last_seen_at, revoked_at, allow)
+      VALUES (?, ?, 'phone', 'client', ?, ?, '[]', '{}', 'offline', 0, ?, NULL, NULL, '{}')`).run(deviceId, name, hash(deviceId), randomBytes(32).toString('base64'), now);
+    db.prepare("INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, 'device', ?, ?, ?, ?)")
+      .run(`tok_${randomBytes(8).toString('hex')}`, deviceId, hash(token), JSON.stringify(['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions']), name, now);
+    db.close();
+    return token;
+  };
+  const token = pairedPhone('dev_ownswitch00001', 'Pixel');
+  pairedPhone('dev_olderapp000001', 'Old phone');
+  const phone = await connect(info.port, token, 'pwa');
+  const menuOf = async (name) => {
+    await linked.locator('.device-row', { hasText: name }).locator('.device-more').click();
+    const menu = page.locator('.menu[aria-label="Context menu"]');
+    await menu.waitFor();
+    const entries = await menu.getByRole('menuitem').allTextContents();
+    await page.keyboard.press('Escape'); await menu.waitFor({ state: 'detached' });
+    return entries.join(' | ');
+  };
+  for (const [on, says, label] of [[true, 'Agents may work on it – change it on the phone', 'on'], [false, 'Agents off – change it on the phone', 'off']]) {
+    await phone.call('phoneUse.agents', { on, news: true });
+    const phoneRow = linked.locator('.device-row', { hasText: 'Pixel' });
+    await phoneRow.filter({ hasText: says }).waitFor({ timeout: 15_000 });
+    await phoneRow.scrollIntoViewIfNeeded();
+    for (const colorScheme of ['light', 'dark']) { await page.emulateMedia({ colorScheme }); await shot(`devices-05-phone-${label}-${colorScheme}`); }
+    assert.ok(!/Agents off|Let agents work here/.test(await menuOf('Pixel')), 'no second switch in its menu');
+  }
+  assert.match(await menuOf('Old phone'), /Agents off/, 'an app without the switch keeps the one in the menu');
+  phone.close();
 
   // 640×480 and phone width: nothing scrolls sideways.
   for (const [width, height, label] of [[640, 480, 'devices-06-640x480'], [420, 860, 'devices-07-phone']]) {
