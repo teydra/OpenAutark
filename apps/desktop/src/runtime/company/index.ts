@@ -143,21 +143,25 @@ export class Company {
 
   /**
    * The same for a leave that was carried here by a device this one has no link to (devices/rendezvous/courier.ts). `rows`:
-   * about its signer, signed by devices of my list – one that joined while this device was off (trust.ts).
+   * about its signer, signed by devices of my list – one that joined while this device was off (trust.ts). It is kept at
+   * once and acted on when `answered` ends: going from here ends the very connection the answer goes out on.
    */
-  async takeCarried(value: unknown, rows?: unknown, told?: unknown): Promise<boolean> {
+  async takeCarried(value: unknown, rows?: unknown, told?: unknown, answered?: Promise<void>): Promise<boolean> {
     const numbers = this.deps.numbers();
     const leave = numbers ? await leaveOk(value) : undefined;
     if (!numbers || !leave) return false;
     for (const row of (Array.isArray(rows) ? rows : []).slice(0, 8) as Array<Partial<SignedRow> | null>) {
       if (row?.device?.key === leave.by && typeof row.device.ref === 'string') await admitByRow({ db: this.deps.db, numbers, log: this.deps.log }, [row], leave.by, row.device.ref, 'pc');
     }
-    return this.tookLeave(await this.leaves.carried(numbers, leave), told);
+    return this.tookLeave(await this.leaves.carried(numbers, leave), told, answered);
   }
 
-  private tookLeave(taken: { leave: Leave; fresh: boolean } | undefined, told: unknown): boolean {
+  private tookLeave(taken: { leave: Leave; fresh: boolean } | undefined, told: unknown, answered?: Promise<void>): boolean {
     if (taken) this.leaves.addTold(taken.leave, [taken.leave.by, ...(Array.isArray(told) ? told : [])]);
-    if (taken?.fresh) for (const listener of [...this.leftListeners]) { try { listener(taken.leave); } catch (error) { this.deps.log.warn('a leave was not acted on', { error: errorText(error) }); } }
+    if (taken?.fresh) {
+      const act = () => { for (const listener of [...this.leftListeners]) { try { listener(taken.leave); } catch (error) { this.deps.log.warn('a leave was not acted on', { error: errorText(error) }); } } };
+      if (answered) void answered.then(act); else act();
+    }
     return taken !== undefined;
   }
 

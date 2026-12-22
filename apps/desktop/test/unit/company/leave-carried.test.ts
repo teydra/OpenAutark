@@ -68,7 +68,7 @@ class Stage {
       remote: { handle: (body, from) => dev.remote.handle(body, from), wellKnown: () => dev.remote.wellKnown(), kinds: REMOTE_KINDS },
       relayUrl: () => this.relay.url, findable: () => true, port: () => undefined,
       company: { relay: () => dev.company.relay(), onChange: (listener) => dev.company.onChange(listener) },
-      carried: ({ left, rows, told }) => dev.company.takeCarried(left, rows, told),
+      carried: ({ left, rows, told }, answered) => dev.company.takeCarried(left, rows, told, answered),
     });
     pc.online = () => { dev.off = false; meeting.start(); };
     this.ends.push(() => { meeting.stop(); pc.leaving.stop(); });

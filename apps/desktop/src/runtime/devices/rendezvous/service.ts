@@ -73,7 +73,7 @@ export interface MeetingDeps {
    * Absent: linked PCs in other networks go through a tunnel only. */
   stun?(): readonly string[] | undefined;
   /** 22.12.2026: a leave brought here by a device this PC has no link to (carry.ts): whether it is kept (runtime/company takeCarried). */
-  carried?(carried: Carried): Promise<boolean>;
+  carried?(carried: Carried, answered: Promise<void>): Promise<boolean>;
 }
 
 const linkedPc = (record: DeviceRecord | undefined): record is DeviceRecord =>
@@ -262,7 +262,7 @@ export class Meeting {
       const offer = this.pcRtc ? pcOffer(data, isText) : undefined;
       if (offer) { this.pcRtc!.answer(tunnel, tunnel.peer, offer); return; }
       const carried = this.deps.carried ? carriedIn(data, isText) : undefined; // 22.12.2026: a leave from a PC that has the company no more
-      if (carried) { void hearCarried(tunnel, carried, (value) => this.deps.carried!(value)); return; }
+      if (carried) { void hearCarried(tunnel, carried, (value, answered) => this.deps.carried!(value, answered)); return; }
       held.start(data, isText);
       if (!phone && phones?.acceptUnknown && helloKind(data, isText) === 'phone') void phones.acceptUnknown(held).catch(refused('unknown phone tunnel'));
       else accept(held);
