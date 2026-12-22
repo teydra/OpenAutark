@@ -63,6 +63,16 @@ public final class WakeEarTest {
         try { Thread.sleep(ms); } catch (InterruptedException stop) { throw new IllegalStateException(stop); }
     }
 
+    /** Sound comes, and goes on coming: twice more than there was. A busy machine starts a reader late, so it gets two seconds. */
+    private static boolean recordsOn(Heard take) {
+        for (int more = 0; more < 2; more++) {
+            int then = take.samples();
+            for (int wait = 0; wait < 200 && take.samples() == then; wait++) sleep(10);
+            if (take.samples() == then) return false;
+        }
+        return true;
+    }
+
     /** What a take recorded. */
     private static final class Heard implements MicSource.Sink {
         private final List<short[]> blocks = new ArrayList<>();
@@ -158,9 +168,9 @@ public final class WakeEarTest {
             MicRun next = phone.mic();
             Heard take = new Heard();
             check(next.start(take, () -> { }), "the next one opens");
-            for (int wait = 0; wait < 200 && take.samples() == 0; wait++) sleep(10); // a busy machine starts its reader late
+            boolean records = recordsOn(take);
             next.stop();
-            check(phone.most() == 1 && take.samples() > 0 && take.whole(), "never two at once: " + phone.most());
+            check(phone.most() == 1 && records && take.whole(), "never two at once: " + phone.most());
         }
         // the same phone with the order before this change: stop() only asks, the next one opens in the same turn
         Phone phone = new Phone();
@@ -187,10 +197,7 @@ public final class WakeEarTest {
         Heard take = new Heard();
         source.start(take, () -> { });
         ear.stop(); // late
-        sleep(20);
-        int then = take.samples();
-        sleep(60);
-        check(phone.openNow() == 1 && take.samples() > then, "the take records on after a late stop of its listener");
+        check(recordsOn(take) && phone.openNow() == 1, "the take records on after a late stop of its listener");
         source.stop();
         check(take.whole() && phone.openNow() == 0, "and ends by its own stop");
         MicRun next = phone.mic();
@@ -198,8 +205,7 @@ public final class WakeEarTest {
         next.start(second, () -> { });
         ear.stop(); // later still
         source.stop();
-        sleep(30);
-        check(phone.openNow() == 1 && second.samples() > 0, "nor does it reach the next recording");
+        check(recordsOn(second) && phone.openNow() == 1, "nor does it reach the next recording");
         next.stop();
     }
 

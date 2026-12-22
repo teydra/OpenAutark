@@ -403,6 +403,8 @@ public final class UseService extends AccessibilityService {
         UseState.Run step = new UseState.Run(owner, job);
 
         synchronized (state) {
+            // Asked again under halt()'s own lock: a step let in just before the switch went off would begin after halt() and undo it.
+            if (!AgentsHere.screen(this)) throw new UseError("off", AgentsHere.refusal(this));
             if ("state".equals(op) || "status".equals(op) || "logcat".equals(op) || "notifications".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
                 UseState.Refusal refused = state.read(step);
                 if (refused != null) throw new UseError(refused.code, refused.message);
