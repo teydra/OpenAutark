@@ -5,7 +5,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
-import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, pictureAgent, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -115,9 +115,9 @@ export function takenRow(s: RuntimeServices, record: CallRecord, device: CallDev
 /** The row with its holder's person's sound on the holder. */
 export const soundToHolder = <T extends CallRecord>(record: T): T => grantAudio(record, callHolder(record));
 
-/** A device's join or leave as a quiet note in the call's chat; the holder PC writes it into the row. */
-export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff): Parameters<RuntimeServices['chats']['send']>[0] {
-  const text = `${device.name} ${left ? 'left' : 'joined'} the call`;
+/** A device's join or leave as a quiet note in the call's chat; the holder PC writes it into the row. Nobody joins or leaves with an agent's picture: that note reads `says`, or in general what the agent shows. */
+export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff, says?: string): Parameters<RuntimeServices['chats']['send']>[0] {
+  const text = says ?? (pictureAgent(device) ? `${device.name} ${left ? 'shows its look again' : 'shows something'}.` : `${device.name} ${left ? 'left' : 'joined'} the call`);
   return { conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId, device, ...(left ? { left: true } : {}), ...(hungUp ? { hungUp: true } : {}), ...(handoff ? { handoff } : {}) } } } };
 }
 

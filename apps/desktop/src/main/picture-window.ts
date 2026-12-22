@@ -20,8 +20,8 @@ const CSP = "default-src 'none'; script-src 'self'; img-src 'self'; media-src 's
 const PAGE_MS = 10_000;
 /** Each picture is a window of its own that sends to every device: more at once would slow this PC down for everyone. */
 const MOST = 4;
-/** The runtime asks for news all the time; a window nobody asks any more (the runtime was restarted) closes. */
-export const FORGOTTEN_MS = 60_000;
+/** The runtime asks for news again as soon as it was answered; a window nobody asks any more (the runtime died) shows it to nobody and closes. */
+export const FORGOTTEN_MS = 10_000;
 
 export interface PictureWindowDeps extends ElectronAnalyzerDeps, CaptureSourceDeps {
   /** The page's script (scripts/build.mjs: app/call-picture-page.js). */
@@ -58,7 +58,7 @@ export class PictureWindows {
     this.open.set(id, window);
     window.asked();
     try {
-      const { width, height } = picked ? await window.capture(picked) : await window.play(source as Extract<PictureSource, { file: string }>, size);
+      const { width, height } = await window.next(() => picked ? window.capture(picked) : window.play(source as Extract<PictureSource, { file: string }>, size));
       return { shown: `${picked?.shown ?? (source as { name: string }).name} (${width}×${height})` };
     } catch (error) {
       if (!own) window.destroy();
@@ -74,6 +74,7 @@ class PictureWindow {
   private armed: DesktopCapturerSource | null = null;
   private file: { url: string; file: string; size: number; mime: string; streams: Set<ReadStream> } | null = null;
   private files = 0;
+  private turn: Promise<unknown> = Promise.resolve();
   private forgotten?: ReturnType<typeof setTimeout>;
 
   constructor(deps: PictureWindowDeps, id: string, closed: () => void) {
@@ -109,6 +110,13 @@ class PictureWindow {
     clearTimeout(this.forgotten);
     this.forgotten = setTimeout(() => this.destroy(), FORGOTTEN_MS + NEWS_MS);
     this.forgotten.unref?.();
+  }
+
+  /** One source after the other, in the order they were asked for: what may be captured is armed for one alone. */
+  next<T>(show: () => Promise<T>): Promise<T> {
+    const turn = this.turn.then(show);
+    this.turn = turn.catch(() => undefined);
+    return turn;
   }
 
   async capture({ source, crop, shown }: { source: DesktopCapturerSource; crop: PictureCrop | null; shown: string }): Promise<{ width: number; height: number }> {

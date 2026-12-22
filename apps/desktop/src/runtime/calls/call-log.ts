@@ -159,7 +159,7 @@ export class CallLog {
     }
     this.back(callId, device.key);
     const asked = handoffOf(record, device, handoff), entry = this.entry(device);
-    if (!callMember(record, me) || unsigned(record, entry) || (asked && asked.from !== me)) this.note(conversationId, callId, entry, false, false, asked);
+    if (!callMember(record, me) || unsigned(record, entry) || (asked && asked.from !== me)) this.note(conversationId, callId, entry, false, false, asked, device.says);
     if (signal?.aborted) this.end(callId, device.key, true);
     return me;
   }
@@ -218,7 +218,7 @@ export class CallLog {
       out.off();
       call.joined = call.joined.filter((member) => member !== out);
       if (!dropped) this.out(callId, deviceKey);
-      this.note(call.conversationId, callId, this.entry(out.device), true);
+      this.note(call.conversationId, callId, this.entry(out.device), true, false, undefined, out.device.says);
       return;
     }
     if (deviceKey !== undefined && !dropped) this.out(callId, deviceKey);
@@ -322,7 +322,7 @@ export class CallLog {
     if (!guest.members.length) { this.guests.delete(guest.id); keepOpenRow(this.s, guest.rowId, false); }
     for (const member of out) {
       if (!dropped) this.out(guest.id, member.device.key);
-      this.note(guest.conversationId, guest.id, this.entry(member.device), true, !dropped);
+      this.note(guest.conversationId, guest.id, this.entry(member.device), true, !dropped, undefined, member.device.says);
     }
   }
 
@@ -340,8 +340,8 @@ export class CallLog {
   }
 
   /** A device's join or leave as a quiet note of the call (call-row.ts deviceNote): the holder PC writes it into the row (noted). */
-  private note(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff): void {
-    const note = deviceNote(conversationId, callId, device, left, hungUp, handoff); // Team-Call: to another person's PC holding the call by the mesh (its sync takes no system rows)
+  private note(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff, says?: string): void {
+    const note = deviceNote(conversationId, callId, device, left, hungUp, handoff, says); // Team-Call: to another person's PC holding the call by the mesh (its sync takes no system rows)
     try { if (!noteByPeer(this.s, this.record(conversationId, callId)?.pc, conversationId, callId, device, left, hungUp, handoff)) this.s.chats.send(note); } catch (error) { this.s.log.warn('call join note not stored', { callId, error: String(error) }); }
   }
 

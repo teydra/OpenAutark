@@ -29,8 +29,9 @@ import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, V
  * human on it as the connection proved it (call-row.ts ownerPersonId – never a display name or a device label); absent for
  * a leg that is no person (the Audio Port). Only a leg with it may answer a ring or take its person's call (call-attach.ts).
  * `signs`: the page on this connection said that it shows when the meeting is recorded (calls.showsRecording).
+ * `says`: what the call's line about its next join or leave reads instead of "joined the call" (an agent's picture, pictures.ts).
  */
-export interface CallDevice { key: string; name: string; personId?: string; signs?: true }
+export interface CallDevice { key: string; name: string; personId?: string; signs?: true; says?: string }
 
 /** How a line was said in a call (meta.call, set by the runtime – never by a client). */
 export interface CallLineMeta {

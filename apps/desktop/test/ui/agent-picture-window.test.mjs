@@ -195,8 +195,8 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
 
     if (boards.named) {
       assert.match(await show(chat, { window: 'board' }), /Several open windows/, 'words that fit two windows show neither');
-      assert.match(await show(chat, { window: 'Green board' }), /"ok":true/);
-      await all('window', CORNERS, only(COLOURS.green)); // it lies wholly behind the red one
+      assert.match(await show(chat, { window: 'Green board' }), /Green board.{1,3}" \(300×200\)/, 'its own size, not the screen\'s');
+      await all('window', CORNERS, (value) => only(COLOURS.green)(value) && value.width === 300); // it lies wholly behind the red one
       await boards.paintCovered('yellow');
       const [, window, selector] = eyes[0];
       const changed = await until('repainted', () => seen(window, selector, MIDDLE), (value) => near(value.colours[0], COLOURS.yellow), 8_000).then(() => 'arrives', () => 'does not arrive');
@@ -333,8 +333,9 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
       await everySource(talk, 'own', phoneEyes);
       await phone.getByRole('button', { name: `Stop what ${manager.name} shows` }).tap();
       await over('Stop on the phone', phoneEyes);
-      await show(talk, { screen: 0 });
-      await until('the screen is there', () => seen(phone, phoneEyes[0][2], MIDDLE), (value) => value !== null);
+      await show(talk, boards.named ? { window: 'Green board' } : { screen: 0 }); // the first thing its new leg shows, and nothing moves in it
+      await until('the window is there', () => seen(phone, phoneEyes[0][2], MIDDLE), (value) => value !== null && (!boards.named || near(value.colours[0], COLOURS.green)));
+      assert.ok(!(await lines(talk)).some((line) => line === `${manager.name} joined the call` || line === `${manager.name} left the call`), 'a picture is nobody who joins or leaves');
       await phone.locator('.in-call').getByRole('button', { name: 'Hang up', exact: true }).tap();
       await until('hang-up on the phone ended it', senders, (count) => count === 0);
     } catch (error) {

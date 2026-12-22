@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import { PICTURE_LEG } from '../../shared/model/call.ts';
+import { PICTURE_LEG, type CallDevice } from '../../shared/model/call.ts';
 import type { LegPeople, PictureOver, PictureSource } from '../../shared/model/call-picture.ts';
 import type { Host } from '../host.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -25,8 +25,8 @@ const SEEN_MS = 6_000;
 
 interface Picture {
   id: string; agentId: string; callId: string; conversationId: string; name: string;
-  /** Its leg's key and its leg as the call names it. */
-  key: string; me: string;
+  /** Its leg as the call log knows it (`says`: the line about its end) and as the call names it. */
+  device: CallDevice; me: string;
   shown: string; linked: string[];
   peers: LegPeople['peers']; inbox: LegPeople['signals'];
   abort: AbortController;
@@ -74,11 +74,6 @@ export class Pictures {
     ];
   }
 
-  state(callId: string, agentId: string): PictureState | undefined {
-    const one = this.open.get(`${callId} ${agentId}`);
-    return one && { shown: one.shown, linked: [...one.linked], devices: one.peers.length };
-  }
-
   /** The agent shows `source` instead of what it showed. A source that cannot be shown leaves that as it was. */
   async show(call: { callId: string; conversationId: string }, agent: { id: string; name: string }, source: PictureSource): Promise<PictureState> {
     const at = `${call.callId} ${agent.id}`;
@@ -90,14 +85,14 @@ export class Pictures {
     if (last && !now) { void this.shut(id); throw new WorkforceError('conflict', 'My picture was ended while this was starting.'); }
     if (now) { now.shown = shown; this.tell(now, `${now.name} shows ${shown}.`); return await this.seen(now); }
     if (!this.deps.log.running().some((one) => one.callId === call.callId)) { void this.shut(id); throw new WorkforceError('conflict', 'This call has just ended.'); }
-    const key = PICTURE_LEG + agent.id;
+    const device: CallDevice = { key: PICTURE_LEG + agent.id, name: agent.name, says: `${agent.name} shows ${shown}.` };
     const picture: Picture = {
-      ...call, id, agentId: agent.id, name: agent.name, key, me: this.deps.log.who(key), shown, linked: [], peers: [], inbox: [],
+      ...call, id, agentId: agent.id, name: agent.name, device, me: this.deps.log.who(device.key), shown, linked: [], peers: [], inbox: [],
       abort: new AbortController(), watch: new Set(), meeting: Promise.resolve(),
     };
     this.open.set(at, picture);
-    this.deps.log.joinDevice(call.conversationId, call.callId, { key, name: agent.name }, picture.abort.signal);
-    this.tell(picture, `${agent.name} shows ${shown}.`);
+    this.deps.log.joinDevice(call.conversationId, call.callId, device, picture.abort.signal);
+    device.says = `${agent.name} shows its look again.`;
     this.meet(picture);
     void this.listen(picture);
     return await this.seen(picture);
@@ -119,7 +114,7 @@ export class Pictures {
   private meet(one: Picture): void {
     one.meeting = one.meeting.then(async () => {
       if (one.abort.signal.aborted) return;
-      const peers = quiet(() => callPeers(this.s, one.conversationId, one.callId, one.key, this.deps.log).peers.map(({ id, name }) => ({ id, name })), one.peers);
+      const peers = quiet(() => callPeers(this.s, one.conversationId, one.callId, one.device.key, this.deps.log).peers.map(({ id, name }) => ({ id, name })), one.peers);
       const signals = one.inbox.splice(0);
       if (!signals.length && peers.length && peers.map(({ id }) => id).join() === one.peers.map(({ id }) => id).join()) return;
       one.peers = peers;
@@ -134,7 +129,7 @@ export class Pictures {
       while (!one.abort.signal.aborted) {
         const { sends = [], linked, over } = await this.deps.window({ id: one.id, do: 'news' });
         if (one.abort.signal.aborted) return;
-        for (const { to, data } of sends) void sendSignal(this.s, one.conversationId, one.callId, one.key, to, data, this.deps.log);
+        for (const { to, data } of sends) void sendSignal(this.s, one.conversationId, one.callId, one.device.key, to, data, this.deps.log);
         if (linked && linked.join('\n') !== one.linked.join('\n')) { one.linked = linked; for (const seen of [...one.watch]) seen(); }
         if (over) return this.end(one, over);
       }
@@ -158,7 +153,7 @@ export class Pictures {
   /** Over without the agent having asked for it: the call says so. */
   private end(one: Picture, why: PictureOver | 'person'): void {
     if (one.abort.signal.aborted) return;
-    this.tell(one, ENDED[why](one.name, one.shown));
+    one.device.says = ENDED[why](one.name, one.shown);
     this.close(one);
   }
 
@@ -172,7 +167,7 @@ export class Pictures {
 
   private shut(id: string): Promise<unknown> { return this.deps.window({ id, do: 'close' }).catch(() => undefined); }
 
-  /** A line of the call, for the people and for the agent's next look into the chat. */
+  /** A line of the call about the next source, for the people and for the agent's next look into the chat; the first and the end are its leg's own (`says`). */
   private tell(one: Picture, text: string): void {
     try {
       this.s.chats.send({ conversationId: one.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId: one.callId, picture: one.agentId } } } });

@@ -11,7 +11,6 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callRecord, pictureLegs, PICTURE_LEG } from '../../../src/shared/model/call.ts';
 import type { PictureAsk, PictureNews, PictureTell } from '../../../src/shared/model/call-picture.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { picturesOf } from '../../../src/runtime/calls/pictures.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { createLive, setLive } from '../../../src/runtime/calls/live/live-wiring.ts';
 import { withMediaHook } from '../../../src/runtime/media/hook.ts';
@@ -106,7 +105,7 @@ test('a screen, a window and an area reach the window as they were named, and th
   assert.deepEqual(shows.map((ask) => ask.source), [{ choice: { window: 'Budget' } }, { choice: { screen: 1 } }, { choice: { area: { x: 10, y: 20, width: 300, height: 200 } } }]);
   assert.equal(new Set(shows.map((ask) => ask.id)).size, 1, 'the next source takes the place of the last in the same window');
   assert.equal(f.legs().length, 1);
-  assert.deepEqual(f.lines().filter((line) => line.includes('shows')).sort(), ['Ava shows the source area.', 'Ava shows the source screen.', 'Ava shows the source window.']);
+  assert.deepEqual(f.lines().filter((line) => line.startsWith('Ava')).sort(), ['Ava shows the source area.', 'Ava shows the source screen.', 'Ava shows the source window.'], 'a line for each, and none that the agent joined');
 });
 
 test('without a source the agent is back at its look: the window closes and the leg is gone', async (t) => {
@@ -117,7 +116,8 @@ test('without a source the agent is back at its look: the window closes and the 
   assert.deepEqual(said(await f.run()), { ok: true, shown: 'my look' });
   await settle();
   assert.deepEqual(f.windows.closed(), [f.windows.shows()[0].id]);
-  assert.equal(picturesOf(f.services)!.state(f.callId, 'ag_ava'), undefined);
+  assert.equal(f.legs().length, 0);
+  assert.deepEqual(f.lines().filter((line) => line.startsWith('Ava')).sort(), ['Ava shows its look again.', 'Ava shows the source screen.'], 'the agent did not leave');
 });
 
 test('an image and a video from this PC or from the stored files; what is neither is refused', async (t) => {
@@ -156,7 +156,8 @@ test('a source that cannot be shown leaves what was shown', async (t) => {
   await f.seen({ screen: 0 });
   f.windows.refuse = 'The window is minimized.';
   await assert.rejects(f.run({ window: 'Budget' }), /minimized/);
-  assert.equal(picturesOf(f.services)!.state(f.callId, 'ag_ava')?.shown, 'the source screen');
+  assert.equal(f.legs().length, 1);
+  assert.deepEqual(f.lines().filter((line) => line.startsWith('Ava')), ['Ava shows the source screen.']);
   assert.equal(f.windows.closed().length, 0);
 });
 
@@ -164,15 +165,15 @@ test('in a meeting everyone has a tile: an agent that only listens there shows s
   const f = await setup(t, { meeting: true });
   f.live.hub.setRole(f.callId, 'ag_ava', 'listening', 'person');
   await f.seen({ screen: 0 });
-  const shown = () => picturesOf(f.services)!.state(f.callId, 'ag_ava')?.shown;
-  assert.equal(shown(), 'the source screen');
+  assert.equal(f.legs().length, 1);
   f.live.hub.setRole(f.callId, 'ag_ava', 'out', 'person');
   await settle();
-  assert.equal(shown(), undefined);
+  assert.equal(f.legs().length, 0);
 });
+
 test('a picture ends with the video, with a person\'s Stop, with the agent\'s place in the call and with the call', async (t) => {
   const f = await setup(t);
-  const showing = () => picturesOf(f.services)!.state(f.callId, 'ag_ava') !== undefined;
+  const showing = () => f.legs().length > 0;
   const again = async () => { const nth = f.windows.shows().length; const running = f.run({ screen: 0 }); while (f.windows.shows().length === nth) await settle(); await f.windows.tell({ linked: ['office'] }, nth); await running; assert.equal(showing(), true); return nth; };
 
   await f.windows.tell({ over: 'played' }, await again());
@@ -193,6 +194,5 @@ test('a picture ends with the video, with a person\'s Stop, with the agent\'s pl
   await again();
   await f.owner.call('calls.end', { callId: f.callId });
   await settle();
-  assert.equal(showing(), false);
   assert.equal(new Set(f.windows.closed()).size, 4, 'each picture closed its window');
 });

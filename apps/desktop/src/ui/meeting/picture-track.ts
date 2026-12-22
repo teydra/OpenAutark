@@ -21,6 +21,8 @@ const FILM = { width: 1280, height: Infinity, fps: 24, bitrate: 2_000_000 };
 /** An image larger than this gains nothing: the call sends at most 1280 wide. */
 const LARGEST = 1920;
 const AGAIN_MS = 500;
+/** A capture that gives no frame for this long is taken at the size its settings name. */
+const FIRST_MS = 2_000;
 
 type FrameWriter = MediaStreamTrack & { writable: WritableStream<VideoFrame> };
 const { MediaStreamTrackProcessor: Processor, MediaStreamTrackGenerator: Generator } = globalThis as unknown as {
@@ -48,12 +50,26 @@ function drawn(): { track: MediaStreamTrack; put(frame: VideoFrame): void; stop(
 
 const screenVideo = (track: MediaStreamTrack, width: number, height: number): PictureTrack['video'] => ({ kind: 'screen', track, size: { width, height } });
 
+/** How large a captured track's picture is. Only a frame says it: for a window the settings name the largest size it may have. */
+async function sizeOf(track: MediaStreamTrack): Promise<{ width: number; height: number }> {
+  const look = track.clone();
+  const reader = new Processor({ track: look }).readable.getReader();
+  const late = setTimeout(() => void reader.cancel(), FIRST_MS);
+  try {
+    const { value: frame } = await reader.read();
+    if (!frame) { const { width = 0, height = 0 } = track.getSettings(); return { width, height }; }
+    const { displayWidth: width, displayHeight: height } = frame;
+    frame.close();
+    return { width, height };
+  } finally { clearTimeout(late); look.stop(); }
+}
+
 /** What main lets this window capture now, cut to `crop`. */
 export async function captured(crop: PictureCrop | null, gone: (why: PictureOver) => void): Promise<PictureTrack> {
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: VIDEO_CAPS.screen.fps }, audio: false });
   const [track] = stream.getVideoTracks();
   track.addEventListener('ended', () => gone('closed')); // the shown window was closed; our own stop() says nothing
-  const { width: full = 0, height: high = 0 } = track.getSettings();
+  const { width: full, height: high } = await sizeOf(track);
   if (!crop) return { video: screenVideo(track, full, high), width: full, height: high, sounds: false, stop: () => track.stop() };
   const out = drawn();
   const reader = new Processor({ track }).readable.getReader();
