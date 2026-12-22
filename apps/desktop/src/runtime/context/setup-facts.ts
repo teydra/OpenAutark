@@ -18,6 +18,7 @@ import { decisionConnection } from '../decision/systemone.ts';
 import { isDecisionModelName } from '../models/catalog-merge.ts';
 import { helperModel } from '../routing/helper-default.ts';
 import { resolvePin, routeOrder } from '../routing/pins.ts';
+import { defaultPolicy, excludes } from '../routing/policies.ts';
 import { factsTable, specialistKinds } from '../routing/model-facts.ts';
 import { availableEntries, modelAccess } from '../routing/pool.ts';
 import { RunRepo } from '../store/runs.ts';
@@ -113,7 +114,8 @@ const RECENT_MODEL_RUNS = 512;
 export function modelsTable(services: RuntimeServices): string {
   return quiet(() => {
     const { autoFor } = modelAccess(services); // what Auto may pick: a key kept to images is no work model here (pool.ts)
-    const entries = availableEntries(services.catalog.list().filter((model) => !specialistKinds(model)), autoFor);
+    const out = quiet(() => defaultPolicy(services)?.avoid, undefined) ?? []; // what the company excludes is no choice for a part either
+    const entries = availableEntries(services.catalog.list().filter((model) => !specialistKinds(model) && !excludes(out, model)), autoFor);
     const recent = quiet(() => new RunRepo(services.db).recentModelCounts(RECENT_MODEL_RUNS), []);
     return factsTable(entries, recent, quiet(() => services.settings.get().routing.notes, undefined));
   }, '');

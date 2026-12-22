@@ -1,13 +1,13 @@
 // 08.12.2026 – a model named without its provider is taken the way the router would run it (routing/pins.ts routeOrder).
 // Live: agents.split with model "Claude Fable 5.2" stored anthropic:claude-fable-5-2, the pay-per-use key that stands first
 // in the catalog, while the Claude Code plan had quota and paid use was off – both parts ran on another model. A plan with
-// quota comes first, a key only while paid use is allowed. A provider-qualified id is stored as asked; its turns run that
-// model on whichever account takes it (routing/router.ts).
+// quota comes first, a key the person entered after it, also while paid use is off (22.12.2026, 2.1.112). A
+// provider-qualified id is stored as asked; its turns run that model on whichever account takes it (routing/router.ts).
 // Owns: these assertions only. Never: a real engine, account or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { T0, account, agent, mode, setup } from '../models/harness.ts';
+import { T0, account, agent, entered, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { RouterImpl } from '../../../src/runtime/routing/router.ts';
@@ -36,7 +36,7 @@ const week = (usedPercent: number, resetsAt?: number) => ({ readAt: T0, windows:
 async function live(options: { paid?: boolean; used?: number } = {}) {
   const h = setup({ priors: PRIORS });
   h.settings.update({ routing: { allowPaidFallback: options.paid === true } });
-  h.accounts.upsert(account('acc_key', 'anthropic'), false);
+  h.accounts.upsert(entered('acc_key', 'anthropic'), false);
   h.accounts.upsert(account('acc_plan', 'claude', { limits: week(options.used ?? 10, T0 + 86_400_000) }), false);
   h.accounts.candidates = (engine: EngineId, model?: string) => selectCandidates(h.accounts.accounts as Account[], engine, h.clock.now(), model);
   const efforts: Effort[] = ['low', 'medium', 'high'];
@@ -77,8 +77,12 @@ test('paid use on: the plan still first while it has quota, the key once the pla
   assert.equal((await live({ paid: true, used: 100 })).stored(NAME).model, KEY);
 });
 
-test('paid use off and the plan used up: it stays the plan, which comes back – never a key that may not pay', async () => {
-  assert.equal((await live({ used: 100 })).stored(NAME).model, PLAN);
+test('paid use off and the plan used up: the key the person entered; a CLI signed in with a key may not pay, so it stays the plan', async () => {
+  assert.equal((await live({ used: 100 })).stored(NAME).model, KEY);
+  const { h, stored } = await live({ used: 100 });
+  h.accounts.accounts.find((one) => one.id === 'acc_key')!.auth = 'cli';
+  h.accounts.accounts.find((one) => one.id === 'acc_key')!.plan = 'api';
+  assert.equal(stored(NAME).model, PLAN);
 });
 
 test('a part naming the key copy of a model runs that model on the plan: nothing to say', async () => {

@@ -12,6 +12,8 @@
 // stale only past RESERVE_MS + STALE_MS. The quota details the person opens (refreshAll) read every plan as before. A plan
 // that comes to the front (the next one ran out or cools) is read at once: every account.upserted re-arms the timer,
 // and the new front plan is due by the working cadence (monitor-timer.test.ts, Noah's review 24.11.2026).
+// A used-up window is read again right after its reset, also while quiet (22.12.2026, 2.1.112): agents whose model it is go
+// back to it with that reading, which is what proves that quota is left (paid-lock.ts).
 // Account changes publish the new quota list immediately: signed-out and removed plans must not keep a badge while idle.
 // B-044: these background reads ask Codex for its banked resets' count only (excludeResetCreditDetails);
 // the credit details come with the reads the person asks for – checkNow (a sign-in, a used reset) and
@@ -44,6 +46,8 @@ export const UNREACHABLE_MS = 15_000;
 export const WORK_TAIL_MS = 2 * MINUTE;
 /** Failed reads become visibly stale instead of looking current for half an hour (while quiet: past QUIET_MS plus this). */
 export const STALE_MS = 2 * MINUTE;
+/** How long after a used-up window's reset it is read (the provider's clock may be a little behind). */
+export const RESET_MARGIN_MS = 5_000;
 /** While working, the cadence of a plan in reserve (not next in line for its engine, no turn running on it). */
 export const RESERVE_MS = 5 * MINUTE;
 
@@ -128,6 +132,11 @@ export class AccountMonitor {
   }
 
   private now(): number { return this.deps.clock.now(); }
+
+  /** Its check runs or is queued now. */
+  reading(id: string): boolean {
+    return this.current?.id === id || this.queue.some((check) => check.id === id);
+  }
 
   /** Refreshes persisted readings immediately; follows runs and account membership changes. */
   start(): void {
@@ -254,11 +263,21 @@ export class AccountMonitor {
   /** `reserve`: a plan in reserve keeps the reserve cadence while working (not for the quota details the person opens). */
   private dueAt(account: Account, working = this.working(), reserve = true): number {
     if (account.state === 'unreachable') return this.lastCheck(account) + UNREACHABLE_MS; // one cheap local request; a person waits for it
-    if (!working) return this.lastCheck(account) + QUIET_MS;
+    const reset = this.resetAt(account);
+    if (!working) return Math.min(reset, this.lastCheck(account) + QUIET_MS);
     const gap = reserve && !this.inFront(account) ? RESERVE_MS : REFRESH_MS[account.provider === 'codex' ? 'codex' : 'claude'];
     // The gap is the reading cadence; after failed reads the one waiting rule (PACE.link) is added on top of it.
     const failed = this.failures.get(account.id) ?? 0;
-    return this.lastCheck(account) + gap + (failed > 0 ? againIn(failed, PACE.link) : 0);
+    return Math.min(reset, this.lastCheck(account) + gap + (failed > 0 ? againIn(failed, PACE.link) : 0));
+  }
+
+  /** When its first used-up window not read since is back (Infinity: none). */
+  private resetAt(account: Account): number {
+    const last = this.lastCheck(account);
+    return Math.min(Infinity, ...(account.limits?.windows ?? []).flatMap(({ usedPercent, resetsAt }) => {
+      const at = (resetsAt ?? 0) + RESET_MARGIN_MS;
+      return usedPercent >= 100 && at > last ? [at] : [];
+    }));
   }
 
   /** The plan its engine takes next, or one a queued or running turn uses. */

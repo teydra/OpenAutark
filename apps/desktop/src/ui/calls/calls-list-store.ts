@@ -61,6 +61,7 @@ export function loadCalls(): Promise<void> {
 export async function clearCalls(conversationId?: string): Promise<void> {
   if (demo) { recentCalls.value = (recentCalls.peek() ?? []).filter((call) => conversationId !== undefined && call.conversationId !== conversationId); return; }
   await rpc.call('calls.clear', conversationId === undefined ? { all: true } : { conversationId });
+  while (loading) await loading; // one asked before the clear still brings the old list
   await loadCalls();
 }
 

@@ -21,13 +21,17 @@ export function paidPickConfirm(name: string) {
 /**
  * The model an agent runs on right now (a catalog id): while a turn of its own runs, that turn's model (`now`). Between turns, one
  * with a pin of its own stands on what routing gives its next turn (`next`, a stand-in while the pin cannot run), else on the pin;
- * one without a pin on the model of its last request (`last`) and, if it has never run, on the one its next turn would use.
+ * one without a pin on the model of its last request (`last`) and, if it has never run or another model stands in from now on
+ * (`standIn`, 22.12.2026), on the one its next turn would use.
  * Undefined while none of these is known.
  */
-export function runningModel(input: { now?: string; pin?: string; last?: string; next?: string }): string | undefined {
-  const pinned = !!input.pin && input.pin !== 'auto';
+export function runningModel(input: { now?: string; pin?: string; last?: string; next?: string; standIn?: boolean }): string | undefined {
+  const pinned = input.standIn || (!!input.pin && input.pin !== 'auto');
   return (input.now ?? (pinned ? input.next ?? input.pin : input.last ?? input.next)) || undefined;
 }
+
+/** Why the chosen model does not run, from the route's reason (runtime routing/router.ts) – the one that stands in shows in the row already. */
+export const standInWhy = (reason: string): string => reason.replace(/ – [^–]* stands in(?=, billed per use|$)/, '');
 
 export interface ModelRow {
   /** The catalog id of the running model – always one of the rows below; '' while nothing is known. */

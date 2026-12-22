@@ -6,6 +6,7 @@
 // Last, "Join code" (InviteRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
 // "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Belongs to (BelongsTo.tsx), Wake, Remove;
 // a PC's row names its security mode, the same on every device, and a member's PC's has Security… on a CEO's device (2.1.83).
+// "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
 // "Cloud machine" (CloudMachineRows.tsx, 2.1.107) last: it is no device, so it has a group of its own.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
@@ -34,6 +35,7 @@ import { CloudMachineRows } from './CloudMachineRows.tsx';
 import { useConnectState } from './connect-rows.tsx';
 import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, forgetHint, IDS_HELP, insideGoes, insideHint, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
+import { SyncedFolders } from './SyncedFolders.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 import { InviteRows } from './InviteRows.tsx';
 import { PhonePcRow } from './PhonePcRow.tsx';
@@ -182,6 +184,7 @@ export function DevicesGroup() {
           {shownDevices(devices.data ?? []).map((device) => <DeviceRow key={device.id} device={device} ceo={ceo} wakes={wakes} />)}
         </Group>
       )}
+      {can('folders.list') && <SyncedFolders />}
       {can('cloud.list') && <CloudMachineRows />}
     </>
   );

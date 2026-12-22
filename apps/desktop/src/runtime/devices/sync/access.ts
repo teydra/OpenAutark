@@ -41,8 +41,8 @@ const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'mo
 /** Kinds only an agent's homes exchange: its home project and its browser sign-ins (key '<agent>…'). */
 const HOMES: ReadonlySet<string> = new Set(['home', 'browser']);
 
-/** Kinds of the person's own PCs: the side pane, the calendar's writer record and notices, the calls taken out of their list. */
-const OWN_PCS: ReadonlySet<string> = new Set(['tabs', 'calendar_writer', 'calendar_noticed', CALLS_CLEARED]);
+/** Kinds of the person's own PCs: the side pane, the calendar's writer record and notices, the synced folders, the calls taken out of their list. */
+const OWN_PCS: ReadonlySet<string> = new Set(['tabs', 'calendar_writer', 'calendar_noticed', 'folders', 'folder_files', CALLS_CLEARED]);
 
 const ceo = (user: UserEntry) => user.role === 'ceo';
 const same = (a: Side, b: Side) => a.user.n === b.user.n;

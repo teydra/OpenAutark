@@ -44,6 +44,16 @@ const LIVE: readonly CallState[] = ['running', 'ringing'];
 /** The call rings or runs. */
 export const isLive = (state: CallState): boolean => LIVE.includes(state);
 
+/** The question for one entry. No number: the list holds the newest calls only, and the older ones of the chat go too. */
+export function deleteWords(entry: Pick<CallEntry, 'count' | 'state'>, title: string): { title: string; body: string } {
+  const many = entry.count > 1;
+  const said = many || entry.state === 'ended'; // nobody spoke in a missed or declined one
+  return {
+    title: many ? 'Delete the calls of this chat?' : 'Delete this call?',
+    body: `${many ? 'They leave' : 'It leaves'} this list on all your devices. The chat “${title}” ${said ? `and what was said in the ${many ? 'calls' : 'call'} stay` : 'stays'}.`,
+  };
+}
+
 /** A section's title: "Today", "Yesterday", the weekday within the last week ("Monday"), else the date ("28 Nov"). */
 export function dayTitle(at: number, now: number): string {
   const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY);
