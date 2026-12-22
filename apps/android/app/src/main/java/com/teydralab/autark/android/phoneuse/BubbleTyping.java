@@ -20,7 +20,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -401,7 +400,7 @@ public final class BubbleTyping extends Activity {
         super.onStop();
         // Also enforce Off if the broadcast is late or unavailable.
         if (isFinishing() || owner == null) return;
-        if (getSystemService(PowerManager.class).isInteractive()
+        if (PhoneReport.lit(this)
                 || access(owner, true) == BubbleLock.Access.CLOSE) finish();
     }
 

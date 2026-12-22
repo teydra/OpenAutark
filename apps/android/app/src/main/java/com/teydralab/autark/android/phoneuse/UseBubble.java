@@ -197,8 +197,11 @@ final class UseBubble {
     }
 
     private void updateVisibility() {
-        if (view != null) view.setVisibility(aside || hiddenForShot ? View.INVISIBLE : View.VISIBLE);
+        if (view != null) view.setVisibility(aside || hiddenForShot || service.dark() ? View.INVISIBLE : View.VISIBLE);
     }
+
+    /** The phone looks dark now (DarkCover), or no more: a bubble that came after the cover would shine on it (main thread). */
+    void darkened() { updateVisibility(); }
 
     /** UseState already checked the owner and ordered this before/after other UI transitions. */
     void linkLost(boolean gone) {
@@ -270,7 +273,7 @@ final class UseBubble {
     void prepareShot(ShotHide hide) {
         BubbleCapture.Shot shot = hide.shot;
         capture.begin(shot, stack.typing() || editor != null);
-        hide.confirm(view, main);
+        hide.confirm(view, main, "bubble");
     }
 
     void finishShot(BubbleCapture.Shot shot) { capture.end(shot); }
