@@ -2,7 +2,11 @@
 // back and forth, and once at the top it jumped straight back down") at phone width with touch emulation and the fake
 // engine in an isolated profile: a long task thread (seeded lines) gets new lines and the agent's answers while a finger
 // scrolls up from the newest line to the start in slow drags and flings. A chat renamed every 80 ms draws the list again as
-// often as a phone does (its local store renews the chat list for every synced page). Every frame records the list's scrollTop:
+// often as a phone does (its local store renews the chat list for every synced page). Every frame records the list's scrollTop
+// and whether a finger is on the screen, as the page's own touch events say:
+//   * a finger resting on the newest line holds the list while the agent's first answer lands below it, and when the list's
+//     box changes (the live bar closing) in the frame of the finger's first move, the list does not jump to the newest line
+//     (22.12.2026: it did, 1123 px at once, whenever CI's timing put the two in one frame – PR 922, 925);
 //   * a slow drag from the newest line moves the list up – the stick to the newest line does not pull it back;
 //   * while a finger drags upwards the list never moves back towards the newest line (no back and forth);
 //   * once at the top it stays there while lines keep arriving below – no jump back down;
@@ -92,12 +96,21 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   await page.waitForTimeout(800);
 
   // ---- every frame: the list's scrollTop, how far it can scroll, the frame's own scroller (which must not move), the
-  // finger, and how far the line in the list's middle moved on screen since the frame before (> 0: down, as a drag
-  // up shows older lines; lines paged in above leave it in place)
+  // step, how far the line in the list's middle moved on screen since the frame before (> 0: down, as a drag up shows older
+  // lines; lines paged in above leave it in place), and whether a finger is down (the page's touch events, not the step's
+  // label: a CDP touch reaches the page a little after it is sent). Each touchstart notes where the list was as it landed.
   await page.evaluate(() => {
     const trace = [];
     window.__scrollTrace = trace;
     window.__finger = 'idle';
+    window.__down = false;
+    window.__landedTop = -1;
+    for (const type of ['touchstart', 'touchend', 'touchcancel']) {
+      document.addEventListener(type, (event) => {
+        window.__down = event.touches.length > 0;
+        if (type === 'touchstart') window.__landedTop = document.querySelector('.mobile-shell .message-scroller')?.scrollTop ?? -1;
+      }, { capture: true, passive: true });
+    }
     const t0 = performance.now();
     let line = null;
     let lineTop = 0;
@@ -112,13 +125,46 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
         // for reading a trace: the oldest rendered line, the loading spinners and where the middle line sits in the column
         const first = el.querySelector('[data-message-id]')?.getAttribute('data-message-id') ?? '';
         trace.push([Math.round(performance.now() - t0), Math.round(el.scrollTop * 10) / 10, Math.round(el.scrollHeight - el.clientHeight), main ? Math.round(main.scrollTop) : -1, window.__finger, moved,
-          first, el.querySelectorAll('.older-loading').length, line?.getAttribute('data-message-id') ?? '', line ? Math.round(line.offsetTop) : -1]);
+          first, el.querySelectorAll('.older-loading').length, line?.getAttribute('data-message-id') ?? '', line ? Math.round(line.offsetTop) : -1,
+          window.__down ? 1 : 0, el.clientHeight]);
       }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
   const finger = (state) => page.evaluate((s) => { window.__finger = s; }, state);
+  const x = 200;
+  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+  /** A finger comes down at y; the step's label starts once the page has seen it. Returns the list's scrollTop as it landed. */
+  const land = async (y, state) => {
+    await touch('touchStart', y);
+    await page.waitForFunction(() => window.__down, null, { timeout: 5000 });
+    await finger(state);
+    return page.evaluate(() => window.__landedTop);
+  };
+  const lift = async (y) => {
+    await touch('touchEnd', y);
+    await page.waitForFunction(() => !window.__down, null, { timeout: 5000 });
+    await finger('idle');
+  };
+  /** A slow finger: from y0 down to y1 (the list scrolls up) in steps of `step` px, one per frame. Returns where the list was as it landed. */
+  const drag = async (y0, y1, step) => {
+    const landed = await land(y0, 'drag');
+    for (let y = y0 + step; y <= y1; y += step) {
+      await touch('touchMove', y);
+      await page.waitForTimeout(16);
+    }
+    await page.waitForTimeout(60);
+    await lift(y1);
+    await page.waitForTimeout(120);
+    return landed;
+  };
+  const top = () => scroller.evaluate((el) => el.scrollTop);
+  const end = () => scroller.evaluate((el) => el.scrollHeight - el.clientHeight);
+
+  // ---- 0. a finger rests on the newest line before the first line is sent
+  const heldEnd = await end();
+  await land(250, 'hold');
 
   // ---- lines keep arriving below: the person's lines (the fake agent answers each, streaming) every 1.2 s
   feeding = true;
@@ -142,27 +188,35 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
     }
   })();
 
-  const x = 200;
-  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
-  /** A slow finger: from y0 down to y1 (the list scrolls up) in steps of `step` px, one per frame. */
-  const drag = async (y0, y1, step) => {
-    await finger('drag');
-    await touch('touchStart', y0);
-    for (let y = y0 + step; y <= y1; y += step) {
-      await touch('touchMove', y);
-      await page.waitForTimeout(16);
-    }
-    await page.waitForTimeout(60);
-    await touch('touchEnd', y1);
-    await finger('idle');
-    await page.waitForTimeout(120);
-  };
-  const top = () => scroller.evaluate((el) => el.scrollTop);
+  // the agent's first answer (over 1000 px) lands below the resting finger; the list holds
+  for (const until = Date.now() + 20_000; Date.now() < until && (await end()) - heldEnd < 600;) await page.waitForTimeout(50);
+  const grown = (await end()) - heldEnd;
+  // then the list's box changes – the live bar above the composer opens or closes with each answer – in the same task as the
+  // finger's first move (a 2 px scroll), so the list sees both in one frame: on CI a slow finger's first scroll (after the
+  // touch slop, ~500 ms in) and the first answer's live bar met there now and then, and the list jumped to the newest line
+  const flip = await scroller.evaluate(async (el) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    await frame();
+    await new Promise((resolve) => setTimeout(resolve, 0)); // an ordinary task between frames, as the socket's messages are
+    const before = { top: Math.round(el.scrollTop), end: Math.round(el.scrollHeight - el.clientHeight), box: el.clientHeight };
+    const bar = document.createElement('div');
+    bar.style.cssText = 'flex:none;height:50px';
+    el.after(bar);
+    el.scrollTop -= 2;
+    for (let i = 0; i < 4; i++) await frame();
+    const after = { top: Math.round(el.scrollTop), end: Math.round(el.scrollHeight - el.clientHeight), box: el.clientHeight };
+    bar.remove();
+    return { before, after };
+  });
+  await page.waitForTimeout(200);
+  await lift(250);
+  // back to the newest line for the drags, as "↓ N new" takes it there
+  await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.waitForTimeout(400);
 
-  // the start: at the newest line
-  const startTop = await top();
-  // 1. slow drags up from the newest line (finger 2, 3 and 6 px per frame), with lines arriving
-  await drag(250, 650, 2);
+  // 1. slow drags up from the newest line (finger 2, 3 and 6 px per frame), with lines arriving; the start is where the list
+  // was as the first finger landed
+  const startTop = await drag(250, 650, 2);
   const slowTop = await top();
   for (let i = 0; i < 4; i++) await drag(250, 650, 3);
   for (let i = 0; i < 4; i++) await drag(250, 650, 6);
@@ -179,14 +233,21 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   await page.screenshot({ path: path.join(shots, 'task-thread-top.png') });
 
   const trace = await page.evaluate(() => window.__scrollTrace);
-  await writeFile(path.join(shots, 'trace.json'), JSON.stringify({ startTop, slowTop, restTop, fed, pulses, sendErrors, trace }));
+  await writeFile(path.join(shots, 'trace.json'), JSON.stringify({ startTop, slowTop, restTop, grown, flip, fed, pulses, sendErrors, trace }));
   // a drag moves the lines down on screen only: a frame where the middle line moves up by more than a pixel while the
-  // finger drags is the list moving back towards the newest line
-  const back = trace.filter((row, i) => i > 0 && row[4] === 'drag' && trace[i - 1][4] === 'drag' && row[5] < -1).map((row) => ({ ms: row[0], top: row[1], moved: row[5] }));
+  // finger is down and drags is the list moving back towards the newest line; a resting finger moves nothing at all
+  const fingerFrames = (state) => trace.filter((row, i) => i > 0 && row[4] === state && trace[i - 1][4] === state && row[10] && trace[i - 1][10]);
+  const backOf = (rows) => rows.filter((row) => row[5] < -1).map((row) => ({ ms: row[0], top: row[1], moved: row[5], box: row[11] }));
+  const back = backOf(fingerFrames('drag'));
+  const holdBack = backOf(fingerFrames('hold'));
   const restFrames = trace.filter((row) => row[4] === 'rest');
   const restMoved = restFrames.filter((row) => Math.abs(row[5]) > 1);
   const mainMoved = trace.filter((row) => row[3] > 0);
-  console.log(JSON.stringify({ startTop, slowTop, restTop, fed, pulses, sendErrors: sendErrors.slice(0, 3), frames: trace.length, back: back.length, firstBack: back.slice(0, 12), restMoved: restMoved.slice(0, 6), mainMoved: mainMoved.length }));
+  console.log(JSON.stringify({ startTop, slowTop, restTop, grown, flip, fed, pulses, sendErrors: sendErrors.slice(0, 3), frames: trace.length, back: back.length, firstBack: back.slice(0, 12), holdBack: holdBack.slice(0, 6), restMoved: restMoved.slice(0, 6), mainMoved: mainMoved.length }));
+  assert.ok(grown > 600, `the agent's first answer landed below the resting finger (the end grew ${grown} px)`);
+  assert.notEqual(flip.after.box, flip.before.box, `the list's box changed in the frame of the finger's first move (${JSON.stringify(flip)})`);
+  assert.ok(flip.after.top <= flip.before.top, `a box change in the frame of the finger's first move leaves the list where the finger has it (scrollTop ${flip.before.top} → ${flip.after.top}, newest line at ${flip.after.end})`);
+  assert.deepEqual(holdBack, [], 'while a finger rests on the list it never moves towards the newest line');
   assert.ok(startTop > 2000, `the thread opened at its newest line (scrollTop ${startTop})`);
   assert.ok(fed >= 10, `lines arrived while the finger scrolled (${fed}; ${sendErrors[0] ?? ''})`);
   assert.ok(startTop - slowTop > 200, `a slow finger moves the list up from the newest line (scrollTop ${startTop} → ${slowTop})`);
