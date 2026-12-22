@@ -118,7 +118,7 @@ routing.image  routing.video  routing.music  routing.sound
 ```
 
 - `routing.tts` (Settings: Text to speech) and `routing.speech` (Settings: Voiceovers) choose the speech model media.speak makes audio
-  with (voiceovers, narration); while `routing.speech` is `"auto"` it follows `routing.tts`. Replies and calls on this PC are read
+  with (voiceovers, narration, an agent's voice message in a chat); while `routing.speech` is `"auto"` it follows `routing.tts`. Replies and calls on this PC are read
   aloud by the device's own system voice (Settings › Models › Reading voice), not by a model.
 
 - The value is `<connection>:<model>`: `"deepinfra:Qwen/Qwen3-235B-A22B"`. The model need not be on the server's list; a new

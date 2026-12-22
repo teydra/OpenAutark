@@ -39,8 +39,8 @@ export function createPcCleanup(s: RuntimeServices, computer: ComputerService): 
     },
     close: (program, signal) => computer.programs().close(program, signal),
     leftovers: async () => {
-      const cleared = await clearLeftovers({ temp: s.paths.temp, os: os.tmpdir() }, s.clock.now());
-      if (cleared.files) s.log.info('own temporary files removed', { ...cleared });
+      const cleared = await clearLeftovers({ temp: s.paths.temp, os: os.tmpdir(), data: s.paths.data }, s.clock.now());
+      if (cleared.files) s.log.info('own leftover files removed', { ...cleared });
       if (computer.platform === 'win32' && s.clock.now() - lastTaskSweep >= SWEEP_MS) { // 5A3: agents' scheduled jobs without a console window
         lastTaskSweep = s.clock.now();
         const hidden = await hideConsoleTasks({ powershell: realPowershell, user: os.userInfo().username, note: noteTo(path.join(s.paths.logs, 'hidden-tasks.md')) });
