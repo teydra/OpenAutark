@@ -3,6 +3,8 @@
 // as disk.ts; which names travel and where things are set aside is decided here, once for all systems (source.ts).
 // A phone that is away, has not allowed synced folders or lost its storage permission makes the folder rest (mark); every other
 // step throws then, and the engine looks again later. The phone does not tell of changes: the regular looks find them.
+// One changed file means the whole list once more, some 70 bytes a file: with 10,000 pictures and an app that writes among
+// them every minute that can be a gigabyte a day. So the way there (Way) counts it, and has a say before the next one.
 // Owns: these steps. Never: asks for the permission again – the set-up does (service.ts), once.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -12,6 +14,9 @@ import { OWN, WHY, asidePath, overdue, sift, travels, type Entry, type Kind, typ
 
 /** One step on the phone, with the time it may take. */
 export type PhoneStep = (args: Record<string, unknown>, limitMs: number) => Promise<unknown>;
+
+/** What a list costs on the way to the phone (allowance.ts). */
+export interface Way { room(bytes: number): boolean; carried(bytes: number): void }
 
 const STEP_MS = 60_000;
 /** A step that reads a whole file. */
@@ -41,22 +46,27 @@ export async function phoneStep(step: PhoneStep, root: string, what: string, arg
   }
 }
 
-export function phoneSource(root: string, step: PhoneStep): Source {
+export function phoneSource(root: string, step: PhoneStep, way: Way): Source {
   const ask = (what: string, args?: Answer, limitMs?: number): Promise<Answer> => phoneStep(step, root, what, args, limitMs);
 
+  /** The bytes of all lists so far. */
+  let listed = 0;
   /** The entries of folders (their real paths below the root), page by page; a folder that could not be read is undefined. */
   async function entries(dirs: string[]): Promise<Array<Row[] | undefined>> {
     const out: Array<Row[] | undefined> = dirs.map(() => []);
     for (let from: Answer = { at: 0 }; from.at !== undefined;) {
       const page = await ask('list', { dirs, at: from.at, after: from.after });
+      const bytes = Buffer.byteLength(JSON.stringify(page.rows));
+      listed += bytes;
+      way.carried(bytes);
       for (const row of page.rows as Row[]) out[row[0]]?.push(row);
       for (const index of page.unread as number[]) out[index] = undefined;
       from = { at: page.at, after: page.after };
     }
     return out;
   }
-  /** The last listing with the state the phone's folder had then. */
-  let last: { state: string; listing: Listing } | undefined;
+  /** The last listing with the state the phone's folder had then, and what it cost. */
+  let last: { state: string; listing: Listing; bytes: number } | undefined;
   const names = async (folder: string): Promise<string[]> => ((await entries([`${OWN}/${folder}`]))[0] ?? []).map((row) => row[1]);
 
   return {
@@ -71,6 +81,8 @@ export function phoneSource(root: string, step: PhoneStep): Source {
     async list() {
       const { state } = await ask('state', {}, LONG_MS); // first, so what changes meanwhile shows at the next look
       if (last && last.state === state) return last.listing;
+      if (last && !way.room(last.bytes)) return undefined;
+      const before = listed;
       const out: Listing = { files: new Map(), unread: [], problems: new Map() };
       const queue = [{ rel: '', dir: '' }];
       while (queue.length) {
@@ -85,7 +97,7 @@ export function phoneSource(root: string, step: PhoneStep): Source {
         });
         if (out.files.size > MAX_FILES) throw new Error(`The folder holds more than ${MAX_FILES.toLocaleString('en')} files.`);
       }
-      last = typeof state === 'string' ? { state, listing: out } : undefined;
+      last = typeof state === 'string' ? { state, listing: out, bytes: listed - before } : undefined;
       return out;
     },
     async hash(rel) {

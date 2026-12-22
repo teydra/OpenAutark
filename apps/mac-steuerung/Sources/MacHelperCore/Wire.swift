@@ -7,7 +7,7 @@ import Foundation
 public typealias JSON = [String: Any]
 
 /// Ein Fehler im Protokollformat: `code` (bad_request, not_found, conflict, forbidden, unavailable, timeout, internal,
-/// app_window, human_active) und eine Meldung, die ein Agent versteht. `app` nur bei app_window.
+/// app_window, human_active, no_permission) und eine Meldung, die ein Agent versteht. `app` nur bei app_window.
 public struct HelperError: Error {
     public let code: String
     public let message: String

@@ -156,7 +156,7 @@ test('an app phone with agents off takes no step: refused before anything goes o
   bus.on('phoneUse.request', (request) => sent.push(request));
   bus.emit('phoneUse.attached', { deviceId: phone.id, on: true, model: 'Pixel 8', ready: true });
   phone.commOnly = true;
-  await assert.rejects(phones.notifyStep(undefined, 'notifications', {}), { code: 'forbidden', message: 'Pixel 8 has agents off: its switch "Agents may work on this device" is off. The step was not sent.' });
+  await assert.rejects(phones.notifyStep(undefined, 'notifications', {}), { code: 'forbidden', message: 'Pixel 8 has agents off: its person switches that on the phone itself, in Autark\'s Settings › Devices (an app without that switch: on the PC, Settings › Devices). The step was not sent.' });
   assert.deepEqual(sent, [], 'nothing went to the phone');
   assert.equal((await phones.devices())[0]?.state, 'agents off', 'phone.devices names it');
   phones.stop();

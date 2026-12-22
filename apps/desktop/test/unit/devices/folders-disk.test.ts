@@ -13,7 +13,7 @@ import { OWN, WHY, type Source } from '../../../src/runtime/devices/folders/sour
 const sha = (text: string): string => (text ? createHash('sha256').update(text).digest('hex') : '');
 const AT = Date.UTC(2026, 0, 2, 3, 4, 5);
 
-function folder(t: TestContext, files: Record<string, string> = {}): { root: string; source: Source; read(rel: string): string | undefined } {
+function folder(t: TestContext, files: Record<string, string> = {}): { root: string; source: ReturnType<typeof diskSource>; read(rel: string): string | undefined } {
   const root = mkdtempSync(path.join(tmpdir(), 'folders-disk-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const [rel, text] of Object.entries(files)) {

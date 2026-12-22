@@ -26,6 +26,7 @@ import { PHONE_BUTTON_MAX, type PhoneUseAttach, type PhoneUseOp, type PhoneUseRe
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
+import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
 import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
 import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
@@ -318,7 +319,7 @@ export class AppPhones implements PhoneDriver {
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */
   private ask(deviceId: string, op: PhoneUseOp, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
     const off = this.deps.devices().find((device) => device.id === deviceId && device.commOnly);
-    if (off) return Promise.reject(new WorkforceError('forbidden', `${off.name} has agents off: its switch "Agents may work on this device" is off. ${NOT_SENT}`));
+    if (off) return Promise.reject(new WorkforceError('forbidden', `${off.name} has agents off: ${PHONE_SWITCH}. ${NOT_SENT}`));
     const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {

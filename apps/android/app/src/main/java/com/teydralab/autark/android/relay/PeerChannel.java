@@ -40,6 +40,12 @@ public final class PeerChannel implements Pipe.Listener {
 
     private PeerChannel(Pipe tunnel) { this.tunnel = tunnel; }
 
+    /** The device ended the handshake before its welcome (its silence is a plain IOException). */
+    static final class Refused extends IOException {
+        private static final long serialVersionUID = 1L;
+        Refused() { super("The device did not answer the handshake."); }
+    }
+
     /** Runs the handshake as the dialing side over `tunnel` (a tunnel or a direct pipe); the PC must prove the key `pcPublicKey`. */
     public static PeerChannel connect(Pipe tunnel, byte[] seed, String deviceId, byte[] pcPublicKey, Listener listener) throws IOException {
         return connect(tunnel, seed, deviceId, pcPublicKey, listener, null);
@@ -70,7 +76,7 @@ public final class PeerChannel implements Pipe.Listener {
         Object reply;
         try { reply = channel.handshake.poll(15, TimeUnit.SECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); reply = null; }
-        if (!(reply instanceof String)) { tunnel.close(); throw new IOException("The device did not answer the handshake."); }
+        if (!(reply instanceof String)) { tunnel.close(); throw reply == null ? new IOException("The device did not answer the handshake.") : new Refused(); }
         Map<String, Object> welcome;
         try { welcome = Json.object((String) reply); } catch (IllegalArgumentException error) { tunnel.close(); throw new IOException("Bad handshake answer."); }
         byte[] pubS = key32(Json.str(welcome, "pub"));

@@ -28,7 +28,8 @@ import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts
 import type { PeopleService } from '../people/service.ts';
 import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import { give, giveBack, givenWith, type GiveDeps } from './give.ts';
-import { removalText, type Leave } from '../../shared/company/index.ts';
+import { leaveOk, removalText, type Leave } from '../../shared/company/index.ts';
+import { admitByRow } from './trust.ts';
 import { LEAVE_METHOD, Leaves } from './leave.ts';
 
 export { STATE_METHOD } from './state.ts';
@@ -83,7 +84,7 @@ export class Company {
   readonly selfKey: string;
   private myId?: { of: string; code: string };
   private readonly listeners = new Set<() => void>();
-  private readonly leftListeners = new Set<(leave: Leave) => void>();
+  private readonly leftListeners = new Set<(leave: Leave, fresh: boolean) => Promise<void> | void>();
   private offs: Array<() => void> = [];
 
   constructor(deps: CompanyDeps) {
@@ -105,12 +106,15 @@ export class Company {
       const changed = await this.state.receive(params, key);
       if (changed.key || changed.rows || changed.removed) this.changed();
       if (changed.key) this.broadcast(); // a key that won here goes on to my other links
-      const left = (params as { left?: unknown } | null)?.left; // after the rows: a leave's signer may have come with them
-      for (const value of (Array.isArray(left) ? left : []).slice(0, 64)) await this.takeLeave(value, key);
+      const { left, told } = (params ?? {}) as { left?: unknown; told?: unknown }; // after the rows: a leave's signer may have come with them
+      for (const [index, value] of (Array.isArray(left) ? left : []).slice(0, 64).entries()) await this.takeLeave(value, key, Array.isArray(told) ? told[index] : undefined);
       return { ok: true };
     }, EVERY);
-    // 21.12.2026: a leave offered by its maker, which goes on only once another PC keeps it (an older PC does not know this method)
-    this.deps.mesh.register(LEAVE_METHOD, async (params, from) => ({ ok: true, kept: await this.takeLeave((params as { left?: unknown } | null)?.left, this.keyOf(from) ?? '') }), EVERY);
+    // 21.12.2026: a leave from a PC that goes now; the answer says whether this one has it (an older PC does not know this method)
+    this.deps.mesh.register(LEAVE_METHOD, async (params, from) => {
+      const { left, told } = (params ?? {}) as { left?: unknown; told?: unknown };
+      return { ok: true, kept: await this.takeLeave(left, this.keyOf(from) ?? '', told) };
+    }, EVERY);
     this.offs.push(
       this.keys.onChange(() => this.changed()),
       this.deps.bus.on('device.upserted', (device) => { if (device && !device.self && device.kind === 'pc' && device.status === 'online') void this.linkUp(device.id); }),
@@ -122,23 +126,50 @@ export class Company {
 
   stop(): void { for (const off of this.offs.splice(0)) off(); }
 
-  /** Called once for each leave this device takes in (leaving.ts decides what it does here). */
-  onLeft(listener: (leave: Leave) => void): () => void {
+  /** Called for each leave this device takes in, and again when a device brings one it has (`fresh`: it is new here); leaving.ts decides what it does. */
+  onLeft(listener: (leave: Leave, fresh: boolean) => Promise<void> | void): () => void {
     this.leftListeners.add(listener);
     return () => { this.leftListeners.delete(listener); };
   }
 
-  /** A leave from the device with key `from`: kept when trusted (leave.ts), its listeners hear a new one; whether it is kept here. */
-  async takeLeave(value: unknown, from: string): Promise<boolean> {
+  /**
+   * A leave from the device with key `from`: kept when trusted (leave.ts), its listeners hear it; whether it is kept here,
+   * once they know what it means for this PC: `from` may be about to go, and they may have to ask it something (leaving.ts).
+   * `told`: the devices that have it already, as far as `from` knows – that one among them.
+   */
+  async takeLeave(value: unknown, from: string, told?: unknown): Promise<boolean> {
     const numbers = this.deps.numbers();
-    const taken = numbers ? await this.leaves.take(numbers, value, from) : undefined;
-    if (taken?.fresh) for (const listener of [...this.leftListeners]) { try { listener(taken.leave); } catch (error) { this.deps.log.warn('a leave was not acted on', { error: errorText(error) }); } }
-    return taken !== undefined;
+    return this.tookLeave(numbers ? await this.leaves.take(numbers, value, from) : undefined, [from, ...(Array.isArray(told) ? told : [])]);
+  }
+
+  /**
+   * The same for a leave that was carried here by a device this one has no link to (devices/rendezvous/courier.ts). `rows`:
+   * about its signer, signed by devices of my list – one that joined while this device was off (trust.ts). It is kept at
+   * once and acted on when `answered` ends: going from here ends the very connection the answer goes out on.
+   */
+  async takeCarried(value: unknown, rows?: unknown, told?: unknown, answered?: Promise<void>): Promise<boolean> {
+    const numbers = this.deps.numbers();
+    const leave = numbers ? await leaveOk(value) : undefined;
+    if (!numbers || !leave) return false;
+    for (const row of (Array.isArray(rows) ? rows : []).slice(0, 8) as Array<Partial<SignedRow> | null>) {
+      if (row?.device?.key === leave.by && typeof row.device.ref === 'string') await admitByRow({ db: this.deps.db, numbers, log: this.deps.log }, [row], leave.by, row.device.ref, 'pc');
+    }
+    return this.tookLeave(await this.leaves.carried(numbers, leave), told, answered);
+  }
+
+  private async tookLeave(taken: { leave: Leave; fresh: boolean } | undefined, told: unknown, answered?: Promise<void>): Promise<boolean> {
+    if (!taken) return false;
+    this.leaves.addTold(taken.leave, [taken.leave.by, ...(Array.isArray(told) ? told : [])]);
+    const act = async () => {
+      for (const listener of [...this.leftListeners]) { try { await listener(taken.leave, taken.fresh); } catch (error) { this.deps.log.warn('a leave was not acted on', { error: errorText(error) }); } }
+    };
+    if (answered) void answered.then(act); else await act();
+    return true;
   }
 
   /** Offers `leave` to the linked PC `deviceId`: whether it answers that it keeps it within `timeoutMs`. */
   async offerLeave(deviceId: string, leave: Leave, timeoutMs: number): Promise<boolean> {
-    try { return ((await this.deps.mesh.call(deviceId, LEAVE_METHOD, { left: leave }, timeoutMs)) as { kept?: unknown } | null)?.kept === true; } catch { return false; }
+    try { return ((await this.deps.mesh.call(deviceId, LEAVE_METHOD, { left: leave, told: this.leaves.told(leave) }, timeoutMs)) as { kept?: unknown } | null)?.kept === true; } catch { return false; }
   }
 
   /** Called when the codes, the certificate or the rows change (the meeting server registration and the UI follow). */
@@ -257,8 +288,8 @@ export class Company {
   async linkUp(deviceId: string): Promise<void> {
     const key = this.keyOf(deviceId);
     if (!key || !this.deps.mesh.online(deviceId)) return;
-    const left = this.leaves.list();
-    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key)), ...(left.length ? { left } : {}) }); } catch (error) {
+    const left = this.leaves.open();
+    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key)), ...(left.length ? { left, told: left.map((leave) => this.leaves.told(leave)) } : {}) }); } catch (error) {
       this.deps.log.debug('company state not sent', { deviceId, error: errorText(error) });
     }
   }
