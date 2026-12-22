@@ -143,8 +143,9 @@ program's own listener on the same phone, so confirming is all, and no code is t
 for this processor (Claude Code's for musl, Codex' static one), checked against the sha512 the registry names, started once before it
 counts. A lost connection goes on where it stopped. It lies in `home`, so a new Linux leaves it alone. Nothing updates it by itself yet.
 
-**What holds them.** Codex' own sandbox cannot run in an app (below), so on the phone it is off. In Secure mode with "ask before commands"
-every command Codex does not know as harmless comes to the person first; in Trust mode it works like Claude Code. Claude Code refuses its
+**What holds them.** Codex' own sandbox cannot run in an app (below), so on the phone it is off. In Secure mode both
+programs ask the person before they change a file outside the open folders and before a command (Codex skips the ones it knows as
+harmless), and after a no the step does not happen. In Trust mode neither asks. Claude Code refuses its
 "allow everything" mode for root, and the user in the phone's Linux looks like root, so there Autark answers each of its questions with yes.
 Android's wall around the app stays in every case; inside it an agent reaches everything Autark keeps on the phone.
 

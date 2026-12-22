@@ -1,6 +1,8 @@
 // Secure mode for Claude Code agent turns (Sicher-Runde 19.11.2026). Trust mode keeps `--permission-mode bypassPermissions`
 // (engine.ts) and nothing here runs. In Secure mode an agent turn starts with `--permission-mode default` and
-// `--permission-prompts host` (verified in `claude --help`, 2.1.328; 'default' is the mode the CLI also calls 'manual'):
+// `--permission-prompts host --permission-prompt-tool stdio` ('default' is the mode the CLI also calls 'manual'). 23.12.2026: the first
+// flag alone is the CLI's default and asks nobody – the real 2.1.354 and 2.1.356 refused each such step themselves ("you haven't granted
+// it yet"), so no question reached the person; with `stdio` they ask and a no holds (apps/android/tools/phonepc/plans.mjs shows both).
 // what the session's rules do not allow comes to Autark as a stream `control_request` `can_use_tool`, and the answer is
 // services.security.gate's (codex/native-gate.ts). So that open steps need no round trip, `--settings` carries allow rules
 // for the open folders (`Read(<dir>/**)` – also Glob and Grep –, `Edit(<dir>/**)` – also Write and NotebookEdit –, the bare
@@ -74,10 +76,13 @@ export function secureSettings(scope: FileScope, platform: NodeJS.Platform = pro
   return JSON.stringify({ disableAllHooks: true, permissions: { allow, deny, ...(ask.length ? { ask } : {}) } });
 }
 
-/** The permission flags of a Secure-mode agent turn (in place of `--permission-mode bypassPermissions`). */
+/** In place of `--permission-mode bypassPermissions`: what no rule allows is asked on the turn's own streams (hostRequests). */
+const ASKS_HERE: readonly string[] = ['--permission-mode', 'default', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio'];
+
+/** The permission flags of a Secure-mode agent turn. */
 export function secureArgs(scope: FileScope): string[] {
   const dirs = scope.read === 'all' ? [] : scope.read;
-  return ['--permission-mode', 'default', '--permission-prompts', 'host', ...dirs.flatMap((dir) => ['--add-dir', dir])];
+  return [...ASKS_HERE, ...dirs.flatMap((dir) => ['--add-dir', dir])];
 }
 
 /** What a can_use_tool request is about – its switch from the shared native table (security/native-needs.ts), its files and one line for the person. */
@@ -131,8 +136,8 @@ export function secureTurn(security: SecurityService, turn: NativeTurn, platform
 /** A Trust-mode agent turn where the CLI refuses `bypassPermissions` (a phone): every tool allowed, no folder rule, no gate. */
 export function openTurn(): ClaudeSecure {
   return {
-    args: ['--permission-mode', 'default', '--permission-prompts', 'host'],
-    settings: JSON.stringify({ disableAllHooks: true, permissions: { allow: [`mcp__${HUB_SERVER}`, 'Read', 'Edit', 'Bash', 'WebSearch', 'WebFetch'] } }),
+    args: [...ASKS_HERE],
+    settings: JSON.stringify({ disableAllHooks: true, permissions: { allow: [`mcp__${HUB_SERVER}`, 'Read', 'Edit', 'Write', 'Bash', 'WebSearch', 'WebFetch'] } }), // a bare Edit does not cover Write
     answer: async (request) => ({ behavior: 'allow', updatedInput: isRecord(request.input) ? request.input : {} }),
   };
 }

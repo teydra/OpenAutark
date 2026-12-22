@@ -1523,7 +1523,7 @@ simpler: the separate gardener is gone, the subconscious's brains decide, and th
 **In Trust AI mode agents run without asking** on every engine: Claude Code with `--permission-mode bypassPermissions`,
 Codex with `approvalPolicy: 'on-request'` + `dangerFullAccess` and every approval accepted (`codex/approvals.ts`), ACP
 permission requests answered allow. **In Secure mode** (§7.6) the native tools go through the security gate: Claude Code
-`--permission-mode default --permission-prompts host` with `--settings` allow rules for the open folders (each
+`--permission-mode default --permission-prompts host --permission-prompt-tool stdio` with `--settings` allow rules for the open folders (each
 `can_use_tool` request → `services.security.gate`, `engines/claude/permissions.ts`); Codex `workspaceWrite` with
 `writableRoots` = the open write folders (`untrusted` when commands ask), each approval request through the gate for that
 one step (`codex/native-gate.ts`), a thread loaded under the other mode is reloaded once; ACP permission requests through

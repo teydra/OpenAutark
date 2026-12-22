@@ -1,4 +1,4 @@
-// Sicher-Runde 19.11.2026: Claude Code agent turns in Secure mode – `--permission-mode default` + `--permission-prompts host`,
+// Sicher-Runde 19.11.2026: Claude Code agent turns in Secure mode – `--permission-mode default`, its questions to the host on stdio,
 // `--settings` allow rules for the open folders and a deny for the closed one, read folders as `--add-dir`; each
 // `can_use_tool` request is answered from the gate (Bash → commands, Read → read with its file, the hub's tools without
 // the gate), a control_cancel_request gets no answer. Trust mode and helper turns keep today's flags.
@@ -13,6 +13,7 @@ import { TEMP, claudeAccount, claudeSetup, until } from './claude-fixture.ts';
 import { WAITING, fakeSecurity } from './security-fake.ts';
 
 const HUB = { url: 'http://127.0.0.1:4555/mcp', token: 'hub-token-for-test' };
+const ASKS_HERE = ['--permission-mode', 'default', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio'];
 const flag = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const input = (patch: Record<string, unknown> = {}) => turnInput({ model: 'claude-opus-5-5', account: claudeAccount(), cwd: '/work', mcp: HUB, ...patch });
 const ask = (id: string, tool: string, toolInput: Record<string, unknown>) => ({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: tool, input: toolInput, tool_use_id: `tu_${id}` } });
@@ -37,8 +38,8 @@ test('claude secure: settings allow the open folders, the hub, open switches –
   const guarded = JSON.parse(secureSettings({ mode: 'secure', read: 'all', write: ['/work'], commands: 'ask', web: 'ask', closed: [], guarded: ['/work/skills'] } as any, 'linux'));
   assert.deepEqual(guarded.permissions.ask, ['Edit(//work/skills/**)'], 'setup inside an open folder still asks');
   assert.deepEqual(secureArgs({ mode: 'secure', read: ['/work', '/docs'], write: [], commands: 'ask', web: 'ask', closed: [] }),
-    ['--permission-mode', 'default', '--permission-prompts', 'host', '--add-dir', '/work', '--add-dir', '/docs']);
-  assert.deepEqual(secureArgs({ mode: 'secure', read: 'all', write: [], commands: 'ask', web: 'ask', closed: [] }), ['--permission-mode', 'default', '--permission-prompts', 'host']);
+    [...ASKS_HERE, '--add-dir', '/work', '--add-dir', '/docs']);
+  assert.deepEqual(secureArgs({ mode: 'secure', read: 'all', write: [], commands: 'ask', web: 'ask', closed: [] }), ASKS_HERE);
 });
 
 test('claude secure (25.11.2026): web chosen – a search is allowed, WebFetch only for the chosen sites, the rest goes to the gate', () => {
@@ -94,9 +95,10 @@ test('claude on a phone (2.1.101): a Trust turn starts without bypassPermissions
   assert.equal(call.args.includes('bypassPermissions'), false);
   assert.equal(flag(call.args, '--permission-mode'), 'default');
   assert.equal(flag(call.args, '--permission-prompts'), 'host');
+  assert.equal(flag(call.args, '--permission-prompt-tool'), 'stdio', 'without it the CLI refuses by itself and asks nobody');
   const settings = JSON.parse(flag(call.args, '--settings')!);
   assert.equal(settings.disableAllHooks, true, 'still no hooks');
-  assert.deepEqual(settings.permissions, { allow: ['mcp__workforce', 'Read', 'Edit', 'Bash', 'WebSearch', 'WebFetch'] });
+  assert.deepEqual(settings.permissions, { allow: ['mcp__workforce', 'Read', 'Edit', 'Write', 'Bash', 'WebSearch', 'WebFetch'] });
   assert.deepEqual(responses(call.child.lines).map((line) => line.response.response), [
     { behavior: 'allow', updatedInput: { command: 'git status' } },
     { behavior: 'allow', updatedInput: { file_path: '/elsewhere/a.md', content: 'x' } },
@@ -154,6 +156,7 @@ test('claude secure: each can_use_tool request is answered from the gate; the hu
   const call = h.cli.of('turn')[0];
   assert.equal(flag(call.args, '--permission-mode'), 'default');
   assert.equal(flag(call.args, '--permission-prompts'), 'host');
+  assert.equal(flag(call.args, '--permission-prompt-tool'), 'stdio', 'without it the CLI refuses by itself and asks nobody');
   const deny: string[] = JSON.parse(flag(call.args, '--settings')!).permissions.deny;
   assert.equal(deny.length, 1);
   assert.match(deny[0]!, /^Edit\(\/\/(c\/)?data\/security\/\*\*\)$/, 'this platform\'s rule form (Windows resolves /data to C:)');

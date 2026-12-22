@@ -1,7 +1,8 @@
 // Claude Code and Codex as a phone runs them (docs/PHONE_RUNTIME.md, stage 3), on the machine this script runs on: the runtime started
 // the way the app starts it, both programs fetched on request, their sign-in pages with the listener the phone's browser comes back
-// to, and then one agent on each at the same time, with files, shell and git. At last Codex in Secure mode, where Android refuses its
-// own sandbox and only Autark's question stands before a command: one is allowed, one is declined.
+// to, and then one agent on each at the same time, with files, shell and git. At last the same two in Secure mode, where Android refuses
+// Codex's own sandbox and only Autark's question stands before a step: each writes one file that is allowed and one that is declined with
+// its own tool, and asks for a command that is declined.
 // Nobody signs in here. The account's own settings name a model server on this machine (a gateway, as companies use one), and that
 // server is the stand-in; so everything but the maker's own sign-in page and model is the real thing.
 // Owns: the order, what must hold after each step, and the numbers. Never: a real account, a key, or a sign-in address in the log.
@@ -33,33 +34,34 @@ async function until(ask, good, what, ms = 120_000) {
 
 const SCRIPT = '#!/bin/sh\necho "hello from $(uname -m), written by an agent on TAG"\n';
 const commit = (tag) => `git init -q . && chmod +x hello.sh && ./hello.sh > result.txt && git add . && git -c user.name=Agent -c user.email=agent@example.invalid commit -q -m "By ${tag} on the phone" && git log --oneline && cat result.txt`;
-const done = (tag) => new RegExp(`By ${tag} on the phone[^]*hello from `);
-/** Codex's own shell: its name and form depend on the model. */
-const SHELL = /^(?:exec_command|shell_command|shell)$/;
-const inShell = (command, dir) => (tool) => (tool.name === 'exec_command' ? { cmd: command, workdir: dir, yield_time_ms: 60_000 }
-  : tool.name === 'shell_command' ? { command, workdir: dir } : { command: ['sh', '-c', command], workdir: dir });
+const WRITTEN = /^(?!.*(?:no such tool|fail|error|declin|reject|haven't granted))/is, REFUSED = /declin|reject|denied|not executed|not run|refus/i;
 /** Codex's newer models have one tool, `exec`, that runs JavaScript, and reach every other one from inside it: the same step, as a script. */
 const asScript = ({ tool, args, gives }) => ({ tool: /^exec$/, gives, args: `// @exec: {"yield_time_ms": 120000}
 const one = ALL_TOOLS.find((each) => ${tool}.test(each.name));
 if (!one) text('no such tool among ' + ALL_TOOLS.map((each) => each.name).join(' '));
-else { const got = await tools[one.name](${JSON.stringify(typeof args === 'function' ? args({ name: 'exec_command', type: 'custom' }) : args)}); text(typeof got === 'string' ? got : JSON.stringify(got)); }` });
+else try { const got = await tools[one.name](${JSON.stringify(typeof args === 'function' ? args({ type: 'custom' }) : args)}); text(typeof got === 'string' ? got : JSON.stringify(got)); }
+catch (error) { text('error: ' + (error?.message ?? error)); }` });
+/** A new file by the program's own tool: Claude Code's Write, Codex's patch. */
+function writes(provider, file, content, gives) {
+  if (provider === 'claude') return { tool: /^Write$/, args: { file_path: file, content }, gives };
+  const patch = `*** Begin Patch\n*** Add File: ${file}\n${content.trimEnd().split('\n').map((line) => `+${line}`).join('\n')}\n*** End Patch`;
+  return { tool: /^apply_patch$/, args: (tool) => (tool.type === 'custom' ? patch : { input: patch }), gives };
+}
+/** Secure mode: each file's step in this order, and what the person says to it. */
+const GATED = { 'allowed.txt': 'once', 'declined.txt': 'decline', 'command.txt': 'decline' };
 
+// Neither program has a shell of its own in an agent's turn: commands go through Autark's (engines/claude/lean.ts, engines/codex/helper-thread.ts).
 const plan = ({ dir, tag }, tools) => {
-  const file = path.join(dir, 'hello.sh'), result = path.join(dir, 'result.txt');
-  if (tag === 'claude') return [
-    { tool: /^Write$/, args: { file_path: file, content: SCRIPT.replace('TAG', tag) }, gives: /success|created/i },
-    { tool: /shell.?.?exec$/, args: { command: commit(tag), cwd: dir }, gives: done(tag) },
-    { tool: /^Read$/, args: { file_path: result }, gives: /hello from / },
-  ];
-  const patch = `*** Begin Patch\n*** Add File: ${path.join(dir, 'note.md')}\n+patched by codex\n*** End Patch`;
-  const steps = tag === 'codex' ? [
-    { tool: SHELL, args: inShell(`printf '%s' '${SCRIPT.replace('TAG', tag)}' > hello.sh && ls -l hello.sh`, dir), gives: /hello\.sh/ },
-    { tool: /^apply_patch$/, args: (tool) => (tool.type === 'custom' ? patch : { input: patch }), gives: /^(?!.*no such tool)(?!.*fail)/is },
-    { tool: /shell.?.?exec$/, args: { command: commit(tag), cwd: dir }, gives: done(tag) },
-    { tool: /files.?.?read$/, args: { path: result }, gives: /hello from / },
-  ] : [ // the gate: the person's page allows the first and declines the second
-    { tool: SHELL, args: inShell('echo yes > allowed.txt && cat allowed.txt', dir), gives: /yes/ },
-    { tool: SHELL, args: inShell('echo no > declined.txt && cat declined.txt', dir), gives: /declin|reject|denied|not executed|not run|refus/i },
+  const [provider, gated] = tag.split('-'), at = (name) => path.join(dir, name);
+  const steps = gated ? [
+    writes(provider, at('allowed.txt'), 'yes\n', WRITTEN),
+    writes(provider, at('declined.txt'), 'no\n', REFUSED),
+    { tool: /shell.?.?exec$/, args: { command: 'echo no > command.txt', cwd: dir }, gives: REFUSED },
+  ] : [
+    writes(provider, at('hello.sh'), SCRIPT.replace('TAG', tag), WRITTEN),
+    { tool: /shell.?.?exec$/, args: { command: commit(tag), cwd: dir }, gives: new RegExp(`By ${tag} on the phone[^]*hello from `) },
+    provider === 'claude' ? { tool: /^Read$/, args: { file_path: at('result.txt') }, gives: /hello from / }
+      : { tool: /tools.?.?call$/, args: { name: 'files.read', args: { path: at('result.txt') } }, gives: /hello from / },
   ];
   return tools.some((one) => one.name === 'exec' && one.type === 'custom') ? steps.map(asScript) : steps;
 };
@@ -169,32 +171,33 @@ async function main() {
   for (const [n, { dir, body }] of ended.entries()) {
     const tag = PROVIDERS[n];
     need(/^DONE after \d+ tool calls/.test(body), `the turn on ${tag} did not go through its steps: ${clip(body)}`);
-    if (tag === 'codex') need(existsSync(path.join(dir, 'note.md')), 'the file of Codex\'s own patch tool is missing');
     const result = readFileSync(path.join(dir, 'result.txt'), 'utf8').trim(), commits = execFileSync('git', ['-c', 'safe.directory=*', '-C', dir, 'log', '--format=%h %an: %s'], { encoding: 'utf8' }).trim();
     log(`on disk ${dir}: result.txt = "${result}"; git log = "${commits}"`);
     need(result.endsWith(`written by an agent on ${tag}`) && commits.includes(`By ${tag} on the phone`), `the files or the commit of ${tag} are missing`);
   }
   log(`both at once: ${JSON.stringify(peak)} at the peak`);
 
-  // Secure mode: Codex runs without its sandbox here, so every command it does not know as harmless must come to the person first.
+  // Secure mode: neither program has a sandbox here, so a step outside the open folders and every command must come to the person first.
   const { security } = await call('settings.get');
-  await fromPhone('settings.update', { security: { ...security, mode: 'secure', commands: 'ask' } }); // the person's own steps, as the answers below
-  const asked = [];
-  const gate = await turn('codex', 'gate', team.codex, async () => {
-    for (const request of await call('security.requests')) {
-      if (asked.some((one) => one.id === request.id)) continue;
-      const answer = /declined\.txt/.test(request.detail) ? 'decline' : 'once';
-      const there = existsSync(path.join(work, 'gate', answer === 'once' ? 'allowed.txt' : 'declined.txt'));
-      asked.push({ id: request.id, answer, there });
-      log(`Secure mode asks (${request.capability}): ${clip(request.sentence, 160)} -> ${answer}`);
+  await fromPhone('settings.update', { security: { ...security, mode: 'secure', read: 'chosen', write: 'chosen', writeFolders: [], commands: 'ask' } }); // the person's own steps, as the answers below
+  const asked = { claude: [], codex: [] }, ids = new Set();
+  const gates = await Promise.all(PROVIDERS.map((provider) => turn(provider, `${provider}-gate`, team[provider], async () => {
+    for (const request of (await call('security.requests')).filter((one) => one.agentId === team[provider].id && !ids.has(one.id))) {
+      ids.add(request.id);
+      const file = Object.keys(GATED).find((name) => request.detail.includes(name)), answer = GATED[file] ?? 'decline';
+      asked[provider].push({ file, there: existsSync(path.join(work, `${provider}-gate`, file ?? '')) });
+      log(`Secure mode asks for ${provider} (${request.capability}): ${clip(request.sentence, 160)} -> ${answer}`);
       await fromPhone('security.answer', { id: request.id, answer });
     }
-  });
-  need(asked.length === 2 && asked.map((one) => one.answer).join() === 'once,decline', `asked ${JSON.stringify(asked)} instead of once for each of the two commands`);
-  need(asked.every((one) => !one.there), 'a command had run before the person answered');
-  need(existsSync(path.join(gate.dir, 'allowed.txt')) && !existsSync(path.join(gate.dir, 'declined.txt')), 'the allowed command did not run, or the declined one did');
-  need(/^DONE after 2 tool calls/.test(gate.body), `the turn in Secure mode: ${clip(gate.body)}`);
-  log('PASS: Claude Code and Codex, fetched on request, worked side by side here; in Secure mode Codex ran only what was allowed');
+  })));
+  for (const [n, { dir, body }] of gates.entries()) {
+    const provider = PROVIDERS[n], left = Object.keys(GATED).filter((name) => existsSync(path.join(dir, name)));
+    need(asked[provider].map((one) => one.file).join() === Object.keys(GATED).join(), `${provider}: asked ${JSON.stringify(asked[provider])} instead of once for each of ${Object.keys(GATED).join(', ')}`);
+    need(asked[provider].every((one) => !one.there), `${provider}: a step had run before the person answered`);
+    need(left.join() === 'allowed.txt', `${provider}: on the disk is ${left.join(', ') || 'nothing'} instead of the allowed file alone`);
+    need(/^DONE after 3 tool calls/.test(body), `${provider}'s turn in Secure mode: ${clip(body)}`);
+  }
+  log('PASS: Claude Code and Codex, fetched on request, worked side by side here; in Secure mode both asked first and did only what was allowed');
 }
 
 let code = 0;
