@@ -228,7 +228,7 @@ test('tasks.list: my quests; one quest whole with its to-dos and thread; the ope
   const whole = (await h.run('tasks.list', { id: quest.id })).text;
   assert.ok(whole.startsWith(`## Quest\n${quest.id} · open`), whole);
   assert.ok(whole.includes(`  - "Sign on the phone" · ${sign.id} · open since Sat 17 Oct`), whole);
-  assert.match(whole, /Thread \(<chat to="task_\S+"> writes there\):\n(?:.*\n)*\[task_\S+ [^\n]*\] Certum is active now\./);
+  assert.match(whole, /Thread \(a line to task_\S+ lands there\):\n(?:.*\n)*\[task_\S+ [^\n]*\] Certum is active now\./);
   const found = (await h.run('tasks.list', { search: 'Signierung des Windows-Installers' }, h.ctx(undefined, 'ag_jonas'))).text;
   assert.ok(found.includes(`Windows signing · ${quest.id}`), found);
   assert.match((await h.run('tasks.list', { who: 'person' })).text, new RegExp(`- ${sign.id} · the person · .* · Sign on the phone · in ${quest.id}`));

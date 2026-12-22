@@ -112,7 +112,7 @@ export function namedMessage(ctx: ToolContext, given: number | string, chat?: st
 }
 
 /** resolveChat's error for a run in no chat (B-054): what to do instead – chat tools need a chat, work does not. */
-const NO_CHAT_TEXT = 'This run is in no chat. I name the chat for a chat tool. To write to someone: a <chat> block into my 1:1 with them (chat.open finds or opens it). Tasks and to-dos need no chat.';
+const NO_CHAT_TEXT = 'This run is in no chat. I name the chat for a chat tool. To write to someone, I address my 1:1 with them (chat.open finds or opens it). Tasks and to-dos need no chat.';
 
 /**
  * B-054: the chat a task, to-do or routine is started from, if any – a task's origin (rebuild tasks P2: it never enters

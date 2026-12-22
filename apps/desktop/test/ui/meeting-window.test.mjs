@@ -239,7 +239,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   // ---------------------------------------------------------------- the chat beside it
   await button('Chat').click();
   await page.locator('.meeting-chat .composer').waitFor({ timeout: 15_000 });
-  await page.locator('.meeting-chat').getByText('The mockups are in the chat.').waitFor({ timeout: 15_000 });
+  await page.locator('.meeting-chat').getByText('The mockups are in the chat.', { exact: true }).waitFor({ timeout: 15_000 });
   await page.waitForTimeout(600);
   await laidOut('chat open, PC');
   await shot('pc-chat');

@@ -63,7 +63,7 @@ function cutCause(error: string | undefined): RestartCause {
 }
 
 export type OwnershipDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'chats' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
-  & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'paths' | 'notifications' | 'people' | 'devices' | 'dispatcher' | 'scheduler'>>;
+  & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'paths' | 'notifications' | 'people' | 'devices' | 'dispatcher' | 'scheduler' | 'cloud'>>;
 
 export class TaskOwnership implements OwnershipService {
   private readonly s: OwnershipDeps;
@@ -164,7 +164,7 @@ export class TaskOwnership implements OwnershipService {
       || this.s.wakes.list(agentId).some((w) => w.taskId === task.id && wake(w))
       || this.t.repo.children(task.id).some((step) => !isFinished(step.status))
       || (this.s.dispatcher?.activity() ?? []).some((activity) => activity.agentId === agentId && run(activity))
-      || backgroundRunning(agentId, task.id);
+      || backgroundRunning(agentId, task.id) || this.s.cloud?.jobs.openFor(agentId, task.id) === true;
   }
 
   /**
@@ -265,7 +265,10 @@ export class TaskOwnership implements OwnershipService {
   start(): () => void {
     this.off ??= this.s.bus.on('task.upserted', (task) => {
       // Round 18: the person's Stop (a pause) or a drop ends the task's background commands; they wake nobody then
-      if (task.status === 'dropped' || isPaused(task)) stopBackgroundOf(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped');
+      if (task.status === 'dropped' || isPaused(task)) {
+        stopBackgroundOf(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped');
+        this.s.cloud?.jobs.stopOf(task.id); // 2.1.107: and its cloud jobs
+      }
       if (isFinished(task.status)) return;
       if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);
     });
