@@ -50,7 +50,10 @@ async function moveNew(from: string, to: string): Promise<void> {
   await unlink(from).catch(() => undefined); // in use: it stays a second name of the same file – fresh() never writes into one
 }
 
-export function diskSource(root: string, free = async (): Promise<number> => { const disk = await statfs(root); return disk.bavail * disk.bsize; }): Source {
+/** Its list is always to be had: it travels nowhere. */
+interface DiskSource extends Source { list(): Promise<Listing> }
+
+export function diskSource(root: string, free = async (): Promise<number> => { const disk = await statfs(root); return disk.bavail * disk.bsize; }): DiskSource {
   const own = (...parts: string[]): string => path.join(root, OWN, ...parts);
   const part = (sha: string): string => own('parts', sha);
 
