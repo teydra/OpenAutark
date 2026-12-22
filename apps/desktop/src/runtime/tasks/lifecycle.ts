@@ -122,9 +122,10 @@ export class TaskLifecycle {
     stopRuns(this.t, task, by);
     if (task.assigneeKind === 'human' && task.status === 'dropped') releaseAppFiles(s, task.widget, []);
     if (closing) closeTodos(this.t, task);
-    // an answered ask: the person's own line reaches whoever asked (answer-receipt.ts) – no second word
+    // an answered ask: the person's own line reaches whoever asked (answer-receipt.ts) – no second word. 22.12.2026: a plain
+    // to-do a colleague put to the person inside this quest is news to the quest's owner all the same, who gets no such line.
     const answered = answeredTodo(this.t, task);
-    const told = !answered && pieceEnded(this.t, task, by);
+    const told = (!answered || (!task.widget && askerOf(this.t.s, task) !== this.parentOwner(task))) && pieceEnded(this.t, task, by);
     if (answered && task.parentId) endWaitOn(this.t, this.t.repo.get(task.parentId), task, by); // the asked person's answer ends the wait on them
     this.tellGiver(task, by, told ? this.parentOwner(task) : undefined);
     waitsEnded(this.t, task, task.status === 'dropped' ? 'dropped' : 'done', answered ? askerOf(this.t.s, task) ?? task.createdBy : undefined);

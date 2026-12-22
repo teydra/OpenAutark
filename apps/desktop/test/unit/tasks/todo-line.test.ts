@@ -174,6 +174,32 @@ test('"Can\'t do" works on it too: the reason is the person\'s message and wakes
   assert.equal(wakes().length, 1);
 });
 
+test('a colleague\'s part for the person ends: the quest\'s owner hears it beside the asker – one agent that is both hears it once', async (t) => {
+  const { f, make, pc } = desk(t);
+  f.org.add(agent('ag_mia', 'Mia'));
+  const woken = () => f.wakeRows().map((wake) => [wake.agent_id, wake.reason]).sort();
+  const part = (owner: string) => {
+    const quest = f.tasks.create({ title: 'Bags for the shop', assigneeKind: 'agent', assigneeId: owner, createdBy: HUMAN_ID } as never);
+    f.tasks.create({ title: 'Compare the prices', parentId: quest.id, assigneeKind: 'agent', assigneeId: owner, createdBy: owner } as never);
+    return { quest, todo: make({ parentId: quest.id }) };
+  };
+  const done = part('ag_mia');
+  await pc.call('tasks.finish', { id: done.todo.id, clientId: 'tap-1' });
+  assert.deepEqual(woken(), [['ag_ava', 'message'], ['ag_mia', 'child']]);
+  const heard = f.wakeRows().find((wake) => wake.agent_id === 'ag_mia')!;
+  assert.equal(heard.task_id, done.quest.id);
+  assert.match(String(heard.note), /"Call the printer", a to-do of my quest "Bags for the shop"\.[\s\S]*Still open: "Compare the prices"/);
+
+  const declined = part('ag_mia');
+  await pc.call('todos.decline', { id: declined.todo.id, reason: 'They closed for Christmas' });
+  assert.deepEqual(woken(), [['ag_ava', 'message'], ['ag_mia', 'child']]);
+  assert.match(String(f.wakeRows().find((wake) => wake.agent_id === 'ag_mia')!.note), /They closed for Christmas/);
+
+  const own = part('ag_ava');
+  await pc.call('tasks.finish', { id: own.todo.id, clientId: 'tap-2' });
+  assert.deepEqual(woken(), [['ag_ava', 'message']], 'its owner asked itself: the person\'s line is the one word');
+});
+
 test('the person\'s own to-do ends as before: no message, nobody woken', async (t) => {
   const { f, answers, wakes, pc } = desk(t);
   const own = f.tasks.create({ title: 'Buy flour', assigneeKind: 'human', createdBy: HUMAN_ID });
