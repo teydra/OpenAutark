@@ -4,22 +4,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sign } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
 import { b64url, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { openGrant } from '../../../src/shared/company/index.ts';
 import { sas } from '../../../src/shared/link/index.ts';
 import { DELIVERY_GRACE_MS, DELIVERY_MAX_MS, REQUEST_TTL_MS } from '../../../src/runtime/remote/requests.ts';
-import { linkProfile, takePhone } from '../../../src/runtime/remote/profile-phone.ts';
-import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { World, settle, type Dev, type HandTimers } from './rig.ts';
+import { account, handset, newKey as key } from './siblings.ts';
 
 type Body = Record<string, unknown>;
-const key = () => b64url(rawPublic(generateEd25519().publicKey));
 const removals = (count: number) => Array.from({ length: count }, () => ({ key: key(), at: 1_797_000_000_000, by: key(), sig: b64url(Buffer.alloc(64, 7)) }));
 const phonesOf = (dev: Dev) => dev.repo.list({ kinds: ['phone'] }).length;
 const peopleOf = (dev: Dev) => dev.db.all('SELECT id FROM people').length;
@@ -125,37 +118,6 @@ test('cancelled once its company has stored it: the phone stays there, and the a
   assert.equal(wanted, false, 'the siblings hear that nobody wants it any more');
   assert.deepEqual([phonesOf(dev), dev.notes.length], [1, 1], 'stored before the cancel: in Settings > Devices, removable there');
 });
-
-/** Two companies of one account: `sibling` is the second one's desk, which redeems its ticket at the first over loopback. */
-async function account(t: { after(fn: () => void): void }, sibling: Dev) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'autark-pair-cancel-'));
-  const companies = { first: path.join(root, 'Autark'), dir: path.join(root, 'Autark Companies') };
-  const second = path.join(companies.dir, 'company-2');
-  for (const [dir, company] of [[companies.first, 'One'], [second, 'Two']]) {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ profile: { name: 'Alex Lane', company } }));
-  }
-  let redeemed = 0;
-  const issuer = createServer((req, res) => {
-    let text = '';
-    req.on('data', (chunk) => { text += chunk; });
-    req.on('end', () => {
-      const { params } = JSON.parse(text) as { params: { ticket: string; folder: string } };
-      redeemed++;
-      try { res.end(JSON.stringify({ id: 1, result: takePhone(params.ticket, params.folder) })); }
-      catch { res.end(JSON.stringify({ id: 1, error: { code: 'forbidden', message: 'Approve' } })); }
-    });
-  });
-  await new Promise<void>((resolve) => { issuer.listen(0, '127.0.0.1', resolve); });
-  t.after(() => { issuer.close(); rmSync(root, { recursive: true, force: true }); });
-  writeFileSync(path.join(companies.first, 'runtime.json'), JSON.stringify({ port: (issuer.address() as AddressInfo).port, token: 't'.repeat(32), pid: process.pid }));
-  const table = createHandlerTable();
-  const link = linkProfile({ dataDir: companies.first, companies }, ['company-2'], undefined, async (_dir, method, params) => table.get(method)!.handler(params as never, {
-    scope: { kind: 'owner' }, services: { host: { app: { dataDir: second, companies } } }, extras: { remote: sibling.remote },
-  } as never));
-  return { link, redeemed: () => redeemed };
-}
-const handset = () => ({ id: 'dev_phone00000000000002', name: 'Pixel', kind: 'phone' as const, pub: key(), addresses: [] });
 
 test('cancelled while a sibling company waits for its own keychain: not stored there, and no notice', async (t) => {
   const dev = await desk();
