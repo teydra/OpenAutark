@@ -79,7 +79,7 @@ export function startSignInBack(againMs = AGAIN_MS): () => void {
       consumeNative('signin.back');
       if (typeof id !== 'string') return;
       if (typeof query === 'string' && query) void back(id, query, typeof pc === 'string' ? pc : undefined, againMs);
-      else if (typeof error === 'string') void switchToCode(id); // the phone could not listen there, or has no browser the app can open
+      else if (typeof error === 'string' && (awaySignIn.peek()?.returns || awaySignIn.peek()?.id !== id)) void switchToCode(id); // the phone could not listen there, or has no browser the app can open (a sheet that waits for no answer just stays)
     }),
     rpc.onOpen(() => { void resume(); }),
   ];

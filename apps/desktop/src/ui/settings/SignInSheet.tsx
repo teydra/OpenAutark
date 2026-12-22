@@ -9,10 +9,9 @@
 
 import { useState } from 'preact/hooks';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
-import { openExternal } from '../lib/platform.ts';
 import { accounts } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
-import { awaySignIn, closeAwaySignIn, CODE_FAILED, openReturnPage, RETURN_FAILED, submitCode, switchToCode } from './away-sign-in.ts';
+import { awaySignIn, closeAwaySignIn, CODE_FAILED, openReturnPage, openSignInPage, RETURN_FAILED, submitCode, switchToCode } from './away-sign-in.ts';
 
 export function SignInSheet() {
   const sheet = awaySignIn.value;
@@ -29,7 +28,7 @@ export function SignInSheet() {
   const copyAndOpen = () => {
     if (!sheet?.code) return;
     void navigator.clipboard?.writeText(sheet.code).catch(() => undefined);
-    openExternal(sheet.url);
+    openSignInPage(sheet);
   };
   const submit = (event?: Event) => {
     event?.preventDefault();
@@ -48,7 +47,7 @@ export function SignInSheet() {
       ) : sheet?.confirm ? (
         <>
           <p class="sign-in-hint">Confirm in the browser. Autark then signs in by itself.</p>
-          <DialogActions><Button variant="primary" class="small" onClick={() => openExternal(sheet.url)}>Open sign-in</Button></DialogActions>
+          <DialogActions><Button variant="primary" class="small" onClick={() => openSignInPage(sheet)}>Open sign-in</Button></DialogActions>
         </>
       ) : sheet?.code ? (
         <>
@@ -58,7 +57,7 @@ export function SignInSheet() {
         </>
       ) : (
         <form onSubmit={submit}>
-          <Button variant="secondary" class="sign-in-open" onClick={() => sheet && openExternal(sheet.url)}>Open sign-in</Button>
+          <Button variant="secondary" class="sign-in-open" onClick={() => sheet && openSignInPage(sheet)}>Open sign-in</Button>
           <input class="input dialog-field" value={text} aria-label="Code from the page" placeholder="Code from the page" maxLength={4096}
             autoComplete="off" autoCapitalize="off" spellcheck={false} onInput={(event) => setText((event.currentTarget as HTMLInputElement).value)} />
           <DialogActions message={sheet?.failed ? CODE_FAILED : ''}>

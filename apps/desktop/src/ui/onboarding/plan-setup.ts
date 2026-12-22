@@ -15,7 +15,7 @@
 
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
 import type { Account, DetectionReport } from '../../shared/model/providers.ts';
-import { openAwaySignIn } from '../settings/away-sign-in.ts';
+import { appOpens, openAwaySignIn } from '../settings/away-sign-in.ts';
 
 export type PlanProvider = 'codex' | 'claude' | 'antigravity';
 
@@ -123,7 +123,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   /** Set while the browser wait runs: the account whose page the person may ask for again. */
   let waitingFor: string | undefined;
   /** 2.1.110: the page the phone's app opened, for a second tap the PC does not answer. */
-  let returning: { url: string; returns: true } | undefined;
+  let returning: { url: string } & AwaySignIn | undefined;
   const show = (view: Omit<PlanView, 'provider'>) => { if (!cancelled) env.show({ provider, ...view }); };
   const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, extra: Pick<PlanView, 'url' | 'retry' | 'accountId'> = {}): PlanResult => {
     show({ step, text: message, tone: 'error', ...extra });
@@ -183,7 +183,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       account = rest;
       url = signInUrl;
       away = { code, paste, confirm, returns };
-      returning = returns && url ? { url, returns } : undefined;
+      returning = url && appOpens(away) ? { url, ...away } : undefined;
     } catch (error) { return cancelled ? CANCELLED : fail(step, missing ? 'install' : 'sign-in', messageOf(error, missing ? `Could not install ${CLI[provider]}.` : 'Could not start the sign-in – try again.')); }
     if (cancelled) return CANCELLED;
     // the same entry as a stopped attempt: its old reason goes (a new one that already arrived stays)
@@ -222,7 +222,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       if (!id) return undefined;
       const started = await env.rpc.login(id).catch(() => undefined);
       const shown = started?.url ? started : returning;
-      if (shown?.returns && openAwaySignIn(id, shown)) return null;
+      if (shown && appOpens(shown) && openAwaySignIn(id, shown)) return null;
       return typeof started?.url === 'string' ? started.url : undefined;
     },
   };

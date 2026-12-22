@@ -8,12 +8,14 @@
 // bestätige, dass der Token da ist"): a phone app whose 'status' says signIn:true asks with `returns` (awayAsk). Its sign-in
 // has nothing to type: the app opens the page itself and listens where it returns to (native-port.ts 'signin'), and
 // sign-in-back.ts hands the page's answer to the PC. A browser or an older app keeps the way with a code, and "Use a code
-// instead" changes to it. `confirm` (Kimi Code, Grok Build): the page holds its code already, so there it is the same everywhere.
+// instead" changes to it. `confirm` (Kimi Code, Grok Build): the page holds its code already, so there it is the same everywhere;
+// a phone app whose 'status' says signInPage:true opens that page at once too, over itself, and closes it once the account works.
 // Owns: the open sheet and these steps. Never: logs or keeps a code, or decides account state (the runtime does).
 
 import { effect, signal } from '@preact/signals';
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
 import { returnPoint } from '../../shared/model/sign-in-return.ts';
+import { openExternal } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
@@ -41,6 +43,9 @@ const working = (id: string): { working?: true } => (usable(accounts.peek().find
 /** Whether the person finishes this sign-in here, in the sheet; otherwise the PC's browser or a window there has it. */
 export const isAway = (result: AwaySignIn): boolean => Boolean(result.code || result.paste || result.confirm || result.returns);
 
+/** Whether the phone app opens this sign-in's page itself, over itself: where confirming is enough (an older app only one whose answer it takes). */
+export const appOpens = (result: AwaySignIn): boolean => Boolean(result.returns || (result.confirm && nativeCan('signInPage')));
+
 /** What this page adds to accounts.login and accounts.add: its phone app takes the sign-in page's answer itself. */
 export function awayAsk(): { returns?: true } {
   return nativeCan('signIn') ? { returns: true } : {};
@@ -48,8 +53,8 @@ export function awayAsk(): { returns?: true } {
 
 /**
  * Opens the sheet for a sign-in the person finishes here (isAway); false: none.
- * With `returns` the phone app listens for the page's answer and opens the page at once – unless `open` is false (the
- * sheet of a sign-in that already runs, after a reload).
+ * Where confirming is enough the phone app opens the page at once – with `returns` it listens for the page's answer too –
+ * unless `open` is false (the sheet of a sign-in that already runs, after a reload).
  */
 export function openAwaySignIn(id: string, result: { url?: string; signInUrl?: string } & AwaySignIn, open = true): boolean {
   const url = result.url ?? result.signInUrl;
@@ -60,7 +65,13 @@ export function openAwaySignIn(id: string, result: { url?: string; signInUrl?: s
   awaySignIn.value = { id, url, ...(result.code ? { code: result.code } : {}), ...(result.confirm ? { confirm: true as const } : {}), ...(result.returns ? { returns: true as const } : {}), ...working(id) };
   const point = result.returns ? returnPoint(url) : undefined;
   if (point) sendNative({ t: 'signin', id, url, port: point.port, path: point.path, state: point.state, open });
+  else if (open && appOpens(result)) openSignInPage({ id, url });
   return true;
+}
+
+/** Opens a sign-in's page whose answer does not come here: over the phone app, which is in front again once the account works; else in the browser. */
+export function openSignInPage({ id, url }: Pick<AwaySheet, 'id' | 'url'>): void {
+  if (!nativeCan('signInPage') || !sendNative({ t: 'signin', id, url, open: true })) openExternal(url);
 }
 
 /** The person closed the sheet; the sign-in runs on until its time is up. */
@@ -81,7 +92,7 @@ export function signedIn(id: string): void {
   if (!closed.delete(id) && sheet?.id !== id) return;
   if (sheet?.id === id) {
     awaySignIn.value = null;
-    if (sheet.returns) sendNative({ t: 'signin.done', id });
+    sendNative({ t: 'signin.done', id });
   }
   pushToast({ title: `${accounts.peek().find((account) => account.id === id)?.label ?? 'Account'} signed in` });
 }
