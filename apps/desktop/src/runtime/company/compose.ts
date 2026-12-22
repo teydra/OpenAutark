@@ -82,6 +82,8 @@ export interface LeavingInput {
   s: RuntimeServices;
   company: Company;
   mesh: Pick<DeviceMesh, 'online' | 'bye'>;
+  /** Takes the lists of a linked PC now (devices/sync/lists.ts takeLists). */
+  lists(deviceId: string): Promise<void>;
   /** These phones' live channels hear the leave; those that answered (rendezvous/phone.ts tellLeft). */
   tellPhones(ids: string[], leave: Leave): Promise<string[]>;
   /** The company's meeting server, where the devices that are off now are told later (parcels.ts); none: only the links tell them. */
@@ -94,7 +96,10 @@ function sendLater(input: LeavingInput, dir: string | undefined, leave: Leave, t
   const relay = relayAddress(input.relay() ?? '');
   const self = company.self();
   const user = s.numbers?.userOf(leave.user);
-  if (!dir || !relay || !self || !user) return;
+  if (!dir || !relay || !self || !user) {
+    s.log.info('the devices that are off hear this leave only from a linked PC that keeps it', { server: Boolean(relay), devices: to.length });
+    return;
+  }
   const signer = company.rowFor(leave.by);
   const rows = leave.by === company.selfKey ? company.state.rows() : signer ? [signer] : [];
   writeParcel(dir, { leave, rows, relay, to, told: company.leaves.told(leave), made: s.clock.now() }, (key) => company.certFor(self.device, user.n, key));
@@ -109,6 +114,7 @@ export function createLeaving(input: LeavingInput): Leaving {
     company, numbers: () => s.numbers, mesh, log: s.log, now: () => s.clock.now(),
     parcels: { write: (leave, to) => sendLater(input, dir, leave, to), withdraw: (leave) => { if (dir) dropParcel(dir, leave); } },
     rows: () => repo.list().filter((record) => !record.self).map((record) => ({ id: record.id, kind: record.kind, ...(record.publicKey ? { key: record.publicKey } : {}) })),
+    lists: input.lists,
     tellPhones: input.tellPhones,
     removeHere: () => removeThisCompany(s, company.keys.pub()),
     inPhone: () => repo.list().some((record) => record.self && record.caps.onPhone !== undefined),

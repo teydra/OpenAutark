@@ -24,6 +24,7 @@ import type { Leave } from '../../../src/shared/company/index.ts';
 import { startRelay, type RelayHandle } from '../rendezvous/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
+import type { FakeNumbers } from './fake-numbers.ts';
 import { World, linkedIds, settle, type Dev } from './rig.ts';
 
 const WEEKS = 21 * 24 * 60 * 60_000;
@@ -33,7 +34,7 @@ async function until(what: string, ok: () => boolean, ms = 5_000): Promise<void>
 }
 
 /** One PC: the device's company as this PC's app runs it, with the folder beside the companies where parcels lie. */
-interface Pc { dev: Dev; leaving: Leaving; removed: number; revoked: string[]; dir: string; app: { dataDir: string; companies: { first: string; dir: string } }; online(): void; }
+interface Pc { dev: Dev; leaving: Leaving; removed: number; revoked: string[]; asked: string[]; dir: string; app: { dataDir: string; companies: { first: string; dir: string } }; online(): void; }
 
 class Stage {
   readonly world: World;
@@ -55,14 +56,14 @@ class Stage {
     const first = path.join(this.root, dev.name, 'Autark');
     mkdirSync(first, { recursive: true });
     const app = { dataDir: first, companies: { first, dir: path.join(this.root, dev.name, 'Autark Companies') } };
-    const pc = { dev, removed: 0, revoked: [], app, dir: parcelsDir(app)! } as unknown as Pc;
+    const pc = { dev, removed: 0, revoked: [], asked: [], app, dir: parcelsDir(app)! } as unknown as Pc;
     const settings = { get: () => ({ profile: { company: 'Teydra' } }) };
     const s = {
       db: dev.db, log: silentLog, clock: dev.clock, numbers: dev.numbers, settings, notifications: { notify: () => undefined },
       people: { get: (ref: string) => ({ id: ref, owner: false, status: 'active' }), revoke: (ref: string) => { pc.revoked.push(ref); } },
       host: { app, removeCompany: async () => { pc.removed++; dev.off = true; meeting.stop(); return { ok: true }; } },
     };
-    pc.leaving = createLeaving({ s: s as never, company: dev.company, mesh: dev.mesh, tellPhones: async () => [], relay: () => this.relay.url });
+    pc.leaving = createLeaving({ s: s as never, company: dev.company, mesh: dev.mesh, lists: async (id) => { pc.asked.push(id); }, tellPhones: async () => [], relay: () => this.relay.url });
     const meeting = new Meeting({
       db: dev.db, bus: dev.bus, log: silentLog, clock: dev.clock, identity: dev.identity, mesh: dev.mesh,
       remote: { handle: (body, from) => dev.remote.handle(body, from), wellKnown: () => dev.remote.wellKnown(), kinds: REMOTE_KINDS },
@@ -245,6 +246,27 @@ test('another person\'s PC hears it, keeps the company and passes the leave on; 
   assert.deepEqual(pa.revoked, [cid], 'the member\'s access ends');
   assert.deepEqual([pa.removed, pb.removed], [0, 0], 'the owner keeps the company');
   assert.equal(a.company.leaves.open().length, 1, 'and Alpha passes it on at its links');
+});
+
+test('a PC given to another person while it was off: the old owner\'s leave is carried to it as theirs, and it keeps the company', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const [pa, pb] = [stage.pc(a), stage.pc(b)];
+  off(b, a);
+  const numbers = a.numbers as FakeNumbers;
+  numbers.give(b.company.selfKey, numbers.addUser('per_cid', 'Cid').n);
+
+  await pa.leaving.leaveAll();
+  assert.deepEqual(parcels(pa)[0].to.map((target) => [target.key, target.any]), [[b.company.selfKey, true]], 'told as another person\'s');
+  stage.courier(pa);
+  pb.online(); // its own list still says that it is the owner's
+  await until('Beta has the leave', () => !parcels(pa).length);
+  await until('the courier hangs up', () => stage.relay.stats().connections <= 1);
+  await settle(20);
+  assert.equal(b.company.leaves.open().length, 1, 'kept');
+  assert.equal(pb.removed, 0, 'no CEO\'s PC has said yet whose Beta is, so the company stays');
+  assert.deepEqual(pb.asked, [], 'and Alpha, which left, is not there to be asked');
 });
 
 test('let in again on purpose: the leave that is still passed on or carried means the devices from before, not the new one', async (t) => {

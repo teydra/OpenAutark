@@ -128,9 +128,13 @@ first window runs the normal first run. **Delete from this device, export, impor
 the company is never listed, opened, woken or started; `--company=` of a removed or missing folder quits), a running
 company quits on a loopback request, and the sweep – after its runtime ended – takes its start at sign-in off and moves
 the folder to the recycle bin (never a hard delete; the first company's entries go via `<Autark Companies>/first –
-removed <time>`, and a plain start then opens the next company); the only company is refused, `~/Workforce` and
-`logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
-typed. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
+removed <time>`, and a plain start then opens the next company; after the only one an empty Autark opens); `~/Workforce`
+and `logins` are never touched. Leave asks once (an employee company or one with linked PCs), Delete twice with the name
+typed. **On all my devices** (2.1.118, `runtime/company/leave.ts`, `leaving.ts`): the person's signed leave names their
+devices from before it and goes on by links and by parcels beside the companies (`parcels.ts`, `rendezvous/courier.ts`),
+so a PC that was off goes when it hears it. A PC the leave does not list acts only once a linked CEO's PC that has the
+leave gave it its lists (`devices/sync/lists.ts`): it may have been given to another person while it was off, whose
+company must stay. Without such a PC it keeps the company. `companies.export {id?, dir}` writes '<name> <time>' with a backup plus `secrets.csv`; `companies.import {path}`
 stages that backup's restore into the next free company folder (`portability/company.ts`). All companies of a PC
 share one updater (18.12.2026, `updates/update-share.ts` over the local socket of `updates/update-link.ts`): the first
 company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and

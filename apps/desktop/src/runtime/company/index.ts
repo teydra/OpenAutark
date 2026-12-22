@@ -84,7 +84,7 @@ export class Company {
   readonly selfKey: string;
   private myId?: { of: string; code: string };
   private readonly listeners = new Set<() => void>();
-  private readonly leftListeners = new Set<(leave: Leave) => void>();
+  private readonly leftListeners = new Set<(leave: Leave, fresh: boolean) => Promise<void> | void>();
   private offs: Array<() => void> = [];
 
   constructor(deps: CompanyDeps) {
@@ -126,15 +126,16 @@ export class Company {
 
   stop(): void { for (const off of this.offs.splice(0)) off(); }
 
-  /** Called once for each leave this device takes in (leaving.ts decides what it does here). */
-  onLeft(listener: (leave: Leave) => void): () => void {
+  /** Called for each leave this device takes in, and again when a device brings one it has (`fresh`: it is new here); leaving.ts decides what it does. */
+  onLeft(listener: (leave: Leave, fresh: boolean) => Promise<void> | void): () => void {
     this.leftListeners.add(listener);
     return () => { this.leftListeners.delete(listener); };
   }
 
   /**
-   * A leave from the device with key `from`: kept when trusted (leave.ts), its listeners hear a new one; whether it is kept
-   * here. `told`: the devices that have it already, as far as `from` knows – that one among them.
+   * A leave from the device with key `from`: kept when trusted (leave.ts), its listeners hear it; whether it is kept here,
+   * once they know what it means for this PC: `from` may be about to go, and they may have to ask it something (leaving.ts).
+   * `told`: the devices that have it already, as far as `from` knows – that one among them.
    */
   async takeLeave(value: unknown, from: string, told?: unknown): Promise<boolean> {
     const numbers = this.deps.numbers();
@@ -156,13 +157,14 @@ export class Company {
     return this.tookLeave(await this.leaves.carried(numbers, leave), told, answered);
   }
 
-  private tookLeave(taken: { leave: Leave; fresh: boolean } | undefined, told: unknown, answered?: Promise<void>): boolean {
-    if (taken) this.leaves.addTold(taken.leave, [taken.leave.by, ...(Array.isArray(told) ? told : [])]);
-    if (taken?.fresh) {
-      const act = () => { for (const listener of [...this.leftListeners]) { try { listener(taken.leave); } catch (error) { this.deps.log.warn('a leave was not acted on', { error: errorText(error) }); } } };
-      if (answered) void answered.then(act); else act();
-    }
-    return taken !== undefined;
+  private async tookLeave(taken: { leave: Leave; fresh: boolean } | undefined, told: unknown, answered?: Promise<void>): Promise<boolean> {
+    if (!taken) return false;
+    this.leaves.addTold(taken.leave, [taken.leave.by, ...(Array.isArray(told) ? told : [])]);
+    const act = async () => {
+      for (const listener of [...this.leftListeners]) { try { await listener(taken.leave, taken.fresh); } catch (error) { this.deps.log.warn('a leave was not acted on', { error: errorText(error) }); } }
+    };
+    if (answered) void answered.then(act); else await act();
+    return true;
   }
 
   /** Offers `leave` to the linked PC `deviceId`: whether it answers that it keeps it within `timeoutMs`. */

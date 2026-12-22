@@ -6,7 +6,8 @@
 //   device of my list ('company.state' at every link-up, or 'company.leave'), or was carried here (22.12.2026,
 //   devices/rendezvous/courier.ts): then nothing but the leave itself speaks for it, and the signature is enough.
 // - Names a device: its key is one of the keys the leave lists, or it is that person's device and was added before the leave
-//   (a person let in again later gets new devices the old leave does not touch).
+//   (a person let in again later gets new devices the old leave does not touch). A PC the leave does not list is sure of the
+//   second only after a CEO's PC told it whose it is now (leaving.ts): it may have been given to someone while it was off.
 // Every device keeps the leaves it trusts and passes them on at every link-up, so a device that was off hears it later.
 // 22.12.2026: a leave that went here is done here. Put back from the recycle bin, the company neither goes again nor sends
 // that leave to anyone: whoever restores it wants it back. One that went here while its data stays (leaving.ts 'kept', and
@@ -145,9 +146,9 @@ export class Leaves {
     return { leave, fresh: this.keep(leave) };
   }
 
-  /** An open leave that names this device and is still to be acted on, if there is one. */
-  mine(numbers: Numbers): Leave | undefined {
-    return this.open().find((leave) => !this.stayed(leave) && names(numbers, leave, this.deps.selfKey) && trusted(numbers, leave));
+  /** The open leaves that name this device and are still to be acted on, newest first. */
+  mine(numbers: Numbers): Leave[] {
+    return this.open().filter((leave) => !this.stayed(leave) && names(numbers, leave, this.deps.selfKey) && trusted(numbers, leave));
   }
 
   /** The open leave that names the device with this key, if one does (a phone that links here hears it, devices/rendezvous/phone.ts). */

@@ -59,6 +59,8 @@ import { Courier } from './rendezvous/courier.ts';
 import { PhoneLinks, phoneScope } from './phones/index.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
+import { takeLists } from './sync/lists.ts';
+import { running } from './sync/pull.ts';
 import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 import { PersonTerms } from '../people/terms.ts';
@@ -287,7 +289,8 @@ export function createDevices(input: DevicesInput): Devices {
     carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });
   const relayUrl = () => meetingAddress(input.relay ?? s.settings.get().devices.relay);
-  const leaving = createLeaving({ s, company, mesh, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });
+  const lists = async (id: string) => { const sync = running.get(s); if (!sync) throw new Error('the sync does not run'); await takeLists(sync, id); };
+  const leaving = createLeaving({ s, company, mesh, lists, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });
   // 22.12.2026: whoever was off when a company was left here hears it from any company of this PC (rendezvous/courier.ts)
   const courier = new Courier({ dir: parcelsDir(s.host.app), log: s.log, now: () => s.clock.now() });
   courier.start();

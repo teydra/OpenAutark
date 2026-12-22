@@ -16,11 +16,15 @@ import { silentLog } from '../devices/fakes.ts';
 import type { FakeNumbers } from './fake-numbers.ts';
 import { World, linkedIds, settle, type Dev } from './rig.ts';
 
-interface Run { dev: Dev; leaving: Leaving; removed: number; told: string[]; later: Dev[]; withdrawn: number; revoked: string[]; notes: string[] }
+interface Run {
+  dev: Dev; leaving: Leaving; removed: number; told: string[]; later: Dev[]; withdrawn: number; revoked: string[]; notes: string[];
+  /** The PCs whose lists it took, and what such an exchange does (a test's stand-in for devices/sync/lists.ts). */
+  asked: string[]; lists(peer: Dev): void | Promise<void>;
+}
 
 /** The leave steps on a device, with the removal, the phones told, whom it tells later and the access ended recorded (removed: the device is gone). */
 function leavingOn(dev: Dev, how: 'app' | 'headless' | 'phone' | 'fails' = 'app', world?: World): Run {
-  const run = { dev, removed: 0, told: [], later: [], withdrawn: 0, revoked: [], notes: [] } as unknown as Run;
+  const run = { dev, removed: 0, told: [], later: [], withdrawn: 0, revoked: [], notes: [], asked: [], lists: () => undefined } as unknown as Run;
   run.leaving = new Leaving({
     company: dev.company, numbers: () => dev.numbers, log: silentLog, name: () => 'Teydra', now: () => dev.clock.now(),
     parcels: {
@@ -28,6 +32,11 @@ function leavingOn(dev: Dev, how: 'app' | 'headless' | 'phone' | 'fails' = 'app'
       withdraw: () => { run.withdrawn++; },
     },
     mesh: { online: (id) => dev.mesh.online(id), bye: (reason) => dev.mesh.bye(reason) },
+    lists: async (id) => {
+      const peer = [...(world?.devs.values() ?? [])].find((other) => other.identity.deviceId === id)!;
+      run.asked.push(peer.name);
+      await run.lists(peer);
+    },
     rows: () => dev.repo.list().filter((row) => !row.self).map((row) => ({ id: row.id, kind: row.kind, ...(row.publicKey ? { key: row.publicKey } : {}) })),
     tellPhones: async (ids) => { run.told.push(...ids); return ids; },
     removeHere: async () => { run.removed++; if (how === 'fails') throw new Error('the folder is in use'); if (how === 'headless' || how === 'phone') return 'kept'; dev.off = true; return 'removed'; },
@@ -100,6 +109,85 @@ test('the owner leaves on all their devices: a live PC of theirs goes at once, o
   assert.equal(ld.removed, 1, 'Delta goes at its next link-up');
   assert.ok(!c.mesh.online(d.identity.deviceId), 'its goodbye dropped it on Charlie');
   assert.equal(lc.removed, 0);
+});
+
+/** Alpha and Delta are the owner's, Charlie is a member's; Beta is the owner's too and off – what the others say of it since is a test's to say. */
+async function withBetaOff(): Promise<{ world: World; a: Dev; b: Dev; c: Dev; d: Dev; runs: Run[] }> {
+  const world = new World();
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
+  const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  await join(world, a, b, a.company.ids().myId!);
+  const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
+  await join(world, a, c, a.company.ids().companyId!, 'Cid');
+  const d = await world.add('Delta', 'http://10.0.0.4:47812', { setUp: false });
+  await join(world, a, d, a.company.ids().myId!);
+  await settle(20);
+  // Delta keeps the company after its leave ('fails'), so it can still say whose Beta is
+  const runs = [leavingOn(a, 'app', world), leavingOn(b, 'app', world), leavingOn(c, 'app', world), leavingOn(d, 'fails', world)];
+  off(b);
+  return { world, a, b, c, d, runs };
+}
+
+test('a PC given to another person while it was off keeps the company when its old owner left: a CEO\'s PC says first whose it is', async () => {
+  const { a, b, c, d, runs: [la, lb, lc, ld] } = await withBetaOff();
+  const cid = a.numbers.userOf(refOf(c))!.n;
+  for (const dev of [a, c, d]) (dev.numbers as FakeNumbers).give(b.company.selfKey, cid);
+  await la.leaving.leaveAll();
+  await settle(40);
+  const [leave] = d.company.leaves.list();
+  assert.deepEqual([la.removed, ld.removed, lc.removed, leave.keys.includes(b.company.selfKey)], [1, 1, 0, false], 'the leave does not list Beta, which is Cid\'s by now');
+  assert.equal(names(b.numbers, leave, b.company.selfKey), true, 'Beta\'s own list, from before, still says the owner\'s');
+
+  await back(b, c);
+  await settle(20);
+  assert.deepEqual([lb.asked, lb.removed], [[], 0], 'Charlie passes the leave on; a member\'s PC says nothing about whose a PC is');
+  assert.deepEqual(b.company.leaves.open(), [leave], 'it is kept, and waits');
+  lb.leaving.resume();
+  await settle();
+  assert.deepEqual([lb.asked, lb.removed], [[], 0], 'also at the next start');
+
+  lb.lists = () => { (b.numbers as FakeNumbers).give(b.company.selfKey, cid); };
+  await back(b, d);
+  await settle(20);
+  assert.deepEqual([lb.asked[0], lb.removed], ['Delta', 0], 'Delta, a CEO\'s, says that it is Cid\'s: the company stays');
+  assert.ok(b.mesh.online(c.identity.deviceId), 'and so do its links');
+  const asked = lb.asked.length;
+  await b.company.takeLeave(leave, d.company.selfKey);
+  lb.leaving.resume();
+  await settle();
+  assert.deepEqual([lb.asked.length, lb.removed], [asked, 0], 'answered once');
+});
+
+test('a PC of the leaver\'s that the leave does not list goes once a CEO\'s PC confirmed it, not while none could', async () => {
+  const { a, b, d, runs: [, lb, , ld] } = await withBetaOff();
+  const leave = signed(a, { user: refOf(a), keys: [a.company.selfKey, d.company.selfKey], at: a.clock.now() }); // Alpha had not heard of Beta
+  assert.equal(await d.company.takeLeave(leave, a.company.selfKey), true);
+  await settle(20);
+  assert.equal(ld.removed, 1);
+
+  lb.lists = () => { throw new Error('the link ended'); };
+  await back(b, d);
+  await settle(20);
+  assert.ok(lb.asked.length > 0);
+  assert.deepEqual([lb.removed, b.company.leaves.open()], [0, [leave]], 'nothing was learned: it waits');
+
+  let tell = (): void => undefined;
+  lb.lists = () => new Promise<void>((resolve) => { tell = resolve; });
+  let answered = false;
+  const offer = b.company.takeLeave(leave, d.company.selfKey).then(() => { answered = true; });
+  await settle();
+  assert.deepEqual([answered, lb.removed], [false, 0], 'Delta, about to go, has its answer only after it was asked');
+  tell();
+  await offer;
+  await settle(20);
+  assert.deepEqual([answered, lb.removed], [true, 1], 'it is the owner\'s still: it goes');
+
+  b.off = false; // put back from the recycle bin
+  const restored = leavingOn(b, 'app');
+  await b.company.takeLeave(leave, d.company.selfKey);
+  await settle();
+  assert.deepEqual([restored.asked, restored.removed], [[], 0], 'that leave is over here');
 });
 
 test('a member leaves: a CEO\'s PC keeps the leave and ends their access, the owner\'s other PC stays', async () => {
@@ -214,8 +302,10 @@ test('a phone\'s wish from when no PC answered: the devices of that time go, one
   const pairedAt = a.clock.now();
   a.repo.upsert({ id: 'dev_phone', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'fp', publicKey: phone.company.selfKey, addresses: [], caps: {}, status: 'online', self: false, pairedAt });
   const asked = pairedAt + 1_000;
-  a.repo.patch(b.identity.deviceId, { pairedAt: asked + 60_000 }); // Beta joined after the person asked
-  (a.numbers as FakeNumbers).forget(b.company.selfKey);
+  for (const dev of [a, b]) { // Beta joined after the person asked, and both lists say so
+    dev.repo.patch(b.identity.deviceId, { pairedAt: asked + 60_000 });
+    (dev.numbers as FakeNumbers).forget(b.company.selfKey);
+  }
   a.clock.advance(21 * 24 * 60 * 60_000);
   const [la, lb] = [a, b].map((dev) => leavingOn(dev, 'app', world));
   const order: string[] = [];

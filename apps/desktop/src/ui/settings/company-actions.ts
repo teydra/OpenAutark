@@ -46,7 +46,7 @@ export interface DeleteQuestion {
 /** The sentences under "All my devices": who goes, who keeps it. Always two, each with its period (the hint rule for several sentences). */
 function allSentences(employee: boolean | undefined): string {
   const goes = 'It goes from all your PCs and phones – one that is off now deletes it when it next connects.';
-  const who = employee === undefined ? ' In a company of someone else you leave it; in your own, the people who work in it keep their copy.'
+  const who = employee === undefined ? ' In a company of someone else you leave it; in your own, the people who work in it on a PC of their own keep their copy.'
     : employee ? ' You leave the company: it takes you off its people.' : ' The people who work in it keep their copy.';
   return goes + who;
 }

@@ -9,6 +9,10 @@
 //   goes on telling them (parcels.ts). Then the goodbye 'left' (devices/away.ts), and the company goes off this PC the way
 //   companies.remove takes it (main/company-remove.ts: mark, stop, recycle bin).
 // - A leave that names this device (from a link, carried here, or kept before the app ended): the same steps.
+// - A leave that does not list this PC's key, though this PC's own list says that it is the leaving person's: whose it is
+//   may have changed while it was off (company/give.ts), and the new owner's company must stay. So the leave is kept, and a
+//   linked CEO's PC that has it says first whose this PC is (devices/sync/lists.ts; whose a device is counts only from a
+//   CEO's). Until one is linked nothing happens: every link-up brings the leave, and with it the question, again.
 // - A leave of another person, or one my phone wished before this PC was added: kept and passed on; the live phones it names
 //   hear {t:'left'}; a CEO user's PC ends a member's access (people/service.ts revoke), unless that member was let in again
 //   since – then they have a device the leave does not name. Their devices' rows stay: each PC's goodbye takes its own.
@@ -24,7 +28,7 @@ import type { Numbers } from '../numbers/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Leave } from '../../shared/company/index.ts';
 import { LEFT, type ByeReason } from '../devices/away.ts';
-import { names, type Wish } from './leave.ts';
+import { leaveId, names, type Wish } from './leave.ts';
 import type { ParcelTarget } from './parcels.ts';
 import { isCeo, isCeoDevice } from './rules.ts';
 import type { Company } from './index.ts';
@@ -41,6 +45,8 @@ export interface LeavingDeps {
   numbers(): Numbers | undefined;
   /** The linked PCs (devices/mesh.ts): who is online, and the goodbye to every live link. */
   mesh: { online(deviceId: string): boolean; bye(reason: ByeReason): Promise<void> };
+  /** Takes the lists of the linked PC `deviceId` now: who is in the company and whose each device is (devices/sync/lists.ts). */
+  lists(deviceId: string): Promise<void>;
   /** The other devices' rows here (devices/repo.ts): row id, kind and key. */
   rows(): Array<{ id: string; kind: string; key?: string }>;
   /** These phones' live channels hear the leave; answers with those that said they heard it (rendezvous/phone.ts). */
@@ -66,14 +72,16 @@ export class Leaving {
   private readonly deps: LeavingDeps;
   private going?: Promise<LeftHere>;
   private offs: Array<() => void> = [];
+  /** The leaves that wait for a CEO's PC to say whose this PC is (leaveId; see the header). */
+  private readonly unsure = new Set<string>();
 
   constructor(deps: LeavingDeps) { this.deps = deps; }
 
-  /** Hears every new leave; a kept one that names this device (the app ended before it went) is acted on after `delayMs`. */
+  /** Hears every leave; a kept one that names this device (the app ended before it went) is acted on after `delayMs`. */
   start(delayMs = RESUME_MS): void {
     // A leave that went here, and the company runs: it was put back, so nobody else hears that leave from this PC any more
     for (const leave of this.deps.company.leaves.gone()) this.deps.parcels.withdraw(leave);
-    this.offs.push(this.deps.company.onLeft((leave) => this.heard(leave)));
+    this.offs.push(this.deps.company.onLeft((leave, fresh) => this.heard(leave, fresh)));
     if (delayMs <= 0) { this.resume(); return; }
     const timer = setTimeout(() => this.resume(), delayMs);
     timer.unref?.();
@@ -82,11 +90,13 @@ export class Leaving {
 
   stop(): void { for (const off of this.offs.splice(0)) off(); }
 
-  /** An open leave names this device: it goes now. */
+  /** An open leave names this device: it goes now, or once it is sure whose it is. */
   resume(): void {
     const numbers = this.deps.numbers();
-    const leave = numbers ? this.deps.company.leaves.mine(numbers) : undefined;
-    if (leave) this.goes(leave);
+    const mine = numbers ? this.deps.company.leaves.mine(numbers) : [];
+    const listed = mine.find((leave) => leave.keys.includes(this.deps.company.selfKey));
+    if (listed) this.goes(listed);
+    else for (const leave of mine) void this.ask(leave);
   }
 
   /** All my devices, this one now (see the header). Resolves once the company goes here. */
@@ -142,11 +152,37 @@ export class Leaving {
     if (numbers) this.stayed(numbers, leave);
   }
 
-  private heard(leave: Leave): void {
+  /** `fresh`: it is new here. A known one that comes again matters only while this PC is not sure whose it is. */
+  private async heard(leave: Leave, fresh: boolean): Promise<void> {
     const numbers = this.deps.numbers();
+    const { leaves, selfKey } = this.deps.company;
     if (!numbers) return;
-    if (names(numbers, leave, this.deps.company.selfKey)) this.goes(leave);
-    else this.stayed(numbers, leave);
+    if (!names(numbers, leave, selfKey)) {
+      if (this.unsure.delete(leaveId(leave)) || fresh) this.stayed(numbers, leave);
+    } else if (leave.keys.includes(selfKey)) {
+      if (fresh) this.goes(leave);
+    } else if (leaves.mine(numbers).some((open) => leaveId(open) === leaveId(leave))) await this.ask(leave);
+  }
+
+  /** Only this PC's own list says that `leave` names it (see the header): a linked CEO's PC that has the leave is asked first. */
+  private async ask(leave: Leave): Promise<void> {
+    const id = leaveId(leave);
+    const { leaves, selfKey } = this.deps.company;
+    this.unsure.add(id);
+    const has = new Set(leaves.told(leave));
+    for (const row of this.deps.rows()) {
+      const before = this.deps.numbers();
+      if (!before || row.kind !== 'pc' || !row.key || !has.has(row.key) || !isCeoDevice(before, row.key) || !this.deps.mesh.online(row.id)) continue;
+      try { await this.deps.lists(row.id); } catch (error) {
+        this.deps.log.debug('whose this PC is was not told', { deviceId: row.id, error: errorText(error) });
+        continue;
+      }
+      const numbers = this.deps.numbers();
+      if (!numbers || !this.unsure.delete(id)) return; // answered in the meantime
+      if (names(numbers, leave, selfKey)) this.goes(leave);
+      else this.stayed(numbers, leave);
+      return;
+    }
   }
 
   private goes(leave: Leave): void {

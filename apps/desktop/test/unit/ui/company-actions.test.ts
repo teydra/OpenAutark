@@ -82,7 +82,7 @@ test('the question: only this device or all my devices, each in one plain senten
   assert.equal(own.body, 'Its agents, chats, tasks and files on this PC go to the recycle bin.');
   const member = deleteQuestion(entry({ role: 'employee', running: true }));
   assert.match(member.choices[1].hint, / You leave the company: it takes you off its people\.$/);
-  assert.match(deleteQuestion(entry({})).choices[1].hint, /In a company of someone else you leave it; in your own, the people who work in it keep their copy\./, 'no role known: both cases said');
+  assert.match(deleteQuestion(entry({})).choices[1].hint, /In a company of someone else you leave it; in your own, the people who work in it on a PC of their own keep their copy\./, 'no role known: both cases said');
   const asleep = deleteQuestion(entry({ running: false, role: 'owner' }));
   assert.match(asleep.choices[0].hint, / It does not run, so linked devices are not told – open it first to leave them cleanly\.$/);
   assert.equal(asleep.choices[1].hint, own.choices[1].hint, 'one that does not run is started for it');
@@ -91,7 +91,7 @@ test('the question: only this device or all my devices, each in one plain senten
   assert.equal(workspace.body, 'Its agents, chats, tasks and files on this PC go to the recycle bin. Its workspace folder in your user folder stays. This window closes and another company opens.');
   const phone = phoneDeleteQuestion('Side Shop');
   assert.deepEqual(phone.choices.map((choice) => [choice.value, choice.label]), [['here', 'Only this phone'], ['all', 'All my devices']]);
-  assert.equal(phone.choices[1].hint, 'It goes from all your PCs and phones – one that is off now deletes it when it next connects. In a company of someone else you leave it; in your own, the people who work in it keep their copy.');
+  assert.equal(phone.choices[1].hint, 'It goes from all your PCs and phones – one that is off now deletes it when it next connects. In a company of someone else you leave it; in your own, the people who work in it on a PC of their own keep their copy.');
   assert.doesNotMatch(phone.body, /Linux/);
   assert.match(phoneDeleteQuestion('Side Shop', true).body, /every file agents kept there go too\.$/, 'the phone as a PC goes with it');
 });
