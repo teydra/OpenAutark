@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { modelRow, runningModel, switchRequest } from '../../../src/ui/team/agent-model.ts';
+import { modelRow, runningModel, standInWhy, switchRequest } from '../../../src/ui/team/agent-model.ts';
 import type { ModelInfo } from '../../../src/shared/model/providers.ts';
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
@@ -44,6 +44,9 @@ test('19.12.2026 (owner): the profile shows the model that runs – in a turn th
   assert.equal(runningModel({ now: undefined, pin: SOL, last: OPUS }), SOL, 'between turns: the pin the agent accepted is what runs next, whatever the last request used');
   assert.equal(runningModel({ pin: SOL, last: OPUS, next: HAIKU }), HAIKU, 'a stand-in while the pin cannot run');
   assert.equal(runningModel({ last: OPUS, next: SOL }), OPUS, 'no pin: the model of the last request');
+  assert.equal(runningModel({ last: OPUS, next: SOL, standIn: true }), SOL, '22.12.2026: the company\'s model cannot run – the one that stands in');
+  assert.equal(standInWhy('Claude Opus 5.5 cannot run now (Claude Max signed out) – GPT-6.1 Sol stands in'), 'Claude Opus 5.5 cannot run now (Claude Max signed out)');
+  assert.equal(standInWhy('Claude Opus 5.5 cannot run now (Claude Max signed out) – Grok 4.7 stands in, billed per use'), 'Claude Opus 5.5 cannot run now (Claude Max signed out), billed per use');
   assert.equal(runningModel({ pin: 'auto', last: OPUS, next: SOL }), OPUS, "'auto' is no pin");
   assert.equal(runningModel({ next: SOL }), SOL, 'never run: the model its next turn would use');
   assert.equal(runningModel({ pin: SOL }), SOL);
@@ -78,5 +81,5 @@ test('the profile names no start model, no "Auto" and no last-used text', () => 
   assert.doesNotMatch(profile, /Start model|Last used|\bAUTO\b|'Auto'/);
   assert.match(profile, /<span>Model<\/span>/);
   assert.match(profile, /useRoutePreview\(agent\.id, undefined, \[pin, last\?\.runId, models\.value, settings\.value, ready\]\)/, 'asked anew when the pin, the accounts\' models, the settings or the accounts with quota left change');
-  assert.match(profile, /runningModel\(\{ now: now\?\.model, pin, last: last\?\.model, next \}\)/);
+  assert.match(profile, /runningModel\(\{ now: now\?\.model, pin, last: last\?\.model, next: next\?\.modelId, standIn: next\?\.standIn \}\)/);
 });

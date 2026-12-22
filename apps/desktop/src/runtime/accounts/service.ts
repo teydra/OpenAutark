@@ -14,8 +14,7 @@
 // nothing); add()/login({ page }) hand back the sign-in page the CLI printed (sign-in.ts, never stored); a plan
 // that cannot run agents (Claude Free, cli.ts planBlocked) is 'error' even from a background check.
 // B-066: API connections live in settings.json's `providers` section (provider-file.ts): an entry is an account with its
-// id, the table keeps its state and limits; add, rename and remove go through the file. Plans stay detected.
-// Its input and dependency shapes and the provider labels: service-shape.ts.
+// id, the table keeps its state and limits; add, rename and remove go through the file. Plans stay detected. Its shapes and labels: service-shape.ts.
 // A plan's login files travel between the CEO's own PCs in devices/sync/kinds/logins.ts (not here); a sign-out here marks the
 // plan (cli-homes.ts signedOut), so no login from a linked PC – nor the default home's (retake) – signs it in again.
 // 07.12.2026: what a check leaves on the account, its reason too, is check-result.ts; a Codex/Claude Code plan whose program
@@ -30,7 +29,7 @@
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
-import { newKey } from './new-key.ts';
+import { keyYes, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan, programsChanged } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -264,6 +263,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     return saved;
   }
   replaceKey(id: string, apiKey: string): Promise<Account> { return newKey({ env: this.env(), secrets: this.deps.secrets, file: this.file, get: (x) => this.require(x), save: (a) => this.save(a), check: (x) => void this.monitor.checkNow(x) }, id, apiKey); } // 24.4.82
+  keyByPerson(id: string, yes: boolean): Account { const account = this.require(id); const next = keyYes(account, yes); return next === account ? account : this.save(next); } // 2.1.112
 
   /**
    * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code/Grok Build a terminal).
@@ -422,6 +422,7 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** A check in the monitor's queue whose result shows – a login that arrived from a linked PC (devices/sync/kinds/logins.ts). */
   checkNow(id: string): Promise<void> { return this.monitor.checkNow(id); }
+  reading(id: string): boolean { return this.monitor.reading(id); }
 
   /** Quota summaries; explicit refresh and activity share the automatic provider cadence (a window brought to the front is the person back: the working cadence, also while no turn runs). */
   async usage(refresh = false): Promise<UsageSummary[]> {

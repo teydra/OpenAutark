@@ -22,8 +22,13 @@ test('another model than my last one says why; a stand-in says so also on a firs
   const other = routeLine(route({ modelId: 'claude:claude-opus-5-5', reason: 'asked for · effort asked for' }), 'Claude Opus 5.5', from, of);
   assert.equal(other?.text, 'Mara → Claude Opus 5.5 · medium – asked for');
   assert.equal(other?.details.from, from.modelId);
-  const standIn = routeLine(route({ modelId: 'codex:gpt-6.2-sol', reason: 'Sol cannot run now – Sol Two stands in', by: 'fallback', standIn: true }), 'Sol Two', undefined, of);
-  assert.match(standIn?.text ?? '', /stands in$/);
+  const reason = 'Opus cannot run now (Claude Max signed out) – Sol Two stands in';
+  const standIn = routeLine(route({ modelId: 'codex:gpt-6.2-sol', reason, by: 'fallback', standIn: true }), 'Sol Two', undefined, of);
+  assert.equal(standIn?.text, 'Mara → Sol Two · medium – Opus cannot run now (Claude Max signed out)');
+  assert.deepEqual([standIn?.details.standIn, standIn?.details.reason], [true, reason]);
+  const billed = routeLine(route({ modelId: 'xai:grok', reason: `${reason}, billed per use · effort asked for`, by: 'fallback', standIn: true }), 'Sol Two', from, of);
+  assert.equal(billed?.text, 'Mara → Sol Two (billed per use) · medium – Opus cannot run now (Claude Max signed out)');
+  assert.equal(routeLine(route({ modelId: from.modelId, reason, by: 'fallback', standIn: true }), 'Sol Two', from, of), undefined, 'said once, not at every turn');
 });
 
 test('an asked effort or my own temperature gets the line', () => {

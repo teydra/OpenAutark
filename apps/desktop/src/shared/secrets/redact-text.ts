@@ -13,9 +13,10 @@ type Replacement = string | ((match: string, ...groups: string[]) => string);
 const RULES: Array<[RegExp, Replacement]> = [
   ...KEY_PATTERNS.map(({ pattern, mark }): [RegExp, Replacement] => [pattern, mark]),
   // which names are secret: shared/secrets/secret-names.ts ('app' words in prose, 'address' words in a URL)
-  [new RegExp(`\\b(${SECRET_TEXT_KEY})(\\s*[:=](?!\\/\\/)\\s*)("[^"]*"|'[^']*'|\\S+)`, 'gi'), '$1$2[redacted]'],
+  // from the start of a name only: tried again behind each "-" a long id or a rule of dashes costs the square of its length
+  [new RegExp(`(?<![\\w-])(${SECRET_TEXT_KEY})(\\s*[:=](?!\\/\\/)\\s*)("[^"]*"|'[^']*'|\\S+)`, 'gi'), '$1$2[redacted]'],
   [/([?&#;])([\w.-]{1,80})=([^&\s#]+)/g, (all: string, mark: string, name: string) => (isSecretName(name, 'address') ? `${mark}${name}=[redacted]` : all)],
-  [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[email]'],
+  [/\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[email]'],
   [/\b([A-Za-z]:\\(?:Users|Dokumente und Einstellungen|Documents and Settings)\\)[^\\\s"'<>|]+/gi, '$1[user]'],
   [/(\/(?:Users|home)\/)[^/\s"'<>]+/g, '$1[user]'],
   [/\b(?:\d[ -]?){13,19}\b/g, (match: string) => (luhn(match.replace(/\D/g, '')) ? '[card]' : match)],

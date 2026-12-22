@@ -201,6 +201,10 @@ export interface Account {
   /** 07.12.2026: while state is 'error', why the last check on this PC failed ("Claude Code is not installed.") – one
    *  short line without addresses or user names (runtime/accounts/failure.ts checkReason). Per PC: it is not synced. */
   checkMessage?: string;
+  /** 22.12.2026 (2.1.112): the key a person entered here themselves (charge.ts keyOf: catalog entry or variable name, never its
+   *  value). Agents' work runs on exactly that key without paid use on (charge.ts enteredKey). Set by the person's add, new key or
+   *  switching on, ended by their switching off (rpc/handlers/providers.ts); absent for every other key, and for one from before this. */
+  personKey?: string;
   createdAt: number;
   checkedAt?: number;
 }

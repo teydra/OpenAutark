@@ -9,7 +9,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { servesModel, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { compareAccounts } from '../../shared/model/account-order.ts';
 import { ENGINE_PROVIDERS } from '../accounts/candidates.ts';
-import { withinPlan } from '../accounts/paid-lock.ts';
+import { paidAllowed, workCause } from '../accounts/paid-lock.ts';
 import { runnableAccounts } from './pool.ts';
 import { familyOf } from '../../shared/model/family.ts';
 
@@ -39,7 +39,7 @@ export function routeOrder(s: Pick<RuntimeServices, 'accounts' | 'settings' | 'c
   const seatOf = (model: ModelInfo, now: number): { behind: number; account?: Account } => {
     try {
       const candidates = runnableAccounts(s, model);
-      const usable = withinPlan(s.settings, candidates, now, model.model);
+      const usable = paidAllowed(s.settings) ? candidates : candidates.filter((account) => !workCause(account, now, model.model));
       const own = usable.length ? usable : s.accounts.list()
         .filter((account) => servesModel(account, model));
       const [account] = [...own].sort((a, b) => compareAccounts(a, b, now, model.model));

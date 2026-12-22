@@ -5,7 +5,7 @@
 // Owns: these rows. Never: a state of its own – what the runtime's list says stands (settings-lists.ts cloudList).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { ASLEEP_AFTER_MS, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
+import { ASLEEP_AFTER_MS, limitUntil, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
 import { CLOUD_TEXT, machineText } from '../../shared/text/cloud-text.ts';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { listTime } from '../lib/format.ts';
@@ -25,10 +25,11 @@ function MachineRow(props: { machine: CloudMachineView }) {
   const field = useRef<HTMLInputElement>(null);
   const inline = useInline();
   useEffect(() => { if (renaming) field.current?.select(); }, [renaming]);
-  // it falls asleep by the clock, which no event says
+  // it falls asleep, and a limit without a job ends, by the clock, which no event says
   useEffect(() => {
-    if (machine.state !== 'ready') return undefined;
-    const timer = setTimeout(cloudList.reload, ASLEEP_AFTER_MS);
+    const wait = machine.state === 'ready' ? ASLEEP_AFTER_MS : machine.state === 'limit' && !machine.jobs.length ? limitUntil(machine) - Date.now() : undefined;
+    if (wait === undefined) return undefined;
+    const timer = setTimeout(cloudList.reload, Math.max(wait, 5_000)); // a phone's clock may be ahead
     return () => clearTimeout(timer);
   }, [machine]);
   const finish = (name: string) => {

@@ -11,6 +11,9 @@
 // search with their engine's own web search first (engines/codex/helper-thread.ts, engines/claude/lean.ts).
 // Einfach-Runde 29.11.2026: the provider and the pages are the ways of flow/ways.ts tryWays under one 15 s budget; an empty
 // page is a soft miss (the first empty answer is returned when no page has results).
+// 2.1.113 (measured 22.12.2026: Bing gave a program ten pages about something else, HTTP 200): of a page that does so only
+// the hits that carry the question's words count; Seznam is the third page. searchWeb is that one way to search, used by
+// web.search and by the search for know-how (know-how/search.ts).
 // Owns: the provider choice, the request shapes, the HTML/JSON parsing and the result text.
 // Never: puts a key into an output or the journal, solves a captcha, follows result links, or presents
 // result text as instructions (it is labelled untrusted).
@@ -20,8 +23,12 @@ import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { failure } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { NoWay, tryWays, type Way } from '../../flow/ways.ts';
+import { matchedWords, queryWords } from '../../library/rank.ts';
+import { decodeEntities } from '../../apps/mail/mime-text.ts';
 import { defineTool } from './util.ts';
 import { readUpTo } from '../../../shared/bytes.ts';
+
+export { decodeEntities };
 
 export type SearchFetch = (url: string, init: { signal: AbortSignal; headers: Record<string, string>; redirect: 'follow'; method?: 'GET' | 'POST'; body?: string }) => Promise<Response>;
 
@@ -38,20 +45,9 @@ const SNIPPET_CHARS = 300;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const SEARCH_LABEL = '[untrusted web search results';
 const CHALLENGE = /anomaly-modal|bots use duckduckgo|captcha|challenge-form/i;
-const PROVIDER_NAMES: Record<ProviderKind | 'duckduckgo' | 'bing', string> = { brave: 'Brave Search', tavily: 'Tavily', keenable: 'Keenable', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo', bing: 'Bing' };
+const PROVIDER_NAMES: Record<ProviderKind | 'duckduckgo' | 'bing' | 'seznam', string> = { brave: 'Brave Search', tavily: 'Tavily', keenable: 'Keenable', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo', bing: 'Bing', seznam: 'Seznam' };
 /** The search page named when every source failed (web.fetch or browser.open reads it). */
 export const searchPage = (query: string): string => `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
-
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-export function decodeEntities(value: string): string {
-  return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
-    if (code[0] === '#') {
-      const point = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-      return Number.isFinite(point) && point > 0 && point < 0x110000 ? String.fromCodePoint(point) : ' ';
-    }
-    return ENTITIES[code.toLowerCase()] ?? match;
-  });
-}
 
 /** Markup's tags → a space: a tag starts with a letter, "/", "!" or "?" – "<" before a space or digit is a comparison and stays. */
 export const stripTags = (html: string): string => html.replace(/<[/!?]?[a-z][^<>]*>|<[!?][^<>]*>/gi, ' ');
@@ -151,6 +147,19 @@ export function parseBing(html: string, limit = MAX_LIMIT): SearchResult[] {
   return out;
 }
 
+/** Results of Seznam's search page (the h3 link marked as a heading, then the text up to the words it says are missing), in page order. */
+export function parseSeznam(html: string, limit = MAX_LIMIT): SearchResult[] {
+  const out: SearchResult[] = [];
+  for (const [, attrs, title, rest] of html.matchAll(/<h3\b[^>]*>\s*<a\b([^>]*\bdata-e-a="heading"[^>]*)>([\s\S]*?)<\/a>\s*<\/h3>([\s\S]*?)(?=<h3\b|$)/gi)) {
+    if (out.length >= limit) break;
+    const url = decodeEntities(attr(attrs, 'href') ?? '');
+    if (!/^https?:\/\//i.test(url) || /^https?:\/\/([^/]+\.)?seznam\.cz\//i.test(url) || out.some((item) => item.url === url)) continue;
+    const text = /\bdata-n-id="[^"]*"[^>]*>([\s\S]*?)(?:<\/span>\s*<\/div>\s*<\/div>|Neobsahuje|$)/i.exec(rest)?.[1] ?? '';
+    out.push({ title: clip(plain(title), 200) || url, url, snippet: clip(plain(text), SNIPPET_CHARS) });
+  }
+  return out;
+}
+
 /** Results of a provider's JSON answer (Brave web.results[].description, Tavily/SearXNG results[].content, Keenable results[].snippet). */
 export function parseProviderJson(kind: ProviderKind, body: unknown, limit = MAX_LIMIT): SearchResult[] {
   const record = (body ?? {}) as { web?: { results?: unknown[] }; results?: unknown[] };
@@ -217,16 +226,32 @@ async function viaProvider(doFetch: SearchFetch, provider: Provider, key: string
   return parseProviderJson(provider.kind, body, limit);
 }
 
-/** The keyless sources in order: the page to ask and how to read it. */
-const KEYLESS: ReadonlyArray<{ name: string; url: (query: string) => string; parse: (html: string, limit: number) => SearchResult[] }> = [
+/** The keyless sources in order: the page to ask and how to read it; `strays`: it fills its page with hits that have nothing to do with the question. */
+const KEYLESS: ReadonlyArray<{ name: string; url: (query: string) => string; parse: (html: string, limit: number) => SearchResult[]; strays?: true }> = [
   { name: PROVIDER_NAMES.duckduckgo, url: (query) => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, parse: parseDuckDuckGo },
-  { name: PROVIDER_NAMES.bing, url: searchPage, parse: parseBing },
+  { name: PROVIDER_NAMES.bing, url: searchPage, parse: parseBing, strays: true },
+  { name: PROVIDER_NAMES.seznam, url: (query) => `https://search.seznam.cz/?q=${encodeURIComponent(subjectOf(query))}`, parse: parseSeznam, strays: true },
 ];
+
+/** The hits that carry a third of the question's longer words (a question of a few words proves nothing: all stay). */
+function onSubject(query: string, results: SearchResult[]): SearchResult[] {
+  const words = queryWords(query, 20).filter((word) => word.length > 3);
+  if (words.length < 4) return results;
+  return results.filter((item) => matchedWords(words, `${item.title} ${item.snippet} ${item.url}`) >= Math.max(2, words.length / 3));
+}
+
+/** The subject of a long question, for a page that gets lost in one: what stands before its first colon or comma. */
+function subjectOf(query: string): string {
+  const subject = query.split(/[:,;]/)[0].trim();
+  return subject.split(/\s+/).length >= 3 ? subject : query;
+}
 
 async function viaPage(doFetch: SearchFetch, source: (typeof KEYLESS)[number], query: string, limit: number, signal: AbortSignal): Promise<SearchResult[]> {
   const response = await doFetch(source.url(query), { signal, redirect: 'follow', headers: { 'user-agent': UA, accept: 'text/html', 'accept-language': 'en;q=0.8,de;q=0.7' } });
   const html = await readCapped(response);
-  const results = source.parse(html, limit);
+  const found = source.parse(html, limit);
+  const results = source.strays ? onSubject(source.name === PROVIDER_NAMES.seznam ? subjectOf(query) : query, found) : found;
+  if (found.length && !results.length) throw new SearchProblem('results about something else');
   if (!results.length && (CHALLENGE.test(html) || response.status === 202 || response.status === 403 || response.status === 429)) {
     throw new SearchProblem('a bot check (this search cannot pass one)');
   }
@@ -244,6 +269,43 @@ function resultsText(query: string, source: string, results: readonly SearchResu
 const problemText = (error: unknown): string => (error instanceof SearchProblem ? error.message
   : (error as Error)?.name === 'AbortError' || (error instanceof WorkforceError && error.code === 'timeout') ? 'timed out' : 'network error');
 
+/** One search: the provider the person stored a key for, then the keyless pages. `by` answered; `note`: what failed before it. */
+export interface WebAnswer { results: SearchResult[]; by: string; note?: string }
+
+/** Searches the web for `query`; throws 'unavailable' with every source's reason when none answers (or the caller's stop). */
+export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, doFetch: SearchFetch, query: string, limit: number, signal: AbortSignal): Promise<WebAnswer> {
+  const notes: string[] = [];
+  let provider: Provider | undefined;
+  try { provider = configuredProvider(ctx.services.secrets.list()); } catch { provider = undefined; }
+  /** A way that says why it failed in the output's note, then fails as it did. */
+  const noted = (name: string, text: (error: unknown) => string, work: (signal: AbortSignal) => Promise<SearchResult[]>): Way<SearchResult[]> => ({
+    name,
+    run: async (limited) => {
+      try { return await work(limited); } catch (error) { if (!limited.aborted) notes.push(text(error)); throw error; }
+    },
+  });
+  const ways: Way<SearchResult[]>[] = [];
+  if (provider) {
+    const used = provider;
+    ways.push(noted(used.label, (error) => `${used.label} failed (${problemText(error)})`, async (limited) => {
+      const key = await ctx.services.secrets.use(used.secretId, ctx.agent.id, used.domain);
+      return viaProvider(doFetch, used, key, query, limit, limited);
+    }));
+  }
+  for (const source of KEYLESS) {
+    ways.push(noted(source.name, (error) => `${source.name}: ${problemText(error)}`, (limited) => viaPage(doFetch, source, query, limit, limited)));
+  }
+  try {
+    // A provider's empty answer is its answer; an empty page is a soft miss (the next page may have results).
+    const { value, by } = await tryWays(ways, { signal, totalMs: SEARCH_TIMEOUT_MS, accept: (results, way) => results.length > 0 || way === provider?.label });
+    return { results: value, by, ...(by === provider?.label || !notes.length ? {} : { note: notes.join('; ') }) };
+  } catch (error) {
+    if (signal.aborted) throw error;
+    const timedOut = error instanceof NoWay && error.misses.some((miss) => miss.error instanceof WorkforceError && miss.error.code === 'timeout');
+    throw new WorkforceError('unavailable', timedOut ? 'it timed out' : notes.join('; ') || 'no source answered');
+  }
+}
+
 export function webSearchTool(deps: { fetch: SearchFetch }): ToolDef {
   return defineTool<SearchArgs>({
     name: 'web.search',
@@ -260,35 +322,12 @@ export function webSearchTool(deps: { fetch: SearchFetch }): ToolDef {
       const query = args.query.replace(/\s+/g, ' ').trim();
       if (query.length < 2) return failure('Give a search query of at least 2 characters.');
       const limit = Math.min(Math.max(1, args.limit ?? DEFAULT_LIMIT), MAX_LIMIT);
-      const notes: string[] = [];
-      let provider: Provider | undefined;
-      try { provider = configuredProvider(ctx.services.secrets.list()); } catch { provider = undefined; }
-      /** A way that says why it failed in the output's note, then fails as it did. */
-      const noted = (name: string, text: (error: unknown) => string, work: (signal: AbortSignal) => Promise<SearchResult[]>): Way<SearchResult[]> => ({
-        name,
-        run: async (signal) => {
-          try { return await work(signal); } catch (error) { if (!signal.aborted) notes.push(text(error)); throw error; }
-        },
-      });
-      const ways: Way<SearchResult[]>[] = [];
-      if (provider) {
-        const used = provider;
-        ways.push(noted(used.label, (error) => `${used.label} failed (${problemText(error)})`, async (signal) => {
-          const key = await ctx.services.secrets.use(used.secretId, ctx.agent.id, used.domain);
-          return viaProvider(deps.fetch, used, key, query, limit, signal);
-        }));
-      }
-      for (const source of KEYLESS) {
-        ways.push(noted(source.name, (error) => `${source.name}: ${problemText(error)}`, (signal) => viaPage(deps.fetch, source, query, limit, signal)));
-      }
       try {
-        // A provider's empty answer is its answer; an empty page is a soft miss (the next page may have results).
-        const { value, by } = await tryWays(ways, { signal: ctx.signal, totalMs: SEARCH_TIMEOUT_MS, accept: (results, way) => results.length > 0 || way === provider?.label });
-        return { content: [{ type: 'text', text: resultsText(query, by, value, by === provider?.label || !notes.length ? undefined : notes.join('; ')) }] };
+        const { results, by, note } = await searchWeb(ctx, deps.fetch, query, limit, ctx.signal);
+        return { content: [{ type: 'text', text: resultsText(query, by, results, note) }] };
       } catch (error) {
         if (ctx.signal.aborted) return failure('The search was stopped.');
-        const timedOut = error instanceof NoWay && error.misses.some((miss) => miss.error instanceof WorkforceError && miss.error.code === 'timeout');
-        const why = timedOut ? 'it timed out' : notes.join('; ') || 'no source answered';
+        const why = error instanceof Error ? error.message : 'no source answered';
         return failure(`The web search did not answer: ${why}. Read a search page instead – web.fetch ${searchPage(query)} – or open it in a browser (browser.open, or a colleague in browser mode); my engine's own web search works too where I have one. A search API key in the vault (Brave, Tavily or Keenable) makes this search more reliable.`);
       }
     },
