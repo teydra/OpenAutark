@@ -17,7 +17,7 @@ import type { Piece } from '../files/index.ts';
 import { decided, found, lost, secondName, step, token, type Count, type Head, type Row } from './core.ts';
 import { limited } from './allowance.ts';
 import { SAID } from './said.ts';
-import { WHY, type Listing, type Source } from './source.ts';
+import { WHY, hidden, type Listing, type Source } from './source.ts';
 import type { MemberStore, Note } from './store.ts';
 
 const SETTLE_MS = 2000;
@@ -66,6 +66,8 @@ export class Engine {
   private rested = 0;
   private began = 0;
   private listing: Listing | undefined;
+  /** The source changed, and its list had no room on the way here. */
+  private behind = false;
   /** What differs from the rows and since when it looks the same. */
   private pending = new Map<string, { stamp: string; since: number }>();
   /** Why a version could not be brought or placed. */
@@ -98,7 +100,10 @@ export class Engine {
   /** Other members' rows arrived, or one can be reached again. */
   poke(ms = 200): void { this.actAt = Math.min(this.actAt, now() + ms); this.arm(); }
   /** A device that may hold what is missing here can be reached: no waiting for the next try. */
-  resume(): void { if ([...this.troubles.values()].some((why) => why === SAID.away || why === SAID.internet)) this.poke(0); }
+  resume(): void {
+    if (this.behind) { this.rested = 0; this.look(); }
+    if ([...this.troubles.values()].some((why) => why === SAID.away || why === SAID.internet)) this.poke(0);
+  }
 
   async stop(): Promise<void> {
     this.stopped = true;
@@ -196,10 +201,11 @@ export class Engine {
   /** Tells every device how this member stands. */
   private say(): void {
     const bytes = [...this.pending.keys()].reduce((sum, rel) => sum + (this.listing?.files.get(rel)?.size ?? 0), 0);
-    const reading = !this.hold && (this.fresh || this.pending.size > MUCH.files || bytes > MUCH.bytes) ? this.pending.size : 0;
+    const hold = this.hold ?? (this.behind ? SAID.lists : undefined);
+    const reading = !hold && (this.fresh || this.pending.size > MUCH.files || bytes > MUCH.bytes) ? this.pending.size : 0;
     const [why] = this.troubles.values();
     try {
-      this.o.store.say({ ...(this.hold ? { hold: this.hold } : {}), ...(this.away ? { away: true } : {}), ...(reading ? { reading } : {}), problems: this.problems().size - this.troubles.size, ...(why ? { stuck: { files: this.troubles.size, why: why.slice(0, 300) } } : {}) });
+      this.o.store.say({ ...(hold ? { hold } : {}), ...(this.away ? { away: true } : {}), ...(reading ? { reading } : {}), problems: this.problems().size - this.troubles.size, ...(why ? { stuck: { files: this.troubles.size, why: why.slice(0, 300) } } : {}) });
     } catch (error) { this.o.log('folder sync: its state was not written', { error: errorText(error) }); } // a full disk: said with the next pass
   }
 
@@ -253,21 +259,14 @@ export class Engine {
     this.wrote = false;
   }
 
-  /** Nothing is known about a path now: it, or a folder above it, could not be read or is something that does not travel. */
-  private hidden(rel: string): boolean {
-    const { unread, problems } = this.listing!;
-    if (!unread.length && !problems.size) return false;
-    for (let at = rel; ; at = at.slice(0, Math.max(0, at.lastIndexOf('/')))) {
-      if (unread.includes(at) || problems.has(at)) return true;
-      if (!at) return false;
-    }
-  }
-
   private async lookNow(): Promise<void> {
     const { store, source } = this.o;
     const began = now();
     this.lookAt = Infinity;
-    const listing = this.listing = await source.list();
+    const listing = await source.list();
+    this.behind = !listing;
+    if (!listing) { this.rested = now() + this.o.everyMs; return; } // never judged by an old list: what was placed since is not in it
+    this.listing = listing;
     this.took = Math.min(now() - began, 2 * this.took + 100); // one slow answer is no large folder: it counts whole only when it stays slow
     this.rested = now() + 5 * this.took;
     await this.finishNotes(listing);
@@ -285,7 +284,7 @@ export class Engine {
       const own = mine.get(rel);
       if (!own?.sha || !entry.stamp || own.seen !== entry.stamp) differs(rel, entry.stamp);
     }
-    for (const [rel, own] of mine) if (own.sha && !listing.files.has(rel) && !this.hidden(rel)) differs(rel, 'gone');
+    for (const [rel, own] of mine) if (own.sha && !listing.files.has(rel) && !hidden(listing, rel)) differs(rel, 'gone');
     this.pending = next;
     if (ready.length && !listing.files.size) return this.linkAnew(); // all of it is gone: never a deletion
 
@@ -321,7 +320,7 @@ export class Engine {
         const read = await source.hash(rel);
         if (!read) continue;
         if (read.sha === note.sha) this.placed(rel, note, read.entry.stamp); else store.note(rel, undefined);
-      } else if (this.hidden(rel)) continue;
+      } else if (hidden(this.listing!, rel)) continue;
       else if (!note.sha) this.placed(rel, note, '');
       else {
         if (note.expect) await source.back(rel, note.aside, note.expect);
@@ -348,7 +347,7 @@ export class Engine {
       const next = step(store.rows(rel), store.me);
       if (next.do !== 'take' && next.do !== 'remove') continue;
       wanted.set(rel, next.head.sha);
-      if (!this.pending.has(rel) && !notes.has(rel) && !this.hidden(rel)) todo.push({ rel, size: next.do === 'take' ? next.head.size : -1 });
+      if (!this.pending.has(rel) && !notes.has(rel) && !hidden(this.listing!, rel)) todo.push({ rel, size: next.do === 'take' ? next.head.size : -1 });
     }
     this.wants = new Set(wanted.values());
     this.coming = new Set(todo.flatMap(({ rel }) => wanted.get(rel) || []));

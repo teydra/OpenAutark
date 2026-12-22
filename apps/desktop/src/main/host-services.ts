@@ -16,6 +16,7 @@ import { WorkforceError } from '../shared/errors.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
 import { isId } from '../shared/ids.ts';
 import { isStamp } from '../shared/stamp.ts';
+import { MAC_RIGHTS, type MacRight } from '../shared/model/mac-rights.ts';
 import { ownBytes, type DisplayInfo, type Shot } from './capture.ts';
 import { keyframeRequest, type KeyframeRequest } from './media-keyframes.ts';
 import { audioRequest, type AudioRequest } from './media-audio.ts'; // B-058 T2
@@ -69,6 +70,7 @@ export interface HostServicesDeps extends TimerHooks {
   pdf?(html: string): Promise<Uint8Array>;
   meeting?(ask: Args<'meeting'>): Promise<Result<'meeting'>>; // 19.12.2026: main/meeting-window.ts
   picture?(ask: Args<'picture'>): Promise<Result<'picture'>>; // 22.12.2026: main/picture-window.ts
+  macRights?(need: MacRight): void; // 22.12.2026: main/mac-rights/rights.ts
   /** B-055: agents in the person's side browser (main/side-driver); missing = 'unavailable'. */
   sideBrowser?: (call: SideBrowserCall) => Promise<SideBrowserResult>;
   /** B-076: a side tab watched from another PC or a phone (main/side-driver/caster.ts checks every field); missing = 'unavailable'. */
@@ -186,6 +188,12 @@ export class HostServices {
       case 'picture':
         if (!this.deps.picture) throw new WorkforceError('unavailable', 'Showing something in a call needs the desktop app.');
         return this.deps.picture(args as unknown as Args<'picture'>);
+      case 'mac.rights': { // an agent's work stopped at a right macOS has not given
+        const { need } = args as Args<'mac.rights'>;
+        if (!MAC_RIGHTS.includes(need)) bad('Invalid need.');
+        this.deps.macRights?.(need);
+        return { ok: true } satisfies Result<'mac.rights'>;
+      }
       case 'sideBrowser': // B-055: main/side-driver answers when wired
         if (!this.deps.sideBrowser) throw new WorkforceError('unavailable', 'The side browser is not available in this window.');
         return this.deps.sideBrowser(args as unknown as Args<'sideBrowser'>); // main/side-driver checks every field

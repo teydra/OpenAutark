@@ -35,6 +35,12 @@ export class FakeNumbers implements Numbers {
     return user;
   }
 
+  /** The device with this key is numbered again from its row (it was let in again). */
+  forget(key: string): void { this.numbered.delete(key); }
+
+  /** The device with this key belongs to user `n` in this list (the lists of a CEO's PC say so: devices/sync/lists.ts). */
+  give(key: string, n: number): void { this.entries(true); this.numbered.get(key)!.user = n; }
+
   private repo(): DevicesRepo { return new DevicesRepo(this.db); }
 
   private number(record: DeviceRecord): void {
@@ -105,7 +111,7 @@ export class FakeNumbers implements Numbers {
     for (const user of theirs.users) this.people.set(user.n, { ...user, status: 'active' });
     const self = this.repo().self()!;
     this.numbered.clear();
-    this.numbered.set(self.publicKey!, { n: me.device, user: me.user, addedAt: Date.now() });
+    this.numbered.set(self.publicKey!, { n: me.device, user: me.user, addedAt: theirs.devices.find((device) => device.key === self.publicKey)?.addedAt ?? Date.now() });
     this.me = me;
     return this.take({ users: [], devices: theirs.devices });
   }

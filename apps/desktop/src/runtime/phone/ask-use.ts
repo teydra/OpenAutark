@@ -7,6 +7,7 @@ import { failure, text, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
 import { personStep, phone } from './step.ts';
+import { PHONE_SWITCH } from '../devices/comm-only.ts';
 
 export type AskUsePhone = Pick<PhoneDriver, 'devices' | 'state'>;
 
@@ -19,7 +20,7 @@ export async function askUse(adb: AskUsePhone, serial: string | undefined, opts:
   const target = serial ? listed.find((device) => device.serial === serial) : apps.length === 1 ? apps[0] : undefined;
   if (!target) return { ok: false, line: serial ? `${serial} is not connected here: phone.status lists the phones.` : apps.length ? 'Several phones have the Autark app: pass the one as device (phone.status lists them).' : "No phone with the Autark app is connected to this PC: the person opens the Autark app on the phone once, it reconnects by itself (knowledge.open devices/phone-app)." };
   if (target.transport !== 'autark-app') return { ok: true, line: `${target.serial} is an ADB phone: it needs no phone use switch.` };
-  if (target.state === 'agents off') return { ok: false, line: `${target.serial} has agents off: its switch "Agents may work on this device" is the person's (Settings › Devices). I do not ask the phone.` };
+  if (target.state === 'agents off') return { ok: false, line: `${target.serial} has agents off: ${PHONE_SWITCH}. I do not ask the phone.` };
   if (target.state === 'device') return { ok: true, line: `Phone use is on already on ${target.serial}.` };
   // the phone answers any step with phone use off by posting its EnablePrompt notification (Android UseLink.handle)
   try {

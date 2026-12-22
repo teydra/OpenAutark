@@ -1,6 +1,8 @@
 package com.teydralab.autark.android.phoneuse;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -69,8 +71,49 @@ final class BubbleCapture {
         boolean fits(int w, int h) { return width == w && height == h; }
     }
 
+    /** One app's window on the screen and where it stands there. */
+    static final class App {
+        final int id, layer;
+        final String pkg;
+        int left, top, right, bottom;
+
+        App(int id, String pkg, int layer) { this.id = id; this.pkg = pkg; this.layer = layer; }
+
+        /** Its picture may be larger or smaller than its place (a pop-up window is drawn scaled), but never of another shape. */
+        boolean shaped(int w, int h) {
+            long across = (long) w * (bottom - top), down = (long) h * (right - left);
+            return w > 0 && h > 0 && Math.abs(across - down) * 25 <= Math.max(across, down);
+        }
+
+        private boolean same(App other) {
+            return id == other.id && pkg.equals(other.pkg) && left == other.left && top == other.top && right == other.right && bottom == other.bottom;
+        }
+    }
+
+    /** Every app on the screen, the lowest first, for the person's own picture (Android 14+): a window's picture has no other
+     *  window in it, so the bubble stays where it is with two apps side by side too (Stanislaus, 20.12.2026). */
+    static final class Screen {
+        final List<App> apps;
+        final int width, height, rotation, panel;
+
+        Screen(List<App> apps, int width, int height, int rotation, int panel) {
+            this.apps = apps;
+            this.width = width;
+            this.height = height;
+            this.rotation = rotation;
+            this.panel = panel;
+        }
+
+        boolean matches(Screen other) {
+            if (other == null || apps.size() != other.apps.size() || panel != other.panel || width != other.width || height != other.height || rotation != other.rotation) return false;
+            for (int i = 0; i < apps.size(); i++) if (!apps.get(i).same(other.apps.get(i))) return false;
+            return true;
+        }
+    }
+
     static final class Windows {
         private final HashSet<Integer> ids = new HashSet<>();
+        private final List<App> apps = new ArrayList<>();
         private int panel = -1, panelLayer, app = -1, appLayer;
         private int unknownLayer = Integer.MIN_VALUE;
         private String pkg, unknown, focusedOther;
@@ -94,16 +137,33 @@ final class BubbleCapture {
                 panel = id;
                 panelLayer = layer;
             } else {
-                if (app != -1 || !full) invalid = crowded = true;
+                if (app != -1 || !full) crowded = true;
                 app = id;
                 appLayer = layer;
                 pkg = name;
-                appFocused = focused;
+                appFocused |= focused;
+                apps.add(new App(id, name, layer));
             }
         }
 
+        /** Where app window `id` stands on the screen. */
+        void place(int id, int left, int top, int right, int bottom) {
+            for (App one : apps) if (one.id == id) { one.left = left; one.top = top; one.right = right; one.bottom = bottom; }
+        }
+
+        /** Every app at its place; null when something unknown lies over one, a window is not known for sure, or none is there. */
+        Screen screen(boolean editing, int width, int height, int rotation) {
+            if (invalid || apps.isEmpty() || width <= 0 || height <= 0 || editing != (panel >= 0) || editing == appFocused) return null;
+            List<App> found = new ArrayList<>(apps);
+            found.sort((a, b) -> Integer.compare(a.layer, b.layer));
+            // a small window (picture in picture) stands above the panel too; each one's own picture holds nothing of the other
+            if (unknownLayer >= found.get(0).layer || (editing && panelLayer <= found.get(0).layer)) return null;
+            for (App one : found) if (one.right <= one.left || one.bottom <= one.top) return null;
+            return new Screen(found, width, height, rotation, panel);
+        }
+
         Page page(boolean editing, int width, int height, int rotation) {
-            if (invalid || app < 0 || unknownLayer >= appLayer || width <= 0 || height <= 0
+            if (invalid || crowded || app < 0 || unknownLayer >= appLayer || width <= 0 || height <= 0
                     || editing != (panel >= 0) || editing == appFocused || (editing && panelLayer <= appLayer)) return null;
             return new Page(app, pkg, width, height, rotation, panel);
         }

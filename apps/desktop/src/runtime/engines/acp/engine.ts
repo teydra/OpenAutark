@@ -12,7 +12,7 @@
 // engine's; the process and the probe session use the neutral folder (`deps.cwd`: the empty engine folder,
 // system/paths.ts engineCwd).
 // Owns: the process pool, session open/reopen, model listing (the agent's own offer, else one
-// 'default' model; audioIn when the agent declares audio prompts, B-058 G7), the account check (a probe session; sign-in errors → needs_login) and ACP
+// 'default' model; audioIn when the agent declares audio prompts, B-058 G7), the account check (what is left of the plan, else a probe session; sign-in errors → needs_login) and ACP
 // authenticate for the sign-in flow. Live test C4: "Stop all work" ends every started agent process with its tree (stopBackground).
 // Never: reads agent home or token files, passes provider API keys to the agent (childEnv strips
 // them) or downloads or installs agents.
@@ -135,7 +135,34 @@ export class AcpEngine implements Engine {
     return listing(config, proc.launch.name, proc.info.images, proc.info.audio);
   }
 
-  async checkAccount(account: Account): Promise<AccountCheck> {
+  /**
+   * 2.1.118: a background check (accounts/monitor.ts) of a login known to be signed in asks only what is left of its plan; one
+   * that gets no reading, like every other check, opens a session, which shows a sign-out. An agent process that runs
+   * only because of a background check ends with it.
+   */
+  async checkAccount(account: Account, options: { background?: boolean } = {}): Promise<AccountCheck> {
+    if (!options.background) return this.fullCheck(account, options.background === false);
+    const ran = this.processes.has(account.id);
+    try {
+      return (account.state === 'ok' || account.state === 'cooling' ? await this.reading(account) : undefined) ?? await this.fullCheck(account, false);
+    } finally {
+      const started = ran ? undefined : this.processes.get(account.id);
+      if (started) { this.processes.delete(account.id); void started.then((proc) => proc.retire(), () => undefined); }
+    }
+  }
+
+  /** What is left of the plan, without a session – and without the agent where the CLI has a command for it (quota.ts). */
+  private async reading(account: Account): Promise<AccountCheck | undefined> {
+    let proc: AcpProcess | undefined;
+    let end: (() => void) | undefined;
+    const agent = async () => { proc = await this.process(account); end = proc.hold(); return proc.conn; };
+    try {
+      const limits = await (await this.deps.launch(account))?.quota?.(agent);
+      return limits && { state: 'ok', ...(proc?.email ? { email: proc.email } : {}), limits };
+    } catch { return undefined; } finally { end?.(); }
+  }
+
+  private async fullCheck(account: Account, fresh: boolean): Promise<AccountCheck> {
     let probed;
     const reused = this.processes.has(account.id);
     try {
@@ -149,7 +176,11 @@ export class AcpEngine implements Engine {
       }
     } catch (error) { return { state: 'error', message: error instanceof StartFailure ? error.message : `${account.label} could not start.` }; }
     const name = probed.proc.launch.name;
-    if (!probed.error) return { state: 'ok', ...(probed.proc.email ? { email: probed.proc.email } : {}) };
+    if (!probed.error) {
+      const { proc } = probed;
+      const limits = await proc.launch.quota?.(async () => proc.conn, fresh).catch(() => undefined); // 2.1.118: signed in, so the CLI answers for this plan; a failed reading is quiet
+      return { state: 'ok', ...(proc.email ? { email: proc.email } : {}), ...(limits ? { limits } : {}) };
+    }
     if (isAuthError(probed.error)) return { state: 'needs_login', message: `Sign in to ${name}.` };
     return { state: 'error', message: `${name} did not answer the account check.` };
   }

@@ -22,6 +22,7 @@ import type { VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
 import type { SandboxOff } from '../model/system.ts';
 import type { MeetingAsk, MeetingTell } from '../model/outside-meeting.ts'; // 19.12.2026
 import type { PictureAsk, PictureTell } from '../model/call-picture.ts'; // 22.12.2026
+import type { MacRight } from '../model/mac-rights.ts'; // 22.12.2026
 
 export const HOST_BRIDGE_PROTOCOL = 1;
 
@@ -119,6 +120,8 @@ export interface HostOps {
   meeting: { args: MeetingAsk; result: MeetingTell };
   /** 22.12.2026: what an agent shows of itself in a call (main/picture-window.ts). */
   picture: { args: PictureAsk; result: PictureTell };
+  /** 22.12.2026, macOS: an agent's step needs a right macOS has not given – Autark's own window for them (main/mac-rights/rights.ts). */
+  'mac.rights': { args: { need: MacRight }; result: { ok: true } };
 }
 
 /** 08.12.2026: limits of `pdf.print` – the page's characters (files.write's own bound), one job's time, jobs waiting behind it, the PDF's bytes that may cross the bridge (09.12.2026). */
@@ -179,6 +182,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'trash', // 10.12.2026
   'meeting', // 19.12.2026
   'picture', // 22.12.2026
+  'mac.rights', // 22.12.2026
 ];
 
 export interface AppInfo {

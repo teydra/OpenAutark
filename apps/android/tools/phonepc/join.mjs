@@ -1,4 +1,4 @@
-// The proof of "This phone as a PC" (docs/PHONE_RUNTIME.md, stage 1): a throwaway company on this machine – its own meeting
+// The proof of "Run agents on this phone" (docs/PHONE_RUNTIME.md, stage 1): a throwaway company on this machine – its own meeting
 // server, the real headless runtime as the company's only PC, a stand-in for the model – and a phone that becomes one of its PCs.
 //   --apk <apk>   the app in a running emulator (emulator-phone.mjs): paired with the company, the switch tapped on its page
 //   --process     the "phone" is a second runtime started the way the app starts it (--attended, the code over stdin): the
@@ -11,12 +11,11 @@
 // model or meeting server; never prints a join code or a token.
 // Run: node join.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> (--apk <apk> | --process)
 
-import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { clip, logger, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
+import { arg, meetingServer, Pc, proof, until } from './company.mjs';
+import { clip, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
 
-const arg = (name) => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? undefined : process.argv[at + 1]; };
 const appRoot = arg('runtime') && path.resolve(arg('runtime'));
 const relayDir = arg('relay') && path.resolve(arg('relay'));
 const out = arg('out') && path.resolve(arg('out'));
@@ -25,63 +24,7 @@ if (!appRoot || !relayDir || !out || Boolean(apk) === process.argv.includes('--p
   console.error('usage: node join.mjs --runtime <folder> --relay <folder> --out <folder> (--apk <apk> | --process)');
   process.exit(2);
 }
-mkdirSync(out, { recursive: true });
-const log = logger();
-const facts = [];
-/** One line of the summary: what was seen, in words. */
-const fact = (text) => { facts.push(text); log(`** ${text}`); appendFileSync(path.join(out, 'summary.txt'), `${text}\n`); };
-
-async function until(read, ok, what, ms = 60_000, step = 500) {
-  const end = Date.now() + ms;
-  for (;;) {
-    let value;
-    try { value = await read(); } catch (error) { value = { error: String(error?.message ?? error) }; }
-    if (ok(value)) return value;
-    if (Date.now() > end) throw new Error(`waited ${Math.round(ms / 1000)} s for ${what}; last seen: ${clip(JSON.stringify(value) ?? 'nothing', 900)}`);
-    await sleep(step);
-  }
-}
-
-// ---- the company: meeting server, model, PC -------------------------------------------------------------------------------
-
-function meetingServer() {
-  const child = spawn(process.execPath, [path.join(relayDir, 'src', 'main.ts')], { cwd: relayDir, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, RELAY_PORT: '0', RELAY_HOST: '127.0.0.1' } });
-  return new Promise((resolve, reject) => {
-    let said = '';
-    child.once('exit', (code) => reject(new Error(`the meeting server ended with ${code}`)));
-    child.stdout.on('data', (chunk) => {
-      said += chunk;
-      for (const line of said.split('\n')) if (line.includes('meeting server listening')) { try { resolve({ child, port: JSON.parse(line).port }); } catch { /* the rest of the line comes */ } }
-    });
-  });
-}
-
-/** The company's PC. Its data folder stays between two starts, so it can be switched off and on. */
-class Pc {
-  constructor(relayUrl) { this.relayUrl = relayUrl; this.data = path.join(out, 'pc'); this.starts = 0; mkdirSync(this.data, { recursive: true }); }
-  async start() {
-    const running = startRuntime({ appRoot, data: this.data, cwd: this.data, args: ['--relay', this.relayUrl, '--log'],
-      // a listener like any PC's (without one it takes no join), but no hello into this machine's own network
-      env: { WORKFORCE_WORKSPACE: path.join(this.data, 'workspace'), WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2' } });
-    const { port, token } = await running.ready;
-    this.child = running.child; this.stderr = running.stderr; this.starts += 1;
-    this.call = rpcTo(port, token);
-    await until(() => this.call('remote.relay'), (state) => state?.status === 'connected', 'the PC at the meeting server');
-  }
-  /** Off: the process is gone, as when somebody pulls the plug (`hard`) or shuts the PC down. */
-  async stop(hard = false) {
-    const child = this.child; this.child = undefined;
-    writeFileSync(path.join(out, `pc-${this.starts}.log`), this.stderr());
-    if (!child || child.exitCode !== null) return;
-    const gone = new Promise((resolve) => child.once('exit', resolve));
-    child.kill(hard ? 'SIGKILL' : 'SIGTERM');
-    await gone;
-  }
-  /** The devices list without what is of no interest here. */
-  async devices() { return (await this.call('devices.list')).filter((device) => device.status !== 'revoked'); }
-  /** The phone's PC in that list (DeviceCaps.onPhone names the phone it lives in). */
-  async phonePc() { return (await this.devices()).find((device) => device.kind === 'pc' && device.caps?.onPhone); }
-}
+const { log, fact, step, cleanup, run } = proof(out);
 
 // ---- the phone without Android --------------------------------------------------------------------------------------------
 
@@ -172,17 +115,10 @@ const send = (call, chat, dir, tag, device) => call('messages.send', { conversat
 
 // ---- the way ----------------------------------------------------------------------------------------------------------------
 
-const cleanup = [];
-let bad = 0;
-/** A step on its own: what fails is said, and the steps after it still show what they can (`must`: nothing works without it). */
-async function step(title, run, must = false) {
-  log(`== ${title}`);
-  try { await run(); } catch (error) { bad += 1; fact(`FAILED ${title}: ${clip(error?.stack ?? error, 1500)}`); if (must) throw error; }
-}
 const need = (ok, what) => { if (!ok) throw new Error(what); };
 
 async function main() {
-  const relay = await meetingServer();
+  const relay = await meetingServer(relayDir);
   cleanup.push(() => relay.child.kill());
   const relayUrl = `ws://127.0.0.1:${relay.port}`;
   // The phone reaches both under the same address: the emulator gets them by `adb reverse`, and a local model must be on loopback.
@@ -190,7 +126,7 @@ async function main() {
   cleanup.push(() => phone.close());
   const model = await standIn({ plan: plan(phone.machine), log });
   cleanup.push(() => model.close());
-  const pc = new Pc(relayUrl);
+  const pc = new Pc({ relayUrl, appRoot, out });
   cleanup.push(() => pc.stop(true));
   await pc.start();
   const models = await useStandIn(pc.call, `http://127.0.0.1:${model.port}/v1`);
@@ -282,6 +218,8 @@ async function main() {
     } finally { await phone.screenUse(false); }
   });
 
+  if (phone.mainOffAndOn) await step('the switch above it, the PC still off', () => phone.mainOffAndOn());
+
   await step('the PC is back', async () => {
     await pc.start();
     await until(() => pc.phonePc(), (device) => device?.status === 'online', 'the phone’s PC online again', 180_000);
@@ -332,13 +270,4 @@ async function main() {
   });
 }
 
-const limit = setTimeout(() => { fact('FAILED: the whole took longer than 45 minutes'); void end(1); }, 45 * 60_000);
-async function end(code) {
-  clearTimeout(limit);
-  for (const run of cleanup.reverse()) await Promise.resolve().then(run).catch(() => undefined);
-  if (code && existsSync(path.join(out, 'pc', 'logs', 'runtime.log'))) log(`the PC's log: ${path.join(out, 'pc', 'logs', 'runtime.log')}`);
-  console.log(`\n${facts.map((line) => ` - ${line}`).join('\n')}\n\n${code ? 'FAILED' : 'PASSED'}`);
-  process.exit(code);
-}
-try { await main(); } catch (error) { bad += 1; log(`stopped: ${clip(error?.message ?? error, 1500)}`); }
-await end(bad ? 1 : 0);
+await run(main, 45);

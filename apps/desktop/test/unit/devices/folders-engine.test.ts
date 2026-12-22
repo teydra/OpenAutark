@@ -272,7 +272,7 @@ test('a file being written waits until it is finished, and one that cannot be re
   await net.calm();
   assert.equal(b.read('w'), 'whole');
   await a.engine.stop();
-  a.start({ ...a.source, list: async () => { const all = await a.source.list(); all.files.delete('f'); all.files.delete('d/g'); return { ...all, unread: ['f', 'd'] }; } });
+  a.start({ ...a.source, list: async () => { const all = (await a.source.list())!; all.files.delete('f'); all.files.delete('d/g'); return { ...all, unread: ['f', 'd'] }; } });
   await net.calm();
   assert.deepEqual([b.read('f'), b.read('d/g'), a.engine.problems().get('d')], ['f', 'g', SAID.unreadable]);
 });

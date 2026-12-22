@@ -104,6 +104,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
     printPdf: async (html) => (await bridge.call('pdf.print', { html })).data, // 08.12.2026: main/print-pdf.ts
     meeting: (ask) => bridge.call('meeting', ask), // 19.12.2026: main/meeting-window.ts
     picture: (ask) => bridge.call('picture', ask), // 22.12.2026: main/picture-window.ts
+    macRights: (need) => bridge.call('mac.rights', { need }), // 22.12.2026: main/mac-rights/rights.ts
     sideBrowser: (call) => bridge.call('sideBrowser', call), // B-055: main/side-driver (the person's side browser)
     sideView: { // B-076: main/side-driver/caster.ts (a side tab watched from another PC or a phone)
       cast: (args) => bridge.call('sideCast', args), input: (args) => bridge.call('sideInput', args), nav: (args) => bridge.call('sideNav', args),

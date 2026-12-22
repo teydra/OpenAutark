@@ -63,6 +63,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
 
@@ -185,6 +186,25 @@ public final class UseService extends AccessibilityService {
         if (service != null) service.startButton();
         Runnable listener = changed;
         if (listener != null) listener.run();
+        AgentsHere.tell();
+    }
+
+    /** The person's own switch for agents went off (AgentsHere): what one does here ends – its question, recording and bubble too.
+     *  The service stays on for the person's own to-do button. */
+    public static void halt() {
+        UseService service = current;
+        if (service == null) return;
+        Runnable recording = service.endRecording;
+        if (recording != null) recording.run();
+        Consumer<String> open = service.asking;
+        Notices kept = service.notices;
+        synchronized (service.state) {
+            service.state.halt(AgentsHere.refusal(service));
+            if (service.bubble != null) service.bubble.close();
+            if (service.awake != null) service.awake.done();
+        }
+        if (open != null) open.accept("none");
+        if (kept != null) kept.clear();
     }
 
     /** Switches the service off (the person said "Not now" to the disclosure). */
@@ -194,6 +214,8 @@ public final class UseService extends AccessibilityService {
     }
 
     @Override protected void onServiceConnected() {
+        android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+        plainEvents = info == null ? 0 : info.eventTypes;
         BubbleTyping.connect(this);
         bubble = new UseBubble(this, new UseBubble.Person() {
             @Override public void pause() { synchronized (state) { if (state.pause()) show(); } }
@@ -214,6 +236,7 @@ public final class UseService extends AccessibilityService {
         } else com.teydralab.autark.android.PhoneUseAsk.settle(this); // on and agreed: the standing request ("Let the AI use this phone") goes
         Runnable listener = changed;
         if (listener != null) listener.run();
+        AgentsHere.tell();
     }
 
     /** Main thread, both when already agreed and when the disclosure returns while connected. */
@@ -237,6 +260,7 @@ public final class UseService extends AccessibilityService {
         if (todo != null) { todo.close(); todo = null; }
         Runnable listener = changed;
         if (listener != null) listener.run();
+        AgentsHere.tell();
         return super.onUnbind(intent);
     }
 
@@ -254,7 +278,7 @@ public final class UseService extends AccessibilityService {
         // the background; the PC asks for it with phone.notifications and fires its actions with phone.notification_action.
         if (event != null && event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             Notices heard = notices;
-            if (heard == null || !UseConsent.agreed(this)) return;
+            if (heard == null || !UseConsent.agreed(this) || !AgentsHere.screen(this)) return;
             try { heard.heard(event); } catch (RuntimeException unreadable) { Log.w("autark", "notification not kept: " + unreadable.getClass().getSimpleName()); }
             return;
         }
@@ -266,10 +290,28 @@ public final class UseService extends AccessibilityService {
         }
         RecordWatch watch = recordWatch; // its own event types, switched on from the person's Start to the end only
         if (watch != null) watch.heard(event);
+        TodoButton open = todo; // the app's answer to a touch beside the bubble's open panel (hearAnswers)
+        if (open != null && event != null) open.heard(event);
         // nothing else is read until a request asks: only phone.open's own wait notes which app's window came up
         if (!watchingFront || event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         CharSequence pkg = event.getPackageName();
         if (pkg != null && !getPackageName().contentEquals(pkg)) cameUp = pkg.toString();
+    }
+
+    /** The event types this service always hears (res/xml/accessibility_service.xml). */
+    private int plainEvents;
+
+    /** What the app below does with a touch beside the bubble's open panel (BubbleAnswer): heard while the panel is open and only
+     *  then. An open recording keeps its own types. Main thread. */
+    void hearAnswers(boolean on) {
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null || plainEvents == 0) return;
+            int types = plainEvents | (on ? BubbleAnswer.TYPES : 0) | (recordWatch != null ? RecordWatch.TYPES : 0);
+            if (types == info.eventTypes) return;
+            info.eventTypes = types;
+            setServiceInfo(info);
+        } catch (RuntimeException refused) { Log.w("autark", "panel events not switched: " + refused.getClass().getSimpleName()); }
     }
 
     @Override public void onConfigurationChanged(android.content.res.Configuration changed) {
@@ -534,8 +576,8 @@ public final class UseService extends AccessibilityService {
     }
 
     /** One gate for both agent modes, manual attachment, Send and hold. Never on the main thread. windowFirst (the person's
-     *  own picture, 20.12.2026): on Android 14+ the app's window alone when it is alone on the screen, so the bubble
-     *  stays where it is instead of going off and flashing back; the agents keep the display picture with the keyboard. */
+     *  own picture, 20.12.2026): on Android 14+ the apps' windows alone, each at its place, so the bubble stays where it is
+     *  instead of going off and flashing back; the agents keep the display picture with the keyboard. */
     private Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard, boolean asSeen,
                            boolean windowFirst, TypeTarget.Screenshot observation) throws InterruptedException, ShotFail {
         if (Build.VERSION.SDK_INT < 30) throw session.denied(Build.VERSION.SDK_INT); // Both callers need the platform screenshot API, including attachments.
@@ -543,8 +585,9 @@ public final class UseService extends AccessibilityService {
         if (route == BubbleCapture.Route.DENY) throw session.denied(Build.VERSION.SDK_INT);
         synchronized (shooting) {
             if (session != BubbleTyping.session() || current != this) throw ShotFail.of(ShotFail.Why.CHANGED);
-            BubbleCapture.Page page = route == BubbleCapture.Route.WINDOW ? capturePage(session) : windowFirst ? alone(session) : null;
-            if (page != null) route = BubbleCapture.Route.WINDOW;
+            BubbleCapture.Screen apps = windowFirst ? apps(session) : null;
+            BubbleCapture.Page page = route == BubbleCapture.Route.WINDOW && apps == null ? capturePage(session) : null;
+            if (apps != null) route = BubbleCapture.Route.WINDOW;
             if (waitForKeyboard) {
                 boolean waited = false;
                 // Give the page room to resize. IME visibility never authorizes display capture.
@@ -561,7 +604,7 @@ public final class UseService extends AccessibilityService {
             UseBubble shown = bubble;
             TodoButton button = todo;
             // the person's own window picture leaves the overlays out, so they stay; agents' pictures still hide them
-            ShotHide hide = new ShotHide(asSeen, windowFirst && page != null);
+            ShotHide hide = new ShotHide(asSeen, windowFirst && (apps != null || page != null));
             BubbleCapture.Shot request = hide.shot;
             try {
                 if (asSeen) Thread.sleep(ShotHide.COMMIT_LIMIT_MS); // let the new bar appear
@@ -574,6 +617,7 @@ public final class UseService extends AccessibilityService {
                 if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(ShotFail.Why.CHANGED, "bubble not hidden in time");
                 if (observation != null) observation.dispatch(screenshotField(page));
                 if (page != null && !page.matches(capturePage(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "before");
+                if (apps != null && !apps.matches(apps(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "before");
                 if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) throw ShotFail.of(ShotFail.Why.TIMEOUT);
                 if (session != BubbleTyping.session() || current != this || !request.ready()) throw ShotFail.of(ShotFail.Why.CHANGED);
                 TakeScreenshotCallback callback = new TakeScreenshotCallback() {
@@ -597,6 +641,11 @@ public final class UseService extends AccessibilityService {
                 };
                 if (route == BubbleCapture.Route.DISPLAY) {
                     takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), callback);
+                } else if (Build.VERSION.SDK_INT >= 34 && apps != null) {
+                    Bitmap together = together(apps, deadline);
+                    if (!apps.matches(apps(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "after");
+                    shot.set(together);
+                    done.countDown();
                 } else if (Build.VERSION.SDK_INT >= 34 && page != null) {
                     takeScreenshotOfWindow(page.id, getMainExecutor(), callback);
                 } else throw session.denied(Build.VERSION.SDK_INT);
@@ -660,17 +709,76 @@ public final class UseService extends AccessibilityService {
                 || bounds.top >= display.bottom - bars.bottom || bounds.left >= display.right - bars.right);
     }
 
-    /** The app's window when it alone fills the screen (Android 14+), else null: then the display picture, the bubble off
-     *  under the flash. */
-    private BubbleCapture.Page alone(BubbleCapture.Session session) {
+    /** The apps on the screen, each at its place (Android 14+), else null: then the display picture, the bubble off under the
+     *  flash – Android 13 and older hand over only the whole screen. */
+    private BubbleCapture.Screen apps(BubbleCapture.Session session) {
         if (Build.VERSION.SDK_INT < 34) return null;
-        try { return capturePage(session); }
-        catch (ShotFail notAlone) { return null; }
+        try {
+            int[] size = screen();
+            return windows(session).screen(session.editing, size[0], size[1], rotation());
+        } catch (ShotFail | RuntimeException unclear) { return null; }
+    }
+
+    /** API 34+: every app's own window picture, laid where it stands. */
+    @android.annotation.TargetApi(34)
+    private Bitmap together(BubbleCapture.Screen screen, long deadline) throws ShotFail, InterruptedException {
+        Bitmap whole = Bitmap.createBitmap(screen.width, screen.height, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(whole);
+        canvas.drawColor(android.graphics.Color.BLACK);
+        android.graphics.Paint smooth = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        for (BubbleCapture.App app : screen.apps) {
+            Bitmap one;
+            try { one = alone(app, deadline); }
+            catch (ShotFail no) {
+                if (no.why == ShotFail.Why.PROTECTED && screen.apps.size() > 1) continue; // that app allows no picture: black, as in Android's own
+                if (no.why == ShotFail.Why.PROTECTED) throw no;
+                Thread.sleep(AGAIN_MS); // Android has no picture yet of a window that has just come or moved
+                one = alone(app, deadline);
+            }
+            if (!app.shaped(one.getWidth(), one.getHeight())) throw ShotFail.of(ShotFail.Why.TWO_APPS, "picture " + one.getWidth() + "x" + one.getHeight()
+                    + " of " + (app.right - app.left) + "x" + (app.bottom - app.top));
+            canvas.drawBitmap(one, null, new Rect(app.left, app.top, app.right, app.bottom), smooth);
+        }
+        return whole;
+    }
+
+    private static final long AGAIN_MS = 400; // over the 333 ms Android wants between two pictures
+
+    /** API 34+: the picture of one app's window. */
+    @android.annotation.TargetApi(34)
+    private Bitmap alone(BubbleCapture.App app, long deadline) throws ShotFail, InterruptedException {
+        AtomicReference<Bitmap> shot = new AtomicReference<>();
+        AtomicReference<ShotFail> refused = new AtomicReference<>(ShotFail.of(ShotFail.Why.TIMEOUT));
+        CountDownLatch done = new CountDownLatch(1);
+        takeScreenshotOfWindow(app.id, getMainExecutor(), new TakeScreenshotCallback() {
+            @Override public void onSuccess(ScreenshotResult result) {
+                try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
+                    Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
+                    if (hardware != null) shot.set(hardware.copy(Bitmap.Config.ARGB_8888, false));
+                } catch (RuntimeException error) {
+                    refused.set(ShotFail.of(ShotFail.Why.REFUSED, error.getClass().getName()));
+                } finally { done.countDown(); }
+            }
+            @Override public void onFailure(int code) { refused.set(ShotFail.refused(code)); done.countDown(); }
+        });
+        done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS);
+        if (shot.get() == null) throw refused.get();
+        return shot.get();
     }
 
     /** API 34+ only. A window image omits other windows, including keyboard, panel and system UI. Never
      *  look through a lock screen, a focused system window, a large cover or another app: that is a ShotFail. */
     private BubbleCapture.Page capturePage(BubbleCapture.Session session) throws ShotFail {
+        int[] size = screen();
+        BubbleCapture.Windows windows = windows(session);
+        BubbleCapture.Page page = windows.page(session.editing, size[0], size[1], rotation());
+        if (page != null) return page;
+        ShotFail why = windows.why();
+        throw why.why == ShotFail.Why.COVERED ? ShotFail.covered(appLabel(why.pkg), why.pkg) : why;
+    }
+
+    /** API 34+ only: what stands on the screen now, for page() and screen(). */
+    private BubbleCapture.Windows windows(BubbleCapture.Session session) throws ShotFail {
         try {
             if (Build.VERSION.SDK_INT < 34) throw session.denied(Build.VERSION.SDK_INT);
             if (locked() || !interactive()) throw ShotFail.of(ShotFail.Why.LOCKED);
@@ -691,21 +799,31 @@ public final class UseService extends AccessibilityService {
                 if (root == null || root.getWindowId() != window.getId()) throw ShotFail.of(ShotFail.Why.CHANGED, "app without content");
                 boolean editor = getPackageName().equals(pkg) && BubbleTyping.class.getName().equals(str(root.getClassName()));
                 windows.application(window.getId(), pkg, window.getLayer(), window.isFocused(), editor, display.equals(bounds));
+                if (!display.equals(bounds)) { // a window's own rim to resize it by is part of its bounds, not of its picture
+                    Rect drawn = new Rect();
+                    root.getBoundsInScreen(drawn);
+                    if (!drawn.isEmpty()) bounds.set(drawn);
+                }
+                windows.place(window.getId(), bounds.left, bounds.top, bounds.right, bounds.bottom);
             }
-            BubbleCapture.Page page = windows.page(session.editing, size[0], size[1], rotation());
-            if (page != null) return page;
-            ShotFail why = windows.why();
-            throw why.why == ShotFail.Why.COVERED ? ShotFail.covered(appLabel(why.pkg), why.pkg) : why;
+            return windows;
         } catch (RuntimeException unavailable) { throw ShotFail.of(ShotFail.Why.CHANGED, unavailable.getClass().getName()); }
     }
 
     /** A keyboard window is on the screen (also TodoButton's watch on Android 10 and older, which give no keyboard insets). */
-    boolean keyboardVisible() {
+    boolean keyboardVisible() { return keyboardTop() >= 0; }
+
+    /** Where the keyboard starts, in screen px from the top, or -1 without one. */
+    int keyboardTop() {
+        android.graphics.Rect at = new android.graphics.Rect();
         for (AccessibilityWindowInfo window : getWindows()) {
-            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
+            if (window.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+            window.getBoundsInScreen(at);
+            return Math.max(0, at.top);
         }
-        return false;
+        return -1;
     }
+
 
     /** A finger's short press at (x, y) – what the person's own tap does, in every app. `onTodo` (bubble_tap): the to-do
      *  button takes it; the app's field under that point is then no target for typing. */
@@ -950,7 +1068,7 @@ public final class UseService extends AccessibilityService {
     }
 
     /** The default home screen's package, or null ("android" is Android's chooser: no default). */
-    private String homePackage() {
+    String homePackage() {
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         android.content.pm.ResolveInfo info = getPackageManager().resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
         String pkg = info == null || info.activityInfo == null ? null : info.activityInfo.packageName;
@@ -1332,6 +1450,8 @@ public final class UseService extends AccessibilityService {
             PatternPad shownPad = padLayer.get(); // the pad first: nothing that fails after it may leave it on the lock screen (PR 910, N2)
             if (shownPad != null) shownPad.close();
             watch.close();
+            TodoButton panel = todo; // the recording put back the types from before it; the panel may have opened or closed since
+            if (panel != null) panel.hearAgain();
             RecordOverlay shownBar = layer.get();
             if (shownBar != null) shownBar.close();
             if (shown != null) { shown.passThrough(false); shown.showAfterShot(); }

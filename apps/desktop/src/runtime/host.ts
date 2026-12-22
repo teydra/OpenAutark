@@ -84,6 +84,8 @@ export interface Host {
   meeting?(ask: HostOps['meeting']['args']): Promise<HostOps['meeting']['result']>;
   /** 22.12.2026: what an agent shows of itself in a call (host op 'picture'). Missing headless. */
   picture?(ask: HostOps['picture']['args']): Promise<HostOps['picture']['result']>;
+  /** 22.12.2026, macOS: a step needs a right macOS has not given (host op 'mac.rights'). Missing headless. */
+  macRights?(need: HostOps['mac.rights']['args']['need']): Promise<unknown>;
   /**
    * 10.12.2026 (files.delete): one file or folder into this PC's Recycle Bin or Trash (host op 'trash'); rejects when it cannot
    * go there, and it is never deleted for good instead. Missing headless – files.delete says so there.
