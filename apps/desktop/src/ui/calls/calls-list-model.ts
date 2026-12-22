@@ -41,6 +41,9 @@ const DAY = 86_400_000;
 const LONG_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const LIVE: readonly CallState[] = ['running', 'ringing'];
 
+/** The call rings or runs. */
+export const isLive = (state: CallState): boolean => LIVE.includes(state);
+
 /** A section's title: "Today", "Yesterday", the weekday within the last week ("Monday"), else the date ("28 Nov"). */
 export function dayTitle(at: number, now: number): string {
   const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY);
@@ -114,11 +117,11 @@ export function callSections(calls: readonly RecentCall[], chatOf: (id: string) 
       line: itemLine(record, now), incoming: !!record.ring, unseen: list.some((call) => unseenMissed(call, callState(recordOf(call), now), options.seenAt)),
     });
   }
-  const live = entries.filter((entry) => LIVE.includes(entry.state));
-  const rest = entries.filter((entry) => !LIVE.includes(entry.state));
+  const live = entries.filter((entry) => isLive(entry.state));
+  const rest = entries.filter((entry) => !isLive(entry.state));
   const sections: CallSection[] = [];
   for (const entry of [...live, ...rest]) {
-    const title = LIVE.includes(entry.state) ? 'Today' : dayTitle(entry.last.startedAt, now);
+    const title = isLive(entry.state) ? 'Today' : dayTitle(entry.last.startedAt, now);
     const section = sections.at(-1);
     if (section?.title === title) section.entries.push(entry);
     else sections.push({ title, entries: [entry] });

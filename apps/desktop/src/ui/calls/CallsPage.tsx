@@ -1,5 +1,6 @@
 // Owns: the Meetings list, history and header. Never: stores calls or starts audio itself.
-// A room opens its meeting, or the outside link it has. A history entry opens its chat at the newest call.
+// A room opens its meeting, or the outside link it has. A history entry opens its chat at the newest call. 1.1.33: Edit above
+// the history takes entries out of it (calls-list-delete.ts); a right click or a long press on an entry does the same.
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -7,6 +8,7 @@ import type { LiveCall } from '../../shared/model/call.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { HeaderProps } from '../lib/header.tsx';
 import { navigate } from '../lib/router.ts';
+import { useContextMenu } from '../lib/context-menu.tsx';
 import { AgentAvatar, Avatar, Icon, IconButton } from '../lib/ui.tsx';
 import { ChatFace, chatSubtitle, chatTitle } from '../lib/chat-face.tsx';
 import { conversationMap, conversations, isMobile, route } from '../lib/store.ts';
@@ -24,6 +26,7 @@ import { newMeeting, NewMeeting } from '../meeting/NewMeeting.tsx';
 import { OutsideLink } from '../meeting/OutsideLink.tsx';
 import { CallSheet } from './CallSheet.tsx';
 import { Face as AgentFace } from './Roster.tsx';
+import { canDelete, clearList, deleteEntry, entryMenu } from './calls-list-delete.ts';
 import { callSections, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
 import { callsSeenAt, loadCalls, markCallsSeen, recentCalls, recentNote } from './calls-list-store.ts';
 import { useNow } from './InCall.tsx';
@@ -74,8 +77,8 @@ function Face(props: { chat: ConversationSummary | undefined; bar: boolean; titl
   );
 }
 
-/** The trail: Join or Open while the call runs, Accept while it rings, else call again. */
-function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: string }) {
+/** The trail: Join or Open while the call runs, Accept while it rings, else call again – while editing delete, so no tap there calls. */
+function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: string; editing: boolean }) {
   const { entry, live } = props;
   const id = entry.conversationId;
   if (entry.state === 'ringing' && live?.state === 'ringing') {
@@ -86,6 +89,13 @@ function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: str
     const join = () => { void joinRoom(id, live?.callId ?? entry.last.callId); };
     return <button type="button" class="calls-pill join" onClick={join}><Icon name="phone" size={16} /> Join</button>;
   }
+  if (props.editing && canDelete(entry)) {
+    return (
+      <button type="button" class="calls-again calls-delete" aria-label={`Delete ${props.title} from this list`} title="Delete from this list" onClick={() => { void deleteEntry(entry, props.title); }}>
+        <Icon name="trash" size={20} />
+      </button>
+    );
+  }
   return (
     <button type="button" class="calls-again" aria-label={`Call ${props.title} again`} title="Call again" onClick={() => callAgain(id)}>
       <Icon name="phone" size={21} />
@@ -93,15 +103,16 @@ function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: str
   );
 }
 
-function Entry(props: { entry: CallEntry; selected: boolean }) {
+function Entry(props: { entry: CallEntry; selected: boolean; editing: boolean }) {
   const { entry, selected } = props;
   const chat = conversationMap.value.get(entry.conversationId);
   const title = chat ? chatTitle(chat) : entry.last.title || 'Call';
   const live = liveCalls.value.find((call) => call.conversationId === entry.conversationId);
   const devices = !isMobile.value && entry.state === 'running' ? entry.last.devices ?? live?.device : undefined;
+  const menu = useContextMenu(() => entryMenu(entry, title));
   const tone = entry.state === 'missed' ? ' missed' : entry.state === 'running' || entry.state === 'ringing' ? ' live' : '';
   return (
-    <li class={`calls-entry ${entry.variant}${selected ? ' selected' : ''}${entry.unseen ? ' unseen' : ''}`} data-chat={entry.conversationId} data-state={entry.state}>
+    <li class={`calls-entry ${entry.variant}${selected ? ' selected' : ''}${entry.unseen ? ' unseen' : ''}`} data-chat={entry.conversationId} data-state={entry.state} {...menu}>
       <button type="button" class="calls-open" aria-current={selected ? 'true' : undefined} onClick={() => openEntry(entry.conversationId, entry.last.itemId)}>
         <Face chat={chat} bar={entry.variant === 'bar'} title={title} />
         <span class="calls-words">
@@ -112,7 +123,7 @@ function Entry(props: { entry: CallEntry; selected: boolean }) {
           </span>
         </span>
       </button>
-      <Trail entry={entry} live={live} title={title} />
+      <Trail entry={entry} live={live} title={title} editing={props.editing} />
     </li>
   );
 }
@@ -166,6 +177,17 @@ function Room(props: { chat: ConversationSummary }) {
   );
 }
 
+/** Beside the history's first day: Edit; while editing, Clear list (not while the search hides a part of it) and Done. */
+function EditList(props: { editing: boolean; filtered: boolean; onEdit: (on: boolean) => void }) {
+  if (!props.editing) return <button type="button" class="calls-edit" title="Delete calls from this list" onClick={() => props.onEdit(true)}>Edit</button>;
+  return (
+    <>
+      {!props.filtered && <button type="button" class="calls-edit clear" onClick={() => { void clearList(); }}>Clear list</button>}
+      <button type="button" class="calls-edit" onClick={() => props.onEdit(false)}>Done</button>
+    </>
+  );
+}
+
 /** The list beside this empty pane already has New meeting. */
 export function MeetingsEmpty() {
   return (
@@ -181,6 +203,7 @@ export function MeetingsEmpty() {
 export function CallsPage() {
   const now = useNow();
   const [seenAt] = useState(() => callsSeenAt.peek()); // bold stays for what was new when the page opened
+  const [editing, setEditing] = useState(false);
   const calls = recentCalls.value;
   useEffect(() => { void loadCalls(); }, []);
   useEffect(() => { markCallsSeen(); }, [calls]);
@@ -192,6 +215,8 @@ export function CallsPage() {
   const others = notCalledYet(conversations.value, calls ?? [], { query, title: chatTitle });
   const rooms = roomList(conversations.value, { query, title: meetingName });
   const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title), rooms });
+  const deletable = sections.some((section) => section.entries.some(canDelete));
+  useEffect(() => { if (!deletable) setEditing(false); }, [deletable]); // nothing left to delete: the next call meets no open Edit
   const empty = calls !== null && !sections.length && !others.length && !rooms.length;
   return (
     <div class="calls-page">
@@ -208,10 +233,13 @@ export function CallsPage() {
             <p class="muted">Tap the phone in any chat to call. Every call shows up here.</p>
           </div>
         ))}
-        {sections.map((section) => (
+        {sections.map((section, index) => (
           <section key={section.title} class="calls-section compact" aria-label={section.title}>
-            <h3 class="calls-day">{section.title}</h3>
-            <ul class="calls-list">{section.entries.map((entry) => <Entry key={entry.conversationId} entry={entry} selected={selectedChat === entry.conversationId} />)}</ul>
+            <div class="calls-head">
+              <h3 class="calls-day">{section.title}</h3>
+              {index === 0 && deletable && <EditList editing={editing} filtered={!!query.trim()} onEdit={setEditing} />}
+            </div>
+            <ul class="calls-list">{section.entries.map((entry) => <Entry key={entry.conversationId} entry={entry} selected={selectedChat === entry.conversationId} editing={editing} />)}</ul>
           </section>
         ))}
         {!!others.length && (
