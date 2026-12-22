@@ -3356,8 +3356,8 @@ final class TodoButton {
         if (ends != null) ends.end();
     }
 
-    /** What a turn with "Hey Autark" leads to (task 2.1.99, Stanislaus 22.12.2026: "Hey Autark, call Thomas … Join Meeting so und so …
-     *  Send to Autark"). `dark`: it began on the locked phone, so it may not be the owner until it ends (BubbleLock). */
+    /** What a turn with "Hey Autark" leads to (task 2.1.99, Stanislaus 22.12.2026: "Hey Autark, call Thomas … Join Meeting so und so",
+     *  or a dictation up to the end word). `dark`: it began on the locked phone, so it may not be the owner until it ends (BubbleLock). */
     private final class WakeHost implements WakeTalk.Host {
         private final UseLink link;
         private final Dictation take;
@@ -3393,7 +3393,7 @@ final class TodoButton {
         @Override public void send(String text, java.util.function.Consumer<Boolean> sent) {
             if (dictation != take) return;
             if (dark) { sendLocked(text, sent); return; }
-            take.cancel(); // PC and phone have the words: they go out without "send to Autark"
+            take.cancel(); // PC and phone have the words: they go out without the end word
             wakeEnded();
             putWords(text);
             submit();

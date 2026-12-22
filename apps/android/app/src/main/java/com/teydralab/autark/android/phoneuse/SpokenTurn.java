@@ -1,14 +1,14 @@
 // Owns: what happens between "Hey Autark" and the deed (Stanislaus, 22.12.2026: "eine KI, die wirklich wartet, bis ich fertig
 // gesprochen habe"; "stell dir das vor, wie jetzt wäre das Alexa"): when the words so far are looked at, how long a pause may
 // be, what is said back, and the stop word's chance after a call began. At each pause (PAUSE_MS) the words so far go to the PC
-// (calls.said). Only what is sure acts there: a call, a meeting, the send words, stop. Everything else goes on listening, and
+// (calls.said). Only what is sure acts there: a call, a meeting, the end word, stop. Everything else goes on listening, and
 // only a long quiet (END_MS) ends it: thinking for ten seconds is no end. Words that came while the PC looked make its answer
 // old – "Call Thomas … back tomorrow" – so it is dropped and the next pause looks again.
 // A call or a joined meeting starts at once, and the phone says meanwhile whom it understood (Stanislaus, 22.12.2026: "Call X"
 // acts at once); until then it waited for the line and the stop word first. When the line was said the microphone listens on
 // for STOP_MS beside the call: "stopp" hangs up, anything else lets it go on. What the PC is not sure of it asks back, ASKS
 // times at most.
-// On the lock screen (locked) a request without the send words is not sent: it waits in the bubble's line for the unlocked
+// On the lock screen (locked) a request without the end word is not sent: it waits in the bubble's line for the unlocked
 // phone – unless nobody could hear that "Hey Autark" was said at all (keeps): that is the room's talk, not a request.
 // Never: Android, the microphone, or a word of a chat – what is said back is fixed lines and the name of the chat it calls,
 // because anybody near a locked phone can ask for it (BubbleLock). So a locked phone asks back without naming anybody.
@@ -41,6 +41,10 @@ final class SpokenTurn {
         /** Whether words that were not sent may wait in the bubble's line (SpokenTurn.keeps). */
         boolean keeps();
     }
+
+    /** What ends a dictation, the same for everyone in every language; the PC hears it (END_WORD in its call-spoken.ts,
+     *  how it was chosen: hotword/README.md). Here it only stands in what the phone tells people. */
+    static final String END_WORD = "Mission complete";
 
     /** A pause after which the words so far are looked at. Shorter ones are a breath within a sentence. */
     static final long PAUSE_MS = 1_200;
@@ -141,7 +145,7 @@ final class SpokenTurn {
             return;
         }
         if (phase == Phase.STOPPABLE) return; // not "stopp": the call goes on, and tick() ends the turn or looks once more
-        // the person went on speaking while the PC read: that sentence was not finished. Send words are: they end it.
+        // the person went on speaking while the PC read: that sentence was not finished. With the end word it was.
         if (spokeAt > looked && !kind.equals("send")) return;
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";
         if (kind.equals("call") || kind.equals("join")) {
@@ -167,7 +171,7 @@ final class SpokenTurn {
             else if (read.isEmpty()) finish(!locked ? null : phone.keeps() ? line("Autark does not answer. Your words wait in the bubble.", "Autark antwortet nicht. Deine Worte warten in der Blase.")
                     : line("Autark does not answer.", "Autark antwortet nicht."), "");
             else if (text.isEmpty()) finish(talked ? sorry() : null, null);
-            else finish(locked ? line("Not sent. It waits in the bubble. End with: send to Autark.", "Nicht gesendet. Es wartet in der Blase. Ende mit: send to Autark.") : null, text);
+            else finish(locked ? line("Not sent. It waits in the bubble. End with: " + END_WORD + ".", "Nicht gesendet. Es wartet in der Blase. Ende mit: " + END_WORD + ".") : null, text);
         } else if (only && !talked && kind.equals("request") && text.isEmpty()) phone.ready();
     }
 

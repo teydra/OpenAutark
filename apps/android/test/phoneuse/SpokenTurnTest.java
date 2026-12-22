@@ -107,7 +107,7 @@ public final class SpokenTurnTest {
         check(f.speak(2_000).quiet(1_400).told().equals("look"), "the next pause looks again");
         f.speak(1_000);
         check(f.answer(thomas()).told().isEmpty() && f.quiet(1_400).told().equals("look"), "\"Call Thomas … back tomorrow\": the answer to the first half starts nothing");
-        check(f.answer(said("send", "text", "Build it")).told().equals("send Build it") && f.quiet(3_000).told().isEmpty(), "the send words send");
+        check(f.answer(said("send", "text", "Build it")).told().equals("send Build it") && f.quiet(3_000).told().isEmpty(), "the end word sends");
         f.turn.sent(true);
         check(f.told().equals("say Sent.") && f.spoken().told().equals("over"), "and it says so once the phone keeps it for the agents");
         f = new Fake(false, true);
@@ -117,11 +117,11 @@ public final class SpokenTurnTest {
         f = new Fake(false, false);
         check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "Build it")).told().equals("look | send Build it | over"), "unlocked the panel shows it: no line");
 
-        // quiet for long without the send words: locked it says so and keeps the words, unlocked they simply stay in the line
+        // quiet for long without the end word: locked it says so and keeps the words, unlocked they simply stay in the line
         f = new Fake(false, true);
         f.speak(3_000).quiet(1_400).answer(said("more")).told();
         check(f.quiet(SpokenTurn.END_MS).told().equals("look last"), "the long quiet asks once more");
-        check(f.answer(said("request", "text", "Build it")).told().startsWith("say Not sent.") && f.spoken().told().equals("over kept:Build it"), "nothing is sent that nobody said to send");
+        check(f.answer(said("request", "text", "Build it")).told().equals("say Not sent. It waits in the bubble. End with: " + SpokenTurn.END_WORD + ".") && f.spoken().told().equals("over kept:Build it"), "nothing is sent that nobody ended, and the line says with which word");
         f = new Fake(false, false);
         f.speak(3_000).quiet(1_400).answer(said("more")).quiet(SpokenTurn.END_MS).told();
         check(f.answer(said("request", "text", "Build it")).told().equals("over kept:Build it"), "unlocked: no line, they stand in the field");

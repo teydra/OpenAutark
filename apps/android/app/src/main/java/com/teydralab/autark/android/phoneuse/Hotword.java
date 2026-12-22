@@ -90,13 +90,14 @@ public final class Hotword {
     /** The page's third switch (in front); TodoButton follows it at once. */
     public static void setLocked(Context context, boolean on) { place(context).edit().putBoolean(LOCKED, on).apply(); }
 
-    /** The row's one line: what it costs, or what is missing. */
+    /** The row's text: what to say and what it costs, or what is missing. */
     public static String text(Context context) {
         if (!supported()) return "Needs Android 10 or newer.";
         if (!hasMicrophone(context)) return "This phone has no microphone.";
         if (on(context) && !Mic.allowed(context)) return "Allow the microphone for Autark to listen.";
-        return "While the bubble shows, the microphone stays on with a notice and uses noticeably more battery. Recognised on this phone; "
-                + "similar words can set it off now and then, and it stops again by itself.";
+        return "Say “Hey Autark, call Thomas”, or say what you need and end with “" + SpokenTurn.END_WORD + "”. While the bubble shows, the "
+                + "microphone stays on with a notice and uses noticeably more battery. Recognised on this phone; similar words can set it off "
+                + "now and then, and it stops again by itself.";
     }
 
     /** The page's switch (in front): kept, the microphone asked for where it is missing, the service follows. */
