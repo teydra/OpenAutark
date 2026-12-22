@@ -126,7 +126,7 @@ final class CameraLens {
         if (aimed) request.set(CaptureRequest.CONTROL_AF_REGIONS, spot);
         if (spot != null && regions(CameraCharacteristics.CONTROL_MAX_REGIONS_AE)) request.set(CaptureRequest.CONTROL_AE_REGIONS, spot);
         flash(request, set.flash, video);
-        if (zoomRatio != null) {
+        if (Build.VERSION.SDK_INT >= 30 && zoomRatio != null) {
             request.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom);
         } else if (zoom > 1f) {
             int[] cut = area(zoom);
