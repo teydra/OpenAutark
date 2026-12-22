@@ -16,6 +16,13 @@ final class PhoneFacts {
         return state == DISPLAY_DOZE || state == DISPLAY_DOZE_SUSPEND ? "doze" : null;
     }
 
+    /** The phone's own display is on. `interactive` is PowerManager's word, which below Android 15 also counts a second screen: with
+     *  one open the phone may be dark all the same. `calling`: at the ear the display goes off while the phone is in use. */
+    static boolean lit(boolean interactive, int state, boolean calling) {
+        String display = display(state);
+        return interactive && (calling || !"off".equals(display) && !"doze".equals(display));
+    }
+
     /** Battery level of scale as a whole percent; -1 when Android gave no valid pair. */
     static int percent(int level, int scale) {
         return level < 0 || scale <= 0 || level > scale ? -1 : Math.round(level * 100f / scale);

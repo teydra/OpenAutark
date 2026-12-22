@@ -2,7 +2,8 @@
 // reason with what the person can do, and a short word for the log, which tells Android's refusals and our own rules apart. Pure, so a
 // host test pins it (test/phoneuse/ShotFailTest.java); BubbleCapture finds the window that lies over the page, UseService.capture
 // throws the reason, TodoButton shows and logs it.
-// Never: the AI's own answers about a screenshot (UseService.screenshot), or anything the page showed.
+// The AI gets the same reason with the log's word beside it (forAi, 22.12.2026: it read "at most one per second" for every reason).
+// Never: anything the page showed.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.Locale;
@@ -77,6 +78,9 @@ final class ShotFail extends Exception {
 
     /** For Send, whose page picture is missing: the panel offers "Send without screenshot" right there. */
     String atSend() { return "Not sent. " + what + " " + (PHOTO.equals(why.then) ? "Send it without the screenshot." : why.then); }
+
+    /** For the AI, whose step gave no picture: what is wrong, the log's short word for it, and the way that works without one. */
+    String forAi() { return "No screenshot: " + what + " (" + log + ") " + (why == Why.TOO_SOON ? "Try again in a second." : "phone.ui_tree reads the screen."); }
 
     String log() { return log; }
 }
