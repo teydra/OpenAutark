@@ -31,9 +31,9 @@ const NS = 'held-lines';
 type HeldDeps = Pick<RuntimeServices, 'db' | 'chats' | 'wakes' | 'clock' | 'org' | 'tasks'> & Partial<Pick<RuntimeServices, 'log' | 'people'>>;
 
 /** In the chat itself; `name`: the agent. */
-export const heldText = (name: string): string => `The app kept stopping while ${name} was working on this, so it no longer starts by itself. Nothing is lost: take it up again, or write a new message here.`;
+export const heldText = (name: string): string => `Autark kept stopping while ${name} was working on this, so ${name} has paused it. Nothing is lost: take it up again, or write a new message here.`;
 /** In the person's 1:1 with the agent, for work in a place they do not read. */
-export const heldElsewhereText = (name: string, what: string): string => `The app kept stopping while ${name} was working on ${what}, so that no longer starts by itself. Nothing is lost: take it up again when you like.`;
+export const heldElsewhereText = (name: string, what: string): string => `Autark kept stopping while ${name} was working on ${what}, so ${name} has paused it. Nothing is lost: take it up again when you like.`;
 
 /** Held work no turn would do any more: a chat another turn has answered, or a look at a task that is no longer the agent's to do. */
 function over(s: HeldDeps, agentId: string, group: WakeGroup): boolean {
