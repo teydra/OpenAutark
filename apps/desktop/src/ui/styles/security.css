@@ -24,6 +24,9 @@
 .sec-topic-text { resize: none; min-height: 0; overflow-y: hidden; } /* its height is its text's (auto-height.ts) */
 .sec-topic-text[readonly] { background: var(--hover); color: var(--secondary); }
 .sec-topic-text[readonly]:focus { border-color: var(--field); }
+/* a text changed elsewhere while this field was typed in: said under the field, so the typed words stay in view */
+.sec-clash { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; color: var(--danger); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.5; overflow-wrap: anywhere; }
+.sec-clash-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 /* the inert copy of "Reset to default" while a text has no file of its own: the same box, nothing to see or press */
 .sec-reset.inert { border-color: transparent; background: transparent; color: transparent; pointer-events: none; user-select: none; }
 

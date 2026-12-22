@@ -25,7 +25,7 @@
 // Owns: the page's order and the topic texts it shows. Never: holds a switch's value of its own, edits an agent's text,
 // or decides what a switch does at run time.
 
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import {
@@ -51,16 +51,27 @@ import { SaveSecurity, ScopeList, SwitchRow, type SecuritySaver } from './securi
 type Topics = Partial<Record<SecurityTopic, TopicText>>;
 
 /**
- * The shown mode's topic texts (null: this session may not read them – `error` says why); again after a settings change or
- * a reconnect.
+ * The shown mode's topic texts (null: this session may not read them – `error` says why); again after a text changed – on
+ * another device, in a second window, in its file (22.12.2026, task 2.1.91: an open page kept the old text until it was
+ * loaded anew) –, a settings change (the name and who uses this PC are part of the defaults) or a reconnect.
  */
 function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: TopicText) => void, string | null] {
   const [tick, setTick] = useState(0);
-  useEffect(() => rpc.on('settings.updated', () => setTick((n) => n + 1)), []); // a reconnect: useAsync reads again itself
+  useEffect(() => {
+    const again = () => setTick((n) => n + 1); // a reconnect: useAsync reads again itself
+    const off = [rpc.on('settings.updated', again), rpc.on('securityTexts.changed', again)];
+    return () => off.forEach((stop) => stop());
+  }, []);
   const loaded = useAsync(() => rpc.call('security.topics', { mode })
     .then((list) => ({ mode, topics: Object.fromEntries(list.map((text) => [text.topic, text])) as Topics })), [mode, tick]);
   const now = loaded.data?.mode === mode ? loaded.data : undefined; // another mode's texts never show under this one
-  return [loaded.error ? null : now?.topics, (text) => { if (now) loaded.set({ mode, topics: { ...now.topics, [text.topic]: text } }); }, loaded.error];
+  const latest = useRef(now);
+  latest.current = now; // a save's answer joins the texts of now, not those of when it was sent
+  const saved = (text: TopicText) => {
+    const at = latest.current;
+    if (at?.mode === mode) loaded.set({ mode, topics: { ...at.topics, [text.topic]: text } });
+  };
+  return [loaded.error ? null : now?.topics, saved, loaded.error];
 }
 
 /**

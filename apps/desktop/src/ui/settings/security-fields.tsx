@@ -7,6 +7,8 @@
 // (owner 21.12.2026, 1.1.2 #361). `null` = back to the default: "Reset to default" while the text has a file of its own and
 // the topic has a default; it waits behind the same double confirm as the field. Each field is as tall as its text, on the
 // PC and at phone width (lib/field/auto-height.ts; review of PR 920: no box scrolling inside the scrolling page).
+// 22.12.2026 (task 2.1.91): a field nobody typed in follows its text, whoever changed it; typed words are never replaced, and
+// saving them over a text that changed elsewhere meanwhile is the person's own choice, made under the field (Clash).
 // Owns: these fields and their lock state. Never: decides which field is critical (security-model.ts) or holds a
 // value beyond the field being edited.
 
@@ -14,7 +16,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import { MAX_TOPIC_TEXT, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { useAutoHeight, useFitOnWidth } from '../lib/field/auto-height.ts';
-import { rpc } from '../lib/rpc.ts';
+import { rpc, RpcError } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
 import { Note, Row, Segmented, useBusy } from './controls.tsx';
@@ -70,6 +72,28 @@ export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote
   );
 }
 
+/** What a text field holds: `draft`, the text it was typed over (`base`), and `clash`: a save met a text changed elsewhere. */
+interface Edit { draft: string; base: string; clash: boolean }
+const untouched = (text: string): Edit => ({ draft: text, base: text, clash: false });
+
+/** The text of now that a refused save brings (security.saveTopic 'conflict'); undefined for any other failure. */
+const newerText = (error: unknown): TopicText | undefined =>
+  (error instanceof RpcError && error.code === 'conflict' ? (error.data.details as { now?: TopicText } | undefined)?.now : undefined);
+
+/** Under a field whose words were not saved because its text changed elsewhere: that text, and the person's choice between the two. */
+function Clash(props: { now: string; busy: boolean; onMine: () => void; onNew: () => void }) {
+  return (
+    <div class="sec-clash" role="alert">
+      <span>{`This text was changed elsewhere meanwhile, so yours is not saved yet. ${props.now ? 'The new text:' : 'The new text is empty.'}`}</span>
+      {props.now && <span class="sec-change-text">{props.now}</span>}
+      <span class="sec-clash-actions">
+        <Button variant="secondary" class="small" busy={props.busy} onClick={props.onMine}>Save mine</Button>
+        <Button variant="ghost" class="small" disabled={props.busy} onClick={props.onNew}>Use the new text</Button>
+      </span>
+    </div>
+  );
+}
+
 /**
  * One topic text. `label`: the head line's name (`sub`: the quieter name of a text under a switch). `plain`: a note
  * without a default and without a head line (security-model.ts plainNote). `editable`: this session may change the settings.
@@ -79,34 +103,62 @@ export function TopicField(props: {
   plain?: boolean; editable: boolean; onSaved: (text: TopicText) => void;
 }) {
   const { mode, topic, text } = props;
+  const shown = text?.text ?? '';
   const critical = needsDoubleConfirm(mode, topic);
   const lock = useDoubleConfirm(critical);
-  const [draft, setDraft] = useState(text?.text ?? '');
+  const [edit, setEdit] = useState(() => untouched(shown));
+  const { draft } = edit;
   const [busy, run] = useBusy();
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const dropped = useRef(false); // Escape: leave without saving
+  const latest = useRef(shown);
+  latest.current = shown;
   const writable = props.editable && Boolean(text) && lock.state === 'open';
-  useEffect(() => { if (!box.current?.contains(document.activeElement)) setDraft(text?.text ?? ''); }, [text?.text]);
+  // Whether something was typed decides, not where the focus is: a field only clicked into, or opened with "Edit", would keep the
+  // old text and write it back on leaving.
+  useEffect(() => setEdit((at) => (at.draft === at.base && at.base !== shown ? untouched(shown) : at)), [shown]);
   useEffect(() => { if (critical && lock.state === 'open') area.current?.focus(); }, [lock.state]);
   useAutoHeight(area, [draft], Infinity, true); // the whole text stands, also while typing; `rows` is the least height
   useFitOnWidth(area, Infinity, true);
 
-  const write = (value: string | null) => void run(() => rpc.call('security.saveTopic', { mode, topic, text: value }), 'Could not save the text')
-    .then((saved) => { if (saved) { props.onSaved(saved); setDraft(saved.text); } else setDraft(text?.text ?? ''); });
+  /** Saves `value` over the text `base`. Refused because that changed meanwhile: typed words wait for the choice (Clash), a reset says so and shows the text. */
+  const write = async (value: string | null, base: string, reset = false) => {
+    let newer: TopicText | undefined;
+    const saved = await run(() => rpc.call('security.saveTopic', { mode, topic, text: value, base }).catch((error: unknown) => {
+      newer = newerText(error);
+      if (newer && !reset) return undefined; // said under the field, not as a failure
+      throw error;
+    }), 'Could not save the text');
+    const now = saved ?? newer;
+    if (now) props.onSaved(now); // a refused save too: the event of the change may never have come here
+    setEdit((at) => {
+      if (at.draft !== draft) return saved ? { ...at, base: saved.text, clash: false } : at; // typed on while it was saved
+      if (newer && !reset) return { ...at, clash: true };
+      return now ? untouched(now.text) : at.clash ? at : untouched(latest.current);
+    });
+  };
   const leave = () => {
     if (text && props.editable && lock.state === 'open' && !dropped.current) {
-      const value = topicWrite(text, draft);
-      if (value !== undefined) write(value);
+      const value = topicWrite({ ...text, text: edit.clash ? shown : edit.base }, draft);
+      if (value === undefined) setEdit(untouched(shown)); // nothing typed, or by now it says the same
+      else if (!edit.clash) void write(value, edit.base); // else it waits for the choice
     }
     dropped.current = false;
     lock.lock();
   };
   const reset = () => {
     if (document.activeElement === area.current) { dropped.current = true; area.current?.blur(); } // the edit goes with the reset
-    write(null);
+    void write(null, shown, true);
     lock.lock();
   };
+  const saveMine = () => {
+    const value = text && topicWrite(text, draft);
+    if (value === undefined) setEdit(untouched(shown));
+    else void write(value, shown);
+    lock.lock();
+  };
+  const takeNew = () => { setEdit(untouched(shown)); lock.lock(); };
   const hasDefault = text?.hasDefault === true;
   const confirming = lock.state === 'confirm';
   return (
@@ -128,10 +180,11 @@ export function TopicField(props: {
       <div class="sec-topic-field">
         <textarea ref={area} class="set-textarea sec-topic-text" rows={props.rows} maxLength={MAX_TOPIC_TEXT} value={draft} readOnly={!writable}
           aria-label={props.label || props.placeholder || topic} placeholder={props.placeholder} spellcheck
-          onInput={(event) => setDraft(event.currentTarget.value)}
-          onKeyDown={(event) => { if (event.key === 'Escape' && writable) { dropped.current = true; setDraft(text?.text ?? ''); event.currentTarget.blur(); } }} />
+          onInput={(event) => { const typed = event.currentTarget.value; setEdit((at) => ({ ...at, draft: typed })); }}
+          onKeyDown={(event) => { if (event.key === 'Escape' && writable) { dropped.current = true; setEdit(untouched(shown)); event.currentTarget.blur(); } }} />
         {confirming && <div class="sec-confirm" role="alert">{confirmText(mode, topic)}</div>}
       </div>
+      {edit.clash && props.editable && <Clash now={shown} busy={busy} onMine={saveMine} onNew={takeNew} />}
     </div>
   );
 }
