@@ -1,8 +1,9 @@
-// The bubble's open panel while the person works in the app below it: in the bubble's own window over every app, so a tap on a
-// button there leaves it open (Stanislaus, 20.12.2026). Android stops the panel's app window (BubbleTyping) as soon as the app
-// below is touched, and only that window can take the keyboard; a tap on the words brings it back (TodoButton.inWindow).
-// Owns: this frame around the panel, its place in the app window's measure (the room below the status bar), and the picture
-// that stands in while the panel moves from one window to the other, so nothing blinks.
+// The bubble's open panel in the bubble's own window over every app: the app below stays in front, so a tap on a button there
+// works and leaves the panel open (Stanislaus, 20.12.2026). The panel's app window (BubbleTyping) comes only for what Android
+// gives to an app in front – the keyboard, the camera, the clipboard, Google's picker (TodoButton.inWindow) – because from
+// Android 12 on it swallows every touch beside an app's window that another app would get (AOSP ActivityRecordInputSink).
+// Owns: this frame around the panel, its place in the app window's measure (the room below the status bar), its way out of the
+// bubble's mark and back, and the picture that stands in while the panel moves from one window to the other, so nothing blinks.
 // Never: holds the text field, or decides when the panel closes (BubbleAnswer, TodoButton).
 package com.teydralab.autark.android.phoneuse;
 
@@ -14,6 +15,7 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.ImageView;
@@ -33,6 +35,17 @@ final class BubbleOver extends ScrollView {
         setOverScrollMode(View.OVER_SCROLL_NEVER);
     }
 
+    /** Where the panel's app window would stand, before there is one. */
+    static BubbleOver open(Context context, WindowManager windows) {
+        BubbleOver over = new BubbleOver(context, new int[2], new int[] { 1, 1 });
+        if (Build.VERSION.SDK_INT < 30) {
+            int bar = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (bar != 0) over.corner[1] = context.getResources().getDimensionPixelSize(bar);
+        }
+        over.turned(windows);
+        return over;
+    }
+
     int[] room() { return room; }
 
     void hold(View panel) {
@@ -50,6 +63,24 @@ final class BubbleOver extends ScrollView {
         return under;
     }
 
+    /** Out of the bubble's mark, as the app window grows (BubbleTyping.grow). */
+    void grow(View spot) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                getViewTreeObserver().removeOnPreDrawListener(this);
+                if (!spot.isAttachedToWindow() || spot.getRootView() != getRootView()) return true; // the panel went on meanwhile
+                Rect at = BubbleTyping.pivot(BubbleOver.this, spot);
+                setScaleX(BubbleTyping.SMALL);
+                setScaleY(BubbleTyping.SMALL);
+                setAlpha(BubbleTyping.SMALL);
+                animate().scaleX(1).scaleY(1).alpha(1).setDuration(BubbleTyping.GROW_MS).setInterpolator(BubbleTyping.OUT);
+                BubbleTyping.circle(BubbleOver.this, at, true, BubbleTyping.GROW_MS, BubbleTyping.OUT);
+                return true;
+            }
+        });
+    }
+
     /** Back into the bubble's mark, as the app window folds (BubbleTyping.fold). False: nothing moves, so the caller closes now. */
     boolean fold(View spot) {
         if (!ValueAnimator.areAnimatorsEnabled() || !isLaidOut()) return false;
@@ -59,15 +90,15 @@ final class BubbleOver extends ScrollView {
         return true;
     }
 
-    /** The bubble's window for the panel: `place` is the panel's, in the room's measure; a touch beside it is told too, and its
-     *  chats stay out of screen pictures and recordings, as in its app window (BubbleTyping). */
+    /** The bubble's window for the panel: `place` is the panel's, in the room's measure; a touch beside it is told too. Not a
+     *  secure window: Android draws those as a black box into the AI's picture of the screen, where the panel is off instead. */
     WindowManager.LayoutParams at(WindowManager.LayoutParams place, int width) {
         WindowManager.LayoutParams at = new WindowManager.LayoutParams();
         at.copyFrom(place);
         at.x += corner[0];
         at.y += corner[1];
         at.width = width;
-        at.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH | WindowManager.LayoutParams.FLAG_SECURE;
+        at.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
         return at;
     }
 
@@ -88,6 +119,10 @@ final class BubbleOver extends ScrollView {
 
     /** The panel goes back to its app window: its picture stays here until that window has drawn. */
     void leavePicture() {
+        animate().cancel();
+        setScaleX(1);
+        setScaleY(1);
+        setAlpha(1);
         Bitmap picture = getChildCount() == 0 ? null : picture(getChildAt(0));
         removeAllViews();
         if (picture != null) hold(still(getContext(), picture));

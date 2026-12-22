@@ -172,6 +172,9 @@ public final class ShotWaitTest {
         list.place(1, 0, 0, 100, 95);
         list.place(2, 0, 105, 100, 200);
         check(list.screen(true, 100, 200, 0) != null, "under the open panel too");
+        list.application(4, "small", 8, false, false, false);
+        list.place(4, 60, 150, 95, 170);
+        check(list.screen(true, 100, 200, 0) != null && list.screen(true, 100, 200, 0).apps.get(2).id == 4, "a small window stands above the panel, and in the picture above the apps");
         list.other(7, 2, false, false, "cover");
         check(list.screen(true, 100, 200, 0) == null, "never past an unknown window over one of them");
     }
@@ -361,7 +364,6 @@ public final class ShotWaitTest {
                 && typing.contains("session = session.launch();") && typing.indexOf("session = session.launch();") < typing.indexOf("context.startActivity(intent)")
                 && typing.contains("if (!protectEditor())")
                 && typing.contains("WindowManager.LayoutParams.FLAG_SECURE")
-                && source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleOver.java").contains("FLAG_WATCH_OUTSIDE_TOUCH | WindowManager.LayoutParams.FLAG_SECURE;")
                 && typing.indexOf("if (!protectEditor())") < typing.indexOf("owner.attach(this)")
                 && typing.contains("session = session.ended();"), "both editor hosts share launch and teardown protection");
         check(typing.contains("getNoBackupFilesDir()") && typing.contains("Settings.Global.BOOT_COUNT")

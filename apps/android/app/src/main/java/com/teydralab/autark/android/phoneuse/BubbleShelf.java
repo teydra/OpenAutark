@@ -112,6 +112,8 @@ final class BubbleShelf extends FrameLayout {
     }
 
     /** Google's picker lives in the panel's window only: true when it stood here, and it is gone now. */
+    boolean inWindow() { return system != null; }
+
     boolean leaveWindow() {
         if (system == null) return false;
         close();

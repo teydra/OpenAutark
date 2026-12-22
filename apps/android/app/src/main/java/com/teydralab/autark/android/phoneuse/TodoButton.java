@@ -56,9 +56,10 @@
 // follows it; while it is out there is no second one, and the page's icon hears out() through BubblePull.changed).
 // Holding the dot starts recording without hiding it. Lifting the finger takes the screenshot and ends recording;
 // after transcription both go into the outbox – words that stop mid-sentence stay in the draft instead (HoldWords). Cancel aborts. A failed attempt keeps any words and says why.
-// The dot and tab live in the non-focusable overlay. BubbleTyping hosts the panel and native editor. A tap in the app below stops
-// that window, so the panel then goes on in the overlay (Stanislaus, 20.12.2026: work in the app with the bubble open; beside,
-// BubbleOver): a button there leaves it open, a tap on empty space folds it (BubbleAnswer), a tap on its words brings the editor back.
+// The dot, the tab and the open panel live in the non-focusable overlay (BubbleOver), so the person works in the app below with the
+// bubble open (Stanislaus, 20.12.2026): a button there leaves it open, a tap on empty space folds it (BubbleAnswer). BubbleTyping
+// hosts the panel and the native editor only while something needs a window in front (inWindow: a tap on the words, the camera, the
+// paperclip) and hands it back when that is over (settle): Android keeps every touch beside it from the app below.
 // The screen stays on while the person uses the bubble (owner 29.11.2026: on the lock screen it went off 3 s after a
 // touch): ScreenAwake says when – 15 s after the last touch or key, and while the finger holds the dot, a dictation take
 // records or an audio recording runs – and the window carries it as FLAG_KEEP_SCREEN_ON (keepAwake). The open panel can be
@@ -402,6 +403,7 @@ final class TodoButton {
             if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft
             BubbleTyping.lockChanged(off);
             if (over != null && access(off) == BubbleLock.Access.CLOSE) collapse(); // as BubbleTyping's window would
+            settleSoon(); // unlocked: the panel leaves the lock screen's window
             main.post(TodoButton.this::sync);
         }
     };
@@ -431,15 +433,18 @@ final class TodoButton {
     private View closeIcon;
     /** The panel's window while it folds into the dot's spot; its touches do nothing any more. */
     private BubbleTyping folding;
-    /** The open panel in the bubble's own window while the person works in the app below it (standOver), else null. */
+    /** The open panel in the bubble's own window, where it stands unless something needs its app window (inWindow), else null. */
     private BubbleOver over;
     private boolean foldingOver;
     /** The draft's words in the editor's place there; a tap on them brings the app window and its editor back. */
     private TextView overWords;
     /** The app window the panel left, until the bubble's own one has drawn. */
     private BubbleTyping left;
-    /** What waits for the app window to be back (inWindow). */
+    /** What waits for the app window to be back (inWindow), and whether it still has to use it: the window stays until then. */
     private Runnable onAttach;
+    private boolean windowWanted;
+    private final Runnable settling = this::settle;
+    private static final int SETTLE_WINDOW_MS = 250;
     /** While the panel is open: whether the app below answers a touch beside it. */
     private BubbleAnswer answer;
     private final Runnable unanswered = this::unanswered;
@@ -912,7 +917,10 @@ final class TodoButton {
             if (wakeTake) stopWake();
             dropSentPage();
         }
-        if (opening) hearApp();
+        if (opening) {
+            hearApp();
+            if (!locked() && !cameraOnAttach) { over = BubbleOver.open(service, windows); standIn(over); }
+        }
         root.setVisibility((next == Look.PANEL && over == null) || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE); // the dodge: hidden in the open app
         refreshLanguage(); // the speech language may have changed on the PC since the link began (due again after SpeechLang.STALE_MS)
         if (next != Look.TAB) dodging = false; // only the dodge itself calls show(TAB) with dodging set
@@ -949,7 +957,12 @@ final class TodoButton {
         update();
         spotHeight = -1; // the panel starts standing; keepSend measures it now and every change after that moves its top
         keepSend();
-        if (opening) BubbleTyping.begin(service, host);
+        if (!opening) return;
+        if (over == null) { BubbleTyping.begin(service, host); return; }
+        over.grow(closeIcon);
+        turnMark(true, BubbleTyping.GROW_MS);
+        appKeyboard(); // the app's keyboard may be up
+        if (wakeTake) main.post(() -> { if (wakeTake && look == Look.PANEL && words() != null) wakeDictate(); }); // "Hey Autark" opened the panel
     }
 
     /** The bubble's mark keeps the dot's place: first in the head when the panel opens to the right of the dot, else last. */
@@ -998,13 +1011,14 @@ final class TodoButton {
         @Override public boolean outside(float x, float y) {
             if (look != Look.PANEL) return false;
             if (camera != null && camera.covers(x, y)) return true;
-            closeCamera();
+            cameraOff();
             beside();
             return true;
         }
 
         @Override public void keyboard(boolean visible, int bottom) {
             imeBottom = bottom;
+            if (visible) windowWanted = false; // the keyboard holds the window from here on
             if (!visible || bottom == 0) typingEnded();
             typing = visible;
             if (visible && bottom > 0) keepAboveKeyboard();
@@ -1022,6 +1036,7 @@ final class TodoButton {
             }
             activity = folding = null;
             onAttach = null;
+            windowWanted = false;
             if (over != null) return; // the panel goes on over the app (standOver); the keyboard's going moves it (appKeyboard)
             typing = false;
             imeBottom = 0;
@@ -1042,13 +1057,13 @@ final class TodoButton {
     /** Another listener put the service's events back (any thread): the panel's are switched as it stands now. */
     void hearAgain() { main.post(() -> service.hearAnswers(answer != null)); }
 
-    /** A touch beside the open panel, which the app below gets too: the panel goes on over the app (Android stops its own window
-     *  now) and folds only when nothing there answers the touch. */
+    /** A touch beside the open panel, which the app below gets too: the panel folds only when nothing there answers it. A touch
+     *  beside the panel's app window ends what that was up for (the keyboard); Android keeps it from the app, so it asks nothing. */
     private void beside() {
         if (look != Look.PANEL || folding != null || foldingOver) return;
-        boolean keyboard = typing || service.keyboardVisible();
         if (answer == null || locked() || (over == null && !standOver())) { fold(); return; }
-        answer.touched(SystemClock.uptimeMillis(), keyboard);
+        if (left != null) return;
+        answer.touched(SystemClock.uptimeMillis(), typing || service.keyboardVisible());
         main.removeCallbacks(unanswered);
         main.postDelayed(unanswered, BubbleAnswer.WAIT_MS);
     }
@@ -1095,19 +1110,28 @@ final class TodoButton {
         over = next; // from here on ended() keeps the panel
         left = window;
         window.leave(picture);
+        standIn(next);
+        root.setVisibility(View.VISIBLE);
+        update();
+        ShotHide.afterFrame(root, main, this::dropLeft);
+        return true;
+    }
+
+    /** The panel into the bubble's own window, the draft's words in the editor's place. */
+    private void standIn(BubbleOver next) {
         overWords = new TextView(service);
         dress(overWords);
         overWords.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE); // as the editor breaks its lines
         overWords.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
         overWords.setText(draft);
-        overWords.setOnClickListener(v -> inWindow(() -> { if (activity != null && field != null) activity.focusOnOpen(field); }));
+        overWords.setOnClickListener(v -> inWindow(() -> {
+            if (activity == null || field == null || busy) { windowWanted = false; settleSoon(); return; }
+            activity.focusOnOpen(field);
+            if (Build.VERSION.SDK_INT < 30) field.callOnClick(); // no keyboard insets there (addEditor)
+        }));
         editorSlot.addView(overWords, new FrameLayout.LayoutParams(-1, -2));
         next.hold(panel);
         root.addView(next, new FrameLayout.LayoutParams(-1, -2));
-        root.setVisibility(View.VISIBLE);
-        update();
-        ShotHide.afterFrame(root, main, this::dropLeft);
-        return true;
     }
 
     private void dropLeft() {
@@ -1123,6 +1147,21 @@ final class TodoButton {
         answered();
         BubbleTyping.begin(service, host);
         onAttach = then; // after begin: a launch still under way ends first, and with it what waited for it
+        windowWanted = true;
+    }
+
+    /** What needed the app window may be over (the keyboard went, the camera or the menu closed): a moment later, because one
+     *  thing often follows the other, the panel goes back into the bubble's own window. */
+    private void settleSoon() {
+        main.removeCallbacks(settling);
+        if (activity != null) main.postDelayed(settling, SETTLE_WINDOW_MS);
+    }
+
+    private void settle() {
+        if (activity == null || over != null || look != Look.PANEL || folding != null || closed || locked()) return;
+        if (windowWanted || typing || camera != null || cameraOnAttach || shelf.inWindow()) return;
+        if (busy || shooting) { settleSoon(); return; } // a picture under way belongs to this window's session
+        standOver();
     }
 
     /** The app window is back (host.attach): the panel moves in, and its picture stands over it until it has drawn. */
@@ -1303,6 +1342,7 @@ final class TodoButton {
         main.removeCallbacks(keyboardWatch);
         typing = false;
         if (params != null && yBeforeKeyboard >= 0) { params.y = yBeforeKeyboard; yBeforeKeyboard = -1; update(); }
+        settleSoon();
     }
 
     // ------------------------------------------------------------------ the dot and the tab
@@ -2833,7 +2873,12 @@ final class TodoButton {
         if (camera != null) { cameraOff(); return; } // its x now
         if (busy) return;
         if (recording != null) { stopAudio(true); return; }
-        inWindow(() -> showMenu(!menuOpen())); // the clipboard and Google's picker are only the front window's
+        if (menuOpen()) showMenu(false); else openMenu();
+    }
+
+    /** The clipboard and Google's picker are only for the window in front. */
+    private void openMenu() {
+        inWindow(() -> { if (activity != null) activity.whenFocused(() -> { windowWanted = false; showMenu(true); settleSoon(); }); });
     }
 
     private boolean menuOpen() { return menu != null && menu.getVisibility() == View.VISIBLE; }
@@ -2850,6 +2895,7 @@ final class TodoButton {
         shelfNext = BubbleShelf.PICTURES;
         keepWhole();
         if (!on) stepBack();
+        settleSoon();
     }
 
     // ------------------------------------------------------------------ the menu's pictures and files (BubbleShelf)
@@ -2982,6 +3028,10 @@ final class TodoButton {
     /** The clipboard's picture into the draft without leaving the panel; without its focused window, through BubblePick. */
     private void pasteHere() {
         showMenu(false);
+        inWindow(() -> { if (activity != null) activity.whenFocused(() -> { windowWanted = false; pasteNow(); settleSoon(); }); });
+    }
+
+    private void pasteNow() {
         BubbleTyping window = activity;
         if (window == null || !window.hasWindowFocus()) { pastePicture(); return; }
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
@@ -3053,6 +3103,8 @@ final class TodoButton {
     }
 
     private void openCamera() {
+        windowWanted = false;
+        settleSoon(); // stays while the camera is open
         if (camera != null || activity == null || look != Look.PANEL || root == null || closed) return;
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         endTyping();
@@ -3105,6 +3157,7 @@ final class TodoButton {
     private void cameraGone() {
         restoreButtons();
         stepBack();
+        settleSoon();
     }
 
     private void restoreButtons() {
@@ -3193,7 +3246,7 @@ final class TodoButton {
             setBusy(false);
             if (cameraNext && BubbleCamera.allowed(service)) cameraOnAttach = true; // the panel opens with the preview
             picked(got, problem);
-            if (menuAgain && look == Look.PANEL) main.post(() -> showMenu(true));
+            if (menuAgain && look == Look.PANEL) main.post(this::openMenu);
         };
     }
 

@@ -2,7 +2,8 @@
 // Only a launch number crosses the activity boundary. The service owns the draft.
 // The panel grows out of the bubble's spot and folds back into it (grow, fold). Only this window's own content view moves,
 // never the panel: its alpha belongs to BubbleCapture, which hides it for a screenshot at any moment.
-// A touch in the app below stops this window; the panel then goes on in the bubble's own one (leave, BubbleOver).
+// It stands only as long as something needs an app in front (the keyboard, the camera, the clipboard, Google's picker, the lock
+// screen): Android keeps touches beside it from the app below. The panel then goes on in the bubble's own window (leave, BubbleOver).
 package com.teydralab.autark.android.phoneuse;
 
 import android.animation.Animator;
@@ -59,6 +60,7 @@ public final class BubbleTyping extends Activity {
     private static Panel waiting;
     private static BubbleTyping open;
     private EditText focusOnOpen;
+    private Runnable onFocus;
     private Panel owner;
     private int width, height;
     private int availableHeight = Integer.MAX_VALUE;
@@ -208,8 +210,23 @@ public final class BubbleTyping extends Activity {
     /** The reply line opens for immediate typing. The task panel waits for a tap. */
     void focusOnOpen(EditText editor) { focusOnOpen = editor; }
 
+    /** Android shows the clipboard only to the window with the focus, which a new window gets a moment later (or, on some
+     *  screens, never: then it goes on without). */
+    void whenFocused(Runnable then) {
+        if (hasWindowFocus()) { then.run(); return; }
+        onFocus = then;
+        content.postDelayed(this::focusCame, 600);
+    }
+
+    private void focusCame() {
+        Runnable then = onFocus;
+        onFocus = null;
+        if (then != null && open == this) then.run();
+    }
+
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (focused) focusCame();
         if (!focused || focusOnOpen == null) return;
         EditText editor = focusOnOpen;
         focusOnOpen = null;

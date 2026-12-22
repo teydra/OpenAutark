@@ -156,7 +156,8 @@ final class BubbleCapture {
             if (invalid || apps.isEmpty() || width <= 0 || height <= 0 || editing != (panel >= 0) || editing == appFocused) return null;
             List<App> found = new ArrayList<>(apps);
             found.sort((a, b) -> Integer.compare(a.layer, b.layer));
-            if (unknownLayer >= found.get(0).layer || (editing && panelLayer <= found.get(found.size() - 1).layer)) return null;
+            // a small window (picture in picture) stands above the panel too; each one's own picture holds nothing of the other
+            if (unknownLayer >= found.get(0).layer || (editing && panelLayer <= found.get(0).layer)) return null;
             for (App one : found) if (one.right <= one.left || one.bottom <= one.top) return null;
             return new Screen(found, width, height, rotation, panel);
         }
