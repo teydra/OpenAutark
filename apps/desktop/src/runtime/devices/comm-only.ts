@@ -29,6 +29,9 @@ export function commOnlyDevice(db: Db, ref?: string): Named | undefined {
   }
 }
 
+/** Where a phone's agents are switched on again, as an agent is told (22.12.2026: the phone holds its own switch; the Lite app and older ones have none). */
+export const PHONE_SWITCH = "its person switches that on the phone itself, in Autark's Settings › Devices (an app without that switch: on the PC, Settings › Devices)";
+
 /** Whether agents are off on this device. */
 export const commOnlyHere = (db: Db): boolean => commOnlyDevice(db) !== undefined;
 

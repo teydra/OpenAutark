@@ -37,6 +37,7 @@ public final class UseStateTest {
         refusalsAreFacts();
         aLineBindsToItsHolder();
         aWaitHoldsAFreeBubble();
+        thePhonesSwitchSaysSo();
         System.out.println("UseStateTest: " + assertions + " assertions passed");
     }
 
@@ -58,6 +59,20 @@ public final class UseStateTest {
         state.present(a, same -> {});
         check(state.end() && !state.holdForWait(a, shown::add) && !state.ownsBubble(a) && shown.size() == 2, "the person's ✕ wins: that run's wait does not take the bubble again");
         check("ended".equals(code(state.read(a))) && !state.holdForWait(b, shown::add) && !state.ownsBubble(b) && shown.size() == 2, "…nor does another run's wait right after the ✕");
+    }
+
+    /** Agents switched off on this phone while a step runs: the step it cuts reads that, and no ✕; nobody is ended for good. */
+    private static void thePhonesSwitchSaysSo() {
+        UseState state = new UseState();
+        UseState.Run a = run("run_a");
+        check(state.step(a) == null && state.acting(), "a step runs");
+        state.halt("switched off here");
+        UseState.Refusal cut = state.midStep();
+        check(!state.acting() && "off".equals(code(cut)) && "switched off here".equals(cut.message), "the cut step reads the switch's words");
+        check(state.step(a) == null && state.acting(), "on again: the same run goes on");
+        check(state.end() && "ended".equals(code(state.midStep())), "a ✕ after that is a ✕ again");
+        state.halt("switched off here");
+        check(!state.end() && "off".equals(code(state.midStep())), "off already: a late ✕ changes nothing");
     }
 
     /** The person's line is for the run the bubble showed: once that run is released, replaced or ended, it may not send (UseService.personWrote asks ownsBubble). */

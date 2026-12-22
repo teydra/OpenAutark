@@ -96,6 +96,30 @@ public final class DotCallTest {
         call.ask(true, 0);
         call.heard(true, false, 500);
         check(call.end(), "the page holds the call: End goes to it");
+        // 2.1.115: hung up while the app was still coming up for the call: it steps back behind the other app, once, and only
+        // after the page has let the call go.
+        check(call.goesHome() && !call.goesHome(), "hung up before the voice stood: the app that came up for it goes again, once");
+        call = new DotCall();
+        call.ask(true, 0);
+        call.end();
+        check(!call.goesHome(), "the page has not started the call yet: the app stays until it has, else it would start later");
+        check(call.heard(true, false, 2_000) == DotCall.Step.STOP && call.goesHome(), "stopped as it starts: now the app goes");
+        call = new DotCall();
+        call.ask(false, 0);
+        call.heard(true, false, 500);
+        call.end();
+        check(!call.goesHome(), "called from inside the app: it stays");
+        call = new DotCall();
+        call.ask(true, 0);
+        call.heard(true, false, 500);
+        call.heard(true, true, 900);
+        call.end();
+        check(!call.goesHome(), "the app went back when the voice stood: nothing is owed");
+        call = new DotCall();
+        call.ask(true, 0);
+        call.end();
+        call.left();
+        check(call.heard(true, false, 2_000) == DotCall.Step.STOP && !call.goesHome(), "the person left the app meanwhile: nothing moves");
         // Tapped between two voices of a long call: the other voice is stopped when it comes.
         call = new DotCall();
         call.ask(true, 0);
@@ -151,6 +175,7 @@ public final class DotCallTest {
         check(button.contains("view.setOnClickListener((v) -> { if (DotCall.PHONE.active()) endCall(); else open(); });"), "a tap on the dot during the call ends it");
         String end = method(button, "private void endCall()");
         check(end.contains("aiTap()") && end.contains("DotCall.PHONE.end()") && end.contains("KeepAlive.end(service)"), "the person's tap, through the notice's own End");
+        check(end.indexOf("KeepAlive.end(service)") < end.indexOf("MainActivity.callHome()"), "End goes to the page first, then the app steps back");
         String look = method(button, "private void renderCall()");
         check(look.contains("DotCall.PHONE.dot()") && look.contains("ORANGE") && look.contains("callInitial"), "the dot shows the agent's letter in a live ring");
         check(method(button, "private boolean engaged()").contains("DotCall.PHONE.active()"), "the dot does not step aside during a call");
@@ -167,6 +192,7 @@ public final class DotCallTest {
         check(taken.contains("here.keys.postDelayed(here.asleep, DotCall.START_MS)") && main.contains("asleep = this::sleepBehind") && method(main, "public void voiceLive(boolean on, String kind, boolean connected)").contains("if (call && connected) sleepBehind();")
                 && method(main, "private void sleepBehind()").contains("stoppedAt >= 0"), "and is out of sight again once the call stands or none came, never under the person's eyes");
         check(main.contains("DotCall.PHONE.left()"), "leaving the app forgets the step back");
+        check(main.contains("step == DotCall.Step.STOP) { voiceStop(); callHome(); }") && method(main, "public static void callHome()").contains("!here.paused && DotCall.PHONE.goesHome()"), "a call hung up on the dot takes the app that came up for it along, never an app that is behind already");
         check(main.contains("if (web != null) { if (!voiceLive) web.onPause();"), "a live voice keeps the page running behind other apps");
         String port = source(base + "NativePort.java");
         check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"))"), "the page says when the call is connected");

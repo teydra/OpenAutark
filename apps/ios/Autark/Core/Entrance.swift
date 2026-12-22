@@ -20,6 +20,9 @@ public final class Entrance {
     private let lock = NSLock()
     /// key → (html, policy), the newest last.
     private var kept = [(key: String, html: String, policy: String)]()
+    /// Accepted and not answered yet: WebKit opens connections ahead and sends a later request of the same origin over one of them.
+    private var open = [TcpConnection]()
+    private var closed = false
 
     /// Listens on 127.0.0.1:`port` (0: any free one, for a test); a port that stays taken throws.
     public init(port: Int, gate: String, ui: UiFiles) throws {
@@ -43,7 +46,12 @@ public final class Entrance {
     /// The origin of the entrance on `port` (Forget knows a company's origin while its entrance is closed).
     public static func originOf(_ port: Int) -> String { "http://127.0.0.1:\(port)" }
 
-    public func close() { listener.close() }
+    /// Ends listening and every connection still open: the next entrance on this port answers what is asked from now on, never this one.
+    public func close() {
+        listener.close()
+        lock.lock(); closed = true; let left = open; lock.unlock()
+        for conn in left { conn.shutdown() }
+    }
 
     /// An ```app frame the page fetched over the link (`key`: letters, digits, '.', '-' and '_'); its address here, or nil when refused.
     public func frame(key: String?, html: String?, policy: String?) -> String? {
@@ -58,7 +66,9 @@ public final class Entrance {
     }
 
     private func serve(_ conn: TcpConnection) {
-        defer { conn.shutdown() }
+        lock.lock(); let late = closed; if !late { open.append(conn) }; lock.unlock()
+        defer { conn.shutdown(); lock.lock(); open.removeAll { $0 === conn }; lock.unlock() }
+        if late { return }
         guard let head = Entrance.readHead(conn), hasGate(head) else {
             conn.write(Crypto.utf8("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
             return

@@ -1,6 +1,6 @@
-// The terms (runtime/root/terms.ts, rpc/handlers/terms.ts): asked until the person accepts them at this PC, once for all
-// its companies, again for a newer terms version but never for a newer app, and never accepted by an agent or a phone.
-// Owns: these assertions only. Never: the card (test/ui/terms-window.test.mjs).
+// The terms at a PC (runtime/root/terms.ts, rpc/handlers/terms.ts): asked until its person accepts them, once for all its
+// companies, again for a newer terms version but never for a newer app, and never accepted by an agent.
+// Owns: these assertions only. Never: the card (test/ui/terms-window.test.mjs) or phones (terms-phones.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/terms.ts';
-import { acceptTerms, TERMS_FILE, termsState } from '../../../src/runtime/root/terms.ts';
+import { storeTerms, TERMS_FILE, termsState } from '../../../src/runtime/root/terms.ts';
 import { TERMS_VERSION } from '../../../src/shared/model/terms.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -19,7 +19,7 @@ test('asked until accepted; the second company of the PC does not ask again', ()
   const temp = tempDir('wf-terms-');
   try {
     assert.deepEqual(termsState(app(temp.dir), {}), { accepted: false });
-    acceptTerms(app(temp.dir), 7);
+    storeTerms(app(temp.dir), { version: TERMS_VERSION, at: 7 });
     assert.deepEqual(termsState(app(temp.dir, 'two'), {}), { accepted: true, at: 7 });
   } finally { temp.cleanup(); }
 });
@@ -34,7 +34,6 @@ test('an older version or a broken file asks', () => {
   } finally { temp.cleanup(); }
 });
 
-// Stanislaus 22.12.2026: "es braucht nicht bei jedem Update einen, dass man den Autark-Nutzungsrichtlinien zustimmt".
 test('an app update does not ask again: the answer holds the terms version only', async () => {
   const temp = tempDir('wf-terms-');
   const table = new HandlerTable();
@@ -66,7 +65,7 @@ test('a test profile does not ask unless its test wants the card', () => {
   } finally { temp.cleanup(); }
 });
 
-test('only the person at this PC accepts, and only the version in force', async () => {
+test('an agent or a session without its person never accepts; the window only the version in force', async () => {
   const temp = tempDir('wf-terms-');
   const table = new HandlerTable();
   register(table);
@@ -80,7 +79,6 @@ test('only the person at this PC accepts, and only the version in force', async 
   try {
     await assert.rejects(accept({ kind: 'owner', person: true, agentId: 'ag_head' }));
     await assert.rejects(accept({ kind: 'owner' } as ClientScope));
-    await assert.rejects(accept({ kind: 'device', deviceId: 'd1', secure: true }));
     await assert.rejects(accept({ kind: 'owner', person: true }, TERMS_VERSION + 1), /changed/);
     assert.equal(termsState(app(temp.dir), {}).accepted, false, 'no refused call stored anything');
     assert.deepEqual(await accept({ kind: 'owner', person: true }), { accepted: true, at: 9 });

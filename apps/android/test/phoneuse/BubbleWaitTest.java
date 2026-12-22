@@ -45,7 +45,7 @@ public final class BubbleWaitTest {
         // Read composing text directly, including an immediate Enter.
         check(method(bubble, "private void send()").contains("String words = editor.getText().toString().trim();"), "Send reads the whole editor");
         check(bubble.contains("EditorInfo.IME_ACTION_SEND") && !bubble.contains("getOffsetForPosition"), "native reply field with Enter to send");
-        check(button.contains("field.setHint(\"Write a task\");"), "the dot's field is for tasks");
+        check(button.contains("words.setHint(openRow == null ? \"Write a task\" : \"Write a message\");"), "the dot's field is for tasks, an open row's for its chat");
 
         System.out.println("BubbleWaitTest: " + assertions + " assertions passed");
     }

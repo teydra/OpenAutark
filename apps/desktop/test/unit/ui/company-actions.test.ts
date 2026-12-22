@@ -1,6 +1,6 @@
 // 20.11.2026 the ⋯ beside each company in the profile menu (owner: "ein Drei-Punkte-Menü ... neben der Firma ... wie
 // Account-Einstellung"): the menu model (src/ui/settings/company-actions.ts) – the open company's account pages, Export…,
-// then (CEO 17.12.2026: no Leave or Delete by role) one "Delete…", off for the only company – and its wiring in
+// then (CEO 17.12.2026: no Leave or Delete by role) one "Delete…", also for the only company – and its wiring in
 // shell/ProfileMenu.tsx and lib/popover.tsx (sources: a .tsx file cannot run under node --test). Settings has no
 // companies group any more: the profile menu is the one place. Stanislaus 21.12.2026: Delete… asks only this device or
 // all my devices (deleteQuestion), the phone's list the same (phoneDeleteQuestion); test/ui/company-leave-menu.test.mjs clicks it.
@@ -18,12 +18,12 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 const read = (...parts: string[]) => readFileSync(path.join(UI, ...parts), 'utf8');
 const entry = (extra: Partial<CompanyEntry>): CompanyEntry => ({ id: 'company-2', label: 'Side Shop', folder: 'company-2', current: false, ...extra });
 const actions = (rows: ReturnType<typeof companyMenu>) => rows.map((row) => row.action);
-const OPTS = { only: false, canExport: true };
+const OPTS = { canExport: true };
 
 test('the company open here: its account pages, Export…, then Delete… – whatever its role or links', () => {
   assert.deepEqual(actions(companyMenu(entry({ current: true }), OPTS)), ['profile', 'devices', 'models', 'export', 'delete']);
   assert.deepEqual(actions(companyMenu(entry({ current: true, linkedPcs: [{ name: 'Tower', online: false }] }), OPTS)), ['profile', 'devices', 'models', 'export', 'delete']);
-  assert.deepEqual(actions(companyMenu(entry({ current: true }), { only: false, canExport: false })), ['profile', 'devices', 'models', 'delete'], 'no folder picker: no Export…');
+  assert.deepEqual(actions(companyMenu(entry({ current: true }), { canExport: false })), ['profile', 'devices', 'models', 'delete'], 'no folder picker: no Export…');
 });
 
 test('another company: Export… (off while it does not run) and Delete…, here or on all my devices', () => {
@@ -34,10 +34,11 @@ test('another company: Export… (off while it does not run) and Delete…, here
   assert.deepEqual(asleep.map((row) => [row.action, row.disabled ?? false]), [['export', true], ['delete', false]]);
 });
 
-test('the only company on this PC: Delete stays in its place, off, and says why', () => {
-  const rows = companyMenu(entry({ current: true }), { only: true, canExport: true });
-  const last = rows[rows.length - 1];
-  assert.deepEqual([last.action, last.disabled, last.description], ['delete', true, 'The only company on this PC']);
+test('the only company on this PC can go too: the same Delete…, and the question says what opens then', () => {
+  const only = entry({ current: true });
+  const last = companyMenu(only, OPTS).at(-1)!;
+  assert.deepEqual([last.action, last.disabled ?? false, last.description], ['delete', false, 'From this device or all your devices']);
+  assert.match(deleteQuestion(only, true).body, / This window closes and an empty Autark opens\.$/);
 });
 
 test('the line under the name', () => {
@@ -51,9 +52,9 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \},/);
   assert.match(menu, /companySections\(companies\.value, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
-  assert.match(menu, /companyMenu\(acting, \{ only: companies\.value\.length < 2, canExport: !!bridge\?\.files\.pickFolder \}\)/);
+  assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder \}\)/);
   assert.match(menu, /if \(action === 'profile'\) go\.settings\('team'\);\n\s*else if \(action === 'devices'\) go\.settings\('devices'\);\n\s*else if \(action === 'models'\) go\.settings\('models'\);\n\s*else if \(action === 'export'\) void exportCompany\(entry\);\n\s*else void deleteCompany\(entry\);/, 'account pages that exist, no new settings');
-  assert.match(menu, /const where = await choose\(\{ \.\.\.deleteQuestion\(entry\), value: 'here', confirmLabel: 'Delete', danger: true \}\);/, 'one question, "only this device" picked first');
+  assert.match(menu, /const where = await choose\(\{ \.\.\.deleteQuestion\(entry, companies\.value\.length < 2\), value: 'here', confirmLabel: 'Delete', danger: true \}\);/, 'one question, "only this device" picked first');
   assert.match(menu, /if \(where === 'all'\) \{\n\s*if \(!await act\(\(\) => rpc\.call\('companies\.leave', \{ id: entry\.id \}\)/, 'all my devices: the leave');
   assert.match(menu, /\} else if \(where === 'here'\) \{\n\s*if \(!await act\(\(\) => rpc\.call\('companies\.remove', \{ id: entry\.id \}\)/, 'only here: the removal');
   assert.match(menu, /\} else return;\n\s*loadCompanies\(\);/, 'Cancel changes nothing');
@@ -81,16 +82,16 @@ test('the question: only this device or all my devices, each in one plain senten
   assert.equal(own.body, 'Its agents, chats, tasks and files on this PC go to the recycle bin.');
   const member = deleteQuestion(entry({ role: 'employee', running: true }));
   assert.match(member.choices[1].hint, / You leave the company: it takes you off its people\.$/);
-  assert.match(deleteQuestion(entry({})).choices[1].hint, /In a company of someone else you leave it; in your own, the people who work in it keep their copy\./, 'no role known: both cases said');
+  assert.match(deleteQuestion(entry({})).choices[1].hint, /In a company of someone else you leave it; in your own, the people who work in it on a PC of their own keep their copy\./, 'no role known: both cases said');
   const asleep = deleteQuestion(entry({ running: false, role: 'owner' }));
   assert.match(asleep.choices[0].hint, / It does not run, so linked devices are not told – open it first to leave them cleanly\.$/);
-  assert.match(asleep.choices[1].hint, / It does not run: open it first\.$/);
-  assert.match(deleteQuestion(entry({ role: 'owner', running: true, linkedPcs: [] })).choices[1].hint, / No other PC has it, so a phone that is offline now keeps a pairing that no longer works\.$/, 'the last PC');
+  assert.equal(asleep.choices[1].hint, own.choices[1].hint, 'one that does not run is started for it');
+  assert.equal(deleteQuestion(entry({ role: 'owner', running: true, linkedPcs: [] })).choices[1].hint, own.choices[1].hint, 'the last PC holds it too');
   const workspace = deleteQuestion(entry({ id: null, current: true }));
   assert.equal(workspace.body, 'Its agents, chats, tasks and files on this PC go to the recycle bin. Its workspace folder in your user folder stays. This window closes and another company opens.');
   const phone = phoneDeleteQuestion('Side Shop');
   assert.deepEqual(phone.choices.map((choice) => [choice.value, choice.label]), [['here', 'Only this phone'], ['all', 'All my devices']]);
-  assert.match(phone.choices[1].hint, / If no PC of yours confirms it, it goes from this phone only\.$/);
+  assert.equal(phone.choices[1].hint, 'It goes from all your PCs and phones – one that is off now deletes it when it next connects. In a company of someone else you leave it; in your own, the people who work in it on a PC of their own keep their copy.');
   assert.doesNotMatch(phone.body, /Linux/);
   assert.match(phoneDeleteQuestion('Side Shop', true).body, /every file agents kept there go too\.$/, 'the phone as a PC goes with it');
 });

@@ -24,6 +24,7 @@
 // Owns: the badges and the details card. Never: invents values (unknown or a passed reset → "–"), polls, or names the provider in text.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { monthlyPlan } from '../../shared/model/plan-quota.ts';
 import { PROVIDER_NAMES, type UsageSummary } from '../../shared/model/providers.ts';
 import { Popover } from '../lib/ui.tsx';
 import { usage } from '../lib/store.ts';
@@ -52,7 +53,7 @@ export function planName(entry: Pick<UsageSummary, 'name' | 'label' | 'provider'
   return entry.name?.trim() || entry.label.trim() || PROVIDER_NAMES[entry.provider] || entry.provider;
 }
 
-/** The weekly share left: the runtime's reading, undefined while unknown or once its reset passed. */
+/** The weekly share left (on a plan that counts by the month alone the month's): the runtime's reading, undefined while unknown or once its reset passed. */
 export function weeklyOf(entry: Pick<UsageSummary, 'weeklyRemainingPercent' | 'weeklyResetsAt'>, now = Date.now()): number | undefined {
   if (entry.weeklyRemainingPercent === undefined || (entry.weeklyResetsAt !== undefined && entry.weeklyResetsAt <= now)) return undefined;
   return Math.max(0, Math.min(100, Math.round(entry.weeklyRemainingPercent)));
@@ -72,7 +73,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
   const resets = resetCount(limits?.resets);
   const quota = quotaLabel(limits, now);
   return (
-    <div class={`usage-card ${planInk(entry.provider)}`}>
+    <div class={`usage-card ${planInk(entry.provider, entry.tone)}`}>
       <h4>{planName(entry)}</h4>
       {quota && <p class="usage-reset">{quota}</p>}
       {limits?.windows.map((window) => {
@@ -81,7 +82,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
           <div class="usage-window" key={window.name}>
             <div class="usage-row"><span>{windowLabel(window.name)}</span><span class="tabular">{left === undefined ? '–' : `${left}% left`}</span></div>
             <div class="usage-bar"><span style={{ width: `${left ?? 0}%` }} /></div>
-            <p class="usage-reset">{!window.resetsAt || left === undefined ? '–' : `resets ${countdown(window.resetsAt, now)}`}</p>
+            {left === undefined ? <p class="usage-reset">–</p> : window.resetsAt && <p class="usage-reset">resets {countdown(window.resetsAt, now)}</p>}
           </div>
         );
       })}
@@ -112,10 +113,11 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
   const ringResets = five ? five.resetsAt : weekly === undefined ? undefined : entry.weeklyResetsAt;
   const wait = ringResets !== undefined ? shortWait(ringResets, now) : undefined;
   const name = planName(entry);
+  const long = monthlyPlan(entry.limits) ? 'monthly' : 'weekly';
   const label = [
-    `${name}: ${weekly === undefined ? 'weekly share unknown' : `${weekly}% weekly left`}`,
+    `${name}: ${weekly === undefined ? `${long} share unknown` : `${weekly}% ${long} left`}`,
     five ? (five.left === undefined ? '5-hour limit reset' : `${five.left}% of the 5-hour limit left${five.resetsAt ? `, resets ${countdown(five.resetsAt, now)}` : ''}`)
-      : weekly !== undefined && entry.weeklyResetsAt ? `no 5-hour limit, weekly resets ${countdown(entry.weeklyResetsAt, now)}` : '',
+      : weekly !== undefined && entry.weeklyResetsAt ? `no 5-hour limit, ${long} resets ${countdown(entry.weeklyResetsAt, now)}` : '',
     quotaLabel(entry.limits, now),
     entry.limits?.stale ? 'stale reading' : '',
   ].filter(Boolean).join(', ');
@@ -125,7 +127,7 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
       <button
         ref={ref}
         type="button"
-        class={`usage-badge ${planInk(entry.provider)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
+        class={`usage-badge ${planInk(entry.provider, entry.tone)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
         aria-expanded={open}
         aria-label={label}
         onClick={() => { if (!open) refreshUsage(); setOpen(!open); }}

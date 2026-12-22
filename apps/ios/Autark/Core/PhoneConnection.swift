@@ -14,7 +14,9 @@
 // pairing that gives. The direct way: a channel goes straight to the PC whenever one of its addresses answers (Route races them and
 // falls back to the tunnel, the same pinned handshake either way); after check() the page's PC, if reached through the tunnel, is
 // tried directly once. Those are the only two ways – no WebRTC on phones (identity-sync §6 answer 4). wakePc() sends a closed PC's wake
-// over the same meeting-server link (Wake). Ported from relay/PhoneConnection.java.
+// over the same meeting-server link (Wake). onLeft hears that this phone's person left the company on all their devices: from a pinned
+// PC its bare word, from any other device of the company only a leave a pinned PC signed for this phone's key (Proofs.leaves); a closed
+// link never means that. startQuiet() is a connection without entrance and page (LeaveTeller). Ported from relay/PhoneConnection.java.
 // Never: stores anything itself (the caller keeps Paired), polls a device, or talks to a device it does not pin or its company did not certify.
 import Foundation
 
@@ -55,6 +57,11 @@ public final class PhoneConnection: RelayEvents {
     private var directNow = false
     private var linkedHandler: (() -> Void)?
     private var enrolledHandler: ((Paired) -> Void)?
+    private var leftHandler: ((_ answer: () -> Void) -> Void)?
+    private var leftKept = false
+    private var turnedAwayHandler: (() -> Void)?
+    /// What the answer {t:'leftHeard'} gets to go out before its channel may end.
+    public static let leftFlushMs = 500
     /// P5: unpinned devices of the company whose channel failed on this server connection (another phone never answers one).
     private var unwilling = Set<String>()
     private var lastStatus = ""
@@ -81,6 +88,9 @@ public final class PhoneConnection: RelayEvents {
         spawn("autark-connection") { [self] in self.run() }
         return door.origin
     }
+
+    /// Connects without an entrance and a page: only the app's own frames (pageLink.appCall).
+    public func startQuiet() { spawn("autark-leaving") { [self] in self.run() } }
 
     public func stop() {
         state.lock(); stopped = true; let current = link; state.unlock()
@@ -130,6 +140,25 @@ public final class PhoneConnection: RelayEvents {
 
     /// Runs on the connection's thread when a re-enrolment gave this phone its certificate, row, company and pins: the caller stores it.
     public func onEnrolled(_ listener: @escaping (Paired) -> Void) { state.lock(); enrolledHandler = listener; state.unlock() }
+
+    /// Runs once, on a channel's thread, when this phone's person left the company on all their devices: the caller first keeps that it
+    /// has to go, then calls `answer` (whoever brought the word stops carrying it), then removes it.
+    public func onLeft(_ listener: @escaping (_ answer: () -> Void) -> Void) { state.guarded { leftHandler = listener } }
+
+    /// Runs on the connection's thread when a pinned PC that is online ended this phone's handshake.
+    public func onTurnedAway(_ listener: @escaping () -> Void) { state.guarded { turnedAwayHandler = listener } }
+
+    /// {t:'left'}: true when it was one (nobody else reads it).
+    private func heardLeft(_ channel: PeerChannel, _ fp: String, _ message: JSONObject) -> Bool {
+        guard message["t"] as? String == "left" else { return false }
+        let info = paired
+        guard info.pcs.contains(where: { $0.fingerprint == fp })
+                || Proofs.leaves(message["left"], own: Leaving.key(info), pins: info.pcs.map { $0.publicKey }) else { return true }
+        let listener: ((() -> Void) -> Void)? = state.guarded { defer { leftHandler = nil }; return leftHandler }
+        let answer = { [self] in state.guarded { leftKept = true }; channel.send(["t": "leftHeard"]) }
+        if let listener = listener { listener(answer) } else if state.guarded({ leftKept }) { answer() } // a second device says it: it may stop too
+        return true
+    }
 
     /// The company's PCs changed (phoneUse.attach's answer); returns the pairing to store, or nil when nothing changed.
     @discardableResult
@@ -230,6 +259,7 @@ public final class PhoneConnection: RelayEvents {
                     do { try openChannel(fp) } catch {
                         links.failed(fp, now: Clock.nowMs(), front: isFront)
                         if !paired.pcs.contains(where: { $0.fingerprint == fp }) { state.guarded { _ = unwilling.insert(fp) } } // an unpinned device: once per server connection
+                        else if error as? AutarkError == PeerChannel.turnedAway, current.isUp, current.online(fp) { state.guarded { turnedAwayHandler }?() }
                         failure = (error as? AutarkError)?.message ?? error.localizedDescription
                         continue
                     }
@@ -344,6 +374,7 @@ public final class PhoneConnection: RelayEvents {
             lock.unlock()
             guard let owner = owner else { return }
             if owner.enrol.heard(channel, message) { owner.nudge(); return }
+            if owner.heardLeft(channel, fp, message) { return }
             owner.pageLink.fromPc(channel, message)
         }
 
@@ -372,7 +403,7 @@ public final class PhoneConnection: RelayEvents {
             made = attempt
             return channel
         }
-        if next.isClosed { throw AutarkError("\(nameOf(fp)) closed the connection.") } // waits its backoff, never a tight loop
+        if next.isClosed { made?.bind(next); throw AutarkError("\(nameOf(fp)) closed the connection.") } // what it said last is heard; then its backoff, never a tight loop
         if next.peerProtocol < PeerHandshake.linkProtocol { next.close(); throw AutarkError("Update Autark on \(nameOf(fp)) – it is older than this app.") }
         condition.lock(); links.put(fp, next); condition.unlock()
         made?.bind(next)

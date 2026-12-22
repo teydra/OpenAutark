@@ -49,6 +49,15 @@ public final class WindowTable {
         return pid_t(number.int32Value)
     }
 
+    /// Das vorderste sichtbare Fenster einer App (Punkte, Ursprung oben links); braucht kein Recht.
+    static func frame(ofApp bundle: String) -> CGRect? {
+        for entry in windowInfo([.optionOnScreenOnly]) where layer(entry) == 0 {
+            guard let pid = owner(entry), NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == bundle else { continue }
+            if let frame = bounds(entry), frame.width > 300 { return frame }
+        }
+        return nil
+    }
+
     /// Prozesse mit Fenstern der Ebene 0, vorn zuerst, ohne den Helfer selbst.
     func candidatePids() -> [pid_t] {
         var seen = Set<pid_t>()
