@@ -191,9 +191,10 @@ export async function enterOnPhone(adb: PhoneDriver & PhonePromptLink, ctx: Tool
       if (!prompt) return here;
       recording = value;
       // After the entry only its end counts, and the app sees that itself.
-      if (over && !entered) way = await over.look(promptField(nodes) ? 'field' : nodes.some((node) => PROMPT_SHEET.test(node.id ?? '')) ? 'sheet' : 'nothing');
+      const seen = promptField(nodes) ? 'field' : nodes.some((node) => PROMPT_SHEET.test(node.id ?? '')) ? 'sheet' : 'nothing';
+      if (over && !entered) way = await over.look(seen);
       if (way?.by === 'adb') return { ...here, prompt, w: way.width, h: way.height, readable: way.nodes.length > 0, nodes: screenNodes(way) };
-      return { ...here, prompt, ...(way?.by === 'app' && way.hidden ? { fieldHidden: true } : {}) };
+      return { ...here, prompt, ...((way ? way.by === 'app' && way.hidden : seen === 'sheet') ? { fieldHidden: true } : {}) };
     },
     // Only the size it was planned for: the phone stops when it turned in between; the app and the lock are the agent's matter.
     async enter(strokes, now) {
