@@ -224,6 +224,7 @@ test('a phone whose companies share one device key: another company of the PC na
   phoneHeard(pa.dir, phone.company.selfKey, named, now);
   assert.deepEqual(parcels(pa), [], 'told: the parcel is done');
 });
+
 test('another person\'s PC hears it, keeps the company and passes the leave on; one of them is enough, and a member who left loses their access', async (t) => {
   const stage = await Stage.open(t);
   const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
@@ -239,8 +240,10 @@ test('another person\'s PC hears it, keeps the company and passes the leave on; 
   stage.courier(pc);
   pa.online();
   await until('one of them is enough', () => !parcels(pc).length);
-  assert.deepEqual([pa.removed, pb.removed], [0, 0], 'the owner keeps the company');
+  await until('Alpha acts on it, once the courier hung up', () => pa.revoked.length > 0);
+  await settle(20);
   assert.deepEqual(pa.revoked, [cid], 'the member\'s access ends');
+  assert.deepEqual([pa.removed, pb.removed], [0, 0], 'the owner keeps the company');
   assert.equal(a.company.leaves.open().length, 1, 'and Alpha passes it on at its links');
 });
 
@@ -260,7 +263,7 @@ test('let in again on purpose: the leave that is still passed on or carried mean
   assert.equal(pc.removed, 0, 'which does not name it');
   assert.equal(await b.company.takeCarried(mine), true);
   await until('Beta, there before, goes', () => pb.removed === 1);
-  assert.equal(pa.removed, 1, 'and so does Alpha, which Beta told');
+  await until('and so does Alpha, which Beta told', () => pa.removed === 1);
   assert.equal(pc.removed, 0);
 });
 
@@ -357,5 +360,4 @@ test('two Autarks on one PC: one carries; when it ends the other goes on', async
   two.look();
   pb.online();
   await until('the second told Beta', () => pb.removed === 1);
-
 });
