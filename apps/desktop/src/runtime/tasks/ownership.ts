@@ -6,7 +6,8 @@
 //    here – the turn's own wake went back and the dispatcher's gate holds it until an account can run it; every other
 //    turn meets the brake and the done check (brakeOrNudge, 16.12.2026); after every priced turn on it, its own or a
 //    split part's, its cost so far goes out and the spend limit may pause it (spentCheck, 16.12.2026);
-//  - at start (recover): the tasks and chats whose turn was cut off woken, waits on finished tasks ended, the install
+//  - at start (recover): the tasks and chats whose turn was cut off woken – a task whose turn a crash or a kill cut off at
+//    CRASH_CUTS starts in a row pauses instead (cutAgain, 22.12.2026) –, waits on finished tasks ended, the install
 //    receipt, and every open ask of an agent that has no line given its line (human.ts postAsk) – an ask always has one.
 // Where: an agent's tasks on the PC it runs on (devices/sync/home.ts).
 // Owns: that. Never: calls a model (except the owner pick), sets a time or wakes a paused task.
@@ -25,6 +26,7 @@ import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.
 import { AUTOMATIC_REASONS } from '../agents/dispatch-groups.ts';
 import { isOutage } from '../agents/outages.ts';
 import { KvRepo } from '../store/kv.ts';
+import { CRASH_ERROR } from '../store/runs.ts';
 import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/command.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
@@ -43,9 +45,12 @@ export type TurnInput = Parameters<OwnershipService['afterTurn']>[0];
 export const BRAKE_TURNS = 20;
 export const BRAKE_SAME = 3;
 export const NUDGES = 3;
+/** Starts in a row that found the task's turn cut off by a crash or a kill, with no turn that ended in between (cutAgain). */
+export const CRASH_CUTS = 3;
 const BRAKE_NS = 'task_brake';
 const SPENT_NS = 'task_spent_usd'; // per task: up to which dollar multiple of the spend limit it has been asked (spentCheck)
-type Brake = { turns: number; same: number; last: string; nudges: number };
+/** `cuts`: see CRASH_CUTS; every turn that ends writes the record anew, without it. */
+type Brake = { turns: number; same: number; last: string; nudges: number; cuts?: number };
 /** The quiet pass (2#91): how long an open agent task may stay without a sign of work, and how often it is looked at. */
 export const QUIET_MS = 30 * 60_000;
 export const QUIET_PASS_MS = 5 * 60_000;
@@ -111,8 +116,7 @@ export class TaskOwnership implements OwnershipService {
       kv.delete(BRAKE_NS, id);
       const why = brake.turns >= BRAKE_TURNS ? `${BRAKE_TURNS} automatic turns in a row` : `${BRAKE_SAME} turns in a row ended the same way without progress${last ? ` (${excerpt(last, 80)})` : ''}`;
       this.s.log?.warn('task brake: paused', { taskId: id, turns: brake.turns, same: brake.same });
-      this.t.pause(id, SYSTEM_ID, why);
-      this.t.line(task, { type: 'note', text: `Autark paused this task: ${why}. A line here or Resume in its menu goes on.`, details: { taskId: id, brake: true } }, SYSTEM_ID);
+      this.brake(task, why);
       return;
     }
     const agentId = task.assigneeId!;
@@ -130,6 +134,27 @@ export class TaskOwnership implements OwnershipService {
       return;
     }
     kv.set(BRAKE_NS, id, brake, now);
+  }
+
+  private brake(task: Task, why: string): void {
+    this.t.pause(task.id, SYSTEM_ID, why);
+    this.t.line(task, { type: 'note', text: `Autark paused this task: ${why}. A line here or Resume in its menu goes on.`, details: { taskId: task.id, brake: true } }, SYSTEM_ID);
+  }
+
+  /**
+   * A crash or a kill cut the task's turn off: that turn never reached the brake, so a turn that ends the app (or is always
+   * running when the app ends) began again at every start, without end. The CRASH_CUTSth in a row pauses the task; true then.
+   * A quit, an update or the PC's shutdown stops its turns itself (runs/journal.ts) and counts nothing.
+   */
+  private cutAgain(task: Task, now: number): boolean {
+    const kv = new KvRepo(this.s.db);
+    const was = kv.get<Brake>(BRAKE_NS, task.id) ?? { turns: 0, same: 0, last: '', nudges: 0 };
+    const cuts = (was.cuts ?? 0) + 1;
+    if (cuts < CRASH_CUTS) { kv.set(BRAKE_NS, task.id, { ...was, cuts }, now); return false; }
+    kv.delete(BRAKE_NS, task.id);
+    this.s.log?.warn('task brake: paused', { taskId: task.id, cuts });
+    this.brake(task, `the app stopped in the middle of its turn ${CRASH_CUTS} times in a row`);
+    return true;
   }
 
   /** Something will wake the owner of an agent's task: a wait, a time ahead, a watch, a wake (as `wake` takes it), an open to-do, a run (as `run` takes it), a background command. */
@@ -206,20 +231,21 @@ export class TaskOwnership implements OwnershipService {
   /** At start: the cut-off turns woken, one pass; returns how many tasks go on now. */
   recover(input: { interruptedRuns?: readonly string[] } = {}): number {
     const now = this.s.clock.now();
-    const cut = new Set<string>();
+    const cut = new Map<string, boolean>(); // the tasks whose turn was cut off, and whether by a crash or a kill
     for (const runId of input.interruptedRuns ?? []) {
       const run = this.s.runs?.get(runId);
       if (!run) continue;
-      if (run.taskId) { cut.add(run.taskId); continue; }
+      if (run.taskId) { cut.set(run.taskId, cut.get(run.taskId) === true || run.error === CRASH_ERROR); continue; }
       // Older versions and turns without claims need a fallback. Never duplicate a returned wake.
       if (run.conversationId && this.active(run.agentId) && !this.s.wakes.list(run.agentId).some(w => w.conversationId === run.conversationId && !w.taskId && w.attempts > 0)) {
         this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: restartNote({ cause: cutCause(run.error) }), coalesceKey: `recover:${run.conversationId}` });
       }
     }
     let continued = 0;
-    for (const id of cut) {
+    for (const [id, crashed] of cut) {
       const task = this.t.repo.get(id);
       if (task && !isFinished(task.status) && !isPaused(task) && task.assigneeKind === 'agent' && task.assigneeId && this.here(task)) {
+        if (crashed && this.cutAgain(task, now)) continue;
         if (!this.s.wakes.list(task.assigneeId).some(w => w.taskId === id && w.attempts > 0)) tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, note: restartNote({ cause: 'restart', on: excerpt(task.title, 60) }) });
         continued++;
       }
