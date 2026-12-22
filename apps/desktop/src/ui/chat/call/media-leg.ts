@@ -14,8 +14,7 @@
 
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
-import { LAST_WORDS_MS, VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
-import { ARRIVAL, CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
+import { ARRIVAL, CUT_MAX_MS, LAST_WORDS_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, VOICE_ENDED, VOICE_RENEW, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import type { rpc } from '../../lib/rpc.ts';
