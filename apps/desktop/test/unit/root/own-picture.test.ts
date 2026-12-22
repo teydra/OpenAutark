@@ -142,12 +142,23 @@ test('the profile\'s thumbnail keeps the picture it was made from; one of an old
   saveProfile(p.company(1), 'Alex L.', 'data:image/jpeg;base64,BBBB', 'no file id');
   assert.equal(localProfile(p.company(2))!.photoOf, undefined);
 
+  const names: unknown[] = [];
   const run = (params: object) => createHandlerTable().get('profiles.save')!.handler(params as never, {
     scope: { kind: 'owner', person: true, desktop: true },
-    services: { host: { app: p.company(2) }, settings: { get: () => ({ profile: { avatarFileId: current } }), update() {} } },
+    services: { host: { app: p.company(2) }, settings: { get: () => ({ profile: { avatarFileId: current } }), update: (patch: unknown) => { names.push(patch); } } },
   } as never);
   await run({ name: 'Alex L.', photo: 'data:image/jpeg;base64,CCCC', photoOf: current });
   assert.deepEqual([localProfile(p.company(1))!.photo, localProfile(p.company(1))!.photoOf], ['data:image/jpeg;base64,CCCC', current]);
   await run({ name: 'Alex Lane', photo: 'data:image/jpeg;base64,DDDD', photoOf: older });
   assert.deepEqual([localProfile(p.company(1))!.name, localProfile(p.company(1))!.photo, localProfile(p.company(1))!.photoOf], ['Alex Lane', 'data:image/jpeg;base64,CCCC', current], 'the name is saved, the older picture\'s thumbnail is not');
+
+  // Renamed in one company; the window of another one, which still lists the old name, then saves its new thumbnail.
+  names.length = 0;
+  saveProfile(p.company(1), 'Alexandra Lane');
+  await run({ photo: 'data:image/jpeg;base64,EEEE', photoOf: current });
+  assert.deepEqual([localProfile(p.company(1))!.name, localProfile(p.company(1))!.photo], ['Alexandra Lane', 'data:image/jpeg;base64,EEEE'], 'the new name stays');
+  await run({ photo: 'data:image/jpeg;base64,FFFF', photoOf: older });
+  await run({ photo: null });
+  assert.deepEqual([localProfile(p.company(1))!.name, localProfile(p.company(1))!.photo], ['Alexandra Lane', undefined], 'nor does a late or a removed picture bring the old one back');
+  assert.deepEqual(names, [], 'and no company\'s settings get a name');
 });
