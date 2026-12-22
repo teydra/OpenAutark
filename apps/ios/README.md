@@ -67,6 +67,13 @@ Ein Handy, das vor P5 gekoppelt wurde (Zeile ohne Zertifikat), fragt beim ersten
   `notify`-Live-Rahmen werden lokale Mitteilungen (`Notifier`, wie Androids `AppNotices`); Schnellzugriffe, Share-Ablage, Diktat, `phone.liveToken`,
   `phoneUse.control` und **„Forget this phone“** (`phone.forget`: das Gerät beendet die Zeile des Handys, höchstens 3 s; danach vergisst das Handy die Firma
   in jedem Fall und sagt, wenn kein Gerät es bestätigt hat) laufen auf demselben Kanal.
+- **Eine Firma verlassen** (`Core/Leaving.swift`, `App/AppLeave.swift`): „Delete…“ im Drei-Punkte-Menü fragt „Only this phone“ oder „All my devices“
+  (`phone.leave`). Der Wunsch steht mit seiner Zeit im Schlüsselbund, bevor etwas gelöscht wird; antwortet kein PC, geht die Firma trotzdem sofort vom
+  Handy, und `LeaveTeller` sagt es dem nächsten erreichbaren PC (`phone.leave {at}`: beim Start, beim Öffnen, bei neuem Netz; kein eigener
+  Hintergrundmodus). Wer der Firma wieder beitritt, zieht den Wunsch zurück. `{t:'left'}` eines gepinnten PCs nimmt die Firma vom Handy; von einem anderen
+  Gerät der Firma zählt es nur mit einem Austritt, den ein gepinnter PC für den Schlüssel dieses Handys unterschrieben hat (`Proofs.leaves`). Nur
+  die Firma vorn hat eine Verbindung; die übrigen hören es über einen kurzen stillen Blick (`Core/LeaveLook.swift`: beim Öffnen und bei neuem Netz, höchstens
+  einmal je Minute). Web-Daten verliert nur die Firma, die geht (`App/OriginWipe.swift`; WebKit selbst kennt nur den gemeinsamen Host `127.0.0.1`).
 
 ## Seite ↔ App
 
@@ -86,12 +93,12 @@ den Link (`files.piece`), ein ```app-Rahmen kommt als `{t:'frame', key, html, po
 `{t:'frame', key, ok}`), „Save to phone“ als `download`-Stücke (`DownloadChunks`: der Reihe nach, höchstens 25 MB) – die Datei geht in den
 **Teilen-Dialog** von iOS (Sichern in Dateien, AirDrop, andere App), danach `{t:'saved', name}`.
 
-Die App versteht außerdem: `colors` (Statusleiste), `haptic`, `card`, `switch`, `add`, `forget`, `refused`, `voice.live` (nur: kein Neuladen der Oberfläche
+Die App versteht außerdem: `colors` (Statusleiste), `haptic`, `card`, `switch`, `add`, `forget`, `leave` `{id, all}`, `refused`, `voice.live` (nur: kein Neuladen der Oberfläche
 während eines Gesprächs), `wake` `{id, key, name}` (Antwort `woken`; `status` trägt `wake: true` – `ui/settings/device-wake.ts` fragt seit 02.12.2026 auch
 die iPhone-App), `notify.enable` und `signin` `{id, url, port, path, state, open}` (Anmeldung bei einem KI-Abo, 22.12.2026: `PhoneSignIn` lauscht mit
 `Core/SignInReturn` auf dem Port, zu dem der Anbieter den Browser zurückschickt, öffnet dessen Seite als `ASWebAuthenticationSession` – mit den
 Anmeldungen von Safari – und schließt sie nach der Bestätigung von selbst; Antwort `signin.back` `{id, query}` oder `{id, error}`, bei jeder neuen Seite
-erneut bis `signin.done` `{id}`; `status` trägt `signIn: true`); zur Seite gehen `status` (`connected`, `pc`, `wake`, `online`/`total`, `limit` während das Tageskontingent des
+erneut bis `signin.done` `{id}`; `status` trägt `signIn: true`); zur Seite gehen `status` (`connected`, `pc`, `wake`, `leave`, `online`/`total`, `limit` während das Tageskontingent des
 Treffpunkts erschöpft ist), `companies`, `resume`, `woken`, `push.token` und `notice.answer`. Androids `speak`, `shot`, `hear`, `clip`, `mix.*`, `bubble.*`,
 `usage`, `phoneAudio` gibt es hier nicht (ignoriert). Eine angetippte Benachrichtigung bringt die Seite über ihren Hash an die Stelle.
 
@@ -346,8 +353,8 @@ Belegt (Linux):
 - Keychain auf einem signierten Build (unsigniert fällt `KeychainStore` nur bei `errSecMissingEntitlement` auf eine Datei im App-Ordner zurück).
 - Universal Links (`https://openautark.com/pair/#<Code>` öffnet die App): braucht die signierte App mit „Associated Domains“ und die Datei
   `apple-app-site-association` auf der Website; der Rückfall `autark://pair/<Code>` steht in `Info.plist`.
-- „Forget this phone“ hat kein Journal wie Android (`ForgetJournal`): endet die App mitten im Vergessen, bleibt die Firma beim nächsten Start; die
-  Web-Daten löscht die App für alle Firmen zusammen (sie teilen den Host `127.0.0.1`).
+- „Forget this phone“ und „Only this phone“ haben kein Journal wie Android (`ForgetJournal`): endet die App vor der Antwort des PCs, bleibt die
+  Firma in der Liste, bis man sie noch einmal löscht.
 
 ## Auf einem Mac – was zu tun bleibt
 

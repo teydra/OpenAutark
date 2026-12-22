@@ -18,7 +18,7 @@ public final class AiConsent {
     static let free: Set<String> = [
         // the link, this phone's own row, notifications
         "rpc.methods", "session.info", "events.subscribe", "events.unsubscribe", "feed.pull", "sync.receipts", "sync.seen",
-        "phone.forget", "phone.liveToken", "phoneUse.attach", "phoneUse.attached", "phoneUse.control",
+        "phone.forget", "phone.leave", "phone.liveToken", "phoneUse.attach", "phoneUse.attached", "phoneUse.control",
         "pwa.state", "pwa.pushConfig", "pwa.pushSubscribe", "pwa.pushUnsubscribe",
         "devices.list", "devices.bye", "devices.rename", "devices.revoke", "devices.wake", "devices.commOnly",
         "remote.state", "remote.relay", "remote.qr", "remote.decide", "remote.cancel",

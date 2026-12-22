@@ -161,7 +161,7 @@ final class PeerChannelTests: XCTestCase {
         let pc = FakePcPeer(pipe: pcPipe, seed: pcSeed, trustedPhone: Crypto.ed25519Public(seed: Bytes(repeating: 0x55, count: 32)))
         _ = pc
         XCTAssertThrowsError(try PeerChannel.connect(tunnel: phonePipe, seed: phoneSeed, deviceId: "dev_x", pcPublicKey: Crypto.ed25519Public(seed: pcSeed), listener: nil)) { error in
-            XCTAssertEqual((error as? AutarkError)?.message, "The device did not answer the handshake.")
+            XCTAssertEqual(error as? AutarkError, PeerChannel.turnedAway) // told apart from a device that says nothing
         }
     }
 

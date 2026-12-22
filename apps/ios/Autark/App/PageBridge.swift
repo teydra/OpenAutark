@@ -169,9 +169,10 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
 
-    /// "Forget this phone": the web storage and the gate cookie of the entrance go (all of 127.0.0.1: the companies share the host).
-    func forgetWebData(completion: @escaping () -> Void) {
+    /// A company goes: the web storage of its origin (`port`); nil when none is left – then all of 127.0.0.1 and the entrance's gate cookie.
+    func forgetWebData(port: Int?, completion: @escaping () -> Void) {
         let store = webView.configuration.websiteDataStore
+        if let port = port { OriginWipe.run(port: port, in: store, done: completion); return }
         store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { completion() }
     }
 
