@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.74",
-    "version": "0.3.74",
-    "date": "2026-12-21",
-    "title": "Version 0.3.74",
-    "summary": "<p>Autark 0.3.74 – while Autark records an input on your phone, the screen reacts to your touches as usual, and a recorded unlock pattern is entered on exactly the dots you drew.</p><p>Fixed</p><ul><li>Phone: while Autark records a code, PIN or unlock pattern, buttons, scrolling and the keypad answer at once, as without a recording. The red bar can be dragged and has Save, Pause/Resume, Try again and ✕; what you do during Pause is left out.</li><li>Phone: an unlock pattern is stored as its dots and entered through the dots of the pattern view as it shows then, once the screen has stopped moving – a replay no longer lands on other dots. A pattern is stored only when it unlocked the phone by itself (not by fingerprint or face). An unlock pattern recorded with an older app is refused with nothing touched; record it once more with the 0.3.74 app.</li></ul>",
+    "tag": "v0.3.75",
+    "version": "0.3.75",
+    "date": "2026-12-22",
+    "title": "Version 0.3.75",
+    "summary": "<p>Autark 0.3.75 – in Trust AI your agents work without stopping for approvals, your security texts are back in full, dictation reaches the AI reliably, and your companies follow you to all your PCs.</p><p>New</p><ul><li>Trust AI: agents no longer stop for \"Allow once\" or held messages – the agreement texts guide them instead, and switching to Trust AI ends any request still waiting. Your company's own agent can also confirm a network address, add a home address as an app, archive or rename a chat you asked for, and accept a new device with the 4-digit code that device shows. The security mode and its switches stay yours.</li><li>Bot checks: in Trust AI and Full Autark, agents pass checks like \"I'm not a robot\" themselves; in Secure they leave them to you. Full Autark may take a step it has thought through step by step without asking first.</li><li>Your companies follow you to all your PCs: on a second PC, connect with your own My ID (Settings › Connect) and accept \"all\".</li><li>Cloud PCs can join a company as linked devices with a single-use join code.</li><li>Claude Code and Codex update while agents work, and new models show up in the model list without waiting for an Autark release.</li><li>The skills about Autark itself are merged into eight, with pages that load only when opened.</li><li>Phone: recording an unlock pattern works on Samsung phones too; the recording bar is a small strip of buttons at the top that covers nothing.</li></ul><p>Fixed</p><ul><li>Settings › Security shows every default text in full again, editable, with Reset to default, on the PC and the phone. If a text stands empty that you never meant to clear, choose Reset to default.</li><li>Dictation: a model's remark about the recording (such as \"the recording was not attached\") never becomes the text of your message; a model that can hear gets the recording itself.</li><li>The terms are asked once per PC: one Accept serves every open company window, and an app update does not ask again.</li><li>macOS: one Full Disk Access step (Settings › General › Open System Settings) instead of repeated questions per folder.</li><li>Shared agent browser: your first click, tap, scroll or key takes it over.</li><li>A company can be joined only once per PC; a join by Company ID needs a name; only the CEO sets a member PC's security mode; a person whose access was removed can be deleted together with their devices.</li><li>The profile picture stays when a PC joins and is the same across all your companies.</li><li>An agent added to a chat while its call runs joins the call.</li><li>One beta channel per PC, so every company on it sees the same update.</li><li>Phone: the task thread scrolls up smoothly under a slow finger.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.74-mac-universal-notarized.dmg · 305 MB",
+        "label": "Autark-0.3.75-mac-universal-notarized.dmg · 306 MB",
         "href": "/get/mac"
       },
       {
@@ -37,6 +37,49 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.75",
+      "link": "https://openautark.com/changelog/#v0.3.75",
+      "published": "2026-12-22T03:49:00Z",
+      "description": "Autark 0.3.75: in Trust AI your agents work without stopping for approvals, your security texts are back in full, dictation reaches the AI reliably, and your companies follow you to all your PCs. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-22",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.74",
+    "version": "0.3.74",
+    "date": "2026-12-21",
+    "title": "Version 0.3.74",
+    "summary": "<p>Autark 0.3.74 – while Autark records an input on your phone, the screen reacts to your touches as usual, and a recorded unlock pattern is entered on exactly the dots you drew.</p><p>Fixed</p><ul><li>Phone: while Autark records a code, PIN or unlock pattern, buttons, scrolling and the keypad answer at once, as without a recording. The red bar can be dragged and has Save, Pause/Resume, Try again and ✕; what you do during Pause is left out.</li><li>Phone: an unlock pattern is stored as its dots and entered through the dots of the pattern view as it shows then, once the screen has stopped moving – a replay no longer lands on other dots. A pattern is stored only when it unlocked the phone by itself (not by fingerprint or face). An unlock pattern recorded with an older app is refused with nothing touched; record it once more with the 0.3.74 app.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.74-mac-universal-notarized.dmg · 305 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 274 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 7 MB"
+      },
+      {
+        "label": "autark-android.apk · 7 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
