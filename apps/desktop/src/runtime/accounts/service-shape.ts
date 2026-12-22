@@ -8,6 +8,7 @@ import type { Db } from '../db/database.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import type { AwaySignIn, ResetOutcome } from '../../shared/api/methods-providers.ts';
+import type { AwayAsk } from './sign-in.ts';
 import type { ExecutableFinder } from './executables.ts';
 import type { DetectDeps } from './detect.ts';
 import type { SignInDeps } from './sign-in.ts';
@@ -32,14 +33,19 @@ declare module '../contracts/models.ts' {
   interface AccountService {
     /** Addition (PR5): `envVar` connects a key from the environment, `detected` adds a dismissed login found on this PC again. B-051: `signInUrl` = the page a CLI sign-in printed (never stored). */
     /** `fresh`: the person's own click – a CLI sign-in of the picked entry still running ends and a new one opens the browser (sign-in.ts). */
-    add(input: AddAccountInput, options?: { away?: boolean; as?: string; fresh?: boolean }): Promise<Account & { signInUrl?: string } & AwaySignIn>;
+    add(input: AddAccountInput, options?: { away?: boolean; as?: string; fresh?: boolean } & AwayAsk): Promise<Account & { signInUrl?: string } & AwaySignIn>;
     /**
      * B-051 L4: `page` – also the sign-in page the CLI printed (the person's own UI only; agent tools never ask for it).
-     * B-091 `away`: the person is on another device (their phone) and finishes the sign-in there (`code`/`paste`, sign-in.ts).
+     * B-091 `away`: the person is on another device (their phone) and finishes the sign-in there (`code`/`paste`, sign-in.ts);
+     * 2.1.110 `returns`: their phone app takes the page's answer itself, so no code is needed; `device`: that phone.
      */
-    login(id: string, options?: { page?: boolean; away?: boolean; fresh?: boolean }): Promise<{ started: boolean; url?: string } & AwaySignIn>;
+    login(id: string, options?: { page?: boolean; away?: boolean; fresh?: boolean } & AwayAsk): Promise<{ started: boolean; url?: string } & AwaySignIn>;
     /** B-091 (optional so simple fakes stay valid): the code the sign-in page showed, handed to the running away sign-in. */
     loginCode?(id: string, code: string): Promise<{ ok: boolean }>;
+    /** 2.1.110 (optional like loginCode): the page's answer the phone app took, on to the CLI that waits for it. */
+    loginReturn?(id: string, query: string): Promise<{ ok: boolean }>;
+    /** 2.1.110 (optional like loginCode): the away sign-in this device started that still waits for the person. */
+    pendingLogin?(device: string): ({ id: string; url: string } & AwaySignIn) | undefined;
     /** B-044 (optional so simple fakes stay valid): redeems one banked Codex reset after the person confirmed (resets.ts). */
     useReset?(id: string, creditId?: string): Promise<ResetOutcome>;
     /** B-044 (optional like useReset): an API endpoint's models and one tiny chat turn, before it is saved (endpoint-test.ts). */

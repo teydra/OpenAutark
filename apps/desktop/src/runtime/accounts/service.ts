@@ -38,10 +38,10 @@ import { mergeLimits } from './limits.ts';
 import { AccountMonitor } from './monitor.ts';
 import { CliInstalls } from './cli-installs.ts';
 import { CheckReadings } from './check-result.ts';
-import { SignIns } from './sign-in.ts';
+import { SignIns, type AwayAsk } from './sign-in.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
-import { DismissedLogins, dismissalKeys, serverKey, whoseKey } from './dismissed.ts';
+import { DismissedLogins, serverKey } from './dismissed.ts';
 import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
 import { Adoption, CLI_PROVIDERS } from './adoption.ts';
@@ -106,13 +106,13 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.signIns = new SignIns({
       finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), terminal: deps.terminal, cwd,
       agentRoot: temp ?? os.tmpdir(), mkdir: deps.mkdir, urlWaitMs: deps.signInUrlMs, // Copilot CLI's window: a new folder each time, never the engine folder
-      label: (provider) => PROVIDER_NAMES[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log,
+      label: (provider) => PROVIDER_NAMES[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log, version: deps.version,
     });
     this.launches = new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env: deps.env, promptDir: deps.enginePrompts }); // B-049 F3
     const store = {
       repo: this.repo, dismissed: this.dismissed, save: (account: Account) => this.save(account), blank: (provider: ProviderId, patch: Partial<Account>) => this.blank(provider, patch),
     };
-    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh) => this.login(id, { page: true, away, fresh }), require: (id) => this.require(id), mkdir: deps.mkdir });
+    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => ownsDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
@@ -217,7 +217,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** `signInUrl` (Codex, Claude Code): the sign-in page the CLI printed within a few seconds – handed back, never stored; `away`: see login(). */
-  async add(input: AddAccountInput, options: { away?: boolean; as?: string; fresh?: boolean } = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
+  async add(input: AddAccountInput, options: { away?: boolean; as?: string; fresh?: boolean } & AwayAsk = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
     const provider = input.provider;
     if (!PROVIDER_NAMES[provider]) throw new WorkforceError('bad_request', 'Choose a supported provider.');
     if (input.detected) return this.adoption.addAgain(provider, PROVIDER_NAMES[provider]!);
@@ -230,7 +230,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
       if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
-      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true);
+      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
     }
     const plan = input.planAccountId ? this.repo.get(input.planAccountId) : undefined;
     // 15.12.2026: a key shown under one plan login – checked before its key reaches the vault; display only, no routing.
@@ -268,18 +268,21 @@ export class AccountServiceImpl implements AccountServiceContract {
    * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code/Grok Build a terminal).
    * `page` (B-051 L4, only for the person's own UI – accounts.login/add): also the sign-in page the CLI printed. Agent tools
    * never ask for it: their output is stored with the run, and the page must stay in memory.
-   * B-091 `away`: the person started it on their phone and finishes it there (Codex: `code`, Claude Code: `paste` → loginCode).
+   * B-091 `away`: the person started it on their phone and finishes it there (Codex: `code`, Claude Code: `paste` → loginCode;
+   * with `returns`, the phone app that can listen: both by confirming alone → loginReturn).
    */
-  async login(id: string, options: { page?: boolean; away?: boolean; fresh?: boolean } = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
+  async login(id: string, options: { page?: boolean; away?: boolean; fresh?: boolean } & AwayAsk = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
     const account = await this.homes.forSignIn(this.require(id));
-    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options.fresh === true) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true);
+    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options.fresh === true) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
   }
 
   /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
   forSignIn(id: string): Promise<Account> { return this.homes.forSignIn(this.require(id), true); }
 
-  /** B-091: the code the Claude sign-in page showed the person, into the running away sign-in; ok = the account works now. */
+  /** What a phone answers its away sign-in with (B-091 the page's code, 2.1.110 the page's own answer), and the one it still has to; ok = signed in. */
   async loginCode(id: string, code: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code); }
+  async loginReturn(id: string, query: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.returned(id, query); }
+  pendingLogin(device: string): ({ id: string; url: string } & AwaySignIn) | undefined { return this.signIns.pending(device); }
 
   /**
    * Signs out through the CLI (Codex, Claude Code); ACP plans have none Workforce could start. A home of its own is the
@@ -318,12 +321,8 @@ export class AccountServiceImpl implements AccountServiceContract {
   private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
     this.resets.forget(account.id);
     this.repo.remove(account.id);
-    for (const key of dismissalKeys(account)) this.dismissed.add(key); // detection must not add it back (a twin's login is the kept row's); "Add again" undoes this
-    // the login itself, not only its folder: another home of it is not offered as new – the person's own Remove on every PC of the company
-    if (account.auth === 'cli' && account.email && !twinOf) {
-      const who = account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who;
-      this.dismissed.add(whoseKey(account.provider, account.email, who), !synced);
-    }
+    // detection must not add it back; a twin's login is the kept row's
+    this.dismissed.addAccount(account, twinOf ? undefined : { who: () => (account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who), everywhere: !synced });
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 
