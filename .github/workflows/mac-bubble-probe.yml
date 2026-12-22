@@ -1,0 +1,49 @@
+# Throwaway probe on a branch of its own (task 1.1.30): the floating bubble on a real Mac. No secret, no release.
+name: Mac bubble probe
+on:
+  push:
+    branches: ['ci/mac-bubble-probe']
+permissions:
+  contents: read
+jobs:
+  mac:
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+        ref: [main]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: src
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts && node node_modules/electron/install.js && node scripts/build.mjs
+        working-directory: src/apps/desktop
+      - run: |
+          swiftc probe/.github/bubble-probe/mouse.swift -o probe/.github/bubble-probe/mouse
+          cp probe/.github/bubble-probe/bubble-mac.probe.mjs src/apps/desktop/test/ui/
+      - run: sw_vers && git rev-parse HEAD && node --import ./test/ui/lib/env.mjs test/ui/bubble-mac.probe.mjs
+        working-directory: src/apps/desktop
+        env:
+          PROBE_TOOLS: ${{ github.workspace }}/probe/.github/bubble-probe
+          SHOTS: ${{ github.workspace }}/shots
+      - run: node --test --test-reporter=spec test/unit/main/bubble-owner.test.ts
+        if: always()
+        working-directory: src/apps/desktop
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots
