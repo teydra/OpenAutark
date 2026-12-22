@@ -129,7 +129,7 @@ test('the chosen model has no plan: another one answers at once, the chat says s
 
   await open(`#/team/${vera.id}`);
   await page.locator('.profile-why').waitFor({ timeout: 15_000 });
-  assert.equal(await page.locator('.profile-why').innerText(), 'Claude Opus 5.5 cannot run now (Plan A switched off) – GPT-6.1 Terra stands in');
+  assert.equal(await page.locator('.profile-why').innerText(), 'Claude Opus 5.5 cannot run now (Plan A switched off)');
   await shot('2-stand-in-profile');
   await open(`#/chat/${chat.id}`);
 

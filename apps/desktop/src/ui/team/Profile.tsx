@@ -20,7 +20,7 @@ import { pushToast, toastError } from '../lib/toasts.ts';
 import { useRoutePreview } from '../lib/route-preview.ts';
 import { withSelf } from '../lib/self-identity.ts';
 import { directReachable, openContext, openDirect } from '../chat/direct.ts';
-import { modelRow, runningModel, switchRequest } from './agent-model.ts';
+import { modelRow, runningModel, standInWhy, switchRequest } from './agent-model.ts';
 import { useModelRequest } from './use-model-request.ts';
 import { SystemPrompt } from './AgentTexts.tsx';
 import { Inline } from './Inline.tsx';
@@ -158,7 +158,7 @@ function Model(props: { agent: Agent; editable: boolean }) {
       {props.editable ? <Select class="set-select" label="Model" value={value} options={options} more={more} placeholder="–" onChange={save} />
         : <span>{[...options, ...more.options].find((entry) => entry.value === value)?.label ?? '–'}</span>}
     </div>
-    {next?.standIn && running === next.modelId && <div class="profile-why">{next.reason}</div>}
+    {next?.standIn && running === next.modelId && <div class="profile-why">{standInWhy(next.reason)}</div>}
   </>);
 }
 
