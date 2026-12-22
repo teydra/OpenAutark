@@ -134,7 +134,8 @@ async function askWeb(ctx: ToolContext, out: Outside, query: string): Promise<As
  * `wrong`: the second question, in the words of those for whom this work went wrong; its hits stand under a line of their own.
  */
 export async function askOutside(ctx: ToolContext, out: Outside, words: string, { wrong, limit = DEFAULT_HITS }: { wrong?: string; limit?: number } = {}): Promise<string> {
-  const safe = (question: string): string => { try { return ctx.services.secrets.redact(question); } catch { return question; } }; // a secret's value goes to no search engine; no vault: a fake
+  const vault: ToolContext['services']['secrets'] | undefined = ctx.services.secrets; // none: a test's fake
+  const safe = (question: string): string => (vault ? vault.redact(question) : question); // a secret's value goes to no search engine: if it cannot be masked, nothing is asked
   const query = safe(words), second = wrong && safe(wrong);
   const soon = AbortSignal.any([ctx.signal, AbortSignal.timeout(LOOK_MS)]);
   const [web, bad, repos] = await Promise.all([
