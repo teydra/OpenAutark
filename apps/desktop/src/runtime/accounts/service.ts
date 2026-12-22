@@ -41,7 +41,7 @@ import { CheckReadings } from './check-result.ts';
 import { SignIns, type AwayAsk } from './sign-in.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
-import { DismissedLogins, dismissalKeys, serverKey, whoseKey } from './dismissed.ts';
+import { DismissedLogins, serverKey } from './dismissed.ts';
 import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
 import { Adoption, CLI_PROVIDERS } from './adoption.ts';
@@ -279,11 +279,9 @@ export class AccountServiceImpl implements AccountServiceContract {
   /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
   forSignIn(id: string): Promise<Account> { return this.homes.forSignIn(this.require(id), true); }
 
-  /** B-091: the code the Claude sign-in page showed the person, into the running away sign-in; ok = the account works now. */
+  /** What a phone answers its away sign-in with (B-091 the page's code, 2.1.110 the page's own answer), and the one it still has to; ok = signed in. */
   async loginCode(id: string, code: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code); }
-  /** 2.1.110: the answer the sign-in page gave the phone app, on to the CLI that waits for it; ok = the account is signed in. */
   async loginReturn(id: string, query: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.returned(id, query); }
-  /** 2.1.110: the sign-in this phone started that still waits for the person. */
   pendingLogin(device: string): ({ id: string; url: string } & AwaySignIn) | undefined { return this.signIns.pending(device); }
 
   /**
@@ -323,12 +321,8 @@ export class AccountServiceImpl implements AccountServiceContract {
   private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
     this.resets.forget(account.id);
     this.repo.remove(account.id);
-    for (const key of dismissalKeys(account)) this.dismissed.add(key); // detection must not add it back (a twin's login is the kept row's); "Add again" undoes this
-    // the login itself, not only its folder: another home of it is not offered as new – the person's own Remove on every PC of the company
-    if (account.auth === 'cli' && account.email && !twinOf) {
-      const who = account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who;
-      this.dismissed.add(whoseKey(account.provider, account.email, who), !synced);
-    }
+    // detection must not add it back; a twin's login is the kept row's
+    this.dismissed.addAccount(account, twinOf ? undefined : { who: () => (account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who), everywhere: !synced });
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 

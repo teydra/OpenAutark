@@ -1,6 +1,6 @@
 // RPC contract part: providers and routing – accounts (detect, add, log in/out, install, Codex
 // resets, an endpoint test before adding), usage, the model catalog and policies, and routing previews.
-// Handlers: runtime/rpc/handlers/providers.ts.
+// Handlers: runtime/rpc/handlers/providers.ts, the sign-ins in sign-ins.ts.
 // Merged into Methods by module augmentation (split from methods.ts by area, 23.10.).
 // Owns: these method and event shapes. Never: behaviour.
 
