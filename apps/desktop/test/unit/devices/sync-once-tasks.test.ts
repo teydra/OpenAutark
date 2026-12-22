@@ -15,7 +15,7 @@ import { givePictureTask, PICTURE_TASK_KEY } from '../../../src/runtime/org/pict
 import { endSecondOnes } from '../../../src/runtime/tasks/once.ts';
 import { FEED_ORIGIN } from '../../../src/runtime/texts/tasks.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { SYSTEM_ID } from '../../../src/shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { ORIGINS, type Origin } from '../../../src/shared/model/origin.ts';
 import { isFinished } from '../../../src/shared/model/tasks.ts';
 import { RESOURCES } from '../store/helpers.ts';
@@ -49,10 +49,10 @@ async function twoPcs() {
   assert.deepEqual(b.faces().map((row) => [row.id, row.client_id]), [[task.id, null]], 'B has the task, without its key');
   assert.equal(b.open(), 0, 'she lives on A: B makes none');
   const move = () => { a.runsOn('dev_b'); b.runsOn('dev_b'); };
-  /** A task ends on `pc`, a minute later (the newer state of a row is the one that counts on both), and both know it. */
+  /** A task ends on `pc` – she finished it, or the person dropped it –, a minute later (the newer state of a row is the one that counts on both), and both know it. */
   const ends = async (pc: typeof a, id: string, status: 'done' | 'dropped') => {
     for (const each of [a, b]) each.h.clock.advance(60_000);
-    pc.h.tasks.update(id, { status }, SYSTEM_ID);
+    pc.h.tasks.finish(id, { status, summary: 'Ended.' }, status === 'dropped' ? HUMAN_ID : MARA);
     await settle();
     for (const each of [a, b]) assert.equal(each.h.tasks.get(id)?.status, status, `${each.id} knows how it ended`);
   };
