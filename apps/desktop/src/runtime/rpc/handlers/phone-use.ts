@@ -2,7 +2,8 @@
 // while that link stands (phone/app-driver.ts hears it on the bus) and gets my PCs back (this PC and my other PCs, never an
 // employer's or an employee's), so the phone tunnels to one that is online. identity-sync P8: the steps are calls to the
 // phone on that same link (devices/phones), its answers their replies – no phoneUse.reply method. Only for the paired
-// phone app itself (secure transport, a phone row with its key); so is
+// phone app itself (secure transport, a phone row with its key); so are phoneUse.agents – the phone's own switch
+// "Agents may work on this phone", which the phone holds by itself (Android AgentsHere) and the devices list shows –,
 // phone.forget – the phone app removes its own row (its Forget) – and phone.leave (its person leaves the company everywhere).
 // (the QR of a pairing code is remote.qr: shared/company/codes.ts codeLink, the PHONE_PAIR_LINK of shared/api/methods-phone.ts.)
 // F29 stage 1: each PC comes with its peer listener addresses, so the Android app reaches it directly when one answers.
@@ -15,6 +16,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { validAddress } from '../../devices/pair-proof.ts';
 import { MAX_ADDRESSES } from '../../devices/reach.ts';
 import { DevicesRepo, type DeviceRecord } from '../../devices/repo.ts';
+import type { DeviceMesh } from '../../devices/mesh.ts';
 import { bad, input, num, obj, onlyKeys, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -42,6 +44,16 @@ export function myPcs(s: Pick<RuntimeServices, 'db'>): PhonePc[] {
       const addresses = [...new Set(record.addresses.filter(validAddress))].slice(0, MAX_ADDRESSES);
       return { deviceId: record.id, name: record.name, fingerprint: record.fingerprint, publicKey: record.publicKey!, ...(addresses.length ? { addresses } : {}) };
     });
+}
+
+/** This PC's caps say which phones have their own switch, so every PC shows it as the phone's (DeviceCaps.switchPhones); phones gone from the list go. */
+function ownsSwitch(ctx: HandlerContext, deviceId: string): void {
+  const repo = new DevicesRepo(ctx.services.db);
+  const held = repo.self()?.caps.switchPhones ?? [];
+  if (held.includes(deviceId)) return;
+  const phones = new Set(repo.list({ kinds: ['phone'] }).map((phone) => phone.id));
+  const mesh = ctx.extras.mesh as typeof ctx.extras.mesh & Partial<Pick<DeviceMesh, 'updateSelf'>>; // compose/network.ts passes core.mesh
+  mesh.updateSelf?.({ caps: { switchPhones: [...held.filter((id) => phones.has(id)), deviceId] } });
 }
 
 export function register(table: HandlerTable): void {
@@ -90,6 +102,24 @@ export function register(table: HandlerTable): void {
     bus.emit('phoneUse.attached', { deviceId, on: true, ...(model ? { model } : {}), ...(screen ? { screen: { width: size('width'), height: size('height') } } : {}), ...(ready === undefined ? {} : { ready }) });
     ctx.signal.addEventListener('abort', () => bus.emit('phoneUse.attached', { deviceId, on: false }), { once: true });
     return { pcs: myPcs(ctx.services) };
+  });
+
+  table.add('phoneUse.agents', { agent: 'phone', params: {
+    type: 'object',
+    description: 'The paired phone itself: whether its person lets agents work on it (its own switch). news: they changed it there since this PC last heard.',
+    properties: { on: { type: 'boolean' }, news: { type: 'boolean' } },
+    required: ['on', 'news'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const deviceId = deviceOf(ctx);
+    const o = input(params);
+    const on = optBool(o, 'on') ?? bad('on', 'true or false');
+    const news = optBool(o, 'news') ?? bad('news', 'true or false');
+    const off = new DevicesRepo(ctx.services.db).get(deviceId)?.commOnly === true;
+    const next = news ? !on : off || !on; // without news an off stands, whoever said it: nothing goes on by itself
+    if (next !== off) ctx.extras.company.setCommOnly(deviceId, next);
+    ownsSwitch(ctx, deviceId);
+    return { on: !next };
   });
 
   // 3.4.13: the person's line from the bubble, for the ONE run that holds this phone (phone/bubble-input.ts): it goes to that run at
