@@ -34,9 +34,11 @@ declare module '../contracts.ts' {
     /**
      * B-083: `text` into the agent's running turn `runId` – its main lane's or a part's – at its next step: 'all' it has it,
      * 'refused' not yet (tried again while that turn runs; `onLost` runs when the turn ended without it), 'held' no such
-     * turn runs or its engine never steers.
+     * turn runs or its engine never steers. `text` as a function is read at each try; '' then: there is nothing left to
+     * say ('held'). `onTold` (a part's result: splits/gather.ts arrive) runs once a model request of that turn has the
+     * text – 'all' alone may mean offered –, and calls the model already chose still run.
      */
-    tell?(agentId: string, runId: string, text: string, onLost?: () => void): Promise<'all' | 'refused' | 'held'>;
+    tell?(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void): Promise<'all' | 'refused' | 'held'>;
   }
 }
 
@@ -153,18 +155,22 @@ export function switchLane(services: RuntimeServices, entry: RunEntry, target: {
 /**
  * B-083: Dispatcher.tell – `input.text` into the running turn `input.runId` (main lane or a part's) at its next step
  * (dispatch-steer.ts steerNote); a refused one is tried again while that turn runs (FoldRetries, `key` its own), and
- * `onLost` runs once that turn ended without taking it (it failed before its engine, ended first, or never steers).
+ * `onLost` runs once that turn ended without taking it (it failed before its engine, ended first, or never steers);
+ * `onTold` once a model request of it has the text.
  */
 export async function tellRun(
   host: { services: RuntimeServices; runs: RunningTurns; folds: FoldRetries }, key: string,
-  input: { agentId: string; runId: string; text: string }, onLost?: () => void,
+  input: { agentId: string; runId: string; text: string | (() => string) }, onLost?: () => void, onTold?: () => void,
 ): Promise<SteerResult> {
+  const { text } = input;
   const entry = host.runs.byRunId(input.runId);
-  if (!entry || entry.agentId !== input.agentId || entry.controller.signal.aborted || !input.text.trim()) return 'held';
+  if (!entry || entry.agentId !== input.agentId || entry.controller.signal.aborted || (typeof text === 'string' && !text.trim())) return 'held';
   const stillRunning = () => host.runs.byRunId(input.runId) === entry && !entry.controller.signal.aborted;
   let landed = false;
   const result = await host.folds.fold(key, async () => {
-    const tried = await steerNote(host.services, entry, input.text, stillRunning);
+    const words = typeof text === 'string' ? text : text();
+    if (!words.trim()) return 'held';
+    const tried = await steerNote(host.services, entry, words, stillRunning, onTold);
     if (tried === 'all') landed = true;
     return tried;
   }, stillRunning);

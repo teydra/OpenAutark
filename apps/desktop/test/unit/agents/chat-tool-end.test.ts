@@ -78,7 +78,7 @@ test('claude: the hook line and its answer – continue: false when a send asked
   const init = JSON.parse(chatEndInit());
   assert.equal(init.type, 'control_request');
   assert.equal(init.request.subtype, 'initialize');
-  assert.deepEqual(init.request.hooks.PostToolUse.map((hook: { matcher: string }) => hook.matcher), ['mcp__workforce__chat__send', 'mcp__workforce__tools__call']);
+  assert.deepEqual(init.request.hooks.PostToolUse.map((hook: { matcher: string }) => hook.matcher), ['mcp__workforce__chat__send', 'mcp__workforce__agents__split_tell', 'mcp__workforce__tools__call']);
   const callback = { type: 'control_request', request_id: 'cb_1', request: { subtype: 'hook_callback', callback_id: init.request.hooks.PostToolUse[0].hookCallbackIds[0], input: {} } };
   const yes = JSON.parse(chatEndAnswer(callback, () => true)!);
   assert.deepEqual(yes, { type: 'control_response', response: { subtype: 'success', request_id: 'cb_1', response: { continue: false, stopReason: 'sent' } } });
