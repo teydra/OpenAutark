@@ -31,12 +31,12 @@ tools)
     d=$W/voices/${v%%:*}; mkdir -p "$d"
     get "$HF/rhasspy/piper-voices/resolve/main/${v#*:}.onnx" -o "$d/v.onnx"; get "$HF/rhasspy/piper-voices/resolve/main/${v#*:}.onnx.json" -o "$d/v.onnx.json"
   done
-  A=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models # the app's own (shared/model/local-speech-models.ts)
+  A=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models # the app's own (shared/model/local-speech-models.ts; Parakeet as the release holds it since 14.12.2026)
   while read -r to folder sum; do
     get "$A/$folder.tar.bz2" -o "$W/down/m.tar.bz2"; echo "$sum  $W/down/m.tar.bz2" | sha256sum -c -
     mkdir -p "$W/$to"; tar -xjf "$W/down/m.tar.bz2" -C "$W/$to" --strip-components=1; rm "$W/down/m.tar.bz2"
   done <<'END'
-parakeet sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf
+parakeet sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1
 fastconformer sherpa-onnx-nemo-transducer-stt_de_fastconformer_hybrid_large_pc-int8 73b3cce9f94a19fc04bc54b55abd576b622e3925a84ddd554a95e5984bc11677
 END
   ;;
