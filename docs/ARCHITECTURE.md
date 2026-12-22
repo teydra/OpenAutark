@@ -405,7 +405,7 @@ watcher's ring and morning-pass timers §4.3).
   `accounts/failure.ts` `turnAccountUsable` with the catalog's models); no: nothing is claimed, the wakes stay due and
   the agent is held until an account or model event or one timer at the first account's free time hands it back (a
   split lane waits at the same gate). Owner 30.11.2026 ("the runtime does it when a subscription is used up, not the
-  chats; it never really aborts"): a turn that still meets an account outage mid-way first fails over to another
+  chats; it never really aborts"; since 22.12.2026 a person who waits in a chat reads it there once, `agents/held-line.ts`): a turn that still meets an account outage mid-way first fails over to another
   account inside the turn (`agents/turn.ts`); with none left its run ends 'interrupted', nothing goes to the chat (no
   failed bubble, no Paused line), and its own wake goes back with a restart line (after a tool with an unknown effect:
   "cut – I check what it already did") – due at once while the gate holds it, else after `againIn(attempts,
@@ -1595,7 +1595,17 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   file stays the fallback (no copy, or an app update with newer priors); at start `compose/services.ts` puts the stored
   copy in (`useStoredCopy`). A failure is logged and retried after 6 h; the fake engine and tests (`priceFeed: false`)
   fetch nothing.
-* **Routing** (`routing/router.ts`; KI-Runde 17.11.2026, B-092: **the model settles, only the effort moves per turn** –
+* **Routing** (`routing/router.ts`, whose header is the rule). A turn runs on the model named for it, else the agent's own, else
+  the company's, else the one its session is on, else the best connected one (14.12.2026). 22.12.2026 (2.1.112): when none of
+  the chosen model's accounts can run it, another connected model of any maker **stands in at once** (`routing/stand-in.ts`: on a
+  plan before a key, at least a strong one, whoever leads the strongest, the others good value, no hop from turn to turn) instead
+  of the turn waiting for days; the choice stays and is back with the first turn it can run. Only a pause of minutes is waited
+  out, a plan's quota that is just being read, and an outage of everything. The switch is one line in the chat
+  (`agents/route-line.ts`) and a line under the profile's model; when nothing can run, the chat where a person waits says so once
+  with what to do (`agents/held-line.ts`). What a company excludes (`models.setPolicy` without an agent, `avoid`: a connection, a
+  maker or a model id, `routing/policies.ts excludes`) is never chosen, named or stood in with; an agent's own `avoid` yields to
+  its own pin. A key the person entered runs agents' work after the plans without `allowPaidFallback` (`paid-lock.ts workCause`).
+  How it was until then (KI-Runde 17.11.2026, B-092: **the model settles, only the effort moves per turn** –
   measured 15.–17.11.: 177 model switches in 1,474 runs, 147 on a live one-hour cache, 60 % undone within two runs, and a
   model that comes back does not find its old cache), one route per turn in this order: category (the mode's, refined by a
   keyword table for generic modes) → candidates (connected, not excluded, capability needs, the agent's policy band; the
@@ -1676,7 +1686,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   be `off`. They live in `settings.json` section `routing` (shown as "Models", one comment line
   per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
   3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
-  pay-per-use key, no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
+  pay-per-use key (since 22.12.2026 except for agents' own work on a key the person entered, `workCause`), no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
   Codex past a used-up or unverified window), no account of unknown billing; API keys marked as plan credits can still spend paid credit and are blocked. The accounts are
   filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime,
   decisions, helpers) and checked again with the current setting right before every external request or job start; a

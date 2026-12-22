@@ -1,6 +1,6 @@
 // Task 3.4.60: the "too small" card's model list is the router's own answer to "can this model run now?" (routing/pool.ts
-// runnableNow, RPC models.runnable) – a model only a pay-per-use key runs while paid use is off is offered apart (it asks
-// "billed per use – allow?"), a paused account's model is not offered at all; and a start model that cannot run says why
+// runnableNow, RPC models.runnable) – a model only a login billed per use runs (a CLI signed in with an API key) while paid use is off is offered
+// apart (it asks "billed per use – allow?"), one on a key the person entered simply runs (22.12.2026), a paused account's model is not offered at all; and a start model that cannot run says why
 // in the route's reason (before: "pinned model unavailable" and nothing more).
 // Owns: these assertions only. Never: real engines, accounts or network.
 
@@ -23,7 +23,7 @@ const PRIORS = Priors.parse({
   ],
 });
 
-/** A plan (Codex) and a pay-per-use key (an OpenAI-compatible endpoint), paid use off. */
+/** A plan (Codex) and an entered key (an OpenAI-compatible endpoint), paid use off. */
 async function world() {
   const h = setup({ priors: PRIORS });
   h.settings.update({ routing: { allowPaidFallback: false } });
@@ -37,23 +37,27 @@ async function world() {
   return h;
 }
 
-test('3.4.60 runnableNow: the plan runs, the pay-per-use key is offered apart, a paused account is not offered', async () => {
+test('3.4.60 runnableNow: the plan and an entered key run, a CLI billed per use is offered apart, a paused account is not offered', async () => {
   const h = await world();
-  assert.deepEqual(runnableNow(h.services), { runs: [SOL], paid: [QWEN] });
+  assert.deepEqual(runnableNow(h.services), { runs: [SOL, QWEN], paid: [] });
   h.accounts.markLimited('acc_codex', T0 + 5 * 60_000);
-  assert.deepEqual(runnableNow(h.services), { runs: [], paid: [QWEN] }, 'paused: it cannot run now, so it is not offered');
+  assert.deepEqual(runnableNow(h.services), { runs: [QWEN], paid: [] }, 'paused: it cannot run now, so it is not offered');
+  h.accounts.remove('acc_codex');
+  h.accounts.upsert(account('acc_codex', 'codex', { plan: 'api' }), false);
+  assert.deepEqual(runnableNow(h.services), { runs: [QWEN], paid: [SOL] }, 'a CLI signed in with an API key');
   h.settings.update({ routing: { allowPaidFallback: true } });
-  assert.deepEqual(runnableNow(h.services), { runs: [QWEN], paid: [] }, 'once paid use is allowed it simply runs – asked once');
+  assert.deepEqual(runnableNow(h.services), { runs: [SOL, QWEN], paid: [] }, 'once paid use is allowed it simply runs – asked once');
 });
 
-test('6A5 a pinned model whose plan is used up waits for the window\'s reset, not for a 15-minute cooling after the limit error', async () => {
+test('6A5 a pinned model whose plan is used up, and nothing else to run: it waits for the window\'s reset, not for a 15-minute cooling after the limit error', async () => {
   const h = await world();
+  h.accounts.remove('acc_qwen');
   const reset = T0 + 3 * 24 * 3_600_000;
   h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 100, resetsAt: reset }] } }), false);
   h.accounts.markLimited('acc_codex', T0 + 15 * 60_000);
   const pinned = agent('ag_1', { modelPolicy: { pin: SOL, pinBy: { name: 'Person', at: T0 } } });
   const error = await h.router.route({ agent: pinned, mode: mode('chat'), conversationId: 'ch_1' }).then(() => undefined, (failure: { retryAfterMs?: number }) => failure);
-  assert.ok(error, 'the pinned model waits (no stand-in asked for)');
+  assert.ok(error, 'the pinned model waits');
   assert.equal(error.retryAfterMs, reset - T0, 'the gate wakes it once, at the reset – before 6A5 the cooling\'s 15 minutes would have been a loop');
 });
 

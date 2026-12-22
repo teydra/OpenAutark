@@ -1,5 +1,5 @@
 // The quiet switch line of one turn (RT5), for agents/turn.ts announceSwitch: a turn on another model than the last one says
-// why in the route's own words ("my model", "… – X stands in", "continues on my model"), an effort or temperature that was
+// why in the route's own words ("my model", "X cannot run now (…)" while another stands in), an effort or temperature that was
 // asked for says so; everything else shows in the live bar. postRunLine posts one quiet line of a run in its chat (the
 // agent's own, meta.fromRun) – turn.ts, and turn-attempt.ts for a switch inside the running turn (B-083).
 // Owns: which switch gets a line and posting a run's line. Never: routes or reads state.
@@ -22,12 +22,13 @@ export function routeLine(route: RouteDecision, modelName: string, from: SwitchF
   const effort = from !== undefined && from.effort !== route.effort && route.effortBy === 'request';
   const warmth = of.ownTemperature === true && from?.temperature !== route.temperature;
   if (!model && !effort && !warmth) return undefined;
-  const to = { modelName, effort: route.effort, temperature: route.temperature, sent: of.sent };
-  const why = model ? route.reason.split(' · ')[0] : effort ? 'effort asked for' : REQUESTED_WHY;
+  // the line names the model that stands in already, so its why is only what keeps the chosen one away
+  const [why, paid] = (model ? route.reason.split(' · ')[0] : effort ? 'effort asked for' : REQUESTED_WHY).split(` – ${modelName} stands in`);
+  const to = { modelName: paid ? `${modelName} (${paid.replace(/^, /, '')})` : modelName, effort: route.effort, temperature: route.temperature, sent: of.sent };
   return {
     text: switchText(of.agent, to, why),
     details: {
-      ...(from ? { from: from.modelId } : {}), to: route.modelId, effort: route.effort, reason: route.reason, by: route.by,
+      ...(from ? { from: from.modelId } : {}), to: route.modelId, effort: route.effort, reason: route.reason, by: route.by, ...(route.standIn ? { standIn: true } : {}),
       ...(route.temperature !== undefined ? { temperature: route.temperature, temperatureSent: of.sent === true } : {}),
     },
   };

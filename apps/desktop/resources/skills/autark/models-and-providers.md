@@ -132,11 +132,18 @@ routing.image  routing.video  routing.music  routing.sound
   while a Codex plan login is here.
 - `routing.voice` works while `voice.realtime` is `"auto"`: an OpenAI or OpenAI-compatible connection speaks OpenAI Realtime, a Google key speaks Gemini Live (`"google:gemini-3.8-live"`).
 - A call without a real-time model keeps talking through the Decisions model while the agent works (`voice.talker`, on by default).
-- `routing.allowPaidFallback` is the cost lock. `false` (the default): nothing billed beyond a plan runs – no pay-per-use
-  API key, no CLI signed in with an API key, no plan's paid extra usage – not by a retry, pin, stand-in, split or a model
-  chosen here. A plan with quota left takes over; with none the work waits (`paid_fallback_off`) and goes on at the reset
-  or once this is `true`. `true` lets paid accounts compete with plans on every turn. Money is the person's: I set `true`
-  only on their yes.
+- `routing.allowPaidFallback` is the cost lock. `false` (the default): agents work on plans, and on an API key the person
+  added themselves only when no plan can do it – adding it was their yes, switching that key off in Settings › Models takes it
+  back. Nothing else billed beyond a plan runs: no CLI signed in with an API key, no plan's paid extra usage, no picture, video
+  or speech on a key. With nothing left the work waits (`paid_fallback_off`) and goes on at the reset or once this is `true`.
+  `true` lets paid accounts compete with plans on every turn. Money is the person's: I set `true` only on their yes.
+- When a chosen model cannot run (its plan signed out, removed or used up for hours), another connected one takes the turn at
+  once: the strongest for whoever leads, a clever one of good value for the others. The chat says once which and why, the choice
+  stays, and the agent is back on it as soon as it can run.
+- What a company must never use for its agents: `wf call models.setPolicy '{"policy":{"avoid":["codex","gpt"]}}'`. A word is a
+  connection (`codex`), a maker (`gpt`, wherever it is hosted) or one model's id; nothing chosen, named or standing in gets past
+  it. The call replaces the company's list and its default `effort`; `{"policy":{}}` empties both. `models.list` names what is
+  left out. The media uses above are not touched by it.
 - `routing.notes` holds the person's own text for a model, by the name or id `models.list` shows: `{"Claude Opus 5.6": "for texts
   to clients"}`, one line of up to 200 characters, 50 models at most (in `settings.update`, `null` as the text takes one out). Every agent reads it in its model table and in
   `models.list` in place of Autark's own note, so "use X for …, not for …" from the person belongs here.

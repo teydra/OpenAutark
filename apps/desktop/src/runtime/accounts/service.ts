@@ -423,6 +423,7 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** A check in the monitor's queue whose result shows – a login that arrived from a linked PC (devices/sync/kinds/logins.ts). */
   checkNow(id: string): Promise<void> { return this.monitor.checkNow(id); }
+  reading(id: string): boolean { return this.monitor.reading(id); }
 
   /** Quota summaries; explicit refresh and activity share the automatic provider cadence (a window brought to the front is the person back: the working cadence, also while no turn runs). */
   async usage(refresh = false): Promise<UsageSummary[]> {

@@ -21,11 +21,12 @@ export function paidPickConfirm(name: string) {
 /**
  * The model an agent runs on right now (a catalog id): while a turn of its own runs, that turn's model (`now`). Between turns, one
  * with a pin of its own stands on what routing gives its next turn (`next`, a stand-in while the pin cannot run), else on the pin;
- * one without a pin on the model of its last request (`last`) and, if it has never run, on the one its next turn would use.
+ * one without a pin on the model of its last request (`last`) and, if it has never run or another model stands in from now on
+ * (`standIn`, 22.12.2026), on the one its next turn would use.
  * Undefined while none of these is known.
  */
-export function runningModel(input: { now?: string; pin?: string; last?: string; next?: string }): string | undefined {
-  const pinned = !!input.pin && input.pin !== 'auto';
+export function runningModel(input: { now?: string; pin?: string; last?: string; next?: string; standIn?: boolean }): string | undefined {
+  const pinned = input.standIn || (!!input.pin && input.pin !== 'auto');
   return (input.now ?? (pinned ? input.next ?? input.pin : input.last ?? input.next)) || undefined;
 }
 

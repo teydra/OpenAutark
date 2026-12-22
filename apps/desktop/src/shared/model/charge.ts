@@ -5,7 +5,7 @@
 // runtimes and keyless servers are free; every other sign-in is a plan – Codex, Claude Code and the ACP CLIs (Gemini CLI,
 // Copilot, Kimi Code) alike. Plus the UI's "first usable account" of a model (SG cost-guide labels) and which accounts
 // can hold plan credits at all, and (17.11.2026) which plan can go on past its limit on the provider's extra usage.
-// Owns: this rule. Never: I/O, prices, or which account a turn really gets (routing).
+// Owns: this rule and what an entered key is. Never: I/O, prices, or which account a turn really gets (routing).
 
 import type { Account } from './providers.ts';
 
@@ -22,6 +22,10 @@ const PAID_AUTH: ReadonlySet<string> = new Set(['api_key', 'env']);
  *  person's own switch says so; without it such a key stays pay-per-use. Claude Code with a Console key joins once its engine reports "Credit balance is too low" as a limit (today a
  *  plain failure, so a used-up login would never cool and stay the routed work plan). */
 const CREDIT_PROVIDERS: ReadonlySet<string> = new Set(['anthropic', 'openai', 'compatible']);
+
+/** A key someone entered as a model account (or its environment variable): it is there to be used, so work runs on it without a
+ *  second yes (owner 22.12.2026). A key Autark merely found is no account until a person adds it. */
+export const enteredKey = (account: Pick<Account, 'auth'>): boolean => PAID_AUTH.has(account.auth);
 
 export function accountCharge(account: Pick<Account, 'auth' | 'provider' | 'plan' | 'credits'> | undefined): AccountCharge {
   if (!account) return 'plan';

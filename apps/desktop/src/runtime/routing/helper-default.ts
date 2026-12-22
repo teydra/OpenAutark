@@ -7,6 +7,7 @@ import type { ModelInfo } from '../../shared/model/providers.ts';
 import { isChatModel } from '../../shared/model/models-uses.ts';
 import { headroom } from '../accounts/candidates.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import { defaultPolicy, excludes } from './policies.ts';
 import { modelAccess, runnableEntries, tierRank, type PoolEntry } from './pool.ts';
 
 /** A plan with less quota left than this (percent) is kept for agent work. */
@@ -37,7 +38,8 @@ export function smallModel(s: Pick<RuntimeServices, 'accounts' | 'clock'>, entri
 export function helperModel(s: RuntimeServices): { model: ModelInfo; accountId?: string } | undefined {
   try {
     const access = modelAccess(s, new Set(), 'decision');
-    const pick = smallModel(s, runnableEntries(s.catalog.list().filter(isChatModel), access.autoFor));
+    const out = defaultPolicy(s)?.avoid ?? [];
+    const pick = smallModel(s, runnableEntries(s.catalog.list().filter((model) => isChatModel(model) && !excludes(out, model)), access.autoFor));
     return pick ? { model: pick.model, accountId: pick.accounts[0].id } : undefined;
   } catch { return undefined; }
 }

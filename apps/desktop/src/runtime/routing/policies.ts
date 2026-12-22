@@ -4,6 +4,8 @@
 //   chat         → none: a chat carries no model choice (15.12.2026); the agent's own model or the AI's own pick decides
 //   global      → kv ns 'routing', key 'default_policy' – effort and avoid for every agent; the default model is the
 //                  Work use, Settings.routing.work (a global setPolicy with a pin writes it there)
+// `avoid` names models, connections or makers ("codex", "openai", "gpt" – excludes below). What the global one names, no
+// agent here gets, whatever is chosen, runs or could stand in (22.12.2026, 2.1.112); an agent's own yields to its own pin.
 // Owns: validation of ModelPolicy input, set per scope, the PolicyApi factory for RPC and effectivePolicy.
 // Never: routes (router.ts does).
 
@@ -14,6 +16,7 @@ import type { Effort, ModelInfo, ModelPolicy } from '../../shared/model/provider
 import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
 import { normalizeEffort } from '../models/efforts.ts';
+import { makerOf } from './pins.ts';
 
 export interface PolicyScope {
   agentId?: string;
@@ -133,6 +136,16 @@ export interface EffectivePolicy {
   agentEffort?: Effort;
   defaultEffort?: Effort;
   avoid: string[];
+  /** The company's part of `avoid`: no pin or named model opens it. */
+  excluded: string[];
+}
+
+/** One of `words` names `model`: its id, the connection it runs on ("codex") or its maker ("gpt", also behind a reseller: "openai/…"). */
+export function excludes(words: readonly string[], model: Pick<ModelInfo, 'id' | 'provider' | 'model'>): boolean {
+  return words.some((word) => {
+    const name = word.toLowerCase();
+    return word === model.id || name === model.provider || name === makerOf(model) || model.model.toLowerCase().startsWith(`${name}/`);
+  });
 }
 
 export function effectivePolicy(services: RuntimeServices, agent: Agent): EffectivePolicy {
@@ -144,5 +157,6 @@ export function effectivePolicy(services: RuntimeServices, agent: Agent): Effect
     ...(own.account ? { account: own.account } : {}),
     agentEffort: own.effort, defaultEffort: global.effort,
     avoid: [...new Set([...(own.avoid ?? []), ...(global.avoid ?? [])])],
+    excluded: global.avoid ?? [],
   };
 }

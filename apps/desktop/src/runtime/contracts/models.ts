@@ -141,6 +141,8 @@ export interface AccountService {
   dispose?(): Promise<void>;
   /** Reads one account's state and limits now, in the monitor's queue (B-075: a login that came from another PC; optional so simple fakes stay valid). */
   checkNow?(id: string): Promise<void>;
+  /** Its state and limits are being read now, or next in the monitor's queue: routing waits a moment for it (optional so simple fakes stay valid). */
+  reading?(id: string): boolean;
   /** The account, moved to a home of its own first when another person may run the one it has: before a linked PC's other login is written (optional so simple fakes stay valid). */
   forSignIn?(id: string): Promise<Account>;
 }

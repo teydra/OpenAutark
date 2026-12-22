@@ -109,11 +109,10 @@ test('the plan is used up: the part runs on the prepaid credits, the pay-per-use
   assert.deepEqual(h.started, ['acc_prepaid']);
 });
 
-test('the same key without the mark stays locked: the part waits for the plan, as before', async () => {
+test('the same key without the mark runs too: a key the person entered is there to be used (22.12.2026)', async () => {
   const h = await world(true, false);
   await h.run('run_unmarked');
-  assert.deepEqual(h.started, []);
-  assert.match(h.ends[0]?.error ?? '', /paid_fallback_off/);
+  assert.deepEqual(h.started, ['acc_prepaid']);
 });
 
 test('the actual HTTP adapter sends on the prepaid key once the plan is used up', async () => {

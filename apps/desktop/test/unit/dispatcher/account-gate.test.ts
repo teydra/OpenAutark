@@ -4,8 +4,8 @@
 //    again at 06:02, 06:06, 06:14 and 06:30 – now no turn starts before the lock ends or an account event;
 //  - company-5: one agent's mail ran 151 times in three days, 30 minutes apart, on "No model is connected" – now the
 //    chat-free run makes no attempt at all until an account can run it.
-// Also: the gate takes exactly what routing takes (a model's own window, no listed model), held work writes nothing into a
-// chat (owner 30.11.2026: the runtime handles it, not the chats), an account event hands the held back at once, a turn that
+// Also: the gate takes exactly what routing takes (a model's own window, no listed model, a model that stands in), held work
+// says so once where a person waits (22.12.2026, agents/held-line.ts), an account event hands the held back at once, a turn that
 // met an outage puts its wake back due at once (one way back; a failure with an account still usable waits the doubling
 // pause) and a chat that moved on drops it, a split lane waits at the same gate.
 // Owns: these assertions only. Never: real engines, routing or timers.
@@ -39,8 +39,8 @@ function rig(agents: number | string[] = ['ag_tom']) {
   h.services.accounts = { list: () => state.accounts, candidates: (engine: EngineId, name?: string) => selectCandidates(state.accounts, engine, h.clock.now(), name) } as unknown as AccountService;
   h.services.catalog = { list: () => state.models } as unknown as ModelCatalog;
   // The fake plans carry no quota reading: these tests consent to paid use; the cost lock's own test switches it off.
-  const paid = { allowed: true };
-  h.services.settings = { get: () => ({ profile: { name: 'Lena', timezone: 'UTC' }, routing: { allowPaidFallback: paid.allowed } }) } as unknown as typeof h.services.settings;
+  const paid: { allowed: boolean; work?: string } = { allowed: true };
+  h.services.settings = { get: () => ({ profile: { name: 'Lena', timezone: 'UTC' }, routing: { allowPaidFallback: paid.allowed, work: paid.work } }) } as unknown as typeof h.services.settings;
   const gateTimers = new FakeTimers();
   const dispatcher = new DispatcherImpl({ services: () => h.services, executor: h.executor, timers: gateTimers });
   h.services.dispatcher = dispatcher;
@@ -136,7 +136,7 @@ test('the gate takes exactly what routing takes: an available model on an accoun
   assert.equal(turnAccountFreeAt([account('acc_cc', 'claude', { state: 'cooling', coolingUntil: now + HOUR })], now, [sonnet]), now + HOUR);
 });
 
-test('held work writes nothing into the chat or the task – no Paused line, no bubble; both lines run in one turn once the plan is free', async () => {
+test('held work says so once in the chat, in the system\'s words with what to do – not at every message, no bubble of the agent; both lines run in one turn once the plan is free', async () => {
   const h = rig();
   h.state.accounts = [account('acc_cc2', 'claude', { label: 'Claude Code 2', ...usedUp(h.clock.now() + 7 * HOUR) })];
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
@@ -147,11 +147,45 @@ test('held work writes nothing into the chat or the task – no Paused line, no 
   h.chats.send({ conversationId: chat.id, body: 'And the appendix', authorId: 'human' });
   await flush();
   assert.equal(h.executor.calls.length, 0);
-  const said = h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.authorId === 'ag_tom' || /Paused|continues by itself/.test(message.body));
-  assert.deepEqual(said, [], 'the runtime waits, the chat hears nothing of it');
+  const lines = h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.meta.status?.details?.noModel !== undefined);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0]!.body, /^tom cannot answer yet\. .*Claude Code 2 used up until .+\. Sign in to or connect another account in Settings → Models\. The answer follows by itself as soon as a model can run\.$/i);
+  assert.deepEqual(h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.authorId === 'ag_tom'), [], 'the agent itself said nothing');
   h.upsert([account('acc_cc2', 'claude')]);
   await flush();
   assert.equal(h.executor.calls.length, 1, 'it runs the moment the plan is free');
+  await h.dispatcher.stop();
+});
+
+test('a pause of a few minutes says nothing in the chat: the turn goes on by itself', async () => {
+  const h = rig();
+  h.state.accounts = [account('acc_cc', 'claude', { state: 'cooling', coolingUntil: h.clock.now() + 3 * MIN })];
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  h.dispatcher.start();
+  h.chats.send({ conversationId: chat.id, body: 'Summarize the report', authorId: 'human' });
+  await flush();
+  assert.equal(h.executor.calls.length, 0);
+  assert.equal(h.chats.messages(chat.id, { limit: 50 }).some((message) => message.meta.status?.details?.noModel !== undefined), false);
+  h.clock.advance(3 * MIN);
+  h.gateTimers.fire();
+  await flush();
+  assert.equal(h.executor.calls.length, 1);
+  await h.dispatcher.stop();
+});
+
+test('2.1.112: work that waited for a chosen model without a plan (before the update) runs at the start, on a model that stands in', async () => {
+  const h = rig();
+  Object.assign(h.paid, { allowed: false, work: 'claude:sonnet' });
+  const week = { readAt: h.clock.now(), windows: [{ name: 'week', usedPercent: 10 }] };
+  h.state.accounts = [account('acc_cc', 'claude', { state: 'needs_login' }), account('acc_codex', 'codex', { limits: week } as Partial<Account>)];
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  h.chats.send({ conversationId: chat.id, body: 'Summarize the report', authorId: 'human' });
+  h.wakes.wake({ agentId: 'ag_tom', reason: 'message', conversationId: chat.id });
+  h.clock.advance(3 * 24 * HOUR); // days on the old version
+  h.dispatcher.start();
+  await flush();
+  assert.equal(h.executor.calls.length, 1);
+  assert.equal(h.chats.messages(chat.id, { limit: 50 }).some((message) => message.meta.status?.details?.noModel !== undefined), false, 'nothing held: no line');
   await h.dispatcher.stop();
 });
 
@@ -289,11 +323,10 @@ test('08.12.2026: an agent with nothing due is not said to wait; paid use off is
   assert.equal(h.dispatcher.heldWork('ag_tom'), undefined, 'held at the gate, but no work waits');
 
   h.paid.allowed = false;
-  h.state.models = [model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5')];
-  h.state.accounts = [account('acc_key', 'anthropic')];
+  h.state.accounts = [account('acc_cli', 'codex', { plan: 'api' })]; // the CLI is signed in with an API key
   h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
   await flush();
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Waiting for claude-sonnet-5: only paid use could run it, and it is switched off.', taskIds: [], paid: true });
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Waiting for gpt-6.1-sol: only paid use could run it, and it is switched off.', taskIds: [], paid: true });
   await h.dispatcher.stop();
 });
 
@@ -352,15 +385,14 @@ test('a services record without accounts or a catalog never holds (tests, a runt
   await h.dispatcher.stop();
 });
 
-test('the cost lock (main 0.3.27): while paid use is off a used-up plan with only a pay-per-use key holds the agent; switching paid use on hands it back', async () => {
+test('the cost lock (main 0.3.27): while paid use is off a used-up plan with only a CLI login billed per use holds the agent; switching paid use on hands it back', async () => {
   const h = rig(['ag_tom']);
   h.paid.allowed = false;
-  h.state.models.push(model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5'));
-  h.state.accounts = [account('acc_cc', 'claude', usedUp(h.clock.now() + 10 * HOUR)), account('acc_key', 'anthropic')];
+  h.state.accounts = [account('acc_cc', 'claude', usedUp(h.clock.now() + 10 * HOUR)), account('acc_cli', 'codex', { plan: 'api' })];
   h.dispatcher.start();
   h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
   await flush();
-  assert.equal(h.executor.calls.length, 0, 'the key would only be refused (paid_fallback_off): no turn, the wake stays due');
+  assert.equal(h.executor.calls.length, 0, 'the login would only be refused (paid_fallback_off): no turn, the wake stays due');
   assert.equal(h.dispatcher.accountsUsable('ag_tom'), false);
   h.paid.allowed = true;
   h.bus.emit('settings.updated', {} as never);

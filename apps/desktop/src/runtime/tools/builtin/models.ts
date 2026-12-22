@@ -13,7 +13,7 @@ import type { Effort, ModelInfo, RouteDecision } from '../../../shared/model/pro
 import { CATEGORIES } from '../../models/priors.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { modelList } from '../../routing/model-list.ts';
-import { effectivePolicy } from '../../routing/policies.ts';
+import { effectivePolicy, excludes } from '../../routing/policies.ts';
 import { routeOrder } from '../../routing/pins.ts';
 import { catalogModel, setNextRoute, setTaskRoute, type NextRoute } from '../../agents/next-route.ts';
 import { dropAsk } from '../../agents/model-ask.ts';
@@ -99,7 +99,7 @@ const setModel = defineTool<SetArgs>({
     } else if (wanted) {
       const info = catalogModel(ctx.services.catalog, wanted, routeOrder(ctx.services));
       if (typeof info === 'string') return failure(info);
-      if (effectivePolicy(ctx.services, ctx.agent).avoid.includes(info.id)) return failure(`${info.name} is excluded by my model policy.`);
+      if (excludes(effectivePolicy(ctx.services, ctx.agent).avoid, info)) return failure(`${info.name} is excluded by my model policy.`);
       model = info;
       next.pin = info.id;
       next.pinBy = { name: ctx.agent.name, at: ctx.services.clock.now(), self: true };

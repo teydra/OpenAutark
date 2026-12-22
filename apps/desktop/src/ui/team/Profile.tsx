@@ -139,26 +139,27 @@ function AgentState({ agent }: { agent: Agent }) {
   return line ? <div class="profile-row profile-state"><span class={`profile-dot status-${presence.key}`} aria-hidden="true" />{line}</div> : null;
 }
 
-/** One row: the model the agent runs on right now (agent-model.ts runningModel); a pick is asked of the agent and shows once it runs. */
+/** One row: the model the agent runs on right now (agent-model.ts runningModel), under it why while it only stands in; a pick is asked of the agent and shows once it runs. */
 function Model(props: { agent: Agent; editable: boolean }) {
   const { agent } = props;
   const pin = agent.modelPolicy?.pin;
   const now = ownRun(agent.id);
   const last = useModelRequest(agent.id, true)?.part;
   const ready = accounts.value.filter((account) => isHealthy(account, Date.now(), pin)).map((account) => account.id).join(); // a used-up plan stays in models.value
-  const next = useRoutePreview(agent.id, undefined, [pin, last?.runId, models.value, settings.value, ready])?.modelId;
-  const running = runningModel({ now: now?.model, pin, last: last?.model, next });
+  const next = useRoutePreview(agent.id, undefined, [pin, last?.runId, models.value, settings.value, ready]);
+  const running = runningModel({ now: now?.model, pin, last: last?.model, next: next?.modelId, standIn: next?.standIn });
   const { value, options, more } = modelRow(models.value, running, [now, last].find((run) => run?.model === running)?.modelName);
   const save = (model: string) => {
     void rpc.call('models.setPolicy', switchRequest(agent.id, agent.modelPolicy, model)).catch((error) => toastError(error, 'Could not save the model'));
   };
-  return (
+  return (<>
     <div class="profile-row profile-divider profile-field">
       <span>Model</span>
       {props.editable ? <Select class="set-select" label="Model" value={value} options={options} more={more} placeholder="–" onChange={save} />
         : <span>{[...options, ...more.options].find((entry) => entry.value === value)?.label ?? '–'}</span>}
     </div>
-  );
+    {next?.standIn && running === next.modelId && <div class="profile-why">{next.reason}</div>}
+  </>);
 }
 
 /** The voice it speaks with in calls and speech files (its speed stays); no row while the company has no voice for calls. */

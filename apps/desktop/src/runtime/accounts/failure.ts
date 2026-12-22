@@ -30,7 +30,8 @@
 //     said (overloaded, a 5xx, a 429) cools at once, as before;
 //   anything else unavailable (overload, a CLI that could not start, a rejected or missing
 //     API key – 401/403 may concern one model only; B-059: a provider overloaded or unreachable,
-//     engines/provider-outage.ts) → a short cooling;
+//     engines/provider-outage.ts) → a short cooling; failing again after it, with no success between, is no short pause any
+//     more: LIMIT_COOLDOWN_MS each time, so another model stands in (22.12.2026, 2.1.112: routing/router.ts waits out only a short one);
 //   a timeout is the turn's own (B-075: a cold Codex app-server that did not open the thread in time) → nothing.
 // B-080: a failure of our own engine process (the local app-server not answering in time or its connection closing while a turn
 // opened or started – details.local –, a stall – details.stalled)
@@ -77,6 +78,8 @@ export const GONE_MODEL_MS = 24 * 60 * 60_000;
 const attached = new WeakMap<object, ReloginService>();
 /** 22.4.6: a cloud account's requests that got no answer at all, in a row (by account id); a success resets it. */
 const noAnswers = new Map<string, number>();
+/** Until when an account cooled after its last overload; a success ends it. Failing again once that is over is a lasting outage. */
+const overloadedUntil = new Map<string, number>();
 /** The no-answers in a row that make an outage: then the short cooling (see the header). */
 export const NO_ANSWERS_TO_COOL = 3;
 export function attachRelogin(accounts: object, relogin: ReloginService): () => void {
@@ -152,7 +155,6 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
     const inRow = (noAnswers.get(account.id) ?? 0) + 1;
     noAnswers.set(account.id, inRow);
     if (inRow < NO_ANSWERS_TO_COOL) return failure; // still an overload for the caller: one failover; the account stays 'ok', its wake backs off (againAt)
-    noAnswers.delete(account.id); // an outage: the short cooling below; the count starts again after it
   }
   const now = deps.clock.now();
   if (failure === 'limit') {
@@ -161,7 +163,9 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   }
   if (result.error?.details?.local === true || result.error?.details?.stalled === true) return failure; // B-080: our own engine process
   if (result.error?.details?.switchedOff === true) return failure; // 25.11.2026: the person's own switch – the account is off, not cooling (turn-attempt.ts, stall-watch.ts cutSwitchedOff)
-  const wait = result.error?.retryAfterMs ?? (failure === 'limit' ? LIMIT_COOLDOWN_MS : OVERLOAD_COOLDOWN_MS);
+  const lasting = failure === 'overload' && (overloadedUntil.get(account.id) ?? now) < now;
+  const hint = result.error?.retryAfterMs ?? (failure === 'limit' ? LIMIT_COOLDOWN_MS : OVERLOAD_COOLDOWN_MS);
+  const wait = Math.max(MIN_COOLDOWN_MS, lasting ? LIMIT_COOLDOWN_MS : 0, hint, failure === 'overload' ? (overloadedUntil.get(account.id) ?? 0) - now : 0);
   const daily = failure === 'limit' ? dailyWindow(result, model, now) : undefined;
   if (daily && daily.windows[0].name !== '1d' && deps.accounts.updateLimits) { // the model's own: the account serves the others
     deps.accounts.updateLimits(account.id, daily);
@@ -171,7 +175,8 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   // normal retry/display but invalidate their eligibility to open the prepaid exception until a fresh provider read.
   const prior = failure === 'overload' || failure === 'signed_out' ? deps.accounts.get(account.id)?.limits : undefined;
   const unverified = prior?.accountWideReadAt ? { ...prior, accountWideReadAt: undefined } : undefined;
-  deps.accounts.markLimited(account.id, now + Math.max(MIN_COOLDOWN_MS, wait), daily ?? unverified);
+  if (failure === 'overload') overloadedUntil.set(account.id, now + wait);
+  deps.accounts.markLimited(account.id, now + wait, daily ?? unverified);
   return failure;
 }
 
@@ -214,6 +219,7 @@ function reportBilling(deps: Pick<FailureDeps, 'notifications'>, account: Accoun
 /** 06.12.2026: a turn succeeded on `account` – a hold it carried (the provider's refusal) is over. Errors of the account service propagate. */
 export function recordAccountSuccess(deps: { accounts: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'setHold'>> }, account: Pick<Account, 'id'>): void {
   noAnswers.delete(account.id); // 22.4.6: the no-answers in a row end
+  overloadedUntil.delete(account.id);
   if (deps.accounts.get(account.id)?.hold) deps.accounts.setHold?.(account.id);
 }
 

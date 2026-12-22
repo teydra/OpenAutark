@@ -3,13 +3,14 @@
 // Owner 30.11.2026: "the runtime does all of it when a subscription is used up, not the chats – the AI keeps running and
 // starts again by itself the moment it works again; it never really aborts." So the dispatcher asks this gate before it
 // claims an agent's wakes or starts a part on a split lane: would the router find a route for it now (routing/router.ts
-// choose – its model, the accounts, the cost lock)? Closed: nothing is claimed – the wakes stay due, the agent is held. No
-// line goes to the person (no Paused line, no failed bubble): the wait shows as a status that names the model and why
-// (STATUS.md, root/status.ts; the `open` list of agent.activity, rpc/handlers/org.ts openWorkOf) – `changed` has it sent.
+// choose – its model or one that stands in, the accounts, the cost lock)? Closed: nothing is claimed – the wakes stay due,
+// the agent is held. The wait shows as a status that names the model and why (STATUS.md, root/status.ts; the `open` list of
+// agent.activity, rpc/handlers/org.ts openWorkOf) – `changed` has it sent – and, since 22.12.2026 (2.1.112), as one calm
+// line in the chat where a person waits for the answer (held-line.ts).
 // The one listener: an account upserted or removed, the models, the settings or an agent changed, or the one timer at the
 // moment the route's error says it goes on – every held agent that can run then is handed back to the dispatcher at once.
 // A services record without accounts or a catalog (a test harness, a runtime still building) never holds.
-// Owns: the held agents, why they wait, that listener and timer. Never: claims or changes a wake, writes into a chat, or polls.
+// Owns: the held agents, why they wait, that listener and timer. Never: claims or changes a wake, or polls.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { engineFor } from '../accounts/candidates.ts';
@@ -23,6 +24,7 @@ import { choose } from '../routing/router.ts';
 import { backAt, pausedOnly } from '../routing/unfit.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
+import { sayHeld } from './held-line.ts';
 import { SessionStore } from './sessions.ts';
 import { DueTimer } from '../people/due-timer.ts';
 import type { Timers } from '../flow/timers.ts';
@@ -138,7 +140,9 @@ export class AccountGate {
     this.telling = true;
     queueMicrotask(() => {
       this.telling = false;
-      if (this.offs.length) this.changed();
+      if (!this.offs.length) return;
+      for (const id of this.held) { const why = this.waits(id); if (why) sayHeld(this.services(), id, why); }
+      this.changed();
     });
   }
 
