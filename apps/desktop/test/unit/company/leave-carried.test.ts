@@ -19,7 +19,7 @@ import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-clien
 import { Meeting } from '../../../src/runtime/devices/rendezvous/service.ts';
 import { createLeaving } from '../../../src/runtime/company/compose.ts';
 import type { Leaving } from '../../../src/runtime/company/leaving.ts';
-import { PARCEL_MS, parcelsDir, type Parcel } from '../../../src/runtime/company/parcels.ts';
+import { PARCEL_MS, parcelsDir, parcelsFor, phoneHeard, type Parcel } from '../../../src/runtime/company/parcels.ts';
 import type { Leave } from '../../../src/shared/company/index.ts';
 import { startRelay, type RelayHandle } from '../rendezvous/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
@@ -206,6 +206,24 @@ test('a phone hears it from the PC that carries it, answers and is told no more;
   await until('the parcel is done', () => !parcels(pa).length);
 });
 
+test('a phone whose companies share one device key: another company of the PC names the leave to it, and its word there counts', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const pa = stage.pc(a);
+  const [phone, other] = [await stage.world.add('Phone', 'http://10.0.0.8:47812', { setUp: false }), await stage.world.add('Other', 'http://10.0.0.9:47812', { setUp: false })]; // for their keys
+  a.repo.upsert({ id: 'dev_phone0000000001', name: 'Phone', kind: 'phone', role: 'client', fingerprint: phone.identity.fingerprint, publicKey: phone.company.selfKey, addresses: [], caps: {}, status: 'offline', self: false, pairedAt: a.clock.now() - 1_000 });
+  await pa.leaving.leaveAll();
+  const now = a.clock.now();
+  const [named] = parcelsFor(pa.dir, phone.company.selfKey, now);
+  assert.deepEqual(named, { ...parcels(pa)[0].leave, company: a.company.keys.pub()! });
+  assert.deepEqual(parcelsFor(pa.dir, other.company.selfKey, now), [], 'no other phone hears of it');
+  phoneHeard(pa.dir, other.company.selfKey, named, now);
+  phoneHeard(pa.dir, phone.company.selfKey, { ...named, at: named.at + 1 }, now);
+  phoneHeard(pa.dir, phone.company.selfKey, {}, now);
+  assert.deepEqual(targets(pa), [phone.company.selfKey], 'another phone\'s word, or about another leave, changes nothing');
+  phoneHeard(pa.dir, phone.company.selfKey, named, now);
+  assert.deepEqual(parcels(pa), [], 'told: the parcel is done');
+});
 test('another person\'s PC hears it, keeps the company and passes the leave on; one of them is enough, and a member who left loses their access', async (t) => {
   const stage = await Stage.open(t);
   const a = await stage.add('Alpha', 'http://10.0.0.1:47812');

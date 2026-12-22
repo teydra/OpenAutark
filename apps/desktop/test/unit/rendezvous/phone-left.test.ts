@@ -1,7 +1,8 @@
 // {t:'left'} (21.12.2026, rendezvous/phone.ts): a phone whose person left the company on all their devices. Its live
 // channel hears the frame, then ends (tellLeft) – another phone's stays; a named phone that links later – its row still
 // giving it a scope, or removed – hears it once and is refused (4003), nothing reaches the phones' links; a removed phone
-// no leave names is refused in the handshake as before and hears nothing. The phone side is the current app's handshake.
+// no leave names is refused in the handshake as before and hears nothing. A linked phone that asks for its companies hears
+// which others its person left (parcels.ts), and says when it has one. The phone side is the current app's handshake.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -13,6 +14,7 @@ import { dial } from '../../../src/shared/link/index.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { PhoneBridge, relayPhone } from '../../../src/runtime/devices/rendezvous/phone.ts';
+import type { Leave } from '../../../src/shared/company/index.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { fakeHost, memoryDb, silentLog } from '../devices/fakes.ts';
@@ -57,14 +59,17 @@ async function desk(t: { after(fn: () => unknown): void }) {
   const records = new Map<string, DeviceRecord>();
   const left = new Set<string>();
   const may = new Set<string>();
+  const carried = new Map<string, Array<Leave & { company: string }>>();
+  const heard: unknown[] = [];
   const leave = { user: 'human', keys: ['A'.repeat(43)], at: 1, by: 'B'.repeat(43), sig: 'C'.repeat(86) };
   const bridge = new PhoneBridge({
     identity: pc, log: silentLog, phone: (fp) => records.get(fp), left: (key) => (left.has(key) ? leave : undefined),
     links: { add: () => { linked++; return true; }, may: (id) => may.has(id) },
+    carried: (key) => carried.get(key) ?? [], carriedHeard: (key, { user, at, by }) => { heard.push([key, user, at, by]); },
   });
   t.after(() => bridge.closeAll());
   const known = (record: DeviceRecord, scope = true) => { records.set(record.fingerprint, record); if (scope) may.add(record.id); return record; };
-  return { bridge, known, left, leave, linked: () => linked };
+  return { bridge, known, left, leave, carried, heard, linked: () => linked };
 }
 
 test('a live phone channel hears {t:\'left\'} with the leave, then ends; another phone\'s channel stays', async (t) => {
@@ -133,4 +138,32 @@ test('a removed phone no leave names is refused in the handshake and hears nothi
   await linkedOne.accepted;
   assert.equal(linked(), 1, 'a phone no leave names links as before');
   assert.deepEqual(await linkedOne.heard(), []);
+});
+
+test('a linked phone that asks for its companies hears which others its person left, and says when it has one', async (t) => {
+  const { bridge, known, carried, heard, leave } = await desk(t);
+  const who = await identity('Pixel');
+  const other = await identity('Tablet');
+  const link = async (dev: DeviceIdentity) => {
+    const [phoneEnd, pcEnd] = socketPair();
+    void bridge.accept(pcEnd, known(phoneRecord(dev))).catch(() => undefined);
+    const channel = await dial(phoneEnd, dev, { expect: () => true, signal: AbortSignal.timeout(5_000) });
+    const got: unknown[] = [];
+    channel.onMessage((value) => { got.push(value); });
+    await settle();
+    return { channel, got };
+  };
+  const one = { ...leave, company: 'D'.repeat(43) };
+  carried.set(b64url(who.publicKey), [one]);
+  const phoneOne = await link(who);
+  const phoneTwo = await link(other);
+  void phoneOne.channel.send({ t: 'companies', have: [] });
+  void phoneTwo.channel.send({ t: 'companies', have: [] });
+  await settle();
+  assert.deepEqual(phoneOne.got, [{ t: 'companies', companies: [], left: [one] }]);
+  assert.deepEqual(phoneTwo.got, [{ t: 'companies', companies: [] }], 'another phone: the answer as before');
+  void phoneOne.channel.send({ t: 'carriedHeard', user: one.user, at: one.at, by: one.by });
+  await settle();
+  assert.deepEqual(heard, [[b64url(who.publicKey), one.user, one.at, one.by]], 'under the key of the channel, not one the phone names');
+  assert.equal(phoneOne.channel.closed, false, 'the company on screen stays linked');
 });

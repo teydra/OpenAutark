@@ -14,7 +14,8 @@
      phoneuse/BubbleSettings, Android's "Additional settings in the app") with its one enable notification (which opens the in-app disclosure
      UseDisclosure first) and the AI's question as a notification with ✓ / ✕ (phoneuse/AskNotice, not exported), an agent's
      ring as an incoming call notice with Accept / Decline (CallNotice, not exported), the crash report that needs no PC (CrashReport: the last uncaught exception's trace, shown on
-     the next start), the person's browser for a plan's sign-in (PhoneSignIn: its page opens there, over the app), and plain http only to the app's own 127.0.0.1 entrance. A theme switch (uiMode) recreates the
+     the next start), the job that tells a PC a kept "All my devices" (LeaveJob, kept over a restart: RECEIVE_BOOT_COMPLETED),
+     the person's browser for a plan's sign-in (PhoneSignIn: its page opens there, over the app), and plain http only to the app's own 127.0.0.1 entrance. A theme switch (uiMode) recreates the
      activity on purpose, so the night theme applies. Never: embedded credentials, SMS or notification-listener access. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
@@ -38,6 +39,7 @@
          KeepAlive holds the mediaProjection type meanwhile. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -91,6 +93,7 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <service android:name=".KeepAlive" android:exported="false" android:foregroundServiceType="remoteMessaging|microphone|mediaProjection|phoneCall" />
+        <service android:name=".LeaveJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The agent's ring as Android's own call (CallConnectionService/AutarkConnection): Telecom binds it; nothing else may. -->
         <service android:name=".CallConnectionService" android:exported="true" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
             <intent-filter>
