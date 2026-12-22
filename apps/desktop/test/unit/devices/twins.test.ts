@@ -28,6 +28,15 @@ test('a row nothing ever linked from goes, whether it was made before or after t
   assert.deepEqual(ends(row('a'), row('b', { addedAt: T + DAY })), [], 'two that never linked: nobody knows which one is used');
 });
 
+test('a row this PC heard of just now gets its time, whatever the clock of the PC that made it says', () => {
+  const used = row('used', { addedAt: T + DAY, linkedAt: T + 3 * DAY, knownAt: T + DAY, online: true });
+  const heard = (extra: Partial<TwinRow>) => row('heard', { knownAt: T + 3 * DAY - SETTLE_MS, ...extra });
+  assert.deepEqual(ends(used, heard({ addedAt: T + 2 * DAY })), [], 'made long ago by a slow clock');
+  assert.deepEqual(ends(used, heard({ addedAt: T })), [], 'also when that clock says it is the older one');
+  assert.deepEqual(ends(used, heard({ addedAt: T, knownAt: T + 3 * DAY - SETTLE_MS - 1 })), ['heard>used'], 'then it goes');
+  assert.deepEqual(ends(used, row('before', { addedAt: T, knownAt: T })), ['before>used'], 'the older one by both clocks goes at once');
+});
+
 test('both stay where they are not surely one device of one person', () => {
   const used = row('used', { addedAt: T + DAY, linkedAt: T + 2 * DAY });
   assert.deepEqual(ends(used, row('other', { mark: 'N' })), [], 'two phones of one model');

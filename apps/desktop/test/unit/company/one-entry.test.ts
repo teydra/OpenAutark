@@ -94,6 +94,28 @@ test('the phone keeps the id it uses now when two entries become one, also when 
   }
 });
 
+test('a PC whose clock runs ahead does not end the entry the phone was given just now', async () => {
+  const w = world();
+  const { a } = await companyOf(w);
+  const fast = await makePc(w, 'Fast clock', 'http://10.0.0.3:47812');
+  await join(fast, a);
+  later(HOUR, fast);
+  const mark = await phone('one');
+  const old = await pair(a, { about: { mark } });
+  await level(a, fast);
+  await link(fast, old, mark);
+  later(HOUR, a, fast);
+  await unlink(fast, old);
+  const fresh = await pair(a, { about: { mark } });
+  await level(a, fast);
+  await level(a, fast);
+  for (const pc of [a, fast]) assert.deepEqual(phonesOf(pc), [old, fresh], `${pc.dev.name}: the new one gets its time`);
+  later(1000, a, fast);
+  await link(a, fresh, mark);
+  await level(a, fast);
+  for (const pc of [a, fast]) assert.deepEqual(phonesOf(pc), [fresh], `${pc.dev.name}: and is the one that stays`);
+});
+
 test('two phones of one model stay two, and so does one phone two people use', async () => {
   const { a, b } = await company();
   const [one, two] = [await phone('one'), await phone('two')];
@@ -236,6 +258,10 @@ test('a sibling company ends the entry its phone never used, by its keys; one th
   await level(one, two);
   assert.deepEqual(phonesOf(one), [fresh]);
   await link(one, fresh, mark); // its next link names the key it had before
+  await level(one, two);
+  assert.deepEqual(phonesOf(two), [orphan, alike, live], 'heard of only now: it gets its time');
+  later(SETTLE_MS + 1000, one, two);
+  await link(two, live);
   await level(one, two);
   assert.deepEqual(phonesOf(two), [alike, live], 'the leftover went, the other Pixel stays');
 });

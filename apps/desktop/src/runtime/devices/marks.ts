@@ -30,9 +30,11 @@ const PAIRING_MS = 60_000;
 /** A row that ended this shortly after another one of its name was made was replaced by it at the Accept ("Replace the old …"). */
 const REPLACED_MS = 10_000;
 
-/** What is kept for a device key; `at`: when the mark was said, `linkedAt`: when it was last known to be linked. */
-export interface MarkEntry { mark?: string; at?: number; linkedAt?: number; into?: string }
+/** What is kept for a device key, by this PC's clock; `at`: when the mark was said, `linkedAt`: when it was last known to be linked, `knownAt`: when this PC first heard anything about the key. */
+export interface MarkEntry { mark?: string; at?: number; linkedAt?: number; knownAt?: number; into?: string }
 interface Told extends MarkEntry { key: string }
+/** The same on the wire: how long ago instead of when, because two PCs' clocks may be hours apart. */
+interface Sent { key: string; mark?: string; saidAgo?: number; linkedAgo?: number; into?: string }
 
 export interface MarksDeps {
   db: Db;
@@ -53,15 +55,15 @@ export interface MarksDeps {
 }
 
 const isKey = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
-const isTime = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
+const isAge = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 /** An entry from another PC, every field checked; undefined: none. */
 function readTold(value: unknown, now: number): Told | undefined {
-  const { key, mark, at, linkedAt, into } = (value ?? {}) as Record<keyof Told, unknown>;
+  const { key, mark, saidAgo, linkedAgo, into } = (value ?? {}) as Record<keyof Sent, unknown>;
   if (!isKey(key)) return undefined;
   return {
-    key, ...(isMark(mark) ? { mark, at: isTime(at) ? Math.min(at, now) : 0 } : {}),
-    ...(isTime(linkedAt) ? { linkedAt: Math.min(linkedAt, now) } : {}), ...(isKey(into) && into !== key ? { into } : {}),
+    key, ...(isMark(mark) ? { mark, at: isAge(saidAgo) ? Math.max(0, now - saidAgo) : 0 } : {}),
+    ...(isAge(linkedAgo) && linkedAgo < now ? { linkedAt: now - linkedAgo } : {}), ...(isKey(into) && into !== key ? { into } : {}),
   };
 }
 
@@ -183,7 +185,10 @@ export class DeviceMarks {
 
   // ---------------------------------------------------------------- keeping and telling
 
-  private put(key: string, entry: MarkEntry): void { new KvRepo(this.deps.db).set(MARKS_NS, key, entry, this.deps.clock.now()); }
+  private put(key: string, entry: MarkEntry): void {
+    const now = this.deps.clock.now();
+    new KvRepo(this.deps.db).set(MARKS_NS, key, { knownAt: now, ...entry }, now);
+  }
 
   private linked(key: string | undefined): void { if (key) this.put(key, { ...this.of(key), linkedAt: this.deps.clock.now() }); }
 
@@ -200,9 +205,9 @@ export class DeviceMarks {
   }
 
   /** The entries of the list, live rows first; a device linked here now is in use now. */
-  private all(): Told[] {
+  private all(): Sent[] {
     const devices = [...this.deps.numbers()?.devices({ withRemoved: true }) ?? []].sort((a, b) => (b.removedAt ?? Infinity) - (a.removedAt ?? Infinity) || b.n - a.n);
-    const told: Told[] = [];
+    const told: Sent[] = [];
     for (const device of devices) {
       if (!device.key || told.length >= MOST) continue;
       const entry = this.told(device.key, device);
@@ -211,10 +216,15 @@ export class DeviceMarks {
     return told;
   }
 
-  private told(key: string, device = this.deps.numbers()?.deviceByKey(key)): Told | undefined {
-    const entry = this.of(key);
+  private told(key: string, device = this.deps.numbers()?.deviceByKey(key)): Sent | undefined {
+    const { mark, at = 0, linkedAt, into } = this.of(key);
+    if (!mark && !linkedAt && !into) return undefined;
     const online = device?.ref !== undefined && device.removedAt === undefined && this.deps.mesh.online(device.ref);
-    return entry.mark || entry.linkedAt || entry.into ? { key, ...entry, ...(online ? { linkedAt: this.deps.clock.now() } : {}) } : undefined;
+    const ago = (time: number) => Math.max(0, this.deps.clock.now() - time);
+    return {
+      key, ...(mark ? { mark, saidAgo: ago(at) } : {}), ...(into ? { into } : {}),
+      ...(online ? { linkedAgo: 0 } : linkedAt ? { linkedAgo: ago(linkedAt) } : {}),
+    };
   }
 
   private tell(key: string): void {
@@ -222,7 +232,7 @@ export class DeviceMarks {
     if (entry) this.send([...this.linkedPcs].filter((id) => this.deps.mesh.online(id)), [entry]);
   }
 
-  private send(to: readonly string[], marks: Told[]): void {
+  private send(to: readonly string[], marks: Sent[]): void {
     if (marks.length) for (const id of to) void this.deps.mesh.call(id, MARKS_METHOD, { marks }).catch(() => undefined); // an older PC does not know it
   }
 
@@ -270,14 +280,14 @@ export class DeviceMarks {
   }
 
   private row(device: DeviceEntry): TwinRow {
-    const { mark, linkedAt } = this.of(device.key!);
+    const { mark, linkedAt, knownAt } = this.of(device.key!);
     const record = device.ref ? this.deps.repo.get(device.ref) : undefined;
     const seenAt = record?.lastSeenAt !== undefined && record.lastSeenAt > device.addedAt + PAIRING_MS ? record.lastSeenAt : undefined;
     const self = device.key === this.deps.selfKey;
     const online = !self && device.ref !== undefined && this.deps.mesh.online(device.ref);
     return {
       key: device.key!, user: device.user, kind: device.kind as TwinRow['kind'], addedAt: device.addedAt, self, online,
-      ...(mark ? { mark } : {}), ...(seenAt !== undefined ? { seenAt } : {}),
+      ...(mark ? { mark } : {}), ...(seenAt !== undefined ? { seenAt } : {}), ...(knownAt !== undefined ? { knownAt } : {}),
       ...(online ? { linkedAt: this.deps.clock.now() } : linkedAt !== undefined ? { linkedAt } : {}),
     };
   }

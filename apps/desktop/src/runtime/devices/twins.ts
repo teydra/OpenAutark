@@ -19,6 +19,8 @@ export interface TwinRow {
   linkedAt?: number;
   /** When it was last seen, for a row from before links were kept: that speaks for the row (it was in use), never against another. */
   seenAt?: number;
+  /** When this PC first heard of it, by its own clock: `addedAt` is from the clock of the PC that let the device in. */
+  knownAt?: number;
   /** Linked with this PC now. */
   online?: boolean;
   /** This PC itself: never ended from here. */
@@ -40,8 +42,9 @@ function left(old: TwinRow, kept: TwinRow): boolean {
   if (old.self || old.online || kept.linkedAt === undefined) return false;
   const used = Math.max(old.linkedAt ?? 0, old.seenAt ?? 0);
   if (used) return used < kept.linkedAt && used <= kept.addedAt + (old.kind === 'phone' ? SETTLE_MS : 0);
-  // never used: made before the one in use, or given to the device long enough ago while it went on with the one it had
-  return old.addedAt <= kept.addedAt || kept.linkedAt > old.addedAt + SETTLE_MS;
+  // never used: made before the one in use, as this PC saw it too, or known long enough while the device went on with the one it had
+  if (old.addedAt <= kept.addedAt && (old.knownAt ?? -1) < (kept.knownAt ?? 0)) return true;
+  return kept.linkedAt > Math.max(old.addedAt, old.knownAt ?? 0) + SETTLE_MS;
 }
 
 /** The rows that end, each with the row that stays for the same device; the same answer on every PC that knows the same. */
