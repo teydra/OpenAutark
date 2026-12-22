@@ -160,9 +160,9 @@ export function promptOverAdb(deps: PromptOverAdbDeps): NonNullable<PhonePromptL
 
     /** Starts the helper; a PromptLook instead when this phone goes another way. */
     async function start(seen: PromptSeen): Promise<Helper | PromptLook> {
-      const kept = seen === 'sheet'; // no need to ask for its version
-      const version = kept ? undefined : await android();
-      if (version !== undefined && version < KEPT_OUT) return { by: 'app', hidden: false };
+      const kept = seen === 'sheet', version = await android();
+      // Its version decides: a sheet without its field may just be sliding in there.
+      if (version !== undefined && version < KEPT_OUT) return { by: 'app', hidden: kept };
       const link = await phones.adbLink?.(serial, true) ?? {}; // throws where any step on this phone would be refused
       if (link.adb === undefined || link.shown === undefined) {
         // Seen with its field, or of an unknown version: the app may still get through, as before.

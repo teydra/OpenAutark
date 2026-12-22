@@ -131,8 +131,8 @@ test('Android 17: phone.act enters the lock screen\'s pattern in the prompt over
 });
 
 test('Android 14 to 16: the app goes in itself, and the ADB link is not even asked for', async () => {
-  for (const android of ['14', '16']) {
-    const h = await phone({ android, app: OPEN, link: () => assert.fail('no link needed') });
+  for (const [android, app] of [['14', OPEN], ['16', OPEN], ['16', SHEET]] as const) { // the last: read while it slid in
+    const h = await phone({ android, app, link: () => assert.fail('no link needed') });
     const { said } = await h.enter();
     assert.match(said, /Android's own prompt has closed/);
     assert.equal(h.f.gestures.length, 1);
