@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BEHIND_SHOW_MS, behindSince, syncHealth } from '../../../src/runtime/devices/sync/health.ts';
-import { deviceHint } from '../../../src/ui/settings/connect-text.ts';
+import { deviceState } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
 import { link, makePc, Net, settle } from './sync-net.ts';
@@ -49,7 +49,7 @@ test('the device line: not up to date since its last link-up once the lag is old
   assert.equal(behindSince(a.h.db, away.n, away.linkedAt! + BEHIND_SHOW_MS - 1), undefined, 'normal syncing: no flicker');
   assert.equal(behindSince(a.h.db, away.n, away.linkedAt! + BEHIND_SHOW_MS), away.linkedAt);
   const row = { id: 'dev_b', name: 'dev_b', kind: 'pc', status: 'online', self: false, behindSince: away.linkedAt } as Device;
-  assert.equal(deviceHint(row, () => undefined, () => '14:02'), 'PC · Online · Not up to date since 14:02');
-  assert.equal(deviceHint({ ...row, kind: 'phone', lastSeenAt: 1 }, () => undefined, () => '14:02'), 'Phone · Last used 14:02 · Not up to date since 14:02');
-  assert.equal(deviceHint({ ...row, status: 'offline' }, () => undefined, () => '14:02'), 'PC · Not reachable', 'not reachable already says it');
+  assert.equal(deviceState(row, () => '14:02').text, 'Connected now · Not up to date since 14:02');
+  assert.equal(deviceState({ ...row, kind: 'phone', lastSeenAt: 1 }, () => '14:02').text, 'Last seen 14:02 · Not up to date since 14:02');
+  assert.equal(deviceState({ ...row, status: 'offline' }, () => '14:02').text, 'Not reachable', 'not reachable already says it');
 });

@@ -3,7 +3,7 @@
 // the interface says "Open the HTTPS address" there), computed from the handler table with the rule the server enforces
 // (table.ts scopeDenial). The UI gates its controls with it instead of guessing from the platform or keeping a list of its
 // own (Einfach-Runde 2). One handler for everyone (point 22): a person's session names them, and without the right to start
-// chats it holds no chats.create, so their app offers no "+ Chat" that would be refused.
+// chats it holds no chats.create, so their app offers no "+ Chat" that would be refused. `device` (2.1.163): the device asking.
 // Owns: that projection. Never: grants anything – the server still checks every call.
 
 import type { MethodName, SessionInfo } from '../../../shared/api/methods.ts';
@@ -38,15 +38,16 @@ function methodsFor(table: HandlerTable, scope: ClientScope, also: (method: stri
 export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Person): SessionInfo {
   const methods = methodsFor(table, scope, (method) => !person || method !== 'chats.create' || person.scopes.startChats);
   const voice = methods.allowedMethods.includes('voice.transcribe') ? { voicedWindow: true as const } : {};
+  const asking = scope.kind !== 'owner' && scope.deviceId ? { device: scope.deviceId } : {}; // so a phone finds itself in the devices list
   if (person) {
     return {
-      kind: 'person', secure: scope.kind === 'person' && scope.secure === true, capabilities: OLD_CAPABILITIES.person,
+      ...asking, kind: 'person', secure: scope.kind === 'person' && scope.secure === true, capabilities: OLD_CAPABILITIES.person,
       ...methods, ...voice,
       person: { id: person.id, name: person.name, title: person.title, scopes: person.scopes, role: person.role === 'ceo' ? 'ceo' : 'member' },
     };
   }
   const kind = scope.kind === 'owner' ? 'owner' : 'device';
-  return { kind, secure: secureScope(scope), ...methods, ...voice, capabilities: OLD_CAPABILITIES[kind] };
+  return { ...asking, kind, secure: secureScope(scope), ...methods, ...voice, capabilities: OLD_CAPABILITIES[kind] };
 }
 
 export function register(table: HandlerTable): void {

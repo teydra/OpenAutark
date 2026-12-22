@@ -6,7 +6,7 @@
 //   helper takes it because the PC pinned my phones (wake.ts wakeFileFor).
 // - The kept list: the last live device list (with each PC's wake key) in this device's IndexedDB (DEVICES_KEY), shown
 //   while the PC does not answer – as "unreachable": no PC is this page's own or online then, so each can be woken.
-// Owns: the list's order, which PC can be woken and the way a wake takes, the kept list and its unreachable view.
+// Owns: the order of the devices of one person (whose they are: device-people.ts), which PC can be woken and the way a wake takes, the kept list and its unreachable view.
 // Never: holds a private key or a token (the list carries public keys only), or wakes anything but the PC asked for.
 
 import { signal } from '@preact/signals';

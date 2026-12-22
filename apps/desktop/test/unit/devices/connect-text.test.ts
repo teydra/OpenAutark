@@ -2,16 +2,16 @@
 // groups of three; what "Enter a code" holds – typed groups or the QR's link, the ninth digit checked before anything is
 // sent; the ID rows' hint with the meeting server's state; what this device's own request shows in each state (the
 // 4-digit code only while it waits and once there is one; no name field anywhere); the words of a device
-// asking here ("as Anna's device" / "as a device of the company", "waits on Tower"); and a device row's hint (an
-// employee's PC names its person, a PC that said goodbye says what it does). A synced folder's words: each copy, the whole, a conflict's choices.
+// asking here ("as Anna's device" / "as a device of the company", "waits on Tower"); and a device row's two lines (connected now
+// or when it was last seen, a PC that said goodbye says what it does; what the device is). A synced folder's words: each copy, the whole, a conflict's choices.
 // No text names one device "the PC".
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, codeDigits, deviceHint, folderHint, groupDigits, idHint, incomingWords, inviteHint, joinCodeHint, joinLine, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, versionsHint,
-  COMPANY_ID_HINT, ENTER_CODE_HINT, JOIN_MADE_HINT, MY_ID_HINT, UPDATE_BACK_MS,
+  acceptDeviceLine, awayText, codeDigits, deviceFacts, deviceState, folderHint, groupDigits, hereMark, idHint, incomingWords, inviteHint, joinCodeHint, joinLine, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, versionsHint,
+  COMPANY_ID_HINT, ENTER_CODE_HINT, JOIN_MADE_HINT, MY_ID_HINT, PHONE_IN_USE_MS, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { FolderMember, FolderVersion } from '../../../src/shared/model/folders.ts';
@@ -126,49 +126,55 @@ test('no join text names one device "the PC" or "your PC"', () => {
   for (const text of texts) assert.doesNotMatch(text, /\b(the|your|this) PC\b/i, text);
 });
 
-test('device hints: this PC, a phone, the CEO\'s PC and an employee\'s PC', () => {
-  const base: Device = { id: 'dev_a', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false };
-  const time = () => '14:02';
-  assert.equal(deviceHint({ ...base, self: true }, () => undefined, time), 'Your PC', 'these tests run as the phone (settings/place.ts)');
-  assert.equal(deviceHint({ ...base, kind: 'phone', lastSeenAt: 1 }, () => undefined, time), 'Phone · Last used 14:02');
-  assert.equal(deviceHint(base, () => undefined, time), 'PC · Online');
-  // a row from before the numbers: an employee's PC by its person
-  assert.equal(deviceHint({ ...base, personId: 'per_anna', status: 'offline', lastSeenAt: 1 }, (id) => (id === 'per_anna' ? 'Anna' : undefined), time), 'PC · Anna · Not reachable · Last seen 14:02');
+const row = (extra: Partial<Device> = {}): Device => ({ id: 'dev_a', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false, ...extra });
+const clock = () => '14:02';
+const NOW = 10_000_000;
+const state = (extra: Partial<Device>, page: { here?: boolean; open?: boolean } = {}) => { const { dot, text } = deviceState(row(extra), clock, { now: NOW, ...page }); return [dot, text]; };
+
+test('a device row says connected now, else when it was last seen', () => {
+  assert.deepEqual(state({ self: true }), ['online', 'Connected now']);
+  assert.deepEqual(state({}), ['online', 'Connected now']);
+  assert.deepEqual(state({ status: 'connecting' }), ['connecting', 'Connecting…']);
+  assert.deepEqual(state({ status: 'offline', lastSeenAt: 1 }), ['offline', 'Last seen 14:02']);
+  assert.deepEqual(state({ status: 'offline' }), ['offline', 'Not reachable']);
+});
+
+test('a phone is connected while it signs in or answers over its connection; one never in contact says so', () => {
+  const phone = { kind: 'phone' as const, status: 'offline' as const };
+  assert.deepEqual(state({ ...phone, lastSeenAt: NOW - 1000 }), ['online', 'Connected now']);
+  assert.deepEqual(state({ ...phone, lastSeenAt: NOW - PHONE_IN_USE_MS }), ['offline', 'Last seen 14:02']);
+  assert.deepEqual(state({ ...phone, lastSeenAt: 1, link: { rttMs: 20, at: NOW - 15_000 } }), ['online', 'Connected now'], 'connected for hours: its last answer counts, not its sign-in');
+  assert.deepEqual(state(phone), ['offline', 'Not seen yet']);
+});
+
+test('the device in the hand is connected exactly while its page is', () => {
+  assert.deepEqual(state({ kind: 'phone', lastSeenAt: 1 }, { here: true, open: true }), ['online', 'Connected now'], 'whatever the list last heard');
+  assert.deepEqual(state({ kind: 'phone', lastSeenAt: NOW }, { here: true, open: false }), ['offline', 'Not connected']);
+  assert.deepEqual([hereMark('phone'), hereMark('browser'), hereMark('pc')], ['This phone', 'This browser', 'This PC']);
 });
 
 // 7-2.4: the row says how the live link runs – straight (direct, WebRTC) or through the meeting server.
-test('device hints name the connection type of a live link', () => {
-  const base: Device = { id: 'dev_a', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false };
-  const time = () => '14:02';
-  assert.equal(deviceHint({ ...base, via: 'direct' }, () => undefined, time), 'PC · Online · Direct link');
-  assert.equal(deviceHint({ ...base, via: 'rtc' }, () => undefined, time), 'PC · Online · Direct link');
-  assert.equal(deviceHint({ ...base, via: 'tunnel' }, () => undefined, time), 'PC · Online · Through the meeting server');
-  assert.equal(deviceHint({ ...base, via: 'tunnel', status: 'offline', lastSeenAt: 1 }, () => undefined, time), 'PC · Not reachable · Last seen 14:02', 'no route without a live link');
-});
-
-// identity-sync P4: each row says whose device it is – its user as the numbers island names them (the legend's name).
-test('device hints name the user a device belongs to (Device.userName), before the person of an old row', () => {
-  const base: Device = { id: 'dev_a', n: 3, user: 2, userName: 'Anna', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false };
-  const time = () => '09:12';
-  assert.equal(deviceHint({ ...base, lastSeenAt: 1 }, () => undefined, time), 'Phone · Anna · Last used 09:12');
-  assert.equal(deviceHint({ ...base, kind: 'pc', self: true, userName: 'Noah' }, () => undefined, time), 'Your PC · Noah');
-  assert.equal(deviceHint({ ...base, kind: 'pc', personId: 'per_old' }, () => 'Old name', time), 'PC · Anna · Online', 'the numbers win over the old person link');
-  assert.equal(deviceHint({ ...base, kind: 'pc', status: 'offline', away: { reason: 'quit', at: 1 } }, () => undefined, time, 2), 'PC · Anna · App closed · 09:12');
+test('the quiet line: what it is, the day it was added beside a twin, and how a live link runs', () => {
+  assert.deepEqual(deviceFacts(row({ self: true })), ['Your PC'], 'these tests run as the phone (settings/place.ts)');
+  assert.deepEqual(deviceFacts(row({ self: true }), { here: true }), ['PC'], 'the mark says "This PC" already');
+  assert.deepEqual(deviceFacts(row({ kind: 'phone' }), { added: '3 Dec' }), ['Phone', 'Added 3 Dec']);
+  assert.deepEqual(deviceFacts(row({ kind: 'browser' })), ['Browser']);
+  assert.deepEqual(deviceFacts(row({ via: 'direct' })), ['PC', 'Direct link']);
+  assert.deepEqual(deviceFacts(row({ via: 'rtc' })), ['PC', 'Direct link']);
+  assert.deepEqual(deviceFacts(row({ via: 'tunnel' })), ['PC', 'Through the meeting server']);
+  assert.deepEqual(deviceFacts(row({ via: 'tunnel', status: 'offline' })), ['PC'], 'no route without a live link');
 });
 
 // Sicher-Runde 19.11.2026: a PC that said goodbye (device.bye) reads what it is doing, not "Not reachable".
-test('device hints after a goodbye: app closed, updating (and not back), signed out; online again: the plain line', () => {
-  const base: Device = { id: 'dev_a', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: {}, status: 'offline', self: false, lastSeenAt: 1 };
-  const time = () => '14:02';
-  const at = 1_000_000;
-  assert.equal(deviceHint({ ...base, away: { reason: 'quit', at } }, () => undefined, time, at + 60_000), 'PC · App closed · 14:02');
-  assert.equal(deviceHint({ ...base, away: { reason: 'update', at } }, () => undefined, time, at + 60_000), 'PC · Updating… · since 14:02');
-  assert.equal(deviceHint({ ...base, away: { reason: 'update', at } }, () => undefined, time, at + UPDATE_BACK_MS), 'PC · Not back after its update · 14:02');
-  assert.equal(deviceHint({ ...base, away: { reason: 'session-end', at } }, () => undefined, time, at), 'PC · Signed out or shut down · 14:02');
-  assert.equal(deviceHint({ ...base, status: 'online', away: { reason: 'quit', at } }, () => undefined, time, at), 'PC · Online');
-  assert.equal(awayText({ status: 'offline' }, time), '');
+test('after a goodbye: app closed, updating (and not back), signed out; online again: the plain line', () => {
+  const away = (reason: 'quit' | 'update' | 'session-end', ago: number) => state({ status: 'offline', lastSeenAt: 1, away: { reason, at: NOW - ago } });
+  assert.deepEqual(away('quit', 60_000), ['offline', 'App closed · 14:02']);
+  assert.deepEqual(away('update', 60_000), ['offline', 'Updating… · since 14:02']);
+  assert.deepEqual(away('update', UPDATE_BACK_MS), ['offline', 'Not back after its update · 14:02']);
+  assert.deepEqual(away('session-end', 0), ['offline', 'Signed out or shut down · 14:02']);
+  assert.deepEqual(state({ away: { reason: 'quit', at: NOW } }), ['online', 'Connected now']);
+  assert.equal(awayText({ status: 'offline' }, clock), '');
 });
-
 const copy = (name: string, extra: Partial<FolderMember> = {}): FolderMember => ({ id: `m_${name}`, device: `dev_${name}`, name, path: `/${name}`, online: true, files: 3, waiting: 0, problems: 0, ...extra });
 
 test("a device's copy of a synced folder in a word or two: up to date only when it is there, works, has read its files and misses none", () => {
