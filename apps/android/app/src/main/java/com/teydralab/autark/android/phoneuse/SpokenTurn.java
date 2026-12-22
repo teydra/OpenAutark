@@ -26,8 +26,9 @@ final class SpokenTurn {
         void ready();
         /** Says the line aloud (or shows it); spoken() follows once it was said. */
         void say(String line);
-        /** Starts the call in this chat, or joins the meeting there. */
-        void call(String chat, String name);
+        /** Starts the call in this chat, or joins the meeting there. `before`: what was dictated ahead of it and stays in the
+         *  bubble's line, or null. */
+        void call(String chat, String name, String before);
         /** A finished request: for the agents. On the locked phone sent() follows. */
         void send(String text);
         /** The turn is over. `kept`: words that were not sent and wait in the bubble's line ("": all that was said, which the
@@ -62,7 +63,7 @@ final class SpokenTurn {
     private int asks;
     private String action;
     private List<String> among = Collections.emptyList();
-    private String chat, name; // the call that was announced and waits for the stop word
+    private String chat, name, before; // the call that was announced and waits for the stop word
     private boolean ends; // the line being said is the last one
     private String kept;
 
@@ -114,7 +115,7 @@ final class SpokenTurn {
         first = false;
         Map<?, ?> read = said instanceof Map ? (Map<?, ?>) said : Collections.emptyMap();
         String kind = String.valueOf(read.get("kind"));
-        if (kind.equals("stop")) { finish(line("Stopped.", "Abgebrochen."), null); return; }
+        if (kind.equals("stop")) { finish(line("Stopped.", "Abgebrochen."), before); return; } // before a call: no call, the dictation ahead of it stays
         if (phase == Phase.STOPPABLE) { act(); return; } // something was said, but not "stopp"
         // the person went on speaking while the PC read: that sentence was not finished. Send words are: they end it.
         if (spokeAt > looked && !kind.equals("send")) return;
@@ -122,6 +123,7 @@ final class SpokenTurn {
         if (kind.equals("call") || kind.equals("join")) {
             chat = string(read.get("conversationId"));
             name = string(read.get("name"));
+            before = text.isEmpty() ? null : text;
             if (chat == null) { finish(sorry(), null); return; }
             phase = Phase.SAYING;
             phone.say(kind.equals("join") ? line("Joining " + name + ".", "Ich gehe in " + name + ".") : line("Calling " + name + ".", "Ich rufe " + name + " an."));
@@ -188,7 +190,7 @@ final class SpokenTurn {
     private void act() {
         String to = chat, called = name;
         phase = Phase.OVER;
-        phone.call(to, called);
+        phone.call(to, called, before);
         phone.over(null);
     }
 

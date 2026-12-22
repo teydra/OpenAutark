@@ -31,7 +31,7 @@ public final class SpokenTurnTest {
         @Override public void look(boolean last, String action, List<String> among) { did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among)); }
         @Override public void ready() { did.add("ready"); }
         @Override public void say(String line) { did.add("say " + line); }
-        @Override public void call(String chat, String name) { did.add("call " + chat); }
+        @Override public void call(String chat, String name, String before) { did.add("call " + chat + (before == null ? "" : " kept:" + before)); }
         @Override public void send(String text) { did.add("send " + text); }
         @Override public void over(String kept) { did.add("over" + (kept == null ? "" : " kept:" + kept)); }
 
@@ -71,6 +71,14 @@ public final class SpokenTurnTest {
         f = new Fake(false, true);
         f.speak(1_600).quiet(1_400).answer(thomas()).spoken().speak(400).quiet(800).told();
         check(f.answer(said("more")).told().equals("call c1 | over"), "any other word lets the call go");
+
+        // a call at the end of a longer dictation: what was said before it stays, with the call and with stopp
+        Object after = said("call", "conversationId", "c1", "name", "Thomas", "text", "Build it.");
+        f = new Fake(false, true);
+        check(f.speak(9_000).quiet(1_400).answer(after).spoken().quiet(1_600).told().endsWith("call c1 kept:Build it. | over"), "the call goes, the dictation stays");
+        f = new Fake(false, true);
+        f.speak(9_000).quiet(1_400).answer(after).spoken().speak(400).quiet(800).told();
+        check(f.answer(said("stop")).told().equals("say Stopped.") && f.spoken().told().equals("over kept:Build it."), "stopp ends the call, not the dictation");
 
         // patience: thinking is no end, and what was said meanwhile makes an answer old
         f = new Fake(false, true);

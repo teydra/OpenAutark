@@ -3345,10 +3345,11 @@ final class TodoButton {
 
         @Override public void shows(String line) { say(line); }
 
-        @Override public void call(String chat, String name) {
+        @Override public void call(String chat, String name, String before) {
             if (dictation != take) return;
             take.cancel(); // its words were the command, and the call needs the microphone
             wakeEnded();
+            if (before != null) putWords(before);
             callByVoice(link, chat, name, dark);
         }
 

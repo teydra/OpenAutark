@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import type { DecisionRequest, DecisionResult } from '../../../src/runtime/contracts/models.ts';
-import { sendWords, soundOf, spokenCommand, type SpokenInput } from '../../../src/runtime/calls/spoken-command.ts';
+import { spokenCommand, type SpokenInput } from '../../../src/runtime/calls/spoken-command.ts';
+import { sendWords, soundOf } from '../../../src/runtime/calls/spoken-words.ts';
 
 const chat = (id: string, title: string, agents: string[], extra: Partial<ConversationSummary> = {}) => ({
   id, title, displayTitle: title, unread: 0, openTasks: 0,
@@ -23,6 +24,7 @@ const chats = [
   chat('c-dev', 'Programmers', ['otto', 'mia', 'lena']),
   room('c-blue', 'Blue room'),
   room('c-daily', 'Daily standup'),
+  room('c-monday', 'Montagsrunde'),
 ];
 
 /** `judge`: the helper model's answer; without one it must not be asked. */
@@ -45,9 +47,11 @@ function services(judge?: (request: DecisionRequest) => Partial<DecisionResult>)
 const read = (input: SpokenInput | string, judge?: Parameters<typeof services>[0], running: string[] = []) =>
   spokenCommand(services(judge).s, typeof input === 'string' ? { words: input } : input, chats, new Set(running));
 const option = (request: DecisionRequest, part: string) => request.options?.find((entry) => entry.includes(part));
+/** The helper model picks this option for sure. */
+const picks = (part: string) => (request: DecisionRequest) => ({ choice: option(request, part), outcome: 'choice' as const });
 
 test('a name said with nothing else around it is called at the first pause, without a model – German and English', async () => {
-  for (const words of ['Call Thomas.', 'call Tomas', 'Please call Thomas now', 'Ruf Thomas an', 'Ruft Thomas an.', 'Ruf bitte mal Thomas an.', 'Ich möchte Thomas anrufen', 'Kannst du Thomas anrufen?']) {
+  for (const words of ['Call Thomas.', 'call Tomas', 'Please call Thomas now', 'Ruf Thomas an', 'Ruft Thomas an.', 'Ruf bitte mal Thomas an.', 'Ich möchte Thomas anrufen', 'Kannst du Thomas anrufen?', 'I want to talk to Thomas', 'Ich will mit Thomas sprechen.']) {
     assert.deepEqual(await read(words), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' }, words);
   }
 });
@@ -92,7 +96,7 @@ test('send words at the end finish a request, however the recognizer spells them
   ]) assert.deepEqual(await read(words), { kind: 'send', text }, words);
   for (const words of ['Send to Autark the list of bugs', 'Write the offer and send it to Thomas', 'Schreib das Angebot und schick es an Thomas', 'Mach eine Liste der Aufgaben']) {
     assert.equal(sendWords(words), undefined, words);
-    assert.deepEqual(await read(words), { kind: 'more' }, words);
+    assert.deepEqual(await read(words, picks('No command')), { kind: 'more' }, words);
   }
   assert.deepEqual(await read('Send to Autark'), { kind: 'more' }, 'nothing said yet');
 });
@@ -100,13 +104,13 @@ test('send words at the end finish a request, however the recognizer spells them
 test('a pause to think is no end: a request goes on until the send words or a long silence', async () => {
   assert.deepEqual(await read('Ich möchte, dass das gebaut wird, und zwar'), { kind: 'more' });
   const long = 'I want you to call Thomas back tomorrow and ask him about the offer and then write down what he says about it';
-  assert.deepEqual(await read(long), { kind: 'more' });
-  assert.deepEqual(await read({ words: long, final: true }), { kind: 'request', text: long }, 'a long text with a call in it is no call');
+  assert.deepEqual(await read(long, picks('No command')), { kind: 'more' });
+  assert.deepEqual(await read({ words: long, final: true }, picks('No command')), { kind: 'request', text: long }, 'a long text with a call in it is no call');
 });
 
 test('one word stops it', async () => {
   for (const words of ['Stopp', 'Stop.', 'Abbrechen', 'Ruf Thomas an. Nein, abbrechen!', 'Cancel, please']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
-  assert.notDeepEqual(await read('Stop the server at night and'), { kind: 'stop' });
+  assert.notDeepEqual(await read('Stop the server at night and', picks('Not finished')), { kind: 'stop' });
 });
 
 test('what the rules do not settle goes to the helper model, with the people and rooms in front of it', async () => {
@@ -114,14 +118,16 @@ test('what the rules do not settle goes to the helper model, with the people and
   assert.deepEqual(await spokenCommand(s, { words: 'Ruf die Entwickler an' }, chats, new Set()), { kind: 'call', conversationId: 'c-dev', name: 'Programmers' });
   assert.equal(asked.length, 1);
   assert.equal(asked[0].purpose, 'route');
-  for (const name of ['Thomas', 'Blue room (meeting room)', 'No call', 'Not finished']) assert.ok(option(asked[0], name), name);
+  for (const name of ['Thomas', 'Blue room (meeting room)', 'No command', 'Not finished']) assert.ok(option(asked[0], name), name);
   assert.deepEqual(await read({ words: 'Ich will mit den Entwicklern reden', final: true }, (request) => ({ choice: option(request, 'Programmers'), outcome: 'choice' })), { kind: 'call', conversationId: 'c-dev', name: 'Programmers' });
 });
 
 test('"call Thomas back tomorrow" is the model\'s to judge: a request stays one, a broken-off sentence goes on', async () => {
   const words = 'Call Thomas back tomorrow at nine';
-  assert.deepEqual(await read(words, (request) => ({ choice: option(request, 'No call'), outcome: 'choice' })), { kind: 'more' });
-  assert.deepEqual(await read({ words, final: true }, (request) => ({ choice: option(request, 'No call'), outcome: 'choice' })), { kind: 'request', text: words });
+  assert.deepEqual(await read(words, (request) => ({ choice: option(request, 'No command'), outcome: 'choice' })), { kind: 'more' });
+  assert.deepEqual(await read({ words, final: true }, (request) => ({ choice: option(request, 'No command'), outcome: 'choice' })), { kind: 'request', text: words });
+  assert.deepEqual(await read('Ich will mit den Programmierern reden', picks('Programmers')), { kind: 'call', conversationId: 'c-dev', name: 'Programmers' }, 'at the first pause');
+  assert.deepEqual(await read({ words: 'Talk to Thomas about the offer', final: true }, picks('No command')), { kind: 'request', text: 'Talk to Thomas about the offer' });
   assert.deepEqual(await read('Call the people from', (request) => ({ choice: option(request, 'Not finished'), outcome: 'choice' })), { kind: 'more' });
 });
 
@@ -137,4 +143,54 @@ test('without a helper model an exact name still works and nothing is guessed', 
   assert.equal((await spokenCommand(s, { words: 'Call Thomas' }, chats, new Set())).kind, 'call');
   assert.deepEqual(await spokenCommand(s, { words: 'Ruf die Entwickler an', final: true }, chats, new Set()), { kind: 'ask', action: 'call', among: [] });
   assert.deepEqual(await spokenCommand(s, { words: 'Mach das Licht aus', final: true }, chats, new Set()), { kind: 'request', text: 'Mach das Licht aus' });
+});
+
+test('command words bent by a metre of air still count right after "Hey Autark" (as the emulator\'s runs wrote them down)', async () => {
+  for (const words of ['-cruft Thomas an.', 'Grüfft Thomas an.', 'Kruft Thomas an.', 'Cole Thomas.', 'Cold Thomas']) {
+    assert.deepEqual(await read(words), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' }, words);
+  }
+  for (const words of ['Dritte Montagsrunde bei.', '3. Montagsrunde bei.', 'Joined the Montagsrunde']) {
+    assert.deepEqual(await read(words), { kind: 'join', conversationId: 'c-monday', name: 'Montagsrunde' }, words);
+  }
+  for (const words of ['Abwischen.', 'Cunts.']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
+  assert.deepEqual(await read('-k, ich brauche eine Übersicht über alle offenen Rechnungen. Schickt es einen Outtag.'), { kind: 'send', text: 'ich brauche eine Übersicht über alle offenen Rechnungen' });
+  assert.deepEqual(await read('I need an overview of the open invoices. Send to Orta.'), { kind: 'send', text: 'I need an overview of the open invoices' });
+  assert.deepEqual(await read({ words: 'It is cold, Thomas is ill', final: true }, picks('No command')), { kind: 'request', text: 'It is cold, Thomas is ill' }, 'a bent word in a sentence is only a word');
+});
+
+test('a chat\'s name, another name or another thing behind "send to" is never taken for Autark', () => {
+  for (const words of ['Write it down and send it to Otto', 'Schreib das auf und schick das an Uta', 'Schick das an Dirk', 'Schick das an ADAC', 'Schick das an den Autor', 'Mach das fertig und schick einen Auftrag', 'Schick das an Anna', 'Schick mir eine Aufgabe']) {
+    assert.equal(sendWords(words), undefined, words);
+  }
+  assert.equal(sendWords('Write it down. Send to Orta'), 'Write it down');
+  for (const name of ['Orta', 'Olta Berisha', 'Otto']) assert.equal(sendWords('Write it down. Send to Orta', [name]), undefined, name);
+  assert.equal(sendWords('Write it down. Send to Autark', ['Orta', 'Artak']), 'Write it down', 'said as it is, it is Autark');
+});
+
+test('a command word at the end of a longer dictation: the model alone decides whether it is meant as one', async () => {
+  const before = 'I want the button on the first page to be blue and the text under it a little larger than now.';
+  const call = `${before} Call Thomas.`;
+  assert.deepEqual(await read(call, picks('Thomas')), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas', text: before }, 'the dictation goes along');
+  assert.deepEqual(await read(call, picks('No command')), { kind: 'more' });
+  assert.deepEqual(await read({ words: call, final: true }, picks('No command')), { kind: 'request', text: call });
+  const send = `${before} And send that to the order.`;
+  assert.deepEqual(await read(send, picks('Send:')), { kind: 'send', text: before.slice(0, -1) });
+  assert.deepEqual(await read(send, picks('No command')), { kind: 'more' });
+  const stop = 'Schreib dem Team, dass ich morgen später komme. Abwischen.';
+  assert.deepEqual(await read(stop, picks('Stop:')), { kind: 'stop' });
+  assert.deepEqual(await read(stop, picks('No command')), { kind: 'more' });
+  const { s, asked } = services(picks('No command'));
+  await spokenCommand(s, { words: call }, chats, new Set());
+  assert.ok(asked[0].context?.endsWith('Their last words: "Call Thomas."'), asked[0].context);
+  assert.equal(option(asked[0], 'Send:'), undefined, 'only what was said is offered');
+  assert.deepEqual(await read(before), { kind: 'more' }, 'no command word: nobody is asked');
+});
+
+test('without a helper model a command word in a longer dictation stays part of it, and nothing said is dropped', async () => {
+  const s = { decisions: { available: () => false, decide: () => { throw new Error('not asked'); } } } as never;
+  const words = 'I want the button on the first page to be blue and the text under it a little larger. Call Thomas.';
+  assert.deepEqual(await spokenCommand(s, { words }, chats, new Set()), { kind: 'more' });
+  assert.deepEqual(await spokenCommand(s, { words, final: true }, chats, new Set()), { kind: 'request', text: words });
+  assert.deepEqual(await spokenCommand(s, { words: 'It is cold, Thomas is ill', final: true }, chats, new Set()), { kind: 'request', text: 'It is cold, Thomas is ill' });
+  assert.deepEqual(await spokenCommand(s, { words: 'Schreib dem Team, dass ich später komme. Abwischen.', final: true }, chats, new Set()), { kind: 'request', text: 'Schreib dem Team, dass ich später komme. Abwischen.' });
 });

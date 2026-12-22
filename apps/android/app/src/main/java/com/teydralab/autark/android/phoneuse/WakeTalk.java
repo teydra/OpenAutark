@@ -26,7 +26,8 @@ final class WakeTalk implements SpokenTurn.Phone {
     interface Host {
         /** The line the phone is saying, for the eye. */
         void shows(String line);
-        void call(String chat, String name);
+        /** `before`: what was dictated ahead of the call and stays as a draft, or null. */
+        void call(String chat, String name, String before);
         /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
         void send(String text, Consumer<Boolean> sent);
         /** Over without any of them. `keep`: what was said waits as a draft; else nothing of it stays. */
@@ -154,9 +155,9 @@ final class WakeTalk implements SpokenTurn.Phone {
         }, ECHO_MS);
     }
 
-    @Override public void call(String chat, String name) {
+    @Override public void call(String chat, String name, String before) {
         leave();
-        host.call(chat, name);
+        host.call(chat, name, before);
     }
 
     @Override public void send(String text) {
