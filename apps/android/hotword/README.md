@@ -46,7 +46,7 @@ the table above.
 |---|---|---|---|---|---|---|
 | 0.85, the file's: the lit phone | 60 % | 47 % | 54 % | 3.8 | 3.5 | 0 |
 | 0.7, `WordEar.LOCKED`: the locked phone | 69 % | 57 % | 64 % | 7.6 | 6.7 | 0 |
-| 0.5 | 80 % | 65 % | 73 % | 15.3 | 13.4 | 0 |
+| 0.5 | 80 % | 65 % | 74 % | 15.3 | 13.4 | 0 |
 
 None kept in 15 hours means fewer than one in four hours, with 95 % certainty. The locked phone takes the lower limit because a
 wrong reaction there shows and says nothing; it still sends four seconds of the room to the hearing, so not the lowest one. A miss is still common:
