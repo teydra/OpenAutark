@@ -20,6 +20,9 @@ export const HOOK_SECONDS = 7200;
 /** The runner's wait may print little, yet Claude Code cuts a tool's output early by default. */
 const OUTPUT_CHARS = 128_000;
 const IDENTITY = { name: 'Autark', email: 'cloud@autark.invalid' };
+// Git runs at low priority (git/exec.ts): on a PC whose CPU is full, `git init` alone took over 60 s (measured), and its usual
+// 30 s would end a start the person is waiting for.
+const PATIENT = { timeoutMs: 300_000 };
 
 export const jobSettings = () => ({
   hooks: {
@@ -55,8 +58,8 @@ export async function makeJobBundle(git: GitRunner, input: { out: string; runner
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, text, { mode: 0o600 });
   }
-  await git.out(input.out, ['init', '-q']);
-  await git.out(input.out, ['add', '-f', '--', ...Object.keys(files)]); // -f: a person's global ignore list may name .claude
+  await git.out(input.out, ['init', '-q'], PATIENT);
+  await git.out(input.out, ['add', '-f', '--', ...Object.keys(files)], PATIENT); // -f: a person's global ignore list may name .claude
   // The person's own git hooks and signing key have no part in this commit.
-  await git.out(input.out, ['-c', 'core.hooksPath=.git/no-hooks', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Autark cloud machine'], { identity: IDENTITY });
+  await git.out(input.out, ['-c', 'core.hooksPath=.git/no-hooks', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Autark cloud machine'], { ...PATIENT, identity: IDENTITY });
 }

@@ -23,7 +23,7 @@ test('the repository holds the runner, its key and two hooks, and nothing else',
   writeFileSync(path.join(paths.workspace, 'customers.csv'), 'not for the cloud');
   const windows = path.join(root, 'runner.mjs'); // as a Windows checkout may have it
   writeFileSync(windows, readFileSync(RUNNER, 'utf8').replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));
-  const runner = new GitRunner({ paths, env, timeoutMs: 60_000 } as never);
+  const runner = new GitRunner({ paths, env, timeoutMs: 1 } as never); // a busy PC: the usual limit is over before git has begun
   const out = path.join(paths.data, 'cloud', 'repo');
 
   await makeJobBundle(runner, { out, runner: windows, key: 'first-key' });
