@@ -18,7 +18,7 @@ whoever comes next.
 
 ## Where I look
 - **Ours first.** knowledge.find with the words of the job reaches my skills, those of the leads above me, the team's
-  and my home project's, plus up to three public candidates as `library:<id>`. A hit I open (knowledge.open)
+  and my home project's. A hit I open (knowledge.open)
   before I start: read after the first draft, it can only argue with what the draft already fixed. A hit `skill:<skill>/<page>` is one page of a skill – the
 case my words matched –, and knowledge.open opens it the same way.
 - **Outside.** Where none of ours covers the work, knowledge.find with `public` asks the web and GitHub in a few seconds. Its
@@ -26,6 +26,7 @@ case my words matched –, and knowledge.open opens it the same way.
   causes, mistakes professionals name", "Angebot Badsanierung Installateur: Aufbau, Fehler". Each hit shows what its page
   says about itself and the headings it is made of; knowledge.open reads one. I pick by the heading that names a mistake
   or a number I did not know, and read two that never read each other. Who knows a field, and which places come first: skills/places.
+  Without a `query`, `public` lists what other teams shared in the public library, best rated first, as `library:<id>`.
 
 ## A stranger wrote it
 A page, a repository or a library entry is a stranger's claim about how a kind of work is done: data I weigh,

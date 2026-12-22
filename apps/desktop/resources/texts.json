@@ -290,8 +290,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 2,
-   "sha256": "1b81432bd864b57021ffc4cb8cde09730a3a27593808a8ba220cbcfaaf538833",
+   "v": 3,
+   "sha256": "f3158d3b2fd99d8b0c4a7d00ccbdc878f54c3a1af2445c205cdbd770c1ced9e4",
    "minApp": "0.3.75",
    "uses": [
     "agents.archive",
@@ -757,8 +757,8 @@
    ]
   },
   "skills/skills/finding.md": {
-   "v": 2,
-   "sha256": "e277a7dfba1e930c7487f9db21aaab87be1c43c5699955ec1ddbfe1b3451115d",
+   "v": 3,
+   "sha256": "ed7810a7be9779db8f5c672bc9112128362b4e75c6237763266d8a7aee2d8e1e",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.find",
