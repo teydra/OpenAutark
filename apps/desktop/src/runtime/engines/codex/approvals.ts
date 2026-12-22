@@ -115,14 +115,14 @@ export class CodexGate {
   /**
    * The answer to one approval request (the gate's, for this step only) and the gate's text for the model, when there is one (25.11.2026): a refusal – Codex's decline carries no
    * words of ours, the model only reads Codex's own "rejected" – or, for a step that waited and was let through (11.12.2026),
-   * the wait's note; the turn steers this text in (turn.ts).
+   * the wait's note; the turn hands it over as an app note that names the step by its `summary` (turn.ts).
    */
-  async decide(method: string, params: Record<string, unknown>): Promise<{ response: Record<string, unknown>; steer?: string }> {
+  async decide(method: string, params: Record<string, unknown>): Promise<{ response: Record<string, unknown>; steer?: string; summary?: string }> {
     const step = this.step(method, params);
     const result = step ? await gateNative(this.security, { ...step, ...this.turn, signal: this.signal }) : { ok: false as const, text: UNKNOWN_STEP };
     this.waited.note(str(params.itemId) ?? str(params.callId), result); // the item's id is the call id its result comes under
     const steer = result.ok ? result.note : result.text;
-    return { response: approvalResponse(method, params, result.ok, true), ...(steer ? { steer } : {}) };
+    return { response: approvalResponse(method, params, result.ok, true), ...(steer ? { steer, ...(step ? { summary: step.summary } : {}) } : {}) };
   }
 
   /** The request as a step: which kind of the shared native table it is (security/native-needs.ts), its files, site and line. */

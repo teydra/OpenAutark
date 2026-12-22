@@ -97,10 +97,16 @@ export class WaitedSteps {
 /**
  * The gate's note to a running turn: its text (a refusal, or the note of a step the person held up). It comes as an app note
  * with the turn's next Autark tool result (agents/app-notes.ts, CEO 19.12.2026), never as a line in the person's channel.
- * One wording for Codex and Claude Code.
+ * One wording for Codex and Claude Code. It comes with a later call, so it names its own step (23.12.2026: an allowed step's
+ * "ran after … clicked" stood in front of the next, declined command and read as if that one had run).
  */
-export function gateNote(text: string): string {
-  return `Security gate – the step I just asked approval for: ${text}`;
+export function gateNote(text: string, summary?: string): string {
+  return `Security gate, about an earlier step of mine${summary ? ` ("${stepLine(summary)}")` : ''}, not the call this note comes with: ${text}`;
+}
+
+/** A step's line as the request and the note show it: at most 200 characters. */
+function stepLine(summary: string): string {
+  return summary.length > 200 ? `${summary.slice(0, 199)}…` : summary;
 }
 
 /** The text a step gets when the gate itself failed: nothing ran. */
@@ -121,7 +127,7 @@ export async function gateNative(security: SecurityService, step: NativeStep): P
       path = named.file;
     }
     return await security.gate({
-      agentId: step.agentId, capability: step.capability, summary: step.summary.length > 200 ? `${step.summary.slice(0, 199)}…` : step.summary, fingerprint: step.fingerprint,
+      agentId: step.agentId, capability: step.capability, summary: stepLine(step.summary), fingerprint: step.fingerprint,
       ...(path ? { path } : {}), ...(step.site ? { site: step.site } : {}), ...(step.web ? { web: step.web } : {}), ...(step.ask ? { ask: step.ask } : {}),
       ...(step.runId ? { runId: step.runId } : {}), ...(step.signal ? { signal: step.signal } : {}),
     });

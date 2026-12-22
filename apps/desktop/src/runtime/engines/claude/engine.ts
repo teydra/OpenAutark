@@ -200,7 +200,7 @@ export class ClaudeEngine implements Engine {
     const bodies = input.onRequest ? new RequestBodies(this.files, `${base}.bodies`, agentTurn, input.onRequest) : undefined;
     // Sicher-Runde 19.11.2026: an agent turn in Secure mode asks the gate (permissions.ts); Trust mode keeps bypassPermissions.
     const security = input.mcp ? secureService(this.deps.security) : undefined;
-    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { addAppNote(input.runId, gateNote(note)); }) : input.mcp && this.deps.onPhone ? openTurn() : undefined; // 11.12.2026: a step that waited too, told as an app note (CEO 19.12.2026)
+    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note, summary) => { addAppNote(input.runId, gateNote(note, summary)); }) : input.mcp && this.deps.onPhone ? openTurn() : undefined; // 11.12.2026: a step that waited too, told as an app note (CEO 19.12.2026)
     let ran: Attempt;
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.

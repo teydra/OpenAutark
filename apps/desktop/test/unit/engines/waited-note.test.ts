@@ -34,6 +34,13 @@ test('waited steps: the note goes first in the result of its call, once; other c
   assert.equal(waited.stamp(text), text);
 });
 
+test('the note names its own step and says it is not the call it comes with (23.12.2026: it stood in front of a declined command and read as if that one ran)', () => {
+  const note = gateNote(NOTE, 'Write /work/allowed.txt');
+  assert.equal(note, `Security gate, about an earlier step of mine ("Write /work/allowed.txt"), not the call this note comes with: ${NOTE}`);
+  assert.equal(gateNote('BLOCKED'), 'Security gate, about an earlier step of mine, not the call this note comes with: BLOCKED', 'a request the app does not know has no line');
+  assert.ok(gateNote(NOTE, `Run: ${'x'.repeat(500)}`).includes(`("Run: ${'x'.repeat(194)}…")`), 'a long command is cut as in the request');
+});
+
 test('claude: a Bash step the person held up has the wait first in its result; an open one has none', async () => {
   const fake = fakeSecurity({ gate: (request) => (request.summary.includes('npm install') ? held() : { ok: true }) });
   const h = claudeSetup({
@@ -58,7 +65,7 @@ test('claude: a Bash step the person held up has the wait first in its result; a
   assert.equal(ended(t.events, 'tu_2').output, 'a.txt', 'a step that did not wait is left as it was');
   const steered = (call.child.lines as any[]).filter((line) => line?.type === 'user' && /security gate/i.test(JSON.stringify(line.message)));
   assert.deepEqual(steered, [], 'CEO 19.12.2026: no line in the person\'s channel');
-  assert.deepEqual(takeAppNotes('run_1'), [gateNote(NOTE)], 'the agent is told too: one app note, only for the step that waited');
+  assert.deepEqual(takeAppNotes('run_1'), [gateNote(NOTE, 'Run: npm install')], 'the agent is told too: one app note, only for the step that waited');
   closeAppNotes('run_1');
   assert.ok(fake.gates.every((g) => g.runId === 'run_1'), 'the ask carries the run: the service finds its task (whereFrom)');
 });
@@ -100,7 +107,7 @@ test('codex: a command the person held up has the wait first in its result', asy
   await e.dispose();
   assert.equal(ended(t.events, 'c1').output, `${NOTE}\nadded 3 packages`);
   assert.equal(requests.find((request) => request.method === 'turn/steer'), undefined, 'CEO 19.12.2026: no line in the person\'s channel');
-  assert.deepEqual(takeAppNotes('run_1'), [gateNote(NOTE)], 'the agent is told too: an app note with its next Autark tool result');
+  assert.deepEqual(takeAppNotes('run_1'), [gateNote(NOTE, 'Run: npm install')], 'the agent is told too: an app note with its next Autark tool result');
   closeAppNotes('run_1');
   assert.equal(fake.gates[0].runId, 'run_1', 'the ask carries the run: the service finds its task (whereFrom)');
 });

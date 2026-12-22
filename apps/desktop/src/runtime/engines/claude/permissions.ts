@@ -109,8 +109,8 @@ export function nativeStep(tool: string, input: Record<string, unknown>, blocked
   return { capability: need.capability, paths, summary: need.files ? `Use ${tool}` : `Run: ${str(input.command) ?? tool}`, ...(command || why ? { ask } : {}) };
 }
 
-/** Secure mode's part of an agent turn (its agent and run), from the service's current scope. `onWaited`: told the note of a step the person held up. */
-export function secureTurn(security: SecurityService, turn: NativeTurn, platform: NodeJS.Platform = process.platform, onWaited?: (note: string) => void): ClaudeSecure {
+/** Secure mode's part of an agent turn (its agent and run), from the service's current scope. `onWaited`: told the note of a step the person held up, and that step's line. */
+export function secureTurn(security: SecurityService, turn: NativeTurn, platform: NodeJS.Platform = process.platform, onWaited?: (note: string, summary: string) => void): ClaudeSecure {
   let scope: FileScope;
   try { scope = security.fileScope(turn.agentId); }
   catch { scope = { mode: 'secure', read: [], write: [], commands: 'ask', web: 'ask', sites: [], closed: [] }; } // no scope: every step goes to the gate
@@ -127,7 +127,7 @@ export function secureTurn(security: SecurityService, turn: NativeTurn, platform
       const step = nativeStep(tool, input, str(request.blocked_path));
       const result = await gateNative(security, { ...turn, ...step, fingerprint: nativeFingerprint('claude', tool, effectOf(input)), signal });
       waited.note(str(request.tool_use_id), result);
-      if (result.ok && result.note) onWaited?.(result.note); // an app note: the model reads it with its next Autark tool result (agents/app-notes.ts)
+      if (result.ok && result.note) onWaited?.(result.note, step.summary); // an app note: the model reads it with its next Autark tool result (agents/app-notes.ts)
       return result.ok ? allow : { behavior: 'deny', message: result.text };
     },
   };
