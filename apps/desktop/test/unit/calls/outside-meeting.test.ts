@@ -193,7 +193,7 @@ test('a meeting that looks over for a moment is not left; one that stays over is
 });
 
 test('a service that wants an account, a passcode or a human says so plainly: no call starts and the window closes', async (t) => {
-  for (const [phase, says] of [['signin', /only signed-in accounts/], ['passcode', /full link with the passcode/], ['robot', /I do not answer such a check/], ['refused', /did not let me in/]] as const) {
+  for (const [phase, says] of [['signin', /only signed-in accounts/], ['passcode', /full link with the passcode/], ['robot', /the meeting seat cannot pass such a check, so I cannot join/], ['refused', /did not let me in/]] as const) {
     const f = setup(t, [{ phase, words: 'x' }]);
     const state = await f.seats.join(f.ask());
     assert.equal(state.phase, phase);
