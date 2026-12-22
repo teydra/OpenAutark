@@ -82,7 +82,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
           <div class="usage-window" key={window.name}>
             <div class="usage-row"><span>{windowLabel(window.name)}</span><span class="tabular">{left === undefined ? '–' : `${left}% left`}</span></div>
             <div class="usage-bar"><span style={{ width: `${left ?? 0}%` }} /></div>
-            <p class="usage-reset">{!window.resetsAt || left === undefined ? '–' : `resets ${countdown(window.resetsAt, now)}`}</p>
+            {left === undefined ? <p class="usage-reset">–</p> : window.resetsAt && <p class="usage-reset">resets {countdown(window.resetsAt, now)}</p>}
           </div>
         );
       })}

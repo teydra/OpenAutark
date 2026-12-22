@@ -110,7 +110,7 @@ test('every login has its own colour, the same in the rail, its card and Setting
   assert.match(await monthly.getAttribute('aria-label'), /entwurf: 56% monthly left/);
   await monthly.click();
   assert.match(await card.textContent(), /Monthly/);
-  assert.doesNotMatch(await card.textContent(), /Weekly|5-hour/);
+  assert.doesNotMatch(await card.textContent(), /Weekly|5-hour|–/);
   await shot('card-monthly-light');
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.__wfLogins(6));
@@ -129,7 +129,7 @@ test('every login has its own colour, the same in the rail, its card and Setting
     }
     await shot(`settings-1280-${scheme}`, group);
     await size(390, 844);
-    await shot(`settings-390-${scheme}`);
+    await shot(`settings-390-${scheme}`, group);
   }
   await page.evaluate(() => window.__wfLogins(8));
   await page.reload();
