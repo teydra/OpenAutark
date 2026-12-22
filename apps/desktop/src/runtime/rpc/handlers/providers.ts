@@ -274,6 +274,21 @@ export function register(table: HandlerTable): void {
     await (ctx.services.accounts.declineFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins'));
     return { ok: true as const };
   });
+  table.add('accounts.planPc', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'The person\'s word whether that PC is theirs (DetectionReport.planPcs.asks); only the person, in every mode.',
+    properties: { device: { type: ['string', 'null'], maxLength: 128 }, mine: { type: ['boolean', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    // Not personOnly: a PC another member's device wrote into the list asks here too, so no agent answers in any mode
+    if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person says which PCs are theirs, in Autark\'s window or on their phone.');
+    const o = input(params);
+    const mine = optBool(o, 'mine');
+    if (mine === undefined) throw new WorkforceError('bad_request', 'mine must be true or false.');
+    if (!ctx.services.accounts.planPc) notFound('Plans of other PCs');
+    ctx.services.accounts.planPc!(text(o, 'device', { max: 128 }), mine);
+    return { ok: true as const };
+  });
   registerSignIns(table); // accounts.login, loginCode, loginReturn, pendingLogin (sign-ins.ts)
   table.add('accounts.logout', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
     await ctx.services.accounts.logout(id(input(params)));

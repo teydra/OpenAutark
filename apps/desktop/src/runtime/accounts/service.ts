@@ -43,7 +43,7 @@ import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, serverKey } from './dismissed.ts';
 import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
-import { Adoption, CLI_PROVIDERS } from './adoption.ts';
+import { Adoption, CLI_PROVIDERS, type OtherPcs, type OwnOffer } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
 import { CliHomes, defaultLogin, loginDir, loginFiles, signedOut, whoIn, whoseLogin } from './cli-homes.ts';
 import { loginIn } from './login-file.ts';
@@ -94,6 +94,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   /** Who signed in to the homes a sign-in runs for (signer.ts). */
   private readonly signers = new SignerMarks();
   private merging = false;
+  private otherPcs: (OtherPcs & { answer(device: string, mine: boolean): void }) | undefined;
   /** Keeps plan readings current (started by the runtime; explicit calls work without it). */
   readonly monitor: AccountMonitor;
 
@@ -123,7 +124,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     };
     this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
-      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => ownsDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
+      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => ownsDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
@@ -167,6 +168,18 @@ export class AccountServiceImpl implements AccountServiceContract {
       }
     } catch (error) { this.deps.log?.warn('plan twins not merged', { error: String(error) }); }
     finally { this.merging = false; }
+  }
+
+  /** The person's other PCs in this company (devices/connect.ts, once the devices are up). */
+  setOtherPcs(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void { this.otherPcs = pcs; }
+
+  /** This PC's plan logins on offer in this company, for the person's other PCs (remote/plan-offers.ts). */
+  ownOffers(): Promise<OwnOffer[]> { return this.adoption.own(); }
+
+  /** The person's word at this PC: whether that PC is theirs too and may hear of the plans they signed in to here. */
+  planPc(device: string, mine: boolean): void {
+    if (!this.otherPcs) throw new WorkforceError('unavailable', 'This device is not connected to other PCs yet.');
+    this.otherPcs.answer(device, mine);
   }
 
   private held(account: Account): HomeLogin {

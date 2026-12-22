@@ -340,11 +340,20 @@ export interface UsageSummary {
 export interface FoundLogin {
   key: string; // opaque: what accounts.useFound and accounts.declineFound take
   provider: ProviderId;
-  where: 'this-pc' | 'other-company';
+  where: 'this-pc' | 'other-company' | 'other-device';
   company?: string;
   email?: string;
   declined?: true;
+  /** other-device: the name of the person's PC that holds the login; `off`: it cannot be reached now, so Use waits for it. */
+  device?: string;
+  off?: true;
 }
+
+/**
+ * 22.12.2026 (2.1.164): a PC tells another one of its person's plans only after the person's word there (remote/plan-offers.ts).
+ * `asks`: PCs that wait for this word here; `waits`: the names of the PCs where this PC waits for it.
+ */
+export interface PlanPcs { asks: Array<{ device: string; name: string }>; waits: string[] }
 
 export interface DetectionReport {
   // `dismissed` (PR5): the person removed this login or server – detection no longer adds it ("Add again").
@@ -352,6 +361,7 @@ export interface DetectionReport {
   localServers: Array<{ provider: 'ollama' | 'lmstudio' | 'llamacpp' | 'vllm'; baseUrl: string; models: string[]; dismissed?: boolean }>;
   envKeys: string[]; // names of provider env vars that are set (never values; ENV_KEY_PROVIDERS)
   found?: FoundLogin[]; // 17.11.2026: plan logins offered, not adopted (FoundLogin); absent in an old report
+  planPcs?: PlanPcs; // absent while no PC waits for the person's word
   tailscale?: { running: boolean; dnsName?: string };
   checkedAt: number;
 }

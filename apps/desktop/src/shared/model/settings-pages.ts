@@ -98,7 +98,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     title: 'Models', scope: 'company', about: 'plans, API keys and local servers, which model does what, voice and calls, how the AI works',
     file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'preferences.declinedLogins'],
     methods: [
-      'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.add', 'accounts.test',
+      'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.add', 'accounts.test',
       'accounts.update', 'accounts.useReset', 'accounts.logout', 'accounts.remove', 'accounts.running', 'privacy.purgeProviderHistory',
       'models.uses', 'models.setUse', 'abilities.status',
     ],

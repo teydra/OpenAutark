@@ -68,6 +68,7 @@ import { modeOf } from '../security/policy.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { followAccount, servePcAccount, startPcAccount } from '../remote/profile-pc.ts';
 import { forgetRemoved } from '../remote/company-keys.ts';
+import { PlanOffers } from '../remote/plan-offers.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
 
@@ -250,6 +251,14 @@ export function createDevices(input: DevicesInput): Devices {
   // The person's other PCs get the account's companies they lack, and this PC gets theirs (remote/profile-pc.ts)
   const here = () => ({ app: s.host.app, db: s.db, numbers: s.numbers });
   servePcAccount(mesh, here, (id) => devicesRepo.get(id));
+  // 2.1.164: the plans the person signed in to on their other PCs are offered here, and this PC's there
+  if (s.accounts.setOtherPcs) {
+    s.accounts.setOtherPcs(new PlanOffers({
+      here, device: (id) => devicesRepo.get(id), mesh, now: () => s.clock.now(),
+      own: () => s.accounts.ownOffers?.() ?? Promise.resolve([]),
+      use: (key) => s.accounts.useFound?.(key) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
+    }));
+  }
   const openCompany = s.host.openCompany?.bind(s.host);
   const removeCompany = s.host.removeCompany?.bind(s.host);
   const offAccount = openCompany ? startPcAccount({
