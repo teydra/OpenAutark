@@ -54,7 +54,8 @@ class Voices:
             return
         first, last = spoken(x)
         if self.least < (last - first) / RATE < 1.35:
-            self.yes.add(x[max(0, first - RATE // 20):last], last - max(0, first - RATE // 20), who)
+            begin = max(0, first - RATE // 20)  # and 0.15 s after the end: the k of "Autark" is quieter than the vowels
+            self.yes.add(x[begin:last + RATE * 15 // 100], last - begin, who)
         else:
             self.dropped += 1
 
@@ -92,7 +93,7 @@ def ready(kind, folder, lang, out, which="autark"):
 
     all_of = Voices(out, f"{lang}-{kind}" + ("" if which == "autark" else "." + which), .35 if which == "autark" else .25)
     for who in people:
-        for speed in (.85, 1., 1.15, 1.3):
+        for speed in (.8, .9, 1., 1.1):
             for text in WORDS[which]:
                 all_of.words(say(text, who, speed), who)
         for text in NEAR[lang if which == "autark" else which]:
