@@ -61,4 +61,5 @@ test('a lock that did nothing, or does not lock, says so', async () => {
   assert.match(pressedLine({ key: 'wake', dark: true }), /^Pressed wake\. The display is on under a black cover/);
   assert.doesNotMatch(pressedLine({ key: 'wakeup' }), /cover/);
   assert.match(pressedLine('BACK'), /^Pressed BACK\./);
+  assert.match(pressedLine('KEYCODE_WAKEUP'), /^Pressed KEYCODE_WAKEUP\. The display is on now, and whoever is beside the phone sees it\./, 'over ADB there is no cover');
 });

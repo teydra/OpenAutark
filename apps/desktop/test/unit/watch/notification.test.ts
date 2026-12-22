@@ -86,14 +86,19 @@ test('noticeMatches: on a locked phone the sender may stand only in the line the
   assert.equal(noticeMatches(watch({ app: 'messages' }), of({ locked: true, text: '' })), true, 'a watch for the app alone still fires');
 });
 
-test('a wake for one that came on a locked phone says that its words were kept back', async (t) => {
-  const { call, wakes, receive, reader } = setup(t);
-  await call({ text: 'x', when: { notification: { app: 'whatsapp' } } });
-  const pull = reader();
-  await pull.check();
-  receive('n10', 10, { title: '', text: '', actions: [], locked: true });
-  await pull.check();
-  assert.match(wakes()[0]?.note ?? 'no wake', /\(the phone was locked: Android kept its words back\) \[key n10;/);
+test('a wake for one that came on a locked phone says whether its words were kept back', async (t) => {
+  for (const [name, text, said] of [
+    ['nothing came along', '', /\(the phone was locked: Android kept its words back\) \[key n10;/],
+    ['the line the app announced came along', 'Anna: Dinner at 8?', /Dinner at 8\?.*\(it came while the phone was locked\) \[key n10;/],
+  ] as const) await t.test(name, async (t) => {
+    const { call, wakes, receive, reader } = setup(t);
+    await call({ text: 'x', when: { notification: { app: 'whatsapp' } } });
+    const pull = reader();
+    await pull.check();
+    receive('n10', 10, { title: '', text, actions: [], locked: true });
+    await pull.check();
+    assert.match(wakes()[0]?.note ?? 'no wake', said);
+  });
 });
 
 test('noticeMatches: a phrase is never made up from the short and the big text, or from the app name and the package', () => {

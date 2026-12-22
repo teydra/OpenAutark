@@ -9,6 +9,8 @@ import { VERIFY } from './step.ts';
 export const WOKE = 'Its display was off: it is on now under a black cover, so nobody there sees anything.';
 /** Over ADB a dark display gives a black picture. */
 export const BLACK = "The phone's display is off, so this picture is black: phone.ui_tree reads its screen all the same.";
+/** Over ADB no cover lies over a display that a key turned on. */
+const LIT = ' The display is on now, and whoever is beside the phone sees it.';
 export const BEHIND = 'It started behind the lock screen and shows there once the phone is unlocked.';
 
 /** How the phone itself is, for the head of its tree: on a locked phone that is the lock screen, as a person holding it has it. */
@@ -18,7 +20,7 @@ export function howItIs(state: Pick<PhoneState, 'locked' | 'interactive'> | unde
 }
 
 export function pressedLine(pressed: PhonePressed): string {
-  if (typeof pressed === 'string') return `Pressed ${pressed}. ${VERIFY}`;
+  if (typeof pressed === 'string') return `Pressed ${pressed}.${pressed === 'KEYCODE_WAKEUP' ? LIT : ''} ${VERIFY}`;
   if (pressed.already) return 'The phone was locked and dark already, so nothing was pressed.';
   if (pressed.open) return 'The display is off, but the phone is not locked: it has no lock, or it locks only a while after its display goes off (a setting of the phone).';
   if (pressed.noCode) return 'Locked. This phone has no PIN or pattern, so whoever wakes it is in.';

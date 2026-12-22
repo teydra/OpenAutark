@@ -41,7 +41,7 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
   field elsewhere, `box: {x, y, width, height}` (phone pixels) puts the recording's whole field there. If a box is more
   trouble than it is worth, the person records it once more for that place.
 - For the lock screen nothing needs to be on screen first: a pattern or a lock-screen recording wakes the phone and swipes up
-  to the field by itself (not on a phone with `screenDark`). Any other recording needs a lit screen (`press` wakeup).
+  to the field by itself. Any other recording needs a lit screen (`press` wakeup).
 - Nothing is refused for the app, the lock or the layout, and nobody is asked for a ✓. The answer says where it went, what
   differs from record time and what the screen did: the phone unlocked, the prompt closed, the screen looks the same. I
   read that and look at the screen before I go on.
