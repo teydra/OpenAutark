@@ -3,7 +3,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd); HOT=$REPO/apps/android/hotword
 PY=$W/venv/bin/python; HF=https://huggingface.co
-RUNS=$(tr -d '\r\n ' < "$HERE/runs"); ONLY=$(tr -d '\r\n' < "$HERE/only"); ENGINES=$(tr -d '\r\n' < "$HERE/engines")
+RUNS=$(tr -d '\r\n ' < "$HERE/runs"); ONLY=$(tr -d '\r\n' < "$HERE/only"); ENGINES=${LONG:-$(tr -d '\r\n' < "$HERE/engines")}
 get() { curl -sSfL --retry 5 --retry-delay 10 "$@"; }
 case "$1" in
 tools)
@@ -11,7 +11,7 @@ tools)
   python3 -m venv "$W/venv"
   "$W/venv/bin/pip" -q install numpy scipy onnxruntime piper-tts faster-whisper sherpa-onnx pyroomacoustics
   "$W/venv/bin/pip" list 2>/dev/null | grep -iE '^(numpy|scipy|onnx|piper|faster|sherpa|pyroom)'
-  if [ "$L" = de ]; then V="kerstin:de/de_DE/kerstin/medium/de_DE-kerstin-medium thorsten:de/de_DE/thorsten/medium/de_DE-thorsten-medium mls:de/de_DE/mls/medium/de_DE-mls-medium"
+  if [ "${LONG:-}" ]; then V=""; elif [ "$L" = de ]; then V="kerstin:de/de_DE/kerstin/medium/de_DE-kerstin-medium thorsten:de/de_DE/thorsten/medium/de_DE-thorsten-medium mls:de/de_DE/mls/medium/de_DE-mls-medium"
   else V="vctk:en/en_GB/vctk/medium/en_GB-vctk-medium libritts:en/en_US/libritts/high/en_US-libritts-high"; fi
   for v in $V; do
     d=$W/voices/${v%%:*}; mkdir -p "$d"
@@ -28,10 +28,18 @@ parakeet sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c
 fastconformer sherpa-onnx-nemo-transducer-stt_de_fastconformer_hybrid_large_pc-int8 73b3cce9f94a19fc04bc54b55abd576b622e3925a84ddd554a95e5984bc11677
 canary sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8 7a38ed8b13f014ad632b09ff8d22e0c6f1359dd046af9235d281dfae841b9ab9
 END
+  if [ "${LONG:-}" ]; then # speech without the word instead of voices: VoxPopuli, 10 hours a language
+    "$W/venv/bin/pip" -q install pyarrow soundfile; V=$HF/datasets/facebook/voxpopuli/resolve
+    get "$V/main/$L/validation-00000-of-00001.parquet" -o "$W/down/v.parquet"; $PY -I "$HERE/prep.py" vox "$W/long" vox-a 6 "$W/down/v.parquet"
+    get "$V/refs%2Fconvert%2Fparquet/$L/test/0000.parquet" -o "$W/down/v.parquet"; $PY -I "$HERE/prep.py" vox "$W/long" vox-b 6 "$W/down/v.parquet"
+    rm "$W/down/v.parquet"; exit 0
+  fi
   set +o pipefail # music is read only as far as needed
   get https://openslr.elda.org/resources/17/musan.tar.gz | $PY -I "$REPO/.github/word/prep.py" musan "$W/music" 60 || true
   ls -la "$W/music" ;;
 say) $PY "$HERE/say.py" "$HOT" "$W/voices" "$L" "$2" "$RUNS" "$W/clips" "$W/music/music.raw" "$ONLY"; du -sh "$W/clips" ;;
+long)
+  for s in vox-a vox-b; do $PY "$HERE/hear.py" long "$ENGINES" "$L" "$W/long/$s.raw" "$W/texts/$L-${ENGINES/:/-}-$s.tsv" 7 6; done ;;
 hear)
   for e in $ENGINES; do
     if [ "$e" = fastconformer ] && [ "$L" != de ]; then continue; fi
