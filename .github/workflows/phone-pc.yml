@@ -1,9 +1,10 @@
 # Owns: the proof that a phone alone can run an agent (docs/PHONE_RUNTIME.md): builds proot and the runtime from this tree, packs
 # them into the phonepc build type, and lets that app – on an emulator, in its own SELinux domain – run whole agent turns with files,
-# shell and git. The model is a stand-in on the phone itself, so no key and no account takes part.
+# shell and git, and become a PC of a throwaway company whose only other PC and meeting server run beside the emulator (join.mjs).
+# The model is a stand-in, so no key and no account takes part.
 # When: a pull request that touches the phone's own part or a file that decides what is in the runtime's archive and how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
-# puts into its branch without any change here, the nightly run on main is the check – five jobs a day instead of five per change.
+# puts into its branch without any change here, the nightly run on main is the check – seven jobs a day instead of seven per change.
 # Never: uses a secret, signs with a release key, or publishes; the APK stays a short-lived run artifact.
 name: Phone as a PC
 
@@ -20,6 +21,9 @@ on:
       - apps/desktop/scripts/bundle-licences.mjs
       - apps/desktop/scripts/licences/**
       - apps/desktop/src/runtime/cli.ts
+      - apps/desktop/src/runtime/remote/attended.ts
+      - apps/desktop/src/ui/lib/phone-pc.ts
+      - apps/desktop/src/ui/settings/PhonePcRow.tsx
       - apps/desktop/src/host/child-process.ts
       - .github/workflows/phone-pc.yml
   schedule:
@@ -70,9 +74,11 @@ jobs:
           mkdir "$RUNNER_TEMP/again" && tar -xzf "$RUNNER_TEMP/proot/autark-android-proot-source.tar.gz" -C "$RUNNER_TEMP/again"
           env https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 bash "$RUNNER_TEMP/again/autark-android-proot-source/build.sh" "$RUNNER_TEMP/proot-again"
           diff -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/proot-again" && echo 'the same bytes: programs, notice and archive'
-      - name: The headless runtime
+      - name: The headless runtime, and the app's own interface (as build.ps1 lays it)
         working-directory: apps/desktop
-        run: npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,ui && node scripts/runtime-tarball.mjs
+          ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
       - name: The APK
         run: |
           bash apps/android/native/pack.sh "$RUNNER_TEMP/proot" apps/desktop/dist/autark-runtime-linux-x64.tar.gz --test
@@ -91,14 +97,16 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # turns: agents inside the app, without a company. join: the switch, from the first tap to Remove.
   emulator:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         api: [30, 36]
+        proof: [turns, join]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -121,11 +129,23 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
       - name: Agent turns inside the app
+        if: matrix.proof == 'turns'
         run: bash apps/android/tools/phonepc/emulator.sh "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/logs"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.proof == 'join'
+        with:
+          node-version: '24.22.2'
+      - name: The phone becomes a PC of a company
+        if: matrix.proof == 'join'
+        run: |
+          npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+          mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
+          node apps/android/tools/phonepc/join.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk"
+          rm -rf "$RUNNER_TEMP/logs/pc" # the throwaway company's keys are nobody's, and no log needs them
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: phonepc-logs-api${{ matrix.api }}
+          name: phonepc-logs-${{ matrix.proof }}-api${{ matrix.api }}
           path: ${{ runner.temp }}/logs
           retention-days: 14
 
