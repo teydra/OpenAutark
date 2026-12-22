@@ -341,7 +341,7 @@ export function createDevices(input: DevicesInput): Devices {
   const offPhones = s.bus.on('phoneUse.attached', () => { void announceCaps().catch(() => undefined); });
   // One look at start (adb only where it is installed): whether adb is here (phone.* can work then), and a phone on the
   // cable since before the start is named in the prompt.
-  void phone.devices().then(() => announceCaps()).catch(() => undefined);
+  void adbPhone.firstLook().then(() => announceCaps()).catch(() => undefined);
 
   return {
     pwa, push, company, leaving, remote, meeting: meet, peer: listener, http,
