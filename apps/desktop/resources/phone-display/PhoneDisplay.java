@@ -478,10 +478,11 @@ public final class PhoneDisplay {
         return null; // what stood in front came over here, and this one only lay behind it
     }
 
-    /** A new window goes, one the person had keeps its place behind what they left in front. Says whether that held. */
+    /** A new window goes, one the person had keeps its place behind what they left in front. Says whether that held. It stops
+     *  after five seconds, and as soon as the person unlocks: from then on they decide what stands in front of them. */
     private boolean putBack(List<Task> before, Task front, Task strayed) throws Exception {
         ActivityManager manager = service(Context.ACTIVITY_SERVICE);
-        for (int i = 0; strayed != null && i < 10; i++) {
+        for (long end = SystemClock.uptimeMillis() + 5_000; strayed != null && SystemClock.uptimeMillis() < end && locked(); ) {
             if (known(before, strayed.id)) manager.moveTaskToFront(front.id, 0);
             else command(Arrays.asList("/system/bin/cmd", "activity", "stack", "remove", String.valueOf(strayed.id)));
             SystemClock.sleep(200);
@@ -575,7 +576,9 @@ public final class PhoneDisplay {
     /**
      * The same for a key that may only have come too early: the protected window has the focus here and is of the app on top.
      * While one app gives way to the next, a protected window of the one before still counts as visible (Settings, just
-     * opened, was called protected on Android 14 and 17, 22.12.2026).
+     * opened, was called protected on Android 14 and 17, 22.12.2026). A window is known by the head of its section only: the
+     * last section also holds what the service prints after its list, and that names the window in focus again as the
+     * keyboard's (an earlier protected app stood last there, Android 14 and 16, 22.12.2026).
      */
     private boolean guardedInFocus() throws Exception {
         Task here = top(tasks(), id);
@@ -583,7 +586,7 @@ public final class PhoneDisplay {
             Matcher focus = FOCUS.matcher(screen);
             if (!screen.matches("(?s)" + id + "\\b.*") || !focus.find() || here == null || !focus.group(2).equals(here.pkg)) continue;
             for (String window : command(Arrays.asList("/system/bin/dumpsys", "window", "windows")).split("\n +Window #")) {
-                if (window.contains("Window{" + focus.group(1) + " ") && SECURE.matcher(window).find()) return true;
+                if (window.matches("(?s)\\d+ Window\\{" + focus.group(1) + " .*") && SECURE.matcher(window).find()) return true;
             }
         }
         return false;
