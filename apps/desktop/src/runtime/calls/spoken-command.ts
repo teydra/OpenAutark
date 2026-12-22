@@ -10,7 +10,7 @@
 // Owns: that reading. Never: starts a call, creates a task, posts or keeps the words (the phone acts, calls.auto's line
 // is not written for these: "call Thomas" is no message to Thomas).
 
-import type { SpokenAsk, SpokenCommand } from '../../shared/model/call-live.ts';
+import type { SpokenAsk, SpokenCommand } from '../../shared/model/call-spoken.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { NameDeps } from '../chat/titles.ts';

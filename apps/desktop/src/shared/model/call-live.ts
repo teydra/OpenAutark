@@ -408,16 +408,6 @@ export const CALL_HOLD_MS = 10 * 60_000;
 /** Live sessions one ChatGPT login may carry at the same time (decision 07.12.2026). */
 export const PLAN_LIVE_PER_LOGIN = 2;
 
-/** A question back after "Hey Autark": which of these to call or join (none: nobody was named). */
-export interface SpokenAsk { action: 'call' | 'join'; among: string[] }
-/** What the words after "Hey Autark" ask for (runtime/calls/spoken-command.ts); `more`: nothing sure yet, go on listening;
- * `request`: the person is quiet and it is no call – for the agents, once the person says so. */
-export type SpokenCommand =
-  | { kind: 'call' | 'join'; conversationId: string; name: string }
-  | { kind: 'ask'; action: 'call' | 'join'; among: { conversationId: string; name: string }[] }
-  | { kind: 'send' | 'request'; text: string }
-  | { kind: 'stop' | 'more' };
-
 // ------------------------------------------------------------------ methods and events
 
 declare module '../api/methods.ts' {
@@ -434,8 +424,6 @@ declare module '../api/methods.ts' {
     'calls.invite': { params: { callId: string; agents?: string[]; people?: string[]; devices?: 'auto' | string[]; alert?: RingAlert }; result: CallInviteResult };
     /** CEO 15.12.2026 (#83): the bubble's Auto call – the chat the spoken words pick, the words posted there; null: none picked. */
     'calls.auto': { params: { words: string }; result: { conversationId: string; name: string; why: string } | null };
-    /** Stanislaus, 22.12.2026: the words after "Hey Autark" so far – call, join, send, stop, a question back, or listen on. */
-    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk }; result: SpokenCommand };
     /** P3. The Calls page. */
     'calls.recent': { params: { limit?: number }; result: { calls: RecentCall[] } };
     /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */
