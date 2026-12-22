@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 
 final class DeviceDisplay {
     /** Android's companion roles that may have a virtual device, the one with the fewest rights first. None is exclusive: a car
@@ -56,21 +57,26 @@ final class DeviceDisplay {
         this.display = display;
     }
 
-    /** Throws with the reason when this phone cannot do it; then nothing of it is left. */
+    /** Throws with the reason when this phone cannot do it; then nothing of it is left. A role may pair and still be refused
+     *  the device, so each is tried to its end. */
     static DeviceDisplay open(CompanionDeviceManager companions, Object devices, RoleManager roles, String name, int width, int height,
-            int dpi, Surface surface, int flags, Executor executor) throws Exception {
-        AssociationInfo paired = null;
-        String role = "";
+            int dpi, Supplier<Surface> picture, int flags, Executor executor) {
         List<String> tried = new ArrayList<>();
         for (String wanted : ROLES) {
             if (!roles.isRoleAvailable(wanted)) continue;
-            role = wanted.substring(wanted.lastIndexOf('.') + 1);
-            String said = pair(wanted);
-            paired = said.isEmpty() ? await(companions) : null;
-            if (paired != null) break;
-            tried.add(said.isEmpty() ? role : role + " (" + said + ")");
+            String role = wanted.substring(wanted.lastIndexOf('.') + 1);
+            try {
+                String said = pair(wanted);
+                AssociationInfo paired = said.isEmpty() ? await(companions, wanted) : null;
+                if (paired == null) throw new IllegalStateException(said.isEmpty() ? "no pairing" : said);
+                return under(paired, role, companions, devices, name, width, height, dpi, picture.get(), flags, executor);
+            } catch (Throwable error) { tried.add(role + " (" + PhoneDisplay.message(error) + ")"); }
         }
-        if (paired == null) throw new IllegalStateException(tried.isEmpty() ? "no role for a virtual device" : "no pairing as " + String.join(", ", tried));
+        throw new IllegalStateException(tried.isEmpty() ? "no role for a virtual device" : "no virtual device as " + String.join(", ", tried));
+    }
+
+    private static DeviceDisplay under(AssociationInfo paired, String role, CompanionDeviceManager companions, Object devices, String name,
+            int width, int height, int dpi, Surface surface, int flags, Executor executor) throws Exception {
         Object device = null;
         try {
             Class<?> params = Class.forName("android.companion.virtual.VirtualDeviceParams");
@@ -153,9 +159,12 @@ final class DeviceDisplay {
 
     private static boolean refused(String said) { return said.contains("Exception") || said.contains("Error") || said.contains("Unknown"); }
 
-    private static AssociationInfo await(CompanionDeviceManager companions) {
+    /** By its role too: the pairing of a role tried before may still be on its way out, under the same address. */
+    private static AssociationInfo await(CompanionDeviceManager companions, String role) {
         for (long end = SystemClock.uptimeMillis() + PAIRED_MS; SystemClock.uptimeMillis() < end; SystemClock.sleep(100)) {
-            for (AssociationInfo info : companions.getMyAssociations()) if (address(info).equals(mine())) return info;
+            for (AssociationInfo info : companions.getMyAssociations()) {
+                if (address(info).equals(mine()) && role.equals(info.getDeviceProfile())) return info;
+            }
         }
         return null;
     }

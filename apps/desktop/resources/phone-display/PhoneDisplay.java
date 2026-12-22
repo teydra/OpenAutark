@@ -254,7 +254,7 @@ public final class PhoneDisplay {
             try {
                 Object devices = service("virtualdevice");
                 if (devices == null) throw new IllegalStateException("no virtual devices on this phone");
-                device = DeviceDisplay.open(companions, devices, service(Context.ROLE_SERVICE), "Autark", width, height, dpi, picture(), flags & ~OWN_DISPLAY_GROUP, handler::post);
+                device = DeviceDisplay.open(companions, devices, service(Context.ROLE_SERVICE), "Autark", width, height, dpi, this::picture, flags & ~OWN_DISPLAY_GROUP, handler::post);
                 display = device.display;
                 facts.put("role", device.role);
                 missing = proof(facts, "device");
@@ -473,7 +473,10 @@ public final class PhoneDisplay {
         else command.addAll(Arrays.asList("-d", url));
         if (page) command.addAll(Arrays.asList("--esn", "android.support.customtabs.extra.SESSION"));
         String said = command(command);
-        if (said.contains("Error") || said.contains("Exception")) throw refuses(target) ? new Refusal("unavailable", NOT_HERE) : new Refusal("unavailable", "The app was not opened: " + said.replaceAll("\\s+", " ").trim());
+        if (said.contains("Error") || said.contains("Exception")) {
+            // 102: Android 17 dropped the start (ActivityManager.START_ABORTED). Any other error keeps its own words.
+            throw new Refusal("unavailable", said.contains("error code 102") && refuses(target) ? NOT_HERE : "The app was not opened: " + said.replaceAll("\\s+", " ").trim());
+        }
         Task last = null;
         for (int i = 0, unfocused = 0; i < 40; i++) {
             List<Task> now = tasks();
@@ -527,8 +530,8 @@ public final class PhoneDisplay {
     /** An app may keep itself off the screens of other devices (android:canDisplayOnRemoteDevices, since Android 13). Android 14
      *  still opens it on a plain second screen; 16 and later drop the start ("Abort to launch ... on display area"), 16 without
      *  a word to the caller (emulator, 22.12.2026). So it is asked only once the app did not come. */
-    private static boolean refuses(ActivityInfo activity) {
-        return Build.VERSION.SDK_INT >= 33 && (activity.flags & 0x10000) == 0; // ActivityInfo.FLAG_CAN_DISPLAY_ON_REMOTE_DEVICES
+    private boolean refuses(ActivityInfo activity) {
+        return (Build.VERSION.SDK_INT >= 36 || device != null) && (activity.flags & 0x10000) == 0; // ActivityInfo.FLAG_CAN_DISPLAY_ON_REMOTE_DEVICES
     }
 
     private static boolean once(ActivityInfo activity) {
@@ -970,7 +973,7 @@ public final class PhoneDisplay {
         return said.toString("UTF-8");
     }
 
-    private static String message(Throwable error) {
+    static String message(Throwable error) {
         Throwable cause = error;
         while (cause instanceof java.lang.reflect.InvocationTargetException && cause.getCause() != null) cause = cause.getCause();
         return cause.getClass().getSimpleName() + (cause.getMessage() == null ? "" : ": " + cause.getMessage());
