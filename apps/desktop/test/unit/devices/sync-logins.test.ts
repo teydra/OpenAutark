@@ -6,11 +6,13 @@
 // account; never over a login of another account, nor a refresh token another plan here holds; a plan signed out here
 // takes none until one is made here again; a login kept "Only on this PC" and an emptied one never travel, Claude Code on
 // a Mac has none; an employee's PC gets the company's shared plan and its refresh comes back, the person's own stays; a
-// login that comes before its account's row comes again (the engine's retry) once the row is there.
+// login that comes before its account's row comes again (the engine's retry) once the row is there; a login the CLI renews
+// the moment it arrives still goes back.
 
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Account } from '../../../src/shared/model/providers.ts';
@@ -85,6 +87,33 @@ test('a plan\'s login reaches the other PC\'s own home whole and the account is 
   assert.equal(await read(there), codexLogin('r2', '2026-11-04T11:00:00Z'), 'an older login never replaces the newer one');
   assert.equal(await read(path.join(a.own('acc_cx'), 'auth.json')), codexLogin('r2', '2026-11-04T11:00:00Z'), 'the newer one went back to A');
 });
+
+for (const moment of ['before the sync looks at it again', 'after the sync noted what it wrote'] as const) {
+  test(`a login the CLI renews the moment it arrives, ${moment}, goes back to the PC it came from`, async (t) => {
+    const net = new Net();
+    const a = withLogins(net, 'dev_a', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com' })]);
+    const b = withLogins(net, 'dev_b', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com', state: 'needs_login' })]);
+    t.after(() => { a.done(); b.done(); });
+    const there = path.join(b.own('acc_cx'), 'auth.json');
+    const renewed = codexLogin('r2', '2026-11-04T11:00:00Z');
+    let renewals = 0;
+    const renew = () => { if (!renewals++) { writeFileSync(there, renewed); refreshed(b, b.accounts[0]); } };
+    if (moment === 'before the sync looks at it again') {
+      const info = b.h.services.log.info.bind(b.h.services.log);
+      b.h.services.log.info = (message, ...rest) => { info(message, ...rest); if (message === 'login taken from a linked device') renew(); };
+    } else {
+      const check = b.h.services.accounts.checkNow!.bind(b.h.services.accounts);
+      b.h.services.accounts.checkNow = (id) => { renew(); return check(id); }; // the check runs the CLI, and that may renew
+    }
+    await put(path.join(a.own('acc_cx'), 'auth.json'), codexLogin('r1', '2026-11-04T10:00:00Z'));
+    a.restart();
+    link(a, b);
+    await until(async () => await read(path.join(a.own('acc_cx'), 'auth.json')) === renewed);
+    assert.equal(renewals, 1, 'renewed once, right after the login arrived');
+    assert.equal(await read(path.join(a.own('acc_cx'), 'auth.json')), renewed, 'the PC it came from has the renewed login');
+    assert.equal(await read(there), renewed, 'and the one here stays');
+  });
+}
 
 test('a login found in a CLI\'s default home travels and comes back there – never over a file of another account', async (t) => {
   const net = new Net();

@@ -17,6 +17,8 @@
 // A plan the person signed out of here takes no login until one is made here again; one login is checked and written at a
 // time; the account is checked when it is not signed in yet. 16.11.2026: a plan's home is this PC's one home of that
 // login, shared by every company here – each company's kind reads and writes the same file whole, the newer login wins.
+// A CLI may renew a login the moment it arrives: what was written is noted, not what a later look finds, so that renewal
+// goes to the others too (kind.ts Written `left`).
 // With it travels which device it was signed in on, so a plan somebody else shares is never taken for the person's own.
 // Owns: reading and writing these files as units. Never: logs, journals or returns their content, or shows them to an
 // agent, a tool or the UI.
@@ -34,7 +36,7 @@ import { markAgain, markArrived, signerOf } from '../../../accounts/signer.ts';
 import { loginStores } from '../../../system/paths.ts';
 import { loginTime, parseLogin, refreshToken, sameOwner, signedIn, type Json } from '../../../accounts/login-file.ts';
 import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
-import type { Changed, Ctx, Kind, State } from './kind.ts';
+import type { Changed, Ctx, Kind, State, Written } from './kind.ts';
 import '../../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { unref } from '../../basics.ts';
 
@@ -137,7 +139,15 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     return same ?? all.find((account) => (onePerPc(account.provider, Boolean(account.home)) && onePerPc(account.provider, login.own === true)) || (Boolean(login.email) && account.email === login.email));
   };
 
-  const write = async (id: string, state: State, ctx: Ctx): Promise<'kept' | undefined> => {
+  /** What a write of `login` left in `account`'s home; 'kept': the CLI there renewed it already, and that goes back. */
+  const leftBy = async (account: Account, state: State, files: ReadonlyArray<{ name: string; bytes: Buffer }>): Promise<Written> => {
+    const now = await read(account).catch(() => undefined);
+    if (!now) return { left: state };
+    const same = files.every((file) => now.files.some((there) => there.name === file.name && there.data === file.bytes.toString('base64')));
+    return same ? { left: now as unknown as State } : 'kept';
+  };
+
+  const write = async (id: string, state: State, ctx: Ctx): Promise<Written> => {
     const login = loginOf(state);
     if (!login) throw new Error('not a login');
     let target = targetOf(id, login, ctx);
@@ -170,8 +180,9 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     try { for (const file of files) await writeWhole(path.join(home, file.name), file.bytes, { mode: 0o600 }); }
     catch (error) { markArrived(s.db, s.numbers, target, { signer: '', from: 0 }, false, s.clock.now()); throw error; } // which login is there now is unclear until it comes again
     s.log.info('login taken from a linked device', { account: target.id });
+    const left = target.id === id ? await leftBy(target, state, files) : undefined;
     if (home !== before || !SETTLED.has(target.state)) void s.accounts.checkNow?.(target.id); // moved: what it shows was the login it left
-    return undefined;
+    return left;
   };
 
   return {
