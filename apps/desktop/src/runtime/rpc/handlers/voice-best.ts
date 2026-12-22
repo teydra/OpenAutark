@@ -10,8 +10,8 @@ import { retakeOf } from '../../voice/retake.ts';
 import { bad, fileId, input, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
-/** The longest plain transcript of one take (10 MB, about 5 min 27 s of speech, is far below it). */
-const TEXT_MAX = 20_000;
+/** The longest plain transcript of one take: two hours of speech (voice/hear-pieces.ts HEAR_LONGEST_MS) are about 110,000 characters. */
+const TEXT_MAX = 200_000;
 const TYPED_MAX = 2_000;
 
 export function register(table: HandlerTable): void {
