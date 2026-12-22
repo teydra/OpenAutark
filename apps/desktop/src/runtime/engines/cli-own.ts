@@ -37,6 +37,7 @@ const LOCK_FILE = '.lock';
 const STAGING = /^\.staging-[0-9a-f]{8}$/;
 /** A version or staging folder renamed aside for removal (removeDir): no lookup takes it, no process starts from it by name. */
 const OWN_TRASH = /^(\d{1,4}\.\d{1,4}\.\d{1,6}|\.staging-[0-9a-f]{8})\.trash-[0-9a-f]{8}$/;
+const TRASH_END = /\.trash-[0-9a-f]{8}$/;
 const INSTALL_MS = 10 * 60_000;
 const VERSION_MS = 30_000;
 const VERSION = /\d+\.\d+\.\d+[^\s()]*/;
@@ -57,6 +58,15 @@ export interface OwnDeps {
 const pathOf = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32 : path.posix);
 const isFile = (file: string) => fsp.stat(file).then((s) => s.isFile(), () => false);
 const program = (file: string): Executable => ({ command: file, prefixArgs: [], path: file });
+
+/** Tries up to five times within a second: a scanner may hold a file for a moment (Windows). True once it is done. */
+async function soon(work: () => Promise<boolean>): Promise<boolean> {
+  for (let attempt = 1; ; attempt++) {
+    if (await work().catch(() => false)) return true;
+    if (attempt >= 5) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
+  }
+}
 
 type LockBody = { pid?: unknown; nonce?: unknown };
 function lockBody(text: string | undefined): LockBody {
@@ -106,8 +116,10 @@ async function removeLock(lock: string, aside: string, test: (text: string) => b
 async function takeOver(lock: string, guard: string, aside: string, nonce: string, text: string, now: number): Promise<boolean> {
   try { await fsp.writeFile(guard, nonce, { flag: 'wx' }); } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return false;
+    // Its text before its time, and removed only while it still says that: never one another runtime made in between.
+    const left = await fsp.readFile(guard, 'utf8').catch(() => undefined);
     const at = await fsp.stat(guard).then((s) => s.mtimeMs, () => undefined);
-    if (at !== undefined && now - at >= GUARD_STALE_MS) await fsp.rm(guard, { force: true }).catch(() => undefined);
+    if (left !== undefined && at !== undefined && now - at >= GUARD_STALE_MS) await removeLock(guard, aside, (text) => text === left);
     return false; // another runtime takes it over right now; the next look sees whose it is
   }
   try {
@@ -157,8 +169,11 @@ export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 
     return await work();
   } finally {
     clearInterval(touch);
-    const text = await fsp.readFile(lock, 'utf8').catch(() => undefined);
-    if (text !== undefined && ours(text)) await removeLock(lock, aside, ours).catch(() => undefined);
+    // Again when it cannot be moved: left behind, it names a live process and the CLI counts as busy for LOCK_STALE_MS and more.
+    await soon(async () => {
+      const text = await fsp.readFile(lock, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : undefined));
+      return text !== undefined && (!ours(text) || await removeLock(lock, aside, ours) !== 'kept');
+    });
   }
 }
 
@@ -258,6 +273,17 @@ async function identity(dir: string): Promise<string | undefined> {
 }
 
 /**
+ * Whether something runs from a folder renamed aside (`trash`): from where it is now, or listed under its name before. macOS
+ * and Windows list a process by the path it was started with, also after the rename (measured 22.12.2026) – so one that
+ * started just before it shows there only. That name is asked as `live`: another copy may stand there by now.
+ */
+async function runsAside(trash: string, deps: Pick<OwnDeps, 'running'>): Promise<boolean> {
+  const real = await fsp.realpath(trash).catch(() => trash);
+  const names = [...new Set([trash, real])].map((one) => one.replace(TRASH_END, ''));
+  try { return await deps.running([trash]) || await deps.running(names, true); } catch { return true; }
+}
+
+/**
  * Removes a folder nothing runs from. It is renamed aside first ("<name>.trash-<hex>": no lookup takes that, and no process
  * starts from it by its old path), looked at again there and renamed back when something runs from it after all or it is
  * not the folder judged (`id`, from identity); only then deleted. Its marks (.retired) go with it, never before it. What a
@@ -270,17 +296,17 @@ export async function removeDir(dir: string, deps: Pick<OwnDeps, 'running'>, id?
   if (await deps.running([dir]).catch(() => true)) return false; // in use, or unknown: kept
   const trash = `${dir}.trash-${randomBytes(4).toString('hex')}`;
   try { await fsp.rename(dir, trash); } catch { return false; } // Windows: a process's open file or folder in it
-  if (await identity(trash) !== before || await deps.running([trash]).catch(() => true)) {
-    await fsp.rename(trash, dir).catch(() => undefined);
+  if (await identity(trash) !== before || await runsAside(trash, deps)) {
+    await soon(() => fsp.rename(trash, dir).then(() => true)); // still aside after that: removeTrash asks for both names
     return false;
   }
   await fsp.rm(trash, { recursive: true, force: true }).catch(() => undefined);
   return true;
 }
 
-/** Deletes what removeDir moved aside and could not delete, once nothing runs from it. */
+/** Deletes what removeDir moved aside and could not delete or rename back, once nothing runs from it under either name. */
 async function removeTrash(dir: string, deps: Pick<OwnDeps, 'running'>): Promise<void> {
-  if (await deps.running([dir]).catch(() => true)) return;
+  if (await runsAside(dir, deps)) return;
   await fsp.rm(dir, { recursive: true, force: true }).catch(() => undefined);
 }
 

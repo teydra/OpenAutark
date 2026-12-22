@@ -1,8 +1,8 @@
 // 22.12.2026: whether something on this PC runs a program from a folder (an own CLI copy, npm's leftover, the PC's CLI),
 // for engines/cli-own.ts and engines/cli-update.ts: nothing is removed or replaced while any process runs from it – any
-// runtime, the person's own terminal. Windows by the file a running program keeps busy, and by the process list where a
-// file cannot be written anyway (read-only); Linux by /proc; macOS by ps. Folders and programs count also by their real path
-// (a link on the way). Anything this cannot read counts as running.
+// runtime, the person's own terminal. Windows by the process list and, before a removal, by the file a running program keeps
+// busy; Linux by /proc; macOS by ps. Folders and programs count also by their real path (a link on the way). Anything this
+// cannot read counts as running.
 // Owns: the process list, the "something runs from here" test. Never: removes, installs or decides anything.
 
 import { promises as fsp } from 'node:fs';
@@ -11,8 +11,11 @@ import type { Supervisor } from '../system/supervisor.ts';
 import type { Executable } from '../accounts/executables.ts';
 import { runCli } from '../accounts/cli.ts';
 
-/** True when a process runs a program from inside one of these folders or files (any runtime, any user process of this PC). */
-export type RunningTest = (roots: string[]) => Promise<boolean>;
+/**
+ * True when a process runs a program from inside one of these folders or files (any runtime, any user process of this PC).
+ * `live`: a copy anything may start right now, not one about to be removed: asking must not get in the way of that start.
+ */
+export type RunningTest = (roots: string[], live?: boolean) => Promise<boolean>;
 
 /** A process of this PC: its name, its program file where the system names it, its command line. */
 export interface ProcessInfo { name?: string; exe?: string; line?: string }
@@ -99,15 +102,31 @@ async function withReal(roots: string[]): Promise<string[]> {
 }
 
 /**
- * Windows: a program or library that runs cannot be opened for writing – EBUSY (measured 22.12.2026 with a copy of node.exe:
- * running, 'r+' gives EBUSY; plain read, append and an exclusive read do not). A file that cannot be written anyway (EPERM,
- * EACCES: read-only, another's folder) says nothing that way, also while it runs; for such files the process list decides:
- * a process of that program file (one whose file the list does not name, by its name), and for a library one that runs from
- * these folders or names them on its command line.
+ * Windows: the process list first, by the file each process runs. It cannot tell alone: a process stays listed under the path
+ * it was started with, also once its folder was renamed (npm's leftover: its claude.exe still counts under claude-code\bin).
+ * So before a removal each program file is asked too: one that runs or is loaded cannot be opened for writing – EBUSY
+ * (measured 22.12.2026 with a copy of node.exe: running, 'r+' gives EBUSY; plain read, append and an exclusive read do not).
+ * While that open lasts (0.3 ms, for codex.exe up to 0.1 s) Windows refuses to start or load the file. So nothing is opened
+ * where the list names a process already, nor for a `live` copy (there only on a PC whose list cannot be read).
+ * A file that cannot be written anyway (EPERM, EACCES: read-only, another's folder) says nothing that way, also while it
+ * runs; for such files the list decides: a process whose file it does not name, by its name, and for a library one that names
+ * these folders on its command line.
  */
-async function runsOnWindows(roots: string[], list: Processes): Promise<boolean> {
+async function runsOnWindows(roots: string[], list: Processes, live: boolean): Promise<boolean> {
   const files = await programsIn(roots);
   if (!files) return true;
+  if (!files.length && !live) return false; // `live` may name a folder that was renamed: only the list knows it
+  const found = await list().catch(() => undefined);
+  const lower = (text: string) => text.toLowerCase();
+  // Each also by its long real path: a folder named in short form (C:\Users\RUNNER~1\…) is listed by its long one.
+  const folders = (await withReal(roots)).map(lower);
+  const inside = (file: string) => folders.some((root) => file === root || file.startsWith(`${root}\\`));
+  if (found?.some((one) => one.exe !== undefined && inside(lower(one.exe)))) return true;
+  const unnamed = (programs: string[]) => {
+    const names = new Set(programs.filter((file) => /\.exe$/i.test(file)).map((file) => lower(path.win32.basename(file))));
+    return found?.some((one) => one.exe === undefined && names.has(lower(one.name ?? ''))) ?? true;
+  };
+  if (live && found) return unnamed(files);
   const blocked: string[] = [];
   for (const file of files) {
     try { await (await fsp.open(file, 'r+')).close(); } catch (error) {
@@ -117,20 +136,9 @@ async function runsOnWindows(roots: string[], list: Processes): Promise<boolean>
     }
   }
   if (!blocked.length) return false;
-  const found = await list().catch(() => undefined);
-  if (!found) return true;
-  const lower = (text: string) => text.toLowerCase();
-  // Each also by its long real path: a folder named in short form (C:\Users\RUNNER~1\…) is listed by its long one.
-  const forms = async (files: string[]) => [...new Set((await withReal(files)).map(lower))];
-  const exes = new Set(await forms(blocked.filter((file) => /\.exe$/i.test(file))));
-  const names = new Set([...exes].map((file) => path.win32.basename(file)));
+  if (!found || unnamed(blocked)) return true;
   const library = blocked.some((file) => !/\.exe$/i.test(file));
-  const folders = await forms(roots);
-  const named = (text: string | undefined) => text !== undefined && folders.some((root) => lower(text).includes(root));
-  return found.some((one) => {
-    if (one.exe ? exes.has(lower(one.exe)) : names.has(lower(one.name ?? ''))) return true;
-    return library && (named(one.exe) || named(one.line));
-  });
+  return library && found.some((one) => one.line !== undefined && folders.some((root) => lower(one.line!).includes(root)));
 }
 
 /**
@@ -138,8 +146,8 @@ async function runsOnWindows(roots: string[], list: Processes): Promise<boolean>
  * a program from inside it. The folders count also by their real path. Anything this cannot read counts as running.
  */
 export function runningTest(supervisor: Supervisor, platform: NodeJS.Platform = process.platform, list: Processes = processes(supervisor, platform)): RunningTest {
-  return async (roots) => {
-    if (platform === 'win32') return runsOnWindows(roots, list);
+  return async (roots, live = false) => {
+    if (platform === 'win32') return runsOnWindows(roots, list, live);
     const found = await list().catch(() => undefined);
     if (!found) return true;
     const all = await withReal(roots);
@@ -172,5 +180,5 @@ export async function programRuns(exe: Executable, platform: NodeJS.Platform, ru
     const real = await fsp.realpath(script ?? exe.command).catch(() => undefined);
     if (real) roots.push(packageOf(real) ?? (script ? dirname(dirname(real)) : real));
   }
-  return running(roots).catch(() => false);
+  return running(roots, true).catch(() => false);
 }
