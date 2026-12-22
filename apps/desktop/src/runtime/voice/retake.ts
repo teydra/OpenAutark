@@ -1,8 +1,7 @@
 // A voice message (owner 20.12.2026): the fast transcript written while it was recorded is the message's text at once.
 // When a model that hears runs on a free or plan account of the company, the recording is heard once more in the
 // background – in every chat (2.1.84 review, from the owner's "Können wir eigentlich immer nehmen"), also where each agent
-// hears and gets the sound itself beside these words – at
-// low effort, with everything that helps (the chat's recent lines, the people's names, the learned words, the task's or
+// hears and gets the sound itself beside these words – at low effort, with everything that helps (the chat's recent lines, the people's names, the learned words, the task's or
 // named chat's title): bad sound, background voices that do not belong (left out), more than one speaker (⟦@Name⟧) and
 // the unsure places (⟦?reading|sure %|other readings %|note⟧, shared/voice/marks.ts). Its text replaces the stored one –
 // plain body, the tags as meta.marks, never seen in the field, the shown message or a copy – and is stored with the file.

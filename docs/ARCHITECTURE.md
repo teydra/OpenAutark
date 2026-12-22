@@ -2664,7 +2664,10 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`voice/phone-hearing.ts`), the context is what the phone holds. An iPhone has no such way: its app holds no plan login.
   The model is told the system, the device, the microphone and the way it was spoken (`shared/voice/spoken-from.ts`).
   The recordings go along with the line, each named at its place, where only agents read; to another person a dictated text is
-  text. A to-do gets them too, and so does what is said into the phone's bubble (`TodoPost.java spoken`). Feedback stays outside.
+  text. A to-do gets them too: `tasks.addLine` takes `marks` that say which words belong to which recording (the Tasks page's line,
+  the phone's bubble `TodoPost.java spoken`, the float bar `main/float-spoken.ts`), so its first line is written anew like any other
+  and its title follows, unless somebody changed it (`tasks/spoken-title.ts`; an untitled chat's title likewise). Feedback stays
+  outside. Android's keyboards keep the word at the caret open: better words wait only while it is being typed (`take-targets.ts`).
 * **Recording into a message** (16.11.2026, F23; `ui/chat/composer/RecordBar.tsx`, `record-take.ts`): Plus › Record
   audio opens one bar of fixed cells above the field ([status] [Retake] [primary] [×], 36 px, 40 px on phones) that
   records at once; Stop uploads the take (`uploadMedia`, chunked, ≤ 300 MB) as a chip, a failed upload keeps it with
