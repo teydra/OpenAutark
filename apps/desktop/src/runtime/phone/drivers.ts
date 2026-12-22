@@ -19,6 +19,8 @@
 // Notifications and their actions (3.1.216 Messages, notifications.ts) work through the Autark app only: an ADB-only phone is refused.
 // A second screen (2.1.98, second-screen.ts, the layer in front of this) needs the phone's ADB link also where its steps go to the app:
 // adbLink names it, by the same rule, and refuses where a step would be refused.
+// That link is the app's own first (app-shell.ts: ADB over the app's link, from anywhere), this PC's cable or wireless debugging second.
+// The app's own has a serial too, but it is no phone more: it is in no list, and a step that names it goes to its phone's app.
 // Owns: that choice. Never: drives a phone itself.
 
 import type { PhoneDriver, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
@@ -28,16 +30,19 @@ import type { PhoneDevice } from './uiautomator.ts';
 import type { PhoneFileStep } from './files.ts';
 import type { AppPhones } from './app-driver.ts';
 import { pickAdbDevice, type AdbPhone } from './adb.ts';
+import type { AppShell, ShellOpened } from './app-shell.ts';
 import type { CheckPhone, MaintainPhone } from './maintenance.ts';
 import { appMaintenance, overLink } from './app-maintenance.ts';
 import type { ManageEmulator } from './sdk-tools.ts';
 import { appNoticeAction, appNotices, NEEDS_APP_NOTICES, type NoticePhone } from './notifications.ts';
 
-/** `adbOf`: the ADB serial of an app phone (its device id), when exactly one ADB phone here is certainly that phone. */
-export interface MaintenancePhone { adbLink?(serial?: string): Promise<PhoneAdbLink>; maintenance?: MaintainPhone; emulator?: ManageEmulator; adbOf?(appSerial: string): Promise<string | undefined> }
+/** `adbOf`: the ADB serial of an app phone (its device id), when exactly one ADB phone here is certainly that phone. `adbLink` opens the
+ *  one through its app only with `open`; `openShell` opens nothing else. */
+export interface MaintenancePhone { adbLink?(serial?: string, open?: boolean): Promise<PhoneAdbLink>; openShell?(deviceId: string): Promise<ShellOpened>; maintenance?: MaintainPhone; emulator?: ManageEmulator; adbOf?(appSerial: string): Promise<string | undefined> }
 
-/** The phone a step goes to: `adb` its ADB serial when it certainly has one here, `shown` its device id when its app is attached. */
-export interface PhoneAdbLink { adb?: string; shown?: string }
+/** The phone a step goes to: `adb` its ADB serial when it certainly has one here, `shown` its device id when its app is attached, `relay`
+ *  when ADB runs through the meeting server, `why` what kept the app's own ADB from opening. */
+export interface PhoneAdbLink { adb?: string; shown?: string; relay?: boolean; why?: string }
 
 type Adb = PhoneDriver & PhoneWireless;
 
@@ -63,7 +68,9 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'lock', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
+  // This PC's own ADB phones: those through the app are the app's phones, whatever adb lists.
+  const adbPhones = async () => (await adb.devices()).filter((device) => !shell?.deviceOf(device.serial));
   /** The one phone-use rule (header; 12.12.2026, S9: status was refused while screenshot ran): the connected app phones this ready ADB
    *  phone may be – those of its model and those with no model reported – all with phone use on (none: ADB's) – else it throws. */
   const appsFor = async (device: PhoneDevice): Promise<Array<{ phone: PhoneDevice; key: string }>> => {
@@ -94,12 +101,15 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     const matches = purpose === 'screenshot' ? mayMatch : sameModel;
     return listed.filter((item) => matches(modelKey(item.model), key)).length === 1 ? may[0].phone.serial : null;
   };
+  /** The phone a serial made by app-shell.ts stands for. */
+  const named = (serial: string | undefined) => shell?.deviceOf(serial) ?? serial;
   const viaApp = (serial: string | undefined) => (serial ? app.has(serial) : app.serials().length > 0);
-  const route = async (serial: string | undefined): Promise<{ driver: PhoneDriver; serial: string | undefined }> => {
+  const route = async (asked: string | undefined): Promise<{ driver: PhoneDriver; serial: string | undefined }> => {
+    const serial = named(asked);
     if (viaApp(serial)) return { driver: app, serial };
     // Checked with no app attached or no serial too, while a paired phone has agents off.
     if (app.serials().length || [...app.offModels()].length) {
-      const listed = await adb.devices();
+      const listed = await adbPhones();
       const device = serial ? listed.find((item) => item.serial === serial) : pickAdbDevice(listed);
       const match = device?.state === 'device' && await appOf(device, listed, 'step');
       if (match) return { driver: app, serial: match };
@@ -108,23 +118,30 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
   };
   const adbOf = async (appSerial: string): Promise<string | undefined> => {
     if (!app.has(appSerial) || !(await adb.available().catch(() => false))) return undefined;
-    const listed = await adb.devices().catch(() => [] as PhoneDevice[]);
+    const listed = await adbPhones().catch(() => [] as PhoneDevice[]);
     const same: string[] = [];
     // a phone with phone use or agents off throws here: it has no twin, so nothing reaches it this way
     for (const device of listed) if (device.state === 'device' && await appOf(device, listed, 'step').catch(() => null) === appSerial) same.push(device.serial);
     return same.length === 1 ? same[0] : undefined;
   };
+  /** ADB through the phone's own app: the one that is open, else, with `open`, a new one. */
+  const ownAdb = async (deviceId: string, open: boolean): Promise<ShellOpened> => {
+    const serial = shell?.serialOf(deviceId);
+    return serial !== undefined || !open || !shell ? { serial } : shell.open(deviceId);
+  };
   // Asked before every step on a second screen too, so the person's switches stop it there as they stop any other step.
-  const adbLink = async (serial?: string): Promise<PhoneAdbLink> => {
+  const adbLink = async (serial?: string, open = false): Promise<PhoneAdbLink> => {
     const to = await route(serial);
-    if (to.driver !== app) return { adb: pickAdbDevice(await adb.devices(), to.serial).serial };
+    if (to.driver !== app) return { adb: pickAdbDevice(await adbPhones(), to.serial).serial };
     const shown = to.serial ?? (app.serials().length === 1 ? app.serials()[0] : undefined);
     if (shown === undefined) return {}; // several: the step itself asks for the serial
     const state = (await app.devices()).find((phone) => phone.serial === shown)?.state;
     if (state === 'agents off') throw new WorkforceError('forbidden', AGENTS_OFF);
     if (state !== 'device') throw new WorkforceError('unavailable', useOff([]));
+    const { serial: own, why } = await ownAdb(shown, open);
+    if (own !== undefined) return { shown, adb: own, ...(shell!.relayed(shown) ? { relay: true } : {}) };
     const twin = await adbOf(shown);
-    return { shown, ...(twin === undefined ? {} : { adb: twin }) };
+    return { shown, ...(twin === undefined ? {} : { adb: twin }), ...(why === undefined ? {} : { why }) };
   };
   // One route decision for a maintenance call (quest 3.1.31 step 2): a phone named by its app device id, or any app phone when none is
   // named, answers over the Autark link what the app can – phone.status and phone.logcat (Autark's own log), app-maintenance.ts. Every
@@ -136,30 +153,49 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
   };
 
   return {
-    maintenance: adb.runMaintenance || link ? async (serial, op, signal, job) => {
+    maintenance: adb.runMaintenance || link ? async (asked, op, signal, job) => {
+      const serial = named(asked);
       if (link && viaApp(serial)) {
-        const named = serial ?? (app.serials().length === 1 ? app.serials()[0] : undefined);
-        const twin = !overLink(op.kind) && adb.runMaintenance && named !== undefined ? await adbOf(named) : undefined;
-        if (twin !== undefined) return adb.runMaintenance!(twin, op, signal, checkMaintenance);
+        const phone = serial ?? (app.serials().length === 1 ? app.serials()[0] : undefined);
+        if (!overLink(op.kind) && adb.runMaintenance && phone !== undefined) {
+          const { adb: twin, why } = await adbLink(phone, true);
+          if (twin !== undefined && shell?.deviceOf(twin) !== phone) return adb.runMaintenance(twin, op, signal, checkMaintenance);
+          if (twin !== undefined) {
+            try {
+              // Its device id is certain, so no model is compared; its switches are asked again.
+              return await adb.runMaintenance(twin, op, signal, async () => { await adbLink(phone); });
+            } catch (error) {
+              const over = shell?.spent(phone);
+              throw over && !shell?.serialOf(phone) ? new WorkforceError('rate_limited', `phone.${op.kind} did not finish. ${over}`) : error;
+            }
+          }
+          if (why !== undefined) throw new WorkforceError('unavailable', `phone.${op.kind} needs ADB. ${why}`);
+        }
         return appMaintenance(link, serial, op, signal, job);
       }
       if (!adb.runMaintenance) throw new WorkforceError('unavailable', 'ADB maintenance is not set up on this PC.');
       return adb.runMaintenance(serial, op, signal, checkMaintenance);
     } : undefined,
-    adbOf,
+    adbOf: async (appSerial) => shell?.serialOf(appSerial) ?? adbOf(appSerial),
     adbLink,
+    openShell: shell ? async (deviceId) => {
+      await adbLink(deviceId); // refuses where a step would be refused
+      const [opened, program] = await Promise.all([shell.open(deviceId), adb.program?.()]);
+      return { ...opened, ...(program ? { program } : {}) };
+    } : undefined,
     emulator: adb.emulator?.bind(adb),
     available: async () => (await app.available()) || adb.available().catch(() => false),
     devices: async () => {
       const own = await app.devices();
-      const viaAdb = (await adb.available().catch(() => false)) ? await adb.devices().catch(() => [] as PhoneDevice[]) : [];
+      const viaAdb = (await adb.available().catch(() => false)) ? await adbPhones().catch(() => [] as PhoneDevice[]) : [];
       return [...own, ...viaAdb];
     },
-    screenshot: async (serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> => {
+    screenshot: async (asked?: string, step?: PhoneStepOptions): Promise<PhoneShot> => {
+      const serial = named(asked);
       if (viaApp(serial)) return app.screenshot(serial, step);
       const revision = app.attachmentRevision;
       // Select once from a fresh list. Never let a cached serial or a second pick follow a reconnect.
-      const listed = await adb.devices();
+      const listed = await adbPhones();
       const device = { ...pickAdbDevice(listed, serial) };
       const match = await appOf(device, listed, 'screenshot');
       const key = modelKey(device.model);
@@ -189,7 +225,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     key: async (serial, name, step) => {
       const to = await route(serial);
       // A key only ADB presses (delete, tab, arrows …) stays with ADB: it changes no service, the bubble of the steps before it still stands.
-      if (to.driver === app && serial && !app.has(serial) && !APP_KEYS.has(name.trim().toLowerCase())) return adb.key(serial, name, step);
+      if (to.driver === app && serial && !app.has(named(serial)) && !APP_KEYS.has(name.trim().toLowerCase())) return adb.key(serial, name, step);
       return to.driver.key(to.serial, name, step);
     },
     open: async (serial, target, step) => { const to = await route(serial); return to.driver.open(to.serial, target, step); },
@@ -210,10 +246,13 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     },
     pair: (address, code) => adb.pair(address, code),
     connect: (address) => adb.connect(address),
-    disconnect: (serial) => adb.disconnect(serial),
+    disconnect: async (serial) => {
+      const phone = shell?.deviceOf(serial);
+      return phone === undefined ? adb.disconnect(serial) : { serial, own: true, was: shell!.serialOf(phone) === serial && await shell!.close(phone) };
+    },
     discover: () => adb.discover(),
     fileStep: app.fileStep?.bind(app),
-    here: () => ({ app: app.serials(), adb: adb.attached() }),
+    here: () => ({ app: app.serials(), adb: adb.attached().filter((serial) => !shell?.deviceOf(serial)) }),
     adbInstalled: () => adb.installed(),
   };
 }

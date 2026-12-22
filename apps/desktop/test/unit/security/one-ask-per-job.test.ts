@@ -112,7 +112,7 @@ test('S11 now: one ask to look, one to operate, none for the adb command – and
     'I want to look at your phone for this job – only read, I tap nothing in your apps.',
     'Clara wants to tap and swipe in Einstellungen.',
   ]);
-  assert.match(results[2], /adb from the shell is off for agents/);
+  assert.match(results[2], /Phones go through phone\.\*/);
   assert.ok(!results[2].includes('permission'), 'no ask, no "waited for permission" note on a refused rule');
   assert.equal(h.tasks.todos(50).filter((todo) => todo.status === 'open').length, 0, 'nothing left under Needs you');
 });

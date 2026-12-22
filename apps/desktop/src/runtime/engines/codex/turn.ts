@@ -346,7 +346,7 @@ export async function runCodexTurn(args: {
       const command = params.command;
       const phone = (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval') &&
         params.kind !== 'humanCommand' && (typeof command === 'string' || (Array.isArray(command) && command.every((arg) => typeof arg === 'string'))) ?
-        shellPhoneRefusal(command) : undefined;
+        shellPhoneRefusal(command, input.agentId) : undefined;
       if (!phone && !args.secure) return approvalResponse(method, params, args.access !== 'read');
       // 25.11.2026: a refused step's reason (11.12.2026: a wait's note) reaches the model as an app note (CEO 19.12.2026) – Codex's decline carries none of ours.
       const { response, steer } = phone ? { response: approvalResponse(method, params, false), steer: phone } :

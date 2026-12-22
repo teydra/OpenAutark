@@ -41,6 +41,8 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/site/java/com/teydralab/autark/android/UpdateFetch.java') +
     @('TarGz', 'LinuxImage', 'LinuxCommand', 'LinuxFiles', 'LinuxFailure', 'LinuxHome', 'PcRun' | ForEach-Object { Join-Path $root "app/src/site/java/com/teydralab/autark/android/phonepc/$_.java" }) + # its other tests need Linux: phone-pc.yml
     (Join-Path $root 'test/phonepc/PcRunTest.java') +
+    @('AdbFailure', 'Spake2', 'AdbPairingTalk', 'AdbWire', 'AdbPacket', 'AdbServer', 'AdbServerServices', 'AdbServerShell', 'AdbServerStream', 'AdbServerSync', 'AdbServerSystem', 'AdbServerTerminal', 'AgentProcesses', 'ShellStream' | ForEach-Object { Join-Path $root "app/src/site/java/com/teydralab/autark/android/shell/$_.java" }) + # the rest of the adb client needs Android
+    @('AdbPairingTest', 'AdbWireTest', 'AdbServerPc', 'AdbServerPlain', 'AdbServerTest', 'AgentProcessesTest', 'ShellStreamTest' | ForEach-Object { Join-Path $root "test/shell/$_.java" }) +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UpdatePhoneGate.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PhoneRoutes.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CallRingPlan.java') +
@@ -153,7 +155,7 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
 # Build A1: the bubble's gear strip (R27) and the other A1 checks.
-foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'phonepc.PcRunTest', 'AgentsRuleTest', 'LinkRuleTest') {
+foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'phonepc.PcRunTest', 'AgentsRuleTest', 'LinkRuleTest', 'shell.AdbPairingTest', 'shell.AdbWireTest', 'shell.AdbServerTest', 'shell.AgentProcessesTest', 'shell.ShellStreamTest') {
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }

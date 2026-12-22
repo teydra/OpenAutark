@@ -115,6 +115,7 @@ export interface PhoneExpect { pkg?: string; locked?: boolean; width: number; he
 export interface PhoneWireless {
   pair(address: string, code: string): Promise<{ address: string; name?: string }>;
   connect(address: string): Promise<{ address: string; already: boolean }>;
-  disconnect(serial: string): Promise<{ serial: string; was: boolean }>;
+  /** `own`: it was the ADB through the phone's own app. */
+  disconnect(serial: string): Promise<{ serial: string; was: boolean; own?: true }>;
   discover(): Promise<NearbyPhone[]>;
 }

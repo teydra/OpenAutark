@@ -108,6 +108,9 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
 
   stop(): void { this.off?.(); this.relock.close(); }
 
+  /** The adb this PC's phones run on. */
+  program(): Promise<string | undefined> { return this.locate(); }
+
   /** Is adb installed on this PC? */
   async available(): Promise<boolean> {
     return Boolean(await this.locate());

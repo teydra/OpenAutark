@@ -281,6 +281,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (paired != null) com.teydralab.autark.android.phoneuse.SharedFiles.open(this, paired.deviceId);
     }
 
+    @Override public void fullAccess() {
+        PhoneConnection.Paired paired = companies.current();
+        if (paired != null) com.teydralab.autark.android.shell.FullAccess.open(this, paired.deviceId);
+    }
+
     /** True while this screen is open in front of the person (the large phone-use card shows only then). */
     @Override public String company() { return companies.currentId(); }
     @Override public String device() { String id = companies.currentId(); return id == null ? null : companies.deviceIdOf(id); }
@@ -443,7 +448,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 PairScreens.stop();
                 String shown = companies.currentId();
                 for (PhoneConnection.Paired extra : running[0].companies) companies.add(extra, true);
+                List<String> devices = companies.deviceIdsExcept(null);
                 String added = companies.add(paired);
+                devices.removeAll(companies.deviceIdsExcept(null)); // paired anew the phone is another device there: full access asks for the person again (2.1.145)
+                for (String old : devices) com.teydralab.autark.android.shell.FullAccess.off(this, old);
                 if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
                 optional(() -> LeaveJob.tell(this)); // a wish this pairing withdrew leaves no job behind
                 if (parked && companies.setCurrent(shown)) { // feedback is being written on the shown company's page: it stays
@@ -639,6 +647,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             CallNotice.clear(context);
         }
         com.teydralab.autark.android.phonepc.PhonePc.forget(context, company); // a phone that left the company keeps no PC in it, whichever is in front
+        com.teydralab.autark.android.shell.FullAccess.off(context, ForgetTargets.deviceOf(journal, rows, company)); // and gives its PCs no debugging rights
         // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
         // company's – another company's target stays (ForgetTargets: by the device id the Forget began with, never by prefix).
         SharedPreferences bubble = context.getSharedPreferences(com.teydralab.autark.android.phoneuse.BubbleTarget.PREFS, android.content.Context.MODE_PRIVATE);
