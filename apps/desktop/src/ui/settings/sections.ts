@@ -45,7 +45,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio', 'hey autark', 'wake word'] },
   // The PC
   { id: 'pc', icon: 'app-window', requires: ['settings.update'], keywords: [
-    'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker',
+    'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
     'lock screen', 'while an agent uses this pc', 'your pc', 'watch', 'audio port', 'connect other apps', 'speech models', 'remove model', 'parakeet', 'canary', 'fastconformer',
   ] },
   // Owner 19.11.2026: the security mode – Trust AI or Secure – its switches and agreements, calls from other PCs, who uses this PC.

@@ -136,7 +136,7 @@
       ],
       "artifactName": "autark-mac-${arch}.${ext}",
       "category": "public.app-category.productivity",
-      "icon": "assets/icon.png",
+      "icon": "assets/icon.icns",
       "identity": null,
       "x64ArchFiles": "{**/sherpa-onnx-darwin-*/**,**/computer/darwin/autark-mac-helper}",
       "hardenedRuntime": true,

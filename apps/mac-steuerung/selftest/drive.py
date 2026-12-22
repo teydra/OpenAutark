@@ -35,7 +35,7 @@ def say(text):
 
 class Helper:
     def __init__(self, extra_env):
-        env = dict(os.environ, AUTARK_MAC_NO_PROMPT="1", **extra_env)
+        env = dict(os.environ, **extra_env)
         self.proc = subprocess.Popen([HELPER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      text=True, env=env, bufsize=1)
         self.ready = json.loads(self.proc.stdout.readline())
@@ -114,8 +114,7 @@ def prove(phase, name, line):
 
 
 def probe():
-    out = subprocess.run([HELPER, "--probe"], capture_output=True, text=True, timeout=20,
-                         env=dict(os.environ, AUTARK_MAC_NO_PROMPT="1"))
+    out = subprocess.run([HELPER, "--probe"], capture_output=True, text=True, timeout=20)
     say("PROBE " + out.stdout.strip())
     return json.loads(out.stdout.strip() or "{}")
 
@@ -275,7 +274,7 @@ def phase_untrusted():
         for op, args in (("tree", {}), ("windows", {}), ("click", {"x": 5, "y": 5}), ("key", {"vks": [13]})):
             answer = helper.call(op, **args)
             error = answer.get("error", {})
-            out[op] = [answer.get("ok"), error.get("code"), "Accessibility" in error.get("message", "")]
+            out[op] = [answer.get("ok"), error.get("code"), "control this Mac" in error.get("message", "")]
             say("CHECK untrusted %s -> %s %s" % (op, error.get("code"), error.get("message", "")[:120]))
         out["ping_ok"] = helper.call("ping").get("ok") is True
         out["config_ok"] = helper.call("config", appPids=[], apps=None).get("ok") is True
@@ -357,7 +356,7 @@ def main():
     if "--untrusted" in sys.argv:
         result = phase_untrusted()
         say("SUMMARY-UNTRUSTED " + json.dumps(result))
-        refused = all(result.get(op, [None, None, None])[1:] == ["unavailable", True] for op in ("tree", "windows", "click", "key"))
+        refused = all(result.get(op, [None, None, None])[1:] == ["no_permission", True] for op in ("tree", "windows", "click", "key"))
         if refused and result.get("ping_ok") and result.get("config_ok"):
             return 0
         return 3 if result.get("trusted_after_revoke") else 1
