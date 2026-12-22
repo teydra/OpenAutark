@@ -16,7 +16,7 @@ import { KvRepo } from '../store/kv.ts';
 import { Priors } from './priors.ts';
 
 export const PRIORS_FEED_URL = 'https://openautark.com/model-priors.json';
-/** Check for a new daily copy every two hours. */
+/** Check for a new copy every two hours. */
 export const PRIORS_FEED_MS = 2 * 60 * 60_000;
 /** After a failure, the next try waits this long. */
 const RETRY_MS = 60 * 60_000;
