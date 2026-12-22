@@ -423,7 +423,7 @@ test('a run that used the phone sends done once when it ends; other runs and run
   assert.equal(requests.length, 1);
   bus.emit('run.upserted', { id: 'run_abc', status: 'done' } as never);
   assert.equal(requests.length, 2);
-  assert.deepEqual({ deviceId: requests[1].deviceId, op: requests[1].op, args: requests[1].args, job: requests[1].job }, { deviceId: 'dev_phone0000001', op: 'done', args: {}, job: 'run_abc' });
+  assert.deepEqual({ deviceId: requests[1].deviceId, op: requests[1].op, args: requests[1].args, job: requests[1].job }, { deviceId: 'dev_phone0000001', op: 'done', args: { over: true }, job: 'run_abc' });
   bus.emit('run.upserted', { id: 'run_abc', status: 'done' } as never);
   assert.equal(requests.length, 2, 'once');
   reply('dev_phone0000001', requests[1].id, { error: { code: 'bad_request', message: 'Unknown step done.' } }); // an older app: nobody waits
@@ -445,7 +445,7 @@ test('a run without a phone step for the idle time sends done; a new step or a w
   await second;
   timers.fire(15_000);
   assert.equal(requests.length, 3);
-  assert.deepEqual({ op: requests[2].op, job: requests[2].job }, { op: 'done', job: 'run_idle' });
+  assert.deepEqual({ op: requests[2].op, args: requests[2].args, job: requests[2].job }, { op: 'done', args: {}, job: 'run_idle' }, 'idle is not the end of the run');
   timers.fire(15_000);
   assert.equal(requests.length, 3, 'once');
   const again = phones.key(undefined, 'back', { job: 'run_idle' }); // the next step brings the bubble back and counts anew

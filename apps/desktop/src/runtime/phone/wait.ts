@@ -18,10 +18,13 @@ export function validatePhoneWait(wait: PhoneWait): void {
 /** Case-insensitive, NFC, whitespace folded like the screen renderer – so what the person reads is what matches. */
 const fold = (value: string): string => value.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 
+/** Android's own prompt over an app: a fingerprint, the phone's pattern, PIN or password (task 2.1.74). */
+export const PROMPT_LINE = "Android is showing its unlock prompt. A stored recording of the person's pattern enters it (phone.act type, its handle as value); without one the person confirms or dismisses it on the phone.";
+
 export function lockLine(state: PhoneState): string | undefined {
   if (state.locked) return 'The phone is locked. The person unlocks it on the phone.';
   if (!state.interactive) return 'The phone screen is off. The person turns it on.';
-  if (state.biometric) return 'Android is showing an authentication prompt. The person confirms or dismisses it on the phone.';
+  if (state.biometric) return PROMPT_LINE;
 }
 
 /** The condition as the wait engine reads it; `saw` gets each state read. A locked or dark phone meets nothing.

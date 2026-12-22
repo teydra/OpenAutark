@@ -16,6 +16,9 @@ public final class PhoneFactsTest {
         check("off".equals(PhoneFacts.display(PhoneFacts.DISPLAY_OFF)), "OFF is off");
         check("doze".equals(PhoneFacts.display(PhoneFacts.DISPLAY_DOZE)) && "doze".equals(PhoneFacts.display(PhoneFacts.DISPLAY_DOZE_SUSPEND)), "DOZE and DOZE_SUSPEND are doze");
         check(PhoneFacts.display(0) == null && PhoneFacts.display(5) == null, "STATE_UNKNOWN and numbers Autark does not know are left out");
+        check(PhoneFacts.lit(true, PhoneFacts.DISPLAY_ON, false) && !PhoneFacts.lit(false, PhoneFacts.DISPLAY_ON, false), "on is on; a display about to go off, with PowerManager's no, is not");
+        check(!PhoneFacts.lit(true, PhoneFacts.DISPLAY_OFF, false) && !PhoneFacts.lit(true, PhoneFacts.DISPLAY_DOZE, false), "a second screen keeps PowerManager's yes while the phone's own display is dark");
+        check(PhoneFacts.lit(true, PhoneFacts.DISPLAY_OFF, true) && PhoneFacts.lit(true, 0, false), "at the ear in a call the phone is in use; a state Autark does not know leaves PowerManager's word");
 
         check(PhoneFacts.percent(36, 50) == 72 && PhoneFacts.percent(100, 100) == 100 && PhoneFacts.percent(0, 100) == 0, "level of scale as a percent");
         check(PhoneFacts.percent(-1, 100) == -1 && PhoneFacts.percent(5, 0) == -1 && PhoneFacts.percent(101, 100) == -1, "no level, no scale or level above scale: no percent");

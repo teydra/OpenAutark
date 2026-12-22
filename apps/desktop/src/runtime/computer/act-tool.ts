@@ -21,6 +21,8 @@ import { deviceAction, onThisPc, type RefLabels, type WindowApps } from './seen.
 import type { ComputerService } from './service.ts';
 import { callerOf } from './lease.ts';
 import { BATCH_MAX, said } from './flow-tools.ts';
+import { BOX_SCHEMA } from '../secrets/input-replay.ts';
+import type { Area } from '../secrets/input-place.ts';
 
 const NAME = 'computer.act';
 /** The version a linked PC needs for what its computer.* tools of before cannot say. */
@@ -48,7 +50,8 @@ const STEP_PROPS = {
   x: { type: 'number', description: 'With y: a point instead of an element, for the clicks, hover and wheel.' },
   y: { type: 'number' },
   coords: { type: 'string', enum: ['screen', 'screenshot'], description: 'What x and y count in: screen pixels (the default) or the pixels of my last computer.screenshot.' },
-  value: { type: 'string', maxLength: 10_000, description: 'set_value and type: the text (in type a newline presses Enter); toggle: on or off; scroll: the direction.' },
+  value: { type: 'string', maxLength: 10_000, description: 'set_value and type: the text (in type a newline presses Enter; the handle of an input recording alone enters its clicks); toggle: on or off; scroll: the direction.' },
+  box: { ...BOX_SCHEMA, description: "For type with an input recording: the place it goes to, in pixels from the window's top-left corner; default where its field shows, else where it was recorded." },
   key: { type: 'string', maxLength: 40, description: 'For press: a key or shortcut, e.g. "ctrl+s".' },
   repeat: { type: 'integer', minimum: 1, maximum: 50, description: 'For press: how often.' },
   dy: { type: 'integer', minimum: -50, maximum: 50, description: 'For wheel: notches, positive is down.' },
@@ -67,7 +70,7 @@ const STEPS_PROP = {
 
 interface Fields {
   ref?: string; name?: string; automationId?: string; role?: string; window?: number;
-  x?: number; y?: number; coords?: 'screen' | 'screenshot'; value?: string; key?: string; repeat?: number; dx?: number; dy?: number;
+  x?: number; y?: number; coords?: 'screen' | 'screenshot'; value?: string; box?: Area; key?: string; repeat?: number; dx?: number; dy?: number;
   from?: { ref?: string; x?: number; y?: number }; to?: { ref?: string; x?: number; y?: number }; by?: Offset; durationMs?: number;
   expect?: ActExpectation; motion?: MotionStyle;
 }
@@ -78,9 +81,11 @@ const FIND = ['ref', 'name', 'automationId', 'role', 'window'] as const;
 const POINT = ['x', 'y', 'coords'] as const;
 /** The fields an action takes beside `motion`; every other action acts on an element or a window. */
 const TAKES: Partial<Record<Action, readonly string[]>> = {
-  press: ['key', 'repeat'], type: ['value', ...FIND], wheel: ['dx', 'dy', ...FIND, ...POINT], drag: ['from', 'to', 'by', 'durationMs', 'coords'],
+  press: ['key', 'repeat'], type: ['value', 'box', ...FIND], wheel: ['dx', 'dy', ...FIND, ...POINT], drag: ['from', 'to', 'by', 'durationMs', 'coords'],
 };
 const ELEMENT_FIELDS = [...FIND, 'value', 'expect'];
+/** A value that is one secret handle and nothing else. */
+const LONE_HANDLE = /^\s*secret:\/\/[A-Za-z0-9_-]{1,128}\s*$/;
 const bad = (message: string) => new WorkforceError('bad_request', message);
 const label = (action: string) => action.replace(/_/g, ' ');
 
@@ -116,6 +121,10 @@ function planOf(step: Act): Plan {
   if (action === 'type') {
     if (!args.value) throw bad('type needs value, the text.');
     if (args.value.length > 5000) throw bad('type takes at most 5000 characters at once; a long text goes in with set_value.');
+    // The handle alone may be an input recording: it goes into a window, or a place in it, never into an element.
+    const lone = LONE_HANDLE.test(args.value);
+    if (args.box && (!lone || args.ref !== undefined || named)) throw bad('box goes with the handle of an input recording alone as value, and with window, not with an element.');
+    if (lone && args.ref === undefined && !named) return { by: 'type', args: given({ text: args.value, window: args.window, box: args.box }) };
     if (args.window !== undefined && args.ref === undefined && !named) throw bad('type goes to the window in front, or into an element (ref, or name with window): a step with focus_window before it brings a window there.');
     return { by: 'type', args: given({ text: args.value, ref: args.ref }), ...(args.ref === undefined && named ? { find: 'ref' as const } : {}) };
   }
@@ -226,7 +235,7 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
 
   return defineTool<ActCall>({
     name: NAME,
-    description: "Acts in a window: on a UI element by its ref, with the mouse or with the keyboard. The ref comes from computer.ui_tree; the window can be on this PC or a linked one. invoke, set_value, toggle, select, expand and collapse need no mouse, so they run while someone else uses the PC and are the first choice; it acts only while the element still matches what I saw. click, hover, wheel and drag move the real pointer, type and press go to the window in front: they share mouse and keyboard with whoever sits there. A secret goes in as its handle (secret://<id>) through set_value or type. Several actions go in one call as steps, in order, stopping at the first that fails.",
+    description: "Acts in a window: on a UI element by its ref, with the mouse or with the keyboard. The ref comes from computer.ui_tree; the window can be on this PC or a linked one. invoke, set_value, toggle, select, expand and collapse need no mouse, so they run while someone else uses the PC and are the first choice; it acts only while the element still matches what I saw. click, hover, wheel and drag move the real pointer, type and press go to the window in front: they share mouse and keyboard with whoever sits there. A secret goes in as its handle (secret://<id>) through set_value or type. The handle of an input recording (computer.record_input: a PIN pad, a drawing) enters its clicks once through type, in its own window, the one named or the one in front; the answer says what differed and what the window did. Several actions go in one call as steps, in order, stopping at the first that fails.",
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP }, additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
     needs: { gate: 'computer', app: true, more: stepNeeds },

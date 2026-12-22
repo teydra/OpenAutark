@@ -1,23 +1,31 @@
-// The one replay flow of an input recording (input-sequence.ts) for phone.enter_input and computer.enter_input, and the
-// save of a new recording for phone.record_input and computer.record_input. owner 06.12.2026: the agent names only
-// the handle; Autark checks that the screen is the recorded one ("dass es nicht verrutscht"), enters it once, and looks
-// whether the screen changed the way it did at record time. A replay after which the screen looks the same marks the
-// secret 'check needed': the next replay needs the person's OK first (on the phone in the bubble, on the PC in Settings ›
-// Secrets), so a wrong PIN or pattern is never repeated into a lockout. Every record, replay and refusal is logged in the
-// value (agent, time, device, result), which Settings › Secrets shows (secrets.inputLog).
+// How an input recording (input-sequence.ts) goes in, for phone.act and computer.act (type with its handle), and the save of
+// a new recording for phone.record_input and computer.record_input. Task 2.1.74, 22.12.2026: a recording is a secret made
+// of coordinates that goes wherever coordinates go – any screen, any app, locked or unlocked, with an optional box of the
+// agent (input-place.ts). Autark refuses nothing for the screen it finds and asks nobody for one more try: what differs and
+// what happened afterwards comes back as information, and the agent decides. One call enters it once. Every record and
+// replay is logged in the value (agent, time, device, result), which Settings › Secrets shows (secrets.inputLog).
 // owner 21.12.2026 (task 2.1.74): a recorded lock pattern replayed its first move sideways; the pattern is stored as dots
-// and replayed through the live dot centres once the screen is still – a phone target asks for that wait (stillFor).
+// and drawn through the live dot centres once the screen is still – a phone target asks for that wait (stillFor).
 // Owns: that order of steps and the texts agents read. Never: returns, logs or journals a point, a label, a stroke
-// count or the value; touches anything before every check passed; tries twice in one call.
+// count or the value; enters twice in one call.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { handlesIn, judgeHandles } from './handles.ts';
+import { areaWords, changedAfter, isPatternField, placeReplay, type Area } from './input-place.ts';
+import { describeInput } from './input-words.ts';
 import {
-  buildValue, describeInput, INPUT_KIND, INPUT_TAG, judgeAfter, logged, NO_LABELS, parseInput, planReplay, serializeInput,
+  buildValue, INPUT_KIND, INPUT_TAG, logged, parseInput, serializeInput,
   type DotsFrom, type InputLogEntry, type InputValue, type PlannedStroke, type RawRecording, type ScreenNow, type Surface,
 } from './input-sequence.ts';
+
+/** The place an agent may give a recording: a box on the screen (phone) or in the window (PC), in pixels. */
+export const BOX_SCHEMA = {
+  type: 'object',
+  properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } },
+  required: ['x', 'y', 'width', 'height'], additionalProperties: false,
+};
 
 /** What the flow needs of a phone or a PC window. */
 export interface InputTarget {
@@ -26,24 +34,22 @@ export interface InputTarget {
   device: string;
   /** For texts: "S23 Alex", "this PC". */
   name: string;
-  /** Before the first look: brings the recorded screen up where the replay can (the phone wakes and swipes up to a recorded lock
-   *  screen). A plain reason refuses the replay with nothing touched; undefined goes on to the check. */
+  /** Before the first look: brings the lock screen's pattern or keypad up where the recording is one of the lock screen (the
+   *  phone wakes and swipes up). A plain reason ends the call: no touch can reach this screen now (it is off). */
   prepare?(value: InputValue): Promise<string | undefined>;
   /** The screen as it is now (size, app, readable elements – compared, never shown); `value` for a size the device cannot read. */
   screen(value: InputValue): Promise<ScreenNow>;
-  /** Enters the planned strokes once, with the expectation the device checks itself right before. */
-  enter(strokes: PlannedStroke[], value: InputValue, now: ScreenNow): Promise<void>;
-  /** The person's OK for one more try after a replay that seemed to fail; undefined: this device cannot ask (the PC). */
-  approve?(label: string): Promise<boolean>;
-  /** Waits a moment between looks after the replay. */
+  /** Enters the planned strokes once. */
+  enter(strokes: PlannedStroke[], now: ScreenNow): Promise<void>;
+  /** Waits a moment between looks. */
   pause(ms: number): Promise<void>;
   /** Phone (task 2.1.74): the screen is read every `everyMs` until two reads in a row agree in the boxes the replay uses, at
-   *  most `maxMs`; the plan uses the second of the two. Absent (the PC): one read. */
+   *  most `maxMs`; the plan uses the last read. Absent (the PC): one read. */
   stillFor?: { everyMs: number; maxMs: number };
 }
 
-/** What two reads of a still screen share: its size and the boxes the replay uses – clickable ones (the fingerprint) and
- *  those of the class and id of a pressed element or pattern view. Texts are left out, so a ticking clock does not count. */
+/** What two reads of a still screen share: its size and the boxes the replay uses – clickable ones, those of the class and
+ *  id of a pressed element, and pattern fields. Texts are left out, so a ticking clock does not count. */
 export function stillKey(value: Pick<InputValue, 'strokes' | 'elements'>, now: ScreenNow): string {
   const kinds = new Set<string>();
   for (const stroke of value.strokes) {
@@ -51,27 +57,36 @@ export function stillKey(value: Pick<InputValue, 'strokes' | 'elements'>, now: S
     for (const index of used) { const element = value.elements[index]; if (element) kinds.add(`${element.cls ?? ''}|${element.id ?? ''}`); }
   }
   const boxes = now.nodes
-    .filter((node) => node.clickable || [...kinds].some((kind) => { const [cls, id] = kind.split('|'); return (!cls || node.cls === cls) && (!id || node.id === id); }))
+    .filter((node) => node.clickable || isPatternField(node) || [...kinds].some((kind) => { const [cls, id] = kind.split('|'); return (!cls || node.cls === cls) && (!id || node.id === id); }))
     .map((node) => node.b.map(Math.round).join(',')).sort();
   return `${Math.round(now.w)}x${Math.round(now.h)};${now.readable};${boxes.join(';')}`;
 }
 
-/** The screen once it stopped moving (see stillFor), or undefined when it kept moving for the whole time. */
-async function stillScreen(value: InputValue, target: InputTarget, still: { everyMs: number; maxMs: number }): Promise<ScreenNow | undefined> {
+/** The screen once it stopped moving (see stillFor), else its last read. */
+async function stillScreen(value: InputValue, target: InputTarget): Promise<{ now: ScreenNow; still: boolean }> {
+  const wait = target.stillFor;
   let last = await target.screen(value);
-  for (let waited = 0; waited < still.maxMs; waited += still.everyMs) {
-    await target.pause(still.everyMs);
+  for (let waited = 0; wait && waited < wait.maxMs; waited += wait.everyMs) {
+    await target.pause(wait.everyMs);
     const next = await target.screen(value);
-    if (stillKey(value, next) === stillKey(value, last)) return next;
+    if (stillKey(value, next) === stillKey(value, last)) return { now: next, still: true };
     last = next;
   }
-  return undefined;
+  return { now: last, still: !wait };
 }
 
 export interface ReplayOutcome { ok: boolean; text: string }
 
 const nowOf = (ctx: ToolContext): number => ctx.services.clock?.now?.() ?? Date.now();
 const agentOf = (ctx: ToolContext): string => ctx.agent?.name ?? ctx.agent?.id ?? 'agent';
+
+/** The input recording a typed text stands for: the text is its handle alone. Anything else is typed as text (typedText). */
+export function recordingIn(ctx: ToolContext, value: string | undefined): SecretInfo | undefined {
+  const id = /^\s*secret:\/\/([A-Za-z0-9_-]{1,128})\s*$/.exec(value ?? '')?.[1];
+  const judged = id ? judgeHandles(ctx, [id]) : undefined;
+  const info = judged && !('problem' in judged) ? judged.infos[0] : undefined;
+  return info?.kind === INPUT_KIND ? info : undefined;
+}
 
 /** The input recording a handle names, or a plain refusal (not a handle, not this kind). */
 export function inputSecretOf(ctx: ToolContext, handle: string): SecretInfo {
@@ -80,7 +95,7 @@ export function inputSecretOf(ctx: ToolContext, handle: string): SecretInfo {
   const judged = judgeHandles(ctx, ids);
   if ('problem' in judged) throw new WorkforceError('not_found', judged.problem);
   const info = judged.infos[0];
-  if (info.kind !== INPUT_KIND) throw new WorkforceError('bad_request', `secret://${info.id} is not an input recording. phone.act or computer.act (type) types a text secret.`);
+  if (info.kind !== INPUT_KIND) throw new WorkforceError('bad_request', `secret://${info.id} is not an input recording. phone.act or computer.act (type) types a text secret; box goes only with a recording.`);
   return info;
 }
 
@@ -98,72 +113,62 @@ export async function saveRecording(ctx: ToolContext, args: { name: string; desc
 
 const AFTER_MS = 3_000;
 const LOOK_MS = 700;
+const LOCKOUT = 'After several wrong patterns or PINs Android itself makes everyone wait before the next one.';
+
+/** What the screen showed after the touches, in words; `ok` false when what the recording is for plainly did not happen. */
+function after(value: InputValue, before: ScreenNow, last: ScreenNow | undefined, changed: boolean): { ok: boolean; log: string; text: string } {
+  if (before.locked) {
+    return last?.locked === false ? { ok: true, log: 'the phone unlocked', text: 'The phone is unlocked now.' }
+      : { ok: !value.changes, log: 'the phone is still locked', text: `The phone is still locked. ${LOCKOUT}` };
+  }
+  if (before.prompt) {
+    return last && !last.prompt ? { ok: true, log: 'Android\'s prompt closed', text: 'Android\'s own prompt has closed.' }
+      : { ok: false, log: 'Android\'s prompt still shows', text: `Android's own prompt still shows. Either the input was wrong, or this Android keeps apps out of the prompt (Android 17 does); then the person enters it on the phone. ${LOCKOUT}` };
+  }
+  if (!last) return { ok: true, log: 'the screen could not be read afterwards', text: 'The screen could not be read afterwards.' };
+  if (changed) return { ok: true, log: 'the screen changed', text: 'The screen changed.' };
+  return { ok: !value.changes, log: 'the screen looks the same', text: `The screen looks the same as before${value.changes ? '; at record time it changed' : ''}.` };
+}
 
 /** One replay, start to end (see the header). Throws only for a handle that is no input recording; every other outcome is a result. */
-export async function replayInput(ctx: ToolContext, handle: string, target: InputTarget): Promise<ReplayOutcome> {
+export async function replayInput(ctx: ToolContext, handle: string, target: InputTarget, box?: Area): Promise<ReplayOutcome> {
   const info = inputSecretOf(ctx, handle);
   const vault = ctx.services.secrets;
-  let value = parseInput(await vault.use(info.id, ctx.agent.id, target.device, true));
-  const withLog = (action: InputLogEntry['action'], result: string, status = value.status): InputValue =>
-    logged({ ...value, status }, { at: nowOf(ctx), agent: agentOf(ctx), device: target.device, action, result });
-  const store = (next: InputValue) => vault.save({ id: info.id, label: info.label, kind: INPUT_KIND, value: serializeInput(next) });
-  const refuse = async (reason: string, log = true): Promise<ReplayOutcome> => {
-    if (log) await store(withLog('refused', reason));
-    return { ok: false, text: `Not entered: ${reason} Nothing was touched.` };
+  const value = parseInput(await vault.use(info.id, ctx.agent.id, target.device, true));
+  const log = async (action: InputLogEntry['action'], result: string) => {
+    const next = logged(value, { at: nowOf(ctx), agent: agentOf(ctx), device: target.device, action, result });
+    // The facts in the description are written anew: one stored before 22.12.2026 says that a replay refuses.
+    await vault.save({ id: info.id, label: info.label, kind: INPUT_KIND, value: serializeInput(next), description: describeInput(info.description ?? '', value, value.model ?? (value.device === target.device ? target.name : value.device)) });
   };
 
-  if (value.surface !== target.surface) return refuse(`it was recorded on ${value.surface === 'android' ? 'a phone' : 'a PC'}; use ${value.surface === 'android' ? 'phone.enter_input' : 'computer.enter_input'}.`, false);
-  if (value.device !== target.device) return refuse(`it was recorded on ${value.model ?? value.device}, and this is ${target.name}. An input recording replays only on the device it was recorded on.`);
-  if (value.status === 'check') {
-    if (!target.approve) return refuse('the last replay looked like it did not work, so the person allows one more try first (Settings › Secrets › this entry), or records it again.');
-    const yes = await target.approve(info.label);
-    if (!yes) return refuse('the last replay looked like it did not work, and the person did not OK another try on the phone.');
-    value = withLog('approved', 'the person allowed one more try');
-  }
-
   const unready = await target.prepare?.(value);
-  if (unready) return refuse(unready, false);
+  if (unready) return { ok: false, text: `Not entered: ${unready} Nothing was touched.` };
   // The lock screen's pattern view slides in: a plan made while it still moves would draw beside its dots (task 2.1.74).
-  const before = target.stillFor ? await stillScreen(value, target, target.stillFor) : await target.screen(value);
-  if (!before) {
-    await store(withLog('refused', 'the screen kept moving'));
-    return { ok: false, text: `The screen kept moving, so nothing was entered. The ${value.surface === 'android' ? 'phone' : 'window'} did not show a still layout within ${Math.round(target.stillFor!.maxMs / 1000)} s (an animation, a video or a screen that keeps changing). Nothing was touched; once the screen the description names is still, I call again.` };
-  }
-  const plan = planReplay(value, before);
-  if (!plan.ok) return refuse(plan.reason);
+  const { now: before, still } = await stillScreen(value, target);
+  const plan = placeReplay(value, before, box, target.surface);
+  const facts = [
+    ...plan.facts,
+    ...(value.surface === target.surface && value.device !== target.device ? [`It was recorded on ${value.model ?? 'another device'}, and this is ${target.name}.`] : []),
+    ...(still ? [] : ['The screen was still moving when it went in.']),
+  ];
 
   try {
-    await target.enter(plan.strokes, value, before);
+    await target.enter(plan.strokes, before);
   } catch (error) {
-    // Part of it may have reached the screen: the next replay waits for the person's OK, like after a miss.
     const why = error instanceof Error ? error.message.slice(0, 200) : 'the device refused the step';
     const sent = !(error instanceof WorkforceError && (error.code === 'conflict' || error.code === 'bad_request') && /nothing was touched/i.test(why));
-    await store(withLog('replay', `stopped: ${why}`, sent ? 'check' : value.status));
-    return { ok: false, text: sent
-      ? `The replay stopped part-way (${why}). Part of it may have reached the screen, so the next replay waits for the person's OK. I do not try again now.`
-      : `Not entered: ${why}` };
+    await log('replay', `stopped: ${why}`);
+    return { ok: false, text: sent ? `It stopped part-way (${why}). Part of it may have reached the screen; I look before I enter it again.` : `Not entered: ${why}` };
   }
 
-  // Did the screen change the way it did at record time? Looked at a few times for up to AFTER_MS.
-  let changed = false;
-  for (let waited = 0; waited < AFTER_MS && !changed; waited += LOOK_MS) {
+  // What the screen shows then, looked at a few times for up to AFTER_MS.
+  let last: ScreenNow | undefined;
+  const settled = () => (last ? (before.locked ? last.locked === false : before.prompt ? !last.prompt : changedAfter(before, last)) : false);
+  for (let waited = 0; waited < AFTER_MS && !settled(); waited += LOOK_MS) {
     await target.pause(LOOK_MS);
-    const after = await target.screen(value).catch(() => undefined);
-    if (after && judgeAfter(value, before, after) === 'changed') changed = true;
+    last = await target.screen(value).catch(() => undefined) ?? last;
   }
-  const moved = plan.moved ? ' The layout had shifted a little; each point went onto its recorded element.' : '';
-  const unchecked = plan.layoutChecked ? '' : ' The layout was not readable at record time, so only the app and the screen size were checked.';
-  const unlabeled = plan.labelsChecked ? '' : ` ${NO_LABELS}`;
-  // A lock-screen recording worked only when the phone was seen unlocked (judgeAfter); each wrong try counts toward a lockout.
-  const lock = value.surface === 'android' && value.locked === true;
-  if (lock && !changed) {
-    await store(withLog('replay', 'entered once; the phone is still locked or its lock could not be read – marked check needed', 'check'));
-    return { ok: false, text: `Entered once, but the phone was not seen unlocked afterwards (still locked, or its lock could not be read), so it probably did not work (a wrong or changed input, or the lock screen ignored automated input).${moved}${unlabeled} Each wrong try counts toward the phone's lockout, so I do not try again: the next replay of secret://${info.id} needs the person's OK first. I tell the person in one line.` };
-  }
-  if (value.changes && !changed) {
-    await store(withLog('replay', 'entered once; the screen still looks the same – marked check needed', 'check'));
-    return { ok: false, text: `Entered once, but the screen still looks the same as before, so it probably did not work (a wrong or changed input, or this screen ignores automated input).${moved}${unlabeled} I do not try again: the next replay of secret://${info.id} needs the person's OK first. I tell the person in one line.` };
-  }
-  await store(withLog('replay', changed ? 'entered once; the screen changed' : 'entered once', 'ready'));
-  return { ok: true, text: `Entered secret://${info.id} once.${changed ? ' The screen changed, as it did at record time.' : ''}${moved}${unchecked}${unlabeled} I look at the screen before my next step.` };
+  const outcome = after(value, before, last, settled());
+  await log('replay', `entered once; ${outcome.log}`);
+  return { ok: outcome.ok, text: [`Entered secret://${info.id} once, in the field ${areaWords(plan.field)}.`, outcome.text, ...facts, 'I look at the screen before my next step.'].join(' ') };
 }

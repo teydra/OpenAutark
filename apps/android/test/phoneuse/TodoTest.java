@@ -422,7 +422,7 @@ public final class TodoTest {
         check(startup.contains("if (todo != null || !UseConsent.agreed(this)) return;")
                 && startup.indexOf("UseConsent.agreed") < startup.indexOf("todo.start()") && service.contains("service.startButton();"));
         check(service.contains("shown.prepareShot(hide)") && service.contains("button.prepareShot(hide)") && service.indexOf("button.prepareShot(hide)") < service.indexOf("takeScreenshot("));
-        check(service.contains("full = capture(session, Long.MAX_VALUE, false, asSeen, false, observation);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
+        check(service.contains(": capture(session, Long.MAX_VALUE, false, asSeen, false, observation);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
         // The overlays are in a picture only when the AI asks for them: a display picture hides them, the person's own one
         // is the app's window alone where it can be (20.12.2026), and then they stay on the screen.
         check(service.contains("capture(session, deadline, waitForKeyboard, false, true, null)") && button.contains("service.capture(session, Long.MAX_VALUE, false)")
@@ -775,7 +775,7 @@ public final class TodoTest {
     private static void controlWiring(String button, String settings, String manifest) {
         // the bubble goes on the lock screen unless the choice lets it stay; the broadcasts and the setting's change re-check
         check(button.contains("BubbleLock.shows(lockChoiceNow(), locked)") && button.contains("Intent.ACTION_SCREEN_OFF") && button.contains("Intent.ACTION_USER_PRESENT")
-                && button.contains("keyguard.isKeyguardLocked()") && button.contains("!power.isInteractive()") && button.contains("registerOnSharedPreferenceChangeListener(lockChoice)")
+                && button.contains("keyguard.isKeyguardLocked()") && button.contains("!PhoneReport.lit(service)") && button.contains("registerOnSharedPreferenceChangeListener(lockChoice)")
                 && button.contains("unregisterReceiver(lockChanged)") && button.contains("unregisterOnSharedPreferenceChangeListener(lockChoice)"));
         // "Unlocked" comes from Android's System UI, not from the system itself: a receiver that is not exported never hears it, and
         // the bubble stayed away after every unlock on Android 13 and newer (emulators with 13 and 16, 22.12.2026).
@@ -823,12 +823,12 @@ public final class TodoTest {
 
     /** phone.act press wakeup (27.11.2026, S9 on Android 10 with Always-on Display stayed dark): the activity first, below Android 14 a short wake lock, the error last. */
     private static void wakeWiring(String service, String manifest) {
-        String wake = service.substring(service.indexOf("private String wake(UseState.Run step)"), service.indexOf("private static void waitInteractive("));
-        int activity = wake.indexOf("new Intent(this, WakeActivity.class)");
-        int lock = wake.indexOf("wakeByLock(power)");
+        String wake = service.substring(service.indexOf("private String wake(UseState.Run step)"), service.indexOf("private void waitInteractive("));
+        int activity = wake.indexOf("wakeActivity();");
+        int lock = wake.indexOf("wakeByLock(");
         int error = wake.indexOf("Android did not turn the screen on.");
         check(activity >= 0 && lock > activity && error > lock);
-        check(wake.contains("!power.isInteractive() && Build.VERSION.SDK_INT < 34"));
+        check(wake.contains("!interactive() && Build.VERSION.SDK_INT < 34"));
         check(wake.contains("state.presenting(step)) hold.keepLit();"));
         String byLock = service.substring(service.indexOf("private static void wakeByLock("), service.indexOf("private static final long WAKE_ON_MS = 3_000;"));
         check(byLock.contains("SCREEN_BRIGHT_WAKE_LOCK") && byLock.contains("ACQUIRE_CAUSES_WAKEUP") && byLock.contains("ON_AFTER_RELEASE")

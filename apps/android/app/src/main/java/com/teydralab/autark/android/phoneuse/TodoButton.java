@@ -100,7 +100,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.os.PowerManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -397,7 +396,6 @@ final class TodoButton {
      *  changed (main thread). The screen going off first cuts a finger's hold – it cannot go on, its take goes on in the
      *  panel (holdCut) – then the bubble follows the lock (sync). */
     private final KeyguardManager keyguard;
-    private final PowerManager power;
     private boolean watchingLock;
     private final BroadcastReceiver lockChanged = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -514,7 +512,6 @@ final class TodoButton {
         this.density = service.getResources().getDisplayMetrics().density;
         this.profileLanguage = SpeechLang.valid(place.getString("speech_lang", null));
         this.keyguard = (KeyguardManager) service.getSystemService(Context.KEYGUARD_SERVICE);
-        this.power = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
         this.outbox = new Outbox(new File(service.getFilesDir(), Outbox.FOLDER));
         this.kept = new BubbleDraft(outbox, draftWork);
         this.sound = new BubbleSound(new File(service.getFilesDir(), BubbleSound.FOLDER));
@@ -578,8 +575,7 @@ final class TodoButton {
     /** Whether the phone is locked now: the keyguard shows, or the screen is off (it locks soon; the bubble goes first). */
     private boolean locked() {
         boolean keyguardUp = keyguard != null && keyguard.isKeyguardLocked();
-        boolean screenOff = power != null && !power.isInteractive();
-        return keyguardUp || screenOff;
+        return keyguardUp || !PhoneReport.lit(service);
     }
 
     /** The choice changed (BubbleSettings or the panel's question): the bubble follows, the question goes, the quick area's row says it. */
@@ -600,7 +596,7 @@ final class TodoButton {
         BubbleCapture.Shot shot = hide.shot;
         capture.begin(shot, activity != null || (look == Look.PANEL && over == null));
         if ((look == Look.PANEL) != (activity != null || over != null)) { shot.cancel(); return; }
-        hide.confirm(surface(), main);
+        hide.confirm(surface(), main, "dot");
     }
 
     void finishShot(BubbleCapture.Shot shot) { capture.end(shot); }
@@ -668,11 +664,15 @@ final class TodoButton {
 
     // ------------------------------------------------------------------ window
 
+    /** The phone does not look dark any more (main thread). */
+    void darkened() { sync(); }
+
     private void sync() {
         if (closed) return;
         boolean locked = locked();
-        if (UseLink.linked() != null && !place.getBoolean(HIDDEN, false) && BubbleLock.shows(lockChoiceNow(), locked)) {
-            boolean fresh = root == null;
+        boolean fresh = root == null;
+        // a dot that came while the phone looks dark (DarkCover) would lie on the black; darkened() brings it afterwards
+        if (UseLink.linked() != null && !place.getBoolean(HIDDEN, false) && BubbleLock.shows(lockChoiceNow(), locked) && !(fresh && service.dark())) {
             ensure();
             refreshLanguage();
             sendOutbox(); // the link stands (again): what waits goes out now
