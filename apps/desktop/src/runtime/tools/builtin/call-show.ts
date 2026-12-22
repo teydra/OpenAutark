@@ -11,6 +11,7 @@ import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { PictureSource, ScreenChoice } from '../../../shared/model/call-picture.ts';
 import { sniffMime } from '../../../shared/files/mime.ts';
+import { agentSeen } from '../../calls/live/call-people.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { picturesOf } from '../../calls/pictures.ts';
@@ -116,7 +117,7 @@ const show = defineTool<Args>({
     const me = ctx.agent.id;
     if (!sources.length) return json({ ok: true, shown: 'my look', ...(pictures.look(call.callId, me) ? {} : { note: 'I showed nothing else.' }) });
     const role = call.agents.find((agent) => agent.agentId === me)?.role;
-    if (role !== 'in') return failure(role === 'listening' ? 'I only listen to this call, so nobody sees me in it. With call.invite, naming nobody, I ask to come in.' : 'I am not in this call.');
+    if (!agentSeen(ctx.services, call.conversationId, role)) return failure(role === 'listening' ? 'I only listen to this call in the background, so nobody sees me in it. With call.invite, naming nobody, I ask to come in.' : 'I am not in this call.');
     const closed = mayJoin(ctx.services, call, me, `agent:${me}`, 'listening');
     if (closed) return failure(`I may not show anything in this call: ${closed}.`);
     let source: PictureSource;

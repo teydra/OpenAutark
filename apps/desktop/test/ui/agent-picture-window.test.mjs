@@ -3,18 +3,21 @@
 //   * its look at first, without any window that captures; then a screen, a window that lies behind another, an area (never
 //     more than it), an image, a video with its sound, which ends by itself;
 //   * the title of a window stays inside the company; Stop, back to the look and leaving the call each end it;
-//   * the same in a chat's call, also at phone width, small and dark.
+//   * the same in a chat's call, also at phone width, small and dark;
+//   * the same on the owner's phone (a paired device's own session, 390 x 844 with touch) that calls the agent, Stop by a tap.
 // Another program's coloured windows (lib/boards.mjs) are what it shows. The screen captured is the display the test runs on:
 // run it on a virtual one (xvfb-run -a), never on a person's.
-// The guest needs a browser of its own: WORKFORCE_GUEST_BROWSER=<chromium or its headless shell>, else an installed Chrome or
-// Edge; with neither the test runs without the guest and says so.
+// The guest and the phone need a browser of their own: WORKFORCE_GUEST_BROWSER=<chromium or its headless shell>, else an installed Chrome or
+// Edge; with neither the test runs without them and says so.
 // Run: npm run test:ui (needs a fresh build). SCREENSHOTS=<dir> keeps the shots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -224,8 +227,9 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   const eyes = [['app', page, '.meeting-screen video']];
   const executablePath = process.env.WORKFORCE_GUEST_BROWSER;
   let guest;
+  let browser;
   if (executablePath || channel) {
-    const browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel }), headless: true, args: ['--disable-gpu', '--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${quiet}`] });
+    browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel }), headless: true, args: ['--disable-gpu', '--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${quiet}`] });
     t.after(() => browser.close());
     await page.getByRole('button', { name: 'Invite guests' }).click();
     const field = page.getByLabel('Guest link', { exact: true });
@@ -299,5 +303,44 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   await page.locator('.in-call').getByRole('button', { name: 'Hang up', exact: true }).click();
   await until('hang-up ended it', senders, (count) => count === 0);
 
+  // ---- the owner's phone calls the agent: a session as a pairing leaves it (a token row and the device's row, pwa/service.ts authenticate)
+  if (browser) {
+    await size(1180, 760);
+    await rpc.call('settings.update', { preferences: { theme: 'light' } });
+    await rpc.call('pwa.enable', { enabled: true, bind: 'localhost' });
+    const token = randomBytes(32).toString('base64url');
+    const hash = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
+    const db = new DatabaseSync(path.join(profile, 'workforce.db'), { timeout: 5_000 });
+    db.prepare('INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('tok_picturephone01', 'dev_ownerphone0001', 'device', hash(token), JSON.stringify(['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions']), 'Test phone', Date.now());
+    db.prepare(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, addresses, caps, status, self, paired_at, last_seen_at, revoked_at, allow)
+      VALUES (?, ?, 'phone', 'client', ?, NULL, '[]', '{}', 'offline', 0, ?, NULL, NULL, '{}')`).run('dev_ownerphone0001', 'Test phone', hash('dev_ownerphone0001'), Date.now());
+    db.close();
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, permissions: ['microphone'] });
+    const phone = await context.newPage();
+    phone.on('pageerror', (error) => errors.push(`phone: ${error.message}`));
+    await phone.addInitScript(watchPeers);
+    await phone.goto(`http://localhost:${info.port}/#token=${encodeURIComponent(token)}`); // loopback: a secure transport, as over adb reverse
+    await phone.waitForSelector('.mobile-shell', { timeout: 60_000 });
+    const talk = await rpc.call('chats.create', { title: 'On the way', agentIds: [manager.id] });
+    await phone.evaluate((id) => { location.hash = `#/chat/${id}`; }, talk.id);
+    await phone.getByRole('button', { name: 'Call', exact: true }).first().tap({ timeout: 20_000 });
+    await phone.locator('.call-sheet .call-main').tap({ timeout: 10_000 });
+    const phoneEyes = [['phone', phone, '.in-call-picture video']];
+    try {
+      await until('the call is open on the phone', () => phone.locator('.in-call').count(), (count) => count > 0);
+      await phone.screenshot({ path: path.join(shots, 'phone-look.png') });
+      await everySource(talk, 'own', phoneEyes);
+      await phone.getByRole('button', { name: `Stop what ${manager.name} shows` }).tap();
+      await over('Stop on the phone', phoneEyes);
+      await show(talk, { screen: 0 });
+      await until('the screen is there', () => seen(phone, phoneEyes[0][2], MIDDLE), (value) => value !== null);
+      await phone.locator('.in-call').getByRole('button', { name: 'Hang up', exact: true }).tap();
+      await until('hang-up on the phone ended it', senders, (count) => count === 0);
+    } catch (error) {
+      await phone.screenshot({ path: path.join(shots, 'phone-failed.png') }).catch(() => undefined);
+      throw error;
+    }
+  }
   assert.deepEqual(errors, [], 'no renderer errors');
 });

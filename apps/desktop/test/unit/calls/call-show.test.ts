@@ -56,7 +56,7 @@ class FakeWindows {
   closed() { return this.asked.filter((ask) => ask.do === 'close').map((ask) => ask.id); }
 }
 
-async function setup(t: { after(fn: () => void): void }, options: { headless?: true } = {}) {
+async function setup(t: { after(fn: () => void): void }, options: { headless?: true; meeting?: true } = {}) {
   const table = s1Table();
   calls(table);
   const f = rpcFixture({ table });
@@ -72,7 +72,7 @@ async function setup(t: { after(fn: () => void): void }, options: { headless?: t
   const live = createLive(services, parts.log);
   setLive(services, live);
   t.after(() => { live.stop(); setLive(services, undefined); stopCalls(services); });
-  const chat = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava' });
+  const chat = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava', ...(options.meeting ? { settings: { room: true as const } } : {}) });
   const owner = new TestClient(f.server, { kind: 'owner', person: true, desktop: true }); // the app's own window
   const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
   live.hub.setRole(callId, 'ag_ava', 'in', 'start');
@@ -160,6 +160,16 @@ test('a source that cannot be shown leaves what was shown', async (t) => {
   assert.equal(f.windows.closed().length, 0);
 });
 
+test('in a meeting everyone has a tile: an agent that only listens there shows something too, until it leaves', async (t) => {
+  const f = await setup(t, { meeting: true });
+  f.live.hub.setRole(f.callId, 'ag_ava', 'listening', 'person');
+  await f.seen({ screen: 0 });
+  const shown = () => picturesOf(f.services)!.state(f.callId, 'ag_ava')?.shown;
+  assert.equal(shown(), 'the source screen');
+  f.live.hub.setRole(f.callId, 'ag_ava', 'out', 'person');
+  await settle();
+  assert.equal(shown(), undefined);
+});
 test('a picture ends with the video, with a person\'s Stop, with the agent\'s place in the call and with the call', async (t) => {
   const f = await setup(t);
   const showing = () => picturesOf(f.services)!.state(f.callId, 'ag_ava') !== undefined;

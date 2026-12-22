@@ -7,7 +7,7 @@
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, isNobodysLeg, LEG_PERSON, type CallJoin, type CallMember, type CallRecord } from '../../../shared/model/call.ts';
-import type { CallAgentState, CallPersonState } from '../../../shared/model/call-live.ts';
+import type { CallAgentState, CallPersonState, CallRole } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { callRowId, ownerPersonId, quiet, thisPc, writeCallRow } from '../call-row.ts';
 import { isRoomChat } from './calls-chat.ts';
@@ -42,6 +42,9 @@ export function callPeople(record: CallRecord, fallbackName: string, me: LegOwne
   if (!out.some((person) => person.id === HUMAN_ID)) out.unshift({ id: HUMAN_ID, name: fallbackName, state: 'left', devices: [] });
   return out;
 }
+
+/** Whether the people have this agent before them: it is in, or it listens in a meeting, where everyone there has a tile (3.1.184). Elsewhere who listens is in the background. */
+export const agentSeen = (s: RuntimeServices, conversationId: string, role: CallRole | undefined): boolean => role === 'in' || (role === 'listening' && isRoomChat(s, conversationId));
 
 /**
  * The hub's roles changed: the agents in now go onto the call's row (the lead first) – in a meeting also those listening,

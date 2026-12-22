@@ -17,6 +17,7 @@ import { rtcStun } from '../devices/rendezvous/rtc.ts';
 import type { CallLog } from './call-log.ts';
 import { callPeers, sendSignal } from './call-peer.ts';
 import { quiet } from './call-row.ts';
+import { agentSeen } from './live/call-people.ts';
 import type { CallParts } from './wiring.ts';
 
 /** How long `show` waits for the first device to be connected, so that its answer says who sees it. */
@@ -63,7 +64,7 @@ export class Pictures {
     this.off = [
       deps.log.onEnd((_chat, callId) => each(callId, (one) => this.close(one))),
       s.bus.on('conversation.upserted', ({ id }) => { for (const one of [...this.open.values()]) if (one.conversationId === id) this.meet(one); }),
-      s.bus.on('calls.state', ({ callId, agents }) => each(callId, (one) => { if (!agents.some((agent) => agent.agentId === one.agentId && agent.role === 'in')) this.close(one); })),
+      s.bus.on('calls.state', ({ callId, agents }) => each(callId, (one) => { if (!agentSeen(s, one.conversationId, agents.find((agent) => agent.agentId === one.agentId)?.role)) this.close(one); })),
       s.bus.on('calls.signal', ({ callId, to, from, data }) => each(callId, (one) => {
         if (one.me !== to) return;
         if (data.op === 'stop') return this.end(one, 'person');
