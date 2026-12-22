@@ -10,21 +10,26 @@
 // <time>") that goes to the bin, while Electron's own entries (shared/model/electron-profile.ts) and the mark stay, so
 // a plain start opens the next company from then on (companies.ts startingCompany). Its workspace (<home>/Workforce)
 // stays where it is, and so does this PC's logins folder beside the companies (no company). Its start at sign-in goes
-// before the bin. The only company on this PC stays.
-// Owns: the mark, the order of these steps and the sweep. Never: imports electron (desktop.ts passes the bin, the
-// start registration and the notice), deletes a file itself, or moves a company that still runs.
+// before the bin.
+// Owns: the mark, the order of these steps, the sweep and the way back. Never: imports electron (desktop.ts passes the
+// bin, the start registration and the notice), deletes a company's data itself, or moves a company that still runs.
 // 21.12.2026: before the bin its wake helper ends too (unwake, wake-cleanup.ts): a helper still running made the folder
 // again for its log, and the company came back in the list as "Unnamed company".
+// 22.12.2026: the only company on this PC goes like any other; a new empty one, in a folder of its own, takes its place.
+// And the bin can be undone: which folder went with which mark is kept beside the companies (BINNED_FILE), so one the
+// person put back is no removal left to do – it loses its mark and is a company again (returnedCompanies, at every start
+// before a company is picked, and before every sweep); the first company's data returns to the app's own folder.
 
 import { companyOwnership } from '../host/company-ownership.ts';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
 import { FIRST_FOLDER, folderOf, isCompanyId, REMOVED_FILE } from '../shared/model/companies.ts';
 import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
-import { companyArgs, folders, isRemoved, remainingCompanies, runtimeOf } from './companies.ts';
+import { companyArgs, folders, isRemoved, newCompanyFolder, remainingCompanies, runtimeOf } from './companies.ts';
+import { BACKGROUND_FLAG } from './launcher.ts';
 
 type Companies = { first: string; dir: string };
 
@@ -55,13 +60,15 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
   const self = id === deps.current;
   if (!self && (!isDir(dir) || isRemoved(dir))) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
   const left = remainingCompanies(deps.companies).filter((other) => other !== id);
-  if (!left.length) throw new WorkforceError('conflict', 'This is the only company on this PC, so it stays. Another company comes first (the profile menu\'s "+").');
   if (!isRemoved(dir)) writeFileSync(path.join(dir, REMOVED_FILE), `${JSON.stringify({ at: deps.now(), ...(name ? { name } : {}) })}\n`);
   if (self) {
-    if (deps.visible()) {
+    const visible = deps.visible();
+    if (visible || !left.length) {
       const running = left.filter((other) => runtimeOf(folderFor(deps.companies, other)) !== null);
-      const next = running.length ? running[0] : left[0]; // the first company's id is null: no ?? here
-      try { deps.spawn(companyArgs(next)); } catch { /* the person opens it from the tray; this one still goes */ }
+      try {
+        const next = running.length ? running[0] : left.length ? left[0] : newCompanyFolder(deps.companies.dir); // the first company's id is null: no ?? here
+        deps.spawn([...companyArgs(next), ...(visible ? [] : [BACKGROUND_FLAG])]);
+      } catch { /* the person opens it from the tray; this one still goes */ }
     }
     timersOf(deps).set(() => deps.quit(), 0);
     return { ok: true };
@@ -108,7 +115,47 @@ function stamp(now: number): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}`;
 }
 
-/** Moves the first company's data into "<companies>/first – removed <time>" (no company id); all or nothing. */
+/** Beside the companies: which folder went to the bin with which mark, so one the person put back is told from one still to go. */
+const BINNED_FILE = '.binned-companies.json';
+const BINNED_MAX = 100;
+interface Binned { folder: string; at: number }
+
+function readBinned(dir: string): Binned[] {
+  try {
+    const list: unknown = JSON.parse(readFileSync(path.join(dir, BINNED_FILE), 'utf8'));
+    return Array.isArray(list) ? list.filter((entry): entry is Binned => typeof entry?.folder === 'string' && path.basename(entry.folder) === entry.folder && typeof entry.at === 'number') : [];
+  } catch { return []; }
+}
+
+function writeBinned(dir: string, list: Binned[]): void {
+  try { writeFileSync(path.join(dir, BINNED_FILE), `${JSON.stringify(list.slice(-BINNED_MAX))}\n`); } catch { /* one put back is swept again, as before this list */ }
+}
+
+/**
+ * The companies the person put back from the recycle bin: a folder with the very mark it went with loses that mark and is
+ * a company again; the first company's data goes back into the app's own folder. What cannot move now is tried at the
+ * next start. Never throws.
+ */
+export function returnedCompanies(companies: Companies, log: (line: string) => void = () => {}): void {
+  for (const entry of readBinned(companies.dir)) {
+    const dir = path.join(companies.dir, entry.folder);
+    if (markOf(dir, entry.folder).at !== entry.at) continue; // still in the bin, or another company by now
+    try {
+      if (isCompanyId(entry.folder)) unlinkSync(path.join(dir, REMOVED_FILE));
+      else {
+        using ownership = companyOwnership(companies.first, 'exclusive');
+        for (const name of firstData(dir)) renameSync(path.join(dir, name), path.join(companies.first, name));
+        rmSync(path.join(companies.first, REMOVED_FILE), { force: true });
+        unlinkSync(path.join(dir, REMOVED_FILE));
+        rmdirSync(dir);
+      }
+      writeBinned(companies.dir, readBinned(companies.dir).filter((other) => other.folder !== entry.folder || other.at !== entry.at));
+      log(`company ${entry.folder} is back from the recycle bin`);
+    } catch (error) { log(`company ${entry.folder} from the recycle bin is not back yet: ${(error as Error)?.message ?? 'error'}`); }
+  }
+}
+
+/** Moves the first company's data and a copy of its mark into "<companies>/first – removed <time>" (no company id); all or nothing. */
 export function moveFirstData(companies: Companies, now: number): string {
   let holder = path.join(companies.dir, `${FIRST_FOLDER} – removed ${stamp(now)}`);
   for (let n = 2; existsSync(holder); n += 1) holder = path.join(companies.dir, `${FIRST_FOLDER} – removed ${stamp(now)} (${n})`);
@@ -119,6 +166,7 @@ export function moveFirstData(companies: Companies, now: number): string {
       renameSync(path.join(companies.first, entry), path.join(holder, entry));
       moved.push(entry);
     }
+    if (isRemoved(companies.first)) copyFileSync(path.join(companies.first, REMOVED_FILE), path.join(holder, REMOVED_FILE)); // it tells one put back
   } catch (error) {
     for (const entry of moved.reverse()) { try { renameSync(path.join(holder, entry), path.join(companies.first, entry)); } catch { /* it stays in the holder */ } }
     try { rmdirSync(holder); } catch { /* not empty: what could not go back stays there */ }
@@ -152,6 +200,7 @@ async function sweepOne(id: string | null, deps: SweepDeps): Promise<boolean> {
     try {
       if (id === null) holder ??= moveFirstData(deps.companies, deps.now());
       await deps.trash(holder ?? dir);
+      if (at !== undefined) writeBinned(deps.companies.dir, [...readBinned(deps.companies.dir), { folder: path.basename(holder ?? dir), at }]);
       deps.log(`company ${folderOf({ id })} moved to the recycle bin`);
       deps.notify('Company removed', `${name} is in the recycle bin.`);
       return true;
@@ -176,6 +225,7 @@ let sweeping: Promise<unknown> = Promise.resolve();
 export function sweepRemoved(deps: SweepDeps): Promise<Array<{ id: string | null; removed: boolean }>> {
   const run = sweeping.then(async () => {
     const { first, dir } = deps.companies;
+    returnedCompanies(deps.companies, deps.log);
     const marked: Array<string | null> = [
       ...(isRemoved(first) && firstData(first).length ? [null] : []),
       ...folders(dir).filter((id) => isCompanyId(id) && isRemoved(path.join(dir, id))),

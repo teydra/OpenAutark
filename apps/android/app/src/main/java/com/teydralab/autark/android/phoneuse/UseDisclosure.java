@@ -11,8 +11,13 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -86,6 +91,26 @@ public final class UseDisclosure extends Activity {
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         screen.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
         setContentView(screen);
+        clearOfBars(screen);
+    }
+
+    /** Its heading and its buttons beside the clock, the cutout and the gesture pill, not under them: from Android 15 a
+     *  screen lies under the bars unless it makes room itself (2.1.101, seen on Android 16). */
+    @SuppressWarnings("deprecation")
+    private void clearOfBars(View screen) {
+        if (Build.VERSION.SDK_INT < 30) return; // Android fits the screen between the bars by itself
+        Window window = getWindow();
+        window.setDecorFitsSystemWindows(false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        screen.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets edge = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            view.setPadding(edge.left, edge.top, edge.right, edge.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        WindowInsetsController bars = window.getDecorView().getWindowInsetsController();
+        int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        if (bars != null) bars.setSystemBarsAppearance(light, light); // dark clock on this white screen
     }
 
     // task_244tjyzf: the resting to-do button is hidden while this screen is in front, as in the app (DotDodge), so it

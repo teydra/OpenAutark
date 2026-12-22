@@ -6,6 +6,8 @@
      notificationTimeout 100: Android folds events of one type inside it into the newest, and 1000 ms lost a message that came a
      second after another. An input recording (phoneuse/RecordWatch, owner 21.12.2026) adds the clicks, scrolls, text and
      content changes and announcements of the app in front, with timeout 0, from the person's Start to its end only.
+     While the bubble's panel is open (phoneuse/BubbleAnswer, owner 20.12.2026) clicks, text, scrolls and content changes tell
+     whether the app answered a touch beside it; nothing of them is kept, and they stop when the panel closes.
      Never: key filtering, touch exploration or any other event stream it would read in the background. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/use_description"

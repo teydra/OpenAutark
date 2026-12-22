@@ -7,13 +7,13 @@ import assert from 'node:assert/strict';
 import { AccountMonitor, QUIET_MS, REFRESH_MS, RESERVE_MS, STALE_MS, WORK_TAIL_MS } from '../../../src/runtime/accounts/monitor.ts';
 import { Bus } from '../../../src/runtime/bus.ts';
 import { ManualClock } from '../fakes.ts';
-import type { Account, AccountLimits, UsageSummary } from '../../../src/shared/model/providers.ts';
+import type { Account, AccountLimits, ProviderId, UsageSummary } from '../../../src/shared/model/providers.ts';
 
 const T0 = Date.UTC(2026, 9, 24, 17);
 const limits = (at: number, remaining = 72): AccountLimits => ({ readAt: at, windows: [
   { name: 'weekly', windowMinutes: 10080, usedPercent: 100 - remaining, resetsAt: T0 + 86_400_000 },
 ] });
-const plan = (id: string, provider: 'codex' | 'claude', patch: Partial<Account> = {}): Account => ({
+const plan = (id: string, provider: ProviderId, patch: Partial<Account> = {}): Account => ({
   id, provider, label: provider, auth: 'cli', state: 'ok', priority: 0,
   enabled: true, detected: false, createdAt: T0, checkedAt: T0, limits: limits(T0), ...patch,
 });
@@ -280,4 +280,42 @@ test('working: a plan a turn runs on keeps the minute; the quota details read ev
   assert.deepEqual([...h.reads.slice(from)].sort(), ['a', 'b', 'c'], 'the person opened the quota details: every plan older than the minute');
   assert.ok(STALE_MS < RESERVE_MS);
   h.monitor.stop();
+});
+
+test('2.1.118: a Grok, Kimi, Copilot or Antigravity plan is read every five minutes while working, also with a turn on it; Gemini CLI never', async (t) => {
+  const h = harness([plan('a', 'grok-cli'), plan('b', 'gemini-cli', { limits: undefined })]);
+  h.monitor.start(); t.after(() => h.monitor.stop());
+  await h.monitor.idle();
+  assert.deepEqual(h.reads, ['a'], 'read at the start');
+  assert.deepEqual(h.monitor.summaries().map((entry) => [entry.accountId, entry.weeklyRemainingPercent]), [['a', 72]]);
+  h.bus.emit('run.upserted', { id: 'run_1', status: 'running', accountId: 'a' } as never);
+  await h.monitor.idle();
+  await h.advance(RESERVE_MS - 1);
+  await h.monitor.refreshAll();
+  assert.equal(h.reads.length, 1, 'neither its turn nor the quota details read it earlier');
+  await h.advance(1);
+  assert.equal(h.reads.length, 2);
+  assert.equal(h.monitor.summaries()[0].limits?.stale, false);
+  h.bus.emit('run.upserted', { id: 'run_1', status: 'done', accountId: 'a' } as never);
+  await h.advance(WORK_TAIL_MS);
+  await h.advance(QUIET_MS - WORK_TAIL_MS - 1);
+  assert.equal(h.reads.length, 2);
+  await h.advance(1);
+  assert.equal(h.reads.length, 3, 'and every half hour while nothing runs');
+});
+
+test('2.1.118: a plan that twice gave no reading is asked at the quiet cadence, also while working', async (t) => {
+  const h = harness([plan('a', 'copilot')]);
+  h.fail(true);
+  h.monitor.start(); t.after(() => h.monitor.stop());
+  await h.monitor.idle();
+  h.turn(true);
+  await h.advance(RESERVE_MS);
+  assert.equal(h.reads.length, 2, 'once more after five minutes');
+  await h.advance(QUIET_MS - 1);
+  assert.equal(h.reads.length, 2);
+  h.fail(false);
+  await h.advance(1);
+  await h.advance(RESERVE_MS);
+  assert.equal(h.reads.length, 4, 'a reading brings the five minutes back');
 });

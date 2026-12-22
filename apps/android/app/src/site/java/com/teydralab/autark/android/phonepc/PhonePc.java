@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.relay.Json;
 import java.io.File;
 import java.io.IOException;
@@ -18,7 +19,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The switch "This phone as a PC" (docs/PHONE_RUNTIME.md, stage 1): off until the person turns it on in Settings › Devices.
+ * The switch "Run agents on this phone" (docs/PHONE_RUNTIME.md, stage 1): off until the person turns it on in Settings › Devices,
+ * beneath the phone's own "Agents may work on this phone" (AgentsHere): with that one off it never runs. The Lite app has no such
+ * switch above it; there this one stands alone.
  * The page brings a join code of the phone's own company with it (NativePort 'phonePc'); PhonePcService runs what it starts.
  * One phone is a PC of one company, the one it was switched on in. The switch and that company survive the app's end; the code
  * does not, it stays in memory until the runtime takes it.
@@ -72,7 +75,7 @@ public final class PhonePc {
     public static void on(Context context, String company, String phone, String joinCode) {
         SharedPreferences kept = prefs(context);
         String its = kept.getString(COMPANY, null);
-        if (company == null || !able(context) || kept.getBoolean(REMOVING, false) || (its != null && !its.equals(company))) { tell(); return; }
+        if (company == null || !able(context) || kept.getBoolean(REMOVING, false) || (its != null && !its.equals(company)) || !may(context)) { tell(); return; }
         kept.edit().putBoolean(ON, true).putString(COMPANY, company).putString(PHONE, phone).apply();
         synchronized (PhonePc.class) { if (joinCode != null) code = joinCode; }
         start(context);
@@ -81,11 +84,25 @@ public final class PhonePc {
     /** The person turned it off, here or in the notice. Everything stays, and the next on needs no code. */
     public static void off(Context context) {
         prefs(context).edit().putBoolean(ON, false).apply();
+        halt(context);
+    }
+
+    /** The phone's own switch for agents went off (AgentsHere): it stops. Its own switch stays, for when that one is on again. */
+    public static void halt(Context context) {
         PhonePcService.forget(context);
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.stop(); else say(PcRun.Status.of(PcRun.State.OFF));
     }
+
+    /** The person has it on, running or not. */
+    public static boolean wanted(Context context) {
+        SharedPreferences kept = prefs(context);
+        return kept.getBoolean(ON, false) && !kept.getBoolean(REMOVING, false);
+    }
+
+    /** The person lets agents work on this phone (an app without that switch refuses nothing here). */
+    private static boolean may(Context context) { return AgentsHere.allowed(context); }
 
     /** Out of the company, and everything it left on this phone goes: Linux, keys, the agents' files. */
     public static void remove(Context context) {
@@ -103,8 +120,8 @@ public final class PhonePc {
     public static void opened(Context context) {
         SharedPreferences kept = prefs(context);
         if (kept.getBoolean(REMOVING, false)) { Context app = context.getApplicationContext(); WORK.execute(() -> clear(app)); return; }
-        if (!kept.getBoolean(ON, false)) return;
-        synchronized (PhonePc.class) { if (run != null) return; }
+        if (!kept.getBoolean(ON, false) || !may(context)) return;
+        if (running()) return; // one on its way out is followed by the next
         // The code went with the app's last end: starting could only say so once more.
         if (!kept.getBoolean(JOINED, false)) { if (last.state == PcRun.State.OFF) say(new PcRun.Status(PcRun.State.FAILED, PcRun.Why.CODE, null, 0, 0, 0, 0, 0, null)); return; }
         if (last.state != PcRun.State.FAILED) start(context);

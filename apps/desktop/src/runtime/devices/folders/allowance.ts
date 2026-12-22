@@ -1,7 +1,8 @@
 // How much the synced folders may carry over the meeting server. It gives each device a day's allowance for whatever has no
 // direct way (services/remote-relay limits.ts: per UTC day, then all its tunnels close until the next one) – the phone's
-// chats with this PC among it. So the folders of this PC take at most a quarter, and a content that does not fit in what is
-// left of it waits for a direct link (the same network, a VPN, WebRTC between PCs), where nothing is counted.
+// chats with this PC among it. So the folders of this PC take at most a quarter – the lists of a phone's folder count like
+// the contents –, and what does not fit in what is left of it waits for a direct link (the same network, a VPN, WebRTC
+// between PCs), where nothing is counted.
 // Owns: this count (in memory, per UTC day) and what another PC refused for the same reason. Never: sends anything.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -50,7 +51,7 @@ export class Allowance {
     if (why) throw new WorkforceError(LIMITED, why);
   }
 
-  /** `bytes` of a file went between this PC and `device`. */
+  /** `bytes` of a file or of a folder's list went between this PC and `device`. */
   carried(device: string, bytes: number): void {
     if (this.tunnelled(device)) this.used = this.today() + wire(bytes);
   }

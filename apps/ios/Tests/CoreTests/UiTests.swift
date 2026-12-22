@@ -212,6 +212,17 @@ final class EntranceTests: XCTestCase {
         XCTAssertTrue(EntranceTests.fetch(door.port, "GET / HTTP/1.1\r\nCookie: a=b; autark_gate=gate-secret\r\n\r\n").hasPrefix("HTTP/1.1 200"), "the gate among other cookies")
     }
 
+    /// WebKit opens connections ahead and uses one for a later request: after the close that is the next entrance's on the same port.
+    func testAClosedEntranceAnswersNothingOnAConnectionOpenedBefore() throws {
+        let (door, source) = try entrance()
+        let ahead = try XCTUnwrap(TcpConnection.connect(port: door.port))
+        Thread.sleep(forTimeInterval: 0.5) // accepted, and waiting for a request
+        door.close()
+        ahead.write(Crypto.utf8("GET / HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n"))
+        XCTAssertNil(ahead.read(max: 1024, timeoutSeconds: 5))
+        XCTAssertEqual(source.pages, 0)
+    }
+
     func testNoDataPathIsServedAndNothingIsProxied() throws {
         let (door, _) = try entrance()
         defer { door.close() }

@@ -7,6 +7,7 @@
 
 import type { FileRef, UpdateState } from '../model/system.ts';
 import type { WorkspaceBrowserApi } from './workspace-browser.ts';
+import type { MacRightsStatus } from '../model/mac-rights.ts';
 
 /** The desktop header row's height in CSS px (styles/tokens.css --header-h): native window
  *  controls share that row on every OS (main/title-bar.ts). */
@@ -45,7 +46,6 @@ export const IPC = {
   clipboardWrite: 'clipboard:write',
   clipboardFile: 'clipboard:file', // a text as a .txt or .json file on the clipboard; false where the system has no way
   openExternal: 'shell:open-external',
-  openSystemSettings: 'shell:open-system-settings', // 2.1.90: a System Settings pane by name (host/mac-disk-access.ts systemSettingsUrl)
   navigate: 'app:navigate', // main → renderer (notification click)
   titleBarLayout: 'window:title-bar-layout', // renderer → main (send): TitleBarLayout, on change
   online: 'app:online', // renderer → main (send): the window's navigator 'online' event; main pushes host power 'online' (B-044)
@@ -62,6 +62,10 @@ export const IPC = {
   brokerGet: 'broker:get', // renderer → main (invoke): BrokerStatus (a missing broker is checked again, read-only)
   brokerSetUp: 'broker:set-up', // renderer → main (invoke): Autark's dialog, then Windows' prompt; BrokerStatus
   brokerState: 'broker:state', // main → renderer: BrokerStatus
+  // 22.12.2026: macOS's rights (main/mac-rights/rights.ts) – Settings and the status line show them and open Autark's window for them
+  macRightsGet: 'mac-rights:get', // renderer → main (invoke): MacRightsStatus | null
+  macRightsShow: 'mac-rights:show', // renderer → main (invoke)
+  macRightsState: 'mac-rights:state', // main → renderer: MacRightsStatus
 } as const;
 
 /** The desktop broker as this PC's app knows it (main/broker-setup.ts). 'unavailable': not a Windows install;
@@ -159,8 +163,6 @@ export interface WorkforceDesktopApi {
   /** writeFile: a text as a .txt file to paste; false where this system cannot. */
   clipboard: { writeText(text: string): Promise<void>; writeFile?(name: string, text: string): Promise<boolean> };
   openExternal(url: string): Promise<void>;
-  /** 2.1.90, macOS: System Settings at Privacy & Security › Full Disk Access. */
-  openSystemSettings?(pane: 'disk-access'): Promise<void>;
   onNavigate(listener: (request: NavigateRequest) => void): () => void;
   /** A call, conversation or dictation of this page is live (true) or none is: main keeps the hidden window's page at full
    *  speed meanwhile (send on change). */
@@ -180,6 +182,12 @@ export interface WorkforceDesktopApi {
     state(): Promise<BrokerStatus>;
     setUp(): Promise<BrokerStatus>;
     onState(listener: (status: BrokerStatus) => void): () => void;
+  };
+  /** macOS's rights for Autark on this Mac; state() is null where there is nothing to ask for. show() opens Autark's window for them. */
+  macRights?: {
+    state(): Promise<MacRightsStatus | null>;
+    show(): Promise<void>;
+    onState(listener: (status: MacRightsStatus) => void): () => void;
   };
 }
 

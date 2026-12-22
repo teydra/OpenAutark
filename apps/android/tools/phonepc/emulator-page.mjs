@@ -1,0 +1,88 @@
+// What emulator-phone.mjs reaches the emulator with: adb, the pipe the meeting server goes through, and Autark's page in the app's
+// WebView over its DevTools. Owns: these three. Never: what a person does with them (emulator-phone.mjs).
+
+import { execFile } from 'node:child_process';
+import net from 'node:net';
+import { clip, sleep } from './stand-in.mjs';
+
+export const APP = 'com.teydralab.autark.android.phonepc';
+
+export const run = (args, ms = 120_000) => new Promise((resolve, reject) => {
+  execFile('adb', args, { timeout: ms, maxBuffer: 64 << 20, encoding: 'buffer' }, (error, stdout, stderr) => {
+    // never the whole line: a code can stand in it
+    if (error) reject(new Error(`adb ${args.slice(0, 2).join(' ').slice(0, 60)}: ${clip(String(stderr) || String(stdout) || (error.killed ? `no end within ${ms / 1000} s` : `exit ${error.code}`), 400)}`)); else resolve(stdout);
+  });
+});
+export const adb = async (...args) => String(await run(args)).trim();
+export const shell = (line, ms) => run(['shell', line], ms).then((out) => String(out).replaceAll('\r', '').trim());
+/** The same for a look where finding nothing is an answer (grep and pidof end with 1 then). */
+export const look = (line, ms) => shell(`${line}; true`, ms);
+export const quoted = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
+
+/** The meeting server's way to the phone; `cut` drops every connection and takes no new one. */
+export class Cable {
+  constructor(to) {
+    this.sockets = new Set(); this.off = false;
+    this.server = net.createServer((near) => {
+      if (this.off) { near.destroy(); return; }
+      const far = net.connect(to, '127.0.0.1');
+      for (const [one, other] of [[near, far], [far, near]]) {
+        this.sockets.add(one); one.on('error', () => other.destroy()); one.on('close', () => { this.sockets.delete(one); other.destroy(); }); one.pipe(other);
+      }
+    });
+  }
+  async listen() { await new Promise((resolve) => this.server.listen(0, '127.0.0.1', resolve)); return this.server.address().port; }
+  cut(off) { this.off = off; if (off) for (const socket of this.sockets) socket.destroy(); }
+  close() { this.cut(true); this.server.close(); }
+}
+
+/** Autark's page in the app's WebView. */
+export class Page {
+  static async open(until) {
+    const pid = await until(() => shell(`pidof ${APP}`), (text) => /^\d+$/.test(text), 'the app’s process', 30_000);
+    const port = await adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`);
+    const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === 'page' && /^http/.test(entry.url)), (found) => Boolean(found?.webSocketDebuggerUrl), 'the page in the WebView', 60_000);
+    const page = new Page();
+    page.waiting = new Map(); page.next = 1; page.errors = [];
+    page.socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => { page.socket.onopen = resolve; page.socket.onerror = () => reject(new Error('the page’s DevTools did not open')); });
+    page.socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data), waits = page.waiting.get(message.id);
+      if (message.method === 'Runtime.exceptionThrown') page.errors.push(clip(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text, 300));
+      if (waits) { page.waiting.delete(message.id); if (message.error) waits.reject(new Error(message.error.message)); else waits.resolve(message.result); }
+    };
+    page.socket.onclose = () => { for (const waits of page.waiting.values()) waits.reject(new Error('the page is gone')); page.waiting.clear(); };
+    await page.ask('Runtime.enable');
+    return page;
+  }
+  ask(method, params = {}) {
+    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error('the page is gone'));
+    const id = this.next++;
+    return new Promise((resolve, reject) => { this.waiting.set(id, { resolve, reject }); this.socket.send(JSON.stringify({ id, method, params })); });
+  }
+  async eval(expression) {
+    const { result, exceptionDetails } = await this.ask('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (exceptionDetails) throw new Error(clip(exceptionDetails.exception?.description ?? exceptionDetails.text, 300));
+    return result.value;
+  }
+  text() { return this.eval('document.body.innerText'); }
+  go(hash) { return this.eval(`void (location.hash = ${JSON.stringify(hash)})`); }
+  /** Where that button, switch or menu item is on the screen and whether a finger would hit it. */
+  find(role, name) {
+    return this.eval(`(() => {
+      const named = (el) => (el.getAttribute('aria-label') || el.textContent).trim() === ${JSON.stringify(name)};
+      const el = [...document.querySelectorAll(${JSON.stringify(role === 'button' ? 'button:not([role])' : `[role="${role}"]`)})].find((one) => named(one) && one.getClientRects().length && !one.disabled);
+      if (!el) return null;
+      const seen = el.getBoundingClientRect();
+      if (seen.top < 80 || seen.bottom > innerHeight - 80) el.scrollIntoView({ block: 'center' });
+      const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      return { x, y, hit: el.contains(document.elementFromPoint(x, y)), checked: el.getAttribute('aria-checked') };
+    })()`);
+  }
+  async tap(x, y) {
+    await this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await sleep(60);
+    await this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  close() { this.socket.close(); }
+}

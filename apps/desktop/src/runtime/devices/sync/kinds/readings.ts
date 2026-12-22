@@ -13,7 +13,7 @@
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { Account, AccountLimits, LimitWindow, ResetCredit } from '../../../../shared/model/providers.ts';
-import { isPlanProvider } from '../../../../shared/model/plan-roles.ts';
+import { readsUsage } from '../../../../shared/model/plan-roles.ts';
 import { linkQuality } from '../../link-quality.ts';
 import type { Kind, State } from './kind.ts';
 import { finite } from '../../basics.ts';
@@ -58,7 +58,7 @@ export function readingOf(value: unknown, now: number): Reading | undefined {
 
 /** A plan whose readings travel: it has a reading and is a plan (who gets them: plan-peers.ts). */
 export const isSharedPlan = (account: Account | undefined): account is Account & { limits: AccountLimits } =>
-  Boolean(account?.limits) && isPlanProvider(account!.provider);
+  Boolean(account?.limits) && readsUsage(account!.provider);
 
 export function readingsKind(s: RuntimeServices): Kind {
   return {
@@ -73,7 +73,7 @@ export function readingsKind(s: RuntimeServices): Kind {
     keys: () => s.accounts.list().filter(isSharedPlan).map((account) => account.id),
     write: (id, state, ctx) => {
       const account = s.accounts.get(id);
-      if (!account || !isPlanProvider(account.provider)) return; // no such plan here (a twin of one here): nothing to show
+      if (!account || !readsUsage(account.provider)) return; // no such plan here (a twin of one here): nothing to show
       const offset = linkQuality(ctx.from.id)?.offsetMs ?? 0; // that device's clock, NTP-style from the pings
       const read = readingOf({ account: id, limits: state.limits }, ctx.s.clock.now() + offset);
       if (!read) throw new Error('not a reading');

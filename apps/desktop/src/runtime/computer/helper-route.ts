@@ -3,7 +3,7 @@
 // -DefaultDesktopOnly, that checks before every request that its desktop is 'Default' and receives input (no lock
 // screen, UAC or Ctrl-Alt-Del) and has no broker route. The mode is read per call; a call that started in Trust and
 // finds Secure on when it returns is refused.
-// Owns: the two clients, the choice per call and the helper's Guard from the security settings. Never: decides a
+// Owns: the two clients, the choice per call, the helper's Guard from the security settings and the word to the app that a Mac's right is missing. Never: decides a
 // capability (security/policy.ts), validates coordinates or acts itself (service.ts).
 
 import type { Logger, RuntimeServices } from '../contracts.ts';
@@ -40,13 +40,21 @@ export class HelperRoute {
     return {
       call: async <T>(...args: Parameters<HelperClient['call']>) => {
         const secure = this.deps.secure();
-        const result = await this.active(secure).call<T>(...args);
+        const result = await this.active(secure).call<T>(...args).catch((error: unknown) => { this.missingRight(error); throw error; });
         if (!secure && this.deps.secure()) throw new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL);
         return result;
       },
       running: () => this.active(this.deps.secure()).running(),
       dispose: () => this.dispose(),
     };
+  }
+
+  /** macOS refused (22.12.2026): Autark's own window asks the person, never this call – it decides itself whether it shows (main/mac-rights/rights.ts). */
+  private missingRight(error: unknown): void {
+    if (!(error instanceof WorkforceError) || error.details?.missingRight !== true) return;
+    let host: RuntimeServices['host'] | undefined;
+    try { host = this.deps.services?.().host; } catch { return; }
+    void host?.macRights?.('control').catch((failed: unknown) => this.deps.log.debug('the window for the Mac rights did not open', { error: String(failed) }));
   }
 
   async dispose(): Promise<void> {
