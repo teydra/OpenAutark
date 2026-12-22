@@ -102,9 +102,11 @@ test('X02: the phone takes over the agent browser from its to-do, taps, types an
   await owner.call('chats.update', { id: chat.id, settings: { mode: 'browser' } });
   await owner.call('events.subscribe', { topics: [`chat:${chat.id}`, 'tasks'] });
   const widget = { type: 'confirm', instructions: 'Press the button, type your name, then hand back.', url: pageUrl, confirmLabel: 'Done' };
+  // an ask says what it is about (catalog.ts askProblem): its notes carry the context, or tasks.add refuses it
+  const notes = 'The test shop shows its orders only to somebody signed in; I go on with them once you hand the browser back.';
   await owner.call('messages.send', {
     conversationId: chat.id,
-    body: `Sign in please [[tool:browser.open {"url":"${pageUrl}"}]] [[tool:tasks.add ${JSON.stringify({ title: 'Sign in to the test shop', for: 'person', ask: widget })}]]`,
+    body: `Sign in please [[tool:browser.open {"url":"${pageUrl}"}]] [[tool:tasks.add ${JSON.stringify({ title: 'Sign in to the test shop', for: 'person', notes, ask: widget })}]]`,
   });
   const todo = await until(async () => (await owner.call('todos.list')).find((task) => task.widget?.type === 'confirm' && task.createdBy === manager.id), 'the confirm to-do', 120_000);
   assert.ok((await owner.call('browser.list')).some((entry) => entry.agentId === manager.id), 'the agent browser is open');
