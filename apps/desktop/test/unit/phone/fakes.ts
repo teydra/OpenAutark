@@ -1,6 +1,7 @@
 // Fake adb for the phone tests (PH1): an AdbPhone over a fake AdbExec that records every
 // argument array and answers from small handlers – no real adb ever runs.
 
+import assert from 'node:assert/strict';
 import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
 import { MemoryLogger } from '../fakes.ts';
 
@@ -26,10 +27,19 @@ export const MDNS = [
 
 export type Answer = (args: string[]) => Partial<ExecResult> | undefined;
 
+/** The command as one argument list: a step's goes to the phone's shell over stdin (`shell sh`), in the frame adb.ts puts around it. */
+export function sentTo(args: string[], options?: { stdin?: string }): string[] {
+  if (options?.stdin === undefined) return args;
+  const command = /^\{ (.*)\n\} <\/dev\/null\nexit\n$/s.exec(options.stdin)?.[1];
+  assert.ok(command !== undefined && args.at(-1) === 'sh' && args.at(-2) === 'shell', 'one command, whole, for the shell');
+  return [...args.slice(0, -1), ...command.split(' ')];
+}
+
 /** AdbPhone over a fake AdbExec: answers in order, then `adb devices` / empty success. */
 export function fakeAdb(answers: Answer[] = []) {
   const calls: string[][] = [];
-  const exec = async (_command: string, args: string[]): Promise<ExecResult> => {
+  const exec = async (_command: string, line: string[], options?: { stdin?: string }): Promise<ExecResult> => {
+    const args = sentTo(line, options);
     calls.push(args);
     for (const answer of answers) {
       const result = answer(args);

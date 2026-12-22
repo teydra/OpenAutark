@@ -16,6 +16,26 @@ final class ShotWait {
     /** After the keyboard is gone the page below it lays itself out again; the picture waits for that. */
     static final long KEYBOARD_SETTLE_MS = 160;
 
+    /** A window on its way onto the screen (ShotHide): it came in time or it did not, one of the two and once. */
+    static final class Entry {
+        private final Runnable came, late;
+        private boolean over;
+
+        Entry(Runnable came, Runnable late) {
+            this.came = came;
+            this.late = late;
+        }
+
+        void came() { end(came); }
+        void late() { end(late); }
+
+        private void end(Runnable then) {
+            if (over) return;
+            over = true;
+            then.run();
+        }
+    }
+
     /** When the whole capture of a Send started at `now` must be over. */
     static long deadline(long now, boolean keyboardWasOpen) {
         return now + HIDE_MS + (keyboardWasOpen ? KEYBOARD_MS : 0);

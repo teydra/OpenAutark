@@ -123,6 +123,8 @@ stubs = {
         """ + listeners + """
         void link(Object owner, boolean up) {}
         void finished(Object owner, String job) {}
+        boolean alive(String job) { return false; }
+        void over(String job) {}
         static class UseError extends Exception {
             final String code;
             UseError(String code, String message) { super(message); this.code = code; }
