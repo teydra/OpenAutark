@@ -2620,6 +2620,10 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   chat, agents-only chats included (`composer/voice.ts`); press and hold records and letting go sends, a tap leaves it
   recording (`lib/field/MicCell.tsx` HOLD_MS, a slide away keeps it). It plays in its own player with bars and seeking
   (`chat/VoicePlayer.tsx`, levels from `chat/voice-peaks.ts`; one plays at a time); other recordings keep `<audio controls>`.
+  An agent sends one too (2.1.122): `media.speak` with `send` (or `to`, another chat or task of its own) posts its speech
+  as the agent's own line with the same mark, its words the body, in its own voice (`tools/builtin/voice-message.ts`; the
+  line itself through `agents/chat-line.ts postLine`, like chat.send). Membership, length (1,800 characters, about two
+  minutes) and lines unseen since its last look are asked before the speech is made; without speech it writes the words.
   Rule 1: every recording is heard plainly first and the text stored with the file (`voice/hear-file.ts`), so any later
   model has words. Rule 2: a turn model that hears (`models/hears.ts hearsInTurn`, the one capability check) gets
   the recordings of the new lines themselves (`context/voice-input.ts`, at most 4 per turn); 2.1.84 (owner 21.12.2026):
