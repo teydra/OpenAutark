@@ -126,7 +126,7 @@ export async function link(on: Pc, n: number, mark?: string): Promise<void> {
   const { id } = row(on, n)!;
   on.phones.add(id);
   on.repo.seen(id, 'online', on.s.clock.now());
-  on.entries?.marks.phone(id);
+  on.entries?.marks.phone(id, true);
   if (mark) on.entries?.said(id, mark);
   await settle(4);
 }
@@ -134,6 +134,19 @@ export async function unlink(on: Pc, n: number): Promise<void> {
   const { id } = row(on, n)!;
   on.phones.delete(id);
   on.repo.seen(id, 'offline', on.s.clock.now());
-  on.entries?.marks.phone(id);
+  on.entries?.marks.phone(id, false);
   await settle(4);
+}
+
+/** The link between two PCs ends (one sleeps, or is somewhere else). */
+export async function apart(a: Pc, b: Pc): Promise<void> {
+  (await a.dev.mesh.connect(b.dev.identity.deviceId)).channel.close();
+  await settle(4);
+  assert.ok(!a.dev.mesh.online(b.dev.identity.deviceId) && !b.dev.mesh.online(a.dev.identity.deviceId), 'apart');
+}
+/** They find each other again and are level. */
+export async function together(a: Pc, b: Pc): Promise<void> {
+  for (const pc of [a, b]) pc.dev.mesh.reconnect();
+  await level(a, b);
+  assert.ok(a.dev.mesh.online(b.dev.identity.deviceId) && b.dev.mesh.online(a.dev.identity.deviceId), 'linked again');
 }

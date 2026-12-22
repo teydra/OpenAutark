@@ -282,7 +282,7 @@ export function createDevices(input: DevicesInput): Devices {
   const offLinks = links.onChange((deviceId, online) => {
     const next = devicesRepo.seen(deviceId, online ? 'online' : 'offline', s.clock.now());
     if (next && !next.revokedAt) mesh.emit(deviceId); // as every row goes out: with its user's name (mesh view)
-    entries.marks.phone(deviceId);
+    entries.marks.phone(deviceId, online);
   });
   const bridge = new PhoneBridge({
     identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint), version: () => devicesRepo.get(identity.deviceId)?.caps.version,

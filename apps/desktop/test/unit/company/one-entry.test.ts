@@ -12,11 +12,12 @@ import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { markOf } from '../../../src/shared/company/index.ts';
 import { agent } from '../chat/harness.ts';
 import { phoneKeys } from './phone.ts';
-import { company as companyOf, join, level, link, makePc, pair, phonesOf, row, unlink, type Pc, type PcOptions } from './pcs.ts';
+import { apart, company as companyOf, join, level, link, makePc, pair, phonesOf, row, together, unlink, type Pc, type PcOptions } from './pcs.ts';
 import { World } from './rig.ts';
 import { account } from './siblings.ts';
 
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
 const world = () => new World({ realNumbers: true });
 const company = (options?: { a?: PcOptions; b?: PcOptions }) => companyOf(world(), options);
 const phone = (serial: string) => markOf('android', serial);
@@ -114,6 +115,50 @@ test('a PC whose clock runs ahead does not end the entry the phone was given jus
   await link(a, fresh, mark);
   await level(a, fast);
   for (const pc of [a, fast]) assert.deepEqual(phonesOf(pc), [fresh], `${pc.dev.name}: and is the one that stays`);
+});
+
+/**
+ * One person's two PCs that do not reach each other: the phone pairs with the laptop, which goes to sleep with that link open,
+ * and `gap` later once more with the desk PC, where it is used for four minutes. Twenty minutes on the laptop wakes up and
+ * the two find each other; it notices the dead link before that (`noticed`) or after. `ahead`: how far its clock runs ahead.
+ * Gives the key in use and the phone keys each PC then lists.
+ */
+async function pairedTwice(options: { gap: number; ahead?: number; noticed: boolean }) {
+  const w = world();
+  const desk = await makePc(w, 'Desk', 'http://10.0.0.1:47812', { setUp: true });
+  const laptop = await makePc(w, 'Laptop', 'http://10.0.0.3:47812');
+  await join(laptop, desk);
+  await apart(desk, laptop);
+  later(options.ahead ?? 0, laptop);
+  const mark = await phone('one');
+  const first = await pair(laptop, { about: { mark } });
+  await link(laptop, first, mark);
+  later(options.gap, desk, laptop);
+  const second = await pair(desk, { about: { mark } });
+  await link(desk, second, mark);
+  later(4 * MINUTE, desk, laptop);
+  await unlink(desk, second);
+  later(20 * MINUTE, desk, laptop);
+  const [left, used] = [keyOf(laptop, first), keyOf(desk, second)];
+  if (options.noticed) await unlink(laptop, first);
+  await together(desk, laptop);
+  if (!options.noticed) await unlink(laptop, laptop.repo.list({ includeRevoked: true }).find((record) => record.publicKey === left)!.n!);
+  await level(desk, laptop);
+  return { used, listed: [desk, laptop].map((pc) => pc.dev.numbers.devices().filter((device) => device.kind === 'phone').map((device) => device.key)) };
+}
+
+test('a PC that slept and notices a dead link late does not end the entry the phone uses', async () => {
+  const woken = await pairedTwice({ gap: 4 * MINUTE, noticed: true });
+  assert.deepEqual(woken.listed, [[woken.used], [woken.used]], 'the one the phone left goes');
+  const open = await pairedTwice({ gap: 4 * MINUTE, noticed: false });
+  for (const keys of open.listed) assert.ok(keys.includes(open.used), 'also while the dead link still looks open');
+});
+
+test('two PCs whose clocks are minutes apart keep the entry the phone uses', async () => {
+  for (const [gap, ahead] of [[7, 3], [2, 3], [2, 6]] as const) for (const noticed of [true, false]) {
+    const { used, listed } = await pairedTwice({ gap: gap * MINUTE, ahead: ahead * MINUTE, noticed });
+    for (const keys of listed) assert.ok(keys.includes(used), `paired ${gap} minutes apart, clocks ${ahead} apart, noticed ${noticed ? 'before' : 'after'}`);
+  }
 });
 
 test('two phones of one model stay two, and so does one phone two people use', async () => {

@@ -255,7 +255,7 @@ export class RemoteService {
       const name = sameName(numbers.user(user)?.name ?? '');
       if (!own || later.have.includes(own) || !name || name !== sameName(later.person)) return refuse();
       const gone = (device: DeviceEntry) => device.removedAt !== undefined && device.user === user && device.kind === 'phone' && sameName(device.name) === sameName(info.name) && !deps.mergedAway?.(device.key);
-      if (numbers.devices({ withRemoved: true }).some(gone)) return refuse();
+      if (listed?.removedAt !== undefined || numbers.devices({ withRemoved: true }).some(gone)) return refuse(); // a key that went gets no grant, also where another entry took its place
       if (listed?.ref) { // its last answer got lost: the same place again, no second row and no second notice
         keepScope(deps.db, info.pub, except, deps.clock.now());
         return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };

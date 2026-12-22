@@ -15,6 +15,8 @@ export interface TwinRow {
   addedAt: number;
   /** The device mark kept for this key; a row without one is nobody's twin. */
   mark?: string;
+  /** When that mark was said, by this PC's clock (the others tell its age): the order the rows came in where the clocks of the PCs that made them differ. */
+  saidAt?: number;
   /** When it was last known to be linked with a PC of the company; missing: never that is known. */
   linkedAt?: number;
   /** When it was last seen, for a row from before links were kept: that speaks for the row (it was in use), never against another. */
@@ -41,7 +43,12 @@ export const SETTLE_MS = 10 * 60_000;
 function left(old: TwinRow, kept: TwinRow): boolean {
   if (old.self || old.online || kept.linkedAt === undefined) return false;
   const used = Math.max(old.linkedAt ?? 0, old.seenAt ?? 0);
-  if (used) return used < kept.linkedAt && used <= kept.addedAt + (old.kind === 'phone' ? SETTLE_MS : 0);
+  if (used) {
+    // the time to settle is for the older row only: a link that died unnoticed (a PC asleep) makes that one look used now
+    const older = old.addedAt <= kept.addedAt && (old.saidAt ?? 0) <= (kept.saidAt ?? 0);
+    const since = Math.min(kept.addedAt, kept.saidAt ?? Infinity); // a clock that runs ahead does not make it newer
+    return used < kept.linkedAt && used <= since + (old.kind === 'phone' && older ? SETTLE_MS : 0);
+  }
   // never used: made before the one in use, as this PC saw it too, or known long enough while the device went on with the one it had
   if (old.addedAt <= kept.addedAt && (old.knownAt ?? -1) < (kept.knownAt ?? 0)) return true;
   return kept.linkedAt > Math.max(old.addedAt, old.knownAt ?? 0) + SETTLE_MS;

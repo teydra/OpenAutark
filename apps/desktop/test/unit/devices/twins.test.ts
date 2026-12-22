@@ -55,6 +55,17 @@ test('a row that is in use stays', () => {
   assert.deepEqual(ends(used, row('settling', { linkedAt: T + DAY + SETTLE_MS })), ['settling>used'], 'a phone may still finish on its old link');
 });
 
+test('a dead link noticed late never ends the entry the phone uses', () => {
+  const [MINUTE, HOUR] = [60_000, 3_600_000];
+  const first = (extra: Partial<TwinRow>) => row('first', { saidAt: T, ...extra });
+  const used = (extra: Partial<TwinRow> = {}) => row('used', { addedAt: T + 4 * MINUTE, saidAt: T + 4 * MINUTE, linkedAt: T + 8 * MINUTE, ...extra });
+  assert.deepEqual(ends(first({ linkedAt: T + 30 * MINUTE }), used()), [], 'the older one carries the later stamp');
+  assert.deepEqual(ends(first({ linkedAt: T + 30 * MINUTE, online: true }), used()), [], 'or still looks linked');
+  assert.deepEqual(ends(first({ linkedAt: T + 30 * MINUTE }), used({ addedAt: T - MINUTE })), [], 'also where the clock of the PC that let the newer one in is behind');
+  assert.deepEqual(ends(first({ linkedAt: T + 30 * MINUTE, addedAt: T + HOUR }), used()), [], 'or that of the other one is ahead');
+  assert.deepEqual(ends(first({ linkedAt: T, seenAt: T + 5 * MINUTE }), used()), ['first>used'], 'by when its link began it is the one that goes');
+});
+
 test('two PCs from one copied disk go on linking and stay two; a PC set up again is one', () => {
   const pc = (key: string, extra: Partial<TwinRow>) => row(key, { kind: 'pc', ...extra });
   assert.deepEqual(ends(pc('one', { linkedAt: T + DAY + 1 }), pc('two', { addedAt: T + DAY, linkedAt: T + DAY + 2 })), []);

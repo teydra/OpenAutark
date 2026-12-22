@@ -118,9 +118,9 @@ export class DeviceMarks {
     this.keep(key, mark);
   }
 
-  /** A phone's link with this PC began or ended. */
-  phone(deviceId: string): void {
-    this.linked(this.deps.repo.get(deviceId)?.publicKey);
+  /** A phone's link with this PC began or ended. Only the begin shows that the phone uses this entry: an end may be noticed hours late. */
+  phone(deviceId: string, online: boolean): void {
+    if (online) this.linked(this.deps.repo.get(deviceId)?.publicKey);
     this.look();
   }
 
@@ -280,14 +280,14 @@ export class DeviceMarks {
   }
 
   private row(device: DeviceEntry): TwinRow {
-    const { mark, linkedAt, knownAt } = this.of(device.key!);
+    const { mark, at = 0, linkedAt, knownAt } = this.of(device.key!);
     const record = device.ref ? this.deps.repo.get(device.ref) : undefined;
     const seenAt = record?.lastSeenAt !== undefined && record.lastSeenAt > device.addedAt + PAIRING_MS ? record.lastSeenAt : undefined;
     const self = device.key === this.deps.selfKey;
     const online = !self && device.ref !== undefined && this.deps.mesh.online(device.ref);
     return {
       key: device.key!, user: device.user, kind: device.kind as TwinRow['kind'], addedAt: device.addedAt, self, online,
-      ...(mark ? { mark } : {}), ...(seenAt !== undefined ? { seenAt } : {}), ...(knownAt !== undefined ? { knownAt } : {}),
+      ...(mark ? { mark, saidAt: at } : {}), ...(seenAt !== undefined ? { seenAt } : {}), ...(knownAt !== undefined ? { knownAt } : {}),
       ...(online ? { linkedAt: this.deps.clock.now() } : linkedAt !== undefined ? { linkedAt } : {}),
     };
   }
