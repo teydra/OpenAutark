@@ -92,8 +92,7 @@ final class AppLeaveTests: XCTestCase {
         let at = try XCTUnwrap(model.leaving.wishes.first?.at)
         XCTAssertTrue(at >= before && at <= Clock.nowMs())
 
-        relay.addPc(studio)
-        model.teller.tryNow()
+        relay.pcCameOnline(studio) // the phone may be waiting at the meeting server already
         await waitFor("the PC told") { model.leaving.wishes.isEmpty }
         XCTAssertEqual(calls("phone.leave").map { Int64(Json.num($0, "at", 0)) }, [at], "once, with the time of the wish")
         XCTAssertEqual(model.screen, .start, "telling it opens nothing")
@@ -199,6 +198,31 @@ final class AppLeaveTests: XCTestCase {
         await waitFor("the empty document") { !web.isLoading }
         let left = try await web.callAsyncJavaScript(Self.reads, arguments: [:], in: nil, contentWorld: .page) as? String
         XCTAssertEqual(left, "- ", "nothing of the company that went is left")
+    }
+
+    /// WebKit carries out a deletion long after it was asked: what a company joined meanwhile has by then must not go with the old one's data.
+    func testACompanyJoinedRightAfterTheLastOneWentKeepsItsPageItsDataAndItsEntrance() async throws {
+        let one = FakeCompany(), two = FakeCompany(), store = MemoryStore()
+        let first = pc(one, 0x22), second = pc(two, 0x24)
+        relay.addPc(first); relay.addPc(second)
+        relay.attachPcs = []
+        let goes = Companies(store: store).add(paired(one, first, seed: 0x31))
+        let model = try model(store)
+        model.start(arguments: [])
+        _ = try await inPage(model, Self.writes)
+        await waitFor("the link") { model.useLink?.isLinked == true }
+        say(model, ["t": "leave", "id": goes, "all": true])
+        await waitFor("the start screen") { model.screen == .start }
+
+        model.switchCompany(model.companies.add(paired(two, second, seed: 0x33)))
+        _ = try await inPage(model, Self.writes)
+        await waitFor("the last one's data cleared") { model.leaving.unfinished.isEmpty }
+        let kept = try await inPage(model, Self.reads)
+        XCTAssertEqual(kept, "mine kv")
+        let shown = try await inPage(model, "return document.body.innerText;")
+        XCTAssertEqual(shown, "Autark", "its entrance let the page in")
+        let cookies = await model.bridge.webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+        XCTAssertTrue(cookies.contains { $0.name == Entrance.gateCookie }, "and does so at the next load")
     }
 
     func testThisDeviceOnlyForgetsThisPhone() async throws {

@@ -252,6 +252,25 @@ final class LeavingTests: XCTestCase {
         XCTAssertEqual(leaves(w).map { $0["at"] as? Double }, [Double(at)])
     }
 
+    /// WebKit may take long over the page's data, or never answer: the PC hears the wish meanwhile, and the data still goes at the next start.
+    func testTheTellingDoesNotWaitForThePagesDataAndItsMarkOutlivesTheWish() {
+        let w = World(pcSeed: pcSeed), store = MemoryStore(), leaving = Leaving(store: store)
+        takesIt(w.pc)
+        w.relay.addPc(w.pc)
+        leaving.keep(paired(w), at: at, port: 47921)
+        leaving.offList(key(phoneSeed))
+        XCTAssertEqual(leaving.unfinished.map { $0.port }, [47921])
+        let teller = LeaveTeller(leaving: leaving, connector: w.relay)
+        defer { teller.stop(key(phoneSeed)) }
+        teller.tryNow()
+        eventually(10, "told") { leaving.wishes.isEmpty }
+        XCTAssertEqual(leaves(w).map { $0["at"] as? Double }, [Double(at)])
+        XCTAssertEqual(Leaving(store: store).unfinished.map { $0.port }, [47921], "a yes is no word about this phone's own copy")
+        XCTAssertFalse((store.get("leaving") ?? "").contains("seed"), "the pairing itself is gone")
+        leaving.removed(key(phoneSeed))
+        XCTAssertNil(store.get("leaving"))
+    }
+
     /// Joined again the way the app joins: by the code, with a decision on the PC.
     private func joinAgain(_ w: World) throws -> Paired {
         let codes = Locked(0), done = Future<Paired>()

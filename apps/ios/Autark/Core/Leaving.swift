@@ -1,16 +1,17 @@
 // What it is: the companies this phone is leaving although they are off its list already ("Delete … on all my devices").
 // Owns: the kept wish – the bare pairing (seed, device id, PCs, meeting server, membership without the company's private key) with
 // the time of the person's wish, under its own key of the keychain store, so no reader of Companies ever meets it; the mark of a
-// company that only has to go from this phone still (a PC said so: written before anything else happens, so a killed app finishes at
-// its next start); the end of both – told, turned away for good, or withdrawn because the person joined that company again – and the
-// quiet telling (LeaveTeller): one connection without an entrance or a page per wish, which asks each PC it reaches phone.leave {at}
-// and closes at the first yes. A PC that refuses (an older one does not know `at`) leaves the wish as it is.
+// company that has to go from this phone still (written before anything else happens, so a killed app finishes at its next start); the
+// end of a wish – told, turned away for good, or withdrawn because the person joined that company again – which never ends the mark: only
+// WebKit's own word that the page's data is gone does, and the telling never waits for that; and the quiet telling (LeaveTeller): one
+// connection without an entrance or a page per wish, which asks each PC it reaches phone.leave {at} and closes at the first yes. A PC
+// that refuses (an older one does not know `at`) leaves the wish as it is.
 // Never: touches the list, a page or web storage (AppModel does), opens a connection for a company that is still on the list, or
 // writes a key to a log.
 import Foundation
 
 public final class Leaving {
-    /// A wish no PC has taken yet; `key` is this phone's own public key in that company. `here`: the company is not off this phone yet.
+    /// A wish no PC has taken yet; `key` is this phone's own public key in that company. `here`: the company is on the list still.
     public struct Wish: Equatable {
         public let key: String
         public let paired: Paired
@@ -41,30 +42,28 @@ public final class Leaving {
 
     /// The person wants out on all devices, at `at`: kept before anything of the company goes.
     public func keep(_ paired: Paired, at: Int64, port: Int) {
-        var row: JSONObject = ["key": Leaving.key(paired), "port": Double(port), "at": Double(at), "relay": paired.relay, "seed": paired.seed, "deviceId": paired.deviceId, "here": true,
+        var row: JSONObject = ["key": Leaving.key(paired), "port": Double(port), "at": Double(at), "relay": paired.relay, "seed": paired.seed, "deviceId": paired.deviceId, "here": true, "page": true,
                                "pcs": (try? Json.parse(paired.pcsJson)) ?? [Any]()]
         if let company = paired.company { row["company"] = company.json }
         put(row)
     }
 
     /// A PC knows already (it took the wish, or told this phone): nothing is left to tell, only this phone's own copy goes.
-    public func heard(_ paired: Paired, port: Int) { put(["key": Leaving.key(paired), "port": Double(port)]) }
+    public func heard(_ paired: Paired, port: Int) { put(["key": Leaving.key(paired), "port": Double(port), "page": true]) }
 
     /// The companies that have to go from this phone still: their list entry and their page's data (its origin's port).
     public var unfinished: [(key: String, port: Int)] {
-        lock.guarded { rows }.filter { $0["seed"] == nil || $0["here"] as? Bool == true }.compactMap { row in Json.str(row, "key").map { ($0, Json.num(row, "port", 0)) } }
+        lock.guarded { rows }.filter { $0["page"] as? Bool == true }.compactMap { row in Json.str(row, "key").map { ($0, Json.num(row, "port", 0)) } }
     }
 
-    /// The company of `key` is off this phone, its page's data too: a mark has done its work, a wish stays until a PC took it.
-    public func removed(_ key: String) {
-        change { rows in
-            rows.removeAll { Json.str($0, "key") == key && $0["seed"] == nil }
-            if let index = rows.firstIndex(where: { Json.str($0, "key") == key }) { rows[index]["here"] = nil }
-        }
-    }
+    /// The company of `key` is off the list: a wish may be told from now on, whatever its page's data still takes.
+    public func offList(_ key: String) { edit(key) { $0["here"] = nil } }
 
-    /// The wish is told (or void): nothing of that pairing is left.
-    public func finished(_ key: String) { change { $0.removeAll { Json.str($0, "key") == key } } }
+    /// Its page's data is gone too: a mark has done its work, a wish stays until a PC took it.
+    public func removed(_ key: String) { edit(key) { $0["here"] = nil; $0["page"] = nil } }
+
+    /// The wish is told (or void): nothing of that pairing is left, only the mark while the page's data still has to go.
+    public func finished(_ key: String) { edit(key) { row in row = row.filter { ["key", "port", "page"].contains($0.key) } } }
 
     /// The person has the company of `paired` on this phone (again): a wish from an earlier membership is withdrawn. Returns its keys.
     @discardableResult
@@ -75,7 +74,7 @@ public final class Leaving {
             if let left = wish.paired.company, let joined = paired.company { return left.companyPub == joined.companyPub }
             return wish.paired.pcs.contains { pc in paired.pcs.contains { $0.fingerprint == pc.fingerprint } } // one of them was paired before companies had a key
         }.map { $0.key }
-        if !old.isEmpty { change { $0.removeAll { old.contains(Json.str($0, "key") ?? "") } } }
+        for key in old { finished(key) }
         return old
     }
 
@@ -105,6 +104,15 @@ public final class Leaving {
         change { rows in
             rows.removeAll { Json.str($0, "key") == Json.str(row, "key") }
             rows.append(row)
+        }
+    }
+
+    /// Changes the row of `key`; one that holds neither a wish nor a mark any more goes.
+    private func edit(_ key: String, _ how: (inout JSONObject) -> Void) {
+        change { rows in
+            guard let index = rows.firstIndex(where: { Json.str($0, "key") == key }) else { return }
+            how(&rows[index])
+            if rows[index]["seed"] == nil && rows[index]["page"] == nil { rows.remove(at: index) }
         }
     }
 
