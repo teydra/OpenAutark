@@ -7,6 +7,7 @@
 // PC's test checks (test/unit/rpc/voice-plan-login.test.ts, seed 32 × 7). Never: the network or a real login (fakes).
 package com.teydralab.autark.android.phoneuse;
 
+import com.teydralab.autark.android.relay.Json;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ public final class PlanHearingTest {
         final List<String> asks = new ArrayList<>();
         String place = "http://company-1.localhost:4711";
         boolean refuse;
+        boolean hears;
         long expiresAt;
         Pc(long expiresAt) { this.expiresAt = expiresAt; }
         @Override public Map<String, Object> login(String language, boolean fresh) throws PlanHearing.Missed {
@@ -37,6 +39,7 @@ public final class PlanHearingTest {
             answer.put("accountId", "acct-test");
             answer.put("expiresAt", (double) expiresAt);
             if (language != null) answer.put("language", language.substring(0, 2));
+            if (hears) answer.put("hearing", Json.map("model", "model-that-hears", "system", "The rules.\nNames: Tomasz"));
             return answer;
         }
         @Override public String place() { return place; }
@@ -71,6 +74,7 @@ public final class PlanHearingTest {
         missed();
         proof();
         keeping();
+        best();
         System.out.println("PlanHearingTest: " + assertions + " assertions passed");
     }
 
@@ -266,6 +270,70 @@ public final class PlanHearingTest {
             Http h6 = new Http().answer(200, "{\"text\":\"e2\"}");
             check("e2".equals(new PlanHearing(pc6, h6, () -> NOW, bad).hear(WAV, "audio/wav", "de")) && pc6.asks.equals(List.of("de")), "garbage '" + garbage + "' reads as none kept");
         }
+        PlanHearing.forgetAll();
+    }
+
+    /** 2.1.114: the better words from the plan's hearing model – the request, its answer, the same login rules, and all of it without the PC. */
+    private static void best() throws Exception {
+        PlanHearing.forgetAll();
+        String said = "data: {\"type\":\"response.created\"}\n\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Schreib dem \"}\n\n"
+                + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"\u27e6?Tomasz|70%\u27e7.\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{}}\n\n";
+        Pc pc = new Pc(NOW + 3_600_000);
+        pc.hears = true;
+        pc.place = "http://best-1.localhost:1";
+        Kept keep = new Kept();
+        Http http = new Http().answer(200, "{\"text\":\"schreib dem thomas\"}").answer(200, said);
+        PlanHearing hearing = new PlanHearing(pc, http, () -> NOW, keep);
+        hearing.hear(WAV, "audio/wav", "de");
+        check("Schreib dem \u27e6?Tomasz|70%\u27e7.".equals(hearing.best(WAV, "audio/wav", "Say \"it\"")), "the stream's words, marks and all");
+        check(pc.asks.equals(List.of("de")), "one login for both ways of hearing, whatever the language");
+        check(HearingModel.ENDPOINT.equals(http.urls.get(1)) && "application/json".equals(http.types.get(1)), "the plan's Responses endpoint");
+        Map<String, String> head = http.headers.get(1);
+        check("Bearer tok-1".equals(head.get("Authorization")) && "acct-test".equals(head.get("ChatGPT-Account-Id")) && "autark".equals(head.get("originator")), "the login in the headers");
+        Map<String, Object> body = Json.object(http.sent.get(1));
+        check("model-that-hears".equals(body.get("model")) && "The rules.\nNames: Tomasz".equals(body.get("instructions")), "the PC's model and rules");
+        check(Boolean.FALSE.equals(body.get("store")) && Boolean.TRUE.equals(body.get("stream")) && ((List<?>) body.get("tools")).isEmpty(), "nothing stored, no tool");
+        List<?> content = (List<?>) ((Map<?, ?>) ((List<?>) body.get("input")).get(0)).get("content");
+        check("Say \"it\"".equals(((Map<?, ?>) content.get(0)).get("text")), "the page's prompt");
+        check(("data:audio/wav;base64," + java.util.Base64.getEncoder().encodeToString(WAV)).equals(((Map<?, ?>) content.get(1)).get("audio_url")), "the take itself");
+
+        // the app started anew and the PC is off: the kept login still names the model
+        PlanHearing.forgetAll();
+        pc.refuse = true;
+        check("Ja.".equals(new PlanHearing(pc, new Http().answer(200, said.replace("Schreib dem ", "Ja").replace("\u27e6?Tomasz|70%\u27e7", "")), () -> NOW, keep).best(WAV, "audio/wav", "p")), "without the PC");
+        check(pc.asks.size() == 1, "nobody asked it");
+
+        // no words, a broken answer, another format, a login refused twice: the plain words stay
+        for (String bad : new String[] { "", "data: {\"type\":\"response.failed\"}\n", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"half\"}\n", "data: {\"type\":\"response.completed\"}\n" }) {
+            try { new PlanHearing(pc, new Http().answer(200, bad), () -> NOW, keep).best(WAV, "audio/wav", "p"); check(false, "no whole answer: Missed"); }
+            catch (PlanHearing.Missed missed) { check(true, "Missed"); }
+        }
+        check("Ganz.".equals(HearingModel.read("data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Ganz.\"}]}}\ndata: {\"type\":\"response.completed\"}\n")), "a stream without deltas says it in its item");
+        try { new PlanHearing(pc, new Http(), () -> NOW, keep).best(WAV, "audio/ogg", "p"); check(false, "WAV only"); } catch (PlanHearing.Missed missed) { check(true, "Missed"); }
+
+        // a login kept from before the PC named the model: used for the plain hearing, asked for once more afterwards
+        PlanHearing.forgetAll();
+        Pc old = new Pc(NOW + 3_600_000);
+        old.place = "http://best-2.localhost:2";
+        Kept before = new Kept();
+        Http plain = new Http().answer(200, "{\"text\":\"a\"}").answer(200, "{\"text\":\"b\"}").answer(200, said);
+        PlanHearing again = new PlanHearing(old, plain, () -> NOW, before);
+        again.hear(WAV, "audio/wav", "de");
+        old.hears = true;
+        again.upToDate();
+        check(old.asks.equals(List.of("de", "de")) && before.texts.get(old.place).contains("model-that-hears"), "asked once more, and kept");
+        again.hear(WAV, "audio/wav", "de");
+        again.upToDate();
+        check(old.asks.size() == 2, "never again");
+        check(again.best(WAV, "audio/wav", "p").startsWith("Schreib"), "and the better words come");
+        Pc none = new Pc(NOW + 3_600_000);
+        none.place = "http://best-3.localhost:3";
+        Http untouched = new Http();
+        try { new PlanHearing(none, untouched, () -> NOW).best(WAV, "audio/wav", "p"); check(false, "no model hears"); }
+        catch (PlanHearing.Missed missed) { check(untouched.urls.isEmpty(), "nothing is sent when the PC names no model"); }
+        Http refused = new Http().answer(401, "").answer(401, "");
+        try { new PlanHearing(old, refused, () -> NOW, before).best(WAV, "audio/wav", "p"); check(false, "refused twice"); }
+        catch (PlanHearing.Missed missed) { check(refused.urls.size() == 2 && old.asks.get(2).equals("fresh de"), "one fresh login, one more try, then it rests"); }
         PlanHearing.forgetAll();
     }
 

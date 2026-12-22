@@ -213,8 +213,8 @@ export class Dictation {
     take.startedAt = this.deps.now();
   }
 
-  /** Stops the take and waits for its last pieces ('' when nothing was recorded or heard); `language` is a hint ("de", "en-US"); `sound`: the take's sound comes along (a voice message). */
-  async finish(language?: string, { chatId, sound }: { chatId?: string; sound?: boolean } = {}): Promise<DictationResult> {
+  /** Stops the take and waits for its last pieces ('' when nothing was recorded or heard); `language` is a hint ("de", "en-US"); `sound`: the take's sound comes along (a voice message; 'quiet': one too long for a file just stays away). */
+  async finish(language?: string, { chatId, sound }: { chatId?: string; sound?: boolean | 'quiet' } = {}): Promise<DictationResult> {
     const take = this.stopTake();
     if (!take) return { text: '' };
     if (language !== undefined) take.options.language = language;
@@ -236,15 +236,15 @@ export class Dictation {
       if (entry) kept.push(entry); else lost += 1;
     }
     if (!joined.text && failure !== undefined) throw new TakeNotTranscribed(failure, kept, lost);
-    const whole = sound && joined.text && !kept.length && !lost ? await this.soundOf(take) : undefined;
+    const whole = sound && joined.text && !kept.length && !lost ? await this.soundOf(take, sound === 'quiet') : undefined;
     return { ...joined, ...(kept.length ? { kept } : {}), ...(lost ? { lost } : {}), ...(whole ? { sound: whole } : {}) };
   }
 
   /** The take's voiced pieces as one file; none, and a notice, when it is larger than a file of a message may be (about eleven minutes). */
-  private async soundOf(take: Take): Promise<TakeFile | undefined> {
+  private async soundOf(take: Take, quiet: boolean): Promise<TakeFile | undefined> {
     const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob);
     if (!spoken.length) return undefined;
-    if (spoken.reduce((bytes, blob) => bytes + blob.size, 0) > MAX_FILE_BYTES) { this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
+    if (spoken.reduce((bytes, blob) => bytes + blob.size, 0) > MAX_FILE_BYTES) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
     const pcm = await Promise.all(spoken.map(async (blob) => new Uint8Array(await blob.slice(WAV_HEADER_BYTES).arrayBuffer())));
     return this.fileOf(pcm, new Date(take.startedAt), 1);
   }

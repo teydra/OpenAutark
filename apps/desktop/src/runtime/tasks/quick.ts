@@ -13,9 +13,10 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
+import type { TextMarks } from '../../shared/voice/marks.ts';
 import { ORIGINS, type Origin } from '../../shared/model/origin.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
-import type { CreateTaskInput, TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, type CreateTaskInput, type TaskView } from '../../shared/model/tasks.ts';
 import { LINE_TEXT_MAX, type QuickTaskParams, type QuickTaskResult, type QuickTaskTarget } from '../../shared/model/task-center.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { checkMayGive } from '../people/task-rules.ts';
@@ -23,11 +24,12 @@ import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
 import { threadOf } from './thread.ts';
 import { asksOf } from './asks.ts';
-
+import { lineHeard } from './line-heard.ts';
+import { lineTitle, restNotes } from './line-words.ts';
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
 /** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
-export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin };
+export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin; marks?: TextMarks };
 type CreatingTasks = {
   create(input: CreateTaskInput & { createdBy: string }, options?: CreateOptions): TaskView;
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions): Promise<TaskView>;
@@ -58,14 +60,15 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   const clientId = input.clientId ? `qt:${by}:${input.clientId}` : undefined;
   const sent = clientId ? new TaskRepo(s.db).byClientId(clientId) : undefined;
   if (sent) return { task: s.tasks.get(sent.id) ?? (sent as TaskView) };
-  const title = excerpt(text.split(/\r?\n/)[0].trim() || attachments[0]?.name || 'Files', 120);
+  const title = lineTitle(text || attachments[0]?.name || 'Files');
   const line: Line = { title, notes: text ? restNotes(text, title) : '', attachments, ...(clientId ? { clientId } : {}) };
   const onlyMe = !aiHelps(s);
   // A time the person confirmed (a phrase they used, a calendar slot) puts the line on their own calendar: theirs.
   if (!onlyMe && input.at === undefined && defaultReceiver(s, by)) {
     const task = await handOver(s, input, line, by);
-    firstLine(s, task.id, text, attachments, by);
-    if (!input.quest) await eachAsk(s, input, task, text, by);
+    firstLine(s, task.id, text, attachments, by, input.marks);
+    if (!input.quest && input.marks) void spokenAsks(s, input, task, text, by);
+    else if (!input.quest) await eachAsk(s, input, task, text, by);
     return { task: s.tasks.get(task.id) ?? task };
   }
   const task = (s.tasks as unknown as CreatingTasks).create({
@@ -74,7 +77,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
     ...(input.at !== undefined ? { at: input.at } : {}), ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
     ...(input.quest ? { parentId: input.quest } : {}), ...(onlyMe ? { private: true } : {}), ...(attachments.length ? { files: attachments } : {}),
   }, clientId ? { clientId } : {});
-  firstLine(s, task.id, text, attachments, by);
+  firstLine(s, task.id, text, attachments, by, input.marks);
   return { task: s.tasks.get(task.id) ?? task };
 }
 
@@ -87,13 +90,13 @@ function aiHelps(s: Deps): boolean {
  * The person's words with the files as the task's first log line, in its room (made now – threadOf), delivered to nobody
  * (`deliver: false`: no wake, no notice – the owner hears of the task once). A line that cannot be written is logged; the task stands anyway.
  */
-function firstLine(s: Deps, taskId: string, text: string, attachments: Attachment[], by: string): void {
+function firstLine(s: Deps, taskId: string, text: string, attachments: Attachment[], by: string, marks?: TextMarks): void {
   try {
     const room = threadOf(s, taskId, by).id;
     const names = attachments.map((file) => file.name).join(', ');
     s.chats.send({
       conversationId: room, body: text || names, authorId: by, authorKind: 'human', taskId, deliver: false,
-      ...(attachments.length ? { attachments } : {}),
+      ...(attachments.length ? { attachments } : {}), ...(marks ? { marks } : {}),
     });
   } catch (error) {
     s.log?.warn('the first line of a new task was not written', { taskId, error: String(error) });
@@ -143,13 +146,12 @@ async function eachAsk(s: Deps, input: QuickInput, quest: TaskView, text: string
   }
 }
 
-/**
- * B-078 (owner 06.11.: "mehrere Textfelder, die richtig riesig sind pro Task"): a quick task's notes hold only what
- * the title does not – the lines after a whole first line, else (a cut first line) the whole text.
- */
-export function restNotes(text: string, title: string): string {
-  const trimmed = text.trim();
-  const [first, ...rest] = trimmed.split(/\r?\n/);
-  if (excerpt(first.trim(), Infinity) !== title) return trimmed;
-  return rest.join('\n').trim();
+/** 2.1.114: a spoken line's asks are read from its better words, seconds after the to-do stands (at most a minute); one finished meanwhile gets none. */
+async function spokenAsks(s: Deps, input: QuickInput, quest: TaskView, text: string, by: string): Promise<void> {
+  try {
+    const better = await lineHeard(s, quest.id);
+    if (!isFinished(s.tasks.get(quest.id)?.status ?? 'dropped')) await eachAsk(s, input, quest, better?.trim() || text, by);
+  } catch (error) {
+    s.log?.warn('the asks of a spoken line were not read', { taskId: quest.id, error: String(error) });
+  }
 }

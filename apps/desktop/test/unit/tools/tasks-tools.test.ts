@@ -249,6 +249,14 @@ test('tasks.list for a person is the list their section in the context counts th
   assert.ok(!list.includes(other.id) && !/more\)/.test(list), list);
 });
 
+test('3.1.32: a very long list of a person stays bounded and says how many more there are', async () => {
+  const h = setup();
+  for (let i = 0; i < 600; i++) h.tasks.create({ title: `Sign file ${i}`, assigneeKind: 'human', createdBy: 'ag_ida' });
+  const lines = (await h.run('tasks.list', { who: 'person' })).text.split('\n');
+  assert.equal(lines.filter((line) => line.startsWith('- ')).length, 200);
+  assert.equal(lines.at(-1), '(+400 more)');
+});
+
 test('tasks.list: every view shows the quest\'s next time, whoever set it – who=all, search, the id view and my own list', async () => {
   const h = setup();
   const quest = h.tasks.create({ kind: 'quest', title: 'Windows signing', doneWhen: 'Every installer is signed', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });

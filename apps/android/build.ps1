@@ -10,6 +10,9 @@
 # publishes or restarts Autark, or prints or stores the key's password.
 # With -Release -Unsigned the same release build and checks run without any key and leave autark-android-unsigned.apk (and
 # the lite one): GitHub's runner builds so (.github/workflows/android-release.yml, whose separate protected job signs).
+# The phone as a PC (docs/PHONE_RUNTIME.md, 22.12.2026): a release APK carries proot, Autark's runtime and their licences, which only a
+# Linux machine makes (native/pack.sh). They must lie in app/build/generated/phonepc before a -Release build; a debug build without them is
+# the app without that switch. No Play bundle may hold any of it.
 param(
     [switch]$Release,
     # With -Release: also the Play bundles (AAB) – autark-android-play.aab (full, with the in-app disclosure) and
@@ -74,6 +77,14 @@ try {
     $list = Invoke-Native 'node' @((Join-Path $desktop 'scripts/ui-list.mjs'), (Join-Path $uiAssets 'ui'))
     $list.output | ForEach-Object { $_ }
     if ($list.code -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $uiAssets 'ui/ui.json') -PathType Leaf)) { throw 'The interface list (assets/ui/ui.json) was not written.' }
+    # Checked before Gradle's minutes, and again in each finished APK below.
+    $phonePc = Join-Path $root 'app/build/generated/phonepc'
+    $phonePcFiles = 'lib/arm64-v8a/libproot.so', 'lib/arm64-v8a/libproot-loader.so', 'lib/x86_64/libproot.so', 'lib/x86_64/libproot-loader.so', 'lib/armeabi-v7a/libnone.so', 'lib/x86/libnone.so', 'assets/phonepc/autark-runtime.tgz', 'assets/phonepc/licenses/NOTICE.txt', 'assets/phonepc/licenses/GPL-3.0.txt', 'assets/phonepc/licenses/LGPL-3.0.txt', 'assets/phonepc/licenses/ANDROID-NDK.txt'
+    if ($Release) {
+        foreach ($file in $phonePcFiles) {
+            if (-not (Test-Path -LiteralPath (Join-Path $phonePc ($file -creplace '^lib/', 'jniLibs/')) -PathType Leaf)) { throw "The phone's Linux part is missing ($phonePc, $file). Linux makes it with apps/android/native/pack.sh; from a run of android-release.yml take the artifact android-phonepc and unpack its phonepc.tar into app/build/generated." }
+        }
+    }
     $gradle = Join-Path $root 'gradlew.bat'
     if (-not (Test-Path -LiteralPath $gradle -PathType Leaf)) { throw 'Gradle wrapper is missing.' }
     $signer = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0/apksigner.bat'
@@ -127,8 +138,14 @@ try {
             $zip = [IO.Compression.ZipFile]::OpenRead($apkFile)
             try {
                 $hasUi = @($zip.Entries | Where-Object { $_.FullName -eq 'assets/ui/index.html' -or $_.FullName -eq 'assets/ui/ui.json' }).Count -eq 2
+                $entries = @($zip.Entries.FullName)
             } finally { $zip.Dispose() }
             if (-not $hasUi) { throw "$apkFile lacks assets/ui/index.html or its list ui.json (the app's own interface)." }
+            # A 32-bit phone takes this APK only for the empty libraries in its own folders; the emulator test's way in is in no release.
+            $missing = @($phonePcFiles | Where-Object { $entries -cnotcontains $_ })
+            if ($missing) { throw "$apkFile lacks parts of the phone as a PC: $($missing -join ', ')." }
+            if (-not ($siteTree.output -cmatch 'PhonePcService')) { throw "$apkFile does not declare the phone as a PC (PhonePcService)." }
+            if (($entries -clike 'assets/phonepc/tools/*') -or ($siteTree.output -cmatch 'TestShellService')) { throw "$apkFile carries the emulator test's way in." }
             # The two website APKs differ in phone use: only the full one declares the AccessibilityService.
             if ($apkFile -eq $liteBuilt) {
                 if ($siteTree.output -match 'BIND_ACCESSIBILITY_SERVICE|accessibilityservice|UseService|UseDisclosure') { throw 'The lite APK still declares phone use (AccessibilityService).' }
@@ -189,6 +206,10 @@ try {
             foreach ($entry in @(@('full', 'bundle/playRelease/app-play-release.aab', 'autark-android-play.aab'), @('lite', 'bundle/playPlayLite/app-play-playLite.aab', 'autark-android-play-lite.aab'))) {
                 $source = Join-Path $root ('app/build/outputs/' + $entry[1])
                 if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "No bundle $($entry[1])." }
+                # Play forbids an app to fetch programs, so its bundles hold neither the phone's Linux part nor a way to it.
+                $zip = [IO.Compression.ZipFile]::OpenRead($source)
+                try { $linux = @($zip.Entries.FullName | Where-Object { $_ -match 'phonepc|libproot|libnone' }) } finally { $zip.Dispose() }
+                if ($linux) { throw "Bundle $($entry[2]) holds the phone as a PC, which only the website's app may: $($linux -join ', ')." }
                 $verify = Invoke-Native $jarsigner @('-verify', $source)
                 if ($verify.code -ne 0 -or -not ($verify.output -match 'jar verified')) { throw "Bundle $($entry[2]) is not signed or fails jarsigner." }
                 $print = Invoke-Native $keytool @('-printcert', '-jarfile', $source)

@@ -226,6 +226,30 @@ test('data that names no registered file hands back all; an unregistered id is n
   assert.deepEqual(appAnswerFileIds({ take: 'x' }, []), []);
 });
 
+test('3.1.32: an app\'s answer after its agent ended the to-do hands over the take it names; marking done by hand hands over none', async (t) => {
+  const f = rpcFixture();
+  t.after(f.cleanup);
+  const reclaimed = spyReclaim(f);
+  const { chat, message, todo } = setup(f);
+  const take = await put(f, wav(0.2, 5), 'take.wav');
+  const retake = await put(f, wav(0.2, 6), 'retake.wav');
+  for (const file of [retake, take]) registerAppFile(f.services, { messageId: message.id, blockIndex: 0, fileId: file.id });
+  f.tasks.finish(todo.id, { status: 'done', summary: 'Used an older take' }, 'ag_ava');
+  f.db.run('DELETE FROM wakes');
+
+  f.tasks.answer({ messageId: message.id, blockIndex: 0, answer: { take: { fileId: take.id, name: 'take.wav' } }, by: HUMAN_ID });
+  const receipts = () => f.chats.messages(chat.id).filter((item) => item.kind === 'answer');
+  assert.deepEqual(receipts().map((item) => item.attachments.map((held) => held.fileId)), [[take.id]]);
+  assert.deepEqual(f.wakeRows().map((wake) => wake.agent_id), ['ag_ava']);
+  assert.deepEqual(reclaimed, [[retake.id]]);
+  assert.equal(f.tasks.get(todo.id)?.result?.summary, 'Used an older take');
+
+  new KvRepo(f.db).set(APP_FILES_NS, `${message.id}:0`, { ids: [retake.id], bytes: retake.size }, Date.now()); // a take stored just before the to-do ended
+  f.tasks.answer({ messageId: message.id, blockIndex: 0, answer: { done: true, manual: true }, by: HUMAN_ID });
+  assert.equal(receipts().length, 1);
+  assert.deepEqual(reclaimed, [[retake.id], [retake.id]], 'nothing waits in the registry');
+});
+
 test('declining a mini-app to-do releases its registry and queues its takes; other widgets are left alone', async (t) => {
   const f = rpcFixture();
   t.after(f.cleanup);

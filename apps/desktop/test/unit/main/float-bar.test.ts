@@ -193,7 +193,33 @@ test('a hold sends at the release: the hold shot and the heard words, without op
   assert.ok(!looks.includes('panel'));
   const post = calls.find((call) => call.method === 'tasks.addLine')!;
   assert.equal(post.params.text, 'fix the header');
-  assert.deepEqual(post.params.attachments.map((file: any) => file.name), ['screen-1.jpg']);
+  assert.deepEqual(post.params.attachments.map((file: any) => file.name), ['screen-1.jpg', 'dictation-1.wav']);
+  assert.deepEqual(post.params.marks, { dictated: [{ start: 0, end: 'fix the header'.length, file: post.params.attachments[1].fileId }] }, 'which words are the recording\'s: the hearing model writes them anew');
+});
+
+test('2.1.114: heard words go with their recording, changed ones without; a failed post keeps both for the retry, a sent one is done', async () => {
+  const r = rig({ fail: 1 });
+  const wav = Buffer.alloc(2000).toString('base64');
+  await r.bar.act({ act: 'text', text: 'Please' });
+  await r.bar.act({ act: 'hear', wav });
+  const text = 'Please fix the header today';
+  await r.bar.act({ act: 'send', text });
+  await r.bar.act({ act: 'send', text });
+  const posts = r.calls.filter((call) => call.method === 'tasks.addLine').map((call) => call.params);
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[1], posts[0], 'the retry is the same line');
+  const [{ start, end, file }] = posts[1].marks.dictated;
+  assert.equal(text.slice(start, end), 'fix the header');
+  assert.equal(posts[1].attachments.at(-1).fileId, file);
+  await r.bar.act({ act: 'send', text: 'fix the header' });
+  assert.equal(r.calls.at(-1)!.params.marks, undefined, 'typed this time');
+
+  const changed = rig();
+  await changed.bar.act({ act: 'hear', wav });
+  await changed.bar.act({ act: 'send', text: 'fix the footer' });
+  const post = changed.calls.find((call) => call.method === 'tasks.addLine')!.params;
+  assert.equal(post.marks, undefined);
+  assert.deepEqual(post.attachments.filter((one: any) => one.name.endsWith('.wav')), []);
 });
 
 test('a hold keeps an open draft apart; nothing heard opens the panel with the hold shot', async () => {
@@ -633,7 +659,7 @@ test('a screenshot that never comes: the panel says so and the hold still sends 
   hold.timers.at(-1)!.fn();
   await holding;
   assert.equal((await hold.bar.act({ act: 'quick', wav: WAV })).done, true);
-  assert.deepEqual(hold.calls.find((call) => call.method === 'tasks.addLine')!.params.attachments, [], 'the words alone');
+  assert.deepEqual(hold.calls.find((call) => call.method === 'tasks.addLine')!.params.attachments.map((file: any) => file.name), ['dictation-1.wav'], 'the words with their sound, no screen');
   const well = rig();
   await well.bar.act({ act: 'open' });
   assert.equal(well.timers[0]!.cancelled, true, 'no timer stays behind a shot that came');
@@ -646,7 +672,7 @@ test('a hold never sends the screen of the hold before it', async () => {
   r.timers.at(-1)!.fn();
   await second;
   await r.bar.act({ act: 'quick', wav: WAV });
-  assert.deepEqual(r.calls.find((call) => call.method === 'tasks.addLine')!.params.attachments, []);
+  assert.deepEqual(r.calls.find((call) => call.method === 'tasks.addLine')!.params.attachments.map((file: any) => file.name), ['dictation-1.wav']);
 });
 
 test('the page: a drag outlives a lost move (its limit: float-bar-page.test.ts), one the system takes over ends, a microphone that never opens is given up', () => {

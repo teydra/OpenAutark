@@ -11,7 +11,9 @@ import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { DayView } from '../lib/day-store.ts';
 import type { PhraseChoice } from '../../shared/model/task-line.ts';
 import { newId } from '../../shared/ids.ts';
+import type { TextMarks } from '../../shared/voice/marks.ts';
 import { rpc } from '../lib/rpc.ts';
+import { can } from '../lib/session.ts';
 import { dropTask, putTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { checkAnswer } from './todo-actions.ts';
@@ -28,10 +30,10 @@ export async function act(call: () => Promise<TaskView>, failed: string): Promis
 }
 
 /** The raw text goes to the one task door. Answers the tasks that stand, the lines that did not and whether the files reached none (`keepFiles`); undefined: nothing stood. */
-export async function sendLine(text: string, choice: PhraseChoice, files: readonly Attachment[] = []): Promise<AddLineResult | undefined> {
+export async function sendLine(text: string, choice: PhraseChoice, files: readonly Attachment[] = [], marks?: TextMarks): Promise<AddLineResult | undefined> {
   const attached = files.length ? { attachments: files.map((file) => ({ fileId: file.fileId, ...(file.name ? { name: file.name } : {}) })) } : {};
   const result = await attempt(() => rpc.call('tasks.addLine', {
-    text, clientId: newId('up'), ...attached,
+    text, clientId: newId('up'), ...attached, ...(marks && can('voice.best') ? { marks } : {}), // a PC from before 2.1.114 knows neither
     ...(choice.picked !== null ? { picked: choice.picked } : {}), ...(choice.dropped.size ? { dropped: [...choice.dropped] } : {}),
   }), 'Could not add it');
   if (!result) return undefined;

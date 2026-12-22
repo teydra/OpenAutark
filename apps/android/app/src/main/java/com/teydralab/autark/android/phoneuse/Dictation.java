@@ -78,6 +78,7 @@ final class Dictation {
     private final AtomicBoolean ended = new AtomicBoolean();
     private volatile boolean cancelled;
     private volatile List<BubbleSound.Kept> kept = new ArrayList<>();
+    private volatile BubbleSound.Kept spoken;
     /** A piece of this take was written by the PC's small model for want of a better way: said once, with the words. */
     private volatile boolean smallModel;
     private final Context context;
@@ -102,6 +103,9 @@ final class Dictation {
 
     /** What nobody could hear, as recordings of the draft (read in done). */
     List<BubbleSound.Kept> kept() { return kept; }
+
+    /** The sound of the words, when all of them were heard: it goes along where they go (2.1.114; read in done), else null. */
+    BubbleSound.Kept spoken() { return spoken; }
 
     /** The owner has the words (a worker thread, once they are on the disk): the take's own copy goes. */
     void taken() { held.taken(); }
@@ -179,6 +183,7 @@ final class Dictation {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
             String heard = called ? WakeWord.after(held.words()) : held.words();
+            if (!called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held); // a called take's sound begins with the call
             String why = line;
             main.post(() -> {
                 if (cancelled) return;

@@ -1,7 +1,9 @@
 // RPC voice.planLogin (STIMME 21.11.2026, owner: "transcribing via Codex does not have to go over the PC"): the person's
 // own Android phone hears a dictation itself at their ChatGPT plan (the app posts the take to the plan's endpoint,
 // apps/android phoneuse/PlanHearing.java) and gets the plan login for it here – the access token, the account id, the
-// token's expiry, and the language hint this PC would send (voice/local/service.ts serviceLanguage, as transcribe.ts).
+// token's expiry, and the language hint this PC would send (voice/local/service.ts serviceLanguage, as transcribe.ts) –
+// 2.1.114: also the model that hears on that plan and its rules (voice/phone-hearing.ts), so that the phone gets the better
+// words of a take without this PC.
 // Who gets it (review 21.11.2026): a device token alone is not enough – the app's page holds the same token (and any
 // script in it), so does a desktop browser. The call carries `proof`: the app's native side signs
 // planProofText(deviceId, at) with the phone's own Ed25519 device key (the pairing key, which never leaves the app's
@@ -20,7 +22,8 @@ import { relayPhone } from '../../devices/rendezvous/phone.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
 import { systemEnvironment } from '../../settings/defaults.ts';
 import { serviceLanguage } from '../../voice/local/service.ts';
-import { phoneLogin } from '../../voice/plan-transcribe.ts';
+import { phoneHearing } from '../../voice/phone-hearing.ts';
+import { phoneLogin, planAccount } from '../../voice/plan-transcribe.ts';
 import { bad, input, num, optLanguage, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
@@ -77,6 +80,8 @@ export function register(table: HandlerTable): void {
     try { locale = systemEnvironment().locale; } catch { locale = undefined; }
     const hint = serviceLanguage(language, locale);
     s.log.info('plan login to phone', { fresh: o.fresh === true }); // never the token or the account id
-    return { ...login, ...(hint ? { language: hint } : {}) };
+    const account = planAccount(s);
+    const hearing = account && phoneHearing(s, account);
+    return { ...login, ...(hint ? { language: hint } : {}), ...(hearing ? { hearing } : {}) };
   });
 }

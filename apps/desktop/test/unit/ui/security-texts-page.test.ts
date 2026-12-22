@@ -7,6 +7,7 @@
 // 2.1.91 (22.12.2026): a text changed elsewhere – another device, a second window, its file – shows on the open page through
 // securityTexts.changed; typed text is never replaced, and saving it over a text changed meanwhile is the person's decision.
 // A save that is refused after the person left the page, or that fails, is said and loses no typed word (review of PR 943).
+// 3.1.31: a later read that fails, a reset that fails, two saves at once and a page left as the connection goes lose no typed word either.
 // Owns: these assertions. Never: the switches (security-model.test.ts), layout (the window test).
 
 import { build, test } from '../../helpers/esbuild-gate.ts';
@@ -27,7 +28,7 @@ import { clock, tempDir } from '../store/helpers.ts';
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const RESOURCES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../resources');
 /** The page and what it is made of run as they are; every other module under src/ui is a stub. */
-const REAL = new Set(['settings/SecurityPage.tsx', 'settings/security-fields.tsx', 'settings/security-model.ts', 'settings/controls.tsx']);
+const REAL = new Set(['settings/SecurityPage.tsx', 'settings/security-fields.tsx', 'settings/security-model.ts', 'settings/controls.tsx', 'lib/rpc-error.ts']);
 const STUBS: Record<string, string> = {
   'lib/rpc.ts': `export class RpcError extends Error { constructor(data) { super(data.message); this.data = data; this.code = data.code; } }
     export const rpc = {
@@ -108,7 +109,8 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
   const listeners = new Map<string, Set<(data: unknown) => void>>();
   // cut: an event does not arrive (a phone asleep, a save in the same moment); down: a save fails as when the connection goes
   // away, 'after' once it had arrived; hold: a save is under way until this settles.
-  const wire: { cut: boolean; down?: 'before' | 'after'; hold?: Promise<void> } = { cut: false };
+  // unread: a read fails; lost: the connection goes away under this many saves and is back for the next.
+  const wire: { cut: boolean; down?: 'before' | 'after'; hold?: Promise<void>; unread?: boolean; lost?: number } = { cut: false };
   const topics = new SecurityTopics({
     dataDir: temp.dir, resourcesDir: RESOURCES, settings: { get: () => settings }, kv, clock: clock(), log: silent,
     // as securityTopics() puts it on the bus
@@ -129,10 +131,12 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
       calls.push({ method, params });
       if (method === 'security.topics') {
         if (options.refuse) throw new Error(options.refuse);
+        if (wire.unread) throw new Error('The disk is busy.');
         return topics.list(params.mode as SecurityMode);
       }
       if (method === 'security.saveTopic') {
         await wire.hold;
+        if (wire.lost) { wire.lost--; throw new Error('Connection to the runtime was lost.'); }
         const save = () => topics.save(params.mode as SecurityMode, params.topic as SecurityTopic, params.text as string | null, { kind: 'person', name: 'Ada' }, params.base as string | undefined);
         if (wire.down === 'after') save();
         if (wire.down) throw new Error('Connection to the runtime was lost.');
@@ -142,7 +146,7 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
     },
   };
   const doc = { ...tinyDocument, activeElement: null as Node | null };
-  const context = vm.createContext({ lab, document: doc, setTimeout, clearTimeout, queueMicrotask, console, navigator: {} });
+  const context = vm.createContext({ lab, document: doc, setTimeout, clearTimeout, queueMicrotask, console, navigator: {}, Error }); // the page's own Error: what the wire throws is one
   vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   const root = new Node('main');
@@ -163,7 +167,7 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
     /** The person clicks into a field, types (it then holds `text`), leaves it. */
     enter: (topic: SecurityTopic) => { doc.activeElement = field(topic); },
     type: async (topic: SecurityTopic, text: string) => {
-      doc.activeElement = field(topic);
+      doc.activeElement = Object.assign(field(topic), { blur: () => { doc.activeElement = null; box(topic).fire('focusout', { relatedTarget: null }); } });
       field(topic).fire('Input', { currentTarget: { value: text } });
       await until('the field holds what was typed', () => value(field(topic)) === text, seen);
     },
@@ -390,5 +394,102 @@ test('"Reset to default" on a page that missed a change does not remove the newe
     await settle();
     shown.button('publish', 'Reset to default')!.fire('Click');
     await until('the second click resets the text that is shown', () => shown.topics.text('trust', 'publish') === shipped('trust', 'publish'), shown.seen);
+  } finally { shown.done(); }
+});
+
+for (const mode of ['trust', 'secure'] as const) {
+  test(`${mode}: a later read that fails keeps the fields and the words being typed, and says it above them`, async () => {
+    const shown = app(mode);
+    try {
+      await until('the texts are read', () => shown.fields().length === ORDER[mode].length && shown.fields().some((area) => shown.value(area) !== ''), shown.seen);
+      await shown.type('publish', 'Mine.');
+      const area = shown.field('publish');
+      shown.wire.unread = true;
+      shown.elsewhere('message', 'Theirs.'); // any change: the page reads the texts anew
+      await until('the failure shows', () => shown.root.textContent.includes('Could not read the security texts again: The disk is busy.'), shown.seen);
+      assert.equal(shown.fields().length, ORDER[mode].length, 'every field stands');
+      assert.equal(shown.field('publish'), area, 'the same field, not a new one');
+      assert.equal(shown.value(area), 'Mine.');
+      shown.wire.unread = false;
+      shown.elsewhere('message', 'Theirs again.');
+      await until('the line goes', () => !shown.root.textContent.includes('Could not read'), shown.seen);
+      shown.leave('publish');
+      await until('saved', () => shown.topics.text(mode, 'publish') === 'Mine.', shown.seen);
+    } finally { shown.done(); }
+  });
+}
+
+test('a reset that fails while words stand typed keeps them and says they are not saved', async () => {
+  const shown = app('trust');
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    shown.elsewhere('publish', 'First.');
+    await until('the text shows', () => shown.value(shown.field('publish')) === 'First.', shown.seen);
+    shown.wire.down = 'before';
+    shown.button('publish', 'Reset to default')!.fire('Click');
+    await until('the person hears of it', () => shown.toasts.length === 1);
+    await settle();
+    assert.ok(!shown.box('publish').textContent.includes('not saved yet'), 'nothing typed, nothing to save');
+
+    await shown.type('publish', 'Mine.');
+    shown.button('publish', 'Reset to default')!.fire('Click');
+    await until('the field says so', () => shown.box('publish').textContent.includes('Your text is not saved yet.'), shown.seen);
+    assert.equal(shown.value(shown.field('publish')), 'Mine.');
+    assert.equal(shown.topics.text('trust', 'publish'), 'First.');
+  } finally { shown.done(); }
+});
+
+test('a save whose answer got lost: the note goes too when only a space at the end differs, and the field follows its text again', async () => {
+  const shown = app('trust');
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    shown.wire.down = 'after';
+    shown.wire.cut = true;
+    await shown.type('publish', 'Mine. ');
+    shown.leave('publish');
+    await until('the field says so', () => shown.box('publish').textContent.includes('Your text is not saved yet.'), shown.seen);
+    shown.wire.cut = false;
+    shown.elsewhere('money', 'Up to 20 euros.');
+    await until('the note goes', () => !shown.box('publish').textContent.includes('not saved yet'), shown.seen);
+    shown.elsewhere('publish', 'Theirs.');
+    await until('the newer text shows', () => shown.value(shown.field('publish')) === 'Theirs.', shown.seen);
+  } finally { shown.done(); }
+});
+
+test('words typed on while the first save is under way are saved over it, without a note about a change elsewhere', async () => {
+  const shown = app('trust');
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    let arrive = () => {};
+    shown.wire.hold = new Promise((resolve) => { arrive = resolve; });
+    await shown.type('publish', 'One.');
+    shown.leave('publish');
+    await shown.type('publish', 'One. Two.');
+    shown.leave('publish');
+    await settle();
+    arrive();
+    await until('the later words are saved', () => shown.topics.text('trust', 'publish') === 'One. Two.', shown.seen);
+    await settle();
+    assert.ok(!/changed elsewhere|not saved yet/.test(shown.box('publish').textContent), shown.seen());
+    assert.equal(shown.value(shown.field('publish')), 'One. Two.');
+    assert.deepEqual(shown.toasts, []);
+  } finally { shown.done(); }
+});
+
+test('the page left as the connection goes away under the save: it is sent again and arrives', async () => {
+  const shown = app('trust');
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    let arrive = () => {};
+    shown.wire.hold = new Promise((resolve) => { arrive = resolve; });
+    shown.wire.lost = 1;
+    await shown.type('publish', 'Mine.');
+    shown.leave('publish');
+    shown.away();
+    await settle(); // the page's cleanup runs after the next frame
+    arrive();
+    await until('it arrived', () => shown.topics.text('trust', 'publish') === 'Mine.');
+    assert.equal(shown.saves(), 2);
+    assert.deepEqual(shown.toasts, []);
   } finally { shown.done(); }
 });
