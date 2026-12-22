@@ -39,6 +39,10 @@ export interface RemoteDeps {
   addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string; old?: string[] };
   /** Ends the earlier rows of a phone that paired again, for the whole company (devices/removals.ts endEverywhere). */
   endPhones?(ids: string[]): void;
+  /** The device marks (devices/marks.ts): the accepted device with this key said its own. */
+  mark?(key: string, mark: string | undefined): void;
+  /** Whether this removed row went because another one took its place (marks.ts mergedAway), not because a person took the device out. */
+  mergedAway?(key: string): boolean;
   /** Older rows of a phone with this name that its pairing could replace (pwa/service.ts twinsOf; main 9b75c069). */
   twins?(name: string): NonNullable<RemoteIncoming['replaces']>;
   /** settings.devices.findable, the peer listener may open, the company exists. */

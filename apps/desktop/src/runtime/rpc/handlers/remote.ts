@@ -11,7 +11,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
-import { approvedPhone, acceptScope, linkProfile, takePhone } from '../../remote/profile-phone.ts';
+import { approvedPhone, acceptScope, linkProfile, markedPhone, takePhone } from '../../remote/profile-phone.ts';
 import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc, wakeSiblings } from '../../remote/profile-pc.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { joinStateFor, refuseBlindAccept } from '../join-codes.ts';
@@ -83,10 +83,18 @@ export function register(table: HandlerTable): void {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     // the slow part first: the ticket is redeemed last, when the issuer still knows whether the phone wants this
     if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
-    const { phone, later, except, about } = await approvedPhone(ctx.services.host.app, ticket, folder);
-    if ((method === 'profiles.linkLater') !== Boolean(later)) throw new WorkforceError('forbidden', 'This company cannot link the phone.');
+    const { phone, later, except, about, was } = await approvedPhone(ctx.services.host.app, ticket, folder);
+    if (was || (method === 'profiles.linkLater') !== Boolean(later)) throw new WorkforceError('forbidden', 'This company cannot link the phone.');
     const grant = await ctx.extras.remote.linkPhone(phone, later, except, about);
     return grant ? { grant } : { grant: null, held: true as const }; // the phone holds this company already (22.12.2026): no second row
+  });
+  // markPhone (22.12.2026): a phone linked in a sibling company said which device it is; it admits nothing (devices/one-entry.ts)
+  table.add('profiles.markPhone', internal, async ({ ticket, folder }, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
+    if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
+    const { key, mark, was } = markedPhone(await approvedPhone(ctx.services.host.app, ticket, folder));
+    ctx.extras.company.marked(key, mark, was);
+    return { ok: true as const };
   });
   // the person's other PC (remote/profile-pc.ts): takePc/linkPc admit a new folder there, takeFollow/followPc join one here
   table.add('profiles.takePc', internal, ({ ticket, folder }, ctx) => {

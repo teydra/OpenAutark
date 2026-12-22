@@ -66,7 +66,7 @@ export const settle = async (rounds = 12): Promise<void> => { for (let i = 0; i 
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null)) as T;
 
 /** A device on services of its own (chat/harness.ts): its company island is the runtime's (company/compose.ts), its phones a real PwaService's. */
-export interface On { s: RuntimeServices; removePhone(deviceId: string, at?: number): void; remote(dev: Dev): Pick<RemoteDeps, 'addPhone' | 'endPhones' | 'twins'> }
+export interface On { s: RuntimeServices; removePhone(deviceId: string, at?: number): void; remote(dev: Dev): Pick<RemoteDeps, 'addPhone' | 'endPhones' | 'twins' | 'mark' | 'mergedAway'> }
 
 export class World {
   readonly devs = new Map<string, Dev>();

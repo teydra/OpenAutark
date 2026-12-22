@@ -19,6 +19,7 @@ import { personalIdOf, type About } from '../../shared/company/index.ts';
 import type { Candidate } from '../devices/discovery.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+import type { DeviceEntry } from '../numbers/types.ts';
 import { isCeo, mayAccept, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
 import { keepScope, type Later } from './profile-phone.ts';
@@ -81,7 +82,7 @@ export class RemoteService {
       mayAccept: (decider, forUser, own, agent) => { const n = numbers(); return agent && deps.trustAi?.() !== true ? secureHolderText(this.self().name || 'This PC') : n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; }, // agent: an agent's Accept, only in Trust AI mode (2.1.82)
       link: async (accepted) => {
         const grant = await this.link(accepted);
-        if (accepted.info.kind === 'phone') keepScope(deps.db, accepted.info.pub, accepted.except, now());
+        if (accepted.info.kind === 'phone') { keepScope(deps.db, accepted.info.pub, accepted.except, now()); deps.mark?.(accepted.info.pub, accepted.about?.mark); }
         else { // a PC of this company's own person: the account's companies follow it, and it keeps that too (profile-pc.ts)
           const account = accepted.except && !accepted.alone && accepted.user !== undefined && accepted.user === numbers()?.self()?.user;
           keepPcScope(deps.db, accepted.info.pub, account ? accepted.except : undefined, now());
@@ -253,7 +254,7 @@ export class RemoteService {
     if (later) {
       const name = sameName(numbers.user(user)?.name ?? '');
       if (!own || later.have.includes(own) || !name || name !== sameName(later.person)) return refuse();
-      const gone = (device: { user: number; kind: string; name: string; removedAt?: number }) => device.removedAt !== undefined && device.user === user && device.kind === 'phone' && sameName(device.name) === sameName(info.name);
+      const gone = (device: DeviceEntry) => device.removedAt !== undefined && device.user === user && device.kind === 'phone' && sameName(device.name) === sameName(info.name) && !deps.mergedAway?.(device.key);
       if (numbers.devices({ withRemoved: true }).some(gone)) return refuse();
       if (listed?.ref) { // its last answer got lost: the same place again, no second row and no second notice
         keepScope(deps.db, info.pub, except, deps.clock.now());
@@ -262,6 +263,7 @@ export class RemoteService {
     }
     const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info, ...(about ? { about } : {}) });
     keepScope(deps.db, info.pub, except, deps.clock.now());
+    deps.mark?.(info.pub, about?.mark);
     return grant;
   }
 

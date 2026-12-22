@@ -53,6 +53,8 @@ export interface CompanyApi {
   give(input: DeviceGiveInput): void;
   giveBack(deviceId: string): void;
   given(deviceId: string): DeviceGift;
+  /** 22.12.2026: a sibling company of the account here names a phone's device mark and the keys it had there before (devices/marks.ts sibling). */
+  marked(key: string, mark: string, was: readonly string[]): void;
   /** 21.12.2026: this company off all my devices (company/leaving.ts). */
   leaveAll(): Promise<void>;
   /** The same for the phone with this key (phone.leave), asked `at` when no PC answered it then; `answer` replies to the phone before this PC goes. */

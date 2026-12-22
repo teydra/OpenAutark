@@ -59,7 +59,9 @@ import { Courier } from './rendezvous/courier.ts';
 import { PhoneLinks, phoneScope } from './phones/index.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
-import { endEverywhere, endRemoved } from './removals.ts';
+import { endRemoved } from './removals.ts';
+import { oneEntry } from './one-entry.ts';
+import type { DeviceMarks } from './marks.ts';
 import { takeLists } from './sync/lists.ts';
 import { running } from './sync/pull.ts';
 import { meetingAddress } from './meeting-address.ts';
@@ -97,6 +99,8 @@ export interface Devices {
   company: Company;
   /** 21.12.2026: leaving the company on all my devices, and what a leave from elsewhere does here (company/leaving.ts). */
   leaving: Leaving;
+  /** 22.12.2026: which device is behind a key, so that one device is one entry (devices/marks.ts). */
+  marks: DeviceMarks;
   /** Pairing devices – PCs and phones – to the company (one flow, two codes). */
   remote: RemoteService;
   meeting: Meeting;
@@ -215,6 +219,8 @@ export function createDevices(input: DevicesInput): Devices {
   // One that left is ended here: its access, its push address, its link (devices/removals.ts)
   const endHere = (record: { id: string; kind: string }) => { if (record.kind === 'pc') mesh.revoke(record.id); else void pwa.revoke(record.id); };
   const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); } });
+  const devicesRepo = new DevicesRepo(s.db);
+  const entries = oneEntry({ s, selfKey: company.selfKey, mesh, company, repo: devicesRepo, end: endHere }); // one device is one entry
   const remote = new RemoteService({
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
     trustAi: () => modeOf(s.security) === 'trust', // 2.1.82: in Secure mode an agent's Accept is refused here, also from a linked PC
@@ -222,8 +228,8 @@ export function createDevices(input: DevicesInput): Devices {
     lanOpen: () => peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
     alreadyHere: (key) => alreadyHere(s.host.app, key), // CEO 21.12.2026: a company once per PC
-    addPhone: (phone) => pwa.pairPhone(phone), endPhones: (ids) => endEverywhere(ids, { company, repo: devicesRepo, numbers: () => s.numbers, end: endHere, log: s.log }),
-    twins: (name) => pwa.twinsOf(name),
+    addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), endPhones: entries.end, twins: (name) => pwa.twinsOf(name),
+    mark: (key, mark) => entries.marks.says(key, mark), mergedAway: (key) => entries.marks.mergedAway(key),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
     joinedCompany: (name, person) => joinedCompany(s, name, person), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
@@ -250,7 +256,6 @@ export function createDevices(input: DevicesInput): Devices {
       return typeof kind === 'string' && REMOTE_KINDS.has(kind) ? remote.handle(body as Record<string, unknown>, from) : fail('bad_request', 'Unknown request.');
     },
   };
-  const devicesRepo = new DevicesRepo(s.db);
   // The person's other PCs get the account's companies they lack, and this PC gets theirs (remote/profile-pc.ts)
   const here = () => ({ app: s.host.app, db: s.db, numbers: s.numbers });
   servePcAccount(mesh, here, (id) => devicesRepo.get(id));
@@ -277,6 +282,7 @@ export function createDevices(input: DevicesInput): Devices {
   const offLinks = links.onChange((deviceId, online) => {
     const next = devicesRepo.seen(deviceId, online ? 'online' : 'offline', s.clock.now());
     if (next && !next.revokedAt) mesh.emit(deviceId); // as every row goes out: with its user's name (mesh view)
+    entries.marks.phone(deviceId);
   });
   const bridge = new PhoneBridge({
     identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint), version: () => devicesRepo.get(identity.deviceId)?.caps.version,
@@ -288,6 +294,7 @@ export function createDevices(input: DevicesInput): Devices {
       return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId);
     },
     companies: (deviceId, have) => laterCompanies({ app: s.host.app, numbers: s.numbers, scope: (key) => scopeOf(s.db, key) }, devicesRepo.get(deviceId), have),
+    mark: entries.said,
     left: (key) => company.leaves.naming(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
     carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now()) : []; }, // 22.12.2026: and other companies of this PC
     carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
@@ -362,8 +369,8 @@ export function createDevices(input: DevicesInput): Devices {
   void adbPhone.firstLook().then(() => announceCaps()).catch(() => undefined);
 
   return {
-    pwa, push, company, leaving, remote, meeting: meet, peer: listener, http,
+    pwa, push, company, leaving, marks: entries.marks, remote, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offAccount(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); appPhones.stop(); bridge.closeAll(); offScopes(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offAccount(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); appPhones.stop(); bridge.closeAll(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }
