@@ -1,6 +1,6 @@
 // What a turn without a session knows from before, as turns in front of what is new: first the handover the agent wrote when it
 // compacted, then the chat messages by time – each once, the person's and everyone else's as a user turn under its label
-// (chat and number, message-ref.ts), the agent's own as an assistant turn in the <chat> block it was sent in –, then a record of what is no message: its
+// (chat and number, message-ref.ts), the agent's own as an assistant turn in the <chat> block it was sent in, with chat.send (Beta) under its label too –, then a record of what is no message: its
 // latest answers that stayed in its run log, its tool calls and what it folded (context/items.ts), and the earlier pieces recall
 // finds for what this turn is about – a tagged range with its lines whole, a note, a skill (knowledge/recall.ts; never a line a
 // newer one replaced). The person's open lines stand whole (context/orders.ts),
@@ -15,6 +15,7 @@ import { PIECE_CHARS, RECALL_CHARS, RECALL_PIECES, WHOLE_LINE } from '../knowled
 import type { EarlierTurn } from '../engines/types.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
+import { chatToolOn } from '../agents/chat-tool.ts';
 import { byItem, readFold, type Fold } from '../agents/compact.ts';
 import { renderContext } from './delta.ts';
 import { attachmentLines, bodyText, lineLabel, liveVoiceLine, renderMessages, stateNote, type RenderContext } from './render.ts';
@@ -124,6 +125,7 @@ function earlierItems(services: RuntimeServices, input: FreshStart, fold: Fold |
   let older = 0;
   try {
     const ctx = renderContext(services, input.agentId);
+    const byTool = chatToolOn(services); // my lines go out by chat.send: a turn of mine with a block in it would teach a form nobody reads
     const window = all.filter((item) => !given.has(item.id));
     const visible = window.filter((item) => fold?.before === undefined || item.at >= fold.before || fold.keep.includes(item.id));
     order = new Map(visible.map((item, index) => [item, index]));
@@ -139,7 +141,7 @@ function earlierItems(services: RuntimeServices, input: FreshStart, fold: Fold |
       const rewritten = fold?.rewritten[id];
       if (rewritten !== undefined) return { line: `${ref} ${rewritten} ${marker(ref)}` };
       if (message && !lines.has(id)) return {};
-      if (message && !input.asText && isOwnText(input.agentId, message)) return { turn: ownTurn(ctx, message) };
+      if (message && !input.asText && !byTool && isOwnText(input.agentId, message)) return { turn: ownTurn(ctx, message) };
       // A message's label names its chat and number already; a call goes by its id.
       const text = message ? lines.get(id)! : `${id} ${stampText(item.at, ctx.zone, ctx.now)} ${itemText(services, input.agentId, item)}`;
       const line = text.length <= ITEM_CHARS ? text : `${clip(text, ITEM_CHARS)} ${marker(ref, 'shortened')}`;

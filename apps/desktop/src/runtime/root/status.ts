@@ -18,9 +18,11 @@ import type { Bus } from '../bus.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import type { AccountState } from '../../shared/model/providers.ts';
 import type { AppStatus } from '../../shared/model/apps.ts';
+import type { MachineState } from '../../shared/model/cloud-machine.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { SandboxOff } from '../../shared/model/system.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { machineText } from '../../shared/text/cloud-text.ts';
 import { ROOT_STATUS } from './layout.ts';
 import { writeMap, GATHER_MS as README_GATHER_MS } from './readme.ts';
 import type { OwnWrites } from './text-doc.ts';
@@ -28,7 +30,7 @@ import { openFileProblems, type OpenProblem } from './open-file.ts';
 import { problemRing, type Problem, type ProblemRing } from '../system/log.ts';
 import { BootJournal } from '../repair/journal.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts';
-import { profileZone } from '../context/time.ts';
+import { clockText, profileZone } from '../context/time.ts';
 import { linkedPhones } from '../phone/linked.ts';
 import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, type DeviceFact, type SyncFact, type SyncStuck } from './status-devices.ts';
 import { stuckCounts, syncHealth } from '../devices/sync/health.ts';
@@ -37,6 +39,7 @@ import { LONG_WAIT_MS, type MemoryWaitState } from '../agents/dispatch-memory.ts
 import { appsText } from '../system/memory-reading.ts';
 import { DISK_LIMITS, diskSpace } from '../system/device-info.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
+import '../contracts/cloud.ts'; // RuntimeServices.cloud
 
 /** Events are gathered this long before STATUS.md is written (a little slower than the README's team changes). */
 export const STATUS_GATHER_MS = Math.round(README_GATHER_MS * 1.5);
@@ -60,6 +63,8 @@ export interface StatusFacts {
   meeting?: { status: RelayState['status']; error?: string; held?: 'quota' | 'off'; phonesOver?: Array<{ name: string; mb: number }> };
   phones?: Array<{ name: string; via: 'app' | 'adb'; use?: 'on' | 'off' | 'away'; pc?: string }>;
   apps?: Array<{ name: string; status: AppStatus; error?: string }>;
+  /** 2.1.107: this PC's cloud machines (runtime/cloud), each with its state's one sentence. */
+  cloud?: Array<{ name: string; state: MachineState; text: string }>;
   voice?: 'ready' | 'off' | 'missing';
   settings?: { notice?: string; held: string[] };
   /** Einfach-Runde 2 point 10: open files whose last good state is in use (root/open-file.ts). */
@@ -172,6 +177,11 @@ function appLines(apps: NonNullable<StatusFacts['apps']>): StatusLine[] {
   return fold(part, bad, okNames, (list) => `connected: ${list}`);
 }
 
+function cloudLines(machines: NonNullable<StatusFacts['cloud']>): StatusLine[] {
+  const word = (state: MachineState): StatusWord => (state === 'failed' || state === 'signed_out' ? 'needs you' : state === 'starting' || state === 'limit' ? 'waits' : 'ok');
+  return machines.map((machine) => line(word(machine.state), 'Cloud machine', `${machine.name}: ${machine.text}`));
+}
+
 function bootLine(boot: NonNullable<StatusFacts['boot']>): StatusLine {
   const part = 'Start';
   if (boot.repair) return line('needs you', part, `the start is pinned to repair (${boot.repair}${boot.lastError ? `: ${boot.lastError}` : ''}) – the person presses Retry or restores data`);
@@ -193,6 +203,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   if (facts.meeting?.phonesOver?.length) out.push(phonesOverLine(facts.meeting.phonesOver));
   if (facts.phones?.length) out.push(...phoneLines(facts.phones));
   if (facts.apps?.length) out.push(...appLines(facts.apps));
+  if (facts.cloud?.length) out.push(...cloudLines(facts.cloud));
   if (facts.voice) out.push(facts.voice === 'ready' ? line('ok', 'Voice', 'speech to text ready – dictation and recordings are heard') : facts.voice === 'off' ? line('ok', 'Voice', 'speech to text is switched off') : line('needs you', 'Voice', 'no speech to text – the person connects an account in Settings › Models, or asks the AI to download a speech model'));
   if (facts.settings) {
     if (facts.settings.held.length) out.push(line('needs you', 'Settings', `section${facts.settings.held.length === 1 ? '' : 's'} ${names(facts.settings.held)} of settings.json not applied (the last good values stay; the edit is kept in settings.rejected.json)${facts.settings.notice ? ` – ${excerpt(facts.settings.notice, 100)}` : ''}`));
@@ -288,6 +299,10 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   if (relay) facts.meeting = { status: relay.status, ...(relay.error ? { error: excerpt(relay.error, 160) } : {}), ...(relay.held ? { held: relay.held } : {}), ...(phonesOver.length ? { phonesOver } : {}) };
   facts.phones = quiet(() => linkedPhones(s).map((phone) => ({ name: cleanLabel(phone.name), via: phone.via, ...(phone.use ? { use: phone.use } : {}), ...(phone.pc ? { pc: cleanLabel(phone.pc) } : {}) })));
   facts.apps = quiet(() => s.apps?.list().map((app) => ({ name: cleanLabel(app.name), status: app.status, ...(app.error ? { error: excerpt(app.error, 80) } : {}) })));
+  facts.cloud = quiet(() => { // 2.1.107
+    const zone = profileZone(s);
+    return s.cloud?.machines.views(s.cloud.jobs.open()).map((machine) => ({ name: cleanLabel(machine.name), state: machine.state, text: excerpt(machineText(machine, (at) => clockText(at, zone)), 160) }));
+  });
   facts.voice = quiet(() => s.stt.state());
   facts.settings = quiet(() => {
     const notice = s.settings.notice?.();
@@ -307,7 +322,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
 }
 
 /** Bus events that can change a line (run.upserted only when the run failed or was interrupted). */
-const WATCHED: ReadonlySet<string> = new Set(['account.upserted', 'account.removed', 'device.upserted', 'numbers.changed', 'agent.upserted', 'relay.updated', 'pwa.updated', 'apps.changed', 'update.state', 'settings.updated', 'voice.pull', 'run.upserted', 'agent.activity']);
+const WATCHED: ReadonlySet<string> = new Set(['account.upserted', 'account.removed', 'device.upserted', 'numbers.changed', 'agent.upserted', 'relay.updated', 'pwa.updated', 'apps.changed', 'cloud.changed', 'update.state', 'settings.updated', 'voice.pull', 'run.upserted', 'agent.activity']);
 const FAIL_WARN = 'STATUS.md not written';
 
 interface StatusMapDeps {

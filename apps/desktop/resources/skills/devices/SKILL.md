@@ -1,6 +1,6 @@
 ---
 name: devices
-description: "I read this when the person wants Autark on their phone, me to use their phone (app or ADB), another PC linked, the app reached from outside the home network, or their calls answered – joining, phone use, files, the meeting server, forwarding."
+description: "I read this when the person wants Autark on their phone, me to use their phone (app or ADB), another PC linked, the app reached from outside the home network, a Linux machine in the cloud, or their calls answered – joining, phone use, files, the meeting server, cloud jobs, forwarding."
 metadata:
   replaces:
     phone-access:
@@ -9,7 +9,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77
 -->
 
 # Devices: phones, other PCs, phone calls
@@ -33,6 +33,8 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
 - Photos or files between phone and PC: knowledge.open devices/shared-files.
 - Another PC into the company, devices in different networks, our own meeting server: knowledge.open
   devices/linking-pcs. A phone needs none of it – the app finds the PC by itself.
+- A long build, test run or download on a Linux machine in Claude's cloud, or a cloud job that failed: knowledge.open
+  devices/cloud-machine. That machine is no device: it takes whole jobs (`cloud.run`) and nothing else.
 - Their calls answered by me, an AI number, missed calls forwarded: knowledge.open devices/phone-calls first; it leads
   to devices/twilio (the number) and devices/forwarding (their carrier's codes and the way back).
 

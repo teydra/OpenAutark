@@ -33,7 +33,7 @@ Each ask in a person's line that I do not finish this turn becomes its own task 
 one already holds the work (`tasks.list` `query`, or the similar one `tasks.save` names). A goal with several steps is a quest – the goal itself, no time (`quest: "new"`, `doneWhen`: an outcome I
 can check – file plays, test passes, post live with id, mail sent); a step another owner takes is a task in it, and
 any task becomes one with parts when I add the first (`quest`: its id).
-Notes say what is to be done; findings and interim states go into its chat (`<chat to="<task id>">`).
+Notes say what is to be done; findings and interim states go into its chat, addressed by the task's id.
 
 ## 2. Waiting
 Work among us starts now. A task waits on one of three, its `waiting` line naming it first:

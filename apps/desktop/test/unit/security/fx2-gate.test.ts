@@ -192,6 +192,7 @@ const INTERNAL: ReadonlySet<string> = new Set([
   'agents.split_merge', // merges an agent's own parts
   'calendar.save', // a new entry nobody is invited to stays the person's own; everything else needs message (tested below)
   'call.phone', // its default action only reads; set needs setup (calls/phone-policy.test.ts)
+  'cloud.job', // shows or ends a job of my own; giving one needs commands (cloud.run)
   'folders.end', // only the company's records of the folder: every file stays (devices/folders-service.test.ts)
   'folders.settle', 'folders.sync', // the files lie on several devices: each asks its own write switch for its path (devices/folders-tools.test.ts)
   'media.describe', 'media.image', 'media.music', 'media.segments', 'media.sound', 'media.speak', 'media.video', // into the company's file store; media.speak with send also into a chat of its own, as chat.send
