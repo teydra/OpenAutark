@@ -92,8 +92,7 @@ final class AppLeaveTests: XCTestCase {
         let at = try XCTUnwrap(model.leaving.wishes.first?.at)
         XCTAssertTrue(at >= before && at <= Clock.nowMs())
 
-        relay.addPc(studio)
-        model.teller.tryNow()
+        relay.pcCameOnline(studio) // the phone may be waiting at the meeting server already
         await waitFor("the PC told") { model.leaving.wishes.isEmpty }
         XCTAssertEqual(calls("phone.leave").map { Int64(Json.num($0, "at", 0)) }, [at], "once, with the time of the wish")
         XCTAssertEqual(model.screen, .start, "telling it opens nothing")
