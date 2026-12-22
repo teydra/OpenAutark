@@ -84,7 +84,7 @@ test('the shipped updates.md: version sections only, newest first, each with wha
   assert.ok(sections.length >= 1);
   assert.deepEqual(sections.map((section) => section.version), [...sections].sort((a, b) => versionOrder(b.version, a.version)!).map((section) => section.version));
   for (const section of sections) assert.ok(section.text.split('\n').slice(1).join('\n').trim().length > 40, `${section.version} says something`);
-  assert.equal(sections.filter((section) => /^\d+\.\d+\.\d+$/.test(section.version)).length, sections.length, 'released versions only');
+  assert.equal(sections.filter((section) => /^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(section.version)).length, sections.length, 'released versions only, official or beta (no local build)');
 });
 
 test('a fresh install, or a folder whose first run is not done: no wake', () => {

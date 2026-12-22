@@ -1,15 +1,17 @@
 // Owns: the one way a release becomes public. Stanislaus (owner, 17.12.2026 #271 and 20.12.2026): no release goes out without
-// his word – 0.3.67, 0.3.69 and 0.3.70 went out without it. So publishing an unpublished draft (official: --latest; beta:
-// --prerelease) happens only inside the workflow .github/workflows/publish-release.yml on main, in its job that waits on the
-// GitHub environment `release`, and only after the reviewer named in RELEASE_APPROVERS approved exactly this run there.
+// his word – 0.3.67, 0.3.69 and 0.3.70 went out without it. Since 22.12.2026 (task 2.1.108) his word covers betas in advance:
+// "Ja, Betas selbst veröffentlichen, auch 0.3.76. Versionen für alle nur mit meinem Wort". So an unpublished draft goes public
+// only inside the workflow .github/workflows/publish-release.yml on main: an official version (--latest) in the job that waits
+// on the GitHub environment `release`, and only after the reviewer named in RELEASE_APPROVERS approved exactly this run there;
+// a beta (vX.Y.Z-beta.N, --prerelease) without his review, with every other gate the same.
 //   node scripts/release-publish.mjs --tag vX.Y.Z[-beta.N] [--dry-run]
-// Run anywhere else (a PC, another workflow, another branch, a run nobody approved) it refuses with the reason and exit 1,
-// --dry-run included: a dry run checks every gate and only leaves out the last PATCH.
+// Run anywhere else (a PC, another workflow, another branch; for an official version also a run nobody approved) it refuses
+// with the reason and exit 1, --dry-run included: a dry run checks every gate and only leaves out the last PATCH.
 // Talks to the GitHub REST API itself with GITHUB_TOKEN (or GH_TOKEN), never printed.
 // Never: creates, retags or deletes a release, uploads assets, approves a deployment, or publishes a release that is not an
 // unpublished draft of the tag. The RELEASE_LOCK on main and "the tag's commit is on main" come from require-main-ancestor.mjs.
-// Limit (docs/RELEASING.md): agents work with the same GitHub account as the reviewer; GitHub cannot tell his click from an
-// API call with that token. The hard two-person stop needs a separate agent account without admin rights.
+// Limit (.github/release-ci/README.md): agents work with the same GitHub account as the reviewer; GitHub cannot tell his
+// click from an API call with that token. The hard two-person stop needs a separate agent account without admin rights.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +22,8 @@ export const WORKFLOW = '.github/workflows/publish-release.yml';
 export const ENVIRONMENT = 'release';
 /** GitHub logins whose approval in the environment counts: Stanislaus's own account. */
 export const RELEASE_APPROVERS = ['teydra'];
+/** Of a tag that fits RELEASE_TAG: a beta, the only kind that needs no approval of its run (Stanislaus, 22.12.2026, task 2.1.108). */
+export const isBeta = (tag) => tag.includes('-beta.');
 
 export class ReleasePublishError extends Error {
   constructor(message) {
@@ -32,7 +36,7 @@ const refuse = (message) => { throw new ReleasePublishError(message); };
 
 /** The run must be publish-release.yml from main of this repository, inside GitHub Actions. Returns the run id. */
 export function requireWorkflowRun(env) {
-  if (env.GITHUB_ACTIONS !== 'true') refuse('A release is published only by the workflow publish-release.yml after Stanislaus approved it, not from a PC');
+  if (env.GITHUB_ACTIONS !== 'true') refuse('A release is published only by the workflow publish-release.yml, not from a PC');
   if (env.GITHUB_REPOSITORY !== REPOSITORY) refuse(`Wrong repository ${JSON.stringify(env.GITHUB_REPOSITORY)}`);
   if (env.GITHUB_WORKFLOW_REF !== `${REPOSITORY}/${WORKFLOW}@refs/heads/main`) refuse(`Only ${WORKFLOW} on main publishes, not ${JSON.stringify(env.GITHUB_WORKFLOW_REF)}`);
   if (env.GITHUB_REF !== 'refs/heads/main') refuse('The publish workflow runs from main only');
@@ -55,7 +59,7 @@ export function draftOf(releases, tag) {
   if (mine.length !== 1) refuse(`Needs exactly one release for ${tag}, found ${mine.length}`);
   const [release] = mine;
   if (release.draft !== true) refuse(`${tag} is already published`);
-  const beta = tag.includes('-beta.');
+  const beta = isBeta(tag);
   if (release.prerelease !== beta) refuse('A beta is a prerelease, an official version is not: mark the draft accordingly');
   return { id: release.id, beta };
 }
@@ -87,12 +91,12 @@ export async function publishRelease({ tag, env = process.env, dryRun = false, c
   const request = call ?? ((method, url, body) => api(token, method, url, body));
   const run = await request('GET', `/repos/${REPOSITORY}/actions/runs/${runId}`);
   if (run?.path !== WORKFLOW || run?.head_branch !== 'main' || run?.status !== 'in_progress') refuse('This run is not a running publish-release.yml from main');
-  const approval = approvalOf(await request('GET', `/repos/${REPOSITORY}/actions/runs/${runId}/approvals`));
+  const approvedBy = isBeta(tag) ? null : approvalOf(await request('GET', `/repos/${REPOSITORY}/actions/runs/${runId}/approvals`)).login;
   sourceGate({ tag, headMustBeTag: false });
   const draft = draftOf(await request('GET', `/repos/${REPOSITORY}/releases?per_page=100`), tag);
-  if (dryRun) return { tag, approvedBy: approval.login, published: false };
+  if (dryRun) return { tag, approvedBy, published: false };
   await request('PATCH', `/repos/${REPOSITORY}/releases/${draft.id}`, publishBody(draft.beta));
-  return { tag, approvedBy: approval.login, published: true };
+  return { tag, approvedBy, published: true };
 }
 
 function option(args, name) {
@@ -103,7 +107,7 @@ function option(args, name) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   publishRelease({ tag: option(args, '--tag'), dryRun: args.includes('--dry-run') }).then(
-    (r) => console.log(`${r.published ? 'Published' : 'Dry run passed, not published:'} ${r.tag} (approved by ${r.approvedBy})`),
+    (r) => console.log(`${r.published ? 'Published' : 'Dry run passed, not published:'} ${r.tag} (${r.approvedBy ? `approved by ${r.approvedBy}` : 'a beta: no approval needed'})`),
     (error) => {
       console.error(`Release publish refused: ${error instanceof Error ? error.message : String(error)}`);
       process.exit(1);
