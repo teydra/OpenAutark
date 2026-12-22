@@ -1,0 +1,49 @@
+name: Hey Autark pause (throwaway)
+on:
+  push:
+    branches: ['ci/hey-autark-pause-*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  pause:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [de, en]
+    env:
+      W: /home/runner/pause
+      L: ${{ matrix.lang }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Tools and sounds
+        run: |
+          mkdir -p "$W"/{down,people,music,classes}
+          python3 -m venv "$W/venv"; "$W/venv/bin/pip" -q install numpy scipy onnxruntime pyroomacoustics
+          curl -sSfL --retry 5 https://github.com/snakers4/silero-vad/raw/refs/tags/v6.3/src/silero_vad/data/silero_vad_16k_op15.onnx -o "$W/down/vad.onnx"
+          echo "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b  $W/down/vad.onnx" | sha256sum -c -
+          C=$([ $L = de ] && echo de_de || echo en_us)
+          set +o pipefail
+          curl -sSfL --retry 5 "https://huggingface.co/datasets/google/fleurs/resolve/main/data/$C/audio/test.tar.gz" | "$W/venv/bin/python" -I .github/word/prep.py fleurs "$W/people" $L 0
+          curl -sSfL --retry 5 https://openslr.elda.org/resources/17/musan.tar.gz | "$W/venv/bin/python" -I .github/word/prep.py musan "$W/music" 60 || true
+          javac -version; javac -d "$W/classes" apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/VoiceEar.java .github/pause/Voices.java
+      - name: Takes
+        run: |
+          "$W/venv/bin/python" .github/pause/make.py "$W/people" $L "$(tr -d '\r\n ' < .github/pause/takes)" "$W/music/music.raw" "$W/takes"; du -sh "$W/takes"; df -h /home | tail -1
+      - name: Listen
+        run: |
+          cd "$W/takes"; ls *.raw | xargs -P 4 -n 400 java -cp "$W/classes" com.teydralab.autark.android.phoneuse.Voices "$GITHUB_WORKSPACE/apps/android/app/src/main/res/raw/silero_vad.bin"
+      - name: Rules
+        run: |
+          mkdir -p "$W/out"; "$W/venv/bin/python" .github/pause/rules.py "$W/down/vad.onnx" "$W/takes" | tee "$W/out/rules-$L.tsv"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'pause-${{ matrix.lang }}', path: '/home/runner/pause/out', retention-days: 14 }
