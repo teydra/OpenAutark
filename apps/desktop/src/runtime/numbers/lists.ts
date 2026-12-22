@@ -159,7 +159,7 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
     } else {
       addDevice(db, entry, entry.n, { user: (n) => n, device: (n) => n });
     }
-    writeSecurity(db, entry.n, pcSecurityOf(entry.security)); // 2.1.83: absent (a PC before 151) keeps what the row says
+    writeSecurity(db, entry.n, pcSecurityOf(entry.security), entry.securityAt); // 2.1.83: absent (a PC before 151) keeps what the row says
     changed.push(['devices', entry.n]);
     return restamp(db, new Map(), pcs).moved;
   });

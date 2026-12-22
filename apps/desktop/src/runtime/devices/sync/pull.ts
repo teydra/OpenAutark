@@ -6,6 +6,7 @@
 //   version, so it travels on and comes back nowhere. What could not be written is asked for again with the next request,
 //   and so is what the answering device could not read (`skipped`): the position moves past it, the line is never lost.
 //   What can never be read or applied as it is waits without being asked for until its cause changes (stuck.ts).
+//   What an older app left out here without a word is behind its position, so it is asked for once (position.ts).
 // - Both sides say whose the two devices are and with what role (`who`): nothing is sent or written while that differs. The
 //   lists (lists.ts) settle it; where they cannot, the run is refused with the reason and goes again later.
 // - feed.changed says "ask me" or carries a fleeting value directly: nothing to store, forward or replay.
@@ -28,6 +29,7 @@ import { keepOne } from './keep-one.ts';
 import { ASSIGNED } from './kinds/assigned.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
+import { POSITION_NS, positionOf, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
 import { Stuck } from './stuck.ts';
 import { needsSwitch } from './switch.ts';
@@ -54,14 +56,12 @@ export function leftAgainIn(tries: number, rarely: boolean, random?: () => numbe
   return jittered(rarely && tries > LEFT_QUICK ? againIn(tries - LEFT_QUICK, PACE.work) : againIn(tries, PACE.link), random);
 }
 export { CHANGED_METHOD, HAS_NS, POKE_MS } from './notices.ts';
+export { POSITION_NS } from './position.ts';
 export type { Has, Page } from './serve.ts';
 /** Lines of one answer at most. */
 export const PAGE = 500;
-/** kv: where this device is in another's list (by its mesh id), and what another has of this one (by its number). */
-export const POSITION_NS = 'sync.pos';
 /** Why nothing is exchanged with a PC that sees this one's or its own person or role differently. */
 const UNAGREED = 'The two devices do not agree whose they are or who is a CEO. Nothing is exchanged until a CEO\'s device that both know is linked, or a CEO decides it again.';
-interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean }
 
 export class DeviceSync {
   readonly notices: FeedNotices;
@@ -390,7 +390,7 @@ export class DeviceSync {
     if (!peer || peer.device.kind !== 'pc') return [];
     if (!this.greeted.has(id)) { await takeLists(this, id); this.greeted.add(id); } // the numbers lists first (lists.ts)
     const kv = new KvRepo(this.s.db);
-    let position = kv.get<Position>(POSITION_NS, id) ?? { after: 0, epoch: '', retry: [], first: true };
+    let position = positionOf(kv, peer, this.pageSize);
     for (let asked = false; ;) {
       const who = this.who(id);
       if (!who) return [];
@@ -411,7 +411,7 @@ export class DeviceSync {
       const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
       // The end: nothing more, and that answer moved nothing – so the other side knows this position too.
       const done = !page.more && page.next === position.after && page.epoch === position.epoch;
-      position = { after: page.next, epoch: page.epoch, retry: [...failed, ...skipped].slice(0, this.pageSize), first: position.first && page.more };
+      position = { after: page.next, epoch: page.epoch, retry: [...failed, ...skipped].slice(0, this.pageSize), first: position.first && page.more, ownRow: position.ownRow };
       kv.set(POSITION_NS, id, position, this.s.clock.now());
       if (done) break;
     }
