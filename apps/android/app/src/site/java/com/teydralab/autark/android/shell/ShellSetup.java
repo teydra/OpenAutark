@@ -5,6 +5,7 @@ package com.teydralab.autark.android.shell;
 // Never: switches anything on without that approval, lets an agent see the page (FLAG_SECURE), or pairs and starts itself
 // (ShellPairing, ShellReturn).
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -29,6 +30,7 @@ import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.phoneuse.UseService;
 import java.io.IOException;
 
+@TargetApi(31) // opened() sends everybody else away
 public final class ShellSetup extends Activity {
     private static final String DEVICE = "device";
     private static final boolean SAMSUNG = "samsung".equalsIgnoreCase(Build.MANUFACTURER);

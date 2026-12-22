@@ -221,7 +221,7 @@ test('a linked PC gets the call in the words it knows, and only what it cannot d
   assert.deepEqual(wire('phone.act', steps), { name: 'phone.act', args: steps, since: '0.3.70' });
   assert.deepEqual(wire('phone.connect', { off: '192.168.1.5:5555' }), { name: 'phone.disconnect', args: { serial: '192.168.1.5:5555' } });
   assert.deepEqual(wire('phone.connect', { off: 4 }), { name: 'phone.connect', args: { off: 4 }, since: '0.3.70' });
-  assert.deepEqual(wire('phone.connect', { phone: 4 }), { name: 'phone.connect', args: { phone: 4 }, since: '0.3.76' });
+  assert.deepEqual(wire('phone.connect', { phone: 4 }), { name: 'phone.connect', args: { phone: 4 }, since: '0.3.77' });
   assert.deepEqual(wire('phone.connect', { address: '192.168.1.5:5555' }), { name: 'phone.connect', args: { address: '192.168.1.5:5555' } });
   assert.deepEqual(wire('phone.status', {}), { name: 'phone.devices', args: {} }, 'the list, as an older PC names it');
   assert.deepEqual(wire('phone.status', { serial: 'S1' }), { name: 'phone.status', args: { serial: 'S1' } });
