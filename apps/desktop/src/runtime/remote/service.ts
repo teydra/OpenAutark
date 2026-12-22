@@ -15,7 +15,7 @@
 import type { RemoteIncoming, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { personalIdOf } from '../../shared/company/index.ts';
+import { personalIdOf, type About } from '../../shared/company/index.ts';
 import type { Candidate } from '../devices/discovery.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import { DevicesRepo } from '../devices/repo.ts';
@@ -89,7 +89,7 @@ export class RemoteService {
         }
         if (!accepted.accountLink) return accepted.alone ? { ...grant, alone: true } : grant;
         try {
-          return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted) };
+          return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted, accepted.about) };
         } catch (error) { // the phone is stored here by now: it gets this company
           deps.log.warn('the other companies of the account were not linked', { error: errorText(error) });
           return grant;
@@ -237,8 +237,9 @@ export class RemoteService {
    * A phone of this PC's account that a sibling company vouches for (profile-phone.ts): this company's own admission, for
    * its own person only. `later`: the phone asked itself, with no fresh Accept – then the two companies' person must
    * also carry one name (a shared profile binding alone mixed up two people once), and a phone removed here stays out.
+   * `about`: what the phone said at its pairing – one that holds this company already gets no second row and no grant (undefined).
    */
-  async linkPhone(info: JoinerInfo, later?: Later, except?: string[]) {
+  async linkPhone(info: JoinerInfo, later?: Later, except?: string[], about?: About) {
     const { deps } = this;
     const numbers = deps.numbers();
     const user = numbers?.self()?.user;
@@ -246,9 +247,10 @@ export class RemoteService {
     if (!numbers || !user || info.kind !== 'phone' || !this.findable() || mayAccept(numbers, deps.company.selfKey, user)) return refuse();
     const listed = numbers.deviceByKey(info.pub);
     if (listed && listed.user !== user) return refuse();
+    await deps.company.keys.ready();
+    const own = deps.company.keys.pub();
+    if (own && !listed && about?.have?.includes(own)) return undefined;
     if (later) {
-      await deps.company.keys.ready();
-      const own = deps.company.keys.pub();
       const name = sameName(numbers.user(user)?.name ?? '');
       if (!own || later.have.includes(own) || !name || name !== sameName(later.person)) return refuse();
       const gone = (device: { user: number; kind: string; name: string; removedAt?: number }) => device.removedAt !== undefined && device.user === user && device.kind === 'phone' && sameName(device.name) === sameName(info.name);
@@ -258,7 +260,7 @@ export class RemoteService {
         return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };
       }
     }
-    const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info });
+    const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info, ...(about ? { about } : {}) });
     keepScope(deps.db, info.pub, except, deps.clock.now());
     return grant;
   }

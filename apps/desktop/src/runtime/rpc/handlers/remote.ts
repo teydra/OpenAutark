@@ -83,9 +83,10 @@ export function register(table: HandlerTable): void {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     // the slow part first: the ticket is redeemed last, when the issuer still knows whether the phone wants this
     if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
-    const { phone, later, except } = await approvedPhone(ctx.services.host.app, ticket, folder);
+    const { phone, later, except, about } = await approvedPhone(ctx.services.host.app, ticket, folder);
     if ((method === 'profiles.linkLater') !== Boolean(later)) throw new WorkforceError('forbidden', 'This company cannot link the phone.');
-    return { grant: await ctx.extras.remote.linkPhone(phone, later, except) };
+    const grant = await ctx.extras.remote.linkPhone(phone, later, except, about);
+    return grant ? { grant } : { grant: null, held: true as const }; // the phone holds this company already (22.12.2026): no second row
   });
   // the person's other PC (remote/profile-pc.ts): takePc/linkPc admit a new folder there, takeFollow/followPc join one here
   table.add('profiles.takePc', internal, ({ ticket, folder }, ctx) => {

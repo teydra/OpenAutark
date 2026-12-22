@@ -124,7 +124,7 @@ export interface RemoteApi {
   joinAs(name: string): Promise<RemoteOutgoing>;
   cancel(): void;
   /** A phone of this account, vouched for by a sibling company here; `later`: it asked itself, without a fresh Accept; `except`: the companies its Accept left out. */
-  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, except?: string[]): Promise<Record<string, unknown>>;
+  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, except?: string[], about?: import('../../shared/company/index.ts').About): Promise<Record<string, unknown> | undefined>;
   /** A new folder on the person's other PC, vouched for by a sibling company here (remote/profile-pc.ts). */
   linkPc(approval: import('../remote/profile-pc.ts').PcApproval): Promise<import('../remote/profile-pc.ts').PcGrant>;
   /** Would linkPc admit a new PC folder of this person now? Its user number, else undefined. */

@@ -154,9 +154,10 @@ declare module '../api/methods.ts' {
     'remote.joinAs': { params: { name: string }; result: RemoteOutgoing };
     /** Owner: cancels this device's open request, or closes its last outcome. */
     'remote.cancel': { params: void; result: { ok: true } };
-    'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object; later?: { person: string; have: string[] }; except?: string[] } };
-    'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object } };
-    'profiles.linkLater': { params: { ticket: string; folder: string }; result: { grant: object } };
+    'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object; later?: { person: string; have: string[] }; except?: string[]; about?: { have?: string[]; mark?: string } } };
+    /** `held`: the phone said it holds this company already, so it got no second entry here (and no grant). */
+    'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object | null; held?: true } };
+    'profiles.linkLater': { params: { ticket: string; folder: string }; result: { grant: object | null; held?: true } };
     'profiles.takePc': { params: { ticket: string; folder: string }; result: { pc: object; person: string; except: string[] } };
     'profiles.linkPc': { params: { ticket: string; folder: string }; result: { grant: object; holder: object } };
     'profiles.mayLinkPc': { params: { folder: string; person: string }; result: { ok: boolean } };

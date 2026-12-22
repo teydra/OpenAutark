@@ -4,6 +4,7 @@
 import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { sas } from '../../../src/shared/link/index.ts';
+import { sealAbout, type About } from '../../../src/shared/company/index.ts';
 import type { Dev } from './rig.ts';
 
 export type Body = Record<string, unknown>;
@@ -12,7 +13,7 @@ export const phoneKeys = (): PhoneKeys => generateKeyPairSync('ed25519');
 
 let phones = 0;
 
-/** remote1 and remote2 of a phone; `account` goes along in remote2, `mine`: with the My ID instead of the Company ID, `keys`: a phone that kept its key. */
+/** remote1 and remote2 of a phone; `account` goes along in remote2, `mine`: with the My ID instead of the Company ID, `keys`: a phone that kept its key. `wait` may say what the phone says about itself (an app since 22.12.2026). */
 export async function ask(dev: Dev, account?: { name: string; new: boolean; mac?: string }, mine = false, keys: PhoneKeys = phoneKeys()) {
   const n = ++phones;
   const info = { id: `dev_phone00000${n}0`, name: 'Pixel', kind: 'phone', pub: keys.publicKey.export({ format: 'jwk' }).x!, addresses: [] };
@@ -25,7 +26,7 @@ export async function ask(dev: Dev, account?: { name: string; new: boolean; mac?
   const key = await sas.sessionKey(eph.privateKey, ephA, t);
   const named = account && { name: account.name, new: account.new, mac: account.mac ?? await sas.mac(key, 'remote-name', session, account.name, account.new) };
   const second = await send({ kind: 'remote2', session, nb: b64url(sas.newNonce()), sig: b64url(sign(null, sas.signedBytes('B', t), keys.privateKey)), ...named });
-  const wait = async () => send({ kind: 'remote3', session, mac: await sas.mac(key, 'remote-wait', session) });
+  const wait = async (about?: About) => send({ kind: 'remote3', session, mac: await sas.mac(key, 'remote-wait', session), ...(about ? { about: await sealAbout(key, t, about) } : {}) });
   const rename = async (name: string) => send({ kind: 'remoteName', session, name, mac: await sas.mac(key, 'remote-name', session, name) });
   return { second, wait, rename, pub: info.pub, id: info.id };
 }
