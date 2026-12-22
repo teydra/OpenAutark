@@ -284,3 +284,18 @@ test('as text, my own turn stands under its label (chat and number) as a reader 
   assert.doesNotMatch(text, /msg_[0-9a-z]{10,}/, 'no store id in what the model reads');
   assert.doesNotMatch(text, /I wrote then/);
 });
+
+test('with Beta on (a line goes out through chat.send alone) my own line comes back under its label, never as a turn of mine that wrote a block', () => {
+  const h = setup();
+  const settings = h.services.settings.get();
+  Object.assign(h.services, {
+    runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }),
+    settings: { ...h.services.settings, get: () => ({ ...settings, preferences: { ...settings.preferences, betaVersions: true } }) },
+  });
+  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Paint the fence green.' });
+  h.clock.advance(60_000);
+  const mine = h.chats.send({ conversationId: h.chat.id, authorId: h.tom.id, body: 'The fence is green.' });
+  const text = earlierText(freshStart(h.services as RuntimeServices, { agentId: h.tom.id, thread: MAIN_THREAD }));
+  assert.match(text, new RegExp(`^\\[${h.chat.id}\\b.* #${mine.seq}\\] The fence is green\\.$`, 'm'));
+  assert.doesNotMatch(text, /<chat/, 'I would write the next one the same way, and nothing reads it');
+});

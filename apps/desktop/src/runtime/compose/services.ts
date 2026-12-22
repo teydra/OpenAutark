@@ -105,6 +105,7 @@ import { DeviceInfo } from '../system/device-info.ts';
 import { watchLoopLag } from '../system/loop-lag.ts';
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
+import { createCloud } from './cloud.ts'; // 2.1.107: cloud machines and their jobs (services.cloud)
 import { createCalendar } from './calendar.ts'; // B-041: the Tasks page's calendar, its sources, keep-awake
 import { createPcMemory } from './pc-memory.ts';
 import { createSplits } from './splits.ts'; // B-057: an agent split into parallel workers (services.splits)
@@ -402,6 +403,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   bindWorkStop(s, workStop);
   workStop.restore();
   createCalls(s); // live voice calls in chats (stop: compose/lifecycle.ts 'calls')
+  createCloud(s, { supervisor, finder }); // 2.1.107 cloud machines (compose/cloud.ts; stopCloud at shutdown)
   createCalendar(s); // B-041 the calendar (compose/calendar.ts; stopCalendar at shutdown)
   // The task watcher: hourly, at each planned look, on rows that change or arrive, and when an account or model comes
   // back (accounts and catalog exist now).
