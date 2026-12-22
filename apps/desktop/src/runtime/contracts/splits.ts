@@ -20,8 +20,9 @@ export interface SplitCreateContext { agentId: string; runId: string; conversati
  * `requeue` (sent with status 'failed' + retryable): the part's work never started – its agent paused for its budget
  * before the turn planned, or the runtime stopped before it ran – so it goes back to 'queued' without using an attempt.
  * `goesOn` (sent the same way): the part compacted at the end of its turn and goes on from its handover (splits/ended.ts).
+ * `unfinished` (with status 'failed'): its last words say it did not finish – what a part that was called back may well say.
  */
-export interface SplitRunEnd { runId: string; status: 'done' | 'failed' | 'stopped'; retryable?: boolean; error?: string; requeue?: boolean; goesOn?: boolean;
+export interface SplitRunEnd { runId: string; status: 'done' | 'failed' | 'stopped'; retryable?: boolean; error?: string; requeue?: boolean; goesOn?: boolean; unfinished?: boolean;
   /** Sent with status 'failed' + retryable: no account could run it now (a usage limit or an outage) – it waits for one without using an attempt (splits/holds.ts). */
   wait?: boolean }
 

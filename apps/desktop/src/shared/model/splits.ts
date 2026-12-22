@@ -64,7 +64,8 @@ export interface SplitGroup { id: string; agentId: string; parentRunId: string; 
 
 export interface Split { id: string; groupId: string; agentId: string; idx: number /* 1-based */; of: number;
   title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number;
-  after: number[]; notify?: boolean; worktree: boolean; /** The chat this part's work is for (its run's conversation_id). */ chat?: string; status: SplitStatus; attempts: number; error?: string; fork?: SplitFork;
+  after: number[]; /** Its end wakes its origin while its siblings work: the origin's wish, then the part's own choice as it ends itself. */ notify?: boolean;
+  worktree: boolean; /** The chat this part's work is for (its run's conversation_id). */ chat?: string; status: SplitStatus; attempts: number; error?: string; fork?: SplitFork;
   branch?: { name: string; stat?: string; merged?: 'merged' | 'discarded' | 'conflict' };
   createdAt: number; startedAt?: number; endedAt?: number;
   /** When its result reached my origin (a turn of my origin that showed it ended done) – each part returns on its own. */ gatheredAt?: number }

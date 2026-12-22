@@ -244,9 +244,9 @@ export class DispatcherImpl implements Dispatcher {
     return ended.length > 0;
   }
 
-  /** B-083: a note of the agent to itself into its running turn `runId` (main or split lane; dispatch-lanes.ts tellRun – a refused one is tried again, `onLost` when that turn ends without it). */
-  tell(agentId: string, runId: string, text: string, onLost?: () => void): Promise<SteerResult> {
-    return tellRun({ services: this.deps.services(), runs: this.runs, folds: this.folds }, `${agentId}:note:${++this.told}`, { agentId, runId, text }, onLost);
+  /** B-083: a note of the agent to itself into its running turn `runId` (main or split lane; dispatch-lanes.ts tellRun – a refused one is tried again, `onLost` when that turn ends without it, `onTold` once it has it). */
+  tell(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void): Promise<SteerResult> {
+    return tellRun({ services: this.deps.services(), runs: this.runs, folds: this.folds }, `${agentId}:note:${++this.told}`, { agentId, runId, text }, onLost, onTold);
   }
 
   activity(): AgentActivity[] { return this.runs.activity(); }
