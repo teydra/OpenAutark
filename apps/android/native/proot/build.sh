@@ -56,7 +56,9 @@ for abi in "${abis[@]}"; do
   "$tools/llvm-strip" -o "$out/$abi/libproot-loader.so" "$build/proot/src/loader/loader"
   # A phone with 16 KB pages maps no program whose segments are aligned to less.
   for file in "$out/$abi"/lib*.so; do
-    "$tools/llvm-readelf" -lW "$file" | awk -v f="$abi/$(basename "$file")" '$1=="LOAD" { if (strtonum($NF) < 16384) { print f ": segment aligned to " $NF; bad=1 } } END { exit bad }'
+    for align in $("$tools/llvm-readelf" -lW "$file" | awk '$1=="LOAD" { print $NF }'); do
+      (( align >= 16384 )) || { echo "$abi/$(basename "$file"): segment aligned to $align" >&2; exit 1; }
+    done
     echo "$abi/$(basename "$file"): $(stat -c %s "$file") bytes, needs: $("$tools/llvm-readelf" -d "$file" 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | tr '\n' ' ')"
   done
 done
