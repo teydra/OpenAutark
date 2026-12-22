@@ -175,6 +175,8 @@ test('a chat\'s name, another name or another thing behind "send to" is never ta
     assert.equal(sendWords(words), undefined, words);
   }
   assert.equal(sendWords('Write it down. Send to Orta'), 'Write it down');
+  assert.equal(sendWords('Write it down. Santa Orta'), 'Write it down');
+  for (const words of ['Book a week in Santa Marta', 'Write to Santa Claus', 'Take a picture of the center', 'Find the center of town', 'Mach einen Termin im Center Aufgaben']) assert.equal(sendWords(words), undefined, words);
   for (const name of ['Orta', 'Olta Berisha', 'Otto']) assert.equal(sendWords('Write it down. Send to Orta', [name]), undefined, name);
   assert.equal(sendWords('Write it down. Send to Autark', ['Orta', 'Artak']), 'Write it down', 'said as it is, it is Autark');
 });

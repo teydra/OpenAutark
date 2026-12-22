@@ -42,11 +42,11 @@ const OTHERS = new Set(['adac', 'autor', 'autorin', 'altar', 'auftrag']);
 
 const SEND = '(?:send(?:e|en|et|s)?|sent|cent|schick(?:e|en|t|s|[\'’]s)?|abschicken|absenden)';
 const NAME = '\\p{L}+(?:[\\s-]\\p{L}+){0,2}';
-/** The words end with "send (it) to <to>", "an <an> senden" or "als Aufgabe senden". */
+/** The words end with "send (it) to <to>", in one word too ("Santa Orta"), "an <an> senden" or "als Aufgabe senden". */
 const SENDS = new RegExp(`^(?<text>.*?)[\\s.,;:!?–-]*\\b(?:und\\s+|and\\s+)?(?:${SEND}\\s+(?:(?:it|this|that|es|das|dies|sie)\\s+)?(?<by>to|two|too|tu|an|zu|als|as|ein|einen)[\\s,]+(?:(?<the>the|a|den|die|eine)\\s+)?(?<to>${NAME})`
-  + `|(?:an\\s+(?<an>${NAME})|als\\s+(?<als>aufgabe))\\s+(?:senden|schicken|abschicken))$`, 'isu');
+  + `|(?:an\\s+(?<an>${NAME})|als\\s+(?<als>aufgabe))\\s+(?:senden|schicken|abschicken)|(?:s[ae]nt|cent)(?:a|er)\\s+(?<one>${NAME}))$`, 'isu');
 /** "send to" as an English recognizer also writes it ("Center Order", "sensible of arc"): a reason to ask the model, no more. */
-const SEND_LIKE = 'cent(?:er|re|a)|sender|sent[ae]r|sensible';
+const SEND_LIKE = '(?:s[ae]nt|cent)(?:er|re|a|ar)|sender|sensible';
 /** The last few words from a send word on, whatever follows it. */
 const SEND_TAIL = new RegExp(`[\\s.,;:!?–-]*(?:\\b(?:und|and)\\s+)?\\b(?:${SEND}|${SEND_LIKE})(?:[\\s,'’-]+[\\p{L}\\p{N}]+){0,5}[\\s.!?…]*$`, 'iu');
 const SEND_WORD = new RegExp(`^${SEND}$`, 'iu');
@@ -111,10 +111,10 @@ function soundsAutark(word: string, names: readonly string[], limit: number): bo
 export function sendWords(words: string, names: readonly string[] = []): string | undefined {
   const groups = SENDS.exec(words.trim().replace(/[\s.!?…,;:–-]+$/u, ''))?.groups;
   if (!groups) return undefined;
-  const heard = plain(groups.to ?? groups.an ?? groups.als ?? '');
+  const heard = plain(groups.to ?? groups.an ?? groups.als ?? groups.one ?? '');
   const to = heard.join('');
   const ein = /^ein/i.test(groups.by ?? '');
-  return (!ein && TASK.test(to)) || soundsAutark(to, names, ein || groups.the || heard.length > 1 ? SOUND_NEAR : SOUND_OFF) ? groups.text.trim() : undefined;
+  return (!ein && !groups.one && TASK.test(to)) || soundsAutark(to, names, ein || groups.the || heard.length > 1 ? SOUND_NEAR : SOUND_OFF) ? groups.text.trim() : undefined;
 }
 
 /** What stands before the last send word near the end, for send words only the model understood; all of it when there is none. */
