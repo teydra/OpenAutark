@@ -238,6 +238,9 @@ test('renewing removes only Autark\'s own entry of that one right and has macOS 
   assert.deepEqual(ran.splice(0), ['/usr/bin/tccutil reset ScreenCapture com.teydralab.workforce', 'ask screen']);
   for (const right of ['control', 'screen', 'files'] as const) await one.open(right);
   assert.deepEqual(ran, ['Privacy_Accessibility', 'Privacy_ScreenCapture', 'Privacy_AllFiles'].map(list => `x-apple.systempreferences:com.apple.preference.security?${list}`));
+  const other = system(() => '', { openUrl: async () => { throw new Error('no such address'); } });
+  await other.system.open('files');
+  assert.deepEqual(other.ran, ['/usr/bin/open -b com.apple.systempreferences'], 'an address macOS does not know: System Settings all the same');
 });
 
 test('the look: what a new process has, and where System Settings is; without the helper what this process has', async () => {

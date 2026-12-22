@@ -111,8 +111,9 @@ export class MacRightsSystem {
     else await this.look();
   }
 
+  /** System Settings at that list. Should macOS not know the address, System Settings alone: the window names the way from there. */
   async open(right: MacRight): Promise<void> {
-    await this.deps.openUrl(`${PANE}?${LISTS[right].anchor}`);
+    await this.deps.openUrl(`${PANE}?${LISTS[right].anchor}`).catch(() => this.deps.run('/usr/bin/open', ['-b', 'com.apple.systempreferences'], 10_000));
   }
 
   /** The lists' names as System Settings shows them here; English where macOS's texts cannot be read. */
