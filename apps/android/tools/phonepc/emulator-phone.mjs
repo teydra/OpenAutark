@@ -155,6 +155,10 @@ export class EmulatorPhone {
       await this.until(front, (text) => text.includes(APP) && !text.includes('UseDisclosure'), 'the page again after Back', 20_000); await sleep(1500);
     }
   }
+  /** Whether the phone shows its person the request "Let the AI use this phone" (EnablePrompt's notification). */
+  async asked() { return new RegExp(`NotificationRecord\\([^\\n]*pkg=${APP.replaceAll('.', '\\.')} [^\\n]*\\bid=4107\\b`).test(await shell('dumpsys notification')); }
+  /** The same request as a card over the open page: seen, then closed with Back, which leaves the notification. */
+  async askedOnThePage(name) { await sleep(1500); await this.picture(name); await shell('input keyevent BACK'); await sleep(1000); await this.openSettings(); }
   async letScreen(on) {
     await this.tap('switch', SCREEN);
     await this.until(() => this.agents(), (state) => state?.screen === (on ? 'on' : 'off'), `"${SCREEN}" to say ${on ? 'on' : 'off'}`, 15_000);

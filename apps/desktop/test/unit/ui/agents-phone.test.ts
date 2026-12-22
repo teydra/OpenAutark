@@ -15,13 +15,15 @@ afterEach(() => { resetNativePort(); for (const port of open.splice(0)) port.clo
 const app = (path: string) => readFileSync(new URL(`../../../../android/app/src/main/java/com/teydralab/autark/android/${path}`, import.meta.url), 'utf8');
 
 test('the page takes the app\'s message and nothing malformed', () => {
-  assert.deepEqual(readPhoneAgents({ t: 'agentsHere', on: true, screen: 'step' }), { on: true, screen: 'step' });
+  assert.deepEqual(readPhoneAgents({ t: 'agentsHere', on: true, screen: 'step' }), { on: true, asks: false, screen: 'step' });
+  assert.deepEqual(readPhoneAgents({ t: 'agentsHere', on: false, asks: true, screen: 'off' }), { on: false, asks: true, screen: 'off' });
+  assert.equal(readPhoneAgents({ t: 'agentsHere', on: true, asks: true, screen: 'on' })?.asks, false, 'on asks for nothing');
   assert.equal(readPhoneAgents({ t: 'agentsHere', screen: 'on' }), null);
   assert.equal(readPhoneAgents({ t: 'agentsHere', on: true, screen: 'maybe' }), null);
 });
 
 test('the names match the app\'s: message, fields and what its screen can be', () => {
-  assert.match(app('AgentsHere.java'), /Json\.map\("t", "agentsHere", "on", [^;]*"screen", screen\.name\(\)\.toLowerCase/);
+  assert.match(app('AgentsHere.java'), /Json\.map\("t", "agentsHere", "on", [^;]*"asks", [^;]*"screen", screen\.name\(\)\.toLowerCase/);
   assert.match(app('AgentsRule.java'), /enum Screen \{ ?ON, OFF, STEP ?\}/);
   assert.match(app('NativePort.java'), /case "agentsHere":\s+if \(in\.has\("on"\)\)/);
   assert.match(app('phoneuse/UseLink.java'), /call\("phoneUse\.agents", Json\.map\("on", word\.on, "news", word\.news\)/);
@@ -33,12 +35,14 @@ test('the names match the app\'s: message, fields and what its screen can be', (
   }
 });
 
-test('one sentence each: off says that it holds, on says for what', () => {
-  assert.match(agentsHint({ on: false, screen: 'on' }, true), /^Off\. No agent can see, tap or run anything on this phone/);
-  assert.match(agentsHint({ on: true, screen: 'off' }, false), /nothing below is on yet/);
-  assert.match(agentsHint({ on: true, screen: 'off' }, true), /^On for what is on below/);
-  assert.match(agentsHint({ on: true, screen: 'on' }, false), /^On for what is on below/);
-  assert.match(screenHint({ on: true, screen: 'step' }), /One step is left.*Accessibility/);
+test('one sentence each: off says that it holds, or that an agent has to ask; on says for what', () => {
+  const asks = false;
+  assert.match(agentsHint({ on: false, asks: true, screen: 'off' }, false), /^Off\. An agent that wants to use this phone has to ask you here first/);
+  assert.match(agentsHint({ on: false, asks, screen: 'on' }, true), /^Off\. No agent can see, tap or run anything on this phone/);
+  assert.match(agentsHint({ on: true, asks, screen: 'off' }, false), /nothing below is on yet/);
+  assert.match(agentsHint({ on: true, asks, screen: 'off' }, true), /^On for what is on below/);
+  assert.match(agentsHint({ on: true, asks, screen: 'on' }, false), /^On for what is on below/);
+  assert.match(screenHint({ on: true, asks, screen: 'step' }), /One step is left.*Accessibility/);
 });
 
 test('the taps go to the app as they are; without the app nothing is sent', async () => {
@@ -70,7 +74,7 @@ test('the devices list: a phone with its own switch, and the PC inside one, is c
   const phone = device('p1', 'phone'), old = device('p2', 'phone'), inside = device('p3', 'pc', { onPhone: 'p1' }), tower = device('t', 'pc', { switchPhones: ['p1'] });
   const all = [phone, old, inside, tower];
   assert.deepEqual(all.map((one) => switchedOnPhone(one, all)), [true, false, true, false]);
-  assert.equal(phoneSwitchHint(phone), 'Agents may work on it – change it on the phone');
+  assert.equal(phoneSwitchHint(phone), 'What agents may do on it is set on the phone');
   assert.equal(phoneSwitchHint({ ...phone, commOnly: true }), 'Agents off – change it on the phone');
   assert.equal(phoneSwitchHint(inside), 'Turned on and off on the phone');
   // an "Agents off" this list still holds for that PC is lifted where it was set

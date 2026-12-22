@@ -193,7 +193,7 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
     await page.keyboard.press('Escape'); await menu.waitFor({ state: 'detached' });
     return entries.join(' | ');
   };
-  for (const [on, says, label] of [[true, 'Agents may work on it – change it on the phone', 'on'], [false, 'Agents off – change it on the phone', 'off']]) {
+  for (const [on, says, label] of [[true, 'What agents may do on it is set on the phone', 'on'], [false, 'Agents off – change it on the phone', 'off']]) {
     await phone.call('phoneUse.agents', { on, news: true });
     const phoneRow = linked.locator('.device-row', { hasText: 'Pixel' });
     await phoneRow.filter({ hasText: says }).waitFor({ timeout: 15_000 });

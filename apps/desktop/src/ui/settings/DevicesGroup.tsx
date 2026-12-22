@@ -1,6 +1,7 @@
 // Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*):
 // "Agents on this phone" (the full Android app only): the phone's own switch for agents (PhoneAgentsGroup.tsx).
-// "This phone" (a phone or browser only): install, notifications, shared files where the app has no such switch, forget.
+// "This phone" (a phone or browser only): install, notifications, forget; where the app has no such switch also shared files and
+// "Run agents on this phone" (PhonePcRow.tsx).
 // "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
 // others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
@@ -41,6 +42,7 @@ import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableVie
 import { InviteRows } from './InviteRows.tsx';
 import { phoneSwitchHint, switchedOnPhone, usePhoneAgents } from '../lib/agents-phone.ts';
 import { PhoneAgentsGroup, SharedFilesRow } from './PhoneAgentsGroup.tsx';
+import { PhonePcRow } from './PhonePcRow.tsx';
 import { hereTitle } from './place.ts';
 import { modeTitle } from './security-model.ts';
 import { shownPc } from './SecurityPage.tsx';
@@ -118,7 +120,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
 }
 
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */
-function BrowserRows() {
+function BrowserRows(props: { ceo: boolean }) {
   const inline = useInline();
   const agentsSwitch = usePhoneAgents(); // with it, what agents may use on this phone stands there
   const nativeApp = inNativeApp(); // notifications belong to the native app, not its WebView
@@ -144,6 +146,7 @@ function BrowserRows() {
         {(current === 'off' || current === 'blocked') && <button type="button" class="button ghost small" disabled={inline.busy} onClick={() => change(true)}>Turn on</button>}
       </Row>
       {!agentsSwitch && <SharedFilesRow />}
+      {!agentsSwitch && <PhonePcRow ceo={props.ceo} allowed />}
       {nativeCan('aiConsent') && (
         <Row label="AI data use" hint={AI_CONSENT_HINT}>
           <button type="button" class="button ghost small" onClick={() => { sendNative({ t: 'ai.consent' }); }}>Change</button>
@@ -178,7 +181,7 @@ export function DevicesGroup() {
   return (
     <>
       {platform !== 'desktop' && <PhoneAgentsGroup ceo={ceo} />}
-      {platform !== 'desktop' && <BrowserRows />}
+      {platform !== 'desktop' && <BrowserRows ceo={ceo} />}
       {can('remote.state') && <AddRows remote={remote.data} relay={relay.data} />}
       {can('devices.list') && (
         <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined}>

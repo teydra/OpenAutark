@@ -2,7 +2,7 @@
 // phone itself and all companies on it, with everything beneath it – its screen and apps, shared files, agents that run on it. The
 // app holds the choice and refuses by itself (apps/android AgentsHere); this page shows it and passes the person's taps on, and each
 // company's PC is told (RPC phoneUse.agents), so its Devices list says it too. page → app {t:'agentsHere'} (ask), {on}, {screen};
-// app → page {t:'agentsHere', on, screen} (replayed), never from the Lite app: no message, no rows.
+// app → page {t:'agentsHere', on, asks, screen} (replayed), never from the Lite app: no message, no rows.
 // Owns: the signal, reading the message, the words of both places. Never: decides whether an agent may (the phone does).
 
 import { signal } from '@preact/signals';
@@ -14,6 +14,8 @@ const SCREENS = ['on', 'off', 'step'] as const;
 
 export interface PhoneAgentsState {
   on: boolean;
+  /** Off because nobody decided yet: an agent that wants the phone shows its person a request there. */
+  asks: boolean;
   /** Its screen and apps: 'step' when only Android's own Accessibility switch for Autark is missing. */
   screen: typeof SCREENS[number];
 }
@@ -24,7 +26,7 @@ let listening = false;
 
 export function readPhoneAgents(msg: Record<string, unknown>): PhoneAgentsState | null {
   const screen = SCREENS.find((one) => one === msg.screen);
-  return typeof msg.on === 'boolean' && screen ? { on: msg.on, screen } : null;
+  return typeof msg.on === 'boolean' && screen ? { on: msg.on, asks: !msg.on && msg.asks === true, screen } : null;
 }
 
 export function usePhoneAgents(): PhoneAgentsState | null {
@@ -43,6 +45,7 @@ export const letAgentsUseScreen = (on: boolean): boolean => sendNative({ t: 'age
 
 /** The line under the switch. `runs`: agents run on this phone (the row below), which counts as much as its screen. */
 export function agentsHint(state: PhoneAgentsState, runs: boolean): string {
+  if (state.asks) return 'Off. An agent that wants to use this phone has to ask you here first.';
   if (!state.on) return 'Off. No agent can see, tap or run anything on this phone, whatever your PC says.';
   return state.screen === 'on' || runs ? 'On for what is on below, in all your companies on this phone.' : 'On, but nothing below is on yet.';
 }
@@ -60,8 +63,8 @@ export function switchedOnPhone(device: Listed, all: ReadonlyArray<Pick<Device, 
   return Boolean(device.caps.onPhone) && device.commOnly !== true;
 }
 
-/** How such a device stands, and where that is changed. */
+/** Where that is changed; "Agents off" when it is off there. Not off says no more than that: what is on beneath it, only the phone knows. */
 export function phoneSwitchHint(device: Pick<Device, 'kind' | 'commOnly'>): string {
   if (device.kind !== 'phone') return 'Turned on and off on the phone';
-  return `${device.commOnly ? 'Agents off' : 'Agents may work on it'} – change it on the phone`;
+  return device.commOnly ? 'Agents off – change it on the phone' : 'What agents may do on it is set on the phone';
 }

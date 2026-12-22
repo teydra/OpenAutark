@@ -1,6 +1,7 @@
 // Owns: the pure rules of the phone's own switch "Agents may work on this phone" (AgentsHere): what an agent may do here, what
 // the page shows, what a company's PC is told, and the words an agent reads when the person said no. NONE = nobody has touched
-// it yet: every part then decides for itself, exactly as before there was one switch. No Android classes, so the host tests run it.
+// it yet: every part then decides for itself, exactly as before there was one switch – and where none is set up, an agent's step
+// does nothing but show the person the request "Let the AI use this phone" (asks). No Android classes, so the host tests run it.
 // Never: turns NONE into a yes.
 package com.teydralab.autark.android;
 
@@ -24,19 +25,24 @@ final class AgentsRule {
     /** Its screen and apps. */
     static boolean screen(boolean built, Choice choice, boolean wanted) { return allowed(built, choice) && (!built || wanted); }
 
-    /** Untouched, the switch shows what is so: on once anything beneath it works. */
+    /** Untouched, the switch shows what the person set up beneath it before: their agreement to phone use, shared files, agents of
+     *  the phone's own (`anything`, all three stored – never whether Android has the service up this moment). */
     static boolean shown(Choice choice, boolean anything) { return choice == Choice.ON || (choice == Choice.NONE && anything); }
+
+    /** Untouched, and nothing set up beneath it: off, but an agent may still ask the person for it, on the phone. Their no ends that. */
+    static boolean asks(Choice choice, boolean anything) { return choice == Choice.NONE && !anything; }
 
     static Screen screenShown(Choice choice, boolean wanted, boolean agreed, boolean service) {
         if (!wanted || choice == Choice.OFF) return Screen.OFF;
         if (agreed && service) return Screen.ON;
-        return agreed && choice == Choice.ON ? Screen.STEP : Screen.OFF;
+        return agreed ? Screen.STEP : Screen.OFF;
     }
 
     /** The person tapped the switch here and this company's PC has not heard of it: it follows, whatever it had. */
     static boolean news(int taps, int told) { return taps > told; }
 
-    /** The PC still had "Agents off" from before this switch, and nobody has decided here since: that off is kept, here. */
+    /** The PC has "Agents off" and the phone's person has not decided since it last heard of them: that off is kept, here. It is the
+     *  one from before this switch, or one an older PC's menu set later. */
     static boolean keepsOff(Choice choice, boolean news, int tapsThen, int tapsNow, boolean pcOn) {
         return !pcOn && !news && tapsThen == tapsNow && choice != Choice.OFF;
     }

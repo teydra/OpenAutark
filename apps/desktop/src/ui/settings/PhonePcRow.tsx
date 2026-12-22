@@ -1,5 +1,6 @@
-// Settings › Devices › Agents on this phone › "Run agents on this phone" (22.12.2026, docs/PHONE_RUNTIME.md stage 1; the website's
-// full Android app only), beneath the phone's own switch for agents (PhoneAgentsGroup.tsx): the switch, off until the person turns it on. Turning it on says what is downloaded and asks; the yes makes a one-time join code
+// Settings › Devices › "Run agents on this phone" (22.12.2026, docs/PHONE_RUNTIME.md stage 1; the website's Android apps only):
+// beneath the phone's own switch for agents (PhoneAgentsGroup.tsx), or under "This phone" where the app has no such switch (Lite, an
+// older app). Off until the person turns it on. Turning it on says what is downloaded and asks; the yes makes a one-time join code
 // for one more device of this person (role 'own', as InviteRows' for a member) and hands it to the app. That tap is the
 // person's own step: no second device accepts, and nobody types anything. "…" has Licences – readable while it is off – and Remove.
 // Owns: this row, making the code, taking a removed PC off the list. Never: shows, keeps or logs the code; words (lib/phone-pc.ts).

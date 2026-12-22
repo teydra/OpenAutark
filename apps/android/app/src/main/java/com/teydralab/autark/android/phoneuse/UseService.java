@@ -199,7 +199,7 @@ public final class UseService extends AccessibilityService {
         Consumer<String> open = service.asking;
         Notices kept = service.notices;
         synchronized (service.state) {
-            service.state.halt();
+            service.state.halt(AgentsHere.refusal(service));
             if (service.bubble != null) service.bubble.close();
             if (service.awake != null) service.awake.done();
         }

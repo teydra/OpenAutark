@@ -50,9 +50,9 @@ public final class AgentsHere {
     static Map<String, Object> state(Context context) {
         if (!built(context)) return null;
         Choice choice = choice(context);
+        boolean anything = UseConsent.agreed(context) || SharedFiles.any(context) || PhonePc.wanted(context);
         AgentsRule.Screen screen = AgentsRule.screenShown(choice, wanted(context), UseConsent.agreed(context), UseService.current() != null);
-        boolean anything = screen == AgentsRule.Screen.ON || SharedFiles.any(context) || PhonePc.wanted(context);
-        return Json.map("t", "agentsHere", "on", AgentsRule.shown(choice, anything), "screen", screen.name().toLowerCase(Locale.ROOT));
+        return Json.map("t", "agentsHere", "on", AgentsRule.shown(choice, anything), "asks", AgentsRule.asks(choice, anything), "screen", screen.name().toLowerCase(Locale.ROOT));
     }
 
     /** The person's tap on the switch. */

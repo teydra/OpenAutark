@@ -20,7 +20,8 @@ import java.util.concurrent.Executors;
 
 /**
  * The switch "Run agents on this phone" (docs/PHONE_RUNTIME.md, stage 1): off until the person turns it on in Settings › Devices,
- * beneath the phone's own "Agents may work on this phone" (AgentsHere): with that one off, or in the Lite app, it never runs.
+ * beneath the phone's own "Agents may work on this phone" (AgentsHere): with that one off it never runs. The Lite app has no such
+ * switch above it; there this one stands alone.
  * The page brings a join code of the phone's own company with it (NativePort 'phonePc'); PhonePcService runs what it starts.
  * One phone is a PC of one company, the one it was switched on in. The switch and that company survive the app's end; the code
  * does not, it stays in memory until the runtime takes it.
@@ -52,7 +53,7 @@ public final class PhonePc {
 
     /** Everything the page's row needs. `company` is the one on the screen. Null, so no row, in an APK built without the Linux part (native/pack.sh). */
     public static Map<String, Object> state(Context context, String company) {
-        if (!carried(context) || !AgentsHere.built(context)) return null;
+        if (!carried(context)) return null;
         SharedPreferences kept = prefs(context);
         PcRun.Status now = last;
         String its = kept.getString(COMPANY, null);
@@ -100,8 +101,8 @@ public final class PhonePc {
         return kept.getBoolean(ON, false) && !kept.getBoolean(REMOVING, false);
     }
 
-    /** The full version, and the person lets agents work on this phone. */
-    private static boolean may(Context context) { return AgentsHere.built(context) && AgentsHere.allowed(context); }
+    /** The person lets agents work on this phone (an app without that switch refuses nothing here). */
+    private static boolean may(Context context) { return AgentsHere.allowed(context); }
 
     /** Out of the company, and everything it left on this phone goes: Linux, keys, the agents' files. */
     public static void remove(Context context) {

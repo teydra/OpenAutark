@@ -5,7 +5,8 @@
 //   --apk <apk>              the app (build type phonepc)
 //   --before <apk>           the same app from before it had the switch: the updates start from it
 //   --runtime-before <folder> a runtime that does not know the switch: the older PC
-//   --without <apk,apk>      builds that have no such switch (Play, Lite): their page shows none of it
+//   --without <apk,apk>      builds that have no such switch (Play, Lite): their page shows none of it; "Run agents on this phone" alone
+//                            stays in the one that can do that (Lite)
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, model or phone.
 // Run: node switch.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> [the others]
 
@@ -23,14 +24,16 @@ const SEEN = /\d+ elements/; // what phone.ui_tree gives
 const ON_THE_PHONE = /does not let agents work on this phone/; // AgentsRule.OFF, the phone's own words
 const SCREEN_ONLY = /does not let agents use this phone's screen and apps/;
 const BY_THE_PC = /switches that on the phone itself/; // comm-only.ts
-const ITS_ROWS = ['Agents on this phone', 'Agents may work on this phone', 'Use its screen and apps', 'Run agents on this phone'];
+const ITS_ROWS = ['Agents on this phone', 'Agents may work on this phone', 'Use its screen and apps'], RUNS = 'Run agents on this phone';
+const ASKS = /notification "Let the AI use this phone"/; // app-driver.ts PHONE_USE_OFF, ask-use.ts ASKED_USE
 
 async function main() {
   const relay = await meetingServer(relayDir);
   cleanup.push(() => relay.child.kill());
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
   cleanup.push(() => phone.close());
-  const model = await standIn({ plan: ({ device }) => [{ tool: /tools.?.?call$/, args: { name: 'phone.ui_tree', args: { device } }, gives: /./ }], log });
+  const does = { look: 'phone.ui_tree', ask: 'phone.ask_use' }; // by the first word of a turn's tag
+  const model = await standIn({ plan: ({ device, tag }) => [{ tool: /tools.?.?call$/, args: { name: does[(tag ?? 'look').split('-')[0]], args: { device } }, gives: /./ }], log });
   cleanup.push(() => model.close());
   const pc = new Pc({ relayUrl: `ws://127.0.0.1:${relay.port}`, appRoot, out });
   cleanup.push(() => pc.stop(true));
@@ -57,10 +60,10 @@ async function main() {
   /** Android's own two steps, done as the person who had phone use on. */
   const withPhoneUse = async () => { await phone.open(); await phone.screenUse(true); await usable(); };
   let looks = 0;
-  /** The agent looks at the phone's screen; what it read. */
-  const look = async (when, expected) => {
-    const tag = `look-${++looks}`;
-    await pc.call('messages.send', { conversationId: chat, body: `Look at the phone's screen. CHAT=${chat} WORKDIR=- TAG=${tag} DEVICE=${row.n}` });
+  /** The agent looks at the phone's screen (or asks its person for it); what it read. */
+  const look = async (when, expected, what = 'look') => {
+    const tag = `${what}-${++looks}`;
+    await pc.call('messages.send', { conversationId: chat, body: `${what === 'ask' ? 'Ask for the phone' : "Look at the phone's screen"}. CHAT=${chat} WORKDIR=- TAG=${tag} DEVICE=${row.n}` });
     const turn = await until(() => model.seen.turns.find((one) => one.about === tag), (one) => one?.ended, `the agent's turn ${tag}`, 180_000);
     fact(`${when}: the agent's step gave: ${clip(turn.results[0].replace(/\s+/g, ' '), 330)}`);
     need(expected.test(turn.results[0]), `${when}: the step should have given ${expected}`);
@@ -71,9 +74,27 @@ async function main() {
     await allowOnThePc(true); need(await phone.serviceOn(), 'Android’s own switch is not on any more');
     await look(`${when}, the PC made to allow it, Android's Accessibility switch still on`, ON_THE_PHONE);
   };
-  const stands = async (on, screen, when) => {
-    const state = await until(() => phone.agents(), (one) => one?.on === on && one.screen === screen, `${when}: the app to say on ${on}, screen ${screen}`, 30_000);
-    fact(`${when}: the app says ${JSON.stringify({ on: state.on, screen: state.screen })}, its page: ${await phone.switches()}`);
+  const stands = async (on, screen, when, asks = false) => {
+    const state = await until(() => phone.agents(), (one) => one?.on === on && one.screen === screen && one.asks === asks, `${when}: the app to say on ${on}, screen ${screen}, asks ${asks}`, 30_000);
+    fact(`${when}: the app says ${JSON.stringify({ on: state.on, asks: state.asks, screen: state.screen })}, its page: ${await phone.switches()}`);
+  };
+  /** Nobody decided and nothing is set up: the agent gets nothing but may ask, until the person says "Don't ask". */
+  const asksUntilTold = async () => {
+    await usable(); need(!(await onThePc()).commOnly, 'the PC says "Agents off" although nobody decided');
+    need(!(await phone.asked()), 'the phone shows a request nobody made');
+    await look('nobody decided', ASKS); await until(() => phone.asked(), Boolean, 'the request on the phone', 20_000);
+    await phone.askedOnThePage('asked-by-an-agent');
+    await look('nobody decided, the agent asks', ASKS, 'ask');
+    need(await phone.asked(), 'the request is gone although nobody answered'); await phone.openSettings();
+    await stands(false, 'off', 'asked, not answered', true);
+    await phone.tap('button', 'Don’t ask');
+    await stands(false, 'off', 'tapped "Don’t ask"');
+    await until(() => phone.asked(), (there) => !there, 'the request to go', 20_000);
+    await phone.picture('told-not-to-ask');
+    await pcSays(true); await look('"Don’t ask", the PC told', BY_THE_PC);
+    await allowOnThePc(true); await look('"Don’t ask", the PC made to allow it', ON_THE_PHONE);
+    need(!(await phone.asked()), 'the phone asks again after "Don’t ask"');
+    fact('after "Don’t ask" the agent is refused and the phone shows no request');
   };
 
   if (before) {
@@ -81,9 +102,10 @@ async function main() {
       await newPhone(before);
       await phone.install(apk); await phone.openSettings();
       need(phone.withPage, 'the emulator’s WebView is too old for Autark’s page');
-      await stands(false, 'off', 'updated, nothing was on');
+      await stands(false, 'off', 'updated, nothing was on', true);
       need(!(await phone.serviceOn()), 'Android’s Accessibility switch went on');
       await phone.bothLooks('updated-nothing-on');
+      await asksUntilTold();
       await phone.letAgents(true, true);
       await stands(true, 'off', 'tapped on, its notice about phone use left with Back');
       await phone.picture('on-nothing-below');
@@ -122,7 +144,7 @@ async function main() {
       await phone.install(apk); await phone.openSettings(); await usable();
     } else {
       await phone.openSettings(); need(phone.withPage, 'the emulator’s WebView is too old for Autark’s page');
-      await stands(false, 'off', 'a new app'); await phone.letAgents(true, true); await phone.screenUse(true); await usable();
+      await stands(false, 'off', 'a new app', true); await phone.letAgents(true, true); await phone.screenUse(true); await usable();
     }
     await stands(true, 'on', before ? 'updated, nothing tapped' : 'on');
     await until(() => pc.devices(), (list) => list.some?.((device) => device.self && device.caps?.switchPhones?.includes(row.id)), 'the PC to know that this phone has its own switch');
@@ -166,9 +188,10 @@ async function main() {
     await phone.uninstall(); await newPhone(path.resolve(other));
     await phone.openSettings('This phone');
     need(await phone.agents() === null, 'the app tells its page of the switch');
-    const text = await phone.page.text(), found = ITS_ROWS.filter((words) => text.includes(words));
+    const text = await phone.page.text(), found = ITS_ROWS.filter((words) => text.includes(words)), carries = await phone.state() !== null;
     need(!found.length, `the page shows ${found.join(', ')}`);
-    fact(`${path.basename(other)}: none of "${ITS_ROWS.join('", "')}" on its page; its switches: ${await phone.switches() || 'none'}`);
+    need(text.includes(RUNS) === carries, `"${RUNS}" is ${carries ? 'missing' : 'on a page whose app cannot do it'}`);
+    fact(`${path.basename(other)}: none of "${ITS_ROWS.join('", "')}" on its page, "${RUNS}" ${carries ? 'under "This phone"' : 'neither'}; its switches: ${await phone.switches() || 'none'}`);
     await phone.bothLooks(path.basename(other, '.apk'), 'This phone');
   });
 }

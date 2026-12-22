@@ -34,8 +34,12 @@ public final class AgentsRuleTest {
         check(!AgentsRule.shown(Choice.NONE, false), "nothing was on: the switch shows off");
         check(AgentsRule.shown(Choice.NONE, true), "something was on: the switch shows on");
         check(AgentsRule.screenShown(Choice.NONE, true, true, true) == Screen.ON, "phone use was on: it shows on");
-        check(AgentsRule.screenShown(Choice.NONE, true, true, false) == Screen.OFF, "Android's switch was off: it shows off and asks for nothing");
+        check(AgentsRule.screenShown(Choice.NONE, true, true, false) == Screen.STEP, "agreed before, Android's switch missing: one step is left, and an agent's step says so");
         check(AgentsRule.screenShown(Choice.NONE, true, false, false) == Screen.OFF, "never agreed: off");
+        check(AgentsRule.asks(Choice.NONE, false), "nothing was on and nobody chose: an agent may ask the person here");
+        check(!AgentsRule.asks(Choice.NONE, true), "something was on: nothing is asked again");
+        for (Choice choice : new Choice[] { Choice.ON, Choice.OFF }) for (boolean anything : new boolean[] { true, false })
+            check(!AgentsRule.asks(choice, anything), "the person chose " + choice + ": that holds, no agent asks");
         check(!AgentsRule.news(0, 0), "nobody tapped: the PC is not told to change anything");
         check(AgentsRule.keepsOff(Choice.NONE, false, 0, 0, false), "\"Agents off\" from the PC before: the phone keeps it");
         check(!AgentsRule.keepsOff(Choice.NONE, false, 0, 0, true), "allowed on the PC before: nothing changes");
