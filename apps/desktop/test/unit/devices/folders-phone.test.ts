@@ -270,10 +270,12 @@ test('the phone was at both PCs while they were apart: afterwards the one it is 
   phone.goTo(a);
   phone.write('list.txt', 'at b, then at a').write('new.txt', 'new');
   await calm(a, b);
-  assert.deepEqual([a.read('new.txt'), a.read('plan.md')], ['new', 'made on b'], 'the phone brought it along');
+  assert.equal(a.read('new.txt'), 'new');
+  assert.deepEqual([a.read('plan.md'), a.conflicts().sort()], ['one', ['list.txt', 'plan.md']], 'a cannot know yet that these come from b: it asks, and replaces nothing');
   up(net);
   await calm(a, b);
   assert.deepEqual([runner(a), runner(b), hold(a)], ['a', 'a', undefined]);
+  assert.ok(!a.conflicts().includes('plan.md'), 'what came from b settles by itself');
   const wrote = [a, b, phone].map((one) => one.read('list.txt'));
   assert.ok(wrote.includes('at b, then at a'), 'the newest edit is there');
   assert.ok(wrote.every((text) => text === 'at b, then at a') || a.conflicts().includes('list.txt'), 'the same everywhere, or asked');

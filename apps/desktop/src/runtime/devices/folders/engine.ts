@@ -22,6 +22,8 @@ const SETTLE_MS = 2000;
 /** One pass hashes or brings for this long, then looks and the other files have their turn. */
 const SLICE_MS = 30_000;
 const RETRY_MS = 30_000;
+/** How often what is left over goes although nothing moved. */
+const TIDY_MS = 60 * 60_000;
 /** From here on reading what is new takes a while, and is said. */
 const MUCH = { files: 200, bytes: 200_000_000 };
 
@@ -80,6 +82,7 @@ export class Engine {
   private fresh = false;
   /** How long the last look took. */
   private took = 0;
+  private tidyAt = 0;
   /** Contents others' versions still want here, and where one of them was set aside a moment ago. */
   private wants: ReadonlySet<string> = new Set();
   private spare = new Map<string, string>();
@@ -361,7 +364,9 @@ export class Engine {
       if (why) this.troubles.set(rel, why);
       else if (store.rows(rel).get(store.me)?.sha === wanted.get(rel)) wanted.delete(rel);
     }
+    if (!todo.length && now() < this.tidyAt) return; // nothing moved: a look at a phone's folder stays one short answer
     await source.tidy(new Set(wanted.values()));
+    this.tidyAt = now() + TIDY_MS;
   }
 
   private async place(rel: string): Promise<string | undefined> {
