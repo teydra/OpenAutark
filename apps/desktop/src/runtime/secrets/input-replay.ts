@@ -115,11 +115,12 @@ const AFTER_MS = 3_000;
 const LOOK_MS = 700;
 const LOCKOUT = 'After several wrong patterns or PINs Android itself makes everyone wait before the next one.';
 
-/** What the screen showed after the touches, in words; `ok` false when what the recording is for plainly did not happen. */
+/** What the screen showed after the touches, in words; `ok` false when what the recording is for plainly did not happen. Still locked
+ *  is false for every recording: a batch that went on would enter a wrong code again and use up Android's tries (3.1.42). */
 function after(value: InputValue, before: ScreenNow, last: ScreenNow | undefined, changed: boolean): { ok: boolean; log: string; text: string } {
   if (before.locked) {
     return last?.locked === false ? { ok: true, log: 'the phone unlocked', text: 'The phone is unlocked now.' }
-      : { ok: !value.changes, log: 'the phone is still locked', text: `The phone is still locked. ${LOCKOUT}` };
+      : { ok: false, log: 'the phone is still locked', text: `The phone is still locked. ${LOCKOUT}` };
   }
   if (before.prompt) {
     return last && !last.prompt ? { ok: true, log: 'Android\'s prompt closed', text: 'Android\'s own prompt has closed.' }
@@ -158,7 +159,7 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
     const why = error instanceof Error ? error.message.slice(0, 200) : 'the device refused the step';
     const sent = !(error instanceof WorkforceError && (error.code === 'conflict' || error.code === 'bad_request') && /nothing was touched/i.test(why));
     await log('replay', `stopped: ${why}`);
-    return { ok: false, text: sent ? `It stopped part-way (${why}). Part of it may have reached the screen; I look before I enter it again.` : `Not entered: ${why}` };
+    return { ok: false, text: sent ? `It stopped part-way (${why}). Part of it may have reached the screen, so digits of a code may stand in its field already: I look, and empty the field before I enter it again.` : `Not entered: ${why}` };
   }
 
   // What the screen shows then, looked at a few times for up to AFTER_MS.

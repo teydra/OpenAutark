@@ -6,6 +6,7 @@
 // headless CLI (cli.ts) alike. The restore call and the stop steps live in compose/lifecycle.ts.
 // Owns: the start order, what a host power event restarts (afterPower) and when the stop runs. Never: business logic; never polls.
 
+import { settleHeld } from './agents/held-turns.ts';
 import { recoverTurns } from './agents/turn-wakes.ts';
 import { startupOwnership } from '../host/company-ownership.ts';
 import { adoptSchedules } from './tasks/old-schedules.ts';
@@ -134,7 +135,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const reconcileAt = Date.now();
   const stopped = s.chats.reconcileStreaming();
   const calls = endCallsLeftOpen(s); // B-075: a call left open at a stop or crash ends at its last line, and that travels
-  const { runs, wakes } = recoverTurns(s);
+  const { runs, wakes, stuck } = recoverTurns(s);
   let asks = 0; // 10.12.2026: a permission ask from before the start has no call waiting for it – it leaves "Needs you" (security/service.ts)
   try { asks = s.security?.reconcile?.() ?? 0; } catch (error) { log.warn('security requests not reconciled', { error: String(error) }); }
   const reconcileMs = Date.now() - reconcileAt;
@@ -170,7 +171,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     await s.accounts.add({ provider: 'compatible', label: 'Demo engine', baseUrl: 'http://127.0.0.1:9/v1', demoEngine: true });
   }
   // B-057: a split's cut run is its part's (put back by splits/reconcile.ts) – no recovery note wakes its main self.
-  const continued = s.ownership.recover({ interruptedRuns: recoveryRuns(s.runs, runs.runIds) });
+  const continued = s.ownership.recover({ interruptedRuns: recoveryRuns(s.runs, runs.runIds), stuck });
+  settleHeld(s); // 3.1.37: a turn that kept taking the app down has its line, with the tap that takes it up again
   try { adoptSchedules(s, core.scheduler); } catch (error) { log.warn('old schedules not taken over', { error: String(error) }); }
   sendUpdateNote(s, options.version); // before recordStart advances the version marker
   try { giveTeamFaceTasks(s); } catch (error) { log.warn('face tasks not made', { error: String(error) }); } // 3.4.24: every agent without a face gets its own quiet task, once (org/own-face.ts)

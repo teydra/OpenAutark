@@ -184,6 +184,8 @@ export interface TaskService {
   give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string }): Promise<TaskView>;
   /** Ends it: done with what came out, or dropped with why; the one verification step runs on a done one with doneWhen. */
   finish(id: string, input: FinishInput, by: string): TaskView;
+  /** Another result for a finished one, by the agent who ended it; whether it may: tasks/result-again.ts resultStands. */
+  newResult(id: string, input: { summary?: string; evidence?: FinishInput['evidence']; alsoHandled?: string[] }, by: string): TaskView;
   remove(id: string, by: string): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];
@@ -222,8 +224,8 @@ export interface OwnershipService {
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
     approach?: string; reason?: WakeReason; // what woke the turn (absent: unknown – counted as automatic)
   }): void;
-  /** On startup: one pass over task owners and waits, cut-off turns woken; returns how many tasks go on. */
-  recover(input?: { interruptedRuns?: readonly string[] }): number;
+  /** On startup: one pass over task owners and waits, cut-off turns woken, a `stuck` task paused (agents/turn-wakes.ts); returns how many tasks go on. */
+  recover(input?: { interruptedRuns?: readonly string[]; stuck?: readonly { taskId: string; times: number }[] }): number;
 }
 // ------------------------------------------------------------------ the clock & wakes
 
