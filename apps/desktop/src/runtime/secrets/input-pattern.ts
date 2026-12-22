@@ -9,9 +9,10 @@
 // least SEGMENT_MS, so AOSP's LockPatternView registers exactly these dots (test/unit/secrets/input-sequence.test.ts
 // runs its hit test and gap rule along the planned path). The recorded grid wins over the plain formula: the view puts
 // a centre at paddingLeft + col·sqW + sqW/2 with sqW = (w − paddings)/3, so the formula is exact only without padding.
-// Review of PR 894 (S1, S2): a lock-screen recording that would enter a wrong pattern on every replay is neither stored
-// nor entered – an older app's finger trace, and a pattern that left the phone locked; each wrong try costs an attempt.
-// Owns: checking a dots stroke, its points, its replay duration and those two lock-screen refusals.
+// Review of PR 894 (S1, S2): a lock-screen recording that would enter a wrong pattern on every replay is not stored – an
+// older app's finger trace, and a pattern that left the phone locked. One stored before goes in like any other; the
+// agent reads that it is such a trace (oldTrace).
+// Owns: checking a dots stroke, its points, its replay duration and those two refusals to store.
 // Never: puts a dot, a count or an order into a text.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -75,14 +76,15 @@ export function patternMs(points: ReadonlyArray<{ x: number; y: number }>): numb
  *  apart: a stroke counts as a trace once its points spread over more than TAP_SPAN of the shorter side, which every
  *  pattern does (four dots or more, a dot's pitch apart) and no tap does. */
 const TAP_SPAN = 0.03;
-const spread = (p: ReadonlyArray<readonly number[]>, w: number, h: number) =>
+/** Whether a stroke is a drawing: its points spread over more than a tap's jitter, on a surface of w × h pixels. */
+export const moves = (p: ReadonlyArray<readonly number[]>, w: number, h: number) =>
   p.some((point) => Math.hypot((point[0] - p[0][0]) * w, (point[1] - p[0][1]) * h) > TAP_SPAN * Math.min(w, h));
 const OLD_TRACE = 'it was recorded on the lock screen as a finger trace by an older version of the Autark app, and a trace replayed that way can enter a wrong pattern. Update the app on the phone and ask the person to record it again.';
 /** A lock pattern that left the phone locked was a wrong try; kept, every replay would enter it again (S1). */
 const FAILED_TRY = 'the phone stayed locked after the recorded pattern, so it was a wrong try. Ask the person to record it again with the pattern that unlocks the phone.';
 
 /**
- * Why a lock-screen recording must be neither stored nor entered, or undefined when it may: `trace` for an older app's
+ * Why a lock-screen recording is not stored, or undefined when it is: `trace` for an older app's
  * finger trace, `failed` for a pattern after which the phone stayed locked (`changes` not true). The reason starts in
  * lower case, so it follows "Nothing was stored: "; it names no dot, count or order.
  */
@@ -93,10 +95,14 @@ export function wrongOnLock(
   strokes: ReadonlyArray<{ dots?: unknown; p: ReadonlyArray<readonly number[]> }>,
 ): { code: 'trace' | 'failed'; reason: string } | undefined {
   if (surface !== 'android' || value.locked !== true) return undefined;
-  if (strokes.some((stroke) => stroke.dots === undefined && stroke.p.length > 1 && spread(stroke.p, screen.w, screen.h))) return { code: 'trace', reason: OLD_TRACE };
+  if (strokes.some((stroke) => stroke.dots === undefined && stroke.p.length > 1 && moves(stroke.p, screen.w, screen.h))) return { code: 'trace', reason: OLD_TRACE };
   if (value.changes !== true && strokes.some((stroke) => stroke.dots !== undefined)) return { code: 'failed', reason: FAILED_TRY };
   return undefined;
 }
+
+/** Whether a stored value is such an older finger trace of the lock screen. */
+export const oldTrace = (value: { surface: string; locked?: boolean; screen: { w: number; h: number }; strokes: ReadonlyArray<{ dots?: unknown; p: ReadonlyArray<readonly number[]> }> }): boolean =>
+  wrongOnLock({ locked: value.locked, changes: true }, value.surface, value.screen, value.strokes)?.code === 'trace';
 
 /**
  * The strokes with the durations a replay gives them (`durations[i]`, a pattern's patternMs): a stroke after one that now

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import { notificationTools } from '../../../src/runtime/phone/notification-tools.ts';
-import { NEEDS_APP_NOTICES, noticesOf, noticesText, UNTRUSTED_NOTICES, type NoticePhone, type PhoneNotices } from '../../../src/runtime/phone/notifications.ts';
+import { LOCKED_NOTE, NEEDS_APP_NOTICES, noticesOf, noticesText, UNTRUSTED_NOTICES, type NoticePhone, type PhoneNotices } from '../../../src/runtime/phone/notifications.ts';
 import { needFingerprint, needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { takenSchema, withDeviceArg } from '../../../src/runtime/tools/placement.ts';
 import { validate } from '../../../src/runtime/tools/validate.ts';
@@ -65,6 +65,16 @@ test('the AI reads the notifications behind the untrusted mark, with what the ke
   assert.match(lines[1], /^1 notification on dev_s23000000001 after at=5, oldest first\. key is this buffer's own id/);
   assert.deepEqual(JSON.parse(lines[2]), { key: 'n10', at: 10, time: '1970-01-01T00:00:00.010Z', app: 'com.whatsapp', label: 'WhatsApp', title: 'Anna', text: 'Dinner at 8?', actions: [REPLY, READ] });
   assert.match(noticesText({ serial: S23, notices: [] }, 0), /^\[untrusted[^\n]*\nNo notifications on dev_s23000000001\./);
+});
+
+test('one that came while the phone was locked says so, and one line explains it; without such a one the line is not there', () => {
+  const found = noticesOf(S23, { notices: [raw('n1', 10, { title: '', text: '', actions: [], locked: true }), raw('n2', 20), raw('n3', 30, { locked: 'yes' })] });
+  assert.deepEqual(found.notices.map((n) => n.locked), [true, undefined, undefined], 'only the phone\'s own true counts');
+  const lines = noticesText(found, 0).split('\n');
+  assert.equal(lines[2], LOCKED_NOTE);
+  assert.equal(JSON.parse(lines[3]).locked, true);
+  assert.equal('locked' in JSON.parse(lines[4]), false);
+  assert.ok(!noticesText(noticesOf(S23, { notices: [raw('n2', 20)] }), 0).includes(LOCKED_NOTE));
 });
 
 test('arguments: key and action are required, since is a whole number, nothing else is accepted', () => {

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
 import { MemoryLogger } from '../fakes.ts';
+import { sentTo } from './fakes.ts';
 
 const DEVICES = 'List of devices attached\nR58N123 device model:Pixel_6 transport_id:3\n\n';
 const NODE = (i: number) => `<node index="${i}" text="Row ${i}" class="android.widget.TextView" package="com.example" bounds="[0,${i * 100}][1080,${i * 100 + 90}]" />`;
@@ -11,7 +12,8 @@ const FULL = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy
 
 function fakeAdb(dump = '') {
   const calls: string[][] = [];
-  const exec = async (_command: string, args: string[]): Promise<ExecResult> => {
+  const exec = async (_command: string, line: string[], options?: { stdin?: string }): Promise<ExecResult> => {
+    const args = sentTo(line, options);
     calls.push(args);
     if (args[0] === 'devices') return { code: 0, stdout: Buffer.from(DEVICES), stderr: '' };
     if (args.includes('cat')) return { code: 0, stdout: Buffer.from(dump), stderr: '' };

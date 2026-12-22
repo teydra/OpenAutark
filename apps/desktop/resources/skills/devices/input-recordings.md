@@ -1,9 +1,9 @@
 ---
-description: "I open this when a step needs private input that is not text – a lock pattern, a PIN on the lock screen, a tap-only keypad, a signature: the person records it once (phone.record_input), I replay it (phone.enter_input)."
+description: "I open this when a step needs private input that is not text – a lock pattern, a PIN on the lock screen, a tap-only keypad, a signature: the person records it once (phone.record_input), I enter it by its handle on any screen (phone.act type)."
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.77
 -->
 
 # Private taps and swipes: input recordings (Autark app)
@@ -28,21 +28,26 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
   A lock pattern is stored as its dots (which of the 3×3 dots, in order), not as the finger's trace; the result says only
   how the phone read them (`dotsFrom`: the view's cells, its announcements, or `touch` – the person's finger path over
   the pattern, mapped onto its dots, where the view shows none, as on Samsung). If the phone cannot read the dots it
-  stores nothing and says so. A lock-screen recording an older app made as a finger trace is refused with nothing
-  touched: the person records it again.
-- The description is how a later replay finds the right screen: the app or screen and the layout in words ("S9 lock
+  stores nothing and says so. A lock-screen recording an older app made as a finger trace may miss the pattern (the answer
+  says so): a new recording draws it dot by dot.
+- The description is how I find the right recording later: the app or screen and the layout in words ("S9 lock
   screen, 3×3 pattern dots in the lower half"). Never the input, and no hint like "4 digits" (it narrows the guess).
-  Autark adds the layout's fingerprint.
-- Replay: `phone.enter_input {secret}` on the screen the description names (on a phone with `screenDark` only while it
-  is already awake). A lock-screen recording wakes the phone and
-  swipes up to the keypad or pattern by itself (not when the phone wakes onto it; if the keypad does not show within 5 s,
-  nothing is touched and the refusal says so); nothing else needs to be on screen first. Autark waits until the screen
-  stops moving (up to 3 s; one that keeps moving is refused with nothing touched), then checks size, app, the buttons' places
-  and labels before it touches anything. A lock pattern is drawn through the dot centres of the pattern view as it is
-  then, slowly enough for every dot to register. It follows a small shift and refuses a shuffled keypad or another screen. A
-  refusal names what differs: I fix that (bring up the right screen, turn the phone back). I don't redo it with my own taps.
-- One try per call. "Probably did not work" marks it check needed. Calling again in a loop is wrong: a wrong pattern
-  repeated locks the phone. I tell the person in one line; the next replay first asks them for ✓ on the phone, or they
-  allow it in Settings › Secrets. If the layout changed for good, they record it again.
-- It works only through the Autark app (not ADB) and only on the phone it was recorded on. `phone.act` `type` refuses the handle.
-  Settings › Secrets shows each recording's log: who recorded or entered it, when, where, and how it went.
+  Autark adds where it was made and the field it covers (x, y, width, height), never where in the field the touches lie.
+- Entering: `phone.act {action: "type", value: "secret://<id>"}`, the handle alone as value, once per call. A recording is a
+  secret made of coordinates, so it goes in on any screen: the lock screen, any app, Android's own unlock prompt inside an
+  app. A pattern the person drew once on the lock screen is the same pattern in that prompt, and the other way round.
+- Autark finds the place itself: a pattern goes onto the pattern field that shows, at that field's size; taps go to the keys
+  they pressed, also when a keypad moved or shuffled its keys. What is not found goes to its recorded place. When I see the
+  field elsewhere, `box: {x, y, width, height}` (phone pixels) puts the recording's whole field there. If a box is more
+  trouble than it is worth, the person records it once more for that place.
+- For the lock screen nothing needs to be on screen first: a pattern or a lock-screen recording wakes the phone and swipes up
+  to the field by itself. Any other recording needs a lit screen (`press` wakeup).
+- Nothing is refused for the app, the lock or the layout, and nobody is asked for a ✓. The answer says where it went, what
+  differs from record time and what the screen did: the phone unlocked, the prompt closed, the screen looks the same. I
+  read that and look at the screen before I go on.
+- Still locked, or the prompt still shows: the input was wrong or something kept it out. Android makes everyone wait after
+  several wrong patterns, so I find out what was off before the next try, and after a second miss I tell the person in one
+  line. Android 17 keeps apps like Autark out of its prompt inside apps; there the person enters it themselves.
+- Android's prompt that opens with the fingerprint shows the pattern after its "Use pattern" button (`phone.ui_tree` reads it).
+- It works through the Autark app, not over ADB. Settings › Secrets shows each recording's log: who recorded or entered it,
+  when, where, and how it went.
