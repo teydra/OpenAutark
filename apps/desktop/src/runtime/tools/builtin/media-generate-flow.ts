@@ -4,7 +4,8 @@
 // shows in its summary and it is booked on the agent as model usage after it ran (the provider's reported price
 // when it names one). The file is
 // stored, described (tag 'generated'), linked to the run's chat – without a chat of the agent it stays
-// private: not linked, not described – and returned with its fileId and a ```ui media block.
+// private: not linked, not described – and returned with its fileId and a ```ui media block. Speech meant as a voice message
+// (spec.message, voice-message.ts) is checked before it is made and goes out as the agent's line in place of that block.
 // Owns: the builder, the image a video starts from (read here, never by an adapter, and only one the agent may
 // read), storage and booking.
 // A failure is logged with its tool and cause, and the agent reads the cause after the tool's sentence (KI-Runde 17.11.2026:
@@ -23,6 +24,7 @@ import type { ActionDescription, JsonSchema, ToolContext, ToolDef, ToolOutput } 
 import { failure, json } from '../types.ts';
 import { library, mediaSnippet, readableMedia, SHOW_NOTE, storeForRun } from './media-common.ts';
 import { clip, defineTool, internal } from './util.ts';
+import { UNSENT_NOTE, type Outgoing } from './voice-message.ts';
 
 const UNLINKED_NOTE = 'This run has no chat of mine, so the file stays private (not linked, not described): attach the fileId to a message to share it.';
 const CHARGED_NOTE = 'The provider may already have made and charged it; I check before I try again.';
@@ -42,6 +44,8 @@ interface GenerationToolSpec<A> extends Pick<ToolDef, 'oldFields'> {
   stored(args: A, made: Made): { name: string; description: string; tags: string[] };
   /** Extra result fields. */
   extra?(args: A, made: Made): Record<string, unknown>;
+  /** The message the file goes out as (media.speak with send), or why it cannot: asked before anything is made. */
+  message?(args: A, ctx: ToolContext): Outgoing | ToolOutput | undefined;
 }
 
 /** Books the price of a paid generation on the agent (model usage, like tokens). */
@@ -57,10 +61,10 @@ function recordSpend(ctx: ToolContext, usd: number, ref: string): void {
  * A failed paid call that reached the provider may have been charged: effect 'unknown' (no blind
  * retry or failover). Once the provider answered, it made and charged the result: booked as well.
  */
-function generationFailure(ctx: ToolContext, error: unknown, usd: number | undefined, answered: boolean, fallback: string, tool: string): ToolOutput {
+function generationFailure(ctx: ToolContext, error: unknown, usd: number | undefined, answered: boolean, fallback: string, tool: string, unsent: string): ToolOutput {
   const cause = error instanceof Error ? error.message : String(error);
   ctx.services.log.warn('generation failed', { tool, error: cause });
-  const message = error instanceof WorkforceError ? error.message : `${fallback} ${clip(cause, 400)}`.trim();
+  const message = (error instanceof WorkforceError ? error.message : `${fallback} ${clip(cause, 400)}`.trim()) + unsent;
   const phase = answered ? 'answered' : generationPhase(error);
   if (usd === undefined || !phase) return failure(message);
   if (phase === 'answered') recordSpend(ctx, usd, `run:${ctx.runId}`);
@@ -137,9 +141,12 @@ export function generationTool<A extends object>(spec: GenerationToolSpec<A>): T
     async run(args, ctx) {
       let usd: number | undefined;
       let answered = false;
+      const out = spec.message?.(args, ctx);
+      if (out && 'content' in out) return out;
+      const unsent = out ? ` ${UNSENT_NOTE}` : '';
       try {
         const routes = routesFor(services(ctx), spec.kind);
-        if (!routes.first) return failure((routes.error ?? new WorkforceError('unavailable', `${ABILITY[spec.kind].what} is not set up.`)).message);
+        if (!routes.first) return failure((routes.error ?? new WorkforceError('unavailable', `${ABILITY[spec.kind].what} is not set up.`)).message + unsent);
         const asked = await startImage(ctx, spec.request(args, ctx));
         if ('content' in asked) return asked;
         usd = routes.first.via === 'model' ? priceOf(routes.first.target, asked) : undefined;
@@ -149,16 +156,16 @@ export function generationTool<A extends object>(spec: GenerationToolSpec<A>): T
         else if (usd !== undefined && made.usd !== undefined && made.usd >= 0) usd = Math.max(0.01, Math.ceil(made.usd * 100 - 1e-9) / 100); // the provider's own price
         answered = true;
         const stored = spec.stored(args, made);
-        const info = await storeGenerated(ctx, made, { name: fileName(stored.name, made), description: stored.description, tags: stored.tags });
+        const info = await storeGenerated(out ? { ...ctx, conversationId: out.chatId } : ctx, made, { name: fileName(stored.name, made), description: stored.description, tags: stored.tags });
         if (usd !== undefined) recordSpend(ctx, usd, info.fileId);
         return json({
           ok: true, fileId: info.fileId, mime: info.mime, bytes: info.size, model: made.model,
           ...(made.durationMs ? { durationS: Math.round(made.durationMs / 100) / 10 } : {}),
           ...(spec.extra?.(args, made) ?? {}), ...(made.note ? { fallback: made.note } : {}),
-          ui: mediaSnippet(info), note: info.conversationId ? SHOW_NOTE : UNLINKED_NOTE,
+          ...(out ? await out.post(info) : { ui: mediaSnippet(info), note: info.conversationId ? SHOW_NOTE : UNLINKED_NOTE }),
         });
       } catch (error) {
-        return generationFailure(ctx, error, usd, answered, `Creating the ${ABILITY[spec.kind].noun} failed.`, spec.name);
+        return generationFailure(ctx, error, usd, answered, `Creating the ${ABILITY[spec.kind].noun} failed.`, spec.name, unsent);
       }
     },
   });
