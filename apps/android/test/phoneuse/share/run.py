@@ -86,7 +86,9 @@ stubs = {
         public void createNotificationChannel(NotificationChannel channel) {}
         public void deleteNotificationChannel(String id) {}
         public void notify(int id, Notification notice) { Service.notice = notice; }
+        public android.service.notification.StatusBarNotification[] getActiveNotifications() { return new android.service.notification.StatusBarNotification[0]; }
     """,
+    "android.service.notification.StatusBarNotification": "public int getId() { return 0; }",
     "android.app.PendingIntent": """
         public static final int FLAG_UPDATE_CURRENT = 1, FLAG_IMMUTABLE = 2;
         public static PendingIntent getActivity(Object context, int code, Object intent, int flags) { return new PendingIntent(); }

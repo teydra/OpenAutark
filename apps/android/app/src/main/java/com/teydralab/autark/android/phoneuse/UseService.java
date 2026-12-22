@@ -122,6 +122,13 @@ public final class UseService extends AccessibilityService {
         if (button != null) button.callBack();
     }
 
+    /** Autark's page is given the microphone now (PhoneChrome): "Hey Autark" lets go of it first. Main thread. */
+    public static void microphone() {
+        UseService service = current;
+        TodoButton button = service == null ? null : service.todo;
+        if (button != null) button.microphone();
+    }
+
     /** MainActivity came to the front or left it: the resting to-do button is hidden in the open app and returns after it (DotDodge). */
     public static void appFront(boolean front) {
         appFront = front;
@@ -188,6 +195,12 @@ public final class UseService extends AccessibilityService {
     void covered(boolean on) {
         if (bubble != null) bubble.darkened();
         if (!on && todo != null) todo.darkened();
+    }
+
+    /** An agent holds this phone: it took the lock screen away, or lit the display under the black cover. The person did neither. */
+    boolean agentHolds() {
+        Relock lock = relock;
+        return lock != null && lock.held();
     }
 
     /** The phone looks dark although its display is on. */
@@ -306,6 +319,7 @@ public final class UseService extends AccessibilityService {
             if (bubble != null) bubble.close();
         }
         if (todo != null) { todo.close(); todo = null; }
+        Hotword.follow(this); // nothing listens without the bubble: the microphone and its notice go
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();

@@ -11,6 +11,10 @@ final class WakeEar implements WakeWord {
     /** Tells from the sound that the words just ended (WordEar). */
     interface Spotter { boolean heard(short[] block, int count); }
 
+    /** So much digital silence in a row is no quiet room: the microphone is switched off in Android's quick settings, or it died
+     *  after it was heard, and Android reports neither. LiveMic leaves silence after sound alone; a listener may not (mute). */
+    static final int MUTE = SpokenAudio.RATE * 30;
+
     /** Said since the words and not taken yet: more than opening the panel ever needs; after that the oldest goes. */
     private static final int KEEP = SpokenAudio.RATE * 20;
 
@@ -23,6 +27,8 @@ final class WakeEar implements WakeWord {
     private final short[] ring = new short[KEEP];
     private int at, kept;
     private Phase phase = Phase.OVER;
+    private int zeros;
+    private boolean sounded;
     private MicSource.Sink sink;
     private Runnable lost;
     private boolean gone;
@@ -35,13 +41,20 @@ final class WakeEar implements WakeWord {
     }
 
     @Override public boolean start(Runnable heard, Runnable lost) {
-        synchronized (this) { phase = Phase.LISTENING; }
+        synchronized (this) { phase = Phase.LISTENING; zeros = 0; sounded = false; }
         if (mic.start((block, count) -> sound(block, count, heard), () -> gone(lost))) return true;
         synchronized (this) { phase = Phase.OVER; }
         return false;
     }
 
-    @Override public String why() { return mic.why(); }
+    @Override public String why() {
+        String why = mic.why();
+        return why == null && mute() ? "fell silent" : why;
+    }
+
+    @Override public synchronized boolean mute() { return zeros >= MUTE; }
+
+    @Override public synchronized boolean sounds() { return sounded && zeros < MUTE; }
 
     /** The microphone's thread. */
     private void sound(short[] block, int count, Runnable heard) {
@@ -49,6 +62,10 @@ final class WakeEar implements WakeWord {
         short[] before = null;
         synchronized (this) {
             if (phase == Phase.OVER) return;
+            int first = 0;
+            while (first < count && block[first] == 0) first++;
+            if (first < count) { zeros = 0; sounded = true; }
+            else zeros = Math.min(MUTE, zeros + count);
             to = phase == Phase.TAKEN ? sink : null;
             if (to == null) keep(block, count);
             else before = said();

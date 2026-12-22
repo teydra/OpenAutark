@@ -14,12 +14,17 @@ import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.os.SystemClock;
 import android.util.Log;
+import java.util.ArrayDeque;
 
 public final class Mic implements MicSource { // 28.11.2026: MicSource – or MixedMic, with the phone's sound
     private static final LiveMic.Clock CLOCK = new LiveMic.Clock() {
         @Override public long now() { return SystemClock.elapsedRealtime(); }
         @Override public void pause(long ms) throws InterruptedException { Thread.sleep(ms); }
     };
+    /** The bubble's last recordings by Android's session id, so its list of all running ones (MicWatch) is told apart; a few
+     *  ended ones too, because Android lists a recording a moment longer than it lasts. */
+    private static final ArrayDeque<Integer> OWN = new ArrayDeque<>();
+    private static final int OWN_KEPT = 8;
     private final Context context;
     private final MicRun run;
     private volatile String name;
@@ -36,6 +41,9 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
     public static boolean allowed(Context context) {
         return context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
     }
+
+    /** Whether a running recording is one of the bubble's. */
+    static boolean own(int session) { synchronized (OWN) { return OWN.contains(session); } }
 
     /** Starts recording into `sink`; false when the microphone cannot be opened (no right, taken by another app).
      *  `lost` runs once on the Mic's thread when the microphone stops answering while it records and stays gone. */
@@ -76,6 +84,7 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
             record = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SpokenAudio.RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(min, LiveMic.BLOCK * 8));
             if (record.getState() != AudioRecord.STATE_INITIALIZED) { record.release(); return null; }
+            synchronized (OWN) { OWN.addLast(record.getAudioSessionId()); while (OWN.size() > OWN_KEPT) OWN.removeFirst(); } // before Android lists it
             record.startRecording();
             if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { record.release(); return null; } // another app holds it
             name = nameOf(record.getRoutedDevice());

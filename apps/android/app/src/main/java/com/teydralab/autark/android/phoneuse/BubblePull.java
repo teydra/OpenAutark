@@ -93,7 +93,8 @@ public final class BubblePull {
         return new int[] { homeX, homeY };
     }
 
-    private static void enable(Activity activity) {
+    /** The way to the bubble's service where it is off (also "Hey Autark", Hotword.asked): its disclosure, or the full app. */
+    static void enable(Activity activity) {
         if (!UseConsent.available(activity)) { PhoneUseUpgrade.prompt(activity); return; }
         try { activity.startActivity(new Intent(activity, UseDisclosure.class)); } catch (RuntimeException error) { EnablePrompt.show(activity); }
     }

@@ -499,7 +499,7 @@ public final class TodoTest {
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
         check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // identity-sync P8: the answers come back by id through PageLink
-        check(button.contains("UseLink.linked() != null && !place.getBoolean(HIDDEN, false)"));
+        check(button.contains("UseLink.linked() != null && (!place.getBoolean(HIDDEN, false) || summoned)")); // a hidden bubble stays hidden, but while "Hey Autark" needs it (22.12.2026)
         // 20.11.: a dead socket carried six recordings for 14 hours – Einfach-Runde 2 point 26: no ping before a send; a call that
         // got no answer in time drops the socket (it connects anew) and the outbox entry waits for the next round (OutboxTest)
         check(button.contains("if (refused.late) link.reconnect();") && button.contains("if (refused.late) { link.reconnect(); throw new Unreachable(")

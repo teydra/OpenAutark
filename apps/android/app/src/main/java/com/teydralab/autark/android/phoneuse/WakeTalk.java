@@ -1,0 +1,201 @@
+// Owns: one turn with "Hey Autark" on this phone (22.12.2026, task 2.1.99): it gives SpokenTurn – which decides when the person
+// is finished and what follows – its ears, its reader and its voice. The ears are the take the words began (Dictation.soFar:
+// only the new piece is heard), the reader is the company's own small model on the PC (calls.said), the voice is the phone's
+// (PhoneSpeech), or on a silenced phone a vibration and the line on the lock screen (WakeLine). While the phone speaks, the take is deaf: it would hear itself and take "Thomas?" for an answer. The same turn
+// runs in the open panel and, with nothing on the screen, on the locked phone; what is done there – the call, the message, the
+// draft – is the bubble's (Host, TodoButton). Main thread; only the PC's answer is waited for beside it.
+// Never: opens a microphone, sends or calls by itself, or speaks anything but SpokenTurn's lines.
+package com.teydralab.autark.android.phoneuse;
+
+import android.content.Context;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import com.teydralab.autark.android.PhoneSpeech;
+import com.teydralab.autark.android.relay.Json;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+
+final class WakeTalk implements SpokenTurn.Phone {
+    /** What the turn leads to. The take is the bubble's: whichever of these comes, the bubble ends it. */
+    interface Host {
+        /** The line the phone is saying, for the eye. */
+        void shows(String line);
+        /** `before`: what was dictated ahead of the call and stays as a draft, or null. The turn and its take go on beside the
+         *  call, for "Stopp", until over(). */
+        void call(String chat, String name, String before);
+        /** "Stopp": that call ends. */
+        void hangUp();
+        /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
+        void send(String text, Consumer<Boolean> sent);
+        /** The turn is over. `keep`: what was said waits as a draft; else nothing of it stays. */
+        void over(boolean keep);
+    }
+
+    private static final long TICK_MS = 200;
+    /** The PC's reading of the words; its small model answers in one or two seconds. */
+    private static final long READ_MS = 10_000;
+    /** The loudspeaker's last sound is out of the room. */
+    private static final long ECHO_MS = 250;
+    /** A voice that never says it is done (an engine that hangs): the turn goes on without it. */
+    private static final long VOICE_MS = 9_000;
+    /** A line that is shown and not said: the vibration is over, and the microphone hears the person again. */
+    private static final long SHOWN_MS = 2 * WakeLine.BUZZ_MS;
+    private static final int TONE_MS = 120, TONE_LOUD = 50;
+
+    private final Context context;
+    private final UseLink link;
+    private final Dictation take;
+    private final Host host;
+    private final boolean german, locked;
+    private final SpokenTurn turn;
+    private final PhoneSpeech voice;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService reader = Executors.newSingleThreadExecutor();
+    private final Runnable ticking = this::tick;
+    private final Runnable voiceLate = this::voiceEnded;
+    private boolean over;
+    /** The take's text so far (its length), and from where it is the answer to the phone's last line. */
+    private int heard, from;
+    private int lines;
+    private boolean speaking, aloud = true;
+
+    WakeTalk(Context context, UseLink link, Dictation take, String language, boolean locked, Host host) {
+        this.context = context;
+        this.link = link;
+        this.take = take;
+        this.host = host;
+        this.locked = locked;
+        german = german(language);
+        turn = new SpokenTurn(this, german, locked);
+        voice = new PhoneSpeech(context, (id) -> { if (id.equals("wake" + lines)) voiceEnded(); });
+    }
+
+    /** The take runs and holds the words. */
+    void begin() {
+        turn.begin(SystemClock.elapsedRealtime());
+        tick();
+    }
+
+    /** Runs with nothing on the screen: the lock taking the bubble away does not end it. */
+    boolean locked() { return locked; }
+
+    /** The person took over (a tap on the mic, Send, the closed panel) or the take went: the turn does and says nothing more. */
+    void leave() {
+        if (over) return;
+        over = true;
+        main.removeCallbacks(ticking);
+        main.removeCallbacks(voiceLate);
+        reader.shutdownNow();
+        voice.shutdown();
+        take.deaf(false);
+    }
+
+    private void tick() {
+        if (over) return;
+        turn.tick(SystemClock.elapsedRealtime(), take.spokeAt());
+        if (!over) main.postDelayed(ticking, TICK_MS);
+    }
+
+    private void answer(Object said) {
+        if (!over) turn.answer(said, SystemClock.elapsedRealtime(), take.spokeAt());
+    }
+
+    // ------------------------------------------------------------------ SpokenTurn.Phone
+
+    @Override public void look(boolean last, String action, List<String> among) {
+        take.soFar((words) -> {
+            if (over) return;
+            if (words == null) { answer(null); return; } // the PC did not hear all of it now
+            heard = words.length();
+            String since = words.substring(Math.min(from, heard)).trim();
+            if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(Json.map("kind", "request", "text", "")); return; }
+            Map<String, Object> params = Json.map("words", since, "final", last);
+            if (action != null) params.put("asked", Json.map("action", action, "among", among));
+            try {
+                reader.execute(() -> {
+                    Object said = null;
+                    try { said = link.request("calls.said", params, READ_MS); }
+                    catch (UseLink.Refused refused) { android.util.Log.w("autark", "Hey Autark: the PC did not read the words" + (refused.late ? " in time" : "")); }
+                    catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                    catch (RuntimeException broken) { android.util.Log.w("autark", "Hey Autark: the words were not read", broken); } // no answer is one too
+                    Object read = said;
+                    main.post(() -> answer(read));
+                });
+            } catch (RuntimeException shutDown) { /* left meanwhile */ }
+        });
+    }
+
+    /** Only on the locked phone: on a lit one the glow already said it. A phone that does not ring vibrates instead. */
+    @Override public void ready() {
+        if (!locked) return;
+        take.deaf(true);
+        if (!WakeLine.rings(context)) WakeLine.buzz(context, WakeLine.READY_MS);
+        else try {
+            ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, TONE_LOUD);
+            tone.startTone(ToneGenerator.TONE_PROP_ACK, TONE_MS);
+            main.postDelayed(tone::release, 2 * TONE_MS);
+        } catch (RuntimeException none) { /* the phone has no tone to give now */ }
+        main.postDelayed(() -> { if (!over && !speaking) take.deaf(false); }, 2 * TONE_MS);
+    }
+
+    @Override public void say(String line) {
+        if (over) return;
+        take.deaf(true);
+        speaking = true;
+        host.shows(line);
+        aloud = WakeLine.aloud(context);
+        if (!aloud) {
+            if (locked) WakeLine.show(context, line); // else the panel shows it
+            main.postDelayed(voiceLate, SHOWN_MS);
+            return;
+        }
+        main.postDelayed(voiceLate, VOICE_MS);
+        voice.speak("wake" + ++lines, line, german ? "de-DE" : "en-US");
+    }
+
+    private void voiceEnded() {
+        main.removeCallbacks(voiceLate);
+        if (over || !speaking) return;
+        speaking = false;
+        main.postDelayed(() -> {
+            if (over || speaking) return;
+            take.deaf(false);
+            from = heard;
+            turn.spoken(SystemClock.elapsedRealtime(), aloud);
+        }, ECHO_MS);
+    }
+
+    @Override public void call(String chat, String name, String before) { host.call(chat, name, before); }
+
+    @Override public void hangUp() { host.hangUp(); }
+
+    @Override public void send(String text) {
+        host.send(text, (kept) -> { if (!over) turn.sent(kept); });
+    }
+
+    @Override public boolean keeps() { return SpokenTurn.keeps(locked, take.sure()); }
+
+    @Override public void over(String kept) {
+        if (over) return;
+        leave();
+        host.over(kept != null);
+    }
+
+    // ------------------------------------------------------------------ a line outside a turn
+
+    /** One line after the turn, aloud or as WakeLine shows it, on a phone whose screen shows none (the call that has to wait for the unlock). */
+    static void tell(Context context, String language, String english, String german) {
+        if (!WakeLine.aloud(context)) { WakeLine.show(context, german(language) ? german : english); return; }
+        PhoneSpeech[] one = new PhoneSpeech[1];
+        one[0] = new PhoneSpeech(context, (id) -> new Handler(Looper.getMainLooper()).post(() -> one[0].shutdown()));
+        one[0].speak("tell", german(language) ? german : english, german(language) ? "de-DE" : "en-US");
+    }
+
+    private static boolean german(String language) { return language != null && language.toLowerCase(java.util.Locale.ROOT).startsWith("de"); }
+}

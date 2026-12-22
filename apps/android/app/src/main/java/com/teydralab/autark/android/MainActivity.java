@@ -18,6 +18,7 @@
 // company's next PC (CompanyLink). The old company's link closes off the main thread.
 // W (19.11.2026): the page's 'wake' goes to CompanyLink.wake.
 // Owner 19.11.2026: with the page's voice live ('voice.live') a pause leaves the WebView running, KeepAlive the microphone.
+// 22.12.2026 (task 2.1.99): the link can stand before this screen – linkBehind, for "Hey Autark" after a restart or an update.
 // A call the to-do bubble asked for (phoneuse/DotCall) opens here and, once the page says it is connected, the app steps back
 // behind what the person was doing; the call button inside the app is unchanged.
 // Owner/Konrad 24.11.2026 (#821): the AI's request to use the phone is an ongoing notification until tapped (PhoneUseAsk)
@@ -1025,9 +1026,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      * app can ask for. Whether the page took it, its 'voice.live' says (DotCall). Main thread only.
      */
     public static boolean callBehind(String route) {
+        if (!callsBehind()) return false;
         MainActivity here = current;
-        if (here == null || here.isFinishing() || here.isDestroyed() || !here.paused || here.web == null || !here.pageUp || here.setup || here.parked
-                || here.pairing != null || !Mic.allowed(here)) return false;
         // A page out of sight for some minutes is frozen by the WebView: onResume alone leaves it so, its window has to count as
         // seen until the call stands (22.12.2026).
         here.web.onResume();
@@ -1037,6 +1037,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         here.keys.removeCallbacks(here.asleep); // the call before this one: its wait would hide this one's page
         here.keys.postDelayed(here.asleep, DotCall.START_MS); // no call came of it
         return true;
+    }
+
+    /** Whether there is a page behind the screen that could take a call now (callBehind). Main thread only. */
+    public static boolean callsBehind() {
+        MainActivity here = current;
+        return here != null && !here.isFinishing() && !here.isDestroyed() && here.paused && here.web != null && here.pageUp && !here.setup && !here.parked
+                && here.pairing == null && Mic.allowed(here);
     }
 
     /** Hung up on the dot while the app was still coming up for the call: the person is back where they were (2.1.115). Main thread only. */
@@ -1199,6 +1206,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == NativePort.DICTATION_PERMISSION && port != null) port.micPermissionResult();
         if (code == AppNotices.REQUEST_NOTIFICATIONS) optional(this::offerFullScreenCalls);
+        if (code == Hotword.MIC_REQUEST) optional(() -> Hotword.asked(this));
         if (!PairScreens.onPermissionResult(code, results) && chrome != null) chrome.permissionResult(code);
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
