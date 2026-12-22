@@ -1,5 +1,5 @@
 // Beta, the chat as a tool call (agents/chat-tool.ts, CEO 20.12.2026): a chat.send with done: true ends a Claude Code turn
-// without another model request. Before the first user line the host registers a PostToolUse hook for the hub's chat tools
+// without another model request, and so does a part's agents.split_tell with end (its text is its result). Before the first user line the host registers a PostToolUse hook for the hub's chat tools
 // through the control protocol (`initialize` with hooks – the CLI's own settings hooks stay off, --settings
 // disableAllHooks); after each such call the CLI asks back with a `hook_callback`, and the answer `continue: false` ends the
 // turn right there, any other answer lets it go on (lab 20.12.2026, CLI 2.1.352: one model request, the result after the
@@ -12,8 +12,8 @@ import { HUB_SERVER, isRecord, toWireName } from '../shared.ts';
 const HOOK = 'chat_end';
 /** The init request's id: its control_response matches no set_model ask (turns.ts answered) and changes nothing. */
 const CHAT_END_INIT = 'chat_end_init';
-/** chat.send directly and through tools.call, by the names the CLI gives the hub's tools. */
-const MATCHERS = ['chat.send', 'tools.call'].map((name) => `mcp__${HUB_SERVER}__${toWireName(name)}`);
+/** The tools that can end a turn, directly and through tools.call, by the names the CLI gives the hub's tools. */
+const MATCHERS = ['chat.send', 'agents.split_tell', 'tools.call'].map((name) => `mcp__${HUB_SERVER}__${toWireName(name)}`);
 
 /** The line that registers the hook, written before the turn's first user line. */
 export function chatEndInit(): string {
