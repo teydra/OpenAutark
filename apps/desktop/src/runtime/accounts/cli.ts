@@ -22,6 +22,8 @@ export const claudeLogin = (accountId: string): string => `claude-login:${accoun
 
 export async function runCli(supervisor: Supervisor, exe: Executable, args: string[], options: {
   env?: NodeJS.ProcessEnv; cwd?: string; timeoutMs?: number; maxBytes?: number; stdin?: string; owner?: string;
+  /** `stdin` is the whole input: closed once it is written, for a program that reads to the end first. */
+  endInput?: boolean;
   /** Resolve early as soon as this returns true for the stdout so far (the process is then ended, see graceMs). */
   until?: (stdout: string) => boolean;
   /**
@@ -79,7 +81,7 @@ export async function runCli(supervisor: Supervisor, exe: Executable, args: stri
     child.once('close', (code) => finish(code));
     if (options.stdin !== undefined && child.stdin) {
       child.stdin.on('error', () => {});
-      child.stdin.write(options.stdin);
+      if (options.endInput) child.stdin.end(options.stdin); else child.stdin.write(options.stdin);
     }
   });
 }

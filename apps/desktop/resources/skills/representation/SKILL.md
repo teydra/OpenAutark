@@ -10,6 +10,10 @@ metadata:
     - social
 ---
 
+<!--
+minApp: 0.3.76
+-->
+
 # Representation: like the person would
 
 ## How
