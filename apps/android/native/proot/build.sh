@@ -106,7 +106,9 @@ The complete source of libproot.so and libproot-loader.so, two programs in Autar
   build.sh                       by Autark, Apache License 2.0: builds both programs from the files here
   licenses/                      the texts of the GNU GPL 3.0 and the GNU LGPL 3.0
 
-The upstream files are unchanged. Linked together, the programs are passed on under the GNU General Public License, version 3.
+The upstream files are unchanged. What Autark changed about the programs, on 22 December 2026: PRoot's ashmem_memfd.c is compiled
+with string.h included, tls_align.c and signals.c are linked in, and talloc is built with the replace.h here instead of Samba's.
+Linked together, the programs are passed on under the GNU General Public License, version 3.
 
 To build them (Linux with make, unzip and the Android NDK ${NDK_VERSION}; no network needed):
   ANDROID_NDK_HOME=<the NDK's folder> bash build.sh <output folder>

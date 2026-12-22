@@ -29,6 +29,7 @@ on:
       - 'apps/desktop/package-lock.json'
       - 'apps/desktop/resources/feedback/**'
       - 'apps/desktop/scripts/**'
+      - 'apps/desktop/src/runtime/**'
       - 'apps/desktop/src/ui/tour/**'
   workflow_dispatch:
 
