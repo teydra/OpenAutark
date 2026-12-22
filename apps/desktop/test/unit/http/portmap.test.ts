@@ -251,3 +251,46 @@ test('a try that ends like the one before is only counted; a changed one is writ
   await map.map(47812);
   assert.deepEqual(lines.slice(2), [{ step: 'router', from: 'system', count: 1, quiet: 2 }, { step: 'failed', result: 'error', error: 'Error' }], 'no error text, no address');
 });
+
+/** A UPnP router that says no to the outside ports in `taken`; `calls` hears each action with what it asked. */
+function upnpRouter(taken: number[], calls: string[]) {
+  const fetch = (async (url: string, init?: { headers?: Record<string, string>; body?: string }) => {
+    if (!init?.headers) return new Response('<root><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl</controlURL></service></root>');
+    const value = (name: string) => new RegExp(`<${name}>([^<]*)<`).exec(init.body ?? '')?.[1];
+    const action = init.headers.SOAPAction.split('#')[1].replace('"', '');
+    if (action === 'GetExternalIPAddress') return new Response('<NewExternalIPAddress>198.51.100.7</NewExternalIPAddress>');
+    calls.push([action, value('NewProtocol'), value('NewExternalPort'), value('NewInternalPort'), value('NewPortMappingDescription'), value('NewLeaseDuration')].filter((part) => part !== undefined).join(' '));
+    return new Response('<ok/>', { status: taken.includes(Number(value('NewExternalPort'))) ? 500 : 200 });
+  }) as unknown as typeof globalThis.fetch;
+  const udp = (): Socket => {
+    const socket = new EventEmitter() as EventEmitter & { send: unknown; close: () => void; unref: () => void };
+    socket.send = (_message: Buffer, port: number, _host: string, done: (error?: Error) => void) => { done(port === 5351 ? new Error('no NAT-PMP') : undefined); if (port === 1900) setImmediate(() => socket.emit('message', Buffer.from('HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.1:5000/desc.xml\r\n\r\n'))); };
+    socket.close = () => undefined;
+    socket.unref = () => undefined;
+    return socket as unknown as Socket;
+  };
+  return { log: () => silentLog, routes: async () => ['192.168.1.1'], fetch, udp, interfaces: () => ({ wifi: [{ address: '192.168.1.37', netmask: '255.255.255.0', family: 'IPv4', internal: false } as never] }) };
+}
+
+test('the meeting relay\'s port: UDP by NAT-PMP and by UPnP, taken back as UDP too', async () => {
+  const sent: Buffer[] = [];
+  const pmp = await new PortMap({ log: () => silentLog, routes: async () => ['192.168.1.1'], udp: router('198.51.100.7', sent), lease: 600, protocol: 'UDP' }).map(47814);
+  await pmp!.remove();
+  assert.deepEqual(sent.filter((message) => message.length === 12).map((message) => [message[1], message.readUInt16BE(4), message.readUInt32BE(8)]), [[1, 47814, 600], [1, 47814, 0]]);
+  assert.deepEqual(pmpAnswer(Buffer.from([0, 129, 0, 0, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 2, 88])), { port: 2, lease: 600 });
+
+  const calls: string[] = [];
+  const upnp = await new PortMap({ ...upnpRouter([], calls), protocol: 'UDP', title: 'Autark meeting', lease: 600 }).map(47814);
+  assert.equal(upnp?.url, 'http://198.51.100.7:47814');
+  await upnp!.remove();
+  assert.deepEqual(calls, ['AddPortMapping UDP 47814 47814 Autark meeting 600', 'DeletePortMapping UDP 47814']);
+});
+
+test('a second PC in the same home: the next outside port when it is allowed one, else nothing', async () => {
+  const calls: string[] = [];
+  const second = await new PortMap({ ...upnpRouter([47814, 47815], calls), protocol: 'UDP', spare: 3 }).map(47814);
+  assert.equal(second?.url, 'http://198.51.100.7:47816');
+  await second!.remove();
+  assert.deepEqual(calls.map((call) => call.split(' ').slice(0, 4).join(' ')), ['AddPortMapping UDP 47814 47814', 'AddPortMapping UDP 47815 47814', 'AddPortMapping UDP 47816 47814', 'DeletePortMapping UDP 47816']);
+  assert.equal(await new PortMap({ ...upnpRouter([47812], []) }).map(47812), undefined);
+});

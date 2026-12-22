@@ -108,3 +108,15 @@ test('without a global IPv6 address nothing is asked; a PCP refusal and no UPnP 
   const refused = new Pinhole({ log: () => silentLog, routes6: async () => ['fe80::1%16'], routes: async () => [], interfaces, udp: sockets(sent, 2) });
   assert.equal(await refused.map(47812), undefined);
 });
+
+test('the meeting relay\'s port: a pinhole for UDP says 17 to the router, by PCP and by UPnP', async () => {
+  const sent: Array<{ family: string; bound?: string; host: string; message: Buffer }> = [];
+  const mapped = await new Pinhole({ log: () => silentLog, routes6: async () => ['fe80::1%16'], interfaces, udp: sockets(sent), lease: 600, protocol: 'UDP' }).map(47814);
+  await mapped?.remove();
+  assert.deepEqual(sent.map(({ message }) => [message[36], message.readUInt32BE(4)]), [[17, 600], [17, 0]]);
+  const asked: string[] = [];
+  const description = '<root><service><serviceType>urn:schemas-upnp-org:service:WANIPv6FirewallControl:1</serviceType><controlURL>/ctl</controlURL></service></root>';
+  const fetch = (async (_url: string, init?: { body?: string }) => { if (init?.body) asked.push(/<Protocol>(\d+)</.exec(init.body)?.[1] ?? ''); return new Response(init?.body ? '<UniqueID>7</UniqueID>' : description); }) as unknown as typeof globalThis.fetch;
+  await new Pinhole({ log: () => silentLog, routes6: async () => [], routes: async () => ['192.168.1.1'], interfaces, udp: sockets([]), fetch, protocol: 'UDP' }).map(47814);
+  assert.deepEqual(asked, ['17']);
+});

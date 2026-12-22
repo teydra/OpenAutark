@@ -190,8 +190,9 @@ export class GuestRoom {
     this.audio?.update(this.you, this.state.people.filter((person) => person.media && person.id !== this.you).map(({ id, name }) => ({ id, name })), late);
   }
 
+  /** Another login than before, too: the PC that relayed is gone, and whoever has no connection now gets one over the next. */
   private relayed(servers: readonly MediaRelay[]): void {
-    const late = !this.relays.length && servers.length > 0;
+    const late = servers.length > 0 && JSON.stringify(servers) !== JSON.stringify(this.relays);
     this.relays = servers;
     if (late) this.follow(true);
   }

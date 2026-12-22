@@ -4,9 +4,10 @@
 // learns nothing but "wait". Once in, a guest gets the names of who is in the call, their WebRTC signals (people-audio.ts
 // carries the sound and the pictures from person to person) and the live chat.
 //
-// { ice: servers }, host → guest (0.3.77): the login at the meeting server's media relay, for two who have no direct way to
-// each other (shared/model/media-relay.ts). The host asks the server for one while guests are there and hands it only to
-// those it let in; it ends by itself. An older page passes over it, an older host sends none: then only direct ways work.
+// { ice: servers }, host → guest (0.3.77): the login at the media relay, for two who have no direct way to each other
+// (shared/model/media-relay.ts). Only those let in get one: their own at a PC of the company (`relays`), which ends when
+// they are out and is told anew when another PC relays, else the one the meeting server gives the host for all of them.
+// An older page passes over it, an older host sends none: then only direct ways work.
 //
 // Protocol 2 (0.3.68). Guest → host: { text } · { signal, to }. Host → guest: { wait, v } while it asks · { welcome, v, you }
 // when let in · { people } · { signal, from } · { from, name, text, guest? } · { gone: why } before it closes.
@@ -20,7 +21,7 @@ import { fingerprint } from '../../shared/link/crypto.ts';
 import { fromSender, openJson, sealJson, toBox, type CounterCipher } from '../../shared/link/seal.ts';
 import type { Tunnel } from '../../shared/link/tunnel.ts';
 import { callSignal, type CallSignal } from '../../shared/model/call.ts';
-import { mediaRelayLogin, mediaRelays, type MediaRelay, type MediaRelayLogin } from '../../shared/model/media-relay.ts';
+import { mediaRelayLogin, mediaRelays, type GuestRelays, type MediaRelay, type MediaRelayLogin } from '../../shared/model/media-relay.ts';
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
 import { guestCode, hostOf, newToken, readGuestCode, type GuestCode } from './guest-code.ts';
 import { endpoint, identity, type Json } from './guest-endpoint.ts';
@@ -38,6 +39,9 @@ const LAST_WORD_MS = 250;
 /** How long somebody let in directly waits for the media relay's login, and when the host asks for one again. */
 const RELAY_ANSWER_MS = 1_500;
 const RELAY_AGAIN_MS = 5 * 60_000;
+/** While guests are there: how often the company's relay is looked at (another PC may have taken over), and for one at all. */
+const COMPANY_MS = 15_000;
+const NO_COMPANY_MS = 60_000;
 /** The host is not found: it may be on its way back, or too many look at once from one place. Then the guest looks again. */
 const LOOK_AGAIN_MS = [1_500, 5_000];
 
@@ -92,10 +96,12 @@ export interface HostEvents {
   line(line: GuestLine): void;
   /** The login its guests have at the media relay, for the host's own connections with them. */
   relay(login: MediaRelayLogin): void;
+  /** Asks for a relay at a PC of the company (`guests`: everybody let in); undefined: there is none now. */
+  relays?(guests: readonly string[]): Promise<GuestRelays | undefined>;
   ended(): void;
 }
 
-interface Peer extends HostedGuest { cipher: CounterCipher; wire?: Tunnel; gone?: true; mayWrite(): boolean; maySignal(): boolean }
+interface Peer extends HostedGuest { cipher: CounterCipher; wire?: Tunnel; gone?: true; coming?: true; ice?: MediaRelay[]; mayWrite(): boolean; maySignal(): boolean }
 
 /** Opens a meeting to guests. Nobody is let in before `direct(true)` or `admit`. */
 export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
@@ -123,7 +129,14 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
   }
   function admit(id: string): void {
     const peer = find(id);
-    if (!peer || over || peer.state === 'in' || !peer.wire) return;
+    if (!peer || over || peer.state === 'in' || peer.coming || !peer.wire) return;
+    if (!events.relays) return letIn(peer);
+    peer.coming = true; // their login first, so that their first connections have it
+    void Promise.race([askCompany().then(() => (company ? undefined : asked)), new Promise((resolve) => { setTimeout(resolve, RELAY_ANSWER_MS); })]).then(() => letIn(peer));
+  }
+  function letIn(peer: Peer): void {
+    peer.coming = undefined;
+    if (over || find(peer.id) !== peer || !peer.wire) return;
     peer.state = 'in';
     tell(peer, { welcome: true, v: GUEST_PROTOCOL, you: peer.id });
     if (recorder) tell(peer, { recording: recorder });
@@ -131,8 +144,34 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
     changed();
     roster();
   }
-  // One login at the media relay for the whole meeting. The server gives it to a host somebody has reached, so it is
-  // asked for when a guest comes; it is renewed while guests are there, long before it ends.
+  let company = false;
+  let own = '';
+  let companyAsked: Promise<unknown> = Promise.resolve();
+  let companyTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A login at a PC of the company for each guest who is in or coming in; whoever is not named here loses theirs. One ask after the other. */
+  function askCompany(): Promise<unknown> {
+    companyAsked = companyAsked.then(async () => {
+      clearTimeout(companyTimer);
+      if (over || !peers.size || !events.relays) return;
+      const got = await events.relays([...peers.values()].filter((peer) => !peer.gone && (peer.coming || peer.state === 'in')).map(({ id }) => id)).catch(() => undefined);
+      if (over) return;
+      companyTimer = setTimeout(askCompany, got ? COMPANY_MS : NO_COMPANY_MS);
+      company = !!got;
+      for (const peer of peers.values()) {
+        const ice = got?.guests.get(peer.id);
+        if (JSON.stringify(ice) === JSON.stringify(peer.ice)) continue;
+        peer.ice = ice;
+        if (peer.state === 'in') handRelay(peer);
+      }
+      const mine = got ? JSON.stringify(got.own.servers) : '';
+      if (got && mine !== own) events.relay(got.own);
+      own = mine;
+      if (!got) askRelay();
+    });
+    return companyAsked;
+  }
+  // Without a PC of the company: one login at the meeting server's relay for the whole meeting. The server gives it to a host
+  // somebody has reached, so it is asked for when a guest comes; it is renewed while guests are there, long before it ends.
   let login: { servers: MediaRelay[]; until: number } | undefined;
   let askAt = 0;
   let renew: ReturnType<typeof setTimeout> | undefined;
@@ -140,19 +179,21 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
   let answered: () => void = () => undefined;
   const askIn = (ms: number) => { askAt = Date.now() + ms; clearTimeout(renew); renew = setTimeout(askRelay, ms); };
   function askRelay(): void {
-    if (over || !peers.size || Date.now() < askAt) return;
+    if (over || company || !peers.size || Date.now() < askAt) return;
     asked = new Promise((resolve) => { answered = resolve; setTimeout(resolve, RELAY_ANSWER_MS); });
     askIn(RELAY_AGAIN_MS);
     net.send({ t: 'turn', ref: 1 });
   }
-  function handRelay(peer: Peer): void { if (login && Date.now() < login.until) tell(peer, { ice: login.servers }); }
+  function handRelay(peer: Peer): void {
+    if (peer.ice) tell(peer, { ice: peer.ice });
+    else if (!company && login && Date.now() < login.until) tell(peer, { ice: login.servers });
+  }
   function gotRelay(answer: Json): void {
     const next = mediaRelayLogin(answer);
     if (next) {
       login = { servers: next.servers, until: Date.now() + next.ttl * 1000 };
       askIn(next.ttl * 750);
-      events.relay(next);
-      for (const peer of inside()) handRelay(peer);
+      if (!company) { events.relay(next); for (const peer of inside()) handRelay(peer); }
     }
     answered();
   }
@@ -169,6 +210,7 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
       out.add(fp);
       putOut(peer, why);
       if (why === 'removed') direct = false; // whoever was removed does not simply walk in again under a new name
+      void askCompany(); // their login ends
       changed();
       roster();
     }
@@ -189,6 +231,7 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
   }
   function forget(fp: string): void {
     if (!peers.delete(fp) || over) return;
+    void askCompany();
     net.send({ t: 'update', peers: [...peers.keys()] });
     changed();
     roster();
@@ -225,7 +268,7 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
         if (!peer || peer.wire || over) return;
         peer.wire = net.tunnel(Number(f.tid), fp, peer.cipher, (frame) => got(peer, frame), () => forget(fp));
         if (!peer.wire) return;
-        askRelay();
+        if (events.relays) void askCompany(); else askRelay();
         const ask = () => { tell(peer, { wait: true, v: GUEST_PROTOCOL }); changed(); };
         if (!direct) return ask();
         // not awaited: the answer is the next frame
@@ -283,8 +326,10 @@ export async function hostGuests(events: HostEvents, relay = DEFAULT_RELAY) {
       if (over) return;
       for (const peer of peers.values()) putOut(peer, why);
       over = true;
+      if (peers.size) void events.relays?.([]).catch(() => undefined); // their logins end now, not with the call
       clearTimeout(retry);
       clearTimeout(renew);
+      clearTimeout(companyTimer);
       events.ended();
       setTimeout(() => net.close(), peers.size ? LAST_WORD_MS + 50 : 0);
     },
