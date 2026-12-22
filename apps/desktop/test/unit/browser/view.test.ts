@@ -1,8 +1,8 @@
 // The live view of agents' own browsers (browser/view.ts, view-steer.ts) against a fake CDP: the screencast runs
 // only while watched and follows the active tab, frames are acked and passed on at most every 500 ms (the newest),
 // the person's steering (URL, back, tab switch, Show window), input and takeover; Show window counts as use and
-// holds off the idle close until Hide; tab addresses and titles pass the vault redaction. Agent browsers launch
-// off-screen, never headless.
+// holds off the idle close until Hide; a takeover no client shows lapses after UNWATCHED_MS; tab addresses and titles
+// pass the vault redaction. Agent browsers launch off-screen, never headless.
 // Owns: these assertions only. Never: a real browser or display.
 
 
@@ -10,6 +10,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserView, FRAME_GAP_MS, MAX_SIDE } from '../../../src/runtime/browser/view.ts';
 import { OFF_SCREEN, ON_SCREEN } from '../../../src/runtime/browser/launch.ts';
+import { UNWATCHED_MS, type TakeoverEnded } from '../../../src/runtime/browser/takeover.ts';
 import type { BrowserFrame, BrowserViewState } from '../../../src/shared/model/browser.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MemoryLogger } from '../fakes.ts';
@@ -213,6 +214,60 @@ test('the person\'s input turns the takeover on and goes to the shown tab; hand 
   const back = await view.takeover('ag_1', { on: false });
   assert.equal(back.takeover, undefined);
   await browser.snapshot('ag_1');
+});
+
+test('a takeover no client shows goes back to the agent after UNWATCHED_MS; a view back in time or the window on the screen keeps it', async () => {
+  const { browser, contexts, view, timers, lastState } = rig();
+  const clocks = () => timers.pending().filter((ms) => ms === UNWATCHED_MS).length;
+  const ended: TakeoverEnded[] = [];
+  browser.takeovers.onEnd((event) => ended.push(event));
+  await browser.open('ag_1', { url: 'https://example.com', use: { conversationId: 'ch_1' } });
+  const first = view.watch('ag_1');
+  await view.current('ag_1');
+  contexts[0].cdps[0].frame(1);
+  await view.input('ag_1', 't1', { kind: 'mouse', type: 'down', x: 64, y: 36, width: 128, height: 72 }); // a stray click
+  assert.equal(clocks(), 0, 'no clock while a view shows it');
+  await assert.rejects(browser.snapshot('ag_1'), /The person has taken over my browser/); // the agent waits now
+
+  first(); // the view closes – or the person switches to another tab of the app in the middle of a sign-in
+  assert.equal(clocks(), 1, 'the clock starts once no client shows it');
+  const again = view.watch('ag_1'); // back within the time
+  assert.equal(clocks(), 0, 'a view that comes back stops it');
+  timers.fire();
+  assert.ok(browser.takeovers.active('ag_1'), 'the takeover holds');
+
+  again();
+  assert.equal(clocks(), 1);
+  timers.advance(UNWATCHED_MS);
+  timers.fire();
+  assert.equal(browser.takeovers.active('ag_1'), false, 'nobody had it on screen for UNWATCHED_MS: it is the agent\'s again');
+  assert.deepEqual(ended.map(({ reason, wake, context }) => ({ reason, wake, context })), [{ reason: 'unwatched', wake: true, context: { conversationId: 'ch_1' } }]);
+  await browser.snapshot('ag_1');
+  view.watch('ag_1');
+  assert.equal((await view.current('ag_1')).state.takeover, undefined, 'a view opened later shows it free');
+  assert.equal(lastState().takeover, undefined);
+});
+
+test('the unwatched clock: Show window holds it off until Hide; Take over before the view opens starts it; Hand back stops it', async () => {
+  const { browser, view, timers } = rig();
+  const clocks = () => timers.pending().filter((ms) => ms === UNWATCHED_MS).length;
+  await browser.open('ag_1', { url: 'https://example.com' });
+  await view.steer('ag_1', { window: 'show' });
+  assert.ok(browser.takeovers.active('ag_1'));
+  assert.equal(clocks(), 0, 'the person uses the real window');
+  await view.steer('ag_1', { window: 'hide' });
+  assert.equal(clocks(), 1, 'Hide with no view open starts it');
+  await view.takeover('ag_1', { on: false });
+  assert.equal(clocks(), 0, 'Hand back stops it');
+
+  await view.takeover('ag_1', { on: true }); // a to-do's Open browser, before its view subscribes
+  assert.equal(clocks(), 1);
+  const release = view.watch('ag_1');
+  assert.equal(clocks(), 0);
+  release();
+  await browser.close('ag_1');
+  assert.equal(clocks(), 0, 'a closed browser has no takeover left to time');
+  timers.fire();
 });
 
 test('Take over opens a closed browser at its address; Show window holds off the idle close until Hide', async () => {
