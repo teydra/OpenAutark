@@ -21,7 +21,7 @@ import type { Logger } from '../contracts.ts';
 import { markSilent } from '../devices/channel.ts';
 import { sendError } from './body.ts';
 import { serveFile } from './files.ts';
-import { listenWithFallback, relisten } from './listen.ts';
+import { listenWithFallback, relisten, reportPort } from './listen.ts';
 import { handleMcp } from './mcp.ts';
 import { acceptPeer, MAX_PEERS, MISDIRECTED_STATUS, misdirected, PEER_MAX_PAYLOAD, PEER_PATHS, servePair, serveWellKnown } from './peer.ts';
 import type { PeerMode } from './peer-server.ts';
@@ -140,7 +140,7 @@ export class HttpServer {
     this.server = result.server;
     this.boundHost = host;
     this.chosenPort = result.port;
-    if (port > 0 && result.port !== port) this.log().warn('configured port busy; using another port', { configured: port, port: result.port });
+    reportPort(this.log(), 'http server', port, result);
     this.log().info('http server listening', { host, port: result.port });
     this.subscribe();
     // After the caller has seen the port (the PWA service reads it for `tailscale serve status`).

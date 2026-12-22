@@ -1,6 +1,6 @@
 // One row of the person's Tasks page: the round check (one tick finishes a plain to-do, a confirmation, a reminder or a
-// checklist – todo-actions.ts; a to-do that needs its tool opens it), the title and one meta line (who asks, its time,
-// "Only me"). A click opens the task (its chat); the right-click (a long press, the phone's ⋯) opens its menu.
+// checklist – todo-actions.ts; a to-do that needs its tool opens it), the title, its overview (overview.ts) and one meta line
+// (who asks, its time, "Only me"). A click opens the task (its chat); the right-click (a long press, the phone's ⋯) opens its menu.
 // An open ask someone made of the person is its card instead (blocks/AskCard.tsx: the whole question, answered in place
 // when a few buttons can). Work of an agent that waits for the person is a row that says what it waits for.
 // Owns: the row's markup. Never: the menu's items or the calls.
@@ -18,8 +18,9 @@ import { taskViews } from '../lib/task-map.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Icon, IconButton, type MenuSection } from '../lib/ui.tsx';
 import { openAskedIn, openTask } from './jump.ts';
+import { overviewOf } from './overview.ts';
 import { tick } from './page-actions.ts';
-import { isMine } from './page-model.ts';
+import { isMine } from '../../shared/model/person-lists.ts';
 import { menuOfTask } from './task-menu.ts';
 import { checkAnswer } from './todo-actions.ts';
 import { doneText, whenOf } from './when-text.ts';
@@ -44,7 +45,7 @@ export function TodoRow(props: { task: Task; now: number }) {
     const view = askView(task, { nameOf: agentName, titleOf: (id) => taskViews.peek().get(id)?.title });
     return (
       <li class="wcard ask-row" data-task-id={task.id} {...menu}>
-        <AskCard view={view} now={now} onOpen={open} meta={<MoreButton build={build} />}
+        <AskCard view={view} now={now} overview={overviewOf(task)} onOpen={open} meta={<MoreButton build={build} />}
           controls={answersInPlace(view.block) ? undefined : <div class="wcard-actions"><button type="button" class="wcard-btn primary" onClick={open}>Open</button></div>}
           onAnswered={(summary) => { pushToast({ title: youAnswered(summary), body: view.question, taskId: task.id, tone: 'info' }, 4000); openAskedIn(task.id); }} />
       </li>
@@ -55,6 +56,7 @@ export function TodoRow(props: { task: Task; now: number }) {
   const checkable = !finished && !theirs && Boolean(checkAnswer(task));
   const asker = theirs ? task.assigneeId : task.createdBy !== HUMAN_ID ? task.createdBy : undefined;
   const when = finished || theirs ? undefined : whenOf(task, now, zone);
+  const overview = finished || theirs ? '' : overviewOf(task);
   return (
     <li class={`todo-row${finished ? ' done' : ''}`} data-task-id={task.id} {...menu}>
       <button type="button" class="todo-check" aria-label={checkable ? `Done: ${task.title}` : finished ? 'Done' : `Open: ${task.title}`}
@@ -67,6 +69,7 @@ export function TodoRow(props: { task: Task; now: number }) {
           {hasThreadNews(task.parentId ?? task.id) && <span class="todo-news" title="New messages" />}
           {task.title}
         </span>
+        {overview && <span class="todo-overview">{overview}</span>}
         <span class="todo-meta">
           {asker && <span>{theirs ? `${agentName(asker)} waits for you: ${task.waitingOn?.why ?? ''}` : `from ${agentName(asker)}`}</span>}
           {when && <span class={when.late ? 'late' : ''}>{when.text}</span>}

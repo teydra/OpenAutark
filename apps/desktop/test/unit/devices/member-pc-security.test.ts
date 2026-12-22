@@ -89,11 +89,22 @@ test('2.1.83: a member\'s PC says its section once; a CEO sets it from their dev
   assert.deepEqual(ceo.numbers.device(pc)!.security, said, 'and the CEO\'s devices list shows it');
 
   const change = { ...securityOf({ security: said } as unknown as Settings), mode: 'trust' as const };
-  setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, ref, change);
+  setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, change);
   assert.equal(ceo.numbers.device(pc)!.security!.mode, 'trust', 'the CEO\'s device sets it on that PC\'s row');
+  const set = ceo.numbers.device(pc)!.securityAt!;
+  assert.ok(set >= ceo.clock.now(), 'with the time it was set (3.1.25 follow-up)');
   assert.ok(carry(ceo, member, pc), 'a CEO\'s row is taken on the member\'s PC');
   assert.equal(memberSettings.section().mode, 'trust', 'the member\'s PC works under the CEO\'s mode now');
   assert.equal(memberSettings.section().pcUse, 'team', 'who uses it stays its own');
+  assert.equal(member.numbers.device(pc)!.securityAt, undefined, 'the time stays with the CEO\'s PCs');
+  member.numbers.put({ list: 'devices', entry: { ...member.numbers.device(pc)!, name: 'LUKAS-LAPTOP' } });
+  assert.equal('securityAt' in (devicesKind(member).read(String(pc)) as State), false, 'and is not sent back');
+  assert.ok(carry(member, ceo, pc), 'so its new name is taken');
+  assert.equal(ceo.numbers.device(pc)!.name, 'LUKAS-LAPTOP');
+  assert.equal(ceo.numbers.device(pc)!.securityAt, set, 'and the time stays as it is');
+  setMemberPcSecurity({ db: ceo.db, clock: { now: () => 0 }, numbers: ceo.numbers }, ref, { ...change, mode: 'secure' });
+  assert.equal(ceo.numbers.device(pc)!.securityAt, set + 1, 'always later than what it replaces, also when this PC\'s clock is behind');
+  setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, change);
   assert.equal(ended, 1, 'Full Autark ends with the mode it was signed for');
   assert.ok(carry(ceo, member, ceoPc));
   for (const n of [pc, ceoPc]) assert.deepEqual(member.numbers.device(n)!.security, ceo.numbers.device(n)!.security, `device ${n}: the same on every device`);
@@ -124,18 +135,18 @@ test('2.1.83: on a member\'s PC its own change of the mode or a switch is refuse
 test('2.1.83: devices.setSecurity – only a CEO\'s device, only for a member\'s PC that said its section, every key checked', async () => {
   const { ceo, member, pc, ref } = await company();
   const ceoRef = ceo.numbers.device(ceo.numbers.self()!.device)!.ref!;
-  assert.throws(() => setMemberPcSecurity({ db: member.db, numbers: member.numbers }, ref, { mode: 'trust' }), new RegExp(CEO_SETS_TEXT.replace(/[.']/g, '.')), 'a member\'s device sets no PC\'s security');
+  assert.throws(() => setMemberPcSecurity({ db: member.db, clock: member.clock, numbers: member.numbers }, ref, { mode: 'trust' }), new RegExp(CEO_SETS_TEXT.replace(/[.']/g, '.')), 'a member\'s device sets no PC\'s security');
   // Review of PR 903: while that PC's row holds no security (an app before 151, or not online since it joined) – refused.
   assert.equal(ceo.numbers.device(pc)!.security, undefined, 'the row holds none yet');
-  assert.throws(() => setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, ref, { mode: 'trust' }), (error: Error & { code?: string }) =>
+  assert.throws(() => setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, { mode: 'trust' }), (error: Error & { code?: string }) =>
     error.code === 'conflict' && error.message === notSaidText(ceo.numbers.device(pc)!.name), 'not before that PC said its section');
   assert.equal(ceo.numbers.device(pc)!.security, undefined, 'and nothing is written');
   member.numbers.setSecurity(pc, { mode: 'secure' }); // its first word
   assert.ok(carry(member, ceo, pc));
-  assert.throws(() => setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, ceoRef, { mode: 'secure' }), /is a CEO's PC: its mode and switches are changed on it/);
-  assert.throws(() => setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, 'nope', { mode: 'secure' }), /not in the devices list/);
-  assert.throws(() => setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, ref, { mode: 'open' }), /mode/, 'an unknown mode');
-  const set = setMemberPcSecurity({ db: ceo.db, numbers: ceo.numbers }, ref, { ...secure(), stray: 1 });
+  assert.throws(() => setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ceoRef, { mode: 'secure' }), /is a CEO's PC: its mode and switches are changed on it/);
+  assert.throws(() => setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, 'nope', { mode: 'secure' }), /not in the devices list/);
+  assert.throws(() => setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, { mode: 'open' }), /mode/, 'an unknown mode');
+  const set = setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, { ...secure(), stray: 1 });
   assert.equal('pcUse' in set, false, 'who uses that PC is not the CEO\'s to set');
   assert.equal('stray' in set, false, 'unknown keys are dropped');
 });

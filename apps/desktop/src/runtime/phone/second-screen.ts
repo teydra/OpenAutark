@@ -1,0 +1,395 @@
+// The layer that lets an agent work on a second screen of an Android phone while the person keeps theirs (2.1.98; owner 22.12.2026: "Somit
+// könnte die KI auf dem Handy arbeiten, ohne den User zu nerven"). It stands in front of the merged phone driver (drivers.ts), so the
+// phone.* tools need to know little: phone.open puts an app on the agent's own screen where the phone can do that, and every later step of
+// the same agent in the same chat goes where that app is. Where the phone cannot, the app opens in front of the person as before, with the
+// reason in the answer.
+// What it takes: the phone's ADB link (the helper runs as adb's user, second-screen-helper.ts) and Android 14. The lock screen is not
+// touched: it stays with the person's screen, and nothing here can unlock it.
+// The rules, because a step that lands on the wrong screen types into the person's work:
+//  - A step never slides over to the person's screen by itself. When the second screen ended (cable, idle, crash, stopped run), the next
+//    acting step is refused; a reading one says so once, and from then on the steps are the person's screen again.
+//  - The person ended it from its notification: this run keeps off the phone.
+//  - Their switches (agents off, phone use off) are asked before each step here as before any other.
+//  - Autark's own app never runs there: its touch guard tells the AI's fingers from the person's on their own screen only, so an agent
+//    could answer its own request.
+// Owns: which step goes to which screen, one screen per agent and chat, its end. Never: the wire to the helper, or how a phone is found.
+
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { Bus } from '../bus.ts';
+import type { Logger } from '../contracts.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
+import { finite } from '../computer/geometry.ts';
+import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import type { AdbPhone } from './adb.ts';
+import { keycode } from './adb-args.ts';
+import type { PhoneApp, PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneSecondScreen, PhoneShot, PhoneState, PhoneStepOptions, PhoneTree } from './driver.ts';
+import type { PhoneAdbLink } from './drivers.ts';
+import { phoneLink } from './link.ts';
+import { PhoneDisplay } from './second-screen-helper.ts';
+import { parseDump, renderDump, screenOf } from './uiautomator.ts';
+
+/** Android 14: the first that can leave the person's screen on top and in focus (OWN_FOCUS, STEAL_TOP_FOCUS_DISABLED). On 13 the same
+ *  display would take the keyboard from under their fingers. */
+const MIN_SDK = 34;
+const IDLE_MS = 10 * 60_000;
+/** A phone whose second screen did not start is not asked again at every open. */
+const REST_MS = 5 * 60_000;
+const SHOT_EDGE = 1600;
+/** Ended screens whose reason nobody has read yet. */
+const KEPT = 100;
+/** Android's names of the app's two builds (tools.ts OWN_APP). */
+export const KEEP_OUT: readonly string[] = ['com.teydralab.autark.android', 'com.teydralab.autark.android.preview'];
+
+/** What a second screen takes, as Android's key numbers. Everything else (home, recents, volume, power, camera …) acts on the phone. */
+const KEY_CODES: Record<string, number> = {
+  KEYCODE_BACK: 4, KEYCODE_ENTER: 66, KEYCODE_DEL: 67, KEYCODE_FORWARD_DEL: 112, KEYCODE_TAB: 61, KEYCODE_ESCAPE: 111, KEYCODE_SPACE: 62,
+  KEYCODE_DPAD_UP: 19, KEYCODE_DPAD_DOWN: 20, KEYCODE_DPAD_LEFT: 21, KEYCODE_DPAD_RIGHT: 22, KEYCODE_DPAD_CENTER: 23,
+  KEYCODE_PAGE_UP: 92, KEYCODE_PAGE_DOWN: 93, KEYCODE_MOVE_HOME: 122, KEYCODE_MOVE_END: 123, KEYCODE_SEARCH: 84,
+};
+
+const WHERE = 'the agent\'s second screen, not the one the person holds';
+const AGAIN = 'phone.open opens the app again.';
+const DISMISSED = 'The person ended the second screen from its notification. I leave the phone alone for the rest of this turn and tell them what is still open.';
+const NO_ADB = 'This phone has no certain ADB link to this PC (USB or wireless debugging), which a second screen needs.';
+const PROTECTED = 'This app is protected: on a second screen Android shows it black and lets no touch or key into it. phone.ui_tree still reads it; phone.open with screen "main" opens it in front of the person.';
+
+type Phones = PhoneDriver & { adbLink?(serial?: string): Promise<PhoneAdbLink> };
+type Over = { reason: string; dismissed: boolean; job?: string };
+
+/** One agent's place on one phone. It is kept while its screen is open, or until somebody has read why it ended. */
+interface Seat {
+  owner: string;
+  adb: string;
+  shown?: string;
+  display?: PhoneDisplay;
+  opening?: Promise<PhoneDisplay>;
+  /** The last open went to the person's screen: the steps follow it there; the second screen waits. */
+  main: boolean;
+  over?: Over;
+  job?: string;
+  idle: IdleStop;
+}
+
+export interface SecondScreenDeps<P extends Phones> {
+  phones: P;
+  adb: Pick<AdbPhone, 'startDisplay'>;
+  /** The helper's file, outside the app archive: adb reads it. */
+  jar: string;
+  log: Logger;
+  bus: Pick<Bus, 'on'>;
+  timers?: Timers;
+  now?: () => number;
+}
+
+export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { phone: P & PhoneSecondScreen; stop(): void } {
+  const { phones, log } = deps;
+  const timers = deps.timers ?? realTimers;
+  const now = deps.now ?? Date.now;
+  let seats: Seat[] = [];
+  /** Phones that open no second screen, by ADB serial, with the words for the answer. */
+  const refused = new Map<string, { why: string; until: number }>();
+  let stopped = false;
+  let helper: Promise<{ file: string; name: string; bytes: number }> | undefined;
+  const labels = new Map<string, PhoneApp>();
+
+  const jar = () => helper ??= readFile(deps.jar).then((data) => ({
+    file: path.resolve(deps.jar), name: `autark-display-${createHash('sha256').update(data).digest('hex').slice(0, 16)}.jar`, bytes: data.length,
+  })).catch((error) => { helper = undefined; throw error; });
+
+  const nameOf = (seat: Seat): string => seat.shown ?? seat.adb;
+  const drop = (seat: Seat): void => { seat.idle.clear(); seats = seats.filter((item) => item !== seat); };
+
+  function ended(seat: Seat, reason: string, dismissed = false): void {
+    seat.display = undefined;
+    seat.idle.clear();
+    log.info('second screen over', { phone: seat.adb, reason });
+    // Its steps are on the person's screen already: nothing they meant for this one can go astray.
+    if (seat.main && !dismissed) { drop(seat); return; }
+    seat.over = { reason, dismissed, job: seat.job };
+    const unread = seats.filter((item) => item.over);
+    if (unread.length > KEPT) drop(unread[0]);
+  }
+
+  /** Closed from here; `reason` undefined: nobody needs to hear of it. */
+  function end(seat: Seat, reason?: string): void {
+    seat.display?.close();
+    if (reason === undefined) { seat.display = undefined; drop(seat); } else ended(seat, reason);
+  }
+
+  function place(owner: string, link: { adb: string; shown?: string }): Seat {
+    const known = seats.find((seat) => seat.owner === owner && seat.adb === link.adb);
+    if (known) return known;
+    const seat: Seat = {
+      owner, ...link, main: false,
+      idle: idleStop({ ms: IDLE_MS, timers, stop: () => end(seat, 'The second screen was closed after 10 minutes without a step.') }),
+    };
+    seats.push(seat);
+    return seat;
+  }
+
+  const linkOf = async (serial: string | undefined): Promise<PhoneAdbLink> => await phones.adbLink?.(serial) ?? {};
+
+  /** This agent's place on the phone a step names; without a name the only one it has. */
+  async function find(serial: string | undefined, step: PhoneStepOptions | undefined): Promise<Seat | undefined> {
+    // `bubble` looks at Autark's own overlays, which are on the person's screen.
+    const mine = step?.screen && !step.bubble ? seats.filter((seat) => seat.owner === step.screen) : [];
+    if (!mine.length) return undefined;
+    const known = serial === undefined ? (mine.length === 1 ? mine[0] : undefined) : mine.find((seat) => seat.adb === serial || seat.shown === serial);
+    if (known) return known;
+    // The same phone has two names (its ADB serial, its device id), and the app may have come after the cable.
+    const link = await linkOf(serial);
+    return mine.find((seat) => (link.adb !== undefined && seat.adb === link.adb) || (link.shown !== undefined && seat.shown === link.shown));
+  }
+
+  const byPerson = (seat: Seat, step: PhoneStepOptions | undefined): boolean => Boolean(seat.over?.dismissed && seat.over.job !== undefined && seat.over.job === step?.job);
+
+  /** Where a step goes: `seat` with its open screen, or the person's screen of `serial`. */
+  async function turn(serial: string | undefined, step: PhoneStepOptions | undefined, kind: 'act' | 'read' | 'look'): Promise<{ seat?: Seat; serial?: string }> {
+    const seat = await find(serial, step);
+    if (!seat) return { serial };
+    if (seat.opening) await seat.opening.catch(() => undefined); // called beside its phone.open: this step belongs on the screen that is coming
+    // The person's switches, asked again now. This throws where any step on that phone would be refused.
+    if (!seat.over && !seat.main) seat.shown = (await linkOf(nameOf(seat))).shown ?? seat.shown;
+    if (seat.over) {
+      if (byPerson(seat, step)) throw new WorkforceError('forbidden', DISMISSED);
+      if (kind === 'act') throw new WorkforceError('conflict', `${seat.over.reason} Nothing was sent. ${AGAIN}`);
+      if (kind === 'look' || step?.passive) throw new WorkforceError('conflict', `${seat.over.reason} ${AGAIN} phone.ui_tree reads the person's own screen.`);
+      drop(seat);
+      if (seat.over.job === step?.job) throw new WorkforceError('conflict', `${seat.over.reason} ${AGAIN} Until then my steps go to the person's own screen.`);
+      return { serial: nameOf(seat) };
+    }
+    if (seat.main || !seat.display) return { serial: nameOf(seat) };
+    seat.job = step?.job ?? seat.job;
+    return { seat, serial: nameOf(seat) };
+  }
+
+  /** One request to the seat's screen. It counts as use, and an end under it is told as such. */
+  async function use<T>(seat: Seat, kind: 'act' | 'read', run: (display: PhoneDisplay) => Promise<T>): Promise<T> {
+    const done = seat.idle.hold();
+    try {
+      return await run(seat.display!);
+    } catch (error) {
+      const { over } = seat;
+      if (!over || (error instanceof WorkforceError && error.code === 'cancelled')) throw error;
+      if (over.dismissed) throw new WorkforceError('forbidden', DISMISSED);
+      if (kind === 'act') throw new WorkforceError('unknown_effect', `${over.reason} Whether this step still arrived there is not known. ${AGAIN}`);
+      drop(seat);
+      throw new WorkforceError('conflict', `${over.reason} ${AGAIN} Until then my steps go to the person's own screen.`);
+    } finally {
+      done();
+      if (!seat.display) seat.idle.clear();
+    }
+  }
+
+  async function start(seat: Seat, step: PhoneStepOptions | undefined): Promise<PhoneDisplay> {
+    const { sdk, lease } = await deps.adb.startDisplay(seat.adb, await jar(), MIN_SDK, step);
+    if (!lease) throw new WorkforceError('unavailable', `A second screen beside the person's needs Android 14 (API level ${MIN_SDK}); this phone ${sdk ? `has ${sdk}` : 'did not say which it has'}.`, { details: { unsupported: true } });
+    let display: PhoneDisplay | undefined;
+    display = await PhoneDisplay.open({
+      lease, log, timers,
+      ended: (why) => {
+        if (!display || seat.display !== display) return;
+        if (why === 'dismissed') ended(seat, 'The person ended the second screen from its notification.', true);
+        else ended(seat, 'The second screen has ended: the phone or its cable is gone, or Android closed it.');
+      },
+    }, {
+      // The phone shows the person who works there and lets them end it, as the bubble does on their own screen (Android's texts are English).
+      notice: { title: `${step?.by ?? 'An agent'} works on a second screen`, text: 'Your own screen stays yours. Tap here to end it.', channel: 'Second screen' },
+      keepOut: KEEP_OUT,
+    });
+    if (stopped || !display.open) { display.close(); throw new WorkforceError('unavailable', 'The second screen ended right after its start.'); }
+    seat.display = display;
+    seat.over = undefined;
+    seat.main = false;
+    seat.idle.touch();
+    log.info('second screen open', { phone: seat.adb, sdk, width: display.width, height: display.height });
+    return display;
+  }
+
+  /** The package a name under an icon stands for; undefined: the phone does not say. */
+  async function packageOf(serial: string | undefined, app: string, step: PhoneStepOptions | undefined): Promise<string | undefined> {
+    const known = await phones.appFor?.(serial, { app }, step);
+    return known && !known.pkg.startsWith('name:') ? known.pkg : undefined;
+  }
+
+  async function open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
+    const { screen: asked, ...what } = target;
+    if (!step?.screen) return phones.open(serial, what, step);
+    const known = await find(serial, step);
+    if (known && byPerson(known, step)) throw new WorkforceError('forbidden', DISMISSED);
+    const to = known ? nameOf(known) : serial;
+    /** In front of the person; the steps after it follow. */
+    const onMain = async (why?: string): Promise<PhoneOpened> => {
+      const opened = await phones.open(to, what, step);
+      if (known?.display) known.main = true;
+      else if (known && !known.opening) drop(known);
+      return why === undefined ? opened : { ...(typeof opened === 'string' ? { opened } : opened), screen: 'main', why };
+    };
+    if (asked === 'main') return onMain();
+    // The phone has one microphone and one speaker: a call is never made behind the person's back.
+    if (what.url !== undefined && /^\s*tel:/i.test(what.url)) return onMain('A call belongs on the screen the person holds.');
+    const link = await linkOf(to);
+    const adb = link.adb ?? (known?.display ? known.adb : undefined);
+    if (adb === undefined) return onMain(NO_ADB);
+    const no = refused.get(adb);
+    if (no && now() < no.until) return onMain(no.why);
+
+    let item: { url: string } | { package: string };
+    if (what.url !== undefined) item = { url: phoneLink(what.url) };
+    else {
+      const pkg = what.package?.trim() || (what.app?.trim() ? await packageOf(to, what.app.trim(), step) : undefined);
+      if (pkg === undefined && what.app?.trim()) {
+        const state = await phones.state(to, step, true).catch(() => undefined);
+        if (state && (state.locked || !state.interactive)) {
+          throw new WorkforceError('conflict', `The phone is locked or dark and does not say which package "${what.app.trim()}" is. phone.apps lists the packages; phone.open with the package opens it on a second screen, also while the phone is locked.`);
+        }
+        return onMain(`The phone did not say which package "${what.app.trim()}" is; opened by its package (phone.apps lists them) it runs on a second screen.`);
+      }
+      if (!pkg) return phones.open(to, what, step); // nothing named: the driver says what is missing
+      if (KEEP_OUT.includes(pkg)) return onMain('Autark\'s own app runs on the person\'s screen only.');
+      item = { package: pkg };
+    }
+
+    const seat = known ?? place(step.screen, { adb, ...(link.shown === undefined ? {} : { shown: link.shown }) });
+    seat.job = step.job ?? seat.job;
+    const fresh = !seat.display && !seat.opening; // of two opens side by side the one that made it
+    if (!seat.display) {
+      try {
+        await (seat.opening ??= start(seat, step).finally(() => { seat.opening = undefined; }));
+      } catch (error) {
+        if (!seat.over && !seat.display) drop(seat);
+        if (step.signal?.aborted || stopped) throw error;
+        const unsupported = error instanceof WorkforceError && (error.details as { unsupported?: unknown } | undefined)?.unsupported === true;
+        const why = unsupported ? (error as Error).message : `The second screen did not start (${error instanceof Error ? error.message : 'no reason given'}).`;
+        refused.set(adb, { why, until: unsupported ? Infinity : now() + REST_MS });
+        return onMain(why);
+      }
+    }
+    /** Nothing of this open is on the second screen: one that was made for it goes again. */
+    const undo = () => { if (fresh && seat.display) end(seat); };
+    let told: { opened?: string; busy?: string; elsewhere?: string; nothing?: string };
+    try {
+      told = await use(seat, 'act', (display) => display.call('open', item, { signal: step.signal }));
+    } catch (error) { undo(); throw error; }
+    if (told.busy) {
+      undo();
+      throw new WorkforceError('conflict', `${told.busy} is open in front of the person right now and has only one window, so it stays with them. I wait until they are done with it, or open it on their screen with screen "main" when they agree.`);
+    }
+    if (told.elsewhere) {
+      seat.main = true;
+      undo();
+      return { opened: told.elsewhere, screen: 'main', why: 'This app put itself on the person\'s screen.' };
+    }
+    if (!told.opened) {
+      undo();
+      throw new WorkforceError('unavailable', `${told.nothing ?? 'The app'} opened no window on the second screen. phone.open with screen "main" opens it in front of the person.`);
+    }
+    seat.main = false;
+    return { opened: told.opened, screen: 'second' };
+  }
+
+  /** Whole pixels inside the second screen. */
+  function point(display: PhoneDisplay, x: number, y: number): [number, number] {
+    const at: [number, number] = [Math.round(finite(x, 'x')), Math.round(finite(y, 'y'))];
+    if (at[0] < 0 || at[1] < 0 || at[0] >= display.width || at[1] >= display.height) {
+      throw new WorkforceError('bad_request', `(${at[0]}, ${at[1]}) is outside the second screen (${display.width}×${display.height}). Use coordinates from phone.ui_tree.`);
+    }
+    return at;
+  }
+
+  function code(name: string): { name: string; code: number } {
+    const key = keycode(name);
+    const plain = /^KEYCODE_([A-Z0-9])$/.exec(key)?.[1];
+    const number = plain === undefined ? KEY_CODES[key] : /\d/.test(plain) ? 7 + Number(plain) : 29 + plain.charCodeAt(0) - 65;
+    if (number === undefined) throw new WorkforceError('bad_request', `The key "${name}" acts on the person's own screen, not on the second one, and was not pressed. There: back, enter, delete, tab, arrows and the like; phone.open opens another app.`);
+    return { name: key, code: number };
+  }
+
+  const layer: Pick<PhoneDriver, 'open' | 'screenshot' | 'uiTree' | 'state' | 'tap' | 'swipe' | 'type' | 'key'> & Required<Pick<PhoneDriver, 'appFor'>> & Required<PhoneSecondScreen> = {
+    open,
+    async onSecond(serial, step) {
+      const seat = await find(serial, step);
+      return Boolean(seat?.display && !seat.main);
+    },
+    async screenshot(serial, step): Promise<PhoneShot> {
+      const { seat, serial: to } = await turn(serial, step, 'read');
+      if (!seat) return phones.screenshot(to, step);
+      const shot = await use(seat, 'read', (display) => display.call<{ jpeg?: string; width: number; height: number; protected?: boolean }>('shot', { edge: SHOT_EDGE }, { signal: step?.signal }));
+      if (shot.protected) throw new WorkforceError('unavailable', PROTECTED);
+      if (!shot.jpeg) throw new WorkforceError('unavailable', 'The second screen shows no picture yet. Wait a moment and try again.');
+      const screen = sizeOf(seat, shot);
+      return { serial: nameOf(seat), data: Buffer.from(shot.jpeg, 'base64'), mime: 'image/jpeg', width: shot.width, height: shot.height, scale: screen.width / shot.width, screen, where: WHERE };
+    },
+    async uiTree(serial, step): Promise<PhoneTree> {
+      const { seat, serial: to } = await turn(serial, step, 'read');
+      if (!seat) return phones.uiTree(to, step);
+      const { xml } = await use(seat, 'read', (display) => display.call<{ xml: string }>('tree', {}, { signal: step?.signal }));
+      const nodes = parseDump(xml);
+      const where = nodes.length ? WHERE : `${WHERE}; nothing is open on it now – the app closed itself, or the person opened it on theirs`;
+      return { serial: nameOf(seat), ...renderDump(nodes), nodes, screen: screenOf(nodes) ?? sizeOf(seat), where };
+    },
+    async state(serial, step, aside): Promise<PhoneState> {
+      // Aside: how the phone itself is (its lock, its light), whoever works where.
+      if (aside) { const seat = await find(serial, step); return phones.state(seat ? nameOf(seat) : serial, step, true); }
+      const { seat, serial: to } = await turn(serial, step, 'look');
+      if (!seat) return phones.state(to, step);
+      const told = await use(seat, 'read', (display) => display.call<{ package?: string }>('state', {}, { signal: step?.signal }));
+      return { serial: nameOf(seat), interactive: true, locked: false, biometric: false, ...(told.package ? { front: { pkg: told.package } } : {}) };
+    },
+    async appFor(serial, target, step): Promise<PhoneApp | undefined> {
+      const seat = target ? undefined : await find(serial, step);
+      if (!seat || seat.main) return phones.appFor?.(seat ? nameOf(seat) : serial, target, step);
+      if (!seat.display) return undefined; // the step itself says that it is over
+      const { package: pkg } = await use(seat, 'act', (display) => display.call<{ package?: string }>('state', {}, { signal: step?.signal }));
+      if (!pkg) return undefined;
+      const label = labels.get(pkg) ?? await phones.appFor?.(nameOf(seat), { package: pkg }, step).catch(() => undefined);
+      if (label?.pkg !== pkg) return { pkg };
+      labels.set(pkg, label);
+      return label;
+    },
+    async tap(serial, x, y, step) {
+      const { seat, serial: to } = await turn(serial, step, 'act');
+      if (!seat) return phones.tap(to, x, y, step);
+      await use(seat, 'act', (display) => { const [px, py] = point(display, x, y); return display.call('tap', { x: px, y: py }, { signal: step?.signal }); });
+    },
+    async swipe(serial, from, target, durationMs, step, via) {
+      const { seat, serial: to } = await turn(serial, step, 'act');
+      if (!seat) return phones.swipe(to, from, target, durationMs, step, via);
+      const ms = Math.min(10_000, Math.max(50, Math.round(durationMs ?? 300)));
+      await use(seat, 'act', (display) => display.call('swipe', { points: [from, ...(via ?? []), target].map((at) => point(display, at.x, at.y)), ms }, { signal: step?.signal, extraMs: ms }));
+    },
+    async type(serial, value, step) {
+      const { seat, serial: to } = await turn(serial, step, 'act');
+      if (!seat) return phones.type(to, value, step);
+      await use(seat, 'act', (display) => display.call('type', { text: value }, { signal: step?.signal }));
+    },
+    async key(serial, name, step) {
+      const { seat, serial: to } = await turn(serial, step, 'act');
+      if (!seat) return phones.key(to, name, step);
+      const key = code(name);
+      await use(seat, 'act', (display) => display.call('key', { code: key.code }, { signal: step?.signal }));
+      return key.name;
+    },
+  };
+
+  const sizeOf = (seat: Seat, shot?: { width: number; height: number }): { width: number; height: number } => seat.display
+    ? { width: seat.display.width, height: seat.display.height } : { width: shot?.width ?? 0, height: shot?.height ?? 0 };
+
+  // A stopped or broken run leaves nothing at work on the phone; after a finished one the app stays for the next message, until idle.
+  const off = deps.bus.on('run.upserted', (run) => {
+    if (run?.status !== 'failed' && run?.status !== 'interrupted') return;
+    for (const seat of seats) if (seat.job === run.id && seat.display) end(seat, 'The second screen was closed when my last turn was stopped.');
+  });
+
+  return {
+    phone: { ...phones, ...layer },
+    stop() {
+      stopped = true;
+      off();
+      for (const seat of [...seats]) end(seat);
+    },
+  };
+}

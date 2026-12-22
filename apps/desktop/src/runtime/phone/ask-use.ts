@@ -6,7 +6,7 @@
 import { failure, text, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
-import { phone, phoneStep } from './step.ts';
+import { personStep, phone } from './step.ts';
 
 export type AskUsePhone = Pick<PhoneDriver, 'devices' | 'state'>;
 
@@ -41,7 +41,7 @@ export function askUseTool(adb: AskUsePhone): ToolDef {
     needs: { gate: 'phone' },
     describe: (_args, ctx) => phone('Ask the person to switch phone use on', ctx, true),
     async run(args, ctx) {
-      const { ok, line } = await askUse(adb, args.serial, phoneStep(ctx));
+      const { ok, line } = await askUse(adb, args.serial, personStep(ctx));
       return ok ? text(line) : failure(line);
     },
   });

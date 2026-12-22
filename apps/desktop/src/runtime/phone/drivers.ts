@@ -17,6 +17,8 @@
 // Which phones hang off this PC right now (PhonesHere) says so without asking a phone again: the device caps carry it to
 // my other PCs (devices/tools.ts localCaps), so every PC's prompt names the PC a phone is attached to.
 // Notifications and their actions (3.1.216 Messages, notifications.ts) work through the Autark app only: an ADB-only phone is refused.
+// A second screen (2.1.98, second-screen.ts, the layer in front of this) needs the phone's ADB link also where its steps go to the app:
+// adbLink names it, by the same rule, and refuses where a step would be refused.
 // Owns: that choice. Never: drives a phone itself.
 
 import type { PhoneDriver, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
@@ -31,7 +33,10 @@ import type { ManageEmulator } from './sdk-tools.ts';
 import { appNoticeAction, appNotices, NEEDS_APP_NOTICES, type NoticePhone } from './notifications.ts';
 
 /** `adbOf`: the ADB serial of an app phone (its device id), when exactly one ADB phone here is certainly that phone. */
-export interface MaintenancePhone { maintenance?: MaintainPhone; emulator?: ManageEmulator; adbOf?(appSerial: string): Promise<string | undefined> }
+export interface MaintenancePhone { adbLink?(serial?: string): Promise<PhoneAdbLink>; maintenance?: MaintainPhone; emulator?: ManageEmulator; adbOf?(appSerial: string): Promise<string | undefined> }
+
+/** The phone a step goes to: `adb` its ADB serial when it certainly has one here, `shown` its device id when its app is attached. */
+export interface PhoneAdbLink { adb?: string; shown?: string }
 
 type Adb = PhoneDriver & PhoneWireless;
 
@@ -108,6 +113,18 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     for (const device of listed) if (device.state === 'device' && await appOf(device, listed, 'step').catch(() => null) === appSerial) same.push(device.serial);
     return same.length === 1 ? same[0] : undefined;
   };
+  // Asked before every step on a second screen too, so the person's switches stop it there as they stop any other step.
+  const adbLink = async (serial?: string): Promise<PhoneAdbLink> => {
+    const to = await route(serial);
+    if (to.driver !== app) return { adb: pickAdbDevice(await adb.devices(), to.serial).serial };
+    const shown = to.serial ?? (app.serials().length === 1 ? app.serials()[0] : undefined);
+    if (shown === undefined) return {}; // several: the step itself asks for the serial
+    const state = (await app.devices()).find((phone) => phone.serial === shown)?.state;
+    if (state === 'agents off') throw new WorkforceError('forbidden', AGENTS_OFF);
+    if (state !== 'device') throw new WorkforceError('unavailable', useOff([]));
+    const twin = await adbOf(shown);
+    return { shown, ...(twin === undefined ? {} : { adb: twin }) };
+  };
   // One route decision for a maintenance call (quest 3.1.31 step 2): a phone named by its app device id, or any app phone when none is
   // named, answers over the Autark link what the app can – phone.status and phone.logcat (Autark's own log), app-maintenance.ts. Every
   // other tool works over ADB only: it goes to that phone's own ADB link when there certainly is one (adbOf), else it says so. An ADB
@@ -129,6 +146,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
       return adb.runMaintenance(serial, op, signal, checkMaintenance);
     } : undefined,
     adbOf,
+    adbLink,
     emulator: adb.emulator?.bind(adb),
     available: async () => (await app.available()) || adb.available().catch(() => false),
     devices: async () => {

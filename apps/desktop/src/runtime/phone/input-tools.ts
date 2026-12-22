@@ -18,7 +18,7 @@ import { replayInput, saveRecording, inputSecretOf, type InputTarget } from '../
 import { withHandles, judgeHandles, handlesIn } from '../secrets/handles.ts';
 import type { PhoneDriver, PhoneStepOptions, PhoneTree } from './driver.ts';
 import { PHONE_LINKED } from './linked.ts';
-import { phone, phoneStep } from './step.ts';
+import { personStep, phone } from './step.ts';
 import { darkTarget } from './dark.ts';
 
 const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the recording.' };
@@ -50,7 +50,7 @@ export function screenNodes(tree: Pick<PhoneTree, 'nodes'>): ScreenNow['nodes'] 
 }
 
 export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
-  const step = phoneStep;
+  const step = personStep; // the person's own touches, on the screen they made them on
   const nameOf = async (serial: string) => (await adb.devices().catch(() => [])).find((device) => device.serial === serial)?.model;
 
   const record = defineTool<{ name: string; description: string; serial?: string }>({

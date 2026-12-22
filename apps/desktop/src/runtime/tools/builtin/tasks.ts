@@ -260,7 +260,7 @@ async function add(args: AddArgs, ctx: ToolContext) {
   }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
   if (to === 'team') await ctx.services.tasks.placed(task.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id); // row first, owner after: my answer names the router's owner and why
   keepPersonLine(ctx, task.id);
-  const line = widget ? postAsk(ctx.services, task.id, ctx.agent.id, ctx.runId) : undefined; // A3 rule 1: my ask stands as my line in its room
+  const line = isPerson(to) && !quest ? postAsk(ctx.services, task.id, ctx.agent.id, ctx.runId) : undefined; // A3 rule 1: what I ask of a person stands as my line in its room
   const hit = similarOpen(ctx.services, task);
   const owner = hit?.assigneeId ? namesFor(ctx.services, profileZone(ctx.services)).nameOf(hit.assigneeId) : 'unassigned';
   const made = ctx.services.tasks.get(task.id) ?? task;
@@ -326,6 +326,7 @@ async function change(args: SaveArgs, ctx: ToolContext) {
     current = await ctx.services.tasks.give(current.id, to, ctx.agent.id, args.effort ? { effort: args.effort } : {});
     if (to === 'team') current = (await ctx.services.tasks.placed(current.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id)) ?? current; // row first, owner after
     if (now !== patch) current = ctx.services.tasks.update(current.id, { status, waitingOn }, ctx.agent.id);
+    if (isPerson(to) && current.kind !== 'quest' && postAsk(ctx.services, current.id, ctx.agent.id, ctx.runId)) current = requireTask(ctx, current.id);
     // 04.12.2026 (Q2): inside this turn only the answer says the task left my quests (the next turn's list is whole and fresh)
     const receiver = ownerOf(current);
     if (receiver && receiver !== ctx.agent.id) given = `${nameOf(ctx.services, receiver)} owns it now – it left my quests (a list further up in this session is older). I hear how it ends; tasks.list {given: true} shows it.`;
@@ -360,7 +361,7 @@ const saveTool = defineTool<SaveArgs>({
     properties: {
       id: { type: 'string', description: 'The to-do or quest to change. Without it a title makes a new one; with neither, the change goes to the task this turn began in.' },
       title: { ...FIELD_SCHEMA.title, description: 'What is to be done, in the words of whoever asked; for a quest, the goal. With ask: the question, one sentence that stands alone.' },
-      notes: { ...FIELD_SCHEMA.notes, description: "What is to be done now and what its owner cannot find without me: the person's words, the facts, what good looks like. It replaces the notes, and I rewrite it after each finished step, so a cut context loses nothing." },
+      notes: { ...FIELD_SCHEMA.notes, description: "What is to be done now and what its owner cannot find without me: the person's words, the facts, what good looks like. It replaces the notes, and I rewrite it after each finished step, so a cut context loses nothing. For a person they are my message in the task's chat, and the first paragraph is the overview their list shows." },
       for: { type: 'string', description: '"me" (default; with ask, the person of this chat), "person", a colleague or a person by name or id, or "team": the router picks whoever gets it done best now and says why.' },
       doneWhen: { ...FIELD_SCHEMA.doneWhen, description: 'The outcome in one line: what exists or has changed when it is done. Work for someone else carries it, because they can only own a result that is named.' },
       at: AT_PROPERTY,
@@ -372,7 +373,7 @@ const saveTool = defineTool<SaveArgs>({
       priority: { type: 'string', enum: [...PRIORITIES] },
       minutes: { ...FIELD_SCHEMA.minutes, description: 'How long a person needs for it; their calendar shows it.' },
       effort: { ...EFFORT_PROPERTY, description: 'With for a colleague: the effort their work runs at from its first turn.' },
-      ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …} with that type's fields (ui.help shows them). It stands as my line in the task's thread, the notes above it, and their answer comes back there. With a deadline and one option marked recommended, that option is taken when no answer came by then; that suits a pick I can undo.` },
+      ask: { type: 'object', description: `How the person answers: {type: ${ASK_TYPES_TEXT}, …} with that type's fields (ui.help shows them). It stands under the notes in the task's chat, and their answer comes back there as their message. With a deadline and one option marked recommended, that option is taken when no answer came by then; that suits a pick I can undo.` },
       status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'], description: 'done or dropped closes it, a quest with everything in it; open brings it back. waiting needs its line (waiting), which alone marks it.' },
       result: { type: 'string', maxLength: 4000, description: 'Done: what came out, in a few lines the person reads. Dropped: why.' },
       evidence: { type: 'array', items: { type: 'object' }, maxItems: 30, description: "What shows the result, each {label, ref, passed}: ref is a path, a link or a check's output. passed says whether a check passed on exactly this build or target; only a passed check shows as Verified." },

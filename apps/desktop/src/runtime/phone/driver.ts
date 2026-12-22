@@ -8,8 +8,9 @@ import type { PhoneSayAnswer } from '../../shared/api/methods-phone.ts';
 import type { PhoneDevice, PhoneNode } from './uiautomator.ts';
 import type { RawRecording } from '../secrets/input-sequence.ts';
 
-/** What phone.open opens: a link, a package, or the name under an app's icon (`app`, through the Autark app). */
-export interface PhoneOpenTarget { url?: string; package?: string; app?: string }
+/** What phone.open opens: a link, a package, or the name under an app's icon (`app`, through the Autark app). `screen: 'main'`: in front of
+ *  the person instead of on the agent's second screen (second-screen.ts). */
+export interface PhoneOpenTarget { url?: string; package?: string; app?: string; screen?: 'main' }
 
 export interface PhoneStepOptions {
   /** Ends the step before its next command (a cancelled run). */
@@ -28,6 +29,9 @@ export interface PhoneStepOptions {
   chat?: string;
   /** The chat the run works in (its task's room or group, else that 1:1): its first visible step on a phone says there who uses which phone (gap b8 G1). */
   room?: string;
+  /** Whose second screen this step may use (second-screen.ts): the agent, or its split part, in this chat. Without it the step belongs
+   *  to the screen the person holds. */
+  screen?: string;
   /** See and reach Autark's own overlays, to check them (the Autark app, which hides them from the AI otherwise):
    *  screenshot and uiTree include its bubble and to-do button, tap lands on the to-do button. ADB hides nothing. */
   bubble?: boolean;
@@ -37,8 +41,9 @@ export interface PhoneStepOptions {
 /** `wrote`: no answer – the person typed into the bubble instead, and that line reaches the run through phoneUse.line (an older app: the chat, 3.4.13). */
 export interface PhoneSaid { serial: string; answer?: PhoneSayAnswer; wrote?: true }
 
-export interface PhoneShot { serial: string; data: Uint8Array; mime: string; width: number; height: number; scale: number; screen: { width: number; height: number } }
-export interface PhoneTree { serial: string; text: string; count: number; truncated: boolean; nodes: PhoneNode[]; screen?: { width: number; height: number } }
+/** `where`: said when it is not the screen the person holds. */
+export interface PhoneShot { serial: string; data: Uint8Array; mime: string; width: number; height: number; scale: number; screen: { width: number; height: number }; where?: string }
+export interface PhoneTree { serial: string; text: string; count: number; truncated: boolean; nodes: PhoneNode[]; screen?: { width: number; height: number }; where?: string }
 
 export interface PhoneState {
   serial: string;
@@ -53,7 +58,8 @@ export interface PhoneState {
 /** An app as the security gate names it: its package, its visible name where the phone tells it, `home`: the home screen. */
 export interface PhoneApp { pkg: string; label?: string; home?: true }
 
-export type PhoneOpened =string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean };
+/** `screen`: where it opened, told where a second screen was tried; `why`: why it is not there but in front of the person. */
+export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; screen?: 'second' | 'main'; why?: string };
 
 export interface PhoneDriver {
   available(): Promise<boolean>;
@@ -82,6 +88,12 @@ export interface PhoneDriver {
   /** Replays strokes (phone pixels, `t` ms after the first, `d` ms long) as one finger each, once – only while `expect`
    *  still holds on the phone (the app in front, the screen's size and rotation); the bubble lets them through. */
   gesture?(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<void>;
+}
+
+/** What the layer with the second screens adds (second-screen.ts). */
+export interface PhoneSecondScreen {
+  /** The next step of `step` on this phone goes to a second screen, not to the one the person holds. */
+  onSecond?(serial: string | undefined, step?: PhoneStepOptions): Promise<boolean>;
 }
 
 export interface PhoneStroke { t: number; d: number; points: Array<{ x: number; y: number }> }

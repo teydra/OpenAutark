@@ -115,7 +115,7 @@ export function modelsTable(services: RuntimeServices): string {
     const { autoFor } = modelAccess(services); // what Auto may pick: a key kept to images is no work model here (pool.ts)
     const entries = availableEntries(services.catalog.list().filter((model) => !specialistKinds(model)), autoFor);
     const recent = quiet(() => new RunRepo(services.db).recentModelCounts(RECENT_MODEL_RUNS), []);
-    return factsTable(entries, recent);
+    return factsTable(entries, recent, quiet(() => services.settings.get().routing.notes, undefined));
   }, '');
 }
 

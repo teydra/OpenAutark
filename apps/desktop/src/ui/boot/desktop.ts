@@ -28,17 +28,23 @@ import { watchBetaVersions } from '../lib/beta.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
 import { changeNotifier, isPhoneUpdateReady, isRestartReady } from './readiness.ts';
 import { panelOpen } from '../lib/panel.tsx';
+import { openTask } from '../tasks/jump.ts';
 import { saveLineNow } from '../tasks/line-sync.ts';
+import { fetchTask } from '../tasks/task-cache.ts';
 import { stopFieldTake } from '../tasks/use-dictation.ts';
 import { follow, reportToApp, voiceSignals } from './voice-live.ts';
 
 /**
- * Opens what a notification click points at: a chat; a task (its notice tag – Quests 20.11.2026: the task's page holds
- * its own thread, its tool and its line in the chat); a chat with a task's message there (the floating bar's request).
+ * Opens what a notification click points at: a chat; a task (its notice tag) by the one door every surface uses – its chat,
+ * an ask at its line (tasks/jump.ts openTask, which has to know the task first: a notice comes before the window read it); a chat with a task's message there (the floating bar's request).
  */
 export async function openTarget(request: NavigateRequest): Promise<void> {
   if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
-  if (request.taskId && !request.conversationId) { navigate({ view: 'tasks', task: request.taskId }); return; }
+  if (request.taskId && !request.conversationId) {
+    await fetchTask(request.taskId).catch(() => undefined);
+    openTask(request.taskId);
+    return;
+  }
   let conversationId = request.conversationId;
   let messageId: string | undefined;
   if (request.taskId) {

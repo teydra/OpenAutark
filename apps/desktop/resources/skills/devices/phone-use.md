@@ -3,7 +3,7 @@ description: "I open this before I operate the person's Android phone through th
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # Phone use (Android): I operate the person's phone
@@ -14,6 +14,9 @@ minApp: 0.3.75
   package. `phone.act` `type` shows what the field reads afterwards, so a word beside mine shows at once.
   `phone.status` (battery, screen, network, storage, versions) and `phone.logcat` (Autark's own redacted log) answer over the
   same link while Phone use is on; the other maintenance tools still need ADB (knowledge.open devices/adb).
+- Where the phone also has an ADB link and Android 14, `phone.open` uses a second screen the person does not see, also
+  while the phone is locked; the answer says so (knowledge.open devices/second-screen). The rest of this page is about
+  the screen they hold.
 - A phone whose display is broken or that the person wants left dark shows `screenDark: true` in `phone.status`; the
   person's word sets it with `phone.screen_dark {device, on}`. Such a phone I use with its screen off: I read it with
   `phone.ui_tree` and act with `phone.act` taps and typing. Waking it, the power key, a screenshot and a lock-screen

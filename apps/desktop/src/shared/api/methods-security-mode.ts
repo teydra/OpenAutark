@@ -1,7 +1,8 @@
 // RPC contract part: the company's security mode (owner 19.11.2026) – topic texts and approval requests. The mode and
 // its switches themselves are settings.json `security` (settings.get / settings.update; runtime/rpc/table.ts lets only
 // the person's own sessions change that section). Handlers: runtime/rpc/handlers/security-mode.ts.
-// Merged into Methods by module augmentation. Owns: these method shapes. Never: behaviour.
+// Merged into Methods and EventMap by module augmentation. Owns: these method shapes and the event of a changed text.
+// Never: behaviour.
 
 import type { FullAutarkState, Stroke } from '../model/full-autark.ts';
 import type { ApprovalAnswer, ApprovalPlace, JobKind, SecurityMode, SecuritySwitch, SecurityTopic } from '../model/security-settings.ts';
@@ -47,8 +48,11 @@ declare module '../api/methods.ts' {
     // ----------------------------------------------------------------- security mode
     /** Every topic text of a mode (files or defaults). */
     'security.topics': { params: { mode: SecurityMode }; result: TopicText[] };
-    /** Writes one topic file; `text: null` deletes it (back to the default). Person sessions only. */
-    'security.saveTopic': { params: { mode: SecurityMode; topic: SecurityTopic; text: string | null }; result: TopicText };
+    /**
+     * Writes one topic file; `text: null` deletes it (back to the default). Person sessions only. `base`: the text the edit
+     * began from (TopicText.text) – changed meanwhile, the save is refused with 'conflict' and details.now holds the TopicText of now.
+     */
+    'security.saveTopic': { params: { mode: SecurityMode; topic: SecurityTopic; text: string | null; base?: string }; result: TopicText };
     /** Changes one Trust AI agreement from a runtime-bound agent session, with that agent in the change log. */
     'security.saveTrustAgreement': { params: { topic: SecurityTopic; text: string | null }; result: TopicText };
     /** The approval requests still waiting for the person. */
@@ -63,6 +67,13 @@ declare module '../api/methods.ts' {
     'security.signFullAutark': { params: { signature: Stroke[] }; result: FullAutarkState };
     /** Off again, without a signature. Person sessions only. */
     'security.endFullAutark': { params: void; result: FullAutarkState };
+  }
+}
+
+declare module '../api/events.ts' {
+  interface EventMap {
+    /** A topic text of this mode was saved, reset, taken over from its file, put back or brought by a linked PC (no text in it). */
+    'securityTexts.changed': { mode: SecurityMode };
   }
 }
 

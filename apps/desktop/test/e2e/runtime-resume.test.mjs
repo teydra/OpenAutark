@@ -56,10 +56,13 @@ test('tasks waiting on the person continue as soon as the person acts', { timeou
     assert.equal(step.assigneeKind, 'human');
     const at = await waitOnPerson(task.id);
     await client.call('tasks.finish', { id: step.id, answer: { confirmed: true } });
-    const resumed = await client.call('tasks.get', { id: task.id });
+    // Back to work, read from its events: the fake engine echoes the reminders that follow (done check, 16.12.2026) word for word,
+    // so the brake (tasks/ownership.ts BRAKE_SAME) has paused the task again before a tasks.get is answered.
+    const resumed = await client.waitFor('task.upserted', (item) => item.id === task.id && item.updatedAt > at);
     assert.equal(resumed.status, 'open', 'back to work, not waiting');
     assert.equal(resumed.waitingOn, undefined);
-    await nextTurn(task.id, at);
+    const run = await nextTurn(task.id, at);
+    assert.notEqual(run.trigger, 'retry', 'the finished step wakes its owner, not a reminder');
     // the task's lines are in its own thread (Quests round 20.11.2026)
     const lines = (await client.call('messages.list', { conversationId: task.id })).filter((message) => message.kind === 'status').map((message) => message.body);
     assert.ok(lines.includes('Open again: Finish the portal sign-up'), 'a quiet line in its thread says it goes on');

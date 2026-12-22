@@ -1,6 +1,6 @@
 // Owner 20.12.2026: a person's voice message – and every other recording a person's line carries (an attached sound
 // file, a to-do's or an answer's recording, the float bar's takes, a call's sound: "the same voice system applies
-// everywhere") – reaches an agent whose working model hears audio (decision/listener.ts hearsInTurn: an API, local or CLI
+// everywhere") – reaches an agent whose working model hears audio (models/hears.ts hearsInTurn: an API, local or CLI
 // model such as GPT-6.3-Astra) as the recording itself, beside the text the fast transcription already stored (a voice
 // message's body, media/dictation.ts meta.dictation; an attachment's transcript line, context/attachments.ts). Nothing is
 // heard twice – also not a 20-minute message: its line shows only the recording's first and last words (heard-line.ts).

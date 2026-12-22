@@ -7,7 +7,9 @@
 // back to the agent after UNWATCHED_MS (takeovers.lapse): a stray click no longer keeps the agent waiting until the
 // idle close, while a view that comes back within that time (a tab switch in the middle of a sign-in) keeps it.
 // A click or Enter first keeps the password fields' values for the vault (the owner's 29.10.2026 wish). Addresses and
-// titles pass the vault's redaction. startBrowserView binds this runtime's view to its services
+// titles pass the vault's redaction. 22.12.2026: a press first has the page draw a drop-down's list itself (page.ts
+// drawSelects), because the screencast never holds the system window Chrome shows it in; the end of the takeover or of
+// the screencast closes such a list. startBrowserView binds this runtime's view to its services
 // (rpc/handlers/browser.ts finds it with browserViewOf).
 // Owns: per-agent watches, the screencast, throttling, the input path, the view state and the takeover's end.
 // Never: keeps a screencast without a watcher, logs or keeps typed input, or lets watching count as use.
@@ -18,7 +20,7 @@ import { hooked, type TimerHooks, type Timers } from '../../shared/flow/timers.t
 import { realTimers } from '../flow/timers.ts';
 import type { BrowserFrame, BrowserInput, BrowserSessionInfo, BrowserSteer, BrowserTakeoverRequest, BrowserViewState } from '../../shared/model/browser.ts';
 import type { BrowserChange, BrowserService, ViewSession } from './service.ts';
-import { hostOf, passwordValues, titleWithin, type CdpSessionLike, type PageLike } from './page.ts';
+import { drawSelects, hostOf, passwordValues, titleWithin, type CdpSessionLike, type PageLike } from './page.ts';
 import { NO_LIVE, steerBrowser } from './view-steer.ts';
 import { frameMeta, sendInput, type FrameMeta } from './view-input.ts';
 import { keepPasswords, UNWATCHED_MS, wakeAfterTakeover } from './takeover.ts';
@@ -57,6 +59,7 @@ interface Watch {
   lastAt: number;
   meta?: FrameMeta; // the viewport of the newest frame (maps the person's clicks)
   inputs?: Promise<void>; // the person's input, one at a time
+  pressed?: PageLike; // the person pressed there: a drop-down's list may be open in the page
 }
 
 /** Is this input of the person likely to send a form (a click, Enter)? */
@@ -73,7 +76,11 @@ export class BrowserView {
     this.deps = deps;
     this.timers = hooked(deps, realTimers);
     deps.browser.onChange((agentId, why) => this.changed(agentId, why));
-    deps.browser.takeovers.onEnd((event) => this.looked(event.agentId));
+    deps.browser.takeovers.onEnd((event) => {
+      this.looked(event.agentId);
+      const watch = this.watches.get(event.agentId);
+      if (watch) this.closeSelects(watch);
+    });
   }
 
   /** The open agent browsers here (the active tab's address and title, redacted). */
@@ -142,7 +149,10 @@ export class BrowserView {
     if (sendsForm(input)) takeovers.keep(agentId, hostOf(page.url()), await passwordValues(page)); // before the field empties
     view.steer(page);
     const meta = watch.meta;
-    const next = (watch.inputs ?? Promise.resolve()).catch(() => undefined).then(() => sendInput(cdp, input, meta));
+    const next = (watch.inputs ?? Promise.resolve()).catch(() => undefined).then(async () => {
+      if (input.kind === 'mouse' && input.type === 'down') { watch.pressed = page; await drawSelects(page, true); }
+      await sendInput(cdp, input, meta);
+    });
     watch.inputs = next;
     await next;
   }
@@ -260,12 +270,19 @@ export class BrowserView {
 
   private async stop(watch: Watch): Promise<void> {
     const cdp = watch.cdp;
+    this.closeSelects(watch);
     watch.detach?.();
     Object.assign(watch, { cdp: undefined, page: undefined, tab: undefined, detach: undefined, pending: undefined, meta: undefined, inputs: undefined });
     if (watch.timer !== undefined) { this.timers.clear(watch.timer); watch.timer = undefined; }
     if (!cdp) return;
     await cdp.send('Page.stopScreencast').catch(() => undefined);
     await cdp.detach().catch(() => undefined);
+  }
+
+  /** A list the person left open closes without a change: the agent finds the page as it knows it. */
+  private closeSelects(watch: Watch): void {
+    if (watch.pressed) void drawSelects(watch.pressed, false);
+    watch.pressed = undefined;
   }
 
   private onFrame(watch: Watch, cdp: CdpSessionLike, event: ScreencastFrame): void {

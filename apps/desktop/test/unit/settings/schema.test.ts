@@ -46,6 +46,19 @@ test('every defined key is a known key; every option and both range ends are acc
   }
 });
 
+test('2.1.100: routing.notes takes one line of text per model, one can be taken out alone, and anything else is refused', () => {
+  const settings = store();
+  settings.update({ routing: { notes: { 'Claude Opus 5.6': 'for code', 'openai/gpt-6.3-astra': 'for songs' } } });
+  settings.update({ routing: { notes: { 'Claude Opus 5.6': null } } } as never);
+  assert.deepEqual(settings.get().routing.notes, { 'openai/gpt-6.3-astra': 'for songs' });
+  for (const notes of ['text', ['text'], { a: '' }, { a: '  ' }, { a: 7 }, { a: 'two\nlines' }, { a: 'x'.repeat(201) }, { ' ': 'text' }, Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`m${i}`, 'text']))]) {
+    assert.throws(() => settings.update({ routing: { notes } } as never), /routing\.notes/, JSON.stringify(notes).slice(0, 40));
+  }
+  assert.deepEqual(settings.get().routing.notes, { 'openai/gpt-6.3-astra': 'for songs' }, 'a refused one changes nothing');
+  settings.update({ routing: { notes: null } } as never);
+  assert.equal(settings.get().routing.notes, undefined, 'none by default');
+});
+
 test('the defaults the comments name are the defaults the app starts with', () => {
   for (const section of SECTIONS) {
     const actual = (defaults as unknown as Record<string, Record<string, unknown> | undefined>)[section.key];

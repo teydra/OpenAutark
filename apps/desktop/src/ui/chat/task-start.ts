@@ -14,7 +14,7 @@ import { requestOf } from '../../shared/model/kept-line.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import { lineRoomOf } from '../tasks/ask-task-row.ts';
 import { madeAsAsk } from '../blocks/ask.ts';
-import { isMine } from '../tasks/page-model.ts';
+import { isMine } from '../../shared/model/person-lists.ts';
 
 export interface TaskStartView {
   authorId: string;
