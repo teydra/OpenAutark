@@ -39,8 +39,9 @@ test('a phone asks for the terms once, before the company, and only when its per
   await (await app.firstWindow()).waitForSelector('.shell', { timeout: 60_000 });
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
-  await rpc.call('settings.update', { onboarding: { step: 'done' } });
+  await rpc.call('settings.update', { onboarding: { step: 'done' }, day: { aiHelps: false } }); // a typed line stays the person's own
   const [chat] = await rpc.call('chats.list');
+  await rpc.call('tasks.addLine', { text: 'Order paper', clientId: 'phone-terms-note' }); // what shows once the company does
 
   // What the phone's PC says: `answer(method, params)` gives a result, an Error (its message goes out) or 'away' (no socket).
   let answer = () => undefined;
@@ -63,7 +64,7 @@ test('a phone asks for the terms once, before the company, and only when its per
   await app.context().addInitScript(() => {
     window.seen = [];
     const look = () => {
-      const now = document.querySelector('.first-run-card[data-card="terms"]') ? 'card' : document.querySelector('.mobile-shell .task-row, .mobile-shell .tasks-page .empty') ? 'company' : '';
+      const now = document.querySelector('.first-run-card[data-card="terms"]') ? 'card' : document.querySelector('.mobile-shell .todo-rows li') ? 'company' : '';
       if (now && window.seen.at(-1) !== now) window.seen.push(now);
     };
     new MutationObserver(look).observe(document, { childList: true, subtree: true });
@@ -77,8 +78,12 @@ test('a phone asks for the terms once, before the company, and only when its per
   const card = page.locator('.first-run-card[data-card="terms"]');
   const accept = card.getByRole('button', { name: 'Accept and continue' });
   const tabs = page.locator('.mobile-shell > .tab-bar');
-  const company = page.locator('.mobile-shell .task-row, .mobile-shell .tasks-page .empty').first();
+  const company = page.locator('.mobile-shell .todo-rows li').first();
   const seen = () => page.evaluate(() => window.seen);
+  const showsCompany = () => company.waitFor({ timeout: 20_000 }).catch(async (error) => {
+    await page.screenshot({ path: path.join(shots, 'failed-no-company.png') });
+    throw new Error(`${error.message}\n${page.url()}\n${await page.locator('body').innerText()}`);
+  });
 
   // ---------------------------------------------------------------- nobody accepted
   let accepted = 0;
@@ -117,6 +122,7 @@ test('a phone asks for the terms once, before the company, and only when its per
   push('calls.live', { calls: [{ callId: 'ring-1', rowId: 'ring-1-row', conversationId: chat.id, state: 'ringing', agentName: 'Ava', why: 'The build is ready', until: Date.now() + 40_000 }] });
   const ringing = page.locator('.incoming-call.phone');
   await ringing.waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(600); // it fades in
   assert.equal(await card.count(), 1);
   const top = await page.evaluate(() => Boolean(document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.incoming-call')));
   assert.equal(top, true, 'the call lies over the question');
@@ -135,10 +141,10 @@ test('a phone asks for the terms once, before the company, and only when its per
   assert.deepEqual(said, []);
   answer = online;
   await page.reload();
-  await company.waitFor({ timeout: 20_000 });
+  await showsCompany();
   await page.waitForTimeout(1_000);
+  assert.deepEqual(await seen(), ['company'], 'the marker of the company works');
   assert.deepEqual(said, [1], 'the PC heard it, once');
-  assert.ok(!(await seen()).includes('card'), 'not asked again');
   await page.screenshot({ path: path.join(shots, 'phone-terms-accepted.png') });
 
   // ---------------------------------------------------------------- nobody to ask: accepted elsewhere, or an older PC
@@ -146,9 +152,9 @@ test('a phone asks for the terms once, before the company, and only when its per
     await page.evaluate(() => localStorage.removeItem('wf.terms'));
     answer = (method) => (method === 'connect' ? undefined : other());
     await page.reload();
-    await company.waitFor({ timeout: 20_000 });
+    await showsCompany();
     await page.waitForTimeout(1_000);
-    assert.ok(!(await seen()).includes('card'), `${what}: no question`);
+    assert.deepEqual(await seen(), ['company'], `${what}: no question at any moment`);
   }
   assert.deepEqual(errors, [], 'no page errors');
 });
