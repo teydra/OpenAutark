@@ -31,10 +31,10 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   no VPN, no address to type, no switch. Settings › Devices shows each phone's way and its bytes direct and through the
   server today; the iPhone app goes through the server. Access exists exactly as long as the phone's row in
   Settings › Devices does; Remove (on a CEO's device) ends it on every device.
-- The paired phone is the owner's: chats, tasks, settings, secrets, plans and API keys all work from it. A CLI sign-in
-  (Codex, Claude Code) started on the phone opens its page as a tab in this PC's own browser pane, which the phone
-  mirrors – the person finishes it there from the phone. Kimi and Copilot sign in inside a terminal on the PC; those
-  two stay a PC step.
+- The paired phone is the owner's: chats, tasks, settings, secrets, plans and API keys all work from it. Every plan
+  signs in from the phone as well (its tile under Settings › Models): the provider's page opens in the phone's own
+  browser, the person confirms there, and Autark is in front again, signed in. Where a page shows a code or asks for
+  one (Gemini CLI, a phone without the app), the sheet in Autark has the field for it or shows it large.
 - "Forget this phone" is in the profile menu inside the app.
 
 ## iPhone: the app from TestFlight, joined with a code
