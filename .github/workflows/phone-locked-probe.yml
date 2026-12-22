@@ -1,7 +1,7 @@
 name: Phone locked and dark (throwaway)
 on:
   push:
-    branches: ['ci/phone-locked-probe']
+    branches: ['ci/phone-locked-probe-2']
 permissions:
   contents: read
 concurrency:
