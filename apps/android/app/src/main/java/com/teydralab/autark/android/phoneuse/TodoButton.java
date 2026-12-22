@@ -377,6 +377,8 @@ final class TodoButton {
     private Look wakeFrom = Look.PANEL;
     /** The bubble was put away and "Hey Autark" called it out: it goes again when nothing of that is left (putAway). */
     private boolean summoned;
+    /** The unfinished line that stayed when what was said went alone (sendAlone): it was there before, so it keeps no called-out bubble. */
+    private String leftDraft;
     /** The take the words began, until its words are there. */
     private Dictation wakeWords;
     /** What the listener did at the last look, as the phone's log has it. */
@@ -3138,6 +3140,20 @@ final class TodoButton {
         throw new NoPicture(none);
     }
 
+    /** The page for words said hands free: one that cannot be taken (a protected app, two apps at once, Android 11 to 13 once the panel
+     *  was open) holds no note back, for there is nobody at the phone to tap; the agent reads that it is missing (spokenBody). */
+    private TodoPost.Shot pictureIfAny(FutureTask<TodoPost.Shot> picture) throws Failed, InterruptedException {
+        try { return requiredPicture(picture); }
+        catch (NoPicture none) { return null; }
+    }
+
+    private static String spokenBody(String text, TodoPost.Shot page) {
+        return page != null || Build.VERSION.SDK_INT < 30 ? text : BubbleChat.withNote(text, NO_PAGE_NOTE); // before Android 11 put() says it
+    }
+
+    /** English: the agent's line. */
+    static final String NO_PAGE_NOTE = "(Said to the phone. It could take no picture of its screen.)";
+
     private static final class NoPicture extends Failed {
         NoPicture(ShotFail why) { super(why.atSend()); }
     }
@@ -3289,7 +3305,7 @@ final class TodoButton {
     /** A bubble the words called out goes again once nothing of that is left: no take, no call, nothing on its way, no draft. */
     private boolean putAway() {
         if (!summoned || closed || wakeTake || root == null || look == Look.PANEL || engaged() || transcribing || asking
-                || awaiting != null || !draftEmpty()) return false;
+                || awaiting != null || !draftEmpty() && !currentText().equals(leftDraft)) return false;
         summoned = false;
         sync();
         return true;
@@ -3478,13 +3494,12 @@ final class TodoButton {
             if (dark) { sendLocked(request, sent); return; }
             take.cancel(); // PC and phone have the words: they go out without the end word
             wakeEnded();
-            // "tell Clara …" beside a draft for something else: she gets what was said to her, and the draft stays
-            if (request.placed() && !draftEmpty()) {
-                sendWords(request, lockChoiceNow(), locked(), (kept) -> { if (!kept) holdToPanel(request.text, "Not sent. Check phone storage."); });
-                return;
-            }
+            // an unfinished line in the closed panel stays as it was; so does an open one when the words say themselves where they go
+            if (!draftEmpty() && (wakeFrom != Look.PANEL || request.placed())) { sendAlone(request); return; }
             putWords(request.text);
+            handsFree = true;
             submit(false, request);
+            handsFree = false;
         }
 
         @Override public void over(boolean keep) {
@@ -3496,16 +3511,56 @@ final class TodoButton {
         }
     }
 
-    /** A request said to the locked phone: words alone – no picture of a screen, nothing of the draft – and always with the note. */
-    private void sendLocked(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) { sendWords(request, BubbleLock.NOTE, true, sent); }
+    /** The Send that runs now came from the voice: nobody is there to tap "Send without screenshot". */
+    private boolean handsFree;
 
-    /** Words alone, where and when the person said (put). `sent` hears whether the phone keeps them for sending. */
-    private void sendWords(SpokenTurn.Request request, String choice, boolean wasLocked, java.util.function.Consumer<Boolean> sent) {
+    /** Said while an unfinished line lay in the closed panel – begun on the phone, or in the PC's Tasks field, which is the same
+     *  draft: only what was said goes, with the page's picture, and that line stays as it was. With the panel open he was writing
+     *  there, and the words go on with it – unless they say themselves where they go ("tell Clara …", put). */
+    private void sendAlone(SpokenTurn.Request request) {
+        int epoch = draftEpoch;
+        String company = company(), choice = lockChoiceNow();
+        boolean people = request.to != null && request.to.people; // another person reads the words alone (submit)
+        FutureTask<TodoPost.Shot> picture = people ? null : captureAtSend();
+        say("Sending …");
+        run(() -> {
+            String[] problem = { null };
+            try {
+                TodoPost.Shot page = people ? null : pictureIfAny(picture);
+                String body = people ? request.text : spokenBody(request.text, page);
+                synchronized (outbox) {
+                    if (closed || epoch != draftEpoch) return;
+                    put(company, body, new TodoPost(), page, new ArrayList<>(), choice, false, request.to, request.at);
+                }
+            } catch (Failed error) {
+                problem[0] = error.getMessage();
+            } catch (IOException | RuntimeException error) {
+                android.util.Log.w("autark", "Hey Autark: not kept for sending: " + error.getClass().getName());
+                problem[0] = "Not sent. Check phone storage.";
+            }
+            main.post(() -> {
+                if (closed || epoch != draftEpoch) return;
+                say(problem[0]);
+                if (problem[0] != null) { // what was said is not lost: it waits behind the line
+                    holdToPanel(request.text, problem[0]);
+                    return;
+                }
+                leftDraft = currentText();
+                if (look == Look.PANEL && wakeFrom != Look.PANEL && !typing) show(wakeFrom);
+                showClock();
+                sendOutbox();
+            });
+        });
+    }
+
+    /** A request said to the locked phone: words alone – no picture of a screen, nothing of the draft – and always with the note;
+     *  where and when the person said (put). `sent` hears whether the phone keeps them for sending. */
+    private void sendLocked(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
         String company = company();
         run(() -> {
             boolean kept = false;
             try {
-                synchronized (outbox) { put(company, request.text, new TodoPost(), null, new ArrayList<>(), choice, wasLocked, request.to, request.at); }
+                synchronized (outbox) { put(company, request.text, new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, request.to, request.at); }
                 kept = true;
             } catch (Failed | IOException | RuntimeException error) { android.util.Log.w("autark", "Hey Autark: not kept for sending: " + error.getClass().getName()); }
             boolean done = kept;
@@ -3817,6 +3872,7 @@ final class TodoButton {
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
         String company = to == null ? company() : toPlace;
+        boolean spoken = handsFree;
         run(() -> {
             try {
                 TodoPost.Shot page = picture.omitted() ? null : requiredPicture(picture.capture);
@@ -3832,6 +3888,7 @@ final class TodoButton {
             } catch (Failed error) {
                 main.post(() -> {
                     if (closed || epoch != draftEpoch) return;
+                    if (spoken && error instanceof NoPicture) { submit(BubbleChat.withNote(text, NO_PAGE_NOTE), TodoPost.Page.none(), to, toPlace, at); return; }
                     setBusy(false);
                     dropSentPage();
                     say(error.getMessage());
