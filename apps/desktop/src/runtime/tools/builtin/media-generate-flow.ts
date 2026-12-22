@@ -88,7 +88,7 @@ async function storeGenerated(ctx: ToolContext, made: Made, input: { name: strin
 
 /** A sound's or video's length at once, not only after the library's own probe: a voice message carries it from its first second. */
 async function keepLength(ctx: ToolContext, row: MediaInfo, made: Made): Promise<void> {
-  const durationMs = made.durationMs ?? (await probeSource(bytesSource(made.bytes), made.mime, { pdfPages: async () => undefined }).catch(() => undefined))?.durationMs;
+  const durationMs = made.durationMs ?? (await probeSource(bytesSource(made.bytes), row.mime, { pdfPages: async () => undefined }).catch(() => undefined))?.durationMs;
   if (durationMs === undefined) return;
   new MediaRepo(ctx.services.db).setFacts(row.fileId, { durationMs }, ctx.services.clock.now());
   row.durationMs = durationMs;
