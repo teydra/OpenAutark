@@ -10,9 +10,10 @@ venv() { python3 -m venv "$W/$1"; local p=$W/$1/bin/pip; shift; "$p" -q install 
 
 case "$1" in
 words) # which words real people have said
+  venv plain numpy
   for l in de en; do
     mkdir -p "down/words-$l"; get "$HF/datasets/MLCommons/ml_spoken_words/resolve/main/data/splits/$l/splits.tar.gz" -o "down/words-$l/s.tar.gz"
-    python3 -I "$HERE/probe.py" words "$W/down/words-$l/s.tar.gz" $l | tee -a out/words.txt; rm "down/words-$l/s.tar.gz"
+    plain/bin/python -I "$HERE/probe.py" words "$W/down/words-$l/s.tar.gz" $l | tee -a out/words.txt; rm "down/words-$l/s.tar.gz"
   done
   mkdir -p down/yodas; get "$HF/datasets/espnet/yodas/resolve/main/data/de000/audio/00000100.tar.gz" -o down/yodas/a.tar.gz
   tar -tvzf down/yodas/a.tar.gz | awk '{ n++; s+=$3; if (n<6) print } END { print n, "files", s/1e6, "MB" }' | tee -a out/words.txt
