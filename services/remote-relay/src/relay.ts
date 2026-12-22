@@ -24,6 +24,9 @@
 // removed by a device of it. A protocol-2 device is found under its Company ID and the Personal IDs it names, never under a
 // Remote ID of its own; presence of a company device carries its key and certificate. The challenge says `max: 2`; a
 // client of protocol 1 is served exactly as before.
+// Media relay (22.12.2026): a device in a call may ask for a login to the TURN relay this server's operator named (turn.ts):
+// a device of a company, or the host of a meeting while a guest has a tunnel to it (the host passes the login on to the
+// people it let in). Logins count per key, per source and in total per UTC day.
 // Owns: connections, registration, the pin/company presence graph with addresses, tunnel and request
 // forwarding, limits and keepalive pings and beats. Never: stores anything on disk, logs keys/addresses/content,
 // decrypts, or shares anything between devices that neither pin each other nor share a company.
@@ -38,6 +41,7 @@ import {
   newChallenge, opaque, parseControl, peerList, remoteIdOf, signed, tunnelOf, type Frame, type Proven,
 } from './protocol.ts';
 import { membershipOf, removedOf, type Membership } from './company.ts';
+import { TTL_SECONDS, type TurnIssuer } from './turn.ts';
 
 export interface RelayOptions {
   port?: number;
@@ -53,6 +57,8 @@ export interface RelayOptions {
   ipHeader?: string;
   /** false: the emergency stop (RELAY_TUNNELS=off) – only signalling tunnels; meeting, presence and Connect go on. */
   tunnels?: boolean;
+  /** Where logins for the media relay come from (turn.ts turnFromEnv); absent: this server has none. */
+  turn?: TurnIssuer;
   /** Mounted on another HTTP server instead of listening: that server passes upgrades to `handleUpgrade`. */
   noServer?: boolean;
   log?: (message: string, data?: Record<string, number | string>) => void;
@@ -64,7 +70,7 @@ export interface RelayOptions {
 export interface Relay {
   /** The port it listens on (0 when mounted). */
   port: number;
-  stats(): { connections: number; devices: number; tunnels: number; pairs: number; tunnelBytesToday: number; tunnelsOn: boolean };
+  stats(): { connections: number; devices: number; tunnels: number; pairs: number; tunnelBytesToday: number; tunnelsOn: boolean; turnToday: number; turnOn: boolean };
   /** Mounted (noServer): takes one WebSocket upgrade from the host server. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   close(): Promise<void>;
@@ -135,6 +141,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const tunnelsOn = options.tunnels !== false;
   const signals = new KeyedBuckets(1, now); // signalling tunnels: one per minute per key and per source
   const day = new DayCounter(now); // tunnel bytes today: per `k:<key>`, per `s:<source>` and under '*' in total
+  const logins = new DayCounter(now); // media relay logins today, under the same keys
   let spentLogged = '';
   const secret = randomBytes(32); // per process: tags cannot be linked across restarts
   const tagOf = (conn: Conn) => createHmac('sha256', secret).update(conn.source).digest('hex').slice(0, 16);
@@ -344,6 +351,28 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     else send(pending.from, { t: 'pairReply', ref: pending.ref, error: typeof frame.error === 'string' && ERROR_CODE.test(frame.error) ? frame.error : 'failed' });
   }
 
+  /**
+   * A login for the media relay. Counted before the provider is asked, so a burst cannot run past the ceiling; one that
+   * brought nothing is given back.
+   */
+  async function turn(conn: Conn, frame: Frame): Promise<void> {
+    if (!isRef(frame.ref)) return fail(conn, 'bad_request');
+    const ref = frame.ref as number;
+    if (!options.turn) return fail(conn, 'no_relay', ref);
+    if (!conn.member && !(conn.findable && conn.tunnels.size)) return fail(conn, 'forbidden', ref);
+    const keys = keysOf(conn);
+    if (keys.some((key) => logins.get(key) >= limits.turnPerDay) || logins.get('*') >= limits.turnPerDayTotal) return fail(conn, 'quota', ref);
+    const count = (amount: number) => { for (const key of [...keys, '*']) logins.add(key, amount); };
+    count(1);
+    try {
+      send(conn, { t: 'turn', ref, servers: await options.turn(), ttl: TTL_SECONDS });
+    } catch (error) {
+      count(-1);
+      log('no media relay login', { reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' });
+      fail(conn, 'no_relay', ref);
+    }
+  }
+
   function control(conn: Conn, data: Buffer): void {
     conn.alive = true; // traffic proves the connection (a paused reader may read its pong late)
     if (!conn.control.take()) { fail(conn, 'rate_limited'); return; }
@@ -385,6 +414,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       case 'find': return find(conn, frame);
       case 'pair': return pair(conn, frame);
       case 'pairReply': return pairReply(conn, frame);
+      case 'turn': return void turn(conn, frame);
       case BEAT: return; // the echo of the beat: its traffic is counted above, nothing to answer
       default: return fail(conn, 'bad_request');
     }
@@ -530,7 +560,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   keepalive.unref?.();
 
   function stats() {
-    return { connections: conns.size, devices: byFp.size, tunnels: tunnels.size, pairs: pairs.size, tunnelBytesToday: day.get('*'), tunnelsOn };
+    return { connections: conns.size, devices: byFp.size, tunnels: tunnels.size, pairs: pairs.size, tunnelBytesToday: day.get('*'), tunnelsOn, turnToday: logins.get('*'), turnOn: Boolean(options.turn) };
   }
 
   const close = () => new Promise<void>((done) => {

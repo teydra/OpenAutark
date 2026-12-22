@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import type { Bus } from '../../bus.ts';
 import type { Clock, Logger } from '../../contracts.ts';
 import type { Db } from '../../db/database.ts';
+import { mediaRelayLogin, type MediaRelayLogin } from '../../../shared/model/media-relay.ts';
 import type { RelayState } from '../../../shared/model/relay.ts';
 import { relayAddress } from '../../../shared/model/relay.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -163,6 +164,13 @@ export class Meeting {
       peersOnline: ids(relay.online).length, relayed: ids(relay.tunnels), ...(phones.length ? { phones } : {}),
       ...(meet() ? { meet: meet() } : {}),
     };
+  }
+
+  /** A login at the server's media relay for a call of this PC (an error: it has none, or none now). */
+  async mediaRelay(): Promise<MediaRelayLogin> {
+    const login = mediaRelayLogin(await this.relay.turn());
+    if (!login) throw new WorkforceError('unavailable', 'The meeting server has no media relay.');
+    return login;
   }
 
   /**

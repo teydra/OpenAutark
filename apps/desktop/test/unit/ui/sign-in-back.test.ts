@@ -14,13 +14,15 @@ import { accounts } from '../../../src/ui/lib/store.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
 import { startPlanSetup, type PlanEnv } from '../../../src/ui/onboarding/plan-setup.ts';
 import { adoptPort, onNative, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
-import { awayAsk, awaySignIn, closeAwaySignIn, openAwaySignIn, openReturnPage, switchToCode } from '../../../src/ui/settings/away-sign-in.ts';
+import { awayAsk, awaySignIn, closeAwaySignIn, openSignInPage, openAwaySignIn, openReturnPage, switchToCode } from '../../../src/ui/settings/away-sign-in.ts';
 import { startSignInBack } from '../../../src/ui/settings/sign-in-back.ts';
 
 const CLAUDE = 'https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A41234%2Fcallback&state=state-of-sign-in-1';
 const AGAIN = CLAUDE.replace('state-of-sign-in-1', 'state-of-sign-in-2');
 const PASTE = 'https://claude.com/cai/oauth/authorize?code=true&state=state-of-sign-in-3';
 const ANSWER = 'code=made-up&state=state-of-sign-in-1';
+/** A device page that already holds its code (Kimi Code, Grok Build): nothing comes back to the phone. */
+const DEVICE = 'https://www.kimi.ai/code/authorize_device?user_code=K1M2-N3P4';
 
 const account = (id: string, state: Account['state']): Account =>
   ({ id, provider: 'claude', label: 'Claude Code', auth: 'cli', enabled: true, state, priority: 0, detected: false, createdAt: 1 }) as Account;
@@ -33,8 +35,7 @@ afterEach(() => {
   resetNativePort();
   for (const port of ports.splice(0)) port.close();
   mock.restoreAll();
-  closeAwaySignIn();
-  openAwaySignIn('acc_none', { url: 'https://example.test', code: 'X' }); // forgets the closed one
+  openAwaySignIn('acc_k', { url: 'https://example.test', code: 'X' }); // forgets that it was closed
   awaySignIn.value = null; accounts.value = []; toasts.value = [];
 });
 
@@ -45,7 +46,7 @@ async function until(done: () => boolean, what: string): Promise<void> {
 }
 
 /** The phone app over its port: what the page said to it, and `say` for its own lines. */
-async function app(options: { signIn?: boolean; callPc?: boolean } = { signIn: true }): Promise<{ said: Said[]; say: (msg: Said) => void }> {
+async function app(options: { signIn?: boolean; signInPage?: boolean; callPc?: boolean } = { signIn: true }): Promise<{ said: Said[]; say: (msg: Said) => void }> {
   const channel = new MessageChannel();
   ports.push(channel.port2);
   const said: Said[] = [];
@@ -235,6 +236,45 @@ test('the phone cannot listen or open a browser, or the person wants a code: the
   openAwaySignIn('acc_k', { url: CLAUDE, returns: true });
   await switchToCode('acc_k');
   assert.deepEqual(awaySignIn.value, { id: 'acc_k', url: PASTE });
+});
+
+test('a page that is only confirmed: the app opens it over itself at once and leaves it once the account works', async () => {
+  accounts.value = [account('acc_k', 'needs_login')];
+  const { calls, open } = runtime((method) => (method === 'accounts.pendingLogin' ? { id: 'acc_k', url: DEVICE, confirm: true } : null));
+  const phone = await app({ signIn: true, signInPage: true });
+  stops.push(startSignInBack(5));
+  assert.equal(openAwaySignIn('acc_k', { url: DEVICE, confirm: true }), true);
+  await until(() => phone.said.length > 0, 'the app heard of the page');
+  assert.deepEqual(phone.said, [{ t: 'signin', id: 'acc_k', url: DEVICE, open: true }], 'nothing to listen for');
+  phone.say({ t: 'signin.back', id: 'acc_k', error: 'open' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(awaySignIn.value, { id: 'acc_k', url: DEVICE, confirm: true }, 'its button stays');
+  assert.deepEqual(calls.filter(([method]) => method === 'accounts.login'), [], 'and nothing starts over');
+  awaySignIn.value = null; // a new page behind the browser
+  open();
+  await until(() => awaySignIn.value !== null, 'the sheet is there again');
+  openSignInPage(awaySignIn.value!); // the button on it
+  await until(() => phone.said.length === 2, 'the tap opened it again, the reload did not');
+  accounts.value = [account('acc_k', 'ok')];
+  assert.equal(awaySignIn.value, null);
+  assert.deepEqual(titles(), ['Claude Code signed in']);
+  await until(() => phone.said.length === 3, 'the app hears of the end');
+  assert.deepEqual(phone.said.at(-1), { t: 'signin.done', id: 'acc_k' }, 'and is in front again');
+});
+
+test('a page that is only confirmed in a browser or an older app: it opens with the tap on the sheet', async () => {
+  const opened: string[] = [];
+  Object.assign(globalThis, { window: { open: (url: string) => { opened.push(url); return null; } } });
+  stops.push(() => { delete (globalThis as { window?: unknown }).window; });
+  for (const older of [false, true]) {
+    const phone = older ? await app({ signIn: true }) : undefined;
+    openAwaySignIn('acc_k', { url: DEVICE, confirm: true });
+    assert.deepEqual(opened.splice(0), []);
+    openSignInPage(awaySignIn.value!);
+    assert.deepEqual(opened.splice(0), [DEVICE]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(phone?.said ?? [], []);
+  }
 });
 
 test('a refusal that is not the connection ends the try at once', async () => {

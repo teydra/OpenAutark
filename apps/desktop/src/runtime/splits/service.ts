@@ -290,12 +290,13 @@ export class SplitServiceImpl implements SplitService {
   /**
    * R1-4: the agent's groups still at work with their counts (the 'splits' line of its own turns – context/split-section.ts).
    * B-080: from every chat it split in – a turn in another chat sees them too (live 08.11.: a review run in the group chat
-   * missed the group split in the 1:1 13 s earlier and split the same 27 cases again) – this thread's groups first.
+   * missed the group split in the 1:1 13 s earlier and split the same 27 cases again) – this thread's groups first, then
+   * cut to `limit` (none given: all of them).
    */
-  activeOn(agentId: string, thread: string, limit: number = SPLIT_LIMITS.activeGroupsPerAgent): SplitProgress[] {
-    const listed = this.core.repo.listGroups({ agentId, statuses: BUSY_GROUPS, limit });
+  activeOn(agentId: string, thread: string, limit?: number): SplitProgress[] {
+    const listed = this.core.repo.listGroups({ agentId, statuses: BUSY_GROUPS });
     if (!listed.length) return [];
-    const groups = [...listed.filter((group) => group.thread === thread), ...listed.filter((group) => group.thread !== thread)];
+    const groups = [...listed.filter((group) => group.thread === thread), ...listed.filter((group) => group.thread !== thread)].slice(0, limit);
     const splits = this.core.repo.listSplits({ groupIds: groups.map((group) => group.id) });
     return groups.map((group) => {
       const own = splits.filter((split) => split.groupId === group.id);

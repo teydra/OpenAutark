@@ -3,11 +3,14 @@
 // RELAY_HOST (default 0.0.0.0; 127.0.0.1 with RELAY_TRUST_PROXY=1, so only the local TLS reverse
 // proxy reaches the raw port and nobody else can claim an X-Forwarded-For address), RELAY_IP_HEADER
 // (with it: the header that carries the client address, cf-connecting-ip behind Cloudflare/Render)
-// the RELAY_* limits of limits.ts and RELAY_TUNNELS=off (the emergency stop: no tunnels, meeting goes on). Logs one line per start/stop and nothing about devices.
+// the RELAY_* limits of limits.ts and RELAY_TUNNELS=off (the emergency stop: no tunnels, meeting goes on).
+// The media relay for calls comes from TURN_KEY_ID and TURN_KEY_API_TOKEN or TURN_URLS and TURN_SECRET (turn.ts), RELAY_TURN=off
+// stops it. Logs one line per start/stop and nothing about devices.
 // Owns: reading the environment, starting and stopping the server on signals. Never: logic.
 
 import { createRelay } from './relay.ts';
 import { limitsFromEnv, tunnelsFromEnv } from './limits.ts';
+import { turnFromEnv } from './turn.ts';
 
 const env = process.env;
 const port = Number(env.RELAY_PORT ?? 8787);
@@ -28,6 +31,7 @@ const relay = await createRelay({
   ipHeader: env.RELAY_IP_HEADER || undefined,
   limits: limitsFromEnv(env),
   tunnels: tunnelsFromEnv(env),
+  turn: turnFromEnv(env),
   log: (message, data) => console.log(JSON.stringify({ at: new Date().toISOString(), message, ...data })),
 });
 let stopping = false;

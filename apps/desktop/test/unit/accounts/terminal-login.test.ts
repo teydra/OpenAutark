@@ -6,7 +6,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { terminalLaunch } from '../../../src/runtime/accounts/terminal-login.ts';
@@ -33,18 +33,19 @@ test('windows: what the program showed last goes to the file asked for, and only
   assert.equal('WORKFORCE_TERMINAL_KEEP' in terminalLaunch('win32', { ...KEPT, keep: undefined, env: {} }).env, false);
 });
 
-/** Runs the kept command in a real sh: `script` is a stand-in that writes what the program said to its log, like the real ones. */
-function keptRun(t: TestContext, platform: 'darwin' | 'linux', says: string): { code: number | null; kept: string; asked: string } {
+/** Runs the kept command in a real sh: `script` is a stand-in that writes what the program said to its log, like the real ones. `closed`: the window goes away under it. */
+function keptRun(t: TestContext, platform: 'darwin' | 'linux', says: string, closed = false): { code: number | null; kept: string; asked: string } {
   const root = mkdtempSync(path.join(tmpdir(), 'autark-window-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = path.join(root, 'win dow.txt');
   const cli = path.join(root, 'cli.sh'); writeFileSync(cli, `#!/bin/sh\nprintf '%s|' "$CLAUDE_CONFIG_DIR" "$@" > '${root}/args'\necho '${says}'\n`, { mode: 0o755 });
   const fake = platform === 'darwin' ? 'shift; log=$1; shift; "$@" | tee "$log"' : 'shift 2; sh -c "$1" | tee "$2"';
-  writeFileSync(path.join(root, 'script'), `#!/bin/sh\n${fake}\n`, { mode: 0o755 });
+  writeFileSync(path.join(root, 'script'), `#!/bin/sh\n${fake}\n${closed ? 'kill -HUP $PPID\n' : ''}`, { mode: 0o755 });
   const launch = terminalLaunch(platform, { ...KEPT, exe: { command: cli, prefixArgs: [], path: cli }, keep: { ...KEPT.keep, file }, env: {}, cwd: root }, '/usr/bin/xterm');
   const options = { encoding: 'utf8' as const, input: '', env: { ...process.env, PATH: `${root}:${process.env.PATH}` } };
   const run = platform === 'darwin' ? spawnSync('sh', ['-c', launch.args.at(-1)!], options) : spawnSync(launch.args[launch.args.indexOf('sh')], launch.args.slice(launch.args.indexOf('sh') + 1), options);
   assert.equal(readFileSync(path.join(root, 'args'), 'utf8'), "/logins/one|--cloud|it's one|");
+  assert.equal(existsSync(`${file}.tmp`), false);
   return { code: run.status, kept: readFileSync(file, 'utf8'), asked: run.stdout };
 }
 
@@ -54,5 +55,10 @@ for (const platform of ['darwin', 'linux'] as const) {
     assert.match(found.kept, /session_01TestTestTestTestTestTest/);
     assert.deepEqual([found.code, /Press Enter/.test(found.asked)], [0, false]);
     assert.match(keptRun(t, platform, 'not started').asked, /Press Enter/);
+  });
+  test(`${platform}: a window closed early leaves an empty file, or what was wanted when it had been said`, { skip: process.platform === 'win32' ? 'needs a POSIX sh' : false }, (t) => {
+    const early = keptRun(t, platform, 'May Claude upload this folder?', true);
+    assert.deepEqual([early.kept, /Press Enter/.test(early.asked)], ['', false]);
+    assert.match(keptRun(t, platform, 'View session_01TestTestTestTestTestTest', true).kept, /session_01TestTestTestTestTestTest/);
   });
 }
