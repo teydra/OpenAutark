@@ -35,7 +35,7 @@ import {
   archiveConversation, publish, reconcileStreaming, removeConversation, unarchiveConversation, watchHumanTodos, type ChatCore, type ChatDeps as CoreDeps,
 } from './lifecycle.ts';
 import { MessageRepo, messageIdFor } from './message-repo.ts';
-import { deleteMessage, demoteMessage, editMessage } from './message-edits.ts';
+import { deleteMessage, demoteMessage, editMessage, retitle } from './message-edits.ts';
 import { pickLead } from './lead.ts';
 import { reminderHolder } from './group-wake.ts';
 import { changeMembers } from './members-change.ts';
@@ -267,6 +267,7 @@ export class ChatServiceImpl implements ChatService {
     return members.some(m => m.memberId === replyTo.authorId && m.kind === 'agent') ? [replyTo.authorId] : named;
   }
 
+  renamed(message: Message, was: string): void { retitle(this.core(), message, was); }
   addressedBy(message: Message, body: string): string[] {
     const quoted = message.replyTo ? this.msgs.get(message.replyTo) : undefined;
     const replyTo = quoted?.conversationId === message.conversationId ? quoted : undefined;

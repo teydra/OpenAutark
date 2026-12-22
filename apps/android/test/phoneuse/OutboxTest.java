@@ -108,6 +108,7 @@ public final class OutboxTest {
             toChat(new File(root, "chat"));
             toChatFiles(new File(root, "chat-files"));
         spokenInChat(new File(root, "chat-spoken"));
+        spokenInTask(new File(root, "task-spoken"));
             pieces();
             wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
                     source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"));
@@ -337,6 +338,29 @@ public final class OutboxTest {
         check(line.substring(((Number) take.get("start")).intValue(), ((Number) take.get("end")).intValue()).equals("schreib dem thomas"), "exactly the spoken words");
         check("phone".equals(sent.get(0).get("via")), "still said to come from the phone");
         check(!BubbleChat.chatLine("ch_1", "typed", "c", List.<String[]>of(new String[] { "f", "a.pdf" })).containsKey("marks"), "a typed line has none");
+    }
+
+    /** 2.1.114: a spoken to-do names its recording, too – it stays a task, also read again from the disk; an Autark that takes no such words gets the line without them. */
+    private static void spokenInTask(File folder) throws Exception {
+        String name = BubbleChat.dictationName(2000, 1), line = "fahr nach Verona";
+        for (boolean older : new boolean[] { false, true }) {
+            File place = new File(folder, older ? "older" : "now");
+            Outbox.Entry entry = new Outbox(place).putAll(HERE, line, List.of(new Outbox.Part(name, "audio/wav", new byte[] {2})), 1,
+                    Json.map("spoken", List.of(BubbleChat.spokenAt(line, line, name)))).get(0);
+            check("task".equals(entry.kind), "a task: " + entry.kind);
+            List<Map<String, Object>> sent = new ArrayList<>();
+            Outbox.Round round = new Outbox(place).round((method, params) -> { // a new process
+                if (!method.equals("tasks.addLine")) return Json.map("received", 1, "file", Json.map("id", "file_1"));
+                sent.add(params);
+                if (older && params.containsKey("marks")) throw new Outbox.Refused("Unknown parameter marks.", "bad_request");
+                return Json.map("tasks", List.of(Json.map("id", "task_1")), "failed", List.of());
+            }, HERE);
+            check(round.sent.size() == 1 && sent.size() == (older ? 2 : 1), "it went out: " + sent);
+            Map<?, ?> take = (Map<?, ?>) ((List<?>) ((Map<?, ?>) sent.get(0).get("marks")).get("dictated")).get(0);
+            check("file_1".equals(take.get("file")) && ((Number) take.get("end")).intValue() == line.length(), "the recording and its words: " + take);
+            Map<String, Object> last = sent.get(sent.size() - 1);
+            check(last.containsKey("marks") != older && last.containsKey("attachments") && line.equals(last.get("text")) && "phone".equals(last.get("from")), "the words and the sound either way: " + last);
+        }
     }
 
     /** Files of a chat line: an id Autark no longer knows goes up again once; more than one line takes go behind it in the same chat. */

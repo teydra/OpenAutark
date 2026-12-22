@@ -71,7 +71,7 @@ test('words the person changed stay theirs, and so does a line that is being giv
   better.resolve({ text: 'Ruf den Tomasz an.' });
   await settle();
   assert.equal(line.text.peek(), 'ruf den Tommy an');
-  assert.deepEqual(await lineSounds(line.text.peek()), [], 'its sound no longer says what stands there');
+  assert.deepEqual(await lineSounds(line.text.peek()), { files: [] }, 'its sound no longer says what stands there');
 
   better = Promise.withResolvers();
   clearLine(line);
@@ -88,11 +88,22 @@ test('the recording goes with the task, also under its better words, uploaded on
   await settle();
   const text = line.text.peek();
   assert.equal(text, 'Kauf Hafermilch');
-  const [sound] = await lineSounds(text);
+  const { files: [sound], marks } = await lineSounds(text);
   assert.equal(sound?.mime, 'audio/wav');
+  assert.deepEqual(marks, { dictated: [{ start: 0, end: text.length, file: sound.fileId }] });
   assert.equal(new Set(calls.filter((call) => call.method.startsWith('files.upload')).map((call) => JSON.stringify(call.params))).size, calls.filter((call) => call.method.startsWith('files.upload')).length, 'no piece twice');
   dropLineTakes(text);
-  assert.deepEqual(await lineSounds(text), []);
+  assert.deepEqual(await lineSounds(text), { files: [] });
+});
+
+test('a line given before its better words came says which words are spoken, so the PC writes them anew', async () => {
+  line.text.value = 'Montag:';
+  await speak('ruf den thomas an');
+  const text = line.text.peek();
+  const { files, marks } = await lineSounds(text);
+  assert.equal(files.length, 1);
+  const [{ start, end, file, best }] = marks!.dictated!;
+  assert.deepEqual([text.slice(start, end), file, best], ['ruf den thomas an', files[0].fileId, undefined]);
 });
 
 test('the feedback form: its take\'s sound is not asked for, no hearing model hears it', async () => {

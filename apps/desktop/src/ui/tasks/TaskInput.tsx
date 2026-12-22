@@ -74,7 +74,8 @@ export function TaskInput(props: { scope: PageScope }) {
     if (!line.text.peek().trim() && !line.files.peek().length) return false;
     setBusy(true);
     const [given0, files0] = [line.text.peek(), line.files.peek()];
-    const sent = await sendLine(given0, line.choice.peek(), [...files0, ...await lineSounds(given0)]);
+    const sound = await lineSounds(given0);
+    const sent = await sendLine(given0, line.choice.peek(), [...files0, ...sound.files], sound.marks);
     if (sent) {
       if (!sent.keepFiles) dropLineTakes(given0);
       const others = sent.tasks.filter((task) => !isMine(task));

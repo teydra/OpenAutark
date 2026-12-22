@@ -5,6 +5,7 @@
 // Joins Methods by module augmentation.
 // Owns: the shapes only. Never: behaviour or a second task store.
 
+import type { TextMarks } from '../voice/marks.ts';
 import type { TaskView } from './tasks.ts';
 
 /**
@@ -71,6 +72,8 @@ export interface AddLineParams {
   dropped?: string[];
   /** Where the line comes from (see LineFrom); none: typed. */
   from?: LineFrom;
+  /** 2.1.114: which words were spoken with which of `attachments` (`dictated` spans of `text`): the hearing model writes them anew, and the to-do's title follows. */
+  marks?: TextMarks;
 }
 
 /**

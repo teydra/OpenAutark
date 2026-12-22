@@ -3634,7 +3634,7 @@ final class TodoButton {
             if (at != null) spoken.add(at);
         }
         Map<String, Object> chat = to == null ? null : BubbleNow.to(to);
-        if (chat != null && !spoken.isEmpty()) chat.put("spoken", spoken);
+        if (!spoken.isEmpty()) { if (chat == null) chat = Json.map("spoken", spoken); else chat.put("spoken", spoken); }
         return outbox.putAll(company, body, parts, System.currentTimeMillis(), chat).get(0);
     }
 

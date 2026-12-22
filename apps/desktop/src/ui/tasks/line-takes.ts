@@ -9,6 +9,7 @@
 import type { Attachment } from '../../shared/model/chat.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { choiceAfterEdit } from '../../shared/model/task-line.ts';
+import type { TextMarks } from '../../shared/voice/marks.ts';
 import { putSpan } from '../../shared/voice/span-text.ts';
 import { swapWords, whenComposed } from '../chat/composer/take-targets.ts';
 import { bestWords, takeFile, type TakeSound } from '../lib/best-words.ts';
@@ -17,8 +18,8 @@ import type { TakeFile } from '../lib/dictation.ts';
 import { spokenFrom } from '../lib/spoken-from.ts';
 import { micKey, type Line } from './page-state.ts';
 
-/** `words`: how the take reads in the line now. */
-interface LineTake extends TakeSound { words: string }
+/** `words`: how the take reads in the line now; `best`: this phone asked the hearing model itself, no PC needs to. */
+interface LineTake extends TakeSound { words: string; best?: true }
 
 let takes: LineTake[] = [];
 
@@ -48,7 +49,7 @@ async function better(line: Line, take: LineTake): Promise<void> {
     const typed = [text.slice(0, at.start), text.slice(at.end)].map((part) => part.trim()).filter(Boolean).join(' … ').slice(0, 2000);
     return { fast: take.words, from, ...(typed ? { typed } : {}) };
   });
-  if (best) whenComposed(micKey('main'), () => whenComposed(micKey('pane'), () => replace(line, take, best.text)));
+  if (best) whenComposed(micKey('main'), () => whenComposed(micKey('pane'), () => { if (best.here) take.best = true; replace(line, take, best.text); }));
 }
 
 function replace(line: Line, take: LineTake, words: string): void {
@@ -66,13 +67,20 @@ function replace(line: Line, take: LineTake, words: string): void {
   line.text.value = next;
 }
 
-/** The recordings of the words that stand in `text`, uploaded, for the task made of it. */
-export async function lineSounds(text: string): Promise<Attachment[]> {
+/**
+ * The recordings of the words that stand in `text`, uploaded, for the task made of it, and which words each one holds: a line
+ * given before its better words came gets them on the PC (runtime/voice/retake.ts), and its title with them.
+ */
+export async function lineSounds(text: string): Promise<{ files: Attachment[]; marks?: TextMarks }> {
   const late = new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), SOUND_WAIT_MS); });
-  const files = await Promise.all(takes.filter((take) => place(text, take)).map((take) => Promise.race([takeFile(take).catch(() => undefined), late])));
-  return files.filter((file): file is Attachment => file !== undefined);
+  const standing = takes.flatMap((take) => { const at = place(text, take); return at ? [{ take, at }] : []; });
+  const heard = await Promise.all(standing.map(async ({ take, at }) => {
+    const file = await Promise.race([takeFile(take).catch(() => undefined), late]);
+    return file ? [{ file, span: { ...at, file: file.fileId, ...(take.best ? { best: true as const } : {}) } }] : [];
+  }));
+  const files = heard.flat().map((one) => one.file);
+  return files.length ? { files, marks: { dictated: heard.flat().map((one) => one.span) } } : { files };
 }
-
 /** The line was given: its takes are done. */
 export function dropLineTakes(text: string): void {
   takes = takes.filter((take) => !place(text, take));

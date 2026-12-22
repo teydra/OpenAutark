@@ -135,6 +135,32 @@ test('a word being composed in the field is finished before the better words com
   leave();
 });
 
+test('Android: the word its keyboard keeps open at the caret holds the better words back only while it is being typed', async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Linux; Android 14)' }, configurable: true });
+  try {
+    best = async () => ({ text: 'Better words' });
+    const name = take('ch_gboard', 'first words');
+    const { area, leave } = field('ch_gboard');
+    area.dispatchEvent(new Event('compositionstart')); // the keyboard marks the word the caret stands in; nothing was typed
+    await betterWords('ch_gboard', name);
+    assert.equal(text('ch_gboard'), 'Better words');
+    leave();
+
+    const second = take('ch_typing', 'first words');
+    const typing = field('ch_typing');
+    typing.area.dispatchEvent(new Event('compositionstart'));
+    type('ch_typing', ' da');
+    typing.area.value = text('ch_typing');
+    typing.area.dispatchEvent(new Event('input'));
+    await betterWords('ch_typing', second);
+    assert.equal(text('ch_typing'), 'First words da', 'the word is just being typed');
+    await new Promise((resolve) => setTimeout(resolve, 1_700));
+    assert.equal(text('ch_typing'), 'Better words da', 'it rests, though the keyboard never ended it');
+    typing.leave();
+  } finally { if (before) Object.defineProperty(globalThis, 'navigator', before); }
+});
+
 test('a take recorded meanwhile keeps its place when an earlier one gets its better words', async () => {
   let give!: (value: unknown) => void;
   best = () => new Promise((resolve) => { give = resolve; });

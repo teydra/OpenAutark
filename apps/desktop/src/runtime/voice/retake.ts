@@ -36,6 +36,7 @@ import { putSpan } from '../../shared/voice/span-text.ts';
 import type { SpokenFrom } from '../../shared/voice/spoken-from.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
+import { namesFollow } from '../tasks/spoken-title.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -160,8 +161,7 @@ export class VoiceRetake {
     this.listener = listener;
     const s = services();
     retakes.set(s, this);
-    s.bus.on('message.created', (message) => { this.start(message); });
-    s.bus.on('message.updated', (message) => { this.start(message); }); // a recording's body written by media/dictation.ts
+    for (const event of ['message.created', 'message.updated'] as const) s.bus.on(event, (message) => { this.start(message); }); // updated: a recording's body written by media/dictation.ts
   }
 
   /** The message would be heard again here and now (cheap, no network): its delivery may wait for it. */
@@ -443,6 +443,7 @@ export class VoiceRetake {
     message.body = body;
     message.meta = { ...meta, ...(dictation ? { dictation: { ...(dictation as object), retake: true } } : {}), ...(kept ? { marks: kept } : {}) } as Message['meta'];
     repo.update(message);
+    namesFollow(s, message, spoken.body);
     s.bus.emit('message.updated', message);
     return message;
   }

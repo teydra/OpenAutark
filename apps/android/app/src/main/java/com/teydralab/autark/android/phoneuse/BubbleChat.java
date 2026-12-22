@@ -116,12 +116,16 @@ final class BubbleChat {
     static final String HOLD_LINE = "phoneUse.line";
 
     /** tasks.addLine's params: the person's words (whole), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
-    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) {
+    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) { return addLine(text, clientId, attachments, null); }
+
+    /** `spoken`: as chatLine's; the to-do's title follows the better words, too. */
+    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments, Object spoken) {
         Map<String, Object> params = new LinkedHashMap<>();
         String words = text == null ? "" : text;
         params.put("text", words);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
         putFiles(params, attachments);
+        putSpoken(params, attachments, spoken);
         params.put("from", FROM);
         return params;
     }
@@ -148,6 +152,13 @@ final class BubbleChat {
         params.put("body", text == null ? "" : text);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
         putFiles(params, attachments);
+        putSpoken(params, attachments, spoken);
+        params.put("via", FROM);
+        return params;
+    }
+
+    /** The spoken words with the ids their recordings got. */
+    private static void putSpoken(Map<String, Object> params, List<String[]> attachments, Object spoken) {
         List<Object> takes = new ArrayList<>();
         for (Object one : spoken instanceof List ? (List<?>) spoken : new ArrayList<>()) {
             if (!(one instanceof Map)) continue;
@@ -157,11 +168,9 @@ final class BubbleChat {
             }
         }
         if (!takes.isEmpty()) params.put("marks", Json.map("dictated", takes));
-        params.put("via", FROM);
-        return params;
     }
 
-    /** Where the words of the recording `name` stand in the line, for chatLine; null: they do not. */
+    /** Where the words of the recording `name` stand in the line, for chatLine and addLine; null: they do not. */
     static Map<String, Object> spokenAt(String line, String words, String name) {
         int start = line == null ? -1 : line.indexOf(words);
         return start < 0 ? null : Json.map("name", name, "start", (long) start, "end", (long) (start + words.length()));
