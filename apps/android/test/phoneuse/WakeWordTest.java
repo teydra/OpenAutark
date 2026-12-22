@@ -173,7 +173,7 @@ public final class WakeWordTest {
         check(part(button, "    private void sync() {", "boolean locked").contains("if (UseLink.linked() == null && Hotword.on(service)) MainActivity.linkBehind(service);"),
                 "after a restart the link stands without the app's screen");
         String behind = part(source("app/src/main/java/com/teydralab/autark/android/MainActivity.java"), "    public static void linkBehind(", "CompanyLink.open(");
-        check(behind.contains("if (!LinkRule.opens(rows, journal(app), CompanyLink.wishes(app).unfinished(), deleting, CrashReport.recent(app))) return;"),
+        check(behind.contains("if (!LinkRule.opens(rows, journal(app), leaving, deleting, pause > 0)) {"),
                 "but never to a company the person deleted here or left on all their devices");
         check(hotword.contains("public static boolean ready(Context context) { return on(context) && Mic.allowed(context) && there(context); }")
                 && port.contains("put(\"on\", Hotword.ready(activity))") && hotword.contains("KeepAlive.hotword(context, ready(context));"),
