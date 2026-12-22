@@ -5,6 +5,7 @@
 // it, except our own: 'autark.output_cut' (a stop) mutes the voice here, 'autark.voice_ended' ends the leg,
 // 'autark.voice_renew' offers again on a fresh peer connection over the same microphone, 'autark.mouth' opens or closes an
 // agent's own voice beside this one (mouth-leg.ts; a stop never mutes a mouth). This connection stays the call's one ear.
+// Sound that no longer comes out here is noticed (playback.ts), told to the runtime (PLAYBACK) and played anew.
 // Mute disables the microphone track; the meters read microphone and voice through analysers; realtimePhase turns 'listening'
 // once the connection is up. The leg ends when its connection fails, the call is gone from calls.live, or another device holds
 // it (TAKEN_OVER). No trickle: the offer goes out once gathering completes or after GATHER_MS.
@@ -14,7 +15,7 @@
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
-import { MOUTH, OUTPUT_CUT } from '../../../shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import type { rpc } from '../../lib/rpc.ts';
@@ -22,6 +23,8 @@ import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { closePeer, Mouths, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
+import type { PhoneSound } from './phone-sound.ts';
+import { PlaybackWatch, type Repair } from './playback.ts';
 import { METER_MS } from './speaking.ts';
 import type { VoiceTap } from './voice-out.ts';
 import { followCallVolume } from './call-volume.ts';
@@ -32,6 +35,8 @@ export const GATHER_MS = 1_000;
 const QUIET_MS = 600;
 /** A call that left calls.live for this long has ended (one missed list is no end). */
 const GONE_MS = 2_500;
+/** The runtime ends a cut after CUT_MAX_MS; this much later its word was lost on the way and the voice plays again. */
+const CUT_LOST_MS = 2_000;
 
 /** The part of RTCPeerConnection the leg uses (the browser's, or a test's fake). */
 export interface LegPeer {
@@ -46,13 +51,15 @@ export interface LegPeer {
   createOffer(): Promise<{ type: string; sdp?: string }>;
   setLocalDescription(description: { type: string; sdp?: string }): Promise<void>;
   setRemoteDescription(description: { type: 'answer'; sdp: string }): Promise<void>;
+  /** What the connection counts (playback.ts reads the samples played); absent: nothing is judged. */
+  getStats?(): Promise<{ forEach(fn: (one: { type?: string; kind?: string; totalSamplesReceived?: number }) => void): void }>;
   close(): void;
 }
 
 export interface LegChannel { readonly readyState: string; send(data: string): void; close(): void }
 
 /** The audio element the voice plays on. */
-export interface LegAudio { srcObject: MediaStream | null; muted: boolean; autoplay: boolean; play(): Promise<void>; pause(): void; setSinkId?(id: string): Promise<void> }
+export interface LegAudio { srcObject: MediaStream | null; muted: boolean; autoplay: boolean; readonly paused?: boolean; readonly error?: unknown; play(): Promise<void>; pause(): void; setSinkId?(id: string): Promise<void> }
 
 /** Reads a stream's level 0..1 (an AnalyserNode on the tap's output, or a test's fake). */
 export { analyserMeter, METER_MS } from './speaking.ts';
@@ -68,6 +75,8 @@ export interface MediaLegDeps {
   meter(stream: MediaStream): LevelReader | null;
   /** Sends a voice that plays here on to the people in the call (voice-out.ts); absent: nobody is there to hear it. */
   relay?(stream: MediaStream): VoiceTap | null;
+  /** The phone's own word on the sound (phone-sound.ts); absent: no phone. */
+  phone?: PhoneSound;
   /** The running and ringing calls (call-notices.ts liveCalls). */
   calls(): readonly LiveCall[];
   watchCalls(fn: () => void): () => void;
@@ -93,6 +102,7 @@ export class MediaLeg {
   private stream: MediaStream | null = null;
   private audio: LegAudio | null = null;
   private cut = false;
+  private cutAt = 0;
   private connected = false;
   private closed = false;
   /** Hung up: the connection lingers for the last words (hangUp), nothing else happens on it. */
@@ -109,6 +119,7 @@ export class MediaLeg {
   private readonly off: Array<() => void> = [];
   /** The agents' own voices beside the shared one (F3). */
   private readonly mouths: Mouths;
+  private readonly playback: PlaybackWatch;
 
   /** `holder`: this device as the call names it (calls.start's holder). */
   constructor(callId: string, holder: string, deps: MediaLegDeps, events: LegEvents) {
@@ -117,6 +128,14 @@ export class MediaLeg {
     this.deps = deps;
     this.events = events;
     this.mouths = new Mouths(callId, deps, (pc) => this.offerSdp(pc));
+    this.playback = new PlaybackWatch({
+      now: deps.now,
+      changed: (still, ms, by) => {
+        this.tell({ type: PLAYBACK, still, ms: Math.round(ms), ...(by ? { by } : {}) } satisfies PlaybackEvent);
+        if (still) deps.phone?.mend('still');
+      },
+      repair: (step) => { void this.replay(step); },
+    });
   }
 
   /** Opens the microphone, offers, and plays the answer; throws when the voice cannot connect (the caller falls back). */
@@ -150,6 +169,13 @@ export class MediaLeg {
       d.every(METER_MS, () => this.measure()),
       d.watchCalls(() => this.watch()),
     );
+    if (d.phone) this.off.push(d.phone.watch((state) => this.tell({ ...state, type: PHONE_SOUND })));
+    d.phone?.mend('connected'); // opening the microphone may have moved the sound
+  }
+
+  /** A word to the runtime about the voice's sound here. */
+  private tell(event: Record<string, unknown>): void {
+    void this.deps.call('calls.voiceEvents', { callId: this.callId, events: [event] }).catch(() => undefined); // an older PC drops it
   }
 
   /** Another microphone during the call (remembered for the next one too). */
@@ -194,16 +220,35 @@ export class MediaLeg {
   /** The voice's audio of the leg's peer connection plays (a renewed one's replaces the old). */
   private track(pc: LegPeer, event: { streams: readonly MediaStream[] }): void {
     const remote = event.streams[0] ?? null;
-    const audio = this.audio;
-    if (!remote || !audio || this.closed || this.pc !== pc) return;
-    audio.srcObject = remote;
-    audio.muted = this.cut;
-    followCallVolume(audio); // at the call's level (call-volume.ts, 8-1.18)
-    void audio.play().catch(() => undefined);
+    if (!remote || !this.audio || this.closed || this.pc !== pc) return;
+    this.play(this.audio, remote);
     this.voiceLevel = this.deps.meter(remote);
     this.tap?.off();
     this.tap = this.deps.relay?.(remote) ?? null;
     this.tap?.mute(this.cut);
+  }
+
+  private play(audio: LegAudio, voice: MediaStream): void {
+    audio.srcObject = voice;
+    audio.muted = this.cut;
+    followCallVolume(audio); // at the call's level (call-volume.ts, 8-1.18)
+    void audio.play().catch(() => undefined);
+  }
+
+  /** The voice's sound stood still: it plays anew, on the same element or a fresh one. The voice itself goes on. */
+  private async replay(step: Repair): Promise<void> {
+    const old = this.audio;
+    const voice = old?.srcObject;
+    if (!old || !voice || this.closed || this.hung) return;
+    silence(old);
+    if (step === 'element') {
+      this.audio = this.deps.audio();
+      this.audio.autoplay = true;
+      const output = audioChoice().output;
+      if (output) await this.sink(output);
+      if (this.closed) return;
+    }
+    if (this.audio && !this.audio.srcObject) this.play(this.audio, voice);
   }
 
   /**
@@ -217,7 +262,8 @@ export class MediaLeg {
     const pc = this.deps.peer();
     try {
       for (const track of this.stream.getAudioTracks()) pc.addTrack(track, this.stream);
-      pc.ontrack = (event) => this.track(pc, event);
+      const tracks: Array<Parameters<NonNullable<LegPeer['ontrack']>>[0]> = []; // they come while the answer is set, before it takes over
+      pc.ontrack = (event) => { if (this.pc === pc) this.track(pc, event); else tracks.push(event); };
       const channel = pc.createDataChannel('oai-events', { ordered: true });
       pc.onconnectionstatechange = () => { if (this.pc === pc) this.state(pc.connectionState); };
       const sdp = await this.offerSdp(pc);
@@ -228,6 +274,7 @@ export class MediaLeg {
       this.pc = pc;
       this.channel = channel;
       this.connected = pc.connectionState === 'connected';
+      for (const event of tracks) this.track(pc, event);
     } catch {
       closePeer(pc);
     } finally {
@@ -243,9 +290,7 @@ export class MediaLeg {
     if (this.closed || this.hung) return;
     this.hung = true;
     for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = false;
-    this.cut = true;
-    if (this.audio) this.audio.muted = true;
-    this.tap?.mute(true);
+    this.mute(true);
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } } // the mute effect would enable the track again
     this.mouths.closeAll(); // they heard nothing: no last words to wait for
     micMeter.clear();
@@ -287,9 +332,7 @@ export class MediaLeg {
     const agentId = typeof one.agentId === 'string' ? one.agentId : '';
     if (one.type === MOUTH) { if (agentId) this.mouths.turn(agentId, one.open === true, this.stream); return; }
     if (one.type === OUTPUT_CUT) {
-      this.cut = one.on === true;
-      if (this.audio) this.audio.muted = this.cut;
-      this.tap?.mute(this.cut);
+      this.mute(one.on === true);
       if (this.cut) { playMeter.clear(); this.speak(false); }
       return;
     }
@@ -298,6 +341,13 @@ export class MediaLeg {
     // the runtime found the shared voice mute: offer again (a mouth is never renewed – the runtime closes it)
     if (one.type === VOICE_RENEW) { if (!agentId) void this.renew(); return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
+  }
+
+  private mute(on: boolean): void {
+    this.cut = on;
+    this.cutAt = this.deps.now();
+    if (this.audio) this.audio.muted = on;
+    this.tap?.mute(on);
   }
 
   private state(state: string): void {
@@ -327,6 +377,9 @@ export class MediaLeg {
     if (this.closed) return;
     const now = this.deps.now();
     if (this.goneAt) this.watch();
+    if (this.cut && now - this.cutAt >= CUT_MAX_MS + CUT_LOST_MS) this.mute(false);
+    if (this.connected && !this.cut && !this.renewing && this.pc && this.audio?.srcObject) this.playback.tick(this.pc, this.audio);
+    this.mouths.look();
     const mic = callMuted.peek() ? 0 : (this.micLevel?.() ?? 0);
     micMeter.push(mic, now);
     // the loudest voice playing: the shared one or a mouth

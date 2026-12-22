@@ -11,9 +11,11 @@ import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
 import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
-import { MOUTH, OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import type { PhoneSound } from '../../../src/ui/chat/call/phone-sound.ts';
+import { LOOK_MS } from '../../../src/ui/chat/call/playback.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { LiveFailed, legConnecting, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { phaseOf, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
@@ -48,13 +50,21 @@ class FakePeer implements LegPeer {
   createDataChannel(label: string) { const channel = new FakeChannel(); this.channels.push({ label, channel }); return channel; }
   async createOffer() { return { type: 'offer', sdp: 'v=0\r\no=- offer' }; }
   async setLocalDescription(description: { type: string; sdp?: string }) { this.localDescription = { sdp: description.sdp ?? '' }; }
-  async setRemoteDescription(description: { type: 'answer'; sdp: string }) { this.remote = description; }
+  /** Set: the answer brings the voice's track, as in a browser – while setRemoteDescription still runs, never after it. */
+  voice?: FakeStream;
+  async setRemoteDescription(description: { type: 'answer'; sdp: string }) {
+    this.remote = description;
+    if (this.voice) this.ontrack?.({ track: this.voice.tracks[0] as unknown as MediaStreamTrack, streams: [this.voice as unknown as MediaStream] });
+  }
+  /** The voice's samples the output took; unset: this browser does not count them. */
+  samples?: number;
+  async getStats() { return this.samples === undefined ? [] : [{ type: 'transport' }, { type: 'inbound-rtp', kind: 'audio', totalSamplesReceived: this.samples }]; }
   close() { this.closed = true; }
   state(next: string) { this.connectionState = next; this.onconnectionstatechange?.(); }
 }
-class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; muted = false; autoplay = false; played = 0; paused = false; sink?: string; async play() { this.played++; } pause() { this.paused = true; } async setSinkId(id: string) { this.sink = id; } }
+class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; muted = false; autoplay = false; played = 0; paused = false; error: unknown = null; sink?: string; async play() { this.played++; this.paused = false; } pause() { this.paused = true; } async setSinkId(id: string) { this.sink = id; } }
 
-function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket' } = {}) {
+function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket'; phone?: PhoneSound } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const listeners = new Map<string, (data: unknown) => void>();
   const peer = new FakePeer();
@@ -76,6 +86,7 @@ function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?:
     peer: () => peer,
     mic: async (constraints) => { const stream = new FakeStream(); mics.push({ constraints, stream }); return stream as unknown as MediaStream; },
     audio: () => audio,
+    phone: options.phone,
     meter: (stream) => () => (mics.some((one) => (one.stream as unknown) === stream) ? levels.mic : levels.voice),
     calls: () => live.calls,
     watchCalls: (fn) => { watcher = fn; return () => { watcher = undefined; }; },
@@ -142,6 +153,21 @@ test('media leg: a stop mutes the voice here and never reaches the provider; oth
   assert.equal(h.listeners.has('calls.voiceControl'), false);
 });
 
+test('media leg: a cut whose end never reaches this device ends here by itself, and a renewed cut counts anew', async () => {
+  const h = harness();
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  const cut = () => h.listeners.get('calls.voiceControl')!({ callId: CALL, event: { type: OUTPUT_CUT, on: true } });
+  const pass = (ms: number) => { h.clock.now += ms; h.tick(); };
+  cut();
+  pass(CUT_MAX_MS - 1_000);
+  cut(); // stopped again: the runtime's own limit starts anew
+  pass(CUT_MAX_MS);
+  assert.equal(h.audio.muted, true, 'the runtime ends its cut first');
+  pass(5_000);
+  assert.equal(h.audio.muted, false, 'the link dropped its word: the call must not stay silent for that');
+  leg.stop();
+});
 test('media leg: the runtime says the live voice ended – the leg ends with that reason and nothing goes to the provider', async () => {
   const h = harness();
   const e = events();
@@ -323,6 +349,39 @@ test('media leg: a mute voice (autark.voice_renew) – a fresh connection on the
   leg.stop();
 });
 
+test('media leg: a renewed voice is heard – its track comes with the answer, before the new connection has taken over', async () => {
+  const h = harness();
+  const peers: FakePeer[] = [];
+  h.deps.peer = () => { const one = peers.length ? new FakePeer() : h.peer; one.voice = new FakeStream(); peers.push(one); return one; };
+  const e = events();
+  const leg = new MediaLeg(CALL, ME, h.deps, e.events);
+  await leg.start();
+  assert.equal(h.audio.srcObject, h.peer.voice, 'the first voice plays');
+  h.peer.state('connected');
+  h.listeners.get('calls.voiceControl')!({ callId: CALL, event: { type: VOICE_RENEW } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.peer.closed, true);
+  assert.equal(h.audio.srcObject, peers[1].voice, 'the new voice plays, not the closed connection\'s');
+  assert.equal(h.audio.played, 2);
+  leg.stop();
+});
+
+test('media leg: a renewal the provider refuses leaves the old voice playing', async () => {
+  let offers = 0;
+  const h = harness({ answer: async () => { if (++offers > 1) throw new Error('refused'); return { sdp: 'v=0\r\no=- answer' }; } });
+  const peers: FakePeer[] = [];
+  h.deps.peer = () => { const one = peers.length ? new FakePeer() : h.peer; one.voice = new FakeStream(); peers.push(one); return one; };
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  h.peer.state('connected');
+  h.listeners.get('calls.voiceControl')!({ callId: CALL, event: { type: VOICE_RENEW } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(peers[1].closed, true);
+  assert.equal(h.peer.closed, false);
+  assert.equal(h.audio.srcObject, h.peer.voice);
+  leg.stop();
+});
+
 test('audio choice: one key, defaults stay absent, a bad value is ignored', async () => {
   const map = new Map<string, string>();
   const store: ChoiceStore = { getItem: (key) => map.get(key) ?? null, setItem: (key, value) => { map.set(key, value); } };
@@ -492,7 +551,7 @@ test('mouth: a refused offer or a lost connection drops the mouth quietly and te
   m.peers[2].state('failed');
   assert.equal(m.peers[2].closed, true);
   assert.deepEqual(m.e.ends, [], 'a mouth\'s lost connection is not the call\'s');
-  assert.deepEqual(told().slice(before), [{ callId: CALL, agentId: AVA, events: [{ type: 'session.closed', reason: 'its connection on the device was lost' }] }], 'the runtime closes the session nobody hears');
+  assert.deepEqual(told().slice(before), [{ callId: CALL, agentId: AVA, events: [{ type: 'session.closed', reason: 'its connection or sound on the device was lost' }] }], 'the runtime closes the session nobody hears');
   await m.mouth(AVA);
   assert.equal(m.peers.length, 4);
   m.leg.stop();
@@ -571,4 +630,111 @@ test('Meetings v2: the voice that plays here is also sent on – mouths too; a s
   leg.stop();
   assert.equal(taps[0].off, true);
   callMuted.value = false;
+});
+
+// ------------------------------------------------------------------ sound that no longer comes out here (playback.ts)
+
+/** A connected leg whose output takes samples (`plays`: per look) – and one look later. */
+async function withSound(phone?: PhoneSound) {
+  const m = await withMouths({ phone });
+  const voice = m.voiceOn(0);
+  m.h.peer.samples = 0;
+  m.h.peer.state('connected');
+  const look = async (plays: boolean, ms = LOOK_MS) => { m.h.clock.now += ms; if (plays) m.peers[0].samples! += 48_000; m.h.tick(); await settle(); };
+  const told = () => m.h.calls.filter((one) => one.method === 'calls.voiceEvents').flatMap((one) => one.params.events as Array<Record<string, unknown>>);
+  await look(true);
+  return { ...m, voice, look, told };
+}
+
+test('playback: the output stops taking the voice – the runtime is told, the voice plays anew, then on a fresh element, until it is heard again', async () => {
+  const s = await withSound();
+  await s.look(true);
+  await s.look(false);
+  assert.deepEqual(s.told(), [], 'one look without a new sample is no silence yet');
+  await s.look(false);
+  assert.deepEqual(s.told(), [{ type: PLAYBACK, still: true, ms: 2 * LOOK_MS }]);
+  assert.equal(s.audios.length, 1);
+  assert.equal(s.audios[0].played, 2, 'the same element first');
+  assert.equal(s.audios[0].srcObject, s.voice);
+  await s.look(false);
+  assert.equal(s.audios.length, 1, 'the repair gets its time');
+  await s.look(false);
+  assert.equal(s.audios.length, 2, 'then a fresh element');
+  assert.equal(s.audios[0].srcObject, null);
+  assert.equal(s.audios[1].srcObject, s.voice);
+  assert.equal(s.audios[1].autoplay, true);
+  await s.look(true);
+  assert.deepEqual(s.told().at(-1), { type: PLAYBACK, still: false, ms: 5 * LOOK_MS, by: 'element' });
+  await s.look(true);
+  assert.equal(s.told().length, 2, 'each change is told once');
+  assert.equal(s.peers.length, 1, 'the voice itself, and what it remembers of the call, stays');
+  assert.deepEqual(s.e.ends, []);
+  s.leg.stop();
+});
+
+test('playback: repairs that do not help come more and more rarely', async () => {
+  const s = await withSound();
+  for (let i = 0; i < 150; i++) await s.look(false); // five minutes
+  const repairs = s.audios.length - 1 + s.audios.reduce((sum, one) => sum + one.played - 1, 0);
+  assert.ok(repairs >= 8 && repairs <= 16, String(repairs));
+  assert.equal(s.told().length, 1);
+  s.leg.stop();
+});
+
+test('playback: an element that failed or was paused is silence at once', async () => {
+  for (const broken of [{ error: { code: 3 } }, { paused: true }]) {
+    const s = await withSound();
+    Object.assign(s.audios[0], broken);
+    await s.look(true);
+    assert.equal(s.told()[0]?.still, true);
+    assert.equal(s.audios[0].played, 2);
+    s.leg.stop();
+  }
+});
+
+test('playback: a quiet voice, a page that slept, a stop and a browser without the count are no silence', async () => {
+  const s = await withSound();
+  await s.look(true);
+  await s.look(false, 600_000); // display off: the page did not look for ten minutes
+  await s.look(true);
+  s.control({ type: OUTPUT_CUT, on: true });
+  for (let i = 0; i < 4; i++) await s.look(false);
+  s.control({ type: OUTPUT_CUT, on: false });
+  await s.look(true);
+  s.peers[0].samples = undefined;
+  for (let i = 0; i < 4; i++) await s.look(false);
+  assert.deepEqual(s.told(), []);
+  assert.equal(s.audios[0].played, 1);
+  s.leg.stop();
+});
+
+test('playback: on a phone its app takes the sound back when the voice connected and when it stands still, and what it says goes to the PC', async () => {
+  const asked: string[] = [];
+  let say: ((state: Record<string, unknown>) => void) | undefined;
+  const s = await withSound({ watch: (fn) => { say = fn; return () => { say = undefined; }; }, mend: (why) => { asked.push(why); } });
+  assert.deepEqual(asked, ['connected']);
+  say?.({ why: 'focus', focus: 'lost', type: 'session.closed' });
+  assert.deepEqual(s.told(), [{ why: 'focus', focus: 'lost', type: PHONE_SOUND }]);
+  await s.look(false);
+  await s.look(false);
+  assert.deepEqual(asked, ['connected', 'still']);
+  await s.look(true);
+  assert.deepEqual(asked, ['connected', 'still'], 'heard again: nothing to take back');
+  s.leg.stop();
+  assert.equal(say, undefined);
+});
+
+test('playback: a mouth nobody hears goes, and the runtime lets the shared voice speak for its agent', async () => {
+  const s = await withSound();
+  await s.mouth(AVA);
+  s.voiceOn(1);
+  s.peers[1].samples = 0;
+  s.peers[1].state('connected');
+  for (let i = 0; i < 2; i++) { s.peers[1].samples! += 48_000; await s.look(true); }
+  assert.equal(s.peers[1].closed, false);
+  for (let i = 0; i < 2; i++) await s.look(true);
+  assert.equal(s.peers[1].closed, true);
+  assert.equal(s.told().at(-1)?.type, 'session.closed');
+  assert.equal(s.h.peer.closed, false);
+  s.leg.stop();
 });

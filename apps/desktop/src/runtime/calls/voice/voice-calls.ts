@@ -28,7 +28,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
-import { MOUTH, OUTPUT_CUT, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer } from '../../../shared/model/call-live.ts';
+import { MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import { PERSON_CAN_ACT } from '../../../shared/model/voice-line.ts';
 import type { Message } from '../../../shared/model/chat.ts';
@@ -187,17 +187,26 @@ export class VoiceCalls {
   cut(callId: string, on: boolean): void {
     const held = this.voice(callId);
     if (!held || held.closed) return;
+    quiet(() => this.s.log.info('call voice cut', { callId, on }), undefined);
     for (const listener of this.cutters.get(callId) ?? []) { try { listener(on); } catch { /* its own */ } }
     this.control(held, { type: OUTPUT_CUT, on });
   }
 
-  /** calls.voiceEvents: events of a voice from the device that holds it – today that its connection there is gone (session.closed); `agentId`: of that mouth only. */
+  /** calls.voiceEvents: events of a voice from the device that holds it – its connection there is gone (session.closed), its sound stands still or plays again (PLAYBACK), or how the phone's sound stands (PHONE_SOUND: for the log alone); `agentId`: of that mouth only. */
   relayed(callId: string, legKey: string, events: unknown[], agentId?: string): void {
     const open = this.voices(callId).filter((one) => !one.closed && (!agentId || one.key === agentId));
     if (!open.length) throw new WorkforceError('not_found', 'No live voice runs in this call.', { details: { callId } });
     const held = open.find((one) => one.leg === legKey && one.key === SHARED_VOICE) ?? open.find((one) => one.leg === legKey);
     if (!held) throw new WorkforceError('forbidden', 'Another device holds this call\'s audio.');
-    for (const event of events.slice(0, 200)) if (event && typeof event === 'object') held.session?.feed?.(event as Record<string, unknown>);
+    for (const event of events.slice(0, 200) as Array<Record<string, unknown> | null>) {
+      if (!event || typeof event !== 'object') continue;
+      if (event.type === PHONE_SOUND) {
+        quiet(() => this.s.log.info('call phone sound', { callId, ...Object.fromEntries(PHONE_SOUND_KEYS.map((key) => [key, String(event[key] ?? '').slice(0, 60)])) }), undefined);
+        continue;
+      }
+      if (event.type === PLAYBACK) quiet(() => this.s.log.warn('call voice playback', { callId, still: event.still === true, ms: Number(event.ms) || 0, by: String(event.by ?? '').slice(0, 20) }), undefined);
+      held.session?.feed?.(event);
+    }
   }
 
   /** The call ended (or its voice did, with `reason`): every session of it closes, the hub lets go of them and the listeners hear it. */
