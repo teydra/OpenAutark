@@ -56,6 +56,8 @@ export interface NetworkOptions {
   port?: number;
   /** Peer listener mode for this process (headless CLI `--peer`); default settings.devices.peer. */
   peer?: PeerMode;
+  /** 2.1.87: the meeting server for this process (headless CLI `--relay`; '' = off); default settings.devices.relay. */
+  relay?: string;
 }
 
 export interface Network {
@@ -110,7 +112,7 @@ export function createNetwork(options: NetworkOptions): Network {
   registerPane(core.mesh, services); // 21.11.2026: the pane between people – put, remove, share, relay (runtime/pane)
   const devices = createDevices({
     s, identity: core.identity, mesh: core.mesh, computer, browser,
-    adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer,
+    adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer, relay: options.relay,
     rpc: () => rpc, // P8: a linked phone's calls run on the RPC server (made below; a phone links only after the start)
   });
   createPeople(s); // F-52: people of the organisation – person tokens, revocation

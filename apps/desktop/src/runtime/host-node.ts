@@ -1,6 +1,7 @@
 // Host for the headless runtime (worker PCs, the CLI, end-to-end tests): no Electron.
 // Owns: file-key secret encryption (AES-256-GCM, key file 0600 in the data dir), opening
-// URLs/paths with the OS opener (never via a shell), and inert notification/power/idle answers.
+// URLs/paths with the OS opener (never via a shell), and inert notification/idle answers; 2.1.87: power is the clock
+// watch of host-node-power.ts ('resume' after a pause or a clock step).
 // Never: pretends to have a screen – `capture` is absent, so computer use reports
 // "unavailable" honestly on a headless host; B-080: nor `install` – app.install and system.install say so there.
 
@@ -10,6 +11,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Host } from './host.ts';
+import { createPowerWatch, type PowerWatch } from './host-node-power.ts';
 
 const KEY_FILE = 'runtime.key';
 
@@ -75,11 +77,14 @@ export interface NodeHostOptions {
   onNotify?(input: { title: string; body: string }): void;
   /** 2.1.87: started to join a company (`--join`): its agents come with the link, so no Manager of its own is made. */
   start?: 'join';
+  /** 2.1.87: the power signal (cli.ts keeps it to pass SIGUSR2 on); default a clock watch of its own. */
+  power?: PowerWatch;
 }
 
 export function createNodeHost(options: NodeHostOptions): Host {
   using startup = startupOwnership(options.dataDir);
   const key = loadKey(options.dataDir);
+  const power = options.power ?? createPowerWatch();
   return {
     kind: 'node',
     async encrypt(plain) {
@@ -103,7 +108,7 @@ export function createNodeHost(options: NodeHostOptions): Host {
       const shown = reveal ? path.dirname(target) : target;
       if (existsSync(shown)) launch(pathOpener(shown)); // Explorer would open Documents for a path that is not there
     },
-    onPower: () => () => {},
+    onPower: (listener) => power.onPower(listener),
     idleSeconds: async () => 3600, // nobody sits at a headless runtime
     keepAwake: () => () => {},
     app: { version: options.version, packaged: false, resourcesDir: options.resourcesDir, dataDir: options.dataDir, executable: process.execPath, ...(options.start ? { start: options.start } : {}) },

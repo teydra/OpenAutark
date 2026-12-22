@@ -2,7 +2,8 @@
 # Checks dist/autark-runtime-linux-x64.tar.gz (scripts/runtime-tarball.mjs) the way a cloud VM gets it: from the tarball
 # alone, under the oldest Node it accepts (22.16.0, downloaded from nodejs.org and checked against SHASUMS256), in throwaway
 # folders – the runtime starts with --fake and answers RPC; install-runtime.sh installs, starts, restarts and refuses a wrong
-# hash; a join code given in AUTARK_JOIN reaches the process and nowhere else.
+# hash; a join code given in AUTARK_JOIN reaches the process and nowhere else; with HOME and TMPDIR read-only (Codex
+# cloud) it installs and runs under AUTARK_SHM.
 # Run in apps/desktop: bash ../../.github/release-ci/runtime-tarball-check.sh   (NODE22_BIN=<dir with node> skips the download)
 # Never: installs anything outside its temporary folder, uses a real engine or a real join code.
 set -euo pipefail
@@ -59,3 +60,43 @@ pids+=("$(cat "$data/runtime-cli.pid")")
 [ "$(rpc "$(json "$data/runtime.json" port)" "$(json "$data/runtime.json" token)")" = 200 ] || fail 'the restarted runtime does not answer'
 if AUTARK_SHA256=0 AUTARK_TARBALL=$work/$asset sh plain/autark-runtime/install-runtime.sh 2>/dev/null; then fail 'a wrong hash was accepted'; fi
 echo 'ok: installed, started, restarted, wrong hash refused, join code only in the process environment'
+
+echo '== install-runtime.sh with a read-only HOME and TMPDIR (Codex cloud): everything under AUTARK_SHM'
+if [ "$(id -u)" = 0 ]; then
+  echo 'skip: root writes into read-only folders'
+else
+  kill "$(cat "$data/runtime-cli.pid")" 2>/dev/null || true
+  ro=$work/ro; shm=$work/shm; mkdir -p "$ro/home" "$ro/tmp" "$shm"; chmod 555 "$ro/home" "$ro/tmp"
+  HOME=$ro/home TMPDIR=$ro/tmp AUTARK_SHM=$shm AUTARK_START=1 AUTARK_TARBALL=$work/$asset sh plain/autark-runtime/install-runtime.sh --fake \
+    > "$work/i2" 2>&1 || { cat "$work/i2"; fail 'install with a read-only HOME failed'; }
+  cat "$work/i2"
+  home2=$shm/autark-home; d2=$home2/.autark-runtime-data; p2=$(cat "$d2/runtime-cli.pid"); pids+=("$p2")
+  [ -z "$(find "$ro" -mindepth 2 -print -quit)" ] || fail 'something was written into the read-only HOME or TMPDIR'
+  [ -f "$home2/.local/share/autark-runtime/app/runtime-cli.mjs" ] || fail 'the runtime was not installed under AUTARK_SHM'
+  grep -q "export HOME='$home2'" "$home2/.local/bin/autark-runtime" || fail 'the launcher does not move a read-only HOME'
+  tr '\0' '\n' < "/proc/$p2/environ" | grep -qx "HOME=$home2" || fail 'the runtime did not get the writable HOME'
+  tr '\0' '\n' < "/proc/$p2/environ" | grep -qx "TMPDIR=$shm/autark-tmp" || fail 'the runtime did not get a writable TMPDIR'
+  tr '\0' '\n' < "/proc/$p2/environ" | grep -qx "npm_config_cache=$home2/.npm" || fail 'the npm cache is not under AUTARK_SHM'
+  [ "$(rpc "$(json "$d2/runtime.json" port)" "$(json "$d2/runtime.json" token)")" = 200 ] || fail 'the runtime under AUTARK_SHM does not answer'
+  echo "ok: installed and started under $shm with HOME and TMPDIR read-only"
+
+  echo '== the launcher started later from a shell that still has the read-only HOME and TMPDIR'
+  kill "$p2" 2>/dev/null || true
+  for _ in $(seq 40); do kill -0 "$p2" 2>/dev/null || break; sleep 0.5; done
+  HOME=$ro/home TMPDIR=$ro/tmp "$home2/.local/bin/autark-runtime" --fake > "$work/o3" 2> "$work/e3" & p3=$!; pids+=("$p3")
+  wait_for "$work/o3" || { cat "$work/e3"; fail 'the launcher did not start the runtime from a read-only-HOME shell'; }
+  tr '\0' '\n' < "/proc/$p3/environ" | grep -qx "HOME=$home2" || fail 'the launcher kept the read-only HOME'
+  tr '\0' '\n' < "/proc/$p3/environ" | grep -qx "TMPDIR=$shm/autark-tmp" || fail 'the launcher kept the read-only TMPDIR'
+  [ -z "$(find "$ro" -mindepth 2 -print -quit)" ] || fail 'the launcher wrote into the read-only HOME or TMPDIR'
+  kill "$p3" 2>/dev/null || true
+  echo 'ok: the launcher moves HOME and TMPDIR itself'
+fi
+
+echo '== install-runtime.sh with HOME unset (cloud-init, env -i): never into RAM'
+shm3=$work/shm3; mkdir -p "$shm3"
+if env -u HOME AUTARK_SHM="$shm3" AUTARK_TARBALL="$work/$asset" PATH="$PATH" sh plain/autark-runtime/install-runtime.sh > "$work/i3" 2>&1; then
+  [ "$(id -u)" = 0 ] || { cat "$work/i3"; fail 'an install without HOME and without root went somewhere'; }
+fi
+[ -z "$(ls -A "$shm3")" ] || { cat "$work/i3"; fail 'an unset HOME installed into AUTARK_SHM'; }
+! grep -q 'HOME is read-only' "$work/i3" || fail 'an unset HOME was called read-only'
+echo 'ok: an unset HOME is not moved to AUTARK_SHM'

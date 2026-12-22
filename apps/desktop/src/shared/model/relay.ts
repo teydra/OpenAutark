@@ -89,6 +89,17 @@ export function relayAddress(value: string): string | undefined {
   return `${scheme}://${host}${port && port !== defaultPort ? `:${port}` : ''}${path}`;
 }
 
+/**
+ * 2.1.87: the meeting server of one headless start (`--relay`, else AUTARK_RELAY; a cloud PC's bundle sets it), never
+ * saved: undefined = settings.devices.relay, '' = off ("off"), null = not an address.
+ */
+export function relayOverride(flag: string | undefined, env: string | undefined): string | undefined | null {
+  const value = (flag ?? env ?? '').trim();
+  if (!value) return undefined;
+  if (value === 'off') return '';
+  return relayAddress(value) ?? null;
+}
+
 declare module '../api/methods.ts' {
   interface Methods {
     /** Owner: the meeting server's state (address in settings.devices.relay). */
