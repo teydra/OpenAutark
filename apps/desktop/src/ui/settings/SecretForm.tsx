@@ -12,7 +12,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { SecretFileEntry, SecretGroup, SecretGroupKind, SecretInfo, SecretInputLog } from '../../shared/model/security.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
-import { Select, useBusy, useSubmit, type Option } from './controls.tsx';
+import { Select, useSubmit, type Option } from './controls.tsx';
 import {
   addField, CVC_HINT, draftFields, FIELD_KINDS, fieldLabel, groupBlocked, groupPayload, masked, TOTP_HINT, type FieldDraft, type GroupDraft,
 } from './secret-groups.ts';
@@ -86,32 +86,22 @@ function GroupFields(props: { draft: GroupDraft; onChange: (next: Partial<GroupD
 const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
 const ACTION_WORDS: Record<SecretInputLog['entries'][number]['action'], string> = { record: 'Recorded', replay: 'Entered', refused: 'Refused', approved: 'Allowed again' };
 
-/** An input recording (owner 06.12.2026): no value to type here – it is recorded on its device. Its status, its
- *  log (who recorded or replayed it, when, where, how it went) and, after a replay that seemed to fail, the person's OK
- *  for one more try. Never shows a point or a label. */
+/** An input recording (owner 06.12.2026): no value to type here – it is recorded on its device. Its log:
+ *  who recorded or entered it, when, where, how it went. Never shows a point or a label. */
 function InputRecordingLog(props: { id: string }) {
   const [log, setLog] = useState<SecretInputLog | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [busy, run] = useBusy();
   useEffect(() => {
     let live = true;
     rpc.call('secrets.inputLog', { id: props.id }).then((next) => { if (live) setLog(next); }, (failure) => { if (live) setError(errorText(failure)); });
     return () => { live = false; };
   }, [props.id]);
-  const approve = () => void run(async () => {
-    try { setLog(await rpc.call('secrets.inputApprove', { id: props.id })); } catch (failure) { setError(errorText(failure)); }
-  });
   if (error) return <p class="secret-field-hint">{error}</p>;
   if (!log) return <p class="secret-field-hint">Loading…</p>;
   return (
     <div class="secret-input-log">
       <span class="field-label">Input recording · {log.device}</span>
-      <p class="secret-field-hint">
-        {log.status === 'check'
-          ? 'The last replay looked like it did not work. The AI tries again only after you allow it here (or on the phone when it asks).'
-          : 'Recorded on its device. To change it, ask the AI to record it again.'}
-      </p>
-      {log.status === 'check' && <Button variant="secondary" class="small" busy={busy} onClick={approve}>Allow one more try</Button>}
+      <p class="secret-field-hint">Recorded on its device. To change it, ask the AI to record it again.</p>
       <ul class="secret-input-entries">
         {log.entries.slice().reverse().map((entry, index) => (
           <li key={`${entry.at}-${index}`}>{when(entry.at)} · {ACTION_WORDS[entry.action] ?? entry.action} · {entry.agent} · {entry.result}</li>

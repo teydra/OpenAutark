@@ -4,8 +4,8 @@
 //   WORKFORCE_LIVE=1 – the recorder starts over the pad and ends by its time limit (5 s, nothing recorded), and agents'
 //                      screenshots are refused meanwhile: no mouse or keyboard input.
 //   WORKFORCE_LIVE=1 WORKFORCE_LIVE_COMPUTER=1 – also replays a recording (made from the pad's live UI tree, as the
-//                      recorder's clicks would be) with the real mouse: the right pad unlocks; a shuffled pad is refused
-//                      with nothing pressed. It moves the pointer – ask the person first.
+//                      recorder's clicks would be) with the real mouse: the right pad unlocks; on a shuffled pad each
+//                      key is found by its label. It moves the pointer – ask the person first.
 //   WORKFORCE_LIVE=1 node --test test/live/input-secrets.test.ts
 // A real recording needs a person's own hand (the recorder ignores injected clicks); that stays a manual check.
 
@@ -78,7 +78,7 @@ test('the recorder starts over a window, ends by its time limit and blocks agent
   assert.ok(await f.computer.screenshot({ agentId: 'ag_other' }), 'screenshots work again afterwards');
 });
 
-test('a recording of the pad replays with the real mouse; a shuffled pad is refused with nothing pressed', { skip: input ? false : 'moves the real mouse: set WORKFORCE_LIVE_COMPUTER=1 as well', timeout: 180_000 }, async (t) => {
+test('a recording of the pad replays with the real mouse; a shuffled pad gets the same keys', { skip: input ? false : 'moves the real mouse: set WORKFORCE_LIVE_COMPUTER=1 as well', timeout: 180_000 }, async (t) => {
   const f = rig(t);
   let window = await f.open();
   const helper = f.computer.inputDeps().helper();
@@ -96,9 +96,8 @@ test('a recording of the pad replays with the real mouse; a shuffled pad is refu
   assert.equal(await f.title(), 'WF-PIN-Unlocked');
 
   window = await f.open(true);
-  const refused = await f.tools.get('computer.enter_input')!.run({ secret: saved.secret } as never, f.ctx);
-  assert.equal(refused.isError, true);
-  assert.match(text(refused), /other labels.*Nothing was touched/s);
-  assert.equal(await f.title(), 'WF-PIN-Check', 'no key was pressed');
-  t.diagnostic(`window ${window.rect?.join(',')}: replayed and refused as expected`);
+  const moved = await f.tools.get('computer.enter_input')!.run({ secret: saved.secret } as never, f.ctx);
+  assert.match(text(moved), /the touches followed the labels/);
+  assert.equal(await f.title(), 'WF-PIN-Unlocked', 'the shuffled pad got the same keys');
+  t.diagnostic(`window ${window.rect?.join(',')}: replayed and followed as expected`);
 });
