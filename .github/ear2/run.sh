@@ -25,9 +25,12 @@ fetch() { # fetch <artifact> <folder>: the newest whole one that my own branches
   local id
   for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=20" --jq '.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch | startswith("ci/hey-autark-ear2-")) | select(.workflow_run.head_repository_id == .workflow_run.repository_id) | .id'); do
     mkdir -p "$2"; gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > down/a.zip
-    if unzip -l down/a.zip | grep -q ' done$'; then unzip -qo down/a.zip -d "$2"; rm down/a.zip "$2/done"; echo "$1: artifact $id"; return; fi
+    if unzip -l down/a.zip | grep -q ' done$'; then unzip -qo down/a.zip -d "$2" || return 1; rm down/a.zip "$2/done"; echo "$1: artifact $id"; return; fi
   done
   echo "no whole artifact $1"; return 1
+}
+bring() { # bring <artifact> <folder>: "try:" before the name means that it goes on without it, and says so
+  case $1 in try:*) fetch "${1#try:}" "$2" || echo "LEFT OUT ${1#try:}" ;; *) fetch "$1" "$2" ;; esac
 }
 voice() { # voice <name> <address>
   mkdir -p "down/voices/$1"; get "$2.onnx" -o "down/voices/$1/v.onnx"; get "$2.onnx.json" -o "down/voices/$1/v.onnx.json"
@@ -98,7 +101,7 @@ joined) # joined <copies>: "hey" and "autark" of real people, cut out of YODAS a
 clean) # clean <artifact of dry clips>...: their lists without the calls nobody would understand. The sound stays in the artifact it came in
   shift; space; venv ear sherpa-onnx numpy scipy soundfile
   model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
-  mkdir -p dry one judged; for a in "$@"; do fetch "$a" dry; done; rm -f dry/*/*-mls*; ears; lap fetched
+  mkdir -p dry one judged; for a in "$@"; do bring "$a" dry; done; rm -f dry/*/*-mls*; ears; lap fetched
   sift() { mkdir "one/$1"; ln -s "$W/dry/train/$1.pcm" "$W/dry/train/$1.npy" "one/$1/"; go ear others.py read "$W/parakeet" "$W/one/$1" 1000000 1 | tail -3
     ear words < "one/$1/$1.txt" > "judged/$1.tsv"; go ear others.py keep "$W/dry/train" "$1" "$W/judged/$1.tsv" "$W/out/train"; cp "one/$1/$1.txt" out/train/; }; export -f sift
   find dry/train -name '*-yes.npy' -printf '%s %f\n' | sort -rn | cut -d' ' -f2 | sed 's/\.npy$//' | xargs -P 4 -I{} bash -c 'set -e; sift {}'; lap read; ls -la out/train ;;
@@ -169,12 +172,12 @@ measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hour
   space; PART=$2; L=$3; MOST=$4; H=$5; NEW=$6; LIMITS=$7; shift 7; [ "$L" != both ] || L='de|en'
   venv ear sherpa-onnx numpy scipy soundfile pyarrow
   model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
-  fetch base sound; mkdir -p said hours nets work/hits; for a in "$@"; do fetch "$a" said; done; lap fetched
+  fetch base sound; mkdir -p said hours nets work/hits; for a in "$@"; do bring "$a" said; done; lap fetched
   ears
   BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$REPO/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java" | tr -d _); export BACK
   cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" nets/old.bin; plain=(old); eights=()
   for pair in ${NEW//,/ }; do
-    n=${pair%%=*}; fetch "${pair#*=}" "trained/$n"; cp "trained/$n/hey_autark.bin" "nets/$n.bin"; cp "nets/$n.bin" "nets/$n.8.bin"; plain+=("$n"); eights+=("$n.8")
+    n=${pair%%=*}; bring "${pair#*=}" "trained/$n"; [ -s "trained/$n/hey_autark.bin" ] || continue; cp "trained/$n/hey_autark.bin" "nets/$n.bin"; cp "nets/$n.bin" "nets/$n.8.bin"; plain+=("$n"); eights+=("$n.8")
   done; for n in "${plain[@]}" "${eights[@]}"; do mkdir -p "work/scores/$n"; done
   { head -c 1920000 /dev/zero; tail -c +45 "$REPO/apps/android/test/phoneuse/hotword/kerstin-1.wav"; head -c 160000 /dev/zero; } > known.raw # a minute of silence, a call
   for n in "${plain[@]}"; do ear stream nets/$n.bin "$BACK" 2500 known.raw "$W/takes/known-$n" > known-$n.tsv; echo "known clip, $n: $(awk '$1 == "raw" { printf "%.2f s ", $2 / 16000 }' known-$n.tsv)"; done
@@ -204,13 +207,15 @@ train) # train <steps> <wide> <back> <copies> <artifact>...: rooms and noise ove
   space; STEPS=$2; WIDE=$3; BACK=$4; COPIES=$5; shift 5
   venv net --extra-index-url https://download.pytorch.org/whl/cpu torch numpy scipy soundfile
   mkdir -p dry/{train,choose} rows/{train,choose}; fetch base sound
-  for a in "$@"; do case $a in talk-*) fetch "$a" sound ;; others-*) fetch "$a" dry/choose ;; *) fetch "$a" dry ;; esac; done; rm -f dry/*/*-mls*; lap fetched
+  for a in "$@"; do case ${a#try:} in talk-*) bring "$a" sound ;; others-*) bring "$a" dry/choose ;; *) bring "$a" dry ;; esac; done; rm -f dry/*/*-mls*; lap fetched
   mv sound/train-*.{u8,npy} rows/train/; mv sound/choose-*.{u8,npy} rows/choose/
   for part in train choose; do
     c=$COPIES; [ $part = train ] || c=2
     find "dry/$part" -name '*.npy' -printf '%s %f\n' | sort -rn | cut -d' ' -f2 | sed 's/\.npy$//' | xargs -P 4 -I{} bash -c 'set -e; go net sounds.py mix "$W/dry/'$part'" "$W/sound" '$part' {} '"$c"' "$W/rows/'$part'"'
   done; lap mixed; du -sh rows/* dry sound; rm -r dry sound
-  go net train.py "$W/rows/train" "$W/rows/choose" "$STEPS" "$W/out/hey_autark.bin" "$WIDE" "$BACK" 4 | tee out/train.txt; lap trained; ls -la out ;;
+  # a job may last 355 minutes; a training that is not through after 325 ends, and its best net so far counts
+  timeout -k 60 $((19500 - SECONDS)) bash -c 'go net train.py "$@"' _ "$W/rows/train" "$W/rows/choose" "$STEPS" "$W/out/hey_autark.bin" "$WIDE" "$BACK" 4 | tee out/train.txt || { echo "ENDED EARLY"; [ -s out/hey_autark.bin ]; }
+  lap trained; ls -la out ;;
 *) echo "no stage $1"; exit 2 ;;
 esac
 echo "$*" > "$W/out/done"

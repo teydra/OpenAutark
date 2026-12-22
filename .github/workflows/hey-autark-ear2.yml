@@ -1,4 +1,6 @@
 name: Hey Autark ear 2 (throwaway)
+# .github/ear2/plan: "<round> <stage of run.sh>" a line. Round 2 begins when round 1 is through, also when a stage of it failed
+# (run.sh then stops or goes on without it, as "try:" says); the lines of "side" run beside them, one at a time.
 on:
   push:
     branches: ['ci/hey-autark-ear2-*']
@@ -9,25 +11,148 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      stages: ${{ steps.p.outputs.stages }}
-      atonce: ${{ steps.p.outputs.atonce }}
+      rside: ${{ steps.p.outputs.rside }}
+      r1: ${{ steps.p.outputs.r1 }}
+      r2: ${{ steps.p.outputs.r2 }}
+      r3: ${{ steps.p.outputs.r3 }}
+      r4: ${{ steps.p.outputs.r4 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - run: bash -n .github/ear2/run.sh && python3 -m compileall -q apps/android/hotword .github/ear2
       - id: p
-        run: |
-          echo "atonce=$(grep -oP '^# at once: \K[1-4]' .github/ear2/plan)" >> "$GITHUB_OUTPUT"
-          echo "stages=$(tr -d '\r' < .github/ear2/plan | grep -v '^#' | grep . | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
-  ear:
+        run: for k in side 1 2 3 4; do echo "r$k=$(tr -d '\r' < .github/ear2/plan | sed -n "s/^$k //p" | jq -Rnc '[inputs]')"; done | tee -a "$GITHUB_OUTPUT"
+  rside:
     needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.rside != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(needs.plan.outputs.atonce) }}
+      max-parallel: 1
       matrix:
-        stage: ${{ fromJSON(needs.plan.outputs.stages) }}
+        stage: ${{ fromJSON(needs.plan.outputs.rside) }}
+    env:
+      W: /home/runner/ear
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash .github/ear2/run.sh ${{ matrix.stage }}
+      - if: always()
+        run: echo "NAME=$(echo '${{ matrix.stage }}' | sed 's/.* as://' | tr ' /' '--')" >> "$GITHUB_ENV"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.NAME }}
+          path: /home/runner/ear/out
+          retention-days: 7
+          compression-level: 1
+  r1:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.r1 != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        stage: ${{ fromJSON(needs.plan.outputs.r1) }}
+    env:
+      W: /home/runner/ear
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash .github/ear2/run.sh ${{ matrix.stage }}
+      - if: always()
+        run: echo "NAME=$(echo '${{ matrix.stage }}' | sed 's/.* as://' | tr ' /' '--')" >> "$GITHUB_ENV"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.NAME }}
+          path: /home/runner/ear/out
+          retention-days: 7
+          compression-level: 1
+  r2:
+    needs: [plan, r1]
+    if: ${{ !cancelled() && needs.plan.outputs.r2 != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        stage: ${{ fromJSON(needs.plan.outputs.r2) }}
+    env:
+      W: /home/runner/ear
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash .github/ear2/run.sh ${{ matrix.stage }}
+      - if: always()
+        run: echo "NAME=$(echo '${{ matrix.stage }}' | sed 's/.* as://' | tr ' /' '--')" >> "$GITHUB_ENV"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.NAME }}
+          path: /home/runner/ear/out
+          retention-days: 7
+          compression-level: 1
+  r3:
+    needs: [plan, r2]
+    if: ${{ !cancelled() && needs.plan.outputs.r3 != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        stage: ${{ fromJSON(needs.plan.outputs.r3) }}
+    env:
+      W: /home/runner/ear
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash .github/ear2/run.sh ${{ matrix.stage }}
+      - if: always()
+        run: echo "NAME=$(echo '${{ matrix.stage }}' | sed 's/.* as://' | tr ' /' '--')" >> "$GITHUB_ENV"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.NAME }}
+          path: /home/runner/ear/out
+          retention-days: 7
+          compression-level: 1
+  r4:
+    needs: [plan, r3]
+    if: ${{ !cancelled() && needs.plan.outputs.r4 != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        stage: ${{ fromJSON(needs.plan.outputs.r4) }}
     env:
       W: /home/runner/ear
       GH_TOKEN: ${{ github.token }}
