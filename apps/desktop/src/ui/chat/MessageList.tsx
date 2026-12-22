@@ -292,7 +292,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     else if (atBottom.current && !touching.current) { scrollTo(el, el.scrollHeight); return; }
     if (atBottom.current) slip.current = null;
     else if (slip.current !== null) {
-      slip.current -= moved;
+      slip.current = Math.max(0, slip.current - moved); // reading on down saves up nothing for a later pull up
       if (slip.current > SLIP) slip.current = null; // a real scroll up, for good
     }
     if (atBottom.current) seen.current = lastSeq;

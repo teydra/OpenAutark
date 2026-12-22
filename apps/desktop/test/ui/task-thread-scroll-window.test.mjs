@@ -202,7 +202,37 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   await page.evaluate(() => document.getElementById('test-bar')?.remove());
   await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await page.waitForTimeout(200);
-  console.log(JSON.stringify({ still, slip, pull }));
+  /** One touch: an answer grows 1500 px below the resting finger, which slips up a few px, reads on 400 px down, pulls 250 px back up, rests and lifts. How far the list is from the newest line before and after the lift. */
+  const readOn = await (async () => {
+    await land(500, 'read');
+    await scroller.evaluate((el) => {
+      const answer = Object.assign(document.createElement('div'), { id: 'test-answer' });
+      answer.style.cssText = 'flex:none;height:1500px';
+      el.firstElementChild.append(answer);
+    });
+    await page.waitForTimeout(100);
+    const from = await top();
+    let y = 500;
+    while (from - (await top()) < 3 && y < 600) { await touch('touchMove', ++y); await page.waitForTimeout(16); }
+    const slipped = Math.round((from - (await top())) * 10) / 10;
+    for (const [px, step] of [[400, -10], [250, 10]]) {
+      for (let done = 0; done < px; done += 10) { await touch('touchMove', y += step); await page.waitForTimeout(16); }
+    }
+    await page.waitForTimeout(150); // it rests before it lifts: no fling
+    const held = await gap();
+    await lift(y);
+    await page.waitForTimeout(400);
+    const lifted = await gap();
+    await page.evaluate(() => document.getElementById('test-answer')?.remove());
+    return { slipped, held, lifted };
+  })();
+  // away and back, as in barUnderFinger: the answer's end took the list up with it, and the browser would give those pixels
+  // back under the resting finger below, line by line as the list grows (147 px, seen 22.12.2026)
+  await scroller.evaluate((el) => { el.scrollTop -= 100; });
+  await page.waitForTimeout(100);
+  await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.waitForTimeout(200);
+  console.log(JSON.stringify({ still, slip, pull, readOn }));
 
   // ---- 0b. a finger rests on the newest line before the first line is sent
   const heldEnd = await end();
@@ -282,16 +312,18 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   const fingerFrames = (state) => trace.filter((row, i) => i > 0 && row[4] === state && trace[i - 1][4] === state && row[10] && trace[i - 1][10]);
   // One such move is the browser's own and no fault (seen 22.12.2026): the live bar closes under a finger that has not moved
   // the list off its end yet, so the taller box leaves less to scroll and the browser takes the list down with it
-  // (9378 → 9328); the next line below makes room again and it puts the list back where the finger had it, no further.
-  const clamped = new Map(); // a trace row → where the list was before its box grew at the end, for the rest of that touch
-  let before = null;
+  // (9378 → 9328); the next line below makes room again and it puts the list back where the finger had it. So within a touch
+  // the browser may give back what it took, no more than that, and only in a frame in which the end grew by as much.
+  const given = new Set(); // the trace rows in which it did
+  let owed = 0;
   trace.forEach((row, i) => {
     const last = trace[i - 1];
-    if (!row[10] || !last?.[10]) before = null;
-    else if (row[11] > last[11] && row[1] < last[1] && row[2] - row[1] <= 1) before = Math.max(before ?? 0, last[1]);
-    if (before !== null) clamped.set(row, before);
+    if (!row[10] || !last?.[10]) { owed = 0; return; }
+    const step = row[1] - last[1];
+    if (row[11] > last[11] && step < 0 && row[2] - row[1] <= 1) { owed -= step; return; }
+    if (step > 0 && step <= owed + 1 && step <= row[2] - last[2] + 1 && row[2] > last[2] && owed > 0) { owed -= step; given.add(row); }
   });
-  const backOf = (rows) => rows.filter((row) => row[5] < -1 && !(row[1] <= clamped.get(row))).map((row) => ({ ms: row[0], top: row[1], moved: row[5], box: row[11] }));
+  const backOf = (rows) => rows.filter((row) => row[5] < -1 && !given.has(row)).map((row) => ({ ms: row[0], top: row[1], moved: row[5], box: row[11] }));
   const back = backOf(fingerFrames('drag'));
   const holdBack = backOf(fingerFrames('hold'));
   const restFrames = trace.filter((row) => row[4] === 'rest');
@@ -304,6 +336,8 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   assert.ok(slip.opened >= 49 && slip.moved >= 3 && slip.moved <= 16, `the finger slipped up a few px over the open bar (${JSON.stringify(slip)})`);
   assert.ok(slip.lifted <= 1 && slip.grown <= 1, `after a slip the list is at the newest line again and follows (${JSON.stringify(slip)})`);
   assert.ok(pull.moved >= 60 && pull.lifted >= pull.moved + 49 && pull.grown >= pull.lifted + 29, `a real pull up leaves the newest line (${JSON.stringify(pull)})`);
+  assert.ok(readOn.slipped >= 3 && readOn.slipped <= 16 && readOn.held > 1200 && readOn.held < 1500, `the finger slipped up, read on down and pulled back up (${JSON.stringify(readOn)})`);
+  assert.ok(Math.abs(readOn.lifted - readOn.held) <= 1, `lifted there, the list stays where the finger left it (${JSON.stringify(readOn)})`);
   assert.ok(Math.abs(flip.before.top - heldEnd) <= 1, `the list is where it was as the resting finger landed (${heldEnd} → ${flip.before.top})`);
   assert.equal(flip.opened, flip.before.box - 50, `the list's box changed in the frame of the finger's first move (${JSON.stringify(flip)})`);
   assert.ok(flip.after.top <= flip.before.top, `a box change in the frame of the finger's first move leaves the list where the finger has it (scrollTop ${flip.before.top} → ${flip.after.top}, newest line at ${flip.after.end})`);
