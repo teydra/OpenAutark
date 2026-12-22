@@ -2,14 +2,15 @@
 // call-voice-keys.ts) beside the leg's shared voice (media-leg.ts), which stays the call's one ear. A mouth is a second
 // peer connection that only speaks: it sends a disabled clone of the microphone track (silence – it hears nobody, and the
 // leg's Mute never touches it), plays on its own audio element on the same speaker and offers with calls.voiceOffer
-// {agentId}. It is never muted or renewed: one that must stop is closed (MOUTH open: false). One that cannot open or loses
-// its connection here goes and tells the runtime (calls.voiceEvents {agentId}: session.closed), so the shared voice speaks
+// {agentId}. It is never muted or renewed: one that must stop is closed (MOUTH open: false). One that cannot open, loses
+// its connection or whose sound no longer comes out here (playback.ts) goes and tells the runtime (calls.voiceEvents {agentId}: session.closed), so the shared voice speaks
 // for the agent. The leg holds its mouths as one set (Mouths), by agent id.
 // Owns: a leg's open mouths, and each one's peer connection, deaf track, audio element and level reader. Never: who speaks
 // when (the runtime).
 
 import { audioChoice } from './audio-devices.ts';
 import type { LegAudio, LegChannel, LegPeer, LevelReader, MediaLegDeps } from './media-leg.ts';
+import { PlaybackWatch } from './playback.ts';
 import type { VoiceTap } from './voice-out.ts';
 import { followCallVolume } from './call-volume.ts';
 
@@ -52,7 +53,7 @@ export class Mouths {
   private lost(agentId: string, mouth: MouthLeg): void {
     if (this.legs.get(agentId) !== mouth) return; // closed already: the runtime knows
     this.close(agentId);
-    void this.deps.call('calls.voiceEvents', { callId: this.callId, agentId, events: [{ type: 'session.closed', reason: 'its connection on the device was lost' }] }).catch(() => undefined); // none opened: nothing to close
+    void this.deps.call('calls.voiceEvents', { callId: this.callId, agentId, events: [{ type: 'session.closed', reason: 'its connection or sound on the device was lost' }] }).catch(() => undefined); // none opened: nothing to close
   }
 
   private close(agentId: string): void {
@@ -71,6 +72,11 @@ export class Mouths {
 
   async sink(output: string): Promise<void> {
     for (const mouth of this.legs.values()) await mouth.sink(output);
+  }
+
+  /** At every meter tick: one whose sound no longer comes out here goes, and the shared voice speaks for its agent. */
+  look(): void {
+    for (const mouth of [...this.legs.values()]) mouth.look();
   }
 
   /** The loudest mouth now (none: 0). */
@@ -94,13 +100,15 @@ class MouthLeg {
   private voice: LevelReader | null = null;
   private tap: VoiceTap | null = null;
   private closed = false;
+  private readonly playback: PlaybackWatch;
 
-  /** `lost`: its connection failed or closed by itself. */
+  /** `lost`: its connection failed or closed by itself, or its sound stands still. */
   constructor(callId: string, agentId: string, deps: MediaLegDeps, lost: () => void) {
     this.callId = callId;
     this.agentId = agentId;
     this.deps = deps;
     this.lost = lost;
+    this.playback = new PlaybackWatch({ now: deps.now, changed: (still) => { if (still) this.lost(); }, repair: () => undefined });
   }
 
   /** Opens beside the shared voice: `mic` the leg's microphone, `output` its speaker, `offerSdp` its way to offer. Throws when it cannot. */
@@ -129,6 +137,10 @@ class MouthLeg {
     if (this.closed) return; // closed meanwhile: the runtime opens nothing for it
     const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp, agentId: this.agentId });
     if (!this.closed) await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+  }
+
+  look(): void {
+    if (!this.closed && this.pc?.connectionState === 'connected' && this.audio?.srcObject) this.playback.tick(this.pc, this.audio);
   }
 
   /** What it plays now, for the call card's meter. */
