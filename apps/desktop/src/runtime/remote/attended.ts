@@ -2,6 +2,7 @@
 // phone's own PC (apps/android, docs/PHONE_RUNTIME.md). The two talk over the runtime's own pipes, one JSON line each way:
 //   app → runtime (stdin)      {"join":"AJ1-…"}   join that company; {"reconnect":true}  the phone changed network;
 //                              {"leave":true}     say goodbye to the company's PCs, which then drop this device
+//                              {"get":"claude"}   fetch Claude Code or Codex (phone-programs.ts, with the lines that answer)
 //   runtime → app (stdout)     {"ready":true,"port":n}, {"company":"<id>"|null}  once, in this order;
 //                              {"join":"joined"|"already"|"failed","why"?}, {"left":true}, {"awake":true|false}
 // - The join code comes in here and not as an argument or in the environment: another process of this device can read both
@@ -15,13 +16,15 @@
 import os from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import type { HeadlessJoinResult } from './headless-join.ts';
+import type { ProgramSay } from './phone-programs.ts';
 
 export type AttendedSay =
   | { ready: true; port: number }
   | { company: string | null }
   | { join: HeadlessJoinResult; why?: string }
   | { left: true }
-  | { awake: boolean };
+  | { awake: boolean }
+  | ProgramSay;
 
 export interface AttendedDeps {
   /** What the app writes, a line at a time; it ends when the app closes the pipe or is gone. */
@@ -32,6 +35,8 @@ export interface AttendedDeps {
   /** The goodbye 'left' to every PC that is linked now. */
   leave(): Promise<void>;
   reconnect(): void;
+  /** The person wants this program here (only on a phone). */
+  get?(program: string): void;
   /** For the log beside stdout. */
   log(text: string): void;
 }
@@ -51,10 +56,11 @@ export async function attend(deps: AttendedDeps): Promise<void> {
   };
   for await (const line of deps.lines) {
     if (!line.trim()) continue;
-    let asked: { join?: unknown; leave?: unknown; reconnect?: unknown } | null;
+    let asked: { join?: unknown; leave?: unknown; reconnect?: unknown; get?: unknown } | null;
     // The line itself is never repeated: it may hold a code.
     try { asked = JSON.parse(line) as typeof asked; } catch { deps.log('[attended] a line that is no JSON was skipped'); continue; }
     if (asked?.reconnect === true) deps.reconnect();
+    if (typeof asked?.get === 'string') deps.get?.(asked.get);
     if (asked?.leave === true) {
       await deps.leave().catch((error: unknown) => deps.log(`[attended] goodbye failed: ${String((error as Error)?.message ?? error)}`));
       deps.say({ left: true });

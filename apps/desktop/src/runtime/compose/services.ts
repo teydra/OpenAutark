@@ -303,7 +303,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     version: options.version, // PR8: the client version ACP sign-in probes report
     enginePrompts: enginePromptDir(paths), // B-049 F3: Gemini CLI's own prompt replaced by ours (engines/acp/providers.ts)
     engines: () => s.engines,
-    ...(host.noScreen ? { phone: { programs } } : {}), // task 2.1.101: a runtime on a phone fetches Claude Code and Codex itself, and only when asked
+    ...(host.noScreen ? { phone: { programs, awake: () => host.keepAwake('a program for this phone is fetched') } } : {}), // task 2.1.101: a runtime on a phone fetches Claude Code and Codex itself, and only when asked
     settings, // settings.json's `providers` section is where API connections live (accounts/provider-file.ts)
     chatModel: (account, listed) => chatModelFor(services(), account, listedModels(priors, account, engineFor(account.provider)!, listed)),
     secrets: {

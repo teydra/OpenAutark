@@ -260,6 +260,33 @@ export class EmulatorPhone {
     return said.startsWith('there') ? said.slice(said.indexOf('\n') + 1) : undefined;
   }
 
+  /** Claude Code onto this phone, by the person's taps: the question with the size first, then every step on its row until it is there. */
+  async programs() {
+    if (!this.withPage) return;
+    await this.openSettings('Not on this phone yet');
+    await this.picture('programs-missing');
+    const before = await this.received(), began = Date.now(), seen = [];
+    await this.tap('button', 'Get Claude Code');
+    const asked = await this.until(() => this.page.text(), (text) => text?.includes?.('Get Claude Code?'), 'the question with the size', 15_000);
+    await this.picture('programs-question');
+    this.fact(`it asks first: ${clip(asked.slice(asked.indexOf('Get Claude Code?')).split('\n')[0], 300)}`);
+    if ((await this.received()).app - before.app > 20e6) throw new Error('something was fetched before the person said yes');
+    await this.tap('button', 'Get it');
+    let shot = false;
+    const end = await this.until(async () => {
+      const line = /(?:Getting|Unpacking) Claude Code[^\n]*/.exec(await this.page.text().catch(() => '') ?? '')?.[0];
+      const plain = line?.replace(/: \d+ of/, ': … of');
+      if (plain && seen.at(-1) !== plain) seen.push(plain);
+      if (line && / of /.test(line) && !shot) { shot = true; await this.picture('programs-getting'); }
+      return (await this.state()).programs?.claude;
+    }, (one) => one?.state === 'there' || one?.state === 'failed', 'Claude Code to be on the phone', 15 * 60_000, 1500);
+    if (end.state !== 'there') throw new Error(`it was not fetched: ${JSON.stringify(end)}`);
+    await this.until(() => this.page.text(), (text) => text?.includes?.('On this phone. Agents'), 'its row to say so', 20_000);
+    await this.picture('programs-there');
+    const got = await this.received();
+    this.fact(`Claude Code from the tap to "On this phone" ${Math.round((Date.now() - began) / 1000)} s, ${((got.app - before.app) / 1e6).toFixed(0)} MB received, ${await shell(`du -sm ${PRIVATE}/home/.autark/programs 2>/dev/null | cut -f1`)} MB on the disk; on the way the row said: ${seen.join(' | ')}`);
+  }
+
   /** The company's only other PC is off: what Devices shows then. Whether the page still gets through is told by `shows`, with a
    *  message that was written meanwhile. */
   async withPcOff() {

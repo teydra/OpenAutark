@@ -31,6 +31,7 @@ import { createRuntime } from './main.ts';
 import { LEFT } from './devices/away.ts';
 import { defaultPcName } from './devices/identity.ts';
 import { attend, awakeHolds, tolerateHiddenInterfaces, type AttendedSay } from './remote/attended.ts';
+import { phonePrograms } from './remote/phone-programs.ts';
 import { joinOnStart } from './remote/headless-join.ts';
 
 declare const __APP_VERSION__: string | undefined;
@@ -126,8 +127,11 @@ async function main(): Promise<void> {
   if (!company) runtime.services.settings.update({ preferences: { keepPcAwake: false } });
   say({ ready: true, port: runtime.port });
   say({ company });
+  const log = (text: string) => console.error(text);
+  const programs = phone ? phonePrograms({ accounts: runtime.services.accounts, bus: runtime.services.bus, say, log }) : undefined;
+  void programs?.tell();
   await attend({
-    lines: createInterface({ input: process.stdin }), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), log: (text) => console.error(text),
+    lines: createInterface({ input: process.stdin }), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), get: programs?.get, log,
   });
   await mesh.bye('quit').catch(() => undefined); // switched off: the other devices know why it is away
   stop();

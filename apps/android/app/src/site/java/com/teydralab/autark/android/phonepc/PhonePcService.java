@@ -123,6 +123,7 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
     @SuppressLint("WakelockTimeout")
     @Override public void awake(boolean on) { if (on) awake.acquire(); else if (awake.isHeld()) awake.release(); }
     @Override public void joined() { PhonePc.joined(this); }
+    @Override public void program(PcRun.Program now) { PhonePc.program(now); }
     @Override public void log(String line, Throwable why) { Log.w("PhonePc", line, why); }
 
     @Override public void onDestroy() {

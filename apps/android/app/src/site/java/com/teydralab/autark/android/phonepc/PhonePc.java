@@ -42,6 +42,8 @@ public final class PhonePc {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile Runnable ear;
     private static volatile PcRun.Status last = PcRun.Status.of(PcRun.State.OFF);
+    /** Claude Code and Codex in there, by name, as the runtime that runs now says it. */
+    private static final Map<String, PcRun.Program> PROGRAMS = new java.util.concurrent.ConcurrentHashMap<>();
     private static PcRun run;
     private static String code;
 
@@ -68,6 +70,15 @@ public final class PhonePc {
         if (now.step != null) { out.put("step", now.step.name().toLowerCase(java.util.Locale.ROOT)); out.put("done", now.done); out.put("total", now.total); }
         if (now.needed > 0) { out.put("needed", now.needed); out.put("free", now.free); }
         if (now.pause > 0) out.put("pause", now.pause);
+        if (now.state == PcRun.State.ON) {
+            Map<String, Object> programs = new java.util.HashMap<>();
+            for (PcRun.Program one : PROGRAMS.values()) {
+                Map<String, Object> said = Json.map("state", one.state, "done", one.done, "total", one.total, "fetchMb", one.fetchMb, "keepMb", one.keepMb);
+                if (one.error != null) said.put("error", one.error);
+                programs.put(one.name, said);
+            }
+            out.put("programs", programs);
+        }
         return out;
     }
 
@@ -132,6 +143,9 @@ public final class PhonePc {
         if (company != null && company.equals(prefs(context).getString(COMPANY, null))) remove(context);
     }
 
+    /** The person wants Claude Code or Codex in its Linux (Settings › Devices, after the question with the size). */
+    public static void get(String program) { PcRun now; synchronized (PhonePc.class) { now = run; } if (now != null && program != null) now.get(program); }
+
     /** The licences of the programs the app carries for this, readable whether it is on or not. */
     public static void licences(Context context) { context.startActivity(new Intent(context, LicencesActivity.class)); }
 
@@ -147,6 +161,7 @@ public final class PhonePc {
         Context app = context.getApplicationContext();
         PcRun next;
         synchronized (PhonePc.class) { next = new PcRun(new Machine(app), watcher, code); code = null; run = next; }
+        PROGRAMS.clear();
         WORK.execute(() -> {
             try { next.run(); }
             catch (RuntimeException broken) { Log.e("PhonePc", "the phone's PC broke off", broken); say(new PcRun.Status(PcRun.State.FAILED, PcRun.Why.OTHER, null, 0, 0, 0, 0, 0, null)); }
@@ -170,6 +185,11 @@ public final class PhonePc {
         last = status;
         // A download reports every few kilobytes; the page and the notice need each percent once.
         if (status.step == null || status.step != before.step || percent(status) != percent(before)) tell();
+    }
+    /** Like a download of its own Linux: the page needs each percent once. */
+    static void program(PcRun.Program now) {
+        PcRun.Program before = PROGRAMS.put(now.name, now);
+        if (before == null || !before.state.equals(now.state) || before.percent() != now.percent()) tell();
     }
     static long percent(PcRun.Status status) { return status.total > 0 ? 100 * status.done / status.total : -1; }
     private static void tell() { MAIN.post(() -> { Runnable now = ear; if (now != null) now.run(); }); }

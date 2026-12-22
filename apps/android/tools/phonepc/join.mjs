@@ -187,6 +187,8 @@ async function main() {
     fact(`an agent that "works on" the phone's PC ran its whole turn there (${await work('moved-there')} s)`);
   });
 
+  if (phone.programs) await step('Claude Code onto the phone, asked for on its page while that hangs on the PC', () => phone.programs());
+
   await step('the company’s only other PC is off', async () => {
     await pc.stop();
     const there = await phone.rpc();

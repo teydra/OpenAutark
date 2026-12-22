@@ -22,7 +22,7 @@ export interface CliInstallDeps extends Pick<InstallDeps, 'supervisor' | 'finder
   /** Default: the runtime's own WORKFORCE_TEST_DATA. */
   testProfile?: boolean;
   /** This runtime is Autark's Linux on a phone: where its own copies of the CLIs live. */
-  phone?: Pick<PhoneInstallDeps, 'programs' | 'fetch' | 'wait' | 'free'>;
+  phone?: Pick<PhoneInstallDeps, 'programs' | 'awake' | 'fetch' | 'wait' | 'free'>;
   /** How a download on a phone goes on. */
   progress?: (now: CliInstalling) => void;
   now: () => number;

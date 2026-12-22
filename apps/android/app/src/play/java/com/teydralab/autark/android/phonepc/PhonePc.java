@@ -21,5 +21,6 @@ public final class PhonePc {
     public static void remove(Context context) {}
     public static void opened(Context context) {}
     public static void forget(Context context, String company) {}
+    public static void get(String program) {}
     public static void licences(Context context) {}
 }

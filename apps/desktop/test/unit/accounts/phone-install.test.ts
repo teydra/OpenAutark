@@ -81,6 +81,15 @@ test('Claude Code: npm\'s newest release as the musl build for this processor, i
   assert.deepEqual([...new Set(r.told.map((one) => one.state))], ['downloading', 'unpacking', 'done']);
 });
 
+test('the phone stays awake until it ended, also when it failed', async (t) => {
+  for (const answer of [undefined, () => new Error('fetch failed')]) {
+    const r = await rig(t, answer ? { answer } : {});
+    const held: string[] = [];
+    await installOnPhone('claude', { ...r.deps, awake: () => { held.push('on'); return () => { held.push('off'); }; } }).catch(() => undefined);
+    assert.deepEqual(held, ['on', 'off']);
+  }
+});
+
 test('Codex: its static build is a version of its own package', async (t) => {
   const r = await rig(t, { version: '0.179.0', says: 'codex-cli 0.179.0\n' });
   const exe = await installOnPhone('codex', r.deps);

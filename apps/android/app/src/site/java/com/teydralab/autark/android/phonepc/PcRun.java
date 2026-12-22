@@ -41,7 +41,36 @@ final class PcRun {
         void awake(boolean on);
         /** The runtime is in a company, so it needs no code any more. */
         void joined();
+        /** Claude Code or Codex in there: how it stands now. */
+        void program(Program now);
         void log(String line, Throwable why);
+    }
+
+    /** Claude Code or Codex in the phone's Linux, as the runtime says it (apps/desktop remote/phone-programs.ts). A number is 0 where it names none. */
+    static final class Program {
+        private static final Pattern TEXT = Pattern.compile("\"(program|state|error)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+        private static final Pattern NUMBER = Pattern.compile("\"(done|total|fetchMb|keepMb)\"\\s*:\\s*(\\d{1,15})");
+        final String name, state, error; final long done, total, fetchMb, keepMb;
+        private Program(String line) {
+            String name = null, state = null, error = null; long done = 0, total = 0, fetchMb = 0, keepMb = 0;
+            for (Matcher text = TEXT.matcher(line); text.find();) {
+                String value = text.group(2).replaceAll("\\\\(.)", "$1");
+                if (text.group(1).equals("program")) name = value; else if (text.group(1).equals("state")) state = value; else error = value;
+            }
+            for (Matcher number = NUMBER.matcher(line); number.find();) {
+                long value = Long.parseLong(number.group(2));
+                switch (number.group(1)) { case "done": done = value; break; case "total": total = value; break; case "fetchMb": fetchMb = value; break; default: keepMb = value; }
+            }
+            this.name = name; this.state = state; this.error = error; this.done = done; this.total = total; this.fetchMb = fetchMb; this.keepMb = keepMb;
+        }
+        /** Null for every other line, and for a program this app does not know. */
+        static Program of(String line) {
+            if (!line.startsWith("{\"program\":")) return null;
+            Program now = new Program(line);
+            return known(now.name) && now.state != null ? now : null;
+        }
+        static boolean known(String name) { return "claude".equals(name) || "codex".equals(name); }
+        long percent() { return total > 0 ? 100 * done / total : -1; }
     }
 
     /** What the switch shows. `detail` is the runtime's own reason for a refused join; `done` and `total` count bytes. */
@@ -163,6 +192,8 @@ final class PcRun {
 
     /** One line of the runtime. An End means: this runtime is of no use, stop it. */
     private End heard(String line) {
+        Program program = Program.of(line);
+        if (program != null) { watcher.program(program); return null; }
         Matcher flag = FLAG.matcher(line);
         if (flag.find()) {
             if (flag.group(1).equals("awake")) hold(settingUp, flag.group(2).equals("true"));
@@ -235,6 +266,9 @@ final class PcRun {
         try { machine.newNames(); } catch (IOException e) { watcher.log("the new network's name servers could not be written", e); }
         tell("{\"reconnect\":true}");
     }
+
+    /** The person wants Claude Code or Codex in there; the runtime answers with program lines. */
+    void get(String program) { if (Program.known(program)) tell("{\"get\":\"" + program + "\"}"); }
 
     /** Waits, or for a network: whichever comes first. */
     private synchronized void pause(long millis, boolean offline) throws InterruptedException {

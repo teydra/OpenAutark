@@ -37,6 +37,8 @@ export interface PhoneInstallDeps {
   env?: NodeJS.ProcessEnv;
   now: () => number;
   progress?: (now: CliInstalling) => void;
+  /** Holds the phone awake until its answer is called: a download would stand still once the screen is off. */
+  awake?: () => () => void;
   // for tests
   arch?: string;
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
@@ -69,6 +71,7 @@ function noRoom(cli: OwnCli, need: number, free: number): WorkforceError {
 export async function installOnPhone(cli: OwnCli, deps: PhoneInstallDeps): Promise<string> {
   const tell = (state: CliInstalling['state'], done = 0, total = 0, error?: string) => deps.progress?.({ provider: cli, state, done, total, ...(error ? { error } : {}) });
   tell('downloading');
+  const sleep = deps.awake?.();
   try {
     const exe = await install(cli, deps, tell);
     tell('done');
@@ -77,7 +80,7 @@ export async function installOnPhone(cli: OwnCli, deps: PhoneInstallDeps): Promi
     const said = error instanceof WorkforceError ? error : new WorkforceError('unavailable', INSTALL_FAILED[cli], { cause: error });
     tell('failed', 0, 0, said.message);
     throw said;
-  }
+  } finally { sleep?.(); }
 }
 
 async function install(cli: OwnCli, deps: PhoneInstallDeps, tell: (state: CliInstalling['state'], done?: number, total?: number) => void): Promise<string> {

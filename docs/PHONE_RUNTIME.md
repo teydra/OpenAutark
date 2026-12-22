@@ -116,7 +116,7 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
   **The phone leaves the company, or is removed from it:** its PC goes with it.
 
 **When your PC is off.** Agents that work on the phone – the person moved them there under "Works on" – go on, as long as their model can
-be reached from the phone: with an API key, yes; Claude Code and Codex are not on the phone before stage 3. Agents of the PC wait, and the
+be reached from the phone: with an API key, yes; with a Claude or ChatGPT plan, once its program is on the phone (below). Agents of the PC wait, and the
 chat says so: "… works on Office PC, and that PC can't be reached right now. Your message waits and goes to … as soon as the PC is back."
 The person can move them to the phone meanwhile. Nothing moves by itself.
 
@@ -124,6 +124,29 @@ The person can move them to the phone meanwhile. Nothing moves by itself.
 phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side. The second screen, where an agent works beside the person, needs an ADB link that the phone's
 Linux does not have; without a PC it is missing.
+
+## Claude Code and Codex on the phone
+
+The phone's Linux starts without them: each is about 160 MB on somebody's data plan, so only the person's own tap fetches one.
+
+**What the person sees.** While "Run agents on this phone" is on, two rows stand beneath it, "Claude Code" and "Codex". "Get" names the
+download and what stays on the phone and asks; then the row counts the megabytes, also while the app is in the background, until it says "On this
+phone". A PC of the company need not be there for it, and the rows mean this phone also while the page is connected to a PC. On the page of
+the phone's own runtime (no other PC there) Settings › Models offers the same two, and only these and API keys, because nothing else runs there.
+
+**Signing in.** Mostly there is nothing to do: a plan's login already goes to every PC of the person (`devices/sync/kinds/logins.ts`), and the phone's
+PC is one. Where no PC has one, "Sign in" on the phone's own runtime opens the maker's page in the phone's browser; the page comes back to the
+program's own listener on the same phone, so confirming is all, and no code is typed.
+
+**Who does what.** The app's page says `{t:'phonePc', get:'claude'}` to the app, the app says `{"get":"claude"}` to its runtime
+(`remote/phone-programs.ts`), and `accounts/phone-install.ts` fetches the maker's own package from the npm registry: the newest release, the build
+for this processor (Claude Code's for musl, Codex' static one), checked against the sha512 the registry names, started once before it
+counts. A lost connection goes on where it stopped. It lies in `home`, so a new Linux leaves it alone. Nothing updates it by itself yet.
+
+**What holds them.** Codex' own sandbox cannot run in an app (below), so on the phone it is off. In Secure mode with "ask before commands"
+every command Codex does not know as harmless comes to the person first; in Trust mode it works like Claude Code. Claude Code refuses its
+"allow everything" mode for root, and the user in the phone's Linux looks like root, so there Autark answers each of its questions with yes.
+Android's wall around the app stays in every case; inside it an agent reaches everything Autark keeps on the phone.
 
 ## What was measured
 
@@ -195,8 +218,7 @@ into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9
   for it, and the build fails if they are not.
 - **Codex' sandbox** needs Linux features (namespaces of its own) that an app does not get: Codex starts in the app, but `codex sandbox`
   ends with "cannot establish app-server socket mount isolation". A plain container without proot refuses it as well. So on the
-  phone Codex would have to work with its own sandbox switched off (not tried yet); what then holds it is Android's wall around the app,
-  and inside that wall it reaches everything Autark keeps there. Stage 3 has to settle that first.
+  phone Codex works with its own sandbox switched off; what holds it instead stands under "Claude Code and Codex on the phone".
 - **Speed.** proot stops each program at many system calls. Calculating is as fast as without it, short programs take about three times
   as long, git over many files four to eleven times (table above). With 1000 files that is two to four seconds; a very
   large repository will be felt.
@@ -290,9 +312,8 @@ anywhere else in the Linux.
 2. **A company that lives only on the phone.** The app shows the page of the runtime on the phone instead of a PC's; the first screen
    offers "Start without a PC", then an API key. Keys go behind Android's Keystore (the headless runtime keeps its key in a file
    today). *No PC needed any more.*
-3. **Claude Code and Codex on the phone.** Installed into the phone's Linux on request, with the size said beforehand, sign-in through
-   the phone's browser. Claude Code already works in the app, so this is the installer, the sign-in and the question of Codex' sandbox.
-   *Your own plan works on the phone.*
+3. **Claude Code and Codex on the phone.** Built, before stage 2, because it is what the owner wants most: see "Claude Code and Codex on the
+   phone". *Your own plan works on the phone.*
 4. **It keeps going.** Restart after the system ended it, the question about battery saving, a cap on CLIs at once that respects
    Android's limit. *It is back by itself after a restart.*
 5. **Your code on the phone.** Clone, commit and push with the stored GitHub sign-in, folders reachable from the phone's Files app.

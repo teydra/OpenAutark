@@ -9,17 +9,18 @@ import { PROVIDER_NAMES, type CliDownload, type CliInstalling, type InstallableC
 import { rpc } from '../lib/rpc.ts';
 import { connectionFailure } from '../lib/rpc-error.ts';
 import { confirm } from '../lib/dialog.tsx';
+import type { PhoneProgram, PhoneProgramId } from '../lib/phone-pc.ts';
 
 /** The last 'account.installing' event per provider. */
 export const cliInstalls = signal<Readonly<Partial<Record<string, CliInstalling>>>>({});
 
 const NAMES: Readonly<Partial<Record<string, string>>> = { claude: 'Claude Code', codex: 'Codex' };
-const nameOf = (provider: string) => NAMES[provider] ?? PROVIDER_NAMES[provider as InstallableCli] ?? provider;
+export const cliName = (provider: string) => NAMES[provider] ?? PROVIDER_NAMES[provider as InstallableCli] ?? provider;
 const mb = (bytes: number) => Math.round(bytes / 1_000_000);
 
 export function installQuestion(provider: string, size: CliDownload): { title: string; body: string; confirmLabel: string } {
   return {
-    title: `Get ${nameOf(provider)}?`,
+    title: `Get ${cliName(provider)}?`,
     body: `It then runs on this phone. The download is about ${size.fetchMb} MB, and it takes about ${size.keepMb} MB of storage. Wi-Fi is best.`,
     confirmLabel: 'Get it',
   };
@@ -27,9 +28,19 @@ export function installQuestion(provider: string, size: CliDownload): { title: s
 
 /** The line while it is fetched; undefined once it ended (or before it began). */
 export function installingText(now: CliInstalling | undefined): string | undefined {
-  if (now?.state === 'unpacking') return `Unpacking ${nameOf(now.provider)}…`;
+  if (now?.state === 'unpacking') return `Unpacking ${cliName(now.provider)}…`;
   if (now?.state !== 'downloading') return undefined;
-  return now.total > 0 ? `Getting ${nameOf(now.provider)}: ${mb(now.done)} of ${mb(now.total)} MB` : `Getting ${nameOf(now.provider)}…`;
+  return now.total > 0 ? `Getting ${cliName(now.provider)}: ${mb(now.done)} of ${mb(now.total)} MB` : `Getting ${cliName(now.provider)}…`;
+}
+
+/** The line under a program's own row on the phone (PhoneProgramRows.tsx). */
+export function phoneProgramHint(id: PhoneProgramId, program: PhoneProgram): string {
+  switch (program.state) {
+    case 'there': return `On this phone. Agents that work here can use your ${id === 'claude' ? 'Claude' : 'ChatGPT'} plans`;
+    case 'downloading': case 'unpacking': return `${installingText({ provider: id, state: program.state, done: program.done, total: program.total })} · You can leave the app`;
+    case 'failed': return program.error ?? `${cliName(id)} could not be fetched. Try again.`;
+    default: return `Not on this phone yet. Agents need it to use your ${id === 'claude' ? 'Claude' : 'ChatGPT'} plans here`;
+  }
 }
 
 let listening: (() => void) | undefined;
@@ -48,7 +59,7 @@ export async function fetchCli(provider: InstallableCli, tell: (line: string) =>
   watchCliInstalls();
   const { [provider]: _old, ...rest } = cliInstalls.peek();
   cliInstalls.value = rest; // how an earlier try ended says nothing about this one
-  tell(`Getting ${nameOf(provider)}…`);
+  tell(`Getting ${cliName(provider)}…`);
   const stop = cliInstalls.subscribe((all) => { const line = installingText(all[provider]); if (line) tell(line); });
   try {
     for (let asked = 1; ; asked++) {

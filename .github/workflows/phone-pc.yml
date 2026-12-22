@@ -30,12 +30,14 @@ on:
       - apps/desktop/src/runtime/engines/cli-own.ts
       - apps/desktop/src/runtime/engines/codex/approvals.ts
       - apps/desktop/src/runtime/remote/attended.ts
+      - apps/desktop/src/runtime/remote/phone-programs.ts
       - apps/desktop/src/runtime/rpc/handlers/phone-use.ts
       - apps/desktop/src/ui/lib/agents-phone.ts
       - apps/desktop/src/ui/lib/phone-pc.ts
       - apps/desktop/src/ui/settings/phone-clis.ts
       - apps/desktop/src/ui/settings/PhoneAgentsGroup.tsx
       - apps/desktop/src/ui/settings/PhonePcRow.tsx
+      - apps/desktop/src/ui/settings/PhoneProgramRows.tsx
       - apps/desktop/src/host/child-process.ts
       - .github/workflows/phone-pc.yml
   schedule:

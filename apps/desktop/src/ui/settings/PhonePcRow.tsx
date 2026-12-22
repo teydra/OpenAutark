@@ -12,6 +12,7 @@ import type { MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Row, Toggle, useInline } from './controls.tsx';
+import { PhoneProgramRows } from './PhoneProgramRows.tsx';
 
 const TITLE = 'Run agents on this phone';
 
@@ -53,7 +54,7 @@ export function PhonePcRow(props: { ceo: boolean; allowed: boolean }) {
     ...(state.here && (state.installed || state.joined) && state.phase !== 'removing' ? [{ label: 'Remove', danger: true, onSelect: remove }] : []),
   ] }];
   const hint = !props.allowed && !gone && state.phase !== 'removing' ? 'Off with the switch above. Its files stay on this phone.' : !joins && state.available && state.here ? 'Update Autark on your PC to use this.' : phonePcHint(state, gone);
-  return (
+  return (<>
     <Row label={TITLE} hint={hint} inline={inline} menu={sections}>
       {usable && state.phase === 'failed' && state.why !== 'processor' && (
         <button type="button" class="button ghost small" disabled={inline.busy} onClick={() => void inline.run(() => start(state))}>Try again</button>
@@ -63,5 +64,6 @@ export function PhonePcRow(props: { ceo: boolean; allowed: boolean }) {
       <button type="button" class="button ghost small device-more" aria-label={`More for ${TITLE}`} aria-haspopup="menu" title="More"
         onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget); }}>…</button>
     </Row>
-  );
+    {props.allowed && !gone && <PhoneProgramRows state={state} />}
+  </>);
 }

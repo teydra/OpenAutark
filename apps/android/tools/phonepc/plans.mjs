@@ -130,6 +130,7 @@ async function main() {
     for (const one of waiting) { try { process.kill(one.pid, 'SIGTERM'); } catch { /* it went with its parent */ } }
     await until(async () => (await call('accounts.list')).find((one) => one.id === row.id), (one) => one?.state === 'ok', `${provider}'s account to be ready`);
   }
+  await call('settings.update', { routing: { allowPaidFallback: true } }); // a gateway counts as paid use, which is off until the person allows it
   const models = (await call('models.list', { refresh: true })).filter((one) => one.available !== false);
   log(`models: ${models.map((one) => one.id).join(', ')}`);
 
@@ -147,6 +148,8 @@ async function main() {
       const messages = await call('messages.list', { conversationId: chat, limit: 50 });
       const last = messages.findLast((message) => message.authorId === agent.id && message.state === 'final' && message.kind === 'text');
       if (last) { log(`${tag} answered after ${((Date.now() - began) / 1000).toFixed(1)} s: ${clip(last.body)}`); return { dir, body: last.body }; }
+      const waits = messages.findLast((message) => message.kind === 'status' && /cannot answer yet/.test(message.body ?? ''));
+      if (waits) throw new Error(`${tag}: ${clip(waits.body)}`);
       if (Date.now() - began > LIMIT) throw new Error(`${tag}: no answer within ${LIMIT / 1000} s; messages: ${clip(JSON.stringify(messages.map(({ kind, state, body }) => ({ kind, state, body }))), 2500)}`);
     }
   }

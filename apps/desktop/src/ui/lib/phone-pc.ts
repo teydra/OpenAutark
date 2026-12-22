@@ -2,7 +2,7 @@
 // inside itself, runs Autark's runtime there and lets it join this company as one more PC of the person. The app owns the switch
 // and says how it stands in codes and numbers (apps/android phonepc/PhonePc.state); here they become words, and Settings ›
 // Devices shows the row (settings/PhonePcRow.tsx). page → app {t:'phonePc'} (ask), {on:true, code?}, {on:false}, {remove:true},
-// {licences:true}; app → page {t:'phonePc', …PhonePcState} (replayed). The join code goes over the app's port and nowhere else.
+// {licences:true}, {get:'claude'|'codex'}; app → page {t:'phonePc', …PhonePcState} (replayed). The join code goes over the app's port and nowhere else.
 // Owns: the signal, reading the app's message, the words for every state. Never: makes a join code or removes a device (the row does).
 
 import { signal } from '@preact/signals';
@@ -12,6 +12,13 @@ import { onNative, sendNative } from '../pwa/native-port.ts';
 
 const STATES = ['off', 'setup', 'starting', 'joining', 'on', 'again', 'failed', 'removing'] as const;
 type Phase = typeof STATES[number];
+
+/** What a plan needs in the phone's Linux: fetched there only when the person asks (stage 3). */
+export const PHONE_PROGRAMS = ['claude', 'codex'] as const;
+export type PhoneProgramId = typeof PHONE_PROGRAMS[number];
+const PROGRAM_STATES = ['missing', 'downloading', 'unpacking', 'there', 'failed'] as const;
+/** `fetchMb`, `keepMb`: what getting it takes; `done` of `total` bytes (0: not known yet); `error`: why it failed, in the runtime's words. */
+export interface PhoneProgram { state: typeof PROGRAM_STATES[number]; done: number; total: number; fetchMb: number; keepMb: number; error?: string }
 
 export interface PhonePcState {
   /** This phone's processor can run it. */
@@ -38,6 +45,8 @@ export interface PhonePcState {
   neededMb?: number; freeMb?: number;
   /** Milliseconds until it tries again. */
   pause?: number;
+  /** Claude Code and Codex in its Linux, while it runs; empty with an older app or runtime. */
+  programs: Readonly<Partial<Record<PhoneProgramId, PhoneProgram>>>;
 }
 
 /** Null before the app said it (or without the app, an older one, or the one from Google Play). */
@@ -47,6 +56,16 @@ let listening = false;
 const number = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined);
 const text = (value: unknown, length: number): string | undefined => (typeof value === 'string' && value.trim() ? value.trim().slice(0, length) : undefined);
 const mb = (bytes: number | undefined): number | undefined => (bytes === undefined ? undefined : Math.floor(bytes / 1024 / 1024));
+
+function readPrograms(all: unknown): PhonePcState['programs'] {
+  const read = (id: PhoneProgramId): PhoneProgram | undefined => {
+    const one = (all as Partial<Record<string, Record<string, unknown>>> | null | undefined)?.[id];
+    if (!one || !PROGRAM_STATES.includes(one.state as PhoneProgram['state'])) return undefined;
+    const error = text(one.error, 300);
+    return { state: one.state as PhoneProgram['state'], done: number(one.done) ?? 0, total: number(one.total) ?? 0, fetchMb: number(one.fetchMb) ?? 0, keepMb: number(one.keepMb) ?? 0, ...(error ? { error } : {}) };
+  };
+  return Object.fromEntries(PHONE_PROGRAMS.flatMap((id) => { const one = read(id); return one ? [[id, one]] : []; }));
+}
 
 /** The app's message as the row's state; null for anything else. */
 export function readPhonePc(msg: Record<string, unknown>): PhonePcState | null {
@@ -59,6 +78,7 @@ export function readPhonePc(msg: Record<string, unknown>): PhonePcState | null {
     phone: text(msg.phone, 80), why: text(msg.why, 20), detail: text(msg.detail, 200), step: text(msg.step, 20),
     percent: total && done !== undefined ? Math.min(100, Math.floor(100 * done / total)) : undefined,
     neededMb: mb(number(msg.needed)), freeMb: mb(number(msg.free)), pause: number(msg.pause),
+    programs: readPrograms(msg.programs),
   };
 }
 
@@ -79,6 +99,8 @@ export const startPhonePc = (code?: string): boolean => sendNative({ t: 'phonePc
 export const stopPhonePc = (): boolean => sendNative({ t: 'phonePc', on: false });
 /** Out of the company, and all of it off this phone. */
 export const removePhonePc = (): boolean => sendNative({ t: 'phonePc', remove: true });
+/** Fetches Claude Code or Codex into its Linux. */
+export const getPhoneProgram = (id: PhoneProgramId): boolean => sendNative({ t: 'phonePc', get: id });
 export const showPhonePcLicences = (): boolean => sendNative({ t: 'phonePc', licences: true });
 
 type Listed = Pick<Device, 'id' | 'kind' | 'status' | 'caps' | 'user'>;

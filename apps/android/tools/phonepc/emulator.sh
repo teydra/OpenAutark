@@ -52,7 +52,8 @@ run speed 300 'node /opt/phonepc/speed.mjs' || failed=1
 watch=turn; run turn 600 'cd /opt/phonepc && rm -rf /root/work-1 && node turn.mjs /opt/autark-runtime /root/work-1' || failed=1
 watch=turns3; run turns3 900 'cd /opt/phonepc && rm -rf /root/work-3 && node turn.mjs /opt/autark-runtime /root/work-3 3' || failed=1
 watch=clis; run clis 1200 'cd /opt/phonepc && rm -rf /root/clis && node clis.mjs /root/clis' || failed=1
-grep -h 'PASS' "$out/turn.log" "$out/turns3.log" "$out/clis.log" | sed 's/^/    /' | tee -a "$out/summary.txt"
+watch=plans; run plans 1800 'cd /opt/phonepc && rm -rf /root/plans && node plans.mjs /opt/autark-runtime /root/plans' || failed=1
+grep -h 'PASS' "$out/turn.log" "$out/turns3.log" "$out/clis.log" "$out/plans.log" | sed 's/^/    /' | tee -a "$out/summary.txt"
 grep -q 'PASS' "$out/turn.log" || failed=1
 adb logcat -d >"$out/logcat.txt"
 say "SELinux denials for the app: $(grep -c "avc:.*denied.*$app" "$out/logcat.txt")"; grep -o 'avc:.*denied.*{[^}]*}.*' "$out/logcat.txt" | grep "$app" | sed -E 's/(pid|ino|dev)=[^ ]+//g; s/^.*denied/denied/' | sort | uniq -c | sort -rn | head -12

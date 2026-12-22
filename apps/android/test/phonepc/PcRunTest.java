@@ -46,6 +46,7 @@ public final class PcRunTest {
         goodbye();
         deafRuntime();
         newNetwork();
+        programs();
     }
 
     private static void joins() throws Exception {
@@ -247,11 +248,39 @@ public final class PcRunTest {
         phone.over();
     }
 
+    /** Claude Code and Codex in there: each line reaches the page, a tap reaches the runtime, and nothing else gets into its stdin. */
+    private static void programs() throws Exception {
+        Phone phone = new Phone();
+        PcRun run = phone.on(null);
+        phone.runtime().says("{\"company\":\"1\"}");
+        phone.said(3);
+        phone.runtime.says("{\"program\":\"claude\",\"state\":\"missing\",\"fetchMb\":160,\"keepMb\":330}");
+        PcRun.Program claude = phone.programs.poll(5, TimeUnit.SECONDS);
+        same("claude missing 160 330", claude.name + " " + claude.state + " " + claude.fetchMb + " " + claude.keepMb, "what is not there says what it takes");
+        run.get("claude");
+        same("{\"get\":\"claude\"}", phone.runtime.hears(), "the person's tap");
+        phone.runtime.says("{\"program\":\"claude\",\"state\":\"downloading\",\"done\":40000000,\"total\":160000000}");
+        same(25L, phone.programs.poll(5, TimeUnit.SECONDS).percent(), "how far it is");
+        phone.runtime.says("{\"program\":\"claude\",\"state\":\"failed\",\"error\":\"It said \\\"state\\\":\\\"there\\\", but no.\"}");
+        PcRun.Program failed = phone.programs.poll(5, TimeUnit.SECONDS);
+        same("failed It said \"state\":\"there\", but no.", failed.state + " " + failed.error, "a reason's own words change nothing else");
+        phone.runtime.says("{\"program\":\"other\",\"state\":\"there\"}");
+        run.get("other\"}\n{\"leave\":true");
+        run.network();
+        same("{\"reconnect\":true}", phone.runtime.hears(), "a name it does not know never reaches the runtime");
+        same(null, phone.programs.poll(), "nor the page");
+        run.stop();
+        phone.runtime.ends(0);
+        same("OFF", phone.said(1), "off");
+        phone.over();
+    }
+
     private interface Setup { void run(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException; }
 
     private static final class Phone implements PcRun.Machine, PcRun.Watcher {
         final LinkedBlockingQueue<String> said = new LinkedBlockingQueue<>();
         final LinkedBlockingQueue<Runtime> started = new LinkedBlockingQueue<>();
+        final LinkedBlockingQueue<PcRun.Program> programs = new LinkedBlockingQueue<>();
         final StringBuffer log = new StringBuffer();
         volatile boolean awake, joined;
         volatile int starts, setups, setupCalls, killed, names;
@@ -289,6 +318,7 @@ public final class PcRunTest {
         @Override public void changed(PcRun.Status status) { said.add(status.toString()); }
         @Override public void awake(boolean on) { awake = on; }
         @Override public void joined() { joined = true; }
+        @Override public void program(PcRun.Program now) { programs.add(now); }
         @Override public void log(String line, Throwable why) { log.append(line).append(why == null ? "" : " " + why).append('\n'); }
     }
 

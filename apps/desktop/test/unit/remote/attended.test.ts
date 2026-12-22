@@ -104,6 +104,15 @@ test('leave: the goodbye first, then the word for it – also when the goodbye f
   assert.deepEqual(alone.said, [{ left: true }]);
 });
 
+test('a program the person asked for reaches the one who fetches it; a runtime that is on no phone has none', async () => {
+  const got: string[] = [];
+  const phone = app(undefined, { get: (program) => { got.push(program); } });
+  await phone.send({ get: 'claude' });
+  await phone.send({ get: 7 });
+  assert.deepEqual(got, ['claude']);
+  await app().send({ get: 'claude' });
+});
+
 test('awake: said once with the first hold and once after the last; a release counts once', () => {
   const said: boolean[] = [];
   const hold = awakeHolds((awake) => { said.push(awake); });
