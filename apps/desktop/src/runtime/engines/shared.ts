@@ -160,6 +160,12 @@ export const earlierText = (turns: readonly EarlierTurn[]): string => turns.map(
 /** A file of the turn's input as the line Claude Code and Codex read. */
 export const fileLine = (file: { name: string; mime: string; path: string; text?: string }): string => `[file: ${file.name} (${file.mime}) at ${file.path}]${file.text ? `\n${file.text}` : ''}`;
 
+/** 2.1.84: what a model reads of a recording whose sound does not reach it – its words (`instead`, types.ts), else its note. */
+export const unheardText = (item: { text?: string; instead?: string }): string | undefined => item.instead ?? item.text;
+
+/** fileLine of a recording whose sound does not reach the model: with its words in place of the note (unheardText). */
+export const unheardLine = (item: { name: string; mime: string; path: string; text?: string; instead?: string }): string => fileLine({ ...item, text: unheardText(item) });
+
 /** Parses JSON text; undefined on failure. */
 export function tryJson(text: string): unknown {
   try { return JSON.parse(text); } catch { return undefined; }

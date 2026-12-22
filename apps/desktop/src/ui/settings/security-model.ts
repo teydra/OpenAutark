@@ -71,7 +71,7 @@ export function rowChange(current: SecuritySettings, change: Partial<SecuritySet
 
 /** The Security page's two-line explanation of the mode in force (the row's reserved hint). */
 export const MODE_TEXT: Readonly<Record<SecurityMode, string>> = {
-  trust: 'The team works everywhere and decides itself, guided by what you write below. A switch set to Ask waits for you.',
+  trust: 'The team works everywhere and decides itself, guided by what you write below. The app holds none of its steps for you.', // CEO 21.12.2026: no Allow once in Trust AI
   secure: 'The app asks you first for everything set to Ask, so the AI works noticeably worse.', // ≤ 120: two lines at phone width
 };
 
@@ -98,13 +98,13 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
  */
 export const COMMANDS_OPEN_HINT = 'Open: commands run without asking and can read any file or send data anywhere this user can, including keys';
 
-/** A row of the page's head: a switch of the gate, or `pcUse` (who uses this PC – agents read it, it gates nothing). */
+/** A row of the page's head: a switch of the gate, or `pcUse` (who uses this PC – it chooses default texts, it gates nothing). */
 export type RowKey = SecuritySwitch | 'pcUse';
 
-/** 02.12.2026: the line under "Who uses this PC", by value. */
+/** 02.12.2026: the line under "Who uses this PC", by value; both end with what the choice does to the default texts (21.12.2026: back with them). */
 export const PC_USE_HINT: Readonly<Record<PcUse, string>> = {
-  shared: 'You work on this PC too: the team treats your files, apps and windows as yours.',
-  team: 'This PC is the team\'s own machine: it sets it up and cleans it as it needs.',
+  shared: 'You work on this PC too: the team treats your files, apps and windows as yours. This chooses the default texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
+  team: 'This PC is the team\'s own machine: it sets it up and cleans it as it needs. This chooses the default texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
 };
 
 /** The line under a switch in this mode with this value. */
@@ -120,7 +120,8 @@ export const MONEY_CLOSED_HINT = 'The app blocks your stored cards and the pay b
 export interface Choice { value: string; label: string }
 
 const YES_ASK: readonly Choice[] = [{ value: 'yes', label: 'Yes' }, { value: 'ask', label: 'Ask' }];
-const YES_ASK_NO: readonly Choice[] = [...YES_ASK, { value: 'no', label: 'No' }];
+/** Feedback, in both modes: Yes or No – its Ask went 21.12.2026 (Trust AI holds nothing; shared/model/security-settings.ts feedbackOf). */
+const YES_NO: readonly Choice[] = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }];
 
 /** The choices a switch offers in Secure mode (files: everywhere or chosen folders; apps: all, chosen or ask). */
 export function switchChoices(key: RowKey): readonly Choice[] {
@@ -129,7 +130,7 @@ export function switchChoices(key: RowKey): readonly Choice[] {
   if (key === 'computer') return [{ value: 'yes', label: 'All apps' }, { value: 'chosen', label: 'Chosen apps' }, { value: 'ask', label: 'Ask' }];
   // 25.11.2026: searching stays open; a site not on the list asks ("Allow once" is one call), "Always: this site" adds it
   if (key === 'web') return [{ value: 'yes', label: 'All sites' }, { value: 'chosen', label: 'Chosen sites' }, { value: 'ask', label: 'Ask' }];
-  return key === 'feedback' ? YES_ASK_NO : YES_ASK;
+  return key === 'feedback' ? YES_NO : YES_ASK;
 }
 
 /** The value's word ("Ask", "Chosen folders"), for a read-only row and the Changes group. */
@@ -153,10 +154,11 @@ export function needsDoubleConfirm(mode: SecurityMode, field: SecurityTopic | 'm
 }
 
 /**
- * A Secure-mode note under a switch that needs no double confirm: it has no head line.
+ * A Secure-mode note under a switch that needs no double confirm and has no default (`hasDefault`, the runtime's
+ * TopicText): it has no head line and no "Reset to default". A text with a default (secure/computer.md) keeps its head.
  */
-export function plainNote(mode: SecurityMode, topic: SecurityTopic): boolean {
-  return mode === 'secure' && !SECURE_EXTRA_TOPICS.includes(topic) && !CRITICAL_TOPICS.secure.includes(topic);
+export function plainNote(mode: SecurityMode, topic: SecurityTopic, hasDefault = false): boolean {
+  return mode === 'secure' && !hasDefault && !SECURE_EXTRA_TOPICS.includes(topic) && !CRITICAL_TOPICS.secure.includes(topic);
 }
 
 /** A field's lock: 'locked' (read-only, Edit), 'confirm' (Yes, change it), 'open' (editable, Done). */
@@ -168,11 +170,14 @@ export const lockedState = (needed: boolean): LockState => (needed ? 'locked' : 
 /** The lock button's click: Edit → confirm, Yes, change it → open. */
 export const nextLock = (now: LockState): LockState => (now === 'locked' ? 'confirm' : 'open');
 
-/** What leaving a text field saves: the cleaned text, `null` for an emptied field (no text), or nothing (unchanged). */
-export function topicWrite(loaded: { text: string }, draft: string): string | null | undefined {
+/**
+ * What leaving a text field saves: the cleaned text, or nothing (unchanged). An emptied field saves '' where the topic has
+ * a default (`hasDefault`: no text there, by choice – "Reset to default" brings it back) and `null` where it has none.
+ */
+export function topicWrite(loaded: { text: string; hasDefault?: boolean }, draft: string): string | null | undefined {
   const next = draft.replace(/\r\n?/g, '\n').trim();
   if (next === loaded.text.trim()) return undefined;
-  return next || null;
+  return next || (loaded.hasDefault ? '' : null);
 }
 
 /** The reserved line while the field waits for "Yes, change it". */
@@ -194,8 +199,9 @@ const CONFIRM_TOPIC: Partial<Record<SecurityTopic, string>> = {
 
 /**
  * What a mode switch on the Security page (and a permission card's "Switch to Trust AI") writes: the person's own
- * values stay – Trust mode reads only its three switches, so Secure mode's values wait there for the way back – and
- * those three start at the new mode's defaults (enterMode, CEO 21.12.2026: Trust AI does it, Secure asks again).
+ * values stay – Trust mode reads none of them but feedback (CEO 21.12.2026: Trust AI holds nothing), so Secure mode's
+ * values wait there for the way back – and money, publish and message start at the new mode's defaults (enterMode:
+ * Secure asks again).
  * A company that has only ever been in Trust AI mode holds Trust's open values everywhere; switching it to Secure
  * starts from Secure's defaults instead, so "Secure" never arrives with everything open.
  */

@@ -166,10 +166,10 @@ test('acp: a declined step is rejected (the protocol carries no text – the cha
   assert.deepEqual(permissionOutcome(options, allowed ? 'allow' : 'deny'), { outcome: { outcome: 'selected', optionId: 'r' } });
 });
 
-test('prompt: the live security line says a held or declined step has not happened (Secure; Trust AI while a switch asks), also for an agent with its own "# How I work" and for a part', () => {
+test('prompt: the live security line says a held or declined step has not happened (Secure; Trust AI holds nothing, so never there), also for an agent with its own "# How I work" and for a part', () => {
   const line = (security: SecuritySettings) => securityLine({ security });
   assert.ok(line(securityDefaults('secure')).includes(NOT_DONE), 'Secure');
-  for (const key of ['money', 'publish', 'message', 'feedback'] as const) assert.ok(line({ ...securityDefaults('trust'), [key]: 'ask' }).includes(NOT_DONE), `Trust AI with ${key} on ask`);
+  for (const key of ['money', 'publish', 'message', 'feedback'] as const) assert.ok(!line({ ...securityDefaults('trust'), [key]: 'ask' }).includes(NOT_DONE), `Trust AI with an old Ask on ${key}: nothing is held (21.12.2026)`);
   assert.ok(!line(securityDefaults('trust')).includes(NOT_DONE), 'an all-open Trust AI holds nothing, so it says nothing of it');
   const f = fixture();
   const own = f.org.add({ ...f.vid, instructions: '# How I work\nMy own way of working.\n\n## My role\nVideo editor.' });
@@ -181,7 +181,7 @@ test('prompt: the live security line says a held or declined step has not happen
   };
   const times = (text: string): number => text.split(NOT_DONE).length - 1;
   assert.equal(times(whole(securityDefaults('secure'))), 1, 'Secure, own "# How I work"');
-  assert.equal(times(whole({ ...securityDefaults('trust'), money: 'ask' })), 1, 'Trust AI with an asking switch, own "# How I work"');
+  assert.equal(times(whole({ ...securityDefaults('trust'), money: 'ask' })), 0, 'Trust AI with an old Ask stored, own "# How I work": nothing held');
   assert.equal(times(whole(securityDefaults('trust'))), 0, 'Trust AI with nothing asking');
   assert.equal(times(whole(securityDefaults('secure'), f.manager)), 1, "Autark's own \"# How I work\": once, in the security line");
   assert.equal(times(whole(securityDefaults('secure'), f.manager, 'split:spl_1')), 1, 'a split part reads it too');

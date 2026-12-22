@@ -23,7 +23,7 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import type { Row } from '../db/database.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { voiceRecordings, type VoiceRecording } from './voice-input.ts';
+import { leftOutWords, voiceRecordings, type VoiceRecording } from './voice-input.ts';
 
 
 export const DELTA_LIMIT = 60;
@@ -99,11 +99,16 @@ export interface DeltaInput {
   agent: Agent;
   conversationId: string;
   sinceSeq: number;
+  /**
+   * 2.1.84 (owner 21.12.2026): the turn's model hears audio (decision/listener.ts hearsInTurn) – a recording that goes along
+   * as audio shows only its first and last words around "[recording N, m:ss, audio attached]" (render.ts heardBody).
+   */
+  hears?: boolean;
 }
 
 export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, input: DeltaInput): DeltaResult {
   const { agent, conversationId, sinceSeq } = input;
-  const ctx = renderContext(services, agent.id);
+  const base = renderContext(services, agent.id);
   const { newest, unseen, fresh } = windowOf(services, conversationId, sinceSeq);
   const owed = owedLines(services, agent.id, conversationId, sinceSeq, fresh);
   let lastSeq = sinceSeq;
@@ -131,6 +136,10 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   // D15: the own lines the agent's live voice said in a call (the newest few) – what the person was told.
   const voiced = new Set(settled.filter((message) => own(message) && liveVoiceLine(message)).slice(-MAX_VOICE_LINES));
   const visible = [...owed, ...settled.filter((message) => !own(message) || voiced.has(message))].sort((a, b) => a.seq - b.seq);
+  // the recordings that would go along as audio, numbered: a model that hears reads them by their number, not their long plain text
+  const found = voiceRecordings(visible);
+  const recordings = input.hears ? found.map((recording, index) => ({ ...recording, n: index + 1 })) : found;
+  const ctx = input.hears && found.length ? { ...base, heard: new Map(found.map((recording, index) => [recording.fileId, index + 1])) } : base;
   const freshLines = renderMessages(ctx, visible, { texts, images: true, fresh: true }); // the person's new lines arrive whole
   // Same for a message whose attached file text is still being extracted: the next delta
   // shows it again with the text (a native session would otherwise never receive it).
@@ -141,8 +150,14 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   const kept = budget(freshLines.lines, TOTAL_CHARS, freshLines.persons);
   const inText = new Set(kept);
   const shown = freshLines.ids.flatMap((id, i) => !inText.has(freshLines.lines[i]) ? [] : freshLines.edits.has(i) ? [id, freshLines.edits.get(i)!] : [id]);
-  const said = new Set(shown);
-  const voice = voiceRecordings(visible.filter((message) => said.has(message.id)));
+  const said = new Set(visible.filter((message) => shown.includes(message.id)).map((message) => message.seq));
+  // 2.1.84: each heard one carries the words its line leaves out, for wherever its sound does not go (voice-input.ts)
+  const bySeq = new Map(visible.map((message) => [message.seq, message]));
+  const voice = recordings.filter((recording) => said.has(recording.seq)).map((recording) => {
+    const message = recording.n === undefined ? undefined : bySeq.get(recording.seq);
+    const words = message ? leftOutWords(ctx, message, texts).get(recording.fileId) : undefined;
+    return words ? { ...recording, words } : recording;
+  });
   return {
     text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq, shown,
     ...(voice.length ? { voice } : {}),

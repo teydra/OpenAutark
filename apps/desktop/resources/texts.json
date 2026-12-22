@@ -104,6 +104,139 @@
    "sha256": "f5e7fe1279ffdf3264cf8056da3d0517889b4b229af9e0583bd31455e36e0ab7",
    "minApp": "0.3.69"
   },
+  "security/secure/accounts.md": {
+   "v": 1,
+   "sha256": "d1482a3c51d96e56b37868edbb64e9af8729f4a9813df4e1e3afa7c7fb2666dd",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/secure/captcha.md": {
+   "v": 1,
+   "sha256": "2ea20f654a3560c93581fe5d147c83f8f14f66194d2858aa25d5cc1eab2dd981",
+   "minApp": "0.3.74"
+  },
+  "security/secure/computer.md": {
+   "v": 1,
+   "sha256": "de256098b74e3097de993ffa9b5e150270a158eefa37e10016d08aec30915ec3",
+   "minApp": "0.3.74"
+  },
+  "security/secure/general.md": {
+   "v": 1,
+   "sha256": "6c5d2c7dee74f65bbd1759973749727cea8212599d6f9ac57a89288d675d9cba",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/secure/money.md": {
+   "v": 1,
+   "sha256": "508598494643b7bdb34782fce66bb9cebe7866fd4fe487ebba5f86b60065a0ae",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/secure/setup.md": {
+   "v": 1,
+   "sha256": "4e92dc5327a1165b3c8a5deaeb091dd327b5d96481c7a0dbedad86f3888d46de",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/trust/accounts.md": {
+   "v": 1,
+   "sha256": "2dab2bb023e9ed6f3897d28fc32486c773447321edb526e3beab578b2c3fc837",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/trust/captcha.md": {
+   "v": 1,
+   "sha256": "2ea20f654a3560c93581fe5d147c83f8f14f66194d2858aa25d5cc1eab2dd981",
+   "minApp": "0.3.74"
+  },
+  "security/trust/computer.md": {
+   "v": 1,
+   "sha256": "ae3d4bc0b5d5362f63a92f85df9f0c122ab73172ce6c2bda78da0186ab3bac7a",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/trust/computer.team.md": {
+   "v": 1,
+   "sha256": "13b0872416dc9019e9245c4afefb186fe94797cabb54159208851c3cf8702456",
+   "minApp": "0.3.74"
+  },
+  "security/trust/general.md": {
+   "v": 1,
+   "sha256": "9e5315fca8883a4f4b29382a314285950f5b5044adc401f9933a6026f2f31e4a",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/trust/message.md": {
+   "v": 1,
+   "sha256": "0f84ea8792707afcad3acbbd3d066c780787b04415473126368ef20372cfbd20",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/trust/money.md": {
+   "v": 1,
+   "sha256": "3313f86c2701c3400810a4e40f72349eebba152992a40052a700ed1a8b1fbe3d",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/trust/phone.md": {
+   "v": 1,
+   "sha256": "5db18f8312469a544cb9e3974f2040ef964884b9a5ecea2eca4a4a8c1c84b16c",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/trust/publish.md": {
+   "v": 1,
+   "sha256": "9977f58064546ac0c9fa6ae3f6025643e54df8026f961c3ecc54f7e2003277b9",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/trust/setup.md": {
+   "v": 1,
+   "sha256": "af884a8ae33e77312e09245bec34ae6148cf506b033d4ec8ba373cbe342b60b4",
+   "minApp": "0.3.74",
+   "uses": [
+    "feedback.report",
+    "{{name}}"
+   ]
+  },
+  "security/trust/write.md": {
+   "v": 1,
+   "sha256": "12baf7a97144bbc72e4d071d0da65b116d51381a7be9fbacec17c7e91225d866",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
+  "security/trust/write.team.md": {
+   "v": 1,
+   "sha256": "33f0ad3f3f819e6bb02d5d68ec515d09cdfa26918fabc1b18a29c7ed3bb76777",
+   "minApp": "0.3.74",
+   "uses": [
+    "{{name}}"
+   ]
+  },
   "skills/autark/SKILL.md": {
    "v": 1,
    "sha256": "2e86fe88ddcd2a3200314e700c951ac3793831abcd9ec7e0e0608fbe466038e8",
@@ -368,7 +501,7 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 2,
+   "v": 1,
    "sha256": "bb94fd675db6aaf1f625ccc4a3cc5d9558892b088ddbac69afca4d78298043a3",
    "minApp": "0.3.75",
    "uses": [
@@ -549,9 +682,9 @@
    ]
   },
   "skills/money/SKILL.md": {
-   "v": 3,
-   "sha256": "a6b60ad68dcbf37961aec28bea0edf9d92a8f6720f55d9729fade8968d282b66",
-   "minApp": "0.3.69",
+   "v": 4,
+   "sha256": "2610bc7eea4fe391f26ea71976c6d0ebf561d4ae90890d256918fe85a849b982",
+   "minApp": "0.3.75",
    "uses": [
     "skills.save",
     "spend.note"

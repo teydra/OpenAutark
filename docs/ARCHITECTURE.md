@@ -1735,8 +1735,8 @@ validate → place → leak guard → security gate → run → redact → journ
 schema (`validate.ts`); placement decides the company on this PC (`company`, §5) and the PC (`placement.ts`, §8); every
 string argument passes the secrets leak guard (`secrets/guard.ts`: a stored secret value becomes its handle, so it never
 lands in a note, file or message); the security gate (§7.6) asks only what the tool itself declares it needs
-(`ToolDef.needs`) – in Trust AI mode everything is open but its three switches, so a call there meets no approval step
-unless the person set one of those to Ask; the output is redacted and bounded (`outputs.ts`); the journal (`journal.ts`)
+(`ToolDef.needs`) – in Trust AI mode everything is open but a feedback switch set to No, so a call there meets no
+approval step (CEO 21.12.2026: no "Allow once" in Trust AI); the output is redacted and bounded (`outputs.ts`); the journal (`journal.ts`)
 records the call with an idempotency key (a resend of a running call id gets its result). There is no other permission
 or judgment step.
 
@@ -1911,8 +1911,11 @@ from an agent (`devices/receive-file.ts`), remote paths (`devices/sync/paths.ts 
 Its texts name the device ("Agents may not work on this device, Tower (2): … Nothing ran here."). An approval answer
 given on another PC reaches the PC that holds the request (`client_id` of an app-made `apr:` to-do travels, soft;
 `security/answer-relay.ts`, peer `security.answer`, CEO links only, first answer wins).
-* **Trust AI** (`mode:'trust'`) is the open system of before: no gate except the three switches `money`, `publish`,
-  `message` (Yes/Ask, default Yes; Ask makes the app ask the person before each such step).
+* **Trust AI** (`mode:'trust'`) is the open system of before: the app holds no step for an answer, payments, posts and
+  messages included (CEO 21.12.2026: "Da gibt's kein Allow Once … Das ist automatisch immer erlaubt"). Only `feedback`
+  (Yes/No, default Yes) still counts there; an Ask stored on `money`, `publish` or `message` from earlier is not read
+  (`effective()` in `shared/model/security-settings.ts`), and a stored feedback Ask reads as No. What guides the agents
+  are the agreement texts (`security/agreements.ts`). `enterMode` still closes those three switches on the way into Secure.
 * **Secure** (`mode:'secure'`): switches `read`/`write` (all | chosen + folder list), `commands`, `web`, `computer`
   (yes | chosen apps | ask), `phone`, `message`, `publish`, `accounts`, `setup`, `team` (yes | ask). The company's own
   folders are always open (`security/policy.ts`). Hard-closed, no request opens them: spending money (stored card data
@@ -2590,11 +2593,27 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`chat/VoicePlayer.tsx`, levels from `chat/voice-peaks.ts`; one plays at a time); other recordings keep `<audio controls>`.
   Rule 1: every recording is heard plainly first and the text stored with the file (`voice/hear-file.ts`), so any later
   model has words. Rule 2: a turn model that hears (`decision/listener.ts hearsInTurn`, the one capability check) gets
-  the recordings of the new lines themselves beside that text (`context/voice-input.ts`, at most 4 per turn). Rule 3: a
-  model that cannot hear gets the recording heard again once in the background (`voice/retake.ts`) by a hearing model on a
-  free or plan account, low effort, with the chat's recent lines, the people's names, the learned words and the fast
-  transcript as context; background voices are left out, speakers tagged `⟦@Name⟧`, unsure places `⟦?reading|pct|alts|note⟧`
-  (the note: what was heard / the tone). A voice message's body is replaced (plain body, tags as `meta.marks`) and its
+  the recordings of the new lines themselves (`context/voice-input.ts`, at most 4 per turn); 2.1.84 (owner 21.12.2026):
+  in place of the plain text it reads each such recording's first and last words around `[recording N, m:ss, audio
+  attached]` (`context/render.ts heardBody`), typed text between takes as typed, the file line without its transcript.
+  The words are the floor: wherever the sound does not reach the model (its file not on this PC and not fetchable, the
+  compatible engine's WAV/MP3 up to 10 MB, Codex not hearing at turn time or a failed copy, an ACP link or an agent
+  without audio, an HTTP adapter without audio), the audio item's `instead` – the take's full words (`voice-input.ts
+  leftOutWords`, redacted like every text, `engines/registry.ts`) – goes in its place (`engines/shared.ts unheardText`).
+  Rule 3: a voice message is heard again once in the background (`voice/retake.ts`) in every chat – also where each
+  agent hears (2.1.84 review) – and any other recording when its reader cannot hear, by a hearing
+  model on a free or plan account – the strongest first (listener `best`; a fast failure goes on to the next account,
+  `LISTEN_TRIES`), low effort, with the chat's recent lines, the people's names, the learned words and the task's or named
+  chat's title as context, never the plain text as a hint; background voices are left out, speakers tagged `⟦@Name⟧`, unsure
+  places `⟦?reading|pct|alts|note⟧` (the note: what was heard / the tone) – every unsure name, place or term among them;
+  a mark of 95 % or more without another reading becomes plain words (`sureMarksOff`). A plan kept out only for a missing
+  or old quota reading is read first (`accounts.checkNow`, at most 8 s, the delivery waits) and then hears. An answer
+  of 8 words or more that says the same as an earlier line of the chat and not what the plain service heard is that
+  line (a model that got no sound wrote its context): the plain text stays, nothing is stored (`echoesContext`). A take
+  over 10 MB (about 5 min 27 s of a 16 kHz dictation) is not heard again – a known limit, said in its info line.
+  The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
+  gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
+  voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its
   delivery waits up to 60 s (`chat/delivery.ts`); for an attachment the tagged text replaces the stored transcript
   (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; any free or
   plan account, a $20 plan too), `off`; never a pay-per-use key. In a mixed message each take keeps its own

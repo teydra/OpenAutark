@@ -1,10 +1,11 @@
 // "# What we settled here": what the people of this company settled for every agent – the one place for it beside an
 // agent's SYSTEM.md and its notes. The page itself is <data>/prompts/company-how.md (Settings › AI texts); below it stands
 // what was written in the older places, each under its own heading, so nothing a company wrote is lost: how the person
-// wants to be spoken to (profile.notes), an own language or skills text, security texts someone changed, a mode they made.
-// Autark's own standards of those places are not here: they are in the six areas (org/standard.ts) or in the live block.
+// wants to be spoken to (profile.notes), an own language or skills text, the security texts of the mode in force, a mode
+// they made. Autark's own standards of the other places are not here: they are in the six areas (org/standard.ts) or in
+// the live block; the security texts stand whole, written or default (Settings › Security prefills and edits each one).
 // Deterministic: the same files and settings give the same bytes.
-// Owns: this section, its order and headings. Never: writes a file, shows a shipped text.
+// Owns: this section, its order and headings. Never: writes a file, shows a shipped text other than a security default.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -37,7 +38,10 @@ export function modeSection(mode: ModeInfo): string {
   return mode.source === 'user' ? part(`Mode: ${mode.name}`, modeBody(mode) || mode.description) : '';
 }
 
-/** The security texts of the mode in force that someone here wrote: the agent's own copy, else the company's file. */
+/**
+ * The security texts of the mode in force, each as Settings › Security shows it (21.12.2026, owner 1.1.2 #361): the agent's
+ * own copy, else the company's file, else Autark's default – so an unsaved topic gives the agents the text the page prefills.
+ */
 function securityTexts(services: RuntimeServices, agent: Agent, split: boolean): string[] {
   return safe(() => {
     const { mode } = securityOf(services.settings.get());
@@ -45,8 +49,7 @@ function securityTexts(services: RuntimeServices, agent: Agent, split: boolean):
     const full = mode === 'trust' && !split && safe(() => inFullAutark(services, agent.id), false);
     const read = (topic: SecurityTopic): string => {
       if (full && topic === 'general') return ''; // Full Autark has its own line (security/agreements.ts) in place of it
-      const written = topics.agentText(mode, topic, agent.id) ?? topics.fileText(mode, topic);
-      return written === null ? '' : topics.text(mode, topic, agent.id);
+      return topics.text(mode, topic, agent.id);
     };
     return (mode === 'trust' ? TRUST_TOPICS : SECURITY_TOPICS).map((topic) => part(topic === 'general' ? 'How we decide' : SECURITY_LABELS[topic], read(topic)));
   }, []);
