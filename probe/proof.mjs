@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const [root, pcOut, out] = process.argv.slice(2).map((dir) => path.resolve(dir));
-const MODE = process.env.MODE, WITH_APP = MODE !== 'adb', ONLY = process.env.ONLY ?? '';
+const MODE = process.env.MODE, WITH_APP = MODE !== 'adb', ONLY = process.env.ONLY ?? '', CELLS = process.env.CELLS ?? '';
 mkdirSync(out, { recursive: true });
 const GATES = '/tmp/lockgates'; mkdirSync(GATES, { recursive: true });
 const { connect } = await import(pathToFileURL(path.join(root, 'apps/desktop/test/e2e/lib/runtime-client.mjs')).href);
@@ -197,7 +197,8 @@ const cell = async (state, name, steps, wait = 1500) => {
 };
 /** The app comes back after it was ended: Android binds the service again by itself, but only the opened app joins its PC. */
 async function appAgain() {
-  sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+  // by its name: this debug build has a second launcher entry (DebugRingLink), and monkey picks either
+  sh(`am start -W -n ${APP}/com.teydralab.autark.android.MainActivity`);
   const back = await until(async () => (await owner.call('devices.list')).some((device) => device.kind === 'phone' && device.status === 'online'), 60_000, 1000);
   await serviceOn(); await sleep(4000); sh('input keyevent 3'); await sleep(1500);
   return !!back;
@@ -214,7 +215,7 @@ const ACTIONS = [
   ['key wake', [press('wake'), tree]], ['key wakeup', [press('wakeup')]], ['key lock', [press('lock')]], ['status', [tool('phone.status')]],
   ['notifications', [tool('phone.notifications')]], ['files', [tool('phone.files', { action: 'list', path: '.' })]], ['setting', [tool('phone.setting', { action: 'get', namespace: 'system', key: 'screen_brightness' })]],
 ];
-for (const state of ['off', 'lit', 'open']) await step(`1 table: ${state}`, async () => { for (const [name, steps, wait] of ACTIONS) await cell(state, name, steps, wait); });
+for (const state of ['off', 'lit', 'open']) await step(`1 table: ${state}`, async () => { for (const [name, steps, wait] of ACTIONS) if (!CELLS || new RegExp(CELLS).test(name)) await cell(state, name, steps, wait); });
 await step('1 table: a message arrives', async () => {
   for (const state of ['off', 'lit']) {
     await be(state); adb('emu', 'sms', 'send', '5551234', `Your code is ${state === 'off' ? 482913 : 731864}`); await sleep(5000);
@@ -226,6 +227,12 @@ await step('1 table: a message arrives', async () => {
     const label = /Mark as read/i.exec(said)?.[0];
     if (key && label) { const run = await start('sms-act', [tool('phone.notification_action', { key, action: label })]); await run.ended(); say(`CELL | ${MODE} | ${state} | notification_action | ${await run.said(0)} | ${now().text}`); }
     else say('no action on the message notification: key', !!key, 'label', !!label);
+  }
+  // one of another app, posted private with a title and a text: what of it reaches the agent in each state
+  for (const state of ['off', 'lit', 'open']) {
+    await be(state); say('posted:', sh(`cmd notification post -t 'Title ${state}' probe-${state} 'Body ${state}'`).slice(0, 120)); await sleep(3000);
+    const list = await start('posted', [tool('phone.notifications')]); await list.ended();
+    const lines = (await list.said(0, 9000)).match(/\{"key":.*?\}(?= \{"key"|$)/g) ?? []; say(`CELL | ${MODE} | ${state} | a private notification | ${lines.filter((line) => /shell/i.test(line)).at(-1) ?? '(none of the shell)'} | ${now().text}`);
   }
 });
 await step('1 table: kept dark (screen_dark)', async () => {
@@ -361,7 +368,8 @@ if (MODE === 'both') await step('3 the second screen of a locked, dark phone', a
   const run = await start('second', [tool('phone.open', { package: SETTINGS }), pause(2), tree, picture, act({ action: 'swipe', x: W >> 1, y: Math.round(H * 0.7), toX: W >> 1, toY: Math.round(H * 0.3) }), 'gate:a', press('lock'), tree, 'gate:b', press('wake'), pause(1), 'gate:c', press('lock'), tree, 'gate:d']);
   for (const [gate, what] of [['a', 'works on the second screen'], ['b', 'lock beside it'], ['c', 'wake beside it'], ['d', 'lock again']]) {
     if (!(await run.at(gate))) { check(false, `second screen: no gate ${gate}: ${run.status()}`); break; }
-    const there = now(`second-${gate}`); check(there.locked && there.eye === 0 && (gate === 'c') === there.awake, `second screen, ${what}: ${there.text}`); run.go(gate);
+    const asked = Date.now(); await until(() => awake() === (gate === 'c'), 3000, 150); const took = Date.now() - asked;
+    const there = now(`second-${gate}`); say(`second screen, ${what}: the display was ${there.awake ? 'on' : 'off'} after ${took} ms`); check(there.locked && there.eye === 0 && (gate === 'c') === there.awake, `second screen, ${what}: ${there.text}`); run.go(gate);
   }
   await run.ended(); say('steps said:', await run.all(1200)); await sleep(4000); const after = now('second-after'); check(after.locked && !after.awake, `second screen, afterwards: ${after.text} · ${since(from)}`);
 });
@@ -379,16 +387,22 @@ await step('4 nothing of the PIN stands in a log', async () => {
   const logs = path.join(dataDir, 'logs'); let hits = 0, lines = 0;
   for (const name of existsSync(logs) ? readdirSync(logs) : []) for (const line of readFileSync(path.join(logs, name), 'utf8').split('\n')) { lines += 1; if (wanted.some((one) => line.includes(one))) { hits += 1; say('in the PC log:', name, line.slice(0, 60)); } }
   const pids = new Set(sh(`pidof ${APP}`).split(/\s+/)); const phone = adb('logcat', '-d', '-v', 'brief').split('\n').filter((line) => /autark/i.test(line) || [...pids].some((pid) => pid && line.includes(`(${pid.padStart(5)})`)));
-  const there = phone.filter((line) => wanted.some((one) => line.includes(one)) || line.includes(PIN)); for (const line of there.slice(0, 5)) say('in the phone log:', line.slice(0, 160));
+  // the PIN as a number of its own in the words of a line: a process id or a longer number that holds its digits is not the PIN
+  const words = (line) => line.replace(/^\w\/.*?\(\s*\d+\): /, ''), whole = new RegExp(`(?<![\\d.:])${PIN}(?![\\d.:])`);
+  const there = phone.filter((line) => wanted.some((one) => line.includes(one)) || whole.test(words(line))); for (const line of there.slice(0, 5)) say('in the phone log:', line.slice(0, 160));
   check(hits === 0 && there.length === 0, `no key's place in ${lines} lines of the PC's log and ${phone.length} of the phone's`);
 });
 if (WITH_APP) await step('5 the phone restarts in the middle of the work', async () => {
-  await opened('restart'); adb('reboot'); await sleep(8000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240_000, 2000); await sleep(15_000);
+  const { run: cut } = await opened('restart');
+  writeFileSync(path.join(out, 'logcat-before-restart.txt'), adb('logcat', '-d', '-v', 'threadtime').split('\n').filter((line) => !line.includes(PIN)).join('\n'));
+  adb('reboot'); await sleep(8000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240_000, 2000); await sleep(15_000);
   if (process.env.ROOT === '1') { adb('root'); await sleep(3000); adb('wait-for-device'); }
   const relay = new URL(pc.relay).port; adb('reverse', 'tcp:18080', `tcp:${relay}`); adb('reverse', `tcp:${relay}`, `tcp:${relay}`);
   const there = now('restarted'); check(there.locked, `restarted: locked · ${there.text}`);
   check(await byHand(), 'the person unlocks it after the start'); await sleep(20_000); const after = now('restarted-open'); check(!after.locked, `restarted: it stays open for the person · ${after.text} · ${since(0)}`);
   check(await appAgain(), 'restarted: the opened app is linked again');
+  // the run the restart cut in two ends before a new one begins
+  await cut.stop().catch(() => undefined); say('the run from before the restart:', await cut.ended(20_000));
   const run = await start('back', [tree]); await run.ended(); say('the agent after the restart:', await run.said(0));
 });
 await step('6 the PC is gone', async () => {
