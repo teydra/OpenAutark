@@ -215,3 +215,56 @@ test('agents.split_results {lastSteps}: the schema and its text agree – a numb
   assert.match(steps.description, /number/);
   assert.match(steps.description, /\b30\b/);
 });
+
+// 22.12.2026 (Stanislaus: "ein Part soll sich selbst beenden können … auch der Hauptzweig"): `end`.
+test('a part ends itself: its text is its result, and it chooses whether its origin wakes', async () => {
+  const w = world();
+  splitAndEnd(w, [part('Opens the next piece'), part('Counts with the rest', { notify: true }), part('Long')]);
+  const [opens, counts] = w.lanes.started;
+  const r = rig(w);
+  const end = async (splitId: string, how: string, text: string) => {
+    const out = await tellTool.run({ to: 'origin', end: how, text } as never, {
+      agent: AVA, runId: r.laneOf(splitId), callId: `call_${how}`, mode: 'general', services: w.services, signal: new AbortController().signal, status: () => {}, split: r.turnOf(splitId),
+    } as unknown as ToolContext);
+    assert.ok(!out.isError, JSON.stringify(out.content));
+    assert.match(JSON.stringify(out.content), /one word/, 'this engine cannot end the turn by the call: the part is told to');
+  };
+  await end(counts, 'quiet', 'Table B is clean.');
+  w.lanes.end(counts, 'done', { answer: 'Done.' });
+  assert.equal(w.wakes.list('ag_ava').length, 0, 'quiet, though marked notify');
+  await end(opens, 'wake', `The API is v2. ${'Detail. '.repeat(600)}`); // longer than a note may be
+  assert.equal(r.told.length, 0, 'no note beside it');
+  w.lanes.end(opens, 'done', { answer: 'Done.' });
+  assert.equal(w.wakes.list('ag_ava').length, 1);
+  const { text } = w.splits.pendingResults('ag_ava', CHAT)!;
+  assert.match(text, /The API is v2\.[\s\S]*Table B is clean\./);
+  assert.doesNotMatch(text, /\nDone\./);
+});
+
+test('the origin calls a working part back: it reads that it ends now, and wakes its origin; one that has not started has nothing', async () => {
+  const w = world();
+  splitAndEnd(w, Array.from({ length: 5 }, (_, index) => part(`P${index + 1}`)));
+  const [p1, p2] = w.lanes.started;
+  const r = rig(w);
+  const back = await r.tell({ to: 1, end: 'wake', text: 'The customer calls in five minutes.' });
+  assert.deepEqual(back.data?.told, [{ idx: 1, note: 'it reads it at its next step, ends and comes back' }]);
+  assert.equal(r.told[0].runId, r.laneOf(p1));
+  assert.match(r.told[0].text, /^My origin calls me back now: The customer calls in five minutes\.\nI start nothing new and end at once: agents\.split_tell \{to: "origin", end: "wake", text\}/);
+  assert.match(String((await r.tell({ to: 5, end: 'quiet' })).data?.told[0].error), /not started/);
+  w.lanes.end(p1, 'done', { answer: 'Half of it.' });
+  assert.equal(w.wakes.list('ag_ava').length, 1, 'even when it ends with plain last words');
+  r.state.result = 'held'; // an engine that takes nothing mid-turn
+  assert.match(String((await r.tell({ to: 2, end: 'wake' })).data?.told[0].error), /comes back when it is done/);
+  assert.ok(!w.splits.get(p2)?.split.notify, 'nothing changed for it');
+});
+
+test('end: refusals in one line each', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const r = rig(w);
+  assert.match((await r.tell({ to: 2, end: 'quiet' }, r.turnOf(a))).text, /Only my origin calls a part back/);
+  assert.match((await r.tell({ to: 1, end: 'wake', stop: true })).text, /end goes alone or with text/);
+  assert.match((await r.tell({ to: 1, text: 'x'.repeat(2001) })).text, /A note holds 2000 characters/);
+  assert.ok((await r.tell({ to: 'origin', end: 'wake' }, r.turnOf(a))).failed, 'a result needs its text');
+});

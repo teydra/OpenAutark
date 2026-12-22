@@ -1,4 +1,4 @@
-// Notify parts can return while siblings still work. Other parts wait for the final collection.
+// Parts return while siblings still work: a notify part wakes its origin, a quiet one is there with its next turn.
 // Owns: these checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
@@ -38,13 +38,13 @@ test('a part comes back on its own while its sibling works; the group closes onc
   assert.equal(w.wakes.list('ag_ava').length, 0);
 });
 
-test('quiet parts neither wake nor ride along; two notify finishes share a wake and late results arrive once', () => {
+test('a quiet part wakes nobody and rides along; two notify finishes share a wake and late results arrive once', () => {
   const w = world();
   splitAndEnd(w, [part('Quiet'), part('A', { notify: true }), part('B', { notify: true }), part('Last')]);
   const [quiet, a, b, last] = w.lanes.started;
-  w.lanes.end(quiet, 'done', { answer: 'Not yet.' });
+  w.lanes.end(quiet, 'done', { answer: 'By the way.' });
   assert.equal(w.wakes.list('ag_ava').length, 0);
-  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined);
+  assert.deepEqual(w.splits.pendingResults('ag_ava', CHAT)?.splitIds, [quiet], 'there for whatever turn comes next');
   w.lanes.end(a, 'done', { answer: 'First answer.' });
   w.clock.advance(500);
   assert.deepEqual(w.wakes.claim('ag_ava'), [], 'leave a short window for nearby finishes');
@@ -52,13 +52,12 @@ test('quiet parts neither wake nor ride along; two notify finishes share a wake 
   w.clock.advance(500);
   assert.equal(w.wakes.claim('ag_ava').length, 1, 'the second finish does not postpone the first');
   const first = w.splits.pendingResults('ag_ava', CHAT)!;
-  assert.deepEqual(first.splitIds, [a, b]);
-  assert.match(first.text, /First answer[\s\S]*Second answer/);
-  assert.doesNotMatch(first.text, /Not yet/);
+  assert.deepEqual(first.splitIds, [quiet, a, b]);
+  assert.match(first.text, /By the way[\s\S]*First answer[\s\S]*Second answer/);
   w.lanes.end(last, 'done', { answer: 'Last answer.' });
   w.splits.markGathered('run_next', first.splitIds);
   assert.equal(w.wakes.claim('ag_ava').length, 1, 'a finish during the origin turn survives gathering');
-  assert.deepEqual(w.splits.pendingResults('ag_ava', CHAT)?.splitIds, [quiet, last]);
+  assert.deepEqual(w.splits.pendingResults('ag_ava', CHAT)?.splitIds, [last]);
 });
 
 /** A step as the journal keeps it (tools/registry.ts, agents/turn-attempt.ts). */
