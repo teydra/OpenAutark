@@ -7,6 +7,9 @@
 //   * a finger resting on the newest line holds the list while the agent's first answer lands below it, and when the list's
 //     box changes (the live bar closing) in the frame of the finger's first move, the list does not jump to the newest line
 //     (22.12.2026: it did, 1123 px at once, whenever CI's timing put the two in one frame – PR 922, 925);
+//   * a finger rests on the newest line, the box gets 50 px smaller under it (the live bar opening), the finger slips up a few
+//     px or not at all and lifts: the list ends at the newest line and keeps following it; a real pull up stays where the
+//     finger left it (3.1.26: after a slip the list stayed those 50 px short and followed no more);
 //   * a slow drag from the newest line moves the list up – the stick to the newest line does not pull it back;
 //   * while a finger drags upwards the list never moves back towards the newest line (no back and forth);
 //   * once at the top it stays there while lines keep arriving below – no jump back down;
@@ -162,7 +165,46 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   const top = () => scroller.evaluate((el) => el.scrollTop);
   const end = () => scroller.evaluate((el) => el.scrollHeight - el.clientHeight);
 
-  // ---- 0. a finger rests on the newest line before the first line is sent
+  // ---- 0a. nothing is sent yet, so only the finger and a bar of this test change the list: the bar takes its height from the
+  // list's box, as the live bar above the composer does
+  const gap = () => scroller.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  const bar = (height) => scroller.evaluate(async (el, px) => {
+    const node = document.getElementById('test-bar') ?? Object.assign(document.createElement('div'), { id: 'test-bar' });
+    node.style.cssText = `flex:none;height:${px}px`;
+    if (!node.isConnected) el.after(node);
+    for (let i = 0; i < 3; i++) await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  }, height);
+  /** A finger lands on the newest line, the bar opens under it, the finger takes the list up by at least `up` px, rests and lifts. How far the list then is from the newest line: under the finger, after the lift, and once the bar has grown by 30 px more. */
+  const barUnderFinger = async (up) => {
+    await bar(0);
+    // away and back: the browser remembers a line the closing bar pushed down and would take the list along as the bar opens again
+    await scroller.evaluate((el) => { el.scrollTop -= 100; });
+    await page.waitForTimeout(100);
+    await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(200);
+    const from = await top();
+    await land(250, 'bar');
+    await bar(50);
+    const opened = await gap();
+    let y = 250;
+    while (from - (await top()) < up && y < 600) { await touch('touchMove', ++y); await page.waitForTimeout(16); }
+    await page.waitForTimeout(150); // it rests before it lifts: no fling
+    const moved = Math.round((from - (await top())) * 10) / 10;
+    await lift(y);
+    await page.waitForTimeout(400);
+    const lifted = await gap();
+    await bar(80);
+    return { opened, moved, lifted, grown: await gap() };
+  };
+  const still = await barUnderFinger(0);
+  const slip = await barUnderFinger(3);
+  const pull = await barUnderFinger(60);
+  await page.evaluate(() => document.getElementById('test-bar')?.remove());
+  await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.waitForTimeout(200);
+  console.log(JSON.stringify({ still, slip, pull }));
+
+  // ---- 0b. a finger rests on the newest line before the first line is sent
   const heldEnd = await end();
   await land(250, 'hold');
 
@@ -202,11 +244,12 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
     const bar = document.createElement('div');
     bar.style.cssText = 'flex:none;height:50px';
     el.after(bar);
+    const opened = el.clientHeight; // in this same task: the real live bar closing in the next frames can take the change back
     el.scrollTop -= 2;
     for (let i = 0; i < 4; i++) await frame();
     const after = { top: Math.round(el.scrollTop), end: Math.round(el.scrollHeight - el.clientHeight), box: el.clientHeight };
     bar.remove();
-    return { before, after };
+    return { before, opened, after };
   });
   await page.waitForTimeout(200);
   await lift(250);
@@ -237,7 +280,18 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   // a drag moves the lines down on screen only: a frame where the middle line moves up by more than a pixel while the
   // finger is down and drags is the list moving back towards the newest line; a resting finger moves nothing at all
   const fingerFrames = (state) => trace.filter((row, i) => i > 0 && row[4] === state && trace[i - 1][4] === state && row[10] && trace[i - 1][10]);
-  const backOf = (rows) => rows.filter((row) => row[5] < -1).map((row) => ({ ms: row[0], top: row[1], moved: row[5], box: row[11] }));
+  // One such move is the browser's own and no fault (seen 22.12.2026): the live bar closes under a finger that has not moved
+  // the list off its end yet, so the taller box leaves less to scroll and the browser takes the list down with it
+  // (9378 → 9328); the next line below makes room again and it puts the list back where the finger had it, no further.
+  const clamped = new Map(); // a trace row → where the list was before its box grew at the end, for the rest of that touch
+  let before = null;
+  trace.forEach((row, i) => {
+    const last = trace[i - 1];
+    if (!row[10] || !last?.[10]) before = null;
+    else if (row[11] > last[11] && row[1] < last[1] && row[2] - row[1] <= 1) before = Math.max(before ?? 0, last[1]);
+    if (before !== null) clamped.set(row, before);
+  });
+  const backOf = (rows) => rows.filter((row) => row[5] < -1 && !(row[1] <= clamped.get(row))).map((row) => ({ ms: row[0], top: row[1], moved: row[5], box: row[11] }));
   const back = backOf(fingerFrames('drag'));
   const holdBack = backOf(fingerFrames('hold'));
   const restFrames = trace.filter((row) => row[4] === 'rest');
@@ -245,7 +299,13 @@ test('phone: a long task thread scrolls up with the finger only and stays at its
   const mainMoved = trace.filter((row) => row[3] > 0);
   console.log(JSON.stringify({ startTop, slowTop, restTop, grown, flip, fed, pulses, sendErrors: sendErrors.slice(0, 3), frames: trace.length, back: back.length, firstBack: back.slice(0, 12), holdBack: holdBack.slice(0, 6), restMoved: restMoved.slice(0, 6), mainMoved: mainMoved.length }));
   assert.ok(grown > 600, `the agent's first answer landed below the resting finger (the end grew ${grown} px)`);
-  assert.notEqual(flip.after.box, flip.before.box, `the list's box changed in the frame of the finger's first move (${JSON.stringify(flip)})`);
+  assert.ok(still.opened >= 49 && still.moved === 0, `the bar opened under a finger that did not move (${JSON.stringify(still)})`);
+  assert.ok(still.lifted <= 1 && still.grown <= 1, `lifted at the newest line the list is at it again and follows (${JSON.stringify(still)})`);
+  assert.ok(slip.opened >= 49 && slip.moved >= 3 && slip.moved <= 16, `the finger slipped up a few px over the open bar (${JSON.stringify(slip)})`);
+  assert.ok(slip.lifted <= 1 && slip.grown <= 1, `after a slip the list is at the newest line again and follows (${JSON.stringify(slip)})`);
+  assert.ok(pull.moved >= 60 && pull.lifted >= pull.moved + 49 && pull.grown >= pull.lifted + 29, `a real pull up leaves the newest line (${JSON.stringify(pull)})`);
+  assert.ok(Math.abs(flip.before.top - heldEnd) <= 1, `the list is where it was as the resting finger landed (${heldEnd} → ${flip.before.top})`);
+  assert.equal(flip.opened, flip.before.box - 50, `the list's box changed in the frame of the finger's first move (${JSON.stringify(flip)})`);
   assert.ok(flip.after.top <= flip.before.top, `a box change in the frame of the finger's first move leaves the list where the finger has it (scrollTop ${flip.before.top} → ${flip.after.top}, newest line at ${flip.after.end})`);
   assert.deepEqual(holdBack, [], 'while a finger rests on the list it never moves towards the newest line');
   assert.ok(startTop > 2000, `the thread opened at its newest line (scrollTop ${startTop})`);

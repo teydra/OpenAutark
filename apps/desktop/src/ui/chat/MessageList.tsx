@@ -16,7 +16,8 @@
 // lines – a short room, or a chat whose newest rows fold into one call item – fetches them by itself (list-fill.ts).
 // 21.12.2026 (2.1.88): any move up off the end leaves the bottom, and a finger on the list holds it – no stick moves it under the
 // finger; away from the newest line the window keeps its oldest line while new ones arrive. 22.12.2026: also not a change of the
-// list's box (the live bar opening or closing) in the frame of the finger's first move.
+// list's box (the live bar opening or closing) in the frame of the finger's first move; and a slip of a few px is no scroll up,
+// however far that box took the newest line away meanwhile (SLIP).
 // Owns: windowing, scroll anchoring, paging to a jump's line, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
@@ -42,6 +43,7 @@ const WINDOW = 80; // rendered messages initially
 const STEP = 40; // widened by this when scrolling up
 const MAX_WINDOW = 400; // trimmed back when the user returns to the bottom
 const MAX_PAGES = 15; // a jump pages back this far at most
+const SLIP = 16; // px: a move up by no more than this is a nudge (a trackpad's tail, a thumb's slip), not a scroll up
 
 /** The element a message is found under: its own, or its collapsed status burst's (message-rows.ts). */
 function elementFor(root: HTMLElement, rows: Row[], messageId: string): Element | null {
@@ -57,6 +59,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const atBottom = useRef(true);
   /** scrollTop at the last scroll event: only a move up (the person, or a jump) leaves the bottom. */
   const lastTop = useRef(0);
+  /** How far (px) the person has moved the list up since it left the newest line; null at that line, and once it was more than a slip. */
+  const slip = useRef<number | null>(null);
   /** The scroller's size as the resize observer last saw it ("w x h"). */
   const box = useRef('');
   const anchor = useRef<{ height: number; top: number } | null>(null);
@@ -146,7 +150,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   // loading: the browser keeps the offset (or its scroll anchor, a line in view), which would leave
   // the newest lines below the fold. The browser's own scroll event for such a change arrives
   // before the observer: onScroll leaves the "at the bottom" state alone while the box size differs
-  // from the one it last saw (`box`), so it is the layout that moved, not the person.
+  // from the one it last saw (`box`), so it is the layout that moved, not the person – except under a
+  // finger, where nothing sticks and every move is the person's.
   useEffect(() => {
     const el = scroller.current;
     const column = el?.firstElementChild;
@@ -164,7 +169,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   // 21.12.2026 (2.1.88): a finger on the list holds it. A phone draws the list again for every synced page, every streamed
   // part and receipt; each drawing stuck it back to the newest line under the finger, so scrolling up jittered a few pixels
   // and a slow finger never got away. While the finger is down nothing sticks; lifted at the end, the list sticks again. Any
-  // move up leaves the end, so a nudge that comes to rest within 16 px of it (a trackpad's tail, a thumb's slip) is the end again.
+  // move up leaves the end, so a nudge that comes to rest within SLIP of it is the end again – also one that moved no further
+  // than that while the end itself went away under the finger (3.1.26: the live bar opening left the list 50 px short for good).
   // Passive listeners: the browser's scrolling never waits for them.
   useEffect(() => {
     const el = scroller.current;
@@ -174,8 +180,10 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       if (!held && atBottom.current) scrollTo(el, el.scrollHeight);
     });
     const settle = () => {
-      if (atBottom.current || touching.current || el.scrollHeight - el.scrollTop - el.clientHeight > 16) return;
+      if (atBottom.current || touching.current) return;
+      if (slip.current === null && el.scrollHeight - el.scrollTop - el.clientHeight > SLIP) return;
       atBottom.current = true;
+      slip.current = null;
       scrollTo(el, el.scrollHeight);
     };
     el.addEventListener('scrollend', settle, { passive: true });
@@ -222,6 +230,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       el?.classList.add('flash');
       setTimeout(() => el?.classList.remove('flash'), 1600);
       atBottom.current = false;
+      slip.current = null;
       focusMessage.value = null;
     });
   }, [focusMessage.value, list.length, start, loadingOlder, live]);
@@ -276,9 +285,16 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     // scrollbar, a finger – and by any amount: a slow finger on a phone moves under a pixel per event, and near the end
     // counted as the bottom, so its move was stuck back (2.1.88). Near the end is the bottom again.
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (moved < 0 && gap > 1) atBottom.current = false;
-    else if (gap < 48) atBottom.current = true;
+    if (moved < 0 && gap > 1) {
+      if (atBottom.current) slip.current = 0;
+      atBottom.current = false;
+    } else if (gap < 48) atBottom.current = true;
     else if (atBottom.current && !touching.current) { scrollTo(el, el.scrollHeight); return; }
+    if (atBottom.current) slip.current = null;
+    else if (slip.current !== null) {
+      slip.current -= moved;
+      if (slip.current > SLIP) slip.current = null; // a real scroll up, for good
+    }
     if (atBottom.current) seen.current = lastSeq;
     if (el.scrollTop < NEAR_TOP) void widen();
     if (atBottom.current && !touching.current && windowSize > MAX_WINDOW) setWindowSize(WINDOW);
