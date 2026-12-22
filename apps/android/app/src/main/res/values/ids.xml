@@ -8,6 +8,8 @@
     <item type="id" name="autark_flash" />
     <!-- The red x a dragged dot is dropped on to hide the bubble (DropBin): only there during the drag, takes no touch. -->
     <item type="id" name="autark_drop_bin" />
+    <!-- The black window while the AI works on a phone that looks dark (DarkCover): no control, no picture shows it. -->
+    <item type="id" name="autark_cover" />
     <!-- The camera's preview in the bubble's window (BubbleCamera). -->
     <item type="id" name="autark_camera" />
     <item type="id" name="autark_action_shutter" />

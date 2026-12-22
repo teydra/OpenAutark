@@ -8,6 +8,7 @@
 // Never: reads a notification that no accessibility event carried, or writes anything to disk.
 package com.teydralab.autark.android.phoneuse;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.RemoteInput;
@@ -38,12 +39,25 @@ final class Notices {
         this.buffer = new NoticeBuffer(context.getPackageName());
     }
 
-    /** One TYPE_NOTIFICATION_STATE_CHANGED event: keeps its notification (a toast carries none and is skipped). */
+    /**
+     * One TYPE_NOTIFICATION_STATE_CHANGED event: keeps its notification (a toast carries none and is skipped). While the phone is
+     * locked Android puts only the notification's public version into the event, which most messengers and the SMS app leave empty;
+     * the event's own text (the ticker an app writes for accessibility services) still comes, where the app sets one. So such a
+     * notification is kept as far as Android gives it, marked `locked`: the AI learns that something came and why it has no words.
+     */
     void heard(AccessibilityEvent event) {
         Parcelable data = event.getParcelableData();
         CharSequence pkg = event.getPackageName();
-        if (!(data instanceof Notification) || pkg == null) return;
+        if (pkg == null) return;
+        boolean locked = deviceLocked();
+        String spoken = locked ? spoken(event) : "";
+        if (!(data instanceof Notification)) {
+            if (locked && Notification.class.getName().contentEquals(event.getClassName() == null ? "" : event.getClassName()))
+                buffer.add(pkg.toString(), appLabel(pkg.toString()), "", spoken, "", 0, null, System.currentTimeMillis(), true);
+            return;
+        }
         Notification notification = (Notification) data;
+        locked &= notification.visibility != Notification.VISIBILITY_PUBLIC; // a public one comes whole
         // A running download or a playing track posts again and again, and would push the messages out of the 50: not a message.
         if ((notification.flags & Notification.FLAG_ONGOING_EVENT) != 0) return;
         Bundle extras = notification.extras == null ? new Bundle() : notification.extras;
@@ -52,10 +66,23 @@ final class Notices {
         String big = str(extras.getCharSequence(Notification.EXTRA_BIG_TEXT), BIG_MAX);
         if (!messages.isEmpty()) big = messages;
         if (text.isEmpty()) text = str(notification.tickerText, TEXT_MAX);
+        if (locked && big.isEmpty()) big = spoken;
         if (big.equals(text)) big = "";
         String title = str(extras.getCharSequence(Notification.EXTRA_TITLE), TITLE_MAX);
         if (title.isEmpty()) title = str(extras.getCharSequence(Notification.EXTRA_TITLE_BIG), TITLE_MAX);
-        buffer.add(pkg.toString(), appLabel(pkg.toString()), title, text, big, notification.when, actionsOf(notification), System.currentTimeMillis());
+        buffer.add(pkg.toString(), appLabel(pkg.toString()), title, text, big, notification.when, actionsOf(notification), System.currentTimeMillis(), locked);
+    }
+
+    /** As Android itself asks before it keeps a notification's words back (NotificationManagerService.sendAccessibilityEvent). */
+    private boolean deviceLocked() {
+        KeyguardManager keyguard = context.getSystemService(KeyguardManager.class);
+        return keyguard != null && keyguard.isDeviceLocked();
+    }
+
+    private static String spoken(AccessibilityEvent event) {
+        StringBuilder out = new StringBuilder();
+        for (CharSequence part : event.getText()) if (part != null && part.length() > 0) out.append(out.length() > 0 ? "\n" : "").append(part);
+        return str(out, TEXT_MAX);
     }
 
     /** phone.notifications: the kept notifications after `since`, as the PC reads them. */
@@ -67,6 +94,7 @@ final class Notices {
             Map<String, Object> out = Json.map("key", entry.key, "at", entry.at, "app", entry.app, "label", entry.label, "title", entry.title, "text", entry.text);
             if (!entry.big.isEmpty()) out.put("big", entry.big);
             if (entry.when > 0) out.put("when", entry.when);
+            if (entry.locked) out.put("locked", true);
             out.put("actions", actions);
             notices.add(out);
         }

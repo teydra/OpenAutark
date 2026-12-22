@@ -3,7 +3,7 @@ description: "I open this when a phone without the Autark app is reached over AD
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77
 -->
 
 # Phone control via ADB
@@ -75,7 +75,7 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 ## Wait without touching the phone
 
 - If `phone.wait` is offered, I use `phone.wait {for: "unlocked", timeoutS: 60}` after asking in the chat. It does not wake the phone. For `for: "app"`, give the package name as `value`.
-- `phone.open` does not restart the foreground app, and does not launch when it can see a lock or authentication prompt. If the screen state is unknown, I look before taking another step. The person handles their own lock or authentication prompt.
+- `phone.open` does not restart the foreground app, and does not launch when it can see an authentication prompt. On a locked phone the app starts behind the lock screen and shows once the phone is unlocked. If the screen state is unknown, I look before taking another step. The person handles their own lock or authentication prompt, unless they recorded their pattern for me (devices/input-recordings).
 
 
 ## Maintenance

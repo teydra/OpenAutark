@@ -4,10 +4,12 @@
 // the same agent in the same chat goes where that app is. Where the phone cannot, the app opens in front of the person as before, with the
 // reason in the answer.
 // What it takes: the phone's ADB link (the helper runs as adb's user, second-screen-helper.ts) and Android 14. The lock screen is not
-// touched: it stays with the person's screen, and nothing here can unlock it.
+// touched: it stays with the person's screen, and nothing here can unlock it. Locked and with its display off the phone runs the second
+// screen all the same, and its own display stays off (measured on Android 14, 16 and 17).
 // The rules, because a step that lands on the wrong screen types into the person's work:
 //  - A step never slides over to the person's screen by itself. When the second screen ended (cable, idle, crash, stopped run), the next
 //    acting step is refused; a reading one says so once, and from then on the steps are the person's screen again.
+//  - Only the agent moves them there: phone.open with screen "main", or the key wake on a locked phone, whose lock screen it wants to see.
 //  - The person ended it from its notification: this run keeps off the phone.
 //  - Their switches (agents off, phone use off) are asked before each step here as before any other.
 //  - Autark's own app never runs there: its touch guard tells the AI's fingers from the person's on their own screen only, so an agent
@@ -52,6 +54,8 @@ const KEY_CODES: Record<string, number> = {
 
 const WHERE = 'the agent\'s second screen, not the one the person holds';
 const AGAIN = 'phone.open opens the app again.';
+/** Keys for the phone itself: its light and its lock. */
+const PHONE_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'lock']);
 const DISMISSED = 'The person ended the second screen from its notification. I leave the phone alone for the rest of this turn and tell them what is still open.';
 const NO_ADB = 'This phone has no certain ADB link to this PC (USB or wireless debugging), which a second screen needs.';
 const PROTECTED = 'This app is protected: on a second screen Android shows it black and lets no touch or key into it. phone.ui_tree still reads it; phone.open with screen "main" opens it in front of the person.';
@@ -328,7 +332,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       if (!seat) return phones.uiTree(to, step);
       const { xml } = await use(seat, 'read', (display) => display.call<{ xml: string }>('tree', {}, { signal: step?.signal }));
       const nodes = parseDump(xml);
-      const where = nodes.length ? WHERE : `${WHERE}; nothing is open on it now – the app closed itself, or the person opened it on theirs`;
+      const where = nodes.length ? WHERE : `${WHERE}; nothing is open on it now – the app closed itself, or the person opened it on theirs. phone.open opens one here; the key wake takes me to a locked phone's own screen`;
       return { serial: nameOf(seat), ...renderDump(nodes), nodes, screen: screenOf(nodes) ?? sizeOf(seat), where };
     },
     async state(serial, step, aside): Promise<PhoneState> {
@@ -367,6 +371,18 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       await use(seat, 'act', (display) => display.call('type', { text: value }, { signal: step?.signal }));
     },
     async key(serial, name, step) {
+      // The light and the lock are the phone's own, whatever runs on the second screen.
+      const own = name.trim().toLowerCase();
+      if (PHONE_KEYS.has(own)) {
+        const seat = await find(serial, step);
+        const to = seat ? nameOf(seat) : serial;
+        const pressed = await phones.key(to, name, step);
+        if (own === 'lock' || !seat?.display || seat.main) return pressed;
+        // Whoever wakes a locked phone wants its lock screen: a PIN typed on the second screen would open nothing.
+        if (!(await phones.state(to, step, true).catch(() => undefined))?.locked) return pressed;
+        seat.main = true;
+        return { ...(typeof pressed === 'string' ? { key: pressed } : pressed), here: true };
+      }
       const { seat, serial: to } = await turn(serial, step, 'act');
       if (!seat) return phones.key(to, name, step);
       const key = code(name);
