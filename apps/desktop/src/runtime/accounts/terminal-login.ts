@@ -12,6 +12,9 @@
 //             osascript returns at once – the caller re-checks later (the window stays open).
 //   Linux   – the first of x-terminal-emulator, gnome-terminal, konsole, xterm on PATH runs
 //             `sh -c` with the command as separate arguments; it waits for Enter before closing.
+// A program that says what we need only on its console (`claude --cloud`: the session it made) is started with `keep`: its
+// last lines go to a file, and the window closes by itself when they hold what was wanted. Windows reads the console's own
+// buffer afterwards, macOS and Linux run it under `script`.
 // Owns: building and starting the launch (a light supervisor lease that ends when the window
 // closes – on macOS and gnome-terminal when the launcher returns). Never: reads what the person
 // types, logs the command or its environment, or builds a shell string from unquoted input.
@@ -34,6 +37,8 @@ export interface TerminalRequest {
   title: string;
   /** Folder the launcher and the window it opens start in (macOS: `cd` first) – never the workspace. */
   cwd?: string;
+  /** Write the end of what the program showed to `file` once it ended; no wait for Enter when `done` (a pattern .NET and grep -E read alike) is in it. */
+  keep?: { file: string; done: string };
 }
 
 export interface TerminalLaunch { command: string; args: string[]; env: NodeJS.ProcessEnv }
@@ -54,13 +59,28 @@ export const encodePowerShell = (script: string) => Buffer.from(script, 'utf16le
 /** POSIX single quotes ('it'\''s'). */
 export const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
-/** The visible window: runs the CLI with the command line from the environment, then waits for Enter. */
+/** Rows of the console kept (TerminalRequest.keep): the program's last words, not its whole screen. */
+const KEPT_ROWS = 40;
+
+/** The visible window: runs the CLI with the command line from the environment, keeps its last lines when asked to, then waits for Enter. */
 const WINDOW_SCRIPT = [
   '$Host.UI.RawUI.WindowTitle = $env:WORKFORCE_TERMINAL_TITLE',
   '$cli = New-Object Diagnostics.ProcessStartInfo $env:WORKFORCE_TERMINAL_EXE',
   '$cli.Arguments = $env:WORKFORCE_TERMINAL_ARGS',
   '$cli.UseShellExecute = $false', // same window, same console mode
   '[Diagnostics.Process]::Start($cli).WaitForExit()',
+  'if ($env:WORKFORCE_TERMINAL_KEEP) {',
+  '  $ui = $Host.UI.RawUI; $width = $ui.BufferSize.Width; $last = $ui.CursorPosition.Y',
+  `  $cells = $ui.GetBufferContents((New-Object Management.Automation.Host.Rectangle 0, ([Math]::Max(0, $last - ${KEPT_ROWS})), ($width - 1), $last))`,
+  "  $text = ''",
+  '  for ($y = 0; $y -lt $cells.GetLength(0); $y++) {',
+  "    $row = ''; for ($x = 0; $x -lt $cells.GetLength(1); $x++) { $row += $cells[$y, $x].Character }",
+  '    $row = $row.TrimEnd(); $text += $row; if ($row.Length -lt $width) { $text += [char]10 }', // a full row goes on in the next
+  '  }',
+  '  [IO.File]::WriteAllText("$env:WORKFORCE_TERMINAL_KEEP.tmp", $text)',
+  '  Move-Item -LiteralPath "$env:WORKFORCE_TERMINAL_KEEP.tmp" -Destination $env:WORKFORCE_TERMINAL_KEEP -Force',
+  '  if ($text -match $env:WORKFORCE_TERMINAL_DONE) { exit }',
+  '}',
   "Write-Host ''",
   `Read-Host '${CLOSE_PROMPT}' | Out-Null`,
 ].join('\n');
@@ -76,8 +96,18 @@ const LAUNCH_SCRIPT = [
   '$window.WaitForExit()',
 ].join('\n');
 
-/** `sh -c` body: runs "$@", then waits for Enter so the person can read the result. */
-const SH_SCRIPT = `"$@"; printf '\\n%s ' ${shellQuote(`${CLOSE_PROMPT}.`)}; read -r _`;
+/** `sh -c` bodies: run "$@", then wait for Enter so the person can read the result; the second keeps what `script` wrote to $1.tmp. */
+const SH_WAIT = `printf '\\n%s ' ${shellQuote(`${CLOSE_PROMPT}.`)}; read -r _`;
+const SH_SCRIPT = `"$@"; ${SH_WAIT}`;
+const SH_KEEP = `keep=$1; want=$2; shift 2; "$@"; mv "$keep.tmp" "$keep"; grep -Eq "$want" "$keep" && exit 0; ${SH_WAIT}`;
+
+/** The program as it runs in a POSIX terminal: as given, or under `script` when its last lines are to be kept. */
+function posixCommand(platform: NodeJS.Platform, program: string[], keep: TerminalRequest['keep']): string[] {
+  if (!keep) return program;
+  const log = `${keep.file}.tmp`;
+  const script = platform === 'darwin' ? ['script', '-q', log, ...program] : ['script', '-q', '-c', program.map(shellQuote).join(' '), log];
+  return ['sh', '-c', SH_KEEP, 'sh', keep.file, keep.done, ...script];
+}
 
 /** How to open `request` in a visible terminal on `platform`; `terminal` is the Linux emulator found on PATH. */
 export function terminalLaunch(platform: NodeJS.Platform, request: TerminalRequest, terminal?: string): TerminalLaunch {
@@ -87,13 +117,14 @@ export function terminalLaunch(platform: NodeJS.Platform, request: TerminalReque
     return {
       command: path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
       args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShell(LAUNCH_SCRIPT)],
-      env: { ...request.env, WORKFORCE_TERMINAL_EXE: request.exe.command, WORKFORCE_TERMINAL_ARGS: argv.map(quoteArg).join(' '), WORKFORCE_TERMINAL_TITLE: request.title },
+      env: { ...request.env, WORKFORCE_TERMINAL_EXE: request.exe.command, WORKFORCE_TERMINAL_ARGS: argv.map(quoteArg).join(' '), WORKFORCE_TERMINAL_TITLE: request.title, ...(request.keep ? { WORKFORCE_TERMINAL_KEEP: request.keep.file, WORKFORCE_TERMINAL_DONE: request.keep.done } : {}) },
     };
   }
-  const assignments = Object.entries(request.extra).map(([key, value]) => `${key}=${value}`);
+  const program = ['env', ...Object.entries(request.extra).map(([key, value]) => `${key}=${value}`), request.exe.command, ...argv];
+  const command = posixCommand(platform, program, request.keep);
   if (platform === 'darwin') {
-    const command = ['env', ...assignments, request.exe.command, ...argv].map(shellQuote).join(' ');
-    const line = request.cwd ? `cd ${shellQuote(request.cwd)} && ${command}` : command; // Terminal's shell starts in the home folder
+    const typed = command.map(shellQuote).join(' ');
+    const line = request.cwd ? `cd ${shellQuote(request.cwd)} && ${typed}` : typed; // Terminal's shell starts in the home folder
     return {
       command: '/usr/bin/osascript',
       args: ['-e', 'on run argv', '-e', 'tell application "Terminal"', '-e', 'activate', '-e', 'do script (item 1 of argv)', '-e', 'end tell', '-e', 'end run', line],
@@ -101,7 +132,7 @@ export function terminalLaunch(platform: NodeJS.Platform, request: TerminalReque
     };
   }
   if (!terminal) throw new WorkforceError('unavailable', 'No terminal app was found to open the sign-in. Install a terminal (for example xterm) and try again.');
-  const run = ['sh', '-c', SH_SCRIPT, 'sh', 'env', ...assignments, request.exe.command, ...argv];
+  const run = request.keep ? command : ['sh', '-c', SH_SCRIPT, 'sh', ...command];
   const name = path.posix.basename(terminal);
   const args = name === 'gnome-terminal' ? ['--', ...run] // newer versions dropped --title
     : name === 'konsole' ? ['-e', ...run]
