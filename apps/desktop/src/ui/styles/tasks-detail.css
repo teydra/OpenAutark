@@ -5,7 +5,7 @@
    04.12.2026 (owner: a task opens as the normal chat): the Tasks page's own task view and its rules went – a task is its
    room's chat (chat.css); its facts are the first rows of the details panel, above the chat's own sections.
    22.12.2026 (2.1.103): the parts, their owners and the buttons went from there.
-   Owns: task-facts, facts-act, detail-created, todo-tool, todo-line*, ask-card*, the list's ask-row. Never: the chat's own rules (chat.css, details.css), the widgets' internals (widgets.css),
+   Owns: task-facts, facts-act, detail-created, todo-tool, todo-line*, todo-browser, ask-card*, the list's ask-row. Never: the chat's own rules (chat.css, details.css), the widgets' internals (widgets.css),
    colours outside tokens.css. */
 
 .task-facts { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
@@ -17,6 +17,7 @@
 .todo-line:empty { display: none; }
 .todo-line .todo-tool:not(.plain) { flex: 1 1 100%; }
 .todo-line .todo-tool.plain .w-actions { margin: 0; }
+.todo-browser { flex: 1 1 100%; margin: 8px 0; } /* the live browser has no width of its own (container-type): it takes the line's */
 .todo-line-when { color: var(--muted); font-size: calc(12.5px * var(--ui-text, 1)); }
 
 /* ---------------------------------------------------------------- the tool */
