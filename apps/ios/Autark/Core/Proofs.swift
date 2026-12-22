@@ -2,7 +2,8 @@
 // shared/company/proofs.ts and Android's relay/Proofs.java: the certificate – the company key's Ed25519 signature over
 // "wf-cert-v1|C|device|user|K" –, whether a device's certificate proves a typed code (the Company ID of its company key, or the
 // Personal ID of the user it answers for), the role text the pairing transcript covers ('company' or 'personal:<user>') and the
-// sealed grant (AES-256-GCM under HKDF-SHA256(session key, transcript, "wf-pair-v2 grant"), counter 0, tag appended).
+// sealed grant (AES-256-GCM under HKDF-SHA256(session key, transcript, "wf-pair-v2 grant"), counter 0, tag appended); and what proves
+// that a person left on all their devices: a PC's signature over "wf-left-v1|user|keys|at|by".
 // Vectors: Tests/CoreTests/CompanyVectors.swift (the desktop's company-v1.json).
 // Never: signs a certificate or a row (a phone holds none to sign with), stores anything, or decides trust beyond these checks.
 import Foundation
@@ -55,6 +56,26 @@ public enum Proofs {
 
     /// The role the pairing transcript covers: what the code meant (both people confirm it with the 4 digits).
     public static func role(kind: String, user: Int) -> String { kind == "company" ? "company" : "personal:\(user)" }
+
+    // MARK: a person's leave
+
+    static let leaveKeysMax = 64
+
+    /// What a leave signs: user `user` left at `at` (epoch ms), with these device keys; `by` is the signing PC's key.
+    public static func leaveText(user: String, keys: [String], at: Int64, by: String) -> String {
+        "wf-left-v1|\(user)|\(keys.joined(separator: ","))|\(at)|\(by)"
+    }
+
+    /// True when `value` is a well-formed leave {user, keys, at, by, sig} that one of the PC keys `pins` signed and that names this
+    /// phone's own key `own`: then this phone's person left the company, whoever carries the word.
+    public static func leaves(_ value: Any?, own: String, pins: [String]) -> Bool {
+        guard let leave = value as? JSONObject, let user = Json.str(leave, "user"), (1...128).contains(user.utf16.count), !user.contains("|"), !user.contains(","),
+              let list = leave["keys"] as? [Any], (1...leaveKeysMax).contains(list.count), let at = leave["at"] as? Double, at == at.rounded(),
+              at >= 0, at <= 9_007_199_254_740_991, let by = Json.str(leave, "by"), let sig = Json.str(leave, "sig"), b64(by, 43), b64(sig, 86) else { return false }
+        let keys = list.compactMap { $0 as? String }
+        guard keys.count == list.count, keys.allSatisfy({ b64($0, 43) }), keys.contains(own), pins.contains(by) else { return false }
+        return Crypto.verify(publicKey: Crypto.fromB64url(by), message: Crypto.utf8(leaveText(user: user, keys: keys, at: Int64(at), by: by)), signature: Crypto.fromB64url(sig))
+    }
 
     // MARK: the sealed grant
 

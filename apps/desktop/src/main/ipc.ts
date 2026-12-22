@@ -13,7 +13,7 @@ import { IPC } from '../shared/api/desktop.ts';
 import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleHome, IpcResult, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
 import { bubbleHomeOf } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
-import { systemSettingsUrl } from '../host/mac-disk-access.ts';
+import type { MacRightsStatus } from '../shared/model/mac-rights.ts';
 import * as args from './ipc-args.ts';
 import { externalUrl, isTrustedSender } from './security.ts';
 import type { MediaKind } from './security.ts';
@@ -67,6 +67,8 @@ export interface IpcDeps {
   bubbleHome?(at: BubbleHome | null): void;
   /** 01.12.2026: the desktop broker in Settings (broker-setup.ts): its state, and the person's "Set up". */
   broker?: { status(): BrokerStatus; setUp(): BrokerStatus };
+  /** 22.12.2026: macOS's rights (mac-rights/rights.ts); missing except on an installed Mac. */
+  macRights?: { status(): MacRightsStatus; show(): void };
   log?(line: string): void;
 }
 
@@ -180,11 +182,6 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
     if (!safe) throw new args.IpcArgError('link');
     return deps.openExternal(safe);
   });
-  handle(IPC.openSystemSettings, pane => { // 2.1.90: only a pane's name crosses, never an address
-    const url = process.platform === 'darwin' ? systemSettingsUrl(pane) : undefined; // System Settings exists only on a Mac
-    if (!url) throw new args.IpcArgError('pane');
-    return deps.openExternal(url);
-  });
 
   // window chrome: anything but 'compact' is the column layout
   on(IPC.titleBarLayout, (_event, layout) => deps.titleBarLayout?.(layout === 'compact' ? 'compact' : 'columns'));
@@ -199,6 +196,8 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   // 01.12.2026: the desktop broker. "Set up" takes no arguments: main asks the person again before Windows is asked.
   handle(IPC.brokerGet, async () => deps.broker?.status() ?? { state: 'unavailable' });
   handle(IPC.brokerSetUp, async () => deps.broker?.setUp() ?? { state: 'unavailable' });
+  handle(IPC.macRightsGet, async () => deps.macRights?.status() ?? null);
+  handle(IPC.macRightsShow, async () => { deps.macRights?.show(); });
 
   // B-044: network back. A hidden window that shares the preload sends it too – dropped without a refusal line.
   ipc.on(IPC.online, event => {

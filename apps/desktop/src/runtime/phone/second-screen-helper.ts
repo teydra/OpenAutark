@@ -29,8 +29,9 @@ export interface DisplayDeps {
 
 /** A shot comes as one line: a picture of the largest edge asked for stays far below this. */
 const LINE_MAX = 32 * 1024 * 1024;
+// The start may first have to pair the phone with itself (DeviceDisplay.java): up to 18 seconds more.
 const DEADLINE: Record<DisplayOp, number> = {
-  start: 20_000, open: 20_000, shot: 10_000, tree: 15_000, tap: 10_000, swipe: 20_000, type: 20_000, key: 10_000, state: 7_000, stop: 3_000,
+  start: 40_000, open: 20_000, shot: 10_000, tree: 15_000, tap: 10_000, swipe: 20_000, type: 20_000, key: 10_000, state: 7_000, stop: 3_000,
 };
 /** The helper's own words for a refusal, as this app's error codes. */
 const CODES: Record<string, ErrorCode> = { conflict: 'conflict', not_found: 'not_found', bad_request: 'bad_request', forbidden: 'forbidden' };
@@ -43,6 +44,8 @@ export class PhoneDisplay {
   private readonly calls: PendingCalls<DisplayOp>;
   private rest = '';
   private said = '';
+  /** What the helper tried and got: way, flags, screen group, Android and One UI. */
+  facts: unknown;
   private closed = false;
 
   private constructor(deps: DisplayDeps) {
@@ -68,12 +71,13 @@ export class PhoneDisplay {
   static async open(deps: DisplayDeps, options: { notice: DisplayNotice; keepOut: readonly string[] }): Promise<PhoneDisplay> {
     const display = new PhoneDisplay(deps);
     try {
-      const { width, height } = await display.call<{ width: number; height: number }>('start', { ...options });
+      const { width, height, facts } = await display.call<{ width: number; height: number; facts?: unknown }>('start', { ...options });
+      display.facts = facts;
       display.width = width;
       display.height = height;
       return display;
     } catch (error) {
-      deps.log.warn('second screen did not open', { error, said: display.said.slice(-500) });
+      deps.log.warn('second screen did not open', { error, facts: display.facts, said: display.said.slice(-500) });
       display.close();
       throw error;
     }
@@ -114,13 +118,14 @@ export class PhoneDisplay {
   }
 
   private take(line: string): void {
-    let message: { id?: unknown; event?: unknown; error?: unknown; code?: unknown };
+    let message: { id?: unknown; event?: unknown; error?: unknown; code?: unknown; facts?: unknown };
     try { message = JSON.parse(line) as typeof message; } catch { this.said = `${this.said}${line}\n`.slice(-2000); return; } // Android's own words before the helper runs
     if (message === null || typeof message !== 'object') return;
     if (message.event === 'dismissed') { this.over('dismissed'); return; }
     if (typeof message.id !== 'number') return;
     if (message.error === undefined) { this.calls.answer(message.id, message); return; }
     const code = String(message.code ?? '');
+    if (message.facts !== undefined) this.facts = message.facts;
     this.calls.refuse(message.id, new WorkforceError(CODES[code] ?? 'unavailable', String(message.error).slice(0, 500), code === 'unsupported' ? { details: { unsupported: true } } : {}));
   }
 }

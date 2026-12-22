@@ -1,7 +1,7 @@
 // Argument building for phone use over ADB (moved out of adb.ts by PH2, re-exported there):
 // quoting for the phone's /system/bin/sh, text for `input text`, the key allow-list, and the
 // places adb is looked for (Android SDK and winget folders).
-// Owns: those pure helpers. Never: runs adb (adb.ts) or sends keys that lock or power off the phone.
+// Owns: those pure helpers. Never: runs adb (adb.ts) or sends the power key or anything that switches the phone off.
 
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -12,15 +12,16 @@ export const KEYS: Record<string, string> = {
   escape: 'KEYCODE_ESCAPE', esc: 'KEYCODE_ESCAPE', space: 'KEYCODE_SPACE', up: 'KEYCODE_DPAD_UP', down: 'KEYCODE_DPAD_DOWN',
   left: 'KEYCODE_DPAD_LEFT', right: 'KEYCODE_DPAD_RIGHT', center: 'KEYCODE_DPAD_CENTER', menu: 'KEYCODE_MENU', search: 'KEYCODE_SEARCH',
   volume_up: 'KEYCODE_VOLUME_UP', volume_down: 'KEYCODE_VOLUME_DOWN', page_up: 'KEYCODE_PAGE_UP', page_down: 'KEYCODE_PAGE_DOWN',
-  move_home: 'KEYCODE_MOVE_HOME', move_end: 'KEYCODE_MOVE_END', wakeup: 'KEYCODE_WAKEUP',
+  move_home: 'KEYCODE_MOVE_HOME', move_end: 'KEYCODE_MOVE_END', wakeup: 'KEYCODE_WAKEUP', wake: 'KEYCODE_WAKEUP',
+  lock: 'KEYCODE_SLEEP',
 };
 const ALLOWED_KEYCODES = new Set(Object.values(KEYS));
 
-/** Keys that only move, switch or wake – they confirm, delete or type nothing in the focused element. */
+/** Keys that only move, switch, wake or lock – they confirm, delete or type nothing in the focused element. */
 const MOVING_KEYCODES = new Set([
   'KEYCODE_BACK', 'KEYCODE_HOME', 'KEYCODE_APP_SWITCH', 'KEYCODE_TAB', 'KEYCODE_ESCAPE', 'KEYCODE_DPAD_UP', 'KEYCODE_DPAD_DOWN',
   'KEYCODE_DPAD_LEFT', 'KEYCODE_DPAD_RIGHT', 'KEYCODE_PAGE_UP', 'KEYCODE_PAGE_DOWN', 'KEYCODE_MOVE_HOME', 'KEYCODE_MOVE_END',
-  'KEYCODE_WAKEUP', 'KEYCODE_VOLUME_UP', 'KEYCODE_VOLUME_DOWN',
+  'KEYCODE_WAKEUP', 'KEYCODE_SLEEP', 'KEYCODE_VOLUME_UP', 'KEYCODE_VOLUME_DOWN',
 ]);
 
 /** Quotes one argument for the phone's /system/bin/sh (adb shell joins arguments with spaces). */
@@ -47,11 +48,11 @@ export function movingKey(name: string): boolean {
   try { return MOVING_KEYCODES.has(keycode(String(name ?? ''))); } catch { return false; }
 }
 
-/** True for a key that only leaves the app or wakes the screen (home, recents, wakeup): it presses nothing in an app. */
+/** True for a key that only leaves the app, wakes the screen or locks it (home, recents, wake, wakeup, lock): it presses nothing in an app. */
 export function leavingKey(name: string): boolean {
   try { return LEAVING_KEYCODES.has(keycode(String(name ?? ''))); } catch { return false; }
 }
-const LEAVING_KEYCODES = new Set(['KEYCODE_HOME', 'KEYCODE_APP_SWITCH', 'KEYCODE_WAKEUP']);
+const LEAVING_KEYCODES = new Set(['KEYCODE_HOME', 'KEYCODE_APP_SWITCH', 'KEYCODE_WAKEUP', 'KEYCODE_SLEEP']);
 
 /** Candidate adb paths from the Android SDK environment and default install folders. */
 export function sdkCandidates(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string): string[] {

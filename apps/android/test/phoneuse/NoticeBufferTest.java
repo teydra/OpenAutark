@@ -67,6 +67,21 @@ public final class NoticeBufferTest {
         check(capped.find("n100") == null && capped.find("n106") == null && capped.find("n107") != null, "the oldest seven went");
         check(capped.since(0).get(0).key.equals("n107") && capped.since(0).get(49).key.equals("n156"), "order is oldest first");
 
+        // Came while the phone was locked: kept without a word, the newest per app only, so it pushes nothing out
+        NoticeBuffer shut = new NoticeBuffer("com.teydralab.autark");
+        add(shut, "a.b", "Dinner at 8?", 100);
+        check(shut.add("com.sms", "Messages", "", "", "", 0, null, 101, false) == null, "nothing to read and not locked: still dropped");
+        check(shut.add("com.teydralab.autark", "Autark", "", "", "", 0, null, 101, true) == null, "own package is dropped, locked or not");
+        NoticeBuffer.Entry silent = shut.add("com.sms", "Messages", "", "", "", 0, null, 101, true);
+        check(silent != null && silent.locked && silent.label.equals("Messages") && silent.text.isEmpty() && silent.at == 101, "a locked one is kept without its words");
+        shut.add("com.player", "Player", "", "", "", 0, null, 102, true);
+        for (int i = 0; i < 80; i++) shut.add("com.sms", "Messages", "", "", "", 0, null, 103 + i, true);
+        check(shut.size() == 3 && shut.find("n101") == null && shut.find("n102") != null && shut.find("n182") != null, "only the newest wordless one per app: " + shut.size());
+        check(shut.find("n100") != null && !shut.find("n100").locked, "the message before it is still there");
+        shut.add("com.sms", "Messages", "", "Anna: Dinner at 8?", "", 0, null, 200, true);
+        check(shut.size() == 4 && shut.find("n182") != null && shut.find("n200").locked, "one whose words came is a message of its own");
+        check(refusal(silent, "Reply", "hi").contains("offers no actions"), "no action without its content");
+
         // pick: key gone
         check(refusal(null, "Reply", "hi").startsWith("not_found: That notification is gone"), "key gone");
         // pick: unknown label lists the labels, case and spaces do not matter

@@ -1,11 +1,11 @@
 // 2.1.90 (a friend's Mac asked "Allow Autark to access …?" for one folder after another): whether Autark has Full Disk Access
-// (host/mac-disk-access.ts) – read from the TCC databases, which open only with it and never ask – and the words and button
-// Settings › General and the first run show for it (ui/settings/disk-access-view.ts).
+// (host/mac-disk-access.ts) – read from the TCC databases, which open only with it and never ask – and the words
+// Settings on a phone and the first run show for it (ui/settings/disk-access-view.ts).
 // Owns: these assertions only. Never: opens a real file – every open here is a fake.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DISK_ACCESS_SETTINGS, diskAccess, diskAccessInfo, probeFiles, systemSettingsUrl, type DiskAccessDeps } from '../../../src/host/mac-disk-access.ts';
+import { diskAccess, diskAccessInfo, probeFiles, type DiskAccessDeps } from '../../../src/host/mac-disk-access.ts';
 import { diskAccessNote, diskAccessView } from '../../../src/ui/settings/disk-access-view.ts';
 
 const HOME = '/Users/ada';
@@ -64,42 +64,18 @@ test('2.1.90: only a Mac is probed – Windows and Linux open nothing and System
   assert.deepEqual(diskAccessInfo(mac({ [USER_DB]: 'ENOENT', [SYSTEM_DB]: 'ENOENT' }).deps), {});
 });
 
-test('2.1.90: the window may open System Settings only by a pane\'s name, never by an address', () => {
-  assert.equal(DISK_ACCESS_SETTINGS, 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
-  assert.equal(systemSettingsUrl('disk-access'), DISK_ACCESS_SETTINGS);
-  for (const other of [DISK_ACCESS_SETTINGS, 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera', 'file:///etc/passwd', '', undefined, null, 1, {}]) {
-    assert.equal(systemSettingsUrl(other), undefined, JSON.stringify(other));
-  }
+test('Settings seen from a phone: why, and that the switch is turned on at the Mac; once on it says so; elsewhere no row', () => {
+  const off = diskAccessView({ diskAccess: 'missing' })!;
+  assert.deepEqual([off.label, off.granted], ['Full Disk Access is off', false]);
+  assert.match(off.hint, /macOS keeps asking .*security mode still decides .* Turn it on at the Mac: Autark's Settings › General opens the switch\.$/);
+  assert.deepEqual(diskAccessView({ diskAccess: 'granted' }), { label: 'Full Disk Access', hint: 'On – macOS no longer asks when agents open files', granted: true });
+  for (const info of [{}, null, undefined]) assert.equal(diskAccessView(info), undefined);
 });
 
-test('2.1.90: Settings › General says why and where while it is off, with the button only in the Mac\'s own window', () => {
-  const own = diskAccessView({ diskAccess: 'missing' }, true)!;
-  assert.equal(own.label, 'Full Disk Access is off');
-  assert.equal(own.open, true);
-  assert.equal(own.granted, false);
-  assert.match(own.hint, /macOS keeps asking/);
-  assert.match(own.hint, /security mode still decides/);
-  assert.match(own.hint, /System Settings › Privacy & Security › Full Disk Access/);
-  assert.match(own.hint, /If Autark is not in the list, add it with \+; if macOS asks how much to allow, choose full access, not single folders/, 'macOS 27.3+');
-  assert.match(own.hint, /Quit & Reopen \(Autark restarts\)\.$/, 'macOS counts the switch only from the next start');
-  const phone = diskAccessView({ diskAccess: 'missing' }, false)!;
-  assert.equal(phone.open, false, 'a phone or browser cannot open the Mac\'s System Settings');
-  assert.match(phone.hint, /on the Mac, in System Settings/);
-});
-
-test('2.1.90: once it is on the row says so without a button; elsewhere, or while unknown, there is no row', () => {
-  assert.deepEqual(diskAccessView({ diskAccess: 'granted' }, true), { label: 'Full Disk Access', hint: 'On – macOS no longer asks when agents open files', open: false, granted: true });
-  for (const info of [{}, null, undefined]) assert.equal(diskAccessView(info, true), undefined);
-});
-
-test('2.1.90: the first run says why and that it is done after Start (no button: Quit & Reopen would empty the card), and thanks once it is on', () => {
-  const off = diskAccessNote({ diskAccess: 'missing' }, true)!;
-  assert.equal(off.open, false, 'Quit & Reopen restarts Autark, and the About card keeps what was typed only until Start');
+test('the first run says why and that the switch comes after Start (macOS restarts Autark for it), and thanks once it is on', () => {
+  const off = diskAccessNote({ diskAccess: 'missing' })!;
   assert.equal(off.granted, false);
-  assert.match(off.text, /^Without it, macOS keeps asking/);
-  assert.match(off.text, / After Start, turn on Full Disk Access once in Settings › General\.$/);
-  assert.doesNotMatch(off.text, /Quit & Reopen/);
-  assert.deepEqual(diskAccessNote({ diskAccess: 'granted' }, true), { text: 'Full Disk Access is on – macOS will not ask again when agents open files.', open: false, granted: true });
-  assert.equal(diskAccessNote({}, true), undefined);
-  assert.equal(diskAccessNote({ diskAccess: 'missing' }, false)!.open, false);
+  assert.match(off.text, /^Without it, macOS keeps asking.* After Start, a small window shows you the switch; it also stands in Settings › General\.$/);
+  assert.deepEqual(diskAccessNote({ diskAccess: 'granted' }), { text: 'Full Disk Access is on – macOS will not ask again when agents open files.', granted: true });
+  assert.equal(diskAccessNote({}), undefined);
 });

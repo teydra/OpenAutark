@@ -15,6 +15,7 @@
 // A type step brings back what the field reads afterwards (`text`, chat sweep 16.11.: extra words in a field show at once).
 // status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep.
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
+// A phone found locked (2.1.98) says so in a step's answer (`relock`): it gets life signs (`alive`, relock.ts) until its run is really over.
 // Owns: the attached phones, the request/answer pairing (its waiting steps: the one request/answer block,
 // shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
 // Never: reaches a phone that is not attached, or keeps a request beyond its timeout.
@@ -26,8 +27,10 @@ import { PHONE_BUTTON_MAX, type PhoneUseAttach, type PhoneUseOp, type PhoneUseRe
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
+import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
-import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
+import { ENDED, HeldPhones } from './relock.ts';
+import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTouched, PhoneTree } from './driver.ts';
 import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
 import { recordingOf } from './recording-of.ts';
 export { recordingOf } from './recording-of.ts';
@@ -51,7 +54,6 @@ const NO_LINES: Pick<BubbleInputDeps, 'tell' | 'post'> = { tell: async () => 'he
 
 /** How many running jobs the driver remembers per phone use (a run that never reports its end drops out first). */
 const JOBS_KEPT = 64;
-const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'interrupted']);
 
 export interface AppPhonesDeps {
   bus: Pick<Bus, 'on' | 'emit'>;
@@ -88,6 +90,8 @@ const NOT_SENT = 'The step was not sent.';
 
 /** Without a phone step of its run for this long (and none waiting), the phone hears 'done' – the AI is thinking or finished (owner 24.11.2026). */
 export const PHONE_IDLE_MS = 15_000;
+/** How long a life sign waits for its answer; the next one comes anyway. */
+const ALIVE_MS = 6_000;
 
 const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidden', 'conflict', 'unavailable', 'timeout', 'cancelled', 'rate_limited']);
 
@@ -120,6 +124,8 @@ export class AppPhones implements PhoneDriver {
   /** The runs that hold a phone and the person's lines from its bubble (bubble-input.ts, 3.4.13). */
   readonly inputs: BubbleInputs;
   private readonly idle = new Map<string, unknown>();
+  /** The phones a run works on although they were found locked: kept past the idle 'done'. */
+  private readonly held: HeldPhones;
   /** How often a socket of each phone ended (task_fcse84jh): a step that sees the count change while it waits names the drop. */
   private readonly drops = new Map<string, number>();
   private readonly offs: Array<() => void>;
@@ -127,6 +133,7 @@ export class AppPhones implements PhoneDriver {
   constructor(deps: AppPhonesDeps) {
     this.deps = deps;
     this.inputs = new BubbleInputs({ ready: (deviceId) => this.useOf(deviceId) === 'on', ...(deps.lines ?? NO_LINES) });
+    this.held = new HeldPhones(deps.timers ?? realTimers);
     this.steps = pendingCalls<Step>({
       timers: deps.timers ?? realTimers,
       timeout: (step, ms) => new WorkforceError('timeout', phoneLate(ms, (this.drops.get(step.deviceId) ?? 0) !== step.drops, step.acts)),
@@ -135,12 +142,13 @@ export class AppPhones implements PhoneDriver {
     this.offs = [
       deps.bus.on('phoneUse.attached', (event) => this.attach(event)),
       deps.bus.on('phoneUse.reply', (reply) => this.answer(reply)),
-      deps.bus.on('run.upserted', (run) => { if (ENDED.has(run?.status)) { this.finished(run.id); this.inputs.finished(run.id); } }),
+      deps.bus.on('run.upserted', (run) => { if (ENDED.has(run?.status)) { this.finished(run.id, true); this.inputs.finished(run.id); } }),
     ];
   }
 
   stop(): void {
     for (const off of this.offs.splice(0)) off();
+    this.held.close();
     this.steps.close(new WorkforceError('unavailable', 'Autark is shutting down.'));
     for (const job of [...this.idle.keys()]) this.unidle(job);
   }
@@ -172,12 +180,12 @@ export class AppPhones implements PhoneDriver {
 
   async screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> {
     const device = this.pick(serial);
-    const shot = await this.ask(device, 'screenshot', step?.bubble ? { bubble: true } : {}, step) as { data?: unknown; mime?: unknown; width?: unknown; height?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown };
+    const shot = await this.ask(device, 'screenshot', step?.bubble ? { bubble: true } : {}, step) as { data?: unknown; mime?: unknown; width?: unknown; height?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown; woke?: unknown };
     if (typeof shot?.data !== 'string' || !shot.data) throw new WorkforceError('unavailable', 'The phone sent no screenshot.');
     if (step?.bubble && shot.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
     const width = num(shot.width);
     const screen = { width: num(shot.screen?.width) || width, height: num(shot.screen?.height) || num(shot.height) };
-    return { serial: device, data: Buffer.from(shot.data, 'base64'), mime: typeof shot.mime === 'string' ? shot.mime : 'image/jpeg', width, height: num(shot.height), scale: width ? screen.width / width : 1, screen };
+    return { serial: device, data: Buffer.from(shot.data, 'base64'), mime: typeof shot.mime === 'string' ? shot.mime : 'image/jpeg', width, height: num(shot.height), scale: width ? screen.width / width : 1, screen, ...woke(shot) };
   }
 
   async state(serial?: string, step?: PhoneStepOptions, aside = false): Promise<PhoneState> {
@@ -218,14 +226,14 @@ export class AppPhones implements PhoneDriver {
   }
 
   /** With `bubble` a step of its own: an app that does not know it touches nothing, never the app under the bubble. */
-  async tap(serial: string | undefined, x: number, y: number, step?: PhoneStepOptions): Promise<void> {
-    await this.ask(this.pick(serial), step?.bubble ? 'bubble_tap' : 'tap', { x: Math.round(x), y: Math.round(y) }, step)
-      .catch(tooOldFor('bubble_tap', `${NEEDS_BUBBLE_APP} Nothing was touched.`));
+  async tap(serial: string | undefined, x: number, y: number, step?: PhoneStepOptions): Promise<PhoneTouched> {
+    return woke(await this.ask(this.pick(serial), step?.bubble ? 'bubble_tap' : 'tap', { x: Math.round(x), y: Math.round(y) }, step)
+      .catch(tooOldFor('bubble_tap', `${NEEDS_BUBBLE_APP} Nothing was touched.`)));
   }
 
-  async swipe(serial: string | undefined, from: { x: number; y: number }, to: { x: number; y: number }, durationMs = 400, step?: PhoneStepOptions, via?: Array<{ x: number; y: number }>): Promise<void> {
+  async swipe(serial: string | undefined, from: { x: number; y: number }, to: { x: number; y: number }, durationMs = 400, step?: PhoneStepOptions, via?: Array<{ x: number; y: number }>): Promise<PhoneTouched> {
     const between = via?.length ? { via: via.flatMap((point) => [Math.round(point.x), Math.round(point.y)]) } : {};
-    await this.ask(this.pick(serial), 'swipe', { x1: Math.round(from.x), y1: Math.round(from.y), x2: Math.round(to.x), y2: Math.round(to.y), durationMs, ...between }, step);
+    return woke(await this.ask(this.pick(serial), 'swipe', { x1: Math.round(from.x), y1: Math.round(from.y), x2: Math.round(to.x), y2: Math.round(to.y), durationMs, ...between }, step));
   }
 
   /** What the field reads after typing (`text`, cut on the phone) when the app tells it. */
@@ -234,18 +242,21 @@ export class AppPhones implements PhoneDriver {
     return typeof result?.text === 'string' ? result.text.slice(0, FIELD_MAX) : undefined;
   }
 
-  async key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<string> {
-    const result = await this.ask(this.pick(serial), 'key', { key: name }, step) as { key?: unknown } | undefined;
-    return typeof result?.key === 'string' ? result.key : name;
+  async key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<PhonePressed> {
+    const result = await this.ask(this.pick(serial), 'key', { key: name }, step) as Record<string, unknown> | undefined;
+    const key = typeof result?.key === 'string' ? result.key : name;
+    const told = (['dark', 'already', 'noCode', 'open'] as const).filter((word) => result?.[word] === true);
+    return told.length ? { key, ...Object.fromEntries(told.map((word) => [word, true])) } : key;
   }
 
   async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const url = target.url ? phoneLink(target.url) : undefined;
     const args = { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
-    const result = await this.ask(this.pick(serial), 'open', args, step) as { opened?: unknown; already?: unknown; biometric?: unknown } | undefined;
+    const result = await this.ask(this.pick(serial), 'open', args, step) as { opened?: unknown; already?: unknown; biometric?: unknown; behind?: unknown } | undefined;
     const opened = typeof result?.opened === 'string' ? result.opened : (url ?? target.package ?? target.app ?? '');
     if (result?.already === true) return { opened, already: true };
     if (result?.biometric === true) return { opened, biometric: true };
+    if (result?.behind === true) return { opened, behind: true };
     return opened;
   }
 
@@ -318,7 +329,7 @@ export class AppPhones implements PhoneDriver {
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */
   private ask(deviceId: string, op: PhoneUseOp, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
     const off = this.deps.devices().find((device) => device.id === deviceId && device.commOnly);
-    if (off) return Promise.reject(new WorkforceError('forbidden', `${off.name} has agents off: its switch "Agents may work on this device" is off. ${NOT_SENT}`));
+    if (off) return Promise.reject(new WorkforceError('forbidden', `${off.name} has agents off: ${PHONE_SWITCH}. ${NOT_SENT}`));
     const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
@@ -330,15 +341,25 @@ export class AppPhones implements PhoneDriver {
     });
   }
 
-  /** A run is over: every phone it used hears 'done' (no answer awaited – an older app's refusal goes nowhere). */
-  private finished(job: string | undefined): void {
-    const devices = job ? this.jobs.get(job) : undefined;
-    if (!job || !devices) return;
+  /** A run is `over`, or did without a phone for a while: every phone it used hears 'done' (no answer awaited – an older app's refusal goes nowhere). */
+  private finished(job: string | undefined, over = false): void {
+    if (!job) return;
+    const devices = new Set([...(this.jobs.get(job) ?? []), ...(over ? this.held.over(job) : [])]);
     this.unidle(job);
     this.jobs.delete(job);
     for (const deviceId of devices) {
-      if (this.attached.has(deviceId)) this.deps.bus.emit('phoneUse.request', { deviceId, id: `pu_${randomBytes(8).toString('hex')}`, op: 'done', args: {}, job });
+      if (this.attached.has(deviceId)) this.deps.bus.emit('phoneUse.request', { deviceId, id: `pu_${randomBytes(8).toString('hex')}`, op: 'done', args: over ? { over: true } : {}, job });
     }
+  }
+
+  /** One life sign of `job` (relock.ts). No step of it: its meta names no run, so neither the bubble nor 'done' follows from it. */
+  private async alive(deviceId: string, job: string): Promise<boolean | undefined> {
+    if (!this.attached.has(deviceId)) return undefined;
+    if (this.deps.devices().some((device) => device.id === deviceId && device.commOnly)) return false;
+    const answer = await this.steps.call<{ relock?: unknown } | undefined>((id) => { this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op: 'alive', args: {}, job }); }, {
+      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, drops: this.drops.get(deviceId) ?? 0, acts: false }, deadline: ALIVE_MS,
+    });
+    return answer?.relock === true;
   }
 
   private used(job: string, deviceId: string): void {
@@ -364,7 +385,8 @@ export class AppPhones implements PhoneDriver {
   }
 
   private answer(reply: PhoneUseReply & { deviceId: string }): void {
-    if (this.steps.metaOf(reply?.id)?.deviceId !== reply?.deviceId) return; // only the phone that was asked answers its request
+    const asked = this.steps.metaOf(reply?.id);
+    if (!asked || asked.deviceId !== reply.deviceId) return; // only the phone that was asked answers its request
     if (reply.error) {
       const code = reply.error.code === 'off' ? 'unavailable' : KNOWN.has(reply.error.code) ? reply.error.code : 'conflict';
       // 'off' keeps the phone's own reason (no consent yet, a build without phone use) – only its bare "off" becomes PHONE_USE_OFF.
@@ -376,6 +398,8 @@ export class AppPhones implements PhoneDriver {
       this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message, reply.error.code === 'off' ? { details: { filesOff: true } } : {}));
       return;
     }
+    const { deviceId, job } = asked;
+    if (job && (reply.result as { relock?: unknown } | undefined)?.relock === true) this.held.hold(deviceId, job, () => this.alive(deviceId, job));
     this.steps.answer(reply.id, reply.result);
   }
 
@@ -401,6 +425,7 @@ export class AppPhones implements PhoneDriver {
 
 /** Text cut to `max`; a pair half left at the end (cut here or already on the phone) goes. */
 const str = (value: unknown, max = 300) => (typeof value === 'string' ? value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') || undefined : undefined);
+const woke = (value: unknown): { woke?: true } => ((value as { woke?: unknown } | undefined)?.woke === true ? { woke: true } : {});
 const flag = (value: unknown) => (typeof value === 'boolean' ? value : undefined);
 
 /** One node of the phone's tree (apps/android phoneuse/ScreenTree) as uiautomator.ts renders it: order and parents checked. */

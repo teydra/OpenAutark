@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /**
- * What the emulator test of "This phone as a PC" (tools/phonepc/emulator-phone.mjs) cannot do by tapping (build type phonepc; no
+ * What the emulator tests of the phone's own switch for agents (tools/phonepc/emulator-phone.mjs) cannot do by tapping (build type phonepc; no
  * store and no website carries it): pair with a company behind another meeting server than Autark's, point the phone's runtime to
  * that server too, open the page to the test, say how much the app received, agree to the notice about phone use, and – where
  * Android's WebView is too old for Autark's page – flip the switch.
@@ -40,6 +40,7 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             case "off": PhonePc.off(app); said(no, "asked"); return;
             case "remove": PhonePc.remove(app); said(no, "asked"); return;
             case "state": said(no, Json.write(PhonePc.state(app, companies.currentId()))); return;
+            case "agents": said(no, Json.write(AgentsHere.state(app))); return;
             case "received": said(no, String.valueOf(TrafficStats.getUidRxBytes(Process.myUid()))); return;
             case "agree": // as UseConsent stores it; any later version of the notice counts too (ConsentRule)
                 app.getSharedPreferences("phone-use-disclosure", Context.MODE_PRIVATE).edit().putInt("disclosureAgreed", Integer.MAX_VALUE).apply();

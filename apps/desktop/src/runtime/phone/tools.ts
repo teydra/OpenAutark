@@ -34,15 +34,19 @@ import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
 import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
-import { lockLine, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
+import { lockLine, PROMPT_LINE, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
 import { actTool } from './act-tool.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
-import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen } from './dark.ts';
+import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen, phoneNames } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { askUseTool } from './ask-use.ts';
+import { BEHIND, BLACK, howItIs, pressedLine, WOKE } from './lock-words.ts';
+import { describeEntry, enterOnPhone } from './input-tools.ts';
+import { BOX_SCHEMA, recordingIn } from '../secrets/input-replay.ts';
+import type { Area } from '../secrets/input-place.ts';
 
 type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
 
@@ -190,11 +194,11 @@ export function phoneTools(adb: Phone): ToolDef[] {
     describe: (_args, ctx) => phone('Screenshot of the phone', ctx, true),
     async run(args, ctx) {
       // A second screen lights nothing: it has its own picture also while the phone is kept dark.
-      const dark = await adb.onSecond?.(args.serial, withBubble(ctx, args.bubble)).catch(() => false) ? undefined : await darkTarget(adb, args.serial, ctx);
+      const dark = await adb.onSecond?.(args.serial, withBubble(ctx, args.bubble)).catch(() => false) ? undefined : await darkTarget(adb, args.serial, ctx, true);
       if (dark) return failure(DARK_REFUSAL(dark, 'A screenshot'));
       ctx.status('looking at the phone');
       const shot = await adb.screenshot(args.serial, withBubble(ctx, args.bubble));
-      return imageOutput(shot, `Phone ${shot.serial}${shot.where ? ` (${shot.where})` : ''} screen ${shot.screen.width}×${shot.screen.height}; image ${shot.width}×${shot.height} (1 image pixel = ${Math.round(shot.scale * 1000) / 1000} phone pixels). Tap with phone pixels.`);
+      return imageOutput(shot, `Phone ${shot.serial}${shot.where ? ` (${shot.where})` : ''} screen ${shot.screen.width}×${shot.screen.height}; image ${shot.width}×${shot.height} (1 image pixel = ${Math.round(shot.scale * 1000) / 1000} phone pixels). Tap with phone pixels.${shot.woke ? ` ${WOKE}` : shot.off ? ` ${BLACK}` : ''}`);
     },
   });
 
@@ -208,13 +212,12 @@ export function phoneTools(adb: Phone): ToolDef[] {
     async run(args, ctx) {
       ctx.status('reading the phone screen');
       const sample = await adb.state(args.serial, withBubble(ctx, args.bubble)).catch(() => undefined);
-      const blocked = sample && lockLine(sample);
-      // 8-1.2: a phone kept dark is read with its screen off (the tree is all an agent gets of it); a lock still stops the read.
-      const darkRead = sample && !sample.locked && !sample.interactive && await darkTarget(adb, sample.serial ?? args.serial, ctx);
-      if (blocked && !darkRead) return text(blocked);
-      const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble));
-      const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : ''}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. Format: class "text" (description) #id (actions) @x,y`;
-      return text(`${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
+      // Locked or dark it is read all the same (2.1.98): what a person holding it has there. Of Android's own prompt it says so first.
+      const prompt = sample?.biometric && !sample.locked ? PROMPT_LINE : undefined;
+      const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble)).catch((error) => { if (prompt) return undefined; throw error; });
+      if (!tree) return text(`${prompt} Its elements cannot be read.`);
+      const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : howItIs(sample)}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. Format: class "text" (description) #id (actions) @x,y`;
+      return text(`${prompt ? `${prompt}\n` : ''}${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
     },
   });
 
@@ -235,8 +238,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
     describe: (args, ctx) => phone(`Tap the phone at ${args.x},${args.y}`, ctx, false),
     async run(args, ctx) {
       ctx.status('tapping on the phone');
-      await adb.tap(args.serial, args.x, args.y, withBubble(ctx, args.bubble));
-      return text(`Tapped ${Math.round(args.x)},${Math.round(args.y)}. ${VERIFY}`);
+      const touched = await adb.tap(args.serial, args.x, args.y, withBubble(ctx, args.bubble));
+      return text(`Tapped ${Math.round(args.x)},${Math.round(args.y)}. ${touched?.woke ? `${WOKE} ` : ''}${VERIFY}`);
     },
   });
 
@@ -253,19 +256,21 @@ export function phoneTools(adb: Phone): ToolDef[] {
     needs: { gate: 'phone', job: 'use', scope: inFront }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Swipe on the phone from ${args.x1},${args.y1} to ${args.x2},${args.y2}`, ctx, false), // swipe-to-delete, swipe-to-confirm
     async run(args, ctx) {
-      await adb.swipe(args.serial, { x: args.x1, y: args.y1 }, { x: args.x2, y: args.y2 }, args.durationMs, step(ctx), args.via);
-      return text(`Swiped. ${VERIFY}`);
+      const touched = await adb.swipe(args.serial, { x: args.x1, y: args.y1 }, { x: args.x2, y: args.y2 }, args.durationMs, step(ctx), args.via);
+      return text(`Swiped. ${touched?.woke ? `${WOKE} ` : ''}${VERIFY}`);
     },
   });
 
-  const type = defineTool<{ text: string; serial?: string }>({
+  const type = defineTool<{ text: string; box?: Area; serial?: string }>({
     name: 'phone.type',
     description: 'Types text into the focused field on the phone. Over ADB only ASCII, through the Autark app any text.',
-    inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 2000, description: 'Newlines press Enter.' } }, required: ['text'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 2000, description: 'Newlines press Enter.' }, box: BOX_SCHEMA }, required: ['text'], additionalProperties: false },
     category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
     needs: { gate: 'phone' }, waitsOn: 'phone',
-    describe: (args, ctx) => phone(`Type ${args.text.length} characters on the phone`, ctx, false),
+    describe: (args, ctx) => (recordingIn(ctx, args.text) ? describeEntry(ctx, args.text) : phone(`Type ${args.text.length} characters on the phone`, ctx, false)),
     async run(args, ctx) {
+      // Task 2.1.74: the handle of an input recording is entered as the touches it holds, in `box` when one is given.
+      if (args.box || recordingIn(ctx, args.text)) return enterOnPhone(adb, ctx, { secret: args.text, box: args.box, serial: args.serial });
       ctx.status('typing on the phone');
       const typed = await typedText(ctx, args.text); // secret://<id> → the value, now (secrets/handles.ts)
       const field = await adb.type(args.serial, typed.text, step(ctx));
@@ -278,16 +283,15 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const key = defineTool<{ key: string; serial?: string }>({
     name: 'phone.key',
-    description: 'Presses a phone key such as back, home or notifications, which shows what just arrived. On the phone with the Autark app the keys are wakeup (turns a dark screen on, the lock stays; app 0.3.21+), back, home, recents, notifications (the shade with fresh messages and codes, which phone.ui_tree then reads), quick_settings and enter.',
-    inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1, maxLength: 40, description: 'Autark app: wakeup, back, home, recents, notifications, quick_settings, enter. Over ADB: back, home, recents, enter, delete, tab, escape, arrows, page_up/page_down or wakeup.' } }, required: ['key'], additionalProperties: false },
+    description: 'Presses a phone key such as back, home or notifications, which shows what just arrived. On the phone with the Autark app the keys are wake (turns a dark screen on under a black cover, for my work), wakeup (turns it on for the person; the lock stays), lock, back, home, recents, notifications (the shade with fresh messages and codes, which phone.ui_tree then reads), quick_settings and enter.',
+    inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1, maxLength: 40, description: 'Autark app: wake, wakeup, lock, back, home, recents, notifications, quick_settings, enter. Over ADB: back, home, recents, enter, delete, tab, escape, arrows, page_up/page_down, wakeup or lock.' } }, required: ['key'], additionalProperties: false },
     category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
     needs: { gate: 'phone', job: (args) => (leavingKey(String(args.key)) ? 'look' : movingKey(String(args.key)) ? 'use' : undefined), scope: inFront }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Press ${short(args.key)} on the phone`, ctx, movingKey(args.key)),
     async run(args, ctx) {
-      const dark = lightsScreen(args.key) ? await darkTarget(adb, args.serial, ctx) : undefined;
+      const dark = lightsScreen(args.key) ? await darkTarget(adb, args.serial, ctx, args.key.trim().toLowerCase() === 'wake') : undefined;
       if (dark) return failure(DARK_REFUSAL(dark, `The key ${short(args.key)}`));
-      const code = await adb.key(args.serial, args.key, step(ctx));
-      return text(`Pressed ${code}. ${VERIFY}`);
+      return text(pressedLine(await adb.key(args.serial, args.key, step(ctx))));
     },
   });
 
@@ -295,17 +299,19 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const dark = defineTool<{ on: boolean; serial?: string }>({
     name: 'phone.screen_dark',
-    description: "Keeps a phone's screen dark (on: true) – for a broken display or when the person wants it off: no wake or power key and no screenshot reach it then, and I read it with phone.ui_tree. phone.status shows screenDark. Only when the person asks.",
+    description: "Keeps a phone's screen dark (on: true) – for a broken display or when the person wants it off: nothing that would light it reaches it then, and I read it with phone.ui_tree; with the Autark app my steps go on under its black cover. phone.status shows screenDark. Only when the person asks.",
     inputSchema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'], additionalProperties: false },
     category: 'device', remote: true, onPhone: true,
     needs: { gate: 'phone' },
     describe: (args, ctx) => phone(args.on ? 'Keep the phone screen dark' : 'Let the phone screen light again', ctx, true),
     async run(args, ctx) {
       const listed = await adb.devices().catch(() => []);
-      const serial = args.serial ?? (listed.length === 1 ? listed[0].serial : undefined);
+      let { names } = await phoneNames(adb, args.serial);
+      if (!args.serial && listed.some((device) => !names.includes(device.serial))) names = listed.length === 1 ? [listed[0].serial] : [];
+      const [serial] = names;
       if (!serial) return failure(listed.length ? 'Several phones are here: pass the one as device (phone.status lists them).' : 'No phone is connected here: phone.status lists them.');
-      darkOf(ctx.services.paths.data).set(serial, args.on);
-      return text(args.on ? `${serial} keeps its screen dark: no wake or power key and no screenshot; I read it with phone.ui_tree.` : `${serial} may light its screen again (wake key and screenshots work).`);
+      for (const name of names) darkOf(ctx.services.paths.data).set(name, args.on);
+      return text(args.on ? `${serial} keeps its screen dark: nothing that would light it is sent; I read it with phone.ui_tree.` : `${serial} may light its screen again (wakeup and screenshots work).`);
     },
   });
 
@@ -337,7 +343,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const named = link !== undefined && link.text !== args.url;
       const result = typeof opened === 'string' ? { opened } : opened;
       const note = result.already ? 'Already in front – not reopened.' : result.biometric
-        ? 'Android is showing an authentication prompt. The person confirms or dismisses it on the phone; do not reopen the app.' : result.stateUnknown ? 'Screen state unknown – look before the next step.' : VERIFY;
+        ? `${PROMPT_LINE} Do not reopen the app.` : result.behind ? BEHIND : result.stateUnknown ? 'Screen state unknown – look before the next step.' : VERIFY;
       return json({ ...result, opened: named ? args.url : result.opened, ...(named ? { masked: MASKED } : {}), note });
     },
   });

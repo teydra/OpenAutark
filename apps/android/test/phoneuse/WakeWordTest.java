@@ -150,6 +150,17 @@ public final class WakeWordTest {
         check(!follow.contains("HIDDEN") && !follow.contains("if (appFront"), "a bubble that is put away, or Autark in front, leaves it listening (22.12.2026)");
         check(follow.contains("boolean darkToo = dark && Hotword.locked(service), reached = pc != null && pc.reachable();"),
                 "locked or dark only with that switch");
+        // 2.1.98 and 2.1.99 together: an agent that opened the phone itself opened it for nobody beside it
+        String woken = part(button, "    private void woke() {", "    private void wakeLight() {"), begins = part(button, "    private void wakeDictate() {", "    private void wakeWrong(");
+        check(button.contains("private boolean guarded() { return locked() || service.agentHolds(); }") && follow.contains("boolean dark = guarded()")
+                && woken.contains("boolean dark = guarded();") && begins.contains("if (!guarded()) dictate(said);") && button.contains("boolean dark = guarded(), talks = said != null")
+                && part(button, "    private void listen() {", "Hotword.listener(service, dark)").contains("boolean dark = guarded();"),
+                "a phone an agent holds open is a locked one for whoever speaks");
+        check(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java").contains("return lock != null && lock.held();"), "and that is Relock's word");
+        String inApp = part(button, "    private void callInApp() {", "UnlockThen.open(");
+        int agents = inApp.indexOf("if (spokenCall && !locked() && service.agentHolds()) {");
+        check(agents >= 0 && inApp.indexOf("callUnheard(", agents) < inApp.indexOf("return;", agents) && inApp.indexOf("return;", agents) < inApp.indexOf("Intent intent"),
+                "nor does the app come up for a spoken call there: nobody unlocked the phone as its owner");
         // Autark's own page goes first with the microphone: before Android hands it out, and for as long as its voice lives
         String chrome = source("app/src/main/java/com/teydralab/autark/android/PhoneChrome.java");
         check(chrome.contains("UseService.microphone();") && chrome.indexOf("UseService.microphone();") < chrome.indexOf("request.grant(resources)")
@@ -161,6 +172,9 @@ public final class WakeWordTest {
                 "a called-out bubble stays while anything of the person's is in it");
         check(part(button, "    private void sync() {", "boolean locked").contains("if (UseLink.linked() == null && Hotword.on(service)) MainActivity.linkBehind(service);"),
                 "after a restart the link stands without the app's screen");
+        String behind = part(source("app/src/main/java/com/teydralab/autark/android/MainActivity.java"), "    public static void linkBehind(", "CompanyLink.open(");
+        check(behind.contains("journal(app).leftover() != null") && behind.contains("CompanyLink.wishes(app).unfinished()") && behind.contains("wish.id.equals(rows.currentId())) return;"),
+                "but never to a company the person deleted here or left on all their devices");
         check(hotword.contains("public static boolean ready(Context context) { return on(context) && Mic.allowed(context) && there(context); }")
                 && port.contains("put(\"on\", Hotword.ready(activity))") && hotword.contains("KeepAlive.hotword(context, ready(context));"),
                 "the switch and the notice are on only where the phone can listen");

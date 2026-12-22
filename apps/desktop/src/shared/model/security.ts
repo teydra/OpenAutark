@@ -128,7 +128,7 @@ export interface SecretFileEntry { id: string; name: string; purpose?: string; k
 export interface SecretFolder { missing: SecretFileEntry[]; notices: SecretFileNotice[] }
 
 /** owner 06.12.2026: an input recording's status and its record/replay log for Settings › Secrets – never a point, a label or a count. */
-export interface SecretInputLog { status: 'ready' | 'check'; device: string; app: string; entries: Array<{ at: number; agent: string; device: string; action: 'record' | 'replay' | 'refused' | 'approved'; result: string }> }
+export interface SecretInputLog { device: string; app: string; entries: Array<{ at: number; agent: string; device: string; action: 'record' | 'replay' | 'refused' | 'approved'; result: string }> }
 
 /** 29.10.2026: what a password import did (runtime/secrets/import.ts) – counts and names only, never a value. */
 export interface SecretImportSummary {

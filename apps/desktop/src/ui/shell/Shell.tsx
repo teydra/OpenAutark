@@ -171,7 +171,7 @@ export function Shell() {
   useEffect(() => (ready ? watchWorkspaceAttention() : undefined), [ready]); // both layouts: the phone's ways in land in the open chat's area, else in its global sheet
   useEffect(() => { if (ready) readTerms(); }, [ready]);
   // 19.11.2026 (D1): the frame is there from the first paint – before any data, with the PC away – never a lone word.
-  if (isMobile.value && !termsAsked.value) { // a narrow PC window asks for the terms too
+  if (isMobile.value && !(termsAsked.value && platform === 'desktop')) { // a narrow PC window asks for the terms beside its rail
     return (
       <>
         <MobileShell />

@@ -23,7 +23,7 @@ service = (phone / "UseService.java").read_text(encoding="utf-8")
 start = service.index("public static synchronized void onChange(")
 notify = service.index("public static void notifyChanged()", start)
 end = service.index("\n    }", notify)
-listeners = service[start:service.index("\n", end + 1)]
+listeners = service[start:service.index("\n", end + 1)].replace("AgentsHere.", package + ".AgentsHere.")
 
 start = service.index("private void startButton()")
 button = service[start:service.index("\n    }", start) + len("\n    }")]
@@ -60,6 +60,22 @@ stubs = {
     "android.util.DisplayMetrics": "public int widthPixels = 360, heightPixels = 720;",
     "android.util.Log": "public static void w(String tag, String line) { System.err.println(line); }",
     "android.os.Build": 'public static String MANUFACTURER = "Synthetic", MODEL = "Phone";',
+    package + ".AgentsHere": """
+        public static volatile Boolean said; // null: nobody touched the phone's own switch
+        public static Boolean heard;
+        public static class Word { public boolean on, news; }
+        public static Word word(Object context, String device) {
+            if (said == null) return null;
+            Word word = new Word(); word.on = said; word.news = true; return word;
+        }
+        public static void heard(Object context, String device, Word word, boolean pcOn) { heard = pcOn; }
+        public static boolean allowed(Object context) { return !Boolean.FALSE.equals(said); }
+        public static boolean screen(Object context) { return allowed(context); }
+        public static String refusal(Object context) { return AgentsRule.OFF; }
+        public static void link(Runnable listener) {}
+        public static void unlink(Runnable listener) {}
+        public static void tell() {}
+    """,
     package + ".AppNotices": "public static void event(Object context, Object data) {}",
     package + ".CallNotice": "public static void restore(Object context, Object link) {}",
     package + ".PhoneUseUpgrade": """
@@ -107,6 +123,8 @@ stubs = {
         """ + listeners + """
         void link(Object owner, boolean up) {}
         void finished(Object owner, String job) {}
+        boolean alive(String job) { return false; }
+        void over(String job) {}
         static class UseError extends Exception {
             final String code;
             UseError(String code, String message) { super(message); this.code = code; }
@@ -139,7 +157,7 @@ stubs = {
 }
 
 with TemporaryDirectory() as out:
-    sources = [here / "ConsentReattachTest.java", app / "UpdatePhoneGate.java",
+    sources = [here / "ConsentReattachTest.java", app / "UpdatePhoneGate.java", app / "AgentsRule.java",
                app / "relay/Json.java", app / "relay/PageLink.java"]
     sources.extend(phone / (name + ".java") for name in
                    ("UseLink", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder"))
@@ -153,6 +171,6 @@ with TemporaryDirectory() as out:
     run([args.javac, "-encoding", "UTF-8", "-cp", out, "-d", out, *sources], check=True)
     fixture = run([args.java, "-cp", out, package + ".phoneuse.ConsentReattachTest"],
                   check=True, timeout=15, stdout=PIPE, text=True)
-    if fixture.stdout != "ConsentReattachTest PASS (1 test, 12 checks)\n":
+    if fixture.stdout != "ConsentReattachTest PASS (1 test, 21 checks)\n":
         raise SystemExit(f"Unexpected ConsentReattachTest output: {fixture.stdout!r}")
     print(fixture.stdout, end="")

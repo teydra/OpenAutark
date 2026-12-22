@@ -15,6 +15,7 @@
 // 21.12.2026: neither is a leftover folder that holds a log alone (host/company-folder.ts); "+" writes its creation mark
 // into the new folder, and only that mark makes a folder without a company one in creation – never a removed company's id
 // made again by whatever wrote there.
+// 22.12.2026: the only company may go too; a new empty one in a folder of its own then takes its place (newCompanyFolder).
 // Owns: the folder rule, the flags, making a company folder, starting a company, the stop and the wake of the others.
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
@@ -132,6 +133,16 @@ function isDir(dir: string): boolean {
   try { return statSync(dir).isDirectory(); } catch { return false; }
 }
 
+/** Makes the folder of a new company (`id`: that one) and returns its id. */
+export function newCompanyFolder(dir: string, id: string = nextCompanyId(folders(dir))): string {
+  const folder = path.join(dir, id);
+  using startup = startupOwnership(folder);
+  mkdirSync(folder, { recursive: true });
+  // the creation mark: without it the new app's start would take the folder for a leftover (host/company-folder.ts)
+  try { writeFileSync(path.join(folder, CREATING_FILE), `${JSON.stringify({ at: Date.now() })}\n`); } catch { throw new WorkforceError('unavailable', 'The new company\'s folder could not be prepared.'); }
+  return id;
+}
+
 /** Host op company.open: a new company (create; with an id that folder), the first one (no id) or one by id. */
 export function openCompany(args: HostOps['company.open']['args'], deps: CompanyOpenDeps): HostOps['company.open']['result'] {
   const raw = args as { id?: unknown; create?: unknown; start?: unknown; background?: unknown };
@@ -142,12 +153,7 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
   if (raw.id !== undefined && raw.id !== null && !isCompanyId(raw.id)) throw new WorkforceError('bad_request', 'Invalid company id.');
   let id = (raw.id ?? null) as string | null;
   if (raw.create === true) {
-    id ??= nextCompanyId(folders(deps.dir));
-    const folder = path.join(deps.dir, id);
-    using startup = startupOwnership(folder);
-    mkdirSync(folder, { recursive: true });
-    // the creation mark: without it the new app's start would take the folder for a leftover (host/company-folder.ts)
-    try { writeFileSync(path.join(folder, CREATING_FILE), `${JSON.stringify({ at: Date.now() })}\n`); } catch { throw new WorkforceError('unavailable', 'The new company\'s folder could not be prepared.'); }
+    id = newCompanyFolder(deps.dir, id ?? undefined);
   } else if (id !== null && !isCompany(path.join(deps.dir, id))) {
     throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
   }

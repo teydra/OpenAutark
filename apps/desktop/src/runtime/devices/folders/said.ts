@@ -10,6 +10,7 @@ export const SAID = {
   busy: 'It is in use by another program.',
   away: 'No device that has this version can be reached now.',
   internet: 'Over the internet, 64 MB of synced files go through per day. This one comes once the devices are in the same network.',
+  lists: 'Over the internet, 64 MB of synced files go through per day, and today they are used up. What changed on this device since then comes tomorrow, or once the devices are in the same network.',
   broken: 'It changed while it was on its way.',
   anew: 'The file changed since this conflict was shown. Look at it again and decide then.',
   oneFile: 'One of the versions is a deletion, so there are no two files to keep. Keep one of the versions.',
