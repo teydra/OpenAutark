@@ -3989,6 +3989,7 @@ final class TodoButton {
         DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime());
         if (!UnlockThen.open(service, intent)) {
             DotCall.PHONE.drop();
+            MainActivity.callLeft();
             show(Look.PANEL);
             say("The app did not open.");
             callFailure(callCompany, callChat, "route-refused");
@@ -4222,6 +4223,7 @@ final class TodoButton {
     private void endCall() {
         if (aiTap()) return;
         if (DotCall.PHONE.end()) KeepAlive.end(service);
+        MainActivity.callLeft(); // hung up before the voice stood: the page woken for it sleeps again
         callEnded(); // end() clears the call, so due() never reports this one
     }
 

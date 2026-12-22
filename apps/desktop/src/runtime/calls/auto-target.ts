@@ -37,14 +37,20 @@ export function callTargets(s: S, chats: readonly ConversationSummary[], running
   return out;
 }
 
-/** The one target whose name the words say as a whole word ("call Paula"), or undefined when none or several do. */
+/** Words that go to a room rather than to somebody. */
+const ROOM_WORDS = / (?:join|meetings?|room|raum|besprechung|beitreten) /;
+
+/** The one target whose name the words say as a whole word ("call Paula"), or undefined when none or several do. A room is often
+ *  named after a matter ("Release"), so "call Paula, how far is the release?" is still Paula's (review of PR 938, 22.12.2026). */
 export function namedTarget(words: string, targets: readonly CallTarget[]): CallTarget | undefined {
   const said = ` ${words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
   const hits = targets.filter((target) => {
     const name = target.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     return name.length > 1 && said.includes(` ${name} `);
   });
-  return hits.length === 1 ? hits[0] : undefined;
+  if (hits.length === 1) return hits[0];
+  const chats = hits.filter((target) => !target.room);
+  return chats.length === 1 && !ROOM_WORDS.test(said) ? chats[0] : undefined;
 }
 
 /** The chat the words pick (a sure name first, else the router's decision), with the words posted there (not in a room: "join the daily" is no message to the people in it); undefined: no pick. */

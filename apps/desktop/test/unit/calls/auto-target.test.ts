@@ -58,6 +58,15 @@ test('a meeting room is a candidate without an agent in it; its name joins it an
   assert.deepEqual(sent, []);
 });
 
+test('a room named after a matter does not take the pick from the person called, unless the words go to a room', () => {
+  const rooms = [...chats, chat('c-release', 'Release', [], { settings: { room: true } } as Partial<ConversationSummary>)];
+  const targets = callTargets(services().s, rooms, new Set());
+  assert.equal(namedTarget('Call Paula, how far is the release?', targets)?.id, 'c-paula');
+  assert.equal(namedTarget('Release', targets)?.id, 'c-release');
+  assert.equal(namedTarget('Join Release with Paula', targets), undefined);
+  assert.equal(namedTarget('Meeting Release, Paula is there', targets), undefined);
+});
+
 test('agent words: "Call Paula" picks Paula\'s 1:1 by name, without asking a model, and the words go there quietly', async () => {
   const { s, sent, asked } = services(() => { throw new Error('no model needed'); });
   const pick = await autoCall(s, 'Call Paula, how far is the release?', chats, new Set());

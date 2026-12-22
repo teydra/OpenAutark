@@ -15,7 +15,7 @@ import { answerRing, joinCall } from './call-start.ts';
 import { takeRing } from '../../calls/accepted-call.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
-import { callTap, joinRoomPath } from '../../calls/join-room.ts';
+import { callTap, joinRoomPath, startOnce } from '../../calls/join-room.ts';
 import { conversationMap } from '../../lib/store.ts';
 import { demo, demoHere, demoSeat, dropLive, liveInChat, startScoped } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
@@ -107,7 +107,7 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
   const start = () => {
     setBusy(true);
     // A room's call is a meeting – joining it goes to its own screen (meeting/MeetingView.tsx)
-    void callTap(chat, live, { answer: answerCall, enter: joinRoom, meeting: (id) => navigate({ view: 'meeting', chat: id }) })
+    void startOnce(chat.id, () => callTap(chat, live, { answer: answerCall, enter: joinRoom, meeting: (id) => navigate({ view: 'meeting', chat: id }) }))
       .catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
   };
   // The floating to-do button's Call opens this chat with its call asked for (lib/router.ts callRequest)
