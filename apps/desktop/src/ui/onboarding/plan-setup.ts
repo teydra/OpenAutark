@@ -71,7 +71,7 @@ export interface PlanRpc {
   /** accounts.detect: the runtime checks the open sign-ins again (events bring the change). */
   recheck(): Promise<unknown>;
   /** accounts.login for a running sign-in: the person asked for its page again – the runtime starts its stop over and hands back the page. */
-  login(id: string): Promise<{ url?: string }>;
+  login(id: string): Promise<{ url?: string } & AwaySignIn>;
 }
 
 export interface PlanEnv {
@@ -98,9 +98,9 @@ type Waited = Account | 'gone' | 'cancelled' | { refused: string };
 
 /**
  * `again()`: the person opened the sign-in page again – the runtime starts its wait over and hands back the page to open
- * (undefined while no wait runs or none came back).
+ * (undefined while no wait runs or none came back; null when the phone's app opened it, 2.1.110).
  */
-export interface PlanFlow { done: Promise<PlanResult>; cancel(): void; again(): Promise<string | undefined> }
+export interface PlanFlow { done: Promise<PlanResult>; cancel(): void; again(): Promise<string | null | undefined> }
 
 const WORKS: ReadonlySet<Account['state']> = new Set(['ok', 'cooling']);
 const CANCELLED: PlanResult = { ok: false, reason: 'cancelled', message: '' };
@@ -122,6 +122,8 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   let abortWait: (() => void) | undefined;
   /** Set while the browser wait runs: the account whose page the person may ask for again. */
   let waitingFor: string | undefined;
+  /** 2.1.110: the page the phone's app opened, for a second tap the PC does not answer. */
+  let returning: { url: string; returns: true } | undefined;
   const show = (view: Omit<PlanView, 'provider'>) => { if (!cancelled) env.show({ provider, ...view }); };
   const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, extra: Pick<PlanView, 'url' | 'retry' | 'accountId'> = {}): PlanResult => {
     show({ step, text: message, tone: 'error', ...extra });
@@ -177,10 +179,11 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     show({ step, text: missing ? installText(provider) : signInText(provider) });
     const known = env.failures?.peek() ?? {}; // a refusal may arrive before add answers
     try {
-      const { signInUrl, code, paste, ...rest } = await within(env.rpc.add(provider), missing ? INSTALL_WAIT_MS + START_WAIT_MS : START_WAIT_MS, missing ? installTooLong(provider) : startTooLong(provider));
+      const { signInUrl, code, paste, returns, ...rest } = await within(env.rpc.add(provider), missing ? INSTALL_WAIT_MS + START_WAIT_MS : START_WAIT_MS, missing ? installTooLong(provider) : startTooLong(provider));
       account = rest;
       url = signInUrl;
-      away = { code, paste };
+      away = { code, paste, returns };
+      returning = returns && url ? { url, returns } : undefined;
     } catch (error) { return cancelled ? CANCELLED : fail(step, missing ? 'install' : 'sign-in', messageOf(error, missing ? `Could not install ${CLI[provider]}.` : 'Could not start the sign-in – try again.')); }
     if (cancelled) return CANCELLED;
     // the same entry as a stopped attempt: its old reason goes (a new one that already arrived stays)
@@ -218,6 +221,8 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       const id = cancelled ? undefined : waitingFor;
       if (!id) return undefined;
       const started = await env.rpc.login(id).catch(() => undefined);
+      const shown = started?.url ? started : returning;
+      if (shown?.returns && openAwaySignIn(id, shown)) return null;
       return typeof started?.url === 'string' ? started.url : undefined;
     },
   };

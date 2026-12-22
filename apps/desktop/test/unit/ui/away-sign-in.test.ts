@@ -121,12 +121,13 @@ test('the sheet: one button per plan, the texts the contract names, the result h
   const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const read = (file: string) => readFileSync(path.join(app, 'src', file), 'utf8');
   const sheet = read('ui/settings/SignInSheet.tsx');
-  for (const text of ['Copy code and sign in', 'Device sign-in off? Turn it on once in ChatGPT › Settings › Security.', 'Open sign-in', 'Code from the page', '>Done<']) {
+  for (const text of ['Copy code and sign in', 'Device sign-in off? Turn it on once in ChatGPT › Settings › Security.', 'Open sign-in', 'Code from the page', '>Done<', 'Confirm in the browser. Autark then signs in by itself.', 'Use a code instead']) {
     assert.ok(sheet.includes(text), `"${text}"`);
   }
   assert.match(sheet, /<Dialog /, 'the existing dialog primitive');
   assert.match(sheet, /<DialogActions message=/, 'the error sits in the reserved message line – nothing shifts');
-  assert.match(read('ui/settings/ModelSetup.tsx'), /<SignInSheet \/>/);
+  assert.match(read('ui/shell/Shell.tsx'), /<ConfirmHost \/>\s*<SignInSheet \/>/, 'once for the app (2.1.110): it stands wherever the person comes back from the browser');
+  assert.doesNotMatch(read('ui/settings/ModelSetup.tsx'), /<SignInSheet/);
   assert.match(read('ui/settings/ModelSetup.tsx'), /signInStarted\(added\.id, added\.provider, added\)/);
   assert.doesNotMatch(read('ui/settings/AccountRow.tsx'), /signInStarted/, 'another login of a plan is its tile in ModelSetup, not a row menu item');
   assert.match(read('ui/settings/account-actions.ts'), /signInStarted\(id, provider, result\)/);
