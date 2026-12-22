@@ -282,17 +282,19 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 export interface FolderState { dot: 'online' | 'connecting' | 'pairing' | 'offline'; text: string }
 
 /** How one device's copy stands. Only what is known is said: of a device that is away nobody knows what changed on it. */
-export function memberState({ online, hold, reading, waiting }: FolderMember): FolderState {
+export function memberState({ online, hold, reading, waiting, stuck }: FolderMember): FolderState {
   if (!online) return { dot: 'offline', text: 'Offline' };
   if (hold) return { dot: 'pairing', text: 'Paused' };
   if (reading !== undefined) return { dot: 'connecting', text: reading ? `Reading ${count(reading, 'file', 'files')}` : 'Getting ready' };
+  if (waiting && stuck && stuck.files >= waiting) return { dot: 'pairing', text: count(waiting, 'file waits', 'files wait') };
   return waiting ? { dot: 'connecting', text: `${count(waiting, 'file', 'files')} to come` } : { dot: 'online', text: 'Up to date' };
 }
 
-/** What a device's row says under its path: why it is paused, what it will get, what cannot travel from it. */
-export function memberNote({ online, hold, waiting, problems }: FolderMember): string {
+/** What a device's row says under its path: why it is paused, why something does not come (unless a file's own row says it: `named`), what cannot travel from it. */
+export function memberNote({ online, hold, waiting, stuck, problems }: FolderMember, named: FolderView['problems'] = []): string {
   return [
     online && hold ? hold : '',
+    online && !hold && stuck && !named.some(({ why }) => why === stuck.why) ? stuck.why : '',
     !online || hold ? (waiting ? `${count(waiting, 'file waits', 'files wait')} for it.` : '') : '',
     problems ? `${count(problems, 'file cannot', 'files cannot')} be synced from here.` : '',
   ].filter(Boolean).join(' ');
@@ -304,9 +306,11 @@ export function folderState({ members, conflictCount }: FolderView): FolderState
   const away = members.filter(({ online }) => !online);
   const paused = members.filter(({ online, hold }) => online && hold);
   const busy = members.some((one) => memberState(one).dot === 'connecting');
+  const stuck = Math.max(0, ...members.filter(({ online, hold }) => online && !hold).map(({ waiting }) => waiting));
   if (conflictCount) return { dot: 'pairing', text: `${count(conflictCount, 'file', 'files')} to decide` };
   if (paused.length) return { dot: 'pairing', text: `Paused on ${names(paused)}` };
   if (busy) return { dot: 'connecting', text: 'Syncing' };
+  if (stuck) return { dot: 'pairing', text: count(stuck, 'file waits', 'files wait') };
   if (away.length) return { dot: 'offline', text: `${names(away)} offline, catches up later` };
   return { dot: 'online', text: members.length === 2 ? 'Up to date on both devices' : `Up to date on all ${members.length} devices` };
 }

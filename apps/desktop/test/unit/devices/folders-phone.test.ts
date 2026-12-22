@@ -289,6 +289,8 @@ test('over the meeting server a phone\'s folder leaves the day to the chats: sma
   const waits = (device: Device) => device.folders.list()[0].problems.map(({ path: rel, why }) => `${rel}: ${why}`).sort();
   assert.deepEqual([shown(a).online, shown(a).hold, shown(a).waiting, waits(a), waits(b)],
     [true, undefined, 1, [`from-b.mp4: ${SAID.internet}`, `from-phone.mp4: ${SAID.internet}`], [`from-phone.mp4: ${SAID.internet}`]]);
+  const seenOn = (device: Device, name: string) => { const { waiting, stuck, problems } = device.folders.list()[0].members.find((one) => one.name === name)!; return [waiting, stuck, problems]; };
+  for (const device of [a, b]) for (const name of ['Pixel', 'b']) assert.deepEqual(seenOn(device, name), [1, { files: 1, why: SAID.internet }, 0], `${name} on ${device.id}: every device says why`);
   phone.steps.length = 0;
   await calm(a, b);
   assert.deepEqual([...new Set(phone.steps)].sort(), ['mark', 'state'], 'what waits costs the phone nothing');

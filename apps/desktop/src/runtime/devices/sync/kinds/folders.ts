@@ -37,10 +37,11 @@ function memberOf(state: State): Member {
 }
 
 function stateOf(state: State): MemberState {
-  const { hold, away, reading, problems, marks } = state;
-  if (!whole(problems) || (hold !== undefined && !text(hold, 1000)) || (reading !== undefined && !whole(reading))
+  const { hold, away, reading, problems, stuck, marks } = state;
+  const held = stuck as MemberState['stuck'] | undefined;
+  if (!whole(problems) || (hold !== undefined && !text(hold, 1000)) || (reading !== undefined && !whole(reading)) || (held !== undefined && !(whole(held?.files) && text(held?.why, 1000)))
     || (marks !== undefined && !(Array.isArray(marks) && marks.length < 9 && marks.every((mark) => text(mark, 200))))) throw new Refused('no state of a synced folder');
-  return { ...(hold ? { hold } : {}), ...(away === true ? { away } : {}), ...(reading ? { reading } : {}), problems, ...(marks ? { marks: marks as string[] } : {}) };
+  return { ...(hold ? { hold } : {}), ...(away === true ? { away } : {}), ...(reading ? { reading } : {}), problems, ...(held ? { stuck: { files: held.files, why: held.why } } : {}), ...(marks ? { marks: marks as string[] } : {}) };
 }
 
 /** A path arrives from another system: nothing in it may lead elsewhere or name what never travels. */

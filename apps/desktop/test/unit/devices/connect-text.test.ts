@@ -175,6 +175,8 @@ test("a device's copy of a synced folder in a word or two: up to date only when 
   const says = (extra: Partial<FolderMember>) => { const { dot, text } = memberState(copy('Tower', extra)); return [dot, text]; };
   assert.deepEqual(says({}), ['online', 'Up to date']);
   assert.deepEqual(says({ waiting: 1 }), ['connecting', '1 file to come']);
+  assert.deepEqual(says({ waiting: 3, stuck: { files: 1, why: 'The disk is full.' } }), ['connecting', '3 files to come']);
+  assert.deepEqual(says({ waiting: 1, stuck: { files: 1, why: 'The disk is full.' } }), ['pairing', '1 file waits'], 'nothing is on its way');
   assert.deepEqual(says({ reading: 1200, waiting: 4 }), ['connecting', 'Reading 1200 files']);
   assert.deepEqual(says({ reading: 0 }), ['connecting', 'Getting ready']);
   assert.deepEqual(says({ hold: 'It is gone.', waiting: 4 }), ['pairing', 'Paused']);
@@ -185,6 +187,9 @@ test('what stands under a copy\'s path: why it rests, what waits for it, what ca
   assert.deepEqual([memberNote(copy('Tower')), memberNote(copy('Tower', { waiting: 4 }))], ['', '']);
   assert.equal(memberNote(copy('Tower', { online: false, waiting: 2 })), '2 files wait for it.');
   assert.equal(memberNote(copy('Tower', { online: false, hold: 'It is not connected.', waiting: 2 })), '2 files wait for it.', '"Offline" says the reason already');
+  assert.equal(memberNote(copy('Tower', { waiting: 1, stuck: { files: 1, why: 'The disk is full.' } })), 'The disk is full.');
+  assert.equal(memberNote(copy('Tower', { waiting: 1, stuck: { files: 1, why: 'The disk is full.' } }), [{ path: 'film.mp4', why: 'The disk is full.' }]), '', 'the file is named below with it');
+  assert.equal(memberNote(copy('Tower', { hold: 'It is gone.', waiting: 1, stuck: { files: 1, why: 'The disk is full.' } })), 'It is gone. 1 file waits for it.');
   assert.equal(memberNote(copy('Tower', { hold: 'It is gone.', waiting: 1, problems: 1 })), 'It is gone. 1 file waits for it. 1 file cannot be synced from here.');
 });
 
@@ -196,6 +201,9 @@ test('a synced folder in one line: what needs the person first, and up to date o
   assert.equal(says([copy('Tower'), off]), 'Pixel offline, catches up later · 3 files');
   assert.equal(says([copy('Tower', { waiting: 1 }), off]), 'Syncing · 3 files');
   assert.equal(says([copy('Tower', { hold: 'It is gone.' }), copy('Mac', { waiting: 1 }), off]), 'Paused on Tower · 3 files');
+  const full = copy('Mac', { waiting: 2, stuck: { files: 2, why: 'The disk is full.' } });
+  assert.equal(says([copy('Tower'), full, off]), '2 files wait · 3 files', 'not "Syncing" while nothing moves');
+  assert.equal(says([copy('Tower', { waiting: 1 }), full]), 'Syncing · 3 files');
   assert.equal(says([copy('Tower', { hold: 'It is gone.' }), off], 2), '2 files to decide · 3 files');
 });
 

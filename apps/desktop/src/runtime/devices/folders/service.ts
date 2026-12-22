@@ -397,7 +397,7 @@ export class FolderSync {
         return {
           id: member, device: record.device, name: labels.get(member)!, path: record.path,
           online: !state?.away && (runnerOf(record) === me || this.s.devices.online(runnerOf(record))),
-          ...(state?.hold ? { hold: state.hold } : {}), ...(!state || state.reading ? { reading: state?.reading ?? 0 } : {}), files: this.store.count(id, member), waiting: waiting.get(member) ?? 0, problems: state?.problems ?? 0,
+          ...(state?.hold ? { hold: state.hold } : {}), ...(!state || state.reading ? { reading: state?.reading ?? 0 } : {}), files: this.store.count(id, member), waiting: waiting.get(member) ?? 0, ...(state?.stuck && waiting.has(member) ? { stuck: state.stuck } : {}), problems: state?.problems ?? 0,
         };
       }),
       conflicts, conflictCount,

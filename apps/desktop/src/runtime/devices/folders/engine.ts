@@ -195,11 +195,11 @@ export class Engine {
 
   /** Tells every device how this member stands. */
   private say(): void {
-    let bytes = 0;
-    for (const rel of this.pending.keys()) bytes += this.listing?.files.get(rel)?.size ?? 0;
+    const bytes = [...this.pending.keys()].reduce((sum, rel) => sum + (this.listing?.files.get(rel)?.size ?? 0), 0);
     const reading = !this.hold && (this.fresh || this.pending.size > MUCH.files || bytes > MUCH.bytes) ? this.pending.size : 0;
+    const [why] = this.troubles.values();
     try {
-      this.o.store.say({ ...(this.hold ? { hold: this.hold } : {}), ...(this.away ? { away: true } : {}), ...(reading ? { reading } : {}), problems: this.problems().size });
+      this.o.store.say({ ...(this.hold ? { hold: this.hold } : {}), ...(this.away ? { away: true } : {}), ...(reading ? { reading } : {}), problems: this.problems().size - this.troubles.size, ...(why ? { stuck: { files: this.troubles.size, why: why.slice(0, 300) } } : {}) });
     } catch (error) { this.o.log('folder sync: its state was not written', { error: errorText(error) }); } // a full disk: said with the next pass
   }
 

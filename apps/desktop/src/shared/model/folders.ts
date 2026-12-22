@@ -17,7 +17,9 @@ export interface FolderMember {
   files: number;
   /** Files that still have to come here (conflicts do not count). */
   waiting: number;
-  /** Files there that cannot travel or could not be placed. */
+  /** How many of them cannot come now, and why (of the first one). */
+  stuck?: { files: number; why: string };
+  /** Files there that cannot travel. */
   problems: number;
 }
 
