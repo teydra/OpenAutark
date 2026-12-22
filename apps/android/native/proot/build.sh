@@ -144,8 +144,8 @@ Autark's runtime (autark-runtime.tgz)
 Apache License 2.0. The parts by others in it are named with their licenses in its app/runtime-cli.mjs.LEGAL.txt and node_modules.
 
 What is not in this app
-The Linux itself (Alpine Linux with Node.js, git, bash, curl and ripgrep) is fetched by this phone from Alpine Linux's own servers
-when you switch this on. Each package has its own license: https://pkgs.alpinelinux.org/packages names it, and
-https://gitlab.alpinelinux.org/alpine/aports leads to its source.
+The Linux itself (Alpine Linux with Node.js, git, bash, curl and ripgrep) is fetched by this phone when you switch this on, from
+Alpine Linux's own server or, when that does not answer, from one of the mirrors Alpine lists. Each package has its own license:
+https://pkgs.alpinelinux.org/packages names it, and https://gitlab.alpinelinux.org/alpine/aports leads to its source.
 EOF
 ls -l "$out/licenses" "$out/$archive.tar.gz"
