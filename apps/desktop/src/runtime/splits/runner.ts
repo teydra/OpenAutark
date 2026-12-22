@@ -21,7 +21,7 @@
 // put-back that did not really run, dropped once an attempt ran).
 // Worktree parts (worktree: true): before their first start in this process their folder is opened – git checks
 // first (canIsolate; a refusal fails that part with git's reason, create cannot wait for git) – and that folder is the
-// turn's cwd; one beyond the worktrees git keeps open (WORKTREE_LIMITS) waits with WORKTREE_QUEUED_TEXT until one closes;
+// turn's cwd; one beyond WORKTREE_LIMITS on a disk without room for more waits with WORKTREE_QUEUED_TEXT until one closes;
 // when the part ends (any way) its work is committed on its branch (finish) before it counts as ended.
 // Stops (stop): the person's (or another agent's) stop of a group or of all its splits stops the group – its native
 // sessions released (release.ts; again for a part whose lane ends later), its parent told once who ended it (gather.ts
@@ -44,7 +44,7 @@ import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
 import { QUEUED_TEXT, WORKTREE_QUEUED_TEXT } from './results.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
-import { WORKTREE_LIMITS } from '../../shared/model/worktrees.ts';
+import { NO_ROOM, WORKTREE_LIMITS } from '../../shared/model/worktrees.ts';
 import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
 
 const PERSON_STOPPED = 'Stopped by the person.';
@@ -190,13 +190,16 @@ export class SplitRunner {
     changed.add(split.groupId);
   }
 
-  /** 2.1.40: git keeps WORKTREE_LIMITS open worktrees (git/worktree.ts checkCaps refuses one more) – a worktree part beyond them
-   *  waits for one of this process's folders to close (finishThenEnd / closeFolder pump again) instead of failing. */
+  /** 2.1.40: beyond WORKTREE_LIMITS open worktrees the disk decides (git/worktree.ts checkCaps, roomyDisk) – without room there a
+   *  worktree part waits for one of this process's folders to close (finishThenEnd / closeFolder pump again) instead of failing. */
   private worktreesFull(cwd: string | undefined, groupOf: (id: string) => SplitGroup | undefined): boolean {
     const open = [...this.opening.keys(), ...this.folders.keys()];
-    if (open.length >= WORKTREE_LIMITS.total) return true;
-    const sameRepo = open.filter((id) => { const other = this.core.repo.getSplit(id); return other !== undefined && groupOf(other.groupId)?.cwd === cwd; });
-    return sameRepo.length >= WORKTREE_LIMITS.perRepo;
+    if (open.length < WORKTREE_LIMITS.total) {
+      const sameRepo = open.filter((id) => { const other = this.core.repo.getSplit(id); return other !== undefined && groupOf(other.groupId)?.cwd === cwd; });
+      if (sameRepo.length < WORKTREE_LIMITS.perRepo) return false;
+    }
+    const dir = this.core.services()?.paths?.workspace ?? cwd;
+    return !(dir !== undefined && this.core.deps.worktrees.roomy?.(dir));
   }
 
   private startOne(dispatcher: Dispatcher, split: Split): 'started' | 'busy' | 'refused' {
@@ -214,7 +217,7 @@ export class SplitRunner {
     return result;
   }
 
-  /** Opens a worktree part's own folder (git checks first), then pumps again; a refusal fails the part. */
+  /** Opens a worktree part's own folder (git checks first), then pumps again; a refusal fails the part – but one for lack of room waits while a folder is open that will close. */
   private openFolder(split: Split, group: SplitGroup): void {
     this.opening.set(split.id, split.agentId);
     const { worktrees } = this.core.deps;
@@ -237,7 +240,11 @@ export class SplitRunner {
     }, (error: unknown) => {
       this.opening.delete(split.id);
       const now = this.core.repo.getSplit(split.id);
-      if (now?.status === 'queued') {
+      if (now?.status === 'queued' && error instanceof WorkforceError && error.details?.[NO_ROOM] === true && this.folders.size + this.opening.size > 0) {
+        const changed = new Set<string>();
+        this.noteWaiting(now, changed, WORKTREE_QUEUED_TEXT); // no pump here: the next close pumps
+        this.core.emit(changed);
+      } else if (now?.status === 'queued') {
         const text = message(error);
         this.core.repo.updateSplit(split.id, { status: 'failed', endedAt: this.core.now(), error: text.startsWith('Part #') ? text : `Part #${split.idx} got no worktree: ${text}` });
         this.core.release([split]); // an attempt before a restart may have left one

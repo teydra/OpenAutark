@@ -25,7 +25,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
-import { ACTIVE_SHOWN, isSplitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
+import { isSplitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { firstSentence, oneLine } from '../../shared/text/step-label.ts';
 import { chatBlocks } from '../agents/chat-out.ts';
@@ -127,7 +127,7 @@ type OriginServices = Pick<RuntimeServices, 'runs'> & Partial<Pick<RuntimeServic
  */
 export function originLines(services: OriginServices, agentId: string, thread: string | undefined, conversationId?: string, taskId?: string): string {
   if (!thread || isSplitThread(thread) || !services.splits?.activeOn) return '';
-  const groups = services.splits.activeOn(agentId, thread, ACTIVE_SHOWN).slice(0, ACTIVE_SHOWN);
+  const groups = services.splits.activeOn(agentId, thread); // every group at work: ORIGIN_CHARS bounds the text
   if (!groups.length) return '';
   const since = lastSeenAt(services, agentId, conversationId, taskId);
   const views: SplitGroupView[] = [];

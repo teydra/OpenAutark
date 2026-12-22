@@ -5,18 +5,20 @@
 // Owns: these steps. Never: a branch outside wf/.
 
 import { createHash } from 'node:crypto';
+import { statfsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { WORKTREE_LIMITS } from '../../shared/model/worktrees.ts';
+import { NO_ROOM, WORKTREE_LIMITS } from '../../shared/model/worktrees.ts';
 import { realInside } from '../tools/builtin/files.ts';
 import { isInside } from '../system/paths.ts';
 import { gitOf, type GitRunner } from './exec.ts';
 import { dropRemnant, emptyStat, folderExists, realDir as real, sameDir, saveRecord, splitRecords, type WorktreeRecord } from './records.ts';
 import { listedWorktree, refreshLocked } from './worktree-ops.ts';
 
-export interface WorktreeCaps { perRepo: number; total: number }
+/** `roomy`: whether the disk has room for a worktree beyond the two numbers (absent: never one more). */
+export interface WorktreeCaps { perRepo: number; total: number; roomy?: (dir: string) => boolean }
 /** B-057: the repository a worktree is opened in (its real main working tree). */
 export interface RepoAt { workspace: string; repo: string; repoName: string }
 
@@ -68,13 +70,21 @@ export async function mainTree(s: RuntimeServices, git: GitRunner, repoArg: stri
   return { repo, workspace };
 }
 
-/** Refuses one more open worktree (the owner's own – a task id or a split id – not counted; B-057: splits' count too). */
+/** The disk of `dir` has room for worktrees beyond WORKTREE_LIMITS; a disk that cannot be read has not. */
+export function roomyDisk(dir: string): boolean {
+  try { const disk = statfsSync(dir); return Number(disk.bavail) * Number(disk.bsize) >= WORKTREE_LIMITS.roomyDiskBytes; } catch { return false; }
+}
+
+/** The caps of a real open: beyond the numbers the disk decides. */
+export const DISK_CAPS: WorktreeCaps = { perRepo: WORKTREE_LIMITS.perRepo, total: WORKTREE_LIMITS.total, roomy: roomyDisk };
+
+/** Refuses one more open worktree (the owner's own – a task id or a split id – not counted; B-057: splits' count too) once the caps are reached and the disk has no room beyond them. */
 export function checkCaps(s: RuntimeServices, ownerKey: string, repo: string, repoName: string, caps: WorktreeCaps): void {
   const active = splitRecords(s.db).filter((rec) => rec.state === 'active' && rec.taskId !== ownerKey);
-  if (active.filter((rec) => sameDir(rec.repo, repo)).length >= caps.perRepo) {
-    throw new WorkforceError('conflict', `${repoName} already has ${caps.perRepo} open worktrees. Finish or cancel a task there first.`);
-  }
-  if (active.length >= caps.total) throw new WorkforceError('conflict', `Autark already has ${caps.total} open worktrees. Finish or cancel a task first.`);
+  const here = active.filter((rec) => sameDir(rec.repo, repo)).length;
+  if ((here < caps.perRepo && active.length < caps.total) || caps.roomy?.(s.paths.workspace)) return;
+  const [where, open] = here >= caps.perRepo ? [repoName, here] : ['Autark', active.length];
+  throw new WorkforceError('conflict', `${where} already has ${open} open worktrees, and the disk has too little free room for more. Finish or cancel a task there first.`, { details: { [NO_ROOM]: true } });
 }
 
 /** The first of `stem`, `stem-2` … `stem-9` that is a valid wf/ name and no branch yet. */
